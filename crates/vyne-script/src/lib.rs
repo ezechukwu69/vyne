@@ -1,10 +1,16 @@
 //! The Scheme runtime that Vyne's commands, modes and interface are written for.
 //!
-//! So far it holds the thread that owns the engine. See
-//! `docs/features/scheme-runtime.md`.
+//! [`Runtime`] runs the commands the editor's core asks for, giving them the helpers
+//! listed by [`Runtime::documentation`]. See `docs/features/scheme-runtime.md`.
 
+mod context;
+mod documentation;
+mod helpers;
 mod host;
+mod runtime;
 
+pub use documentation::{Documentation, reference};
 pub use host::{JobError, JobId, ScriptThread};
+pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;

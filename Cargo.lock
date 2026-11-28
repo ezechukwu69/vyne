@@ -1303,6 +1303,7 @@ dependencies = [
  "log",
  "steel-core",
  "steel-parser",
+ "vyne-core",
 ]
 
 [[package]]

@@ -1,14 +1,46 @@
 # Scheme
 
-**Vyne cannot be used yet, and nothing can be scripted yet.**
+**Vyne cannot be used yet, so there is nowhere to put your own code.** This page shows
+how commands are written in the part that exists.
 
 Vyne is to be written largely in Scheme: commands, modes, key bindings and the layout of
 the interface, on a core written in Rust. You will be able to read and replace them. The
 core handles text, drawing and the work Scheme asks it to do.
 
+## A command
+
+```scheme
+(define-command "shout" "editing" "Add an exclamation mark." "(shout cx)"
+  (lambda (cx)
+    (replace! cx (buffer-size cx) (buffer-size cx) "!")
+    (message! cx (string-append "Shouted in " (buffer-name cx)))))
+```
+
+`define-command` takes a name, a category, a description, an example of use and the
+procedure to run. All of them are required, so that help can show them. Defining a name
+again replaces the command, including a built-in one.
+
+The procedure is given the command's context, `cx`, which every helper needs:
+
+- Positions count bytes from the start of the text. All of a command's reading and
+  editing uses the text as it was when the command started.
+- Edits happen together when the command returns, and one undo reverses them. If an
+  error stops the command, none of them happen.
+- If someone else changed the same text while the command ran, it does nothing and says
+  so.
+- Keep `cx` only while the command runs; it stops working afterwards.
+
+While your command runs, your later keys wait for it. `C-g` gives up on it and drops
+the keys that were waiting. Other people keep typing, though their Scheme commands wait
+for yours to end.
+
+## Key presses
+
 Pressing keys is kept fast on a best-effort basis: common editing keys can run directly
 in the core. A key that runs Scheme may now and then be delayed while Scheme frees
 memory.
 
-The runtime that will run this code exists. No Scheme functions are provided to it yet,
-so there is no function reference.
+## Functions
+
+The [Scheme function reference](reference/index.md) lists what a command can call, with
+an example of each. Scheme's own functions are also available.

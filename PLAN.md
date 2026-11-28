@@ -322,7 +322,8 @@ Scheme runtime. Keep features minimal.
       not use the runtime yet)
 - [ ] Commands run in Scheme on a script thread, as in
       [decision 0009](docs/decisions/0009-features-in-scheme.md): later keys wait,
-      `C-g` interrupts, and a script cannot choose its author
+      `C-g` interrupts, and a script cannot choose its author (built and tested between
+      `vyne-core` and `vyne-script`; no server runs it yet)
 - [ ] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
       the command
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
@@ -330,7 +331,8 @@ Scheme runtime. Keep features minimal.
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
-      them, and CI checks that it is current and that the examples run
+      them, and CI checks that it is current and that the examples run (in place for
+      the [functions there are so far](docs/site/reference/index.md))
 - [ ] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in decision 0009
 - [ ] Core thread, worker pool, cancellation

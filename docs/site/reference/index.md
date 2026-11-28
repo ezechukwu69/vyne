@@ -1,0 +1,11 @@
+<!-- Generated from the functions' documentation; do not edit. -->
+
+# Scheme function reference
+
+- [buffers](buffers.md)
+- [commands](commands.md)
+- [editing](editing.md)
+- [files](files.md)
+- [messages](messages.md)
+- [selections](selections.md)
+- [session](session.md)

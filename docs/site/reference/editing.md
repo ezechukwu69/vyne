@@ -1,0 +1,45 @@
+<!-- Generated from the functions' documentation; do not edit. -->
+
+# Scheme functions: editing
+
+## `redo!`
+
+```scheme
+(redo! cx)
+```
+
+Redo the change the user last undid in the buffer, after the command's own edits.
+
+Example:
+
+```scheme
+(redo! cx)
+```
+
+## `replace!`
+
+```scheme
+(replace! cx start end text)
+```
+
+Replace the text between two positions. Every edit of a command uses positions in the text the command was given, whatever its other edits do; edits must not overlap. Insertions at one place keep their order. The edits are made together when the command returns, as one undo step.
+
+Example:
+
+```scheme
+(replace! cx 0 0 "> ")
+```
+
+## `undo!`
+
+```scheme
+(undo! cx)
+```
+
+Undo the user's latest change in the buffer, after the command's own edits.
+
+Example:
+
+```scheme
+(undo! cx)
+```

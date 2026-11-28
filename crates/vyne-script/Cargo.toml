@@ -9,6 +9,7 @@ publish.workspace = true
 # Patched: see docs/decisions/0001-scheme-runtime.md and scripts/vendor-steel.sh.
 # `sync` lets all Scheme threads share one engine.
 steel-core = { version = "=0.8.3", features = ["sync"] }
+vyne-core = { path = "../vyne-core" }
 
 [dev-dependencies]
 # The soak counts collections from Steel's log.

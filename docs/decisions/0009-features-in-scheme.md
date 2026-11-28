@@ -54,9 +54,9 @@ server.
 ## How commands run (to be proven)
 
 The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so the
-following. The core's part (points 1, 3, 4 and 7) is built and tested
-([notes](../features/state-machine.md#script-commands)); nothing runs Scheme through
-it yet.
+following. This is built and tested in the [core](../features/state-machine.md#script-commands)
+and the [runtime](../features/scheme-runtime.md#running-commands); no server runs it
+yet, and the built-in commands are still Rust.
 
 1. A key resolves to a command name in the core. Unless a helper runs it (above), the
    core asks the script host to run it, handing over a snapshot of what it works on.
@@ -66,13 +66,14 @@ it yet.
 3. A session's later keys wait until its command has finished, so they see its changes,
    including changed keymaps.
 4. `C-g` and interrupting a script are handled by the core, since Scheme may be stuck.
-5. The core creates the value that identifies the session and author. A script cannot
-   make one or name another author.
+5. A script cannot name an author: an outcome has none, and the core takes it from the
+   call it asked for. The context a command is given is made for that call and stops
+   working when the command returns.
 6. Rust keeps no Scheme values, only plain data, so nothing needs rooting
    ([0001](0001-scheme-runtime.md), rule 8). Anything that must hold a Scheme value
    follows that rule.
-7. Because results are events, replaying a log of events still gives the same state.
-   Tests run the same Scheme on one thread.
+7. Because results are events, replaying a log of events still gives the same state,
+   without running any Scheme.
 
 ## Consequences
 

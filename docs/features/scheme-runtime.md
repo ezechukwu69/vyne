@@ -4,8 +4,9 @@ Maintainer notes for `crates/vyne-script`. The choice of Steel and its risks are
 [decision 0001](../decisions/0001-scheme-runtime.md); what is written in Scheme is in
 [decision 0009](../decisions/0009-features-in-scheme.md).
 
-**State:** the crate can run Scheme on its own thread and stop it. **The editor does not
-use it yet:** its commands are still Rust, and no helper is exposed to Scheme.
+**State:** the crate runs commands written in Scheme for the editor's core, with a first
+set of Rust helpers. **No program uses it yet:** there is no server, and the built-in
+commands are still Rust.
 
 ## Parts
 
@@ -14,6 +15,12 @@ use it yet:** its commands are still Rust, and no helper is exposed to Scheme.
 | Patched `steel-core` 0.8.3, feature `sync` | `vendor/steel-core`, selected by `[patch.crates-io]` |
 | Patched `steel-parser` 0.8.3 | `vendor/steel-parser`, selected the same way |
 | The script thread | `crates/vyne-script/src/host.rs` |
+| Running the core's commands | `src/runtime.rs` |
+| What a running command is given | `src/context.rs` |
+| The Rust helpers and their documentation | `src/helpers.rs` |
+| Scheme loaded into every engine | `src/prelude.scm` |
+| Documentation records and reference pages | `src/documentation.rs` |
+| Command tests, and the reference check | `tests/commands.rs`, `tests/reference.rs` |
 | Host rule and patch tests | `crates/vyne-script/tests/host.rs` |
 | Heap soak | `crates/vyne-script/tests/soak.rs` |
 
@@ -34,6 +41,53 @@ use it yet:** its commands are still Rust, and no helper is exposed to Scheme.
 - If the setup panics, the thread ends and every job answers `Stopped`.
 - Dropping the handle interrupts the running job, answers the others `Stopped` and
   does not wait for the thread.
+
+## Running commands
+
+The core asks for a command with an effect and takes the outcome as an event
+([how the core waits](state-machine.md#script-commands)). `Runtime` is the other end:
+
+| Call | For | Reports |
+|---|---|---|
+| `run` | `Effect::RunScript` | `Event::Define` for any new definitions, then `Event::ScriptDone` |
+| `interrupt` | `Effect::InterruptScript` | Nothing more than the call's `ScriptDone` |
+| `evaluate` | Loading code | `Event::Define`, and calls its own callback |
+
+The report callback runs on the script thread, so it should only queue the event for
+whoever owns the `Editor`. `run`, `interrupt` and `evaluate` take `&mut self`: carry out
+the core's effects in order from one place.
+
+- **Commands** are kept in Scheme, in the hash table `%commands`. `define-command`
+  records the documentation first, so a refused definition changes nothing. Definitions
+  are reported before the outcome of the call that made them, so that a key waiting for
+  that call can run them. A definition made by a command that then fails stays.
+- **The context** (`cx`) is an opaque value holding the call. Helpers read the
+  snapshot and gather edits, a selection, messages and actions. It is closed when the
+  command returns, so one kept in a variable is useless afterwards.
+- **Positions** are byte offsets in the text the command was given, for reading and for
+  edits. A command cannot read the result of its own edits. Only the selection it sets
+  is in the resulting text. Helpers check positions as they are given; overlap of edits
+  and the fit of the selection are checked when the command returns.
+- **Errors** of any kind, including interrupts and panics, become a message starting
+  with the command's name, and none of the command's edits happen.
+- **After a panic** the setup builds a new engine and loads the prelude. Commands
+  defined since the start are gone: the core still lists them, and running one says so.
+- Rust keeps no Scheme values, only strings and the core's types.
+
+### Adding a helper
+
+Write a method on `Context`, then add its entry to the `helpers!` list in
+`helpers.rs`: name, category, arguments, description and example. The entry both
+registers and documents it. Then write the reference:
+
+```sh
+VYNE_BLESS=1 cargo test -p vyne-script --test reference
+```
+
+`every_documented_example_runs` runs each example inside a command, with `cx` bound,
+against a small buffer. A helper must return quickly, since it cannot be interrupted.
+A function written in Scheme documents itself with `%document!`, as `define-command`
+does in the prelude.
 
 ## Rules from decision 0001
 
@@ -118,6 +172,12 @@ On 2026-11-28, on an Apple M2:
   thread remember cancellations of jobs that have already ended, which wastes a little
   memory and changes nothing else.
 
+`tests/commands.rs` wires an `Editor` to a `Runtime` as a server would. It covers what
+commands read and do, mistakes, a context kept too long, redefinition, a command that
+never ends, a panic, and every documented example. Of 19 bugs planted across the
+runtime, context, prelude and documentation, it caught 17 as first written and all 19
+after two tests were extended.
+
 ## Known gaps
 
 - Steel's own code produces five compiler warnings in the build.
@@ -130,5 +190,10 @@ On 2026-11-28, on an Apple M2:
 - Scheme code has the access Steel gives it, including to files and processes.
 - A Rust helper cannot be interrupted, and an interrupt does not reach background
   Scheme threads.
+- One thread runs all commands. A command that does not end delays every session's
+  script commands until its own user presses `C-g`. Nothing times it out.
+- Nothing loads a user's code yet: only `evaluate` does.
+- The documentation rule holds for helpers in the list and for commands. A function
+  made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.
 - No latency has been measured through this host.

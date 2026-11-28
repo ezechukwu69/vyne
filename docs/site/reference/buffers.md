@@ -1,0 +1,143 @@
+<!-- Generated from the functions' documentation; do not edit. -->
+
+# Scheme functions: buffers
+
+## `buffer-name`
+
+```scheme
+(buffer-name cx)
+```
+
+Return the buffer's name.
+
+Example:
+
+```scheme
+(message! cx (string-append "In " (buffer-name cx)))
+```
+
+## `buffer-path`
+
+```scheme
+(buffer-path cx)
+```
+
+Return the path of the buffer's file, or #f if it has none.
+
+Example:
+
+```scheme
+(or (buffer-path cx) "no file")
+```
+
+## `buffer-size`
+
+```scheme
+(buffer-size cx)
+```
+
+Return the length of the buffer's text in bytes, which is the position of its end.
+
+Example:
+
+```scheme
+(buffer-size cx)
+```
+
+## `buffer-substring`
+
+```scheme
+(buffer-substring cx start end)
+```
+
+Return the text between two positions. Positions count bytes from zero; one outside the text or inside a character is an error.
+
+Example:
+
+```scheme
+(buffer-substring cx 0 (buffer-size cx))
+```
+
+## `line-at`
+
+```scheme
+(line-at cx position)
+```
+
+Return the number, from zero, of the line a position is on.
+
+Example:
+
+```scheme
+(line-at cx (buffer-size cx))
+```
+
+## `line-count`
+
+```scheme
+(line-count cx)
+```
+
+Return the number of lines. A text that ends with a line break has an empty last line.
+
+Example:
+
+```scheme
+(line-count cx)
+```
+
+## `line-end`
+
+```scheme
+(line-end cx line)
+```
+
+Return the position where a line ends, before its line break.
+
+Example:
+
+```scheme
+(buffer-substring cx (line-start cx 0) (line-end cx 0))
+```
+
+## `line-start`
+
+```scheme
+(line-start cx line)
+```
+
+Return the position where a line starts. Lines count from zero; one that does not exist is an error.
+
+Example:
+
+```scheme
+(line-start cx 0)
+```
+
+## `next-grapheme`
+
+```scheme
+(next-grapheme cx position)
+```
+
+Return the position after the character, as a reader sees it, that follows a position; at the end, the end.
+
+Example:
+
+```scheme
+(next-grapheme cx 0)
+```
+
+## `previous-grapheme`
+
+```scheme
+(previous-grapheme cx position)
+```
+
+Return the position before the character, as a reader sees it, that precedes a position; at the start, zero.
+
+Example:
+
+```scheme
+(previous-grapheme cx (buffer-size cx))
+```

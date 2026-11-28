@@ -1,0 +1,94 @@
+//! The Rust functions Scheme calls, each with what help says about it.
+
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+
+use crate::context::Context;
+use crate::documentation::Documentation;
+
+/// Registers each helper and documents it from the same entry, so that none can be
+/// without the other.
+macro_rules! helpers {
+    ($($function:path => $name:literal, $category:literal, $arguments:literal,
+        $description:literal, $example:literal;)*) => {
+        pub(crate) fn register(engine: &mut Engine) {
+            $(engine.register_fn($name, $function);)*
+        }
+
+        pub(crate) fn documentation() -> Vec<Documentation> {
+            vec![$(Documentation {
+                name: $name.to_owned(),
+                category: $category.to_owned(),
+                arguments: $arguments.to_owned(),
+                description: $description.to_owned(),
+                example: $example.to_owned(),
+            }),*]
+        }
+    };
+}
+
+helpers! {
+    Context::command_name => "command-name", "commands", "cx",
+        "Return the name the command was run by.",
+        "(command-name cx)";
+    Context::typed_text => "typed-text", "commands", "cx",
+        "Return the text typed or pasted that ran the command, or #f if none did. Line breaks are as the buffer keeps them.",
+        "(or (typed-text cx) \"nothing typed\")";
+    Context::buffer_name => "buffer-name", "buffers", "cx",
+        "Return the buffer's name.",
+        "(message! cx (string-append \"In \" (buffer-name cx)))";
+    Context::buffer_path => "buffer-path", "buffers", "cx",
+        "Return the path of the buffer's file, or #f if it has none.",
+        "(or (buffer-path cx) \"no file\")";
+    Context::buffer_size => "buffer-size", "buffers", "cx",
+        "Return the length of the buffer's text in bytes, which is the position of its end.",
+        "(buffer-size cx)";
+    Context::buffer_substring => "buffer-substring", "buffers", "cx start end",
+        "Return the text between two positions. Positions count bytes from zero; one outside the text or inside a character is an error.",
+        "(buffer-substring cx 0 (buffer-size cx))";
+    Context::next_grapheme => "next-grapheme", "buffers", "cx position",
+        "Return the position after the character, as a reader sees it, that follows a position; at the end, the end.",
+        "(next-grapheme cx 0)";
+    Context::previous_grapheme => "previous-grapheme", "buffers", "cx position",
+        "Return the position before the character, as a reader sees it, that precedes a position; at the start, zero.",
+        "(previous-grapheme cx (buffer-size cx))";
+    Context::line_count => "line-count", "buffers", "cx",
+        "Return the number of lines. A text that ends with a line break has an empty last line.",
+        "(line-count cx)";
+    Context::line_at => "line-at", "buffers", "cx position",
+        "Return the number, from zero, of the line a position is on.",
+        "(line-at cx (buffer-size cx))";
+    Context::line_start => "line-start", "buffers", "cx line",
+        "Return the position where a line starts. Lines count from zero; one that does not exist is an error.",
+        "(line-start cx 0)";
+    Context::line_end => "line-end", "buffers", "cx line",
+        "Return the position where a line ends, before its line break.",
+        "(buffer-substring cx (line-start cx 0) (line-end cx 0))";
+    Context::selections => "selections", "selections", "cx",
+        "Return the selections as a list of lists, each an anchor and a head. A cursor has both at one position.",
+        "(map (lambda (range) (car (cdr range))) (selections cx))";
+    Context::primary_selection => "primary-selection", "selections", "cx",
+        "Return the index, in the list of selections, of the primary one.",
+        "(list-ref (selections cx) (primary-selection cx))";
+    Context::select => "select!", "selections", "cx selections primary",
+        "Set the selections the window has after the command, as a list of lists of an anchor and a head, with the index of the primary one. Positions are in the text as the command's edits leave it.",
+        "(select! cx (list (list 0 (buffer-size cx))) 0)";
+    Context::replace => "replace!", "editing", "cx start end text",
+        "Replace the text between two positions. Every edit of a command uses positions in the text the command was given, whatever its other edits do; edits must not overlap. Insertions at one place keep their order. The edits are made together when the command returns, as one undo step.",
+        "(replace! cx 0 0 \"> \")";
+    Context::undo => "undo!", "editing", "cx",
+        "Undo the user's latest change in the buffer, after the command's own edits.",
+        "(undo! cx)";
+    Context::redo => "redo!", "editing", "cx",
+        "Redo the change the user last undid in the buffer, after the command's own edits.",
+        "(redo! cx)";
+    Context::save => "save!", "files", "cx",
+        "Save the buffer to its file, after the command's own edits.",
+        "(save! cx)";
+    Context::message => "message!", "messages", "cx text",
+        "Show a line in the message area when the command returns.",
+        "(message! cx \"Done\")";
+    Context::disconnect => "disconnect!", "session", "cx",
+        "End the connection of the client that ran the command. The server keeps running.",
+        "(disconnect! cx)";
+}

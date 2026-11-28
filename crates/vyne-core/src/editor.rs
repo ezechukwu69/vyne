@@ -760,7 +760,7 @@ impl Editor {
                     ticket,
                     session,
                     command: name.to_owned(),
-                    input: input.map(str::to_owned),
+                    input: input.map(|text| as_stored(text, open.buffer.format())),
                     buffer: buffer_id,
                     name: open.name.clone(),
                     path: open.path.clone(),

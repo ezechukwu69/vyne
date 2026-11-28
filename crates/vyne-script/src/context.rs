@@ -1,0 +1,233 @@
+//! What a running command is given: the value Scheme calls helpers with.
+//!
+//! It holds the core's [`ScriptCall`] and gathers what the command does into a
+//! [`ScriptOutcome`]. Once the command has returned it is closed, so a script that
+//! keeps one cannot read or act through it later.
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use steel::rvals::Custom;
+use vyne_core::{Action, ChangeSet, Edit, ScriptCall, ScriptOutcome, Selection, SelectionRange};
+
+const ENDED: &str = "this command has ended";
+
+struct Run {
+    call: ScriptCall,
+    edits: Vec<Edit>,
+    selection: Option<Selection>,
+    messages: Vec<String>,
+    actions: Vec<Action>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Context(Arc<Mutex<Option<Run>>>);
+
+impl Custom for Context {
+    fn fmt(&self) -> Option<Result<String, std::fmt::Error>> {
+        Some(Ok("#<command-context>".to_owned()))
+    }
+}
+
+impl Context {
+    pub(crate) fn new(call: ScriptCall) -> Self {
+        Self(Arc::new(Mutex::new(Some(Run {
+            call,
+            edits: Vec::new(),
+            selection: None,
+            messages: Vec::new(),
+            actions: Vec::new(),
+        }))))
+    }
+
+    fn with<T>(&self, read: impl FnOnce(&mut Run) -> Result<T, String>) -> Result<T, String> {
+        // A panic while it was held leaves nothing half changed that matters.
+        let mut run = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read(run.as_mut().ok_or(ENDED)?)
+    }
+
+    /// Ends the command and gives what it did.
+    pub(crate) fn close(&self) -> Result<ScriptOutcome, String> {
+        let run = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let mut run = run.ok_or(ENDED)?;
+        // Stable, so insertions at one place stay in the order they were made.
+        run.edits.sort_by_key(|edit| (edit.start, edit.end));
+        let changes = ChangeSet::new(run.edits).map_err(|_| "two of its edits overlap")?;
+        Ok(ScriptOutcome {
+            changes,
+            selection: run.selection,
+            messages: run.messages,
+            actions: run.actions,
+        })
+    }
+
+    pub(crate) fn command_name(self) -> Result<String, String> {
+        self.with(|run| Ok(run.call.command.clone()))
+    }
+
+    pub(crate) fn typed_text(self) -> Result<Option<String>, String> {
+        self.with(|run| Ok(run.call.input.clone()))
+    }
+
+    pub(crate) fn buffer_name(self) -> Result<String, String> {
+        self.with(|run| Ok(run.call.name.clone()))
+    }
+
+    pub(crate) fn buffer_path(self) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let path = run.call.path.as_ref();
+            Ok(path.map(|path| path.to_string_lossy().into_owned()))
+        })
+    }
+
+    pub(crate) fn buffer_size(self) -> Result<usize, String> {
+        self.with(|run| Ok(run.call.snapshot.text.len()))
+    }
+
+    pub(crate) fn buffer_substring(self, start: isize, end: isize) -> Result<String, String> {
+        self.with(|run| {
+            let range = range(run, start, end)?;
+            let text = &run.call.snapshot.text;
+            Ok(text.slice(range).expect("the range was checked"))
+        })
+    }
+
+    pub(crate) fn selections(self) -> Result<Vec<Vec<usize>>, String> {
+        self.with(|run| {
+            let ranges = run.call.selection.ranges().iter();
+            Ok(ranges.map(|r| vec![r.anchor, r.head]).collect())
+        })
+    }
+
+    pub(crate) fn primary_selection(self) -> Result<usize, String> {
+        self.with(|run| Ok(run.call.selection.primary_index()))
+    }
+
+    pub(crate) fn next_grapheme(self, position: isize) -> Result<usize, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(run.call.snapshot.text.next_grapheme_boundary(at))
+        })
+    }
+
+    pub(crate) fn previous_grapheme(self, position: isize) -> Result<usize, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(run.call.snapshot.text.prev_grapheme_boundary(at))
+        })
+    }
+
+    pub(crate) fn line_count(self) -> Result<usize, String> {
+        self.with(|run| Ok(run.call.snapshot.text.line_count()))
+    }
+
+    pub(crate) fn line_at(self, position: isize) -> Result<usize, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(run.call.snapshot.text.line_of(at))
+        })
+    }
+
+    pub(crate) fn line_start(self, line: isize) -> Result<usize, String> {
+        self.with(|run| Ok(line_range(run, line)?.start))
+    }
+
+    pub(crate) fn line_end(self, line: isize) -> Result<usize, String> {
+        self.with(|run| Ok(line_range(run, line)?.end))
+    }
+
+    pub(crate) fn replace(self, start: isize, end: isize, text: String) -> Result<(), String> {
+        self.with(|run| {
+            let range = range(run, start, end)?;
+            run.edits.push(Edit::new(range, text));
+            Ok(())
+        })
+    }
+
+    pub(crate) fn select(self, ranges: Vec<Vec<isize>>, primary: isize) -> Result<(), String> {
+        self.with(|run| {
+            let ranges = ranges
+                .iter()
+                .map(|ends| match ends[..] {
+                    [anchor, head] => Ok(SelectionRange::new(unsigned(anchor)?, unsigned(head)?)),
+                    _ => Err("a selection is a list of an anchor and a head".to_owned()),
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            // Whether the positions fit is known only once the edits are all made.
+            let selection = Selection::new(ranges, unsigned(primary)?)
+                .ok_or("the primary selection must be one of those given")?;
+            run.selection = Some(selection);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn message(self, text: String) -> Result<(), String> {
+        self.with(|run| {
+            run.messages.push(text);
+            Ok(())
+        })
+    }
+
+    fn act(&self, action: Action) -> Result<(), String> {
+        self.with(|run| {
+            run.actions.push(action);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn save(self) -> Result<(), String> {
+        self.act(Action::Save)
+    }
+
+    pub(crate) fn undo(self) -> Result<(), String> {
+        self.act(Action::Undo)
+    }
+
+    pub(crate) fn redo(self) -> Result<(), String> {
+        self.act(Action::Redo)
+    }
+
+    pub(crate) fn disconnect(self) -> Result<(), String> {
+        self.act(Action::Disconnect)
+    }
+}
+
+fn unsigned(number: isize) -> Result<usize, String> {
+    usize::try_from(number).map_err(|_| format!("{number} is negative"))
+}
+
+/// A position in the text the command was given, between two characters.
+fn position_in(run: &Run, position: isize) -> Result<usize, String> {
+    let at = unsigned(position)?;
+    let text = &run.call.snapshot.text;
+    if at > text.len() {
+        return Err(format!(
+            "position {at} is past the end of {} bytes",
+            text.len()
+        ));
+    }
+    if !text.is_char_boundary(at) {
+        return Err(format!("position {at} is inside a character"));
+    }
+    Ok(at)
+}
+
+fn range(run: &Run, start: isize, end: isize) -> Result<Range<usize>, String> {
+    let (start, end) = (position_in(run, start)?, position_in(run, end)?);
+    if start > end {
+        return Err(format!("the range from {start} to {end} is reversed"));
+    }
+    Ok(start..end)
+}
+
+fn line_range(run: &Run, line: isize) -> Result<Range<usize>, String> {
+    let line = unsigned(line)?;
+    let text = &run.call.snapshot.text;
+    if line >= text.line_count() {
+        return Err(format!(
+            "there is no line {line} among {}",
+            text.line_count()
+        ));
+    }
+    Ok(text.line_range(line))
+}
