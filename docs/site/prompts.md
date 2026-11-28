@@ -10,6 +10,7 @@ Some commands ask for something at the bottom of the window, with a list to choo
 | `M-x` | Run any command by name |
 | `C-x b` | Show another buffer |
 | `C-x C-f` | Open a file, or begin a new one |
+| `C-x k`, `C-x s` | [Kill a buffer, or save several](buffers.md) |
 
 ## Choosing
 

@@ -83,7 +83,8 @@ use it, so replacing its procedure changes where all of them put it:
       (show cx name))))
 ```
 
-A file you open does not go through it yet. See [buffers](reference/buffers.md).
+A file you open does not go through it yet, nor does what a window shows once its buffer
+is [killed](buffers.md). See [buffers](reference/buffers.md).
 
 ## Themes
 

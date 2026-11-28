@@ -56,6 +56,16 @@
                    (if (string? candidate) (list candidate) candidate))
                  candidates)))
 
+(%document! "prompt-with-data!"
+            "prompts"
+            "cx label command candidates data"
+            "As prompt!, and keep a list of strings, which prompt-data gives the command that is run with the answer. It carries what the question was about, which another user's question cannot overwrite."
+            "(prompt-with-data! cx \"Sure? \" \"confirmed\" (list \"no\" \"yes\") (list \"notes.txt\"))")
+
+(define (prompt-with-data! cx label command candidates data)
+  (prompt! cx label command candidates)
+  (%prompt-keep! cx data))
+
 ;; Where buffers are shown is decided here and nowhere else in Scheme.
 
 (define %display %show-buffer!)

@@ -47,7 +47,9 @@ pub use scan::{
     Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,
     Syntax, Tally, count, scan,
 };
-pub use script::{Action, Binding, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket};
+pub use script::{
+    Action, Binding, BufferState, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket,
+};
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
 };

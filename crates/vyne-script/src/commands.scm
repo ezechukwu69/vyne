@@ -172,6 +172,97 @@
                          (list here))))))
 (bind-key "C-x b" "switch-to-buffer")
 
+;; Killing buffers and saving several (docs/features/buffers.md). A question keeps
+;; the numbers of the buffers it is about, since another user may meanwhile kill one
+;; and open another of the same name.
+
+(define (%kill-buffer cx id)
+  (if (and (buffer-file cx id) (buffer-modified? cx id))
+      (prompt-with-data!
+       cx
+       (string-append "Buffer " (buffer-name-of cx id) " modified; kill anyway? ")
+       "kill-buffer"
+       ;; Refusing comes first, so that RET alone loses nothing.
+       (list "no" "yes" "save and then kill")
+       (list (to-string id) (to-string (buffer-version cx id))))
+      (kill-buffer! cx id)))
+
+(define (%kill-answered cx answer id version)
+  (cond
+    [(not (buffer-name-of cx id)) (message! cx "That buffer has already been killed")]
+    [(equal? answer "yes") (discard-buffer! cx id version)]
+    [(equal? answer "save and then kill")
+     (save-buffer-by-id! cx id)
+     (kill-buffer! cx id)]
+    [else #f]))
+
+(define-command "kill-buffer" "buffers"
+  "Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost."
+  "C-x k RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define data (prompt-data cx))
+    (define here (buffer-name cx))
+    (cond
+      [(not chosen)
+       ;; The current one first, so that RET alone kills it.
+       (prompt! cx (string-append "Kill buffer (default " here "): ") "kill-buffer"
+                (cons here (filter (lambda (name) (not (equal? name here))) (buffer-names cx))))]
+      [(not (null? data))
+       (%kill-answered cx chosen (string->number (car data)) (string->number (cadr data)))]
+      [(buffer-id cx chosen) (%kill-buffer cx (buffer-id cx chosen))]
+      [else (message! cx (string-append "No buffer named " chosen))])))
+(bind-key "C-x k" "kill-buffer")
+
+;; Those of the buffers that have a file and changes to save.
+(define (%unsaved cx ids)
+  (filter (lambda (id) (and (buffer-file cx id) (buffer-modified? cx id))) ids))
+
+;; Asks about the first of these, if there is one.
+(define (%ask-to-save cx ids)
+  (if (null? ids)
+      #f
+      (prompt-with-data!
+       cx
+       (string-append "Save file " (buffer-file cx (car ids)) "? ")
+       "save-some-buffers"
+       (list (list "y" "save it")
+             (list "n" "leave it")
+             (list "!" "save it and all the rest")
+             (list "." "save it and stop")
+             (list "q" "stop")
+             (list "v" "show it and ask again"))
+       (map to-string ids))))
+
+;; The first of the buffers asked about is the one the answer is for.
+(define (%save-answered cx answer ids)
+  (define asked (%unsaved cx (list (car ids))))
+  (define rest (%unsaved cx (cdr ids)))
+  (define (save id) (save-buffer-by-id! cx id))
+  (cond
+    [(equal? answer "y") (for-each save asked) (%ask-to-save cx rest)]
+    [(equal? answer "n") (%ask-to-save cx rest)]
+    [(equal? answer "!") (for-each save (append asked rest))]
+    [(equal? answer ".") (for-each save asked)]
+    [(equal? answer "v")
+     (for-each (lambda (id) (display-buffer cx (buffer-name-of cx id))) asked)
+     (%ask-to-save cx (append asked rest))]
+    [else #f]))
+
+(define-command "save-some-buffers" "files"
+  "Save buffers that have files and unsaved changes, asking about each."
+  "a C-x s y RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define data (prompt-data cx))
+    (if (and chosen (not (null? data)))
+        (%save-answered cx chosen (map string->number data))
+        (let ([waiting (%unsaved cx (map (lambda (name) (buffer-id cx name)) (buffer-names cx)))])
+          (if (null? waiting)
+              (message! cx "(No files need saving)")
+              (%ask-to-save cx waiting))))))
+(bind-key "C-x s" "save-some-buffers")
+
 (define-command "find-file" "files"
   "Show a file chosen by its path, creating it when first saved if it is not there."
   "C-x C-f C-g"

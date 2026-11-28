@@ -43,6 +43,10 @@ pub struct ScriptCall {
     pub commands: Vec<(String, String)>,
     /// What the user answered, if the command is run to receive a prompt's answer.
     pub answer: Option<String>,
+    /// What that prompt kept to hand back with the answer.
+    pub answer_data: Vec<String>,
+    /// The open buffers as they were, in the order of `buffers`.
+    pub states: Vec<BufferState>,
     /// The places the user has marked in the buffer, if any.
     pub mark: Option<Selection>,
     /// Whether moving selects from the mark.
@@ -57,6 +61,18 @@ pub struct ScriptCall {
     pub argument: Option<Argument>,
     /// How many lines of text the window shows.
     pub rows: usize,
+}
+
+/// What a command is told of one of the open buffers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BufferState {
+    pub id: BufferId,
+    /// Its file, if it has one.
+    pub path: Option<PathBuf>,
+    /// Whether its text differs from what was last saved.
+    pub modified: bool,
+    /// How many changes its text has had.
+    pub version: u64,
 }
 
 /// What a command did that the next one may build on.
@@ -128,6 +144,16 @@ pub enum Action {
     Copy(Vec<String>),
     /// Remember that the kill this many places before the newest was yanked.
     Yanked(usize),
+    /// Save this buffer, whichever the command was given, if it has changes.
+    SaveBuffer(BufferId),
+    /// Close this buffer. Unsaved changes to a file are lost only if `discard` is
+    /// the version they were agreed to be lost at.
+    KillBuffer {
+        buffer: BufferId,
+        discard: Option<u64>,
+    },
+    /// Hand these back with the answer to the prompt asked for beside it.
+    PromptData(Vec<String>),
 }
 
 /// A command as a script declares it.

@@ -27,6 +27,8 @@ or removal if it has none and there is a copy. Each is answered with `Event::Aut
   under way is done. Undoing back to the saved text is noticed at the next round.
 - A failure is told to every session once, then silently retried each round until it works.
 - A stopping server waits for saves, then makes a last round, for up to 10 s.
+- [Killing a buffer](buffers.md) removes this run's copy of its file, since the user has
+  agreed to lose the changes. Text an earlier run kept stays.
 
 The server runs a round every `Recovery::every` (5 s from `vyne server`). A server given no
 `Recovery` keeps nothing, which is the default for the library.

@@ -61,6 +61,8 @@ pub struct Prompt {
     pub(crate) window: Window,
     /// Whether the candidates are files.
     pub(crate) files: bool,
+    /// What the command that asked wants back with the answer.
+    pub(crate) data: Vec<String>,
     pub(crate) listing: Option<Listing>,
     /// All the candidates, in order.
     pub(crate) candidates: Vec<Candidate>,

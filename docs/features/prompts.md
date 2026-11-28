@@ -33,7 +33,9 @@ usually itself; accepting runs that command with the answer in the call.
 ```
 
 `prompt!` and `prompt-file!` are actions, applied after the command returns. The core keeps
-the command's name, never a Scheme value.
+the command's name, never a Scheme value. `prompt-with-data!` also keeps a list of
+strings in the prompt, which `prompt-data` gives the command run with the answer: what the
+question was about, as in [killing a buffer](buffers.md).
 
 ## The prompt
 

@@ -85,3 +85,17 @@ Example:
 ```scheme
 (save-anyway! cx)
 ```
+
+## `save-buffer-by-id!`
+
+```scheme
+(save-buffer-by-id! cx id)
+```
+
+Save the buffer of a number to its file if it has changes, after the command's edits, with its other requests about buffers in the order made. A number no buffer had when the command began is an error.
+
+Example:
+
+```scheme
+(let ([id (buffer-id cx "notes.txt")]) (if id (save-buffer-by-id! cx id) #f))
+```

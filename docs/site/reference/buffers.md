@@ -16,6 +16,48 @@ Example:
 (%show-buffer! cx "*scratch*")
 ```
 
+## `buffer-file`
+
+```scheme
+(buffer-file cx id)
+```
+
+Return the path of the file of the buffer of a number, or #f if it has none or is not open.
+
+Example:
+
+```scheme
+(buffer-file cx (buffer-id cx "*scratch*"))
+```
+
+## `buffer-id`
+
+```scheme
+(buffer-id cx name)
+```
+
+Return the number of the open buffer of a name, or #f if there was none when the command began. A buffer keeps its number while it is open, and no later buffer is given it.
+
+Example:
+
+```scheme
+(buffer-id cx "*scratch*")
+```
+
+## `buffer-modified?`
+
+```scheme
+(buffer-modified? cx id)
+```
+
+Return whether the buffer of a number had changes not saved when the command began, or #f if it is not open. A buffer without a file counts as changed once typed in.
+
+Example:
+
+```scheme
+(buffer-modified? cx (buffer-id cx "*scratch*"))
+```
+
 ## `buffer-name`
 
 ```scheme
@@ -28,6 +70,20 @@ Example:
 
 ```scheme
 (message! cx (string-append "In " (buffer-name cx)))
+```
+
+## `buffer-name-of`
+
+```scheme
+(buffer-name-of cx id)
+```
+
+Return the name of the open buffer of a number, or #f if there was none when the command began.
+
+Example:
+
+```scheme
+(buffer-name-of cx (buffer-id cx "*scratch*"))
 ```
 
 ## `buffer-names`
@@ -86,6 +142,34 @@ Example:
 (buffer-substring cx 0 (buffer-size cx))
 ```
 
+## `buffer-version`
+
+```scheme
+(buffer-version cx id)
+```
+
+Return how many changes the text of the buffer of a number had when the command began, or #f if it is not open.
+
+Example:
+
+```scheme
+(buffer-version cx (buffer-id cx "*scratch*"))
+```
+
+## `discard-buffer!`
+
+```scheme
+(discard-buffer! cx id version)
+```
+
+As kill-buffer!, but the unsaved changes are lost with the buffer, if its text still has the version given: see buffer-version. Ask the user first.
+
+Example:
+
+```scheme
+(let ([id (buffer-id cx "notes.txt")]) (if id (discard-buffer! cx id (buffer-version cx id)) #f))
+```
+
 ## `display-buffer`
 
 ```scheme
@@ -112,6 +196,20 @@ Example:
 
 ```scheme
 (display-buffer-function)
+```
+
+## `kill-buffer!`
+
+```scheme
+(kill-buffer! cx id)
+```
+
+Close the buffer of a number after the command's edits, with its other requests about buffers in the order made. Windows showing it show another. A buffer with a file and unsaved changes is kept, with a message; one being written is closed once that is done; *messages* is never closed, and a new empty *scratch* takes the place of a closed one. A number no buffer had when the command began is an error.
+
+Example:
+
+```scheme
+(let ([id (buffer-id cx "notes.txt")]) (if id (kill-buffer! cx id) #f))
 ```
 
 ## `line-at`

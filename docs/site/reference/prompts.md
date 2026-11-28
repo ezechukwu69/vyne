@@ -16,6 +16,20 @@ Example:
 (%prompt! cx "Colour: " "pick-colour" (list (list "red")))
 ```
 
+## `%prompt-keep!`
+
+```scheme
+(%prompt-keep! cx data)
+```
+
+Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.
+
+Example:
+
+```scheme
+(%prompt-keep! cx (list "notes.txt"))
+```
+
 ## `prompt!`
 
 ```scheme
@@ -44,6 +58,20 @@ Example:
 (prompt-answer cx)
 ```
 
+## `prompt-data`
+
+```scheme
+(prompt-data cx)
+```
+
+Return the strings the prompt kept to hand back with its answer, which are none unless the command was run to receive the answer to a prompt asked with prompt-with-data!.
+
+Example:
+
+```scheme
+(prompt-data cx)
+```
+
 ## `prompt-file!`
 
 ```scheme
@@ -56,4 +84,18 @@ Example:
 
 ```scheme
 (prompt-file! cx "Find file: " "find-file" (buffer-directory cx))
+```
+
+## `prompt-with-data!`
+
+```scheme
+(prompt-with-data! cx label command candidates data)
+```
+
+As prompt!, and keep a list of strings, which prompt-data gives the command that is run with the answer. It carries what the question was about, which another user's question cannot overwrite.
+
+Example:
+
+```scheme
+(prompt-with-data! cx "Sure? " "confirmed" (list "no" "yes") (list "notes.txt"))
 ```

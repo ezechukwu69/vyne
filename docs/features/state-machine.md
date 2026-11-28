@@ -22,6 +22,7 @@ tests.
 | `command.rs` | `Command` and `Registry` |
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
+| `editor/buffers.rs` | [Closing buffers](buffers.md), and saving one a command was not run in |
 | `search.rs`, `isearch.rs`, `scan.rs` | [Incremental search](search.md): its state and jobs, what the editor does for it, and the scanner |
 | `argument.rs` | [The universal argument](arguments.md) |
 | `key.rs` | `Key` and its Emacs notation |
@@ -93,14 +94,18 @@ interrupted.
 
 A `ScriptOutcome` holds changes, a selection and marks for the snapshot it was given,
 messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer, recover and
-discard recovered text, keep killed or copied text and note a yank). It names no author, view or buffer: the core takes those from the call, so a script cannot act as someone else.
+discard recovered text, keep killed or copied text and note a yank, and
+[save or close a buffer](buffers.md) by its number). It names no author or view, and no
+buffer but for those two: the core takes them from the call, so a script cannot act as
+someone else.
 
 - The changes are one transaction, and so one undo step. It is moved past changes made
   since the snapshot. If they touch the same text, or the outcome does not fit the
   text, nothing happens but a message: no messages or actions from it either.
 - Actions follow the changes and act on the buffer the command was given, even if the
-  window has since turned to another. Showing a buffer comes after the others, and only
-  the last such request counts.
+  window has since turned to another. Saving or closing buffers by number comes after
+  those, and showing a buffer after that; only the last request to show counts.
+- If the buffer the command was given has been closed, nothing happens but a message.
 - A script is given the names of the open buffers, so that Scheme decides which to show.
   Vyne's commands ask for it with `display-buffer` (`prelude.scm`), which calls a
   procedure a user can replace; only that file calls the helper under it. Files are still
@@ -150,10 +155,10 @@ serves every session, each user can read what the others were told.
 
 `Opened` gives a new buffer's text, and `Changed` every later change to it with the
 resulting version, whether it came from a command, an undo or an `Edit` event. A server
-can keep clients up to date from these without resending text. `*scratch*` and
-`*messages*` exist from the start, so no `Opened` announces them. Commands change text only
-through `Context::apply` or `Context::revert`, which refuse a read-only buffer and report
-the change.
+can keep clients up to date from these without resending text, and drop its copy on
+`Closed`. The first `*scratch*` and `*messages*` exist from the start, so no `Opened`
+announces them. Commands change text only through `Context::apply` or `Context::revert`,
+which refuse a read-only buffer and report the change.
 
 ## Files
 
@@ -187,8 +192,6 @@ with `AutoSave` and `AutoSaved`.
   way yet to read a file again.
 - A write whose outcome never arrives leaves its buffer unable to save again. Every
   `ReadFile` and `WriteFile` must be answered.
-- Buffers cannot be closed. A session changes buffer only by opening a file or going
-  through the buffers in order.
 - `Event::Edit` trusts its sender: any author or view can be named. Clients of the
   server cannot send it; whatever lets agents send it must check what they claim.
 - A script that never answers leaves its session waiting until the user presses

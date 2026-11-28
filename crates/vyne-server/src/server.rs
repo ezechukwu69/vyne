@@ -702,7 +702,7 @@ impl Core {
             Effect::RunScript(call) => self.runtime.run(*call),
             Effect::InterruptScript { ticket } => self.runtime.interrupt(ticket),
             // Views are taken from the editor's state.
-            Effect::Opened { .. } | Effect::Changed { .. } => {}
+            Effect::Opened { .. } | Effect::Changed { .. } | Effect::Closed { .. } => {}
             Effect::EditRejected { buffer, error } => {
                 eprintln!("vyne: an edit of buffer {} was refused: {error}", buffer.0);
             }

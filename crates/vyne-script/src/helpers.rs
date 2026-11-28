@@ -43,6 +43,30 @@ helpers! {
     Context::show_buffer => "%show-buffer!", "buffers", "cx name",
         "Show the buffer of a name in the window, without asking the display function: see display-buffer. It happens after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.",
         "(%show-buffer! cx \"*scratch*\")";
+    Context::buffer_id => "buffer-id", "buffers", "cx name",
+        "Return the number of the open buffer of a name, or #f if there was none when the command began. A buffer keeps its number while it is open, and no later buffer is given it.",
+        "(buffer-id cx \"*scratch*\")";
+    Context::buffer_name_of => "buffer-name-of", "buffers", "cx id",
+        "Return the name of the open buffer of a number, or #f if there was none when the command began.",
+        "(buffer-name-of cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_file => "buffer-file", "buffers", "cx id",
+        "Return the path of the file of the buffer of a number, or #f if it has none or is not open.",
+        "(buffer-file cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_modified => "buffer-modified?", "buffers", "cx id",
+        "Return whether the buffer of a number had changes not saved when the command began, or #f if it is not open. A buffer without a file counts as changed once typed in.",
+        "(buffer-modified? cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_version => "buffer-version", "buffers", "cx id",
+        "Return how many changes the text of the buffer of a number had when the command began, or #f if it is not open.",
+        "(buffer-version cx (buffer-id cx \"*scratch*\"))";
+    Context::kill_buffer => "kill-buffer!", "buffers", "cx id",
+        "Close the buffer of a number after the command's edits, with its other requests about buffers in the order made. Windows showing it show another. A buffer with a file and unsaved changes is kept, with a message; one being written is closed once that is done; *messages* is never closed, and a new empty *scratch* takes the place of a closed one. A number no buffer had when the command began is an error.",
+        "(let ([id (buffer-id cx \"notes.txt\")]) (if id (kill-buffer! cx id) #f))";
+    Context::discard_buffer => "discard-buffer!", "buffers", "cx id version",
+        "As kill-buffer!, but the unsaved changes are lost with the buffer, if its text still has the version given: see buffer-version. Ask the user first.",
+        "(let ([id (buffer-id cx \"notes.txt\")]) (if id (discard-buffer! cx id (buffer-version cx id)) #f))";
+    Context::save_buffer_by_id => "save-buffer-by-id!", "files", "cx id",
+        "Save the buffer of a number to its file if it has changes, after the command's edits, with its other requests about buffers in the order made. A number no buffer had when the command began is an error.",
+        "(let ([id (buffer-id cx \"notes.txt\")]) (if id (save-buffer-by-id! cx id) #f))";
     Context::buffer_path => "buffer-path", "buffers", "cx",
         "Return the path of the buffer's file, or #f if it has none.",
         "(or (buffer-path cx) \"no file\")";
@@ -109,6 +133,12 @@ helpers! {
     Context::prompt_answer => "prompt-answer", "prompts", "cx",
         "Return what the user answered if the command was run to receive the answer to a prompt, and #f otherwise.",
         "(prompt-answer cx)";
+    Context::prompt_data => "prompt-data", "prompts", "cx",
+        "Return the strings the prompt kept to hand back with its answer, which are none unless the command was run to receive the answer to a prompt asked with prompt-with-data!.",
+        "(prompt-data cx)";
+    Context::keep_with_prompt => "%prompt-keep!", "prompts", "cx data",
+        "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
+        "(%prompt-keep! cx (list \"notes.txt\"))";
     Context::open_file => "open-file!", "files", "cx path",
         "Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.",
         "(open-file! cx \"/etc/hosts\")";

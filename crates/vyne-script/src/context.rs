@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::Custom;
 use vyne_core::{
-    Action, Argument, Candidate, Candidates, ChangeSet, Edit, Join, Previous, PromptRequest,
-    ScriptCall, ScriptOutcome, Selection, SelectionRange, as_stored,
+    Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Edit, Join,
+    Previous, PromptRequest, ScriptCall, ScriptOutcome, Selection, SelectionRange, as_stored,
 };
 
 const ENDED: &str = "this command has ended";
@@ -99,6 +99,80 @@ impl Context {
             run.actions.push(Action::Show(name));
             Ok(())
         })
+    }
+
+    pub(crate) fn buffer_id(self, name: String) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            let mut names = run.call.buffers.iter().zip(&run.call.states);
+            let found = names.find(|(other, _)| **other == name);
+            Ok(found.and_then(|(_, state)| usize::try_from(state.id.0).ok()))
+        })
+    }
+
+    pub(crate) fn buffer_name_of(self, id: isize) -> Result<Option<String>, String> {
+        let id = unsigned(id)?;
+        self.with(|run| Ok(listed(run, id).map(|(name, _)| name.clone())))
+    }
+
+    pub(crate) fn buffer_file(self, id: isize) -> Result<Option<String>, String> {
+        let id = unsigned(id)?;
+        self.with(|run| {
+            let path = listed(run, id).and_then(|(_, state)| state.path.as_ref());
+            Ok(path.map(|path| path.to_string_lossy().into_owned()))
+        })
+    }
+
+    pub(crate) fn buffer_modified(self, id: isize) -> Result<bool, String> {
+        let id = unsigned(id)?;
+        self.with(|run| Ok(listed(run, id).is_some_and(|(_, state)| state.modified)))
+    }
+
+    pub(crate) fn buffer_version(self, id: isize) -> Result<Option<usize>, String> {
+        let id = unsigned(id)?;
+        self.with(|run| {
+            let version = listed(run, id).map(|(_, state)| state.version);
+            Ok(version.and_then(|version| usize::try_from(version).ok()))
+        })
+    }
+
+    pub(crate) fn kill_buffer(self, id: isize) -> Result<(), String> {
+        self.act_on(id, |buffer| Action::KillBuffer {
+            buffer,
+            discard: None,
+        })
+    }
+
+    pub(crate) fn discard_buffer(self, id: isize, version: isize) -> Result<(), String> {
+        let version = unsigned(version)? as u64;
+        self.act_on(id, |buffer| Action::KillBuffer {
+            buffer,
+            discard: Some(version),
+        })
+    }
+
+    pub(crate) fn save_buffer_by_id(self, id: isize) -> Result<(), String> {
+        self.act_on(id, Action::SaveBuffer)
+    }
+
+    /// Asks for something to be done to a buffer that was open when the command began.
+    fn act_on(&self, id: isize, action: impl FnOnce(BufferId) -> Action) -> Result<(), String> {
+        let id = unsigned(id)?;
+        self.with(|run| {
+            let Some((_, state)) = listed(run, id) else {
+                return Err(format!("there is no buffer numbered {id}"));
+            };
+            let action = action(state.id);
+            run.actions.push(action);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn prompt_data(self) -> Result<Vec<String>, String> {
+        self.with(|run| Ok(run.call.answer_data.clone()))
+    }
+
+    pub(crate) fn keep_with_prompt(self, data: Vec<String>) -> Result<(), String> {
+        self.act(Action::PromptData(data))
     }
 
     pub(crate) fn buffer_path(self) -> Result<Option<String>, String> {
@@ -516,6 +590,12 @@ fn push_titlecase(to: &mut String, c: char) {
             to.push(next);
         }
     }
+}
+
+/// The open buffer of this number, with its name.
+fn listed(run: &Run, id: usize) -> Option<(&String, &BufferState)> {
+    let mut buffers = run.call.buffers.iter().zip(&run.call.states);
+    buffers.find(|(_, state)| state.id.0 == id as u64)
 }
 
 fn unsigned(number: isize) -> Result<usize, String> {

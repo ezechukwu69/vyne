@@ -307,7 +307,8 @@ concurrent edits are easy to get subtly wrong, and every key press depends on th
 Scheme runtime. Keep features minimal.
 
 **Current state (2026-11-28):** 16 of 23 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest features: [numeric arguments, the mark ring and
+merged into `main`. Latest features: [killing and saving
+buffers](docs/features/buffers.md), [numeric arguments, the mark ring and
 `C-l`](docs/features/arguments.md), [incremental search](docs/features/search.md), which
 runs off the editor's thread, [transposing and case
 keys](docs/features/case-and-order.md), [themes and settings](docs/features/style.md) in
@@ -377,7 +378,8 @@ the remaining basic keys. Designed, not started: the mode line.
       so that the display rules of M2 apply to all of them (partly: commands that show a
       buffer by name call `display-buffer`, whose procedure can be replaced; files being
       opened are shown by the core, because running Scheme when a read ends would make
-      one session wait on another's script)
+      one session wait on another's script; so is what a window shows after its buffer
+      is killed)
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start (partly:
       [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the
@@ -386,9 +388,10 @@ the remaining basic keys. Designed, not started: the mode line.
 - [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
       client, with the mark, its ring and the region, kill and yank, movement by word
       and page, [numeric arguments and recentring](docs/features/arguments.md),
-      transposing, [case changes](docs/features/case-and-order.md) and `TAB`; still no
-      going to a line (it needs a prompt that takes free text, which the core lacks),
-      `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
+      transposing, [case changes](docs/features/case-and-order.md), `TAB`, and
+      [killing buffers and saving several](docs/features/buffers.md) (`C-x k`, `C-x s`,
+      each answer followed by `RET`); still no going to a line (it needs a prompt that
+      takes free text, which the core lacks), `C-x C-w` or system clipboard)
 - [x] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is

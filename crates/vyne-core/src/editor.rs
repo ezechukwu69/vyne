@@ -29,6 +29,9 @@ use crate::selection::{Selection, SelectionRange};
 use crate::style::{Style, StyleChange};
 use crate::text::Text;
 
+/// Closing buffers, and saving one a command was not run in.
+mod buffers;
+
 /// One client's connection to the editor, which may outlive any one link to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SessionId(pub u64);
@@ -193,6 +196,9 @@ pub enum Effect {
     /// A buffer's text changed. Applying every such change in order to a copy of
     /// the text keeps the copy equal to the buffer.
     Changed { buffer: BufferId, applied: Applied },
+    /// A buffer was killed. Nothing more is said of it, and its number is not used
+    /// again.
+    Closed { buffer: BufferId },
     /// Show text in a session's message area.
     Message { session: SessionId, text: String },
     /// An [`Event::Edit`] changed nothing.
@@ -226,6 +232,8 @@ pub struct OpenBuffer {
     stamp: Option<FileStamp>,
     /// The write under way, if any.
     writing: Option<RequestId>,
+    /// The kill that waits for that write.
+    doomed: Option<buffers::Doomed>,
     /// Whether only the editor itself changes the text.
     read_only: bool,
     /// Text an earlier run kept for the file, neither saved nor discarded since.
@@ -287,6 +295,8 @@ pub struct Window {
     /// Views whose cursors are the places marked before, latest first, for each
     /// buffer that has any. See [`MARKS`].
     pub(crate) rings: BTreeMap<BufferId, VecDeque<ViewId>>,
+    /// The buffers shown before this one that are still open, the latest last.
+    pub(crate) previous: Vec<BufferId>,
 }
 
 /// How many earlier marks a window keeps for each buffer.
@@ -357,6 +367,8 @@ struct Running {
     /// The argument it was given, which a question it asks keeps and a command
     /// it runs gets.
     argument: Option<Argument>,
+    /// Whether that buffer has been killed since.
+    killed: bool,
 }
 
 /// Input that arrived while a script ran.
@@ -613,8 +625,9 @@ enum Asked<'a> {
     Nothing,
     /// Text being typed.
     Typed(&'a str),
-    /// The answer to a prompt the command opened, or was named by.
-    Answer(&'a str),
+    /// The answer to a prompt the command opened, or was named by, and what the
+    /// prompt kept to hand back with it.
+    Answer(&'a str, &'a [String]),
 }
 
 /// What a command asks of the open prompt, which needs the whole editor.
@@ -645,6 +658,8 @@ pub(crate) struct Write {
 struct Read {
     path: PathBuf,
     waiting: Vec<SessionId>,
+    /// The files of buffers killed since the read was asked for.
+    outdated: Vec<PathBuf>,
 }
 
 pub struct Editor {
@@ -1143,6 +1158,7 @@ impl Editor {
             base,
             group,
             argument,
+            killed,
         } = running;
         let state = self
             .sessions
@@ -1156,7 +1172,12 @@ impl Editor {
             _ => match self.buffers.get_mut(&buffer_id) {
                 Some(open) => (open, &mut state.window),
                 None => {
-                    let text = format!("{command} did nothing: its prompt has closed");
+                    let gone = if killed {
+                        "its buffer was killed"
+                    } else {
+                        "its prompt has closed"
+                    };
+                    let text = format!("{command} did nothing: {gone}");
                     effects.push(Effect::Message { session, text });
                     return;
                 }
@@ -1242,8 +1263,17 @@ impl Editor {
         // What needs the whole editor comes after the rest.
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
         let mut cursor_row = None;
+        let (mut of_buffers, mut kept) = (Vec::new(), Vec::new());
         for action in actions {
             let action = match action {
+                Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
+                    of_buffers.push(action);
+                    continue;
+                }
+                Action::PromptData(data) => {
+                    kept = data;
+                    continue;
+                }
                 Action::Show(name) => {
                     shown = Some(name);
                     continue;
@@ -1326,10 +1356,23 @@ impl Editor {
                 | Action::Copy(_)
                 | Action::Yanked(_)
                 | Action::Recentered(_)
-                | Action::ShowCursorAt(_) => unreachable!("taken above"),
+                | Action::ShowCursorAt(_)
+                | Action::SaveBuffer(_)
+                | Action::KillBuffer { .. }
+                | Action::PromptData(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
+            }
+        }
+        // In the order asked, so that a buffer can be saved and then killed.
+        for action in of_buffers {
+            match action {
+                Action::SaveBuffer(id) => self.save_buffer(session, id, effects),
+                Action::KillBuffer { buffer, discard } => {
+                    self.kill_buffer(session, buffer, discard, effects);
+                }
+                _ => unreachable!("only these are kept for here"),
             }
         }
         if let Some(name) = shown {
@@ -1351,10 +1394,16 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
         }
-        if let Some(request) = asked
-            && let Err(text) = self.open_prompt(session, request, argument)
-        {
-            effects.push(Effect::Message { session, text });
+        if let Some(request) = asked {
+            match self.open_prompt(session, request, argument) {
+                Ok(()) => {
+                    let state = self.sessions.get_mut(&session);
+                    if let Some(prompt) = state.and_then(|state| state.prompt.as_mut()) {
+                        prompt.data = kept;
+                    }
+                }
+                Err(text) => effects.push(Effect::Message { session, text }),
+            }
         }
         match cursor_row {
             Some(row) => self.show_cursor_at(session, row),
@@ -1382,6 +1431,7 @@ impl Editor {
             goal: None,
             mark_active: false,
             rings: BTreeMap::new(),
+            previous: Vec::new(),
         };
         self.next_view += 3;
         let scratch = &mut self
@@ -1467,6 +1517,7 @@ impl Editor {
             goal: None,
             mark_active: false,
             rings: BTreeMap::new(),
+            previous: Vec::new(),
         };
         self.next_view += 3;
         let mut buffer = Buffer::new(Text::from(initial.as_str()), FileFormat::default());
@@ -1492,6 +1543,7 @@ impl Editor {
                 path: None,
                 stamp: None,
                 writing: None,
+                doomed: None,
                 read_only: false,
                 recovery: None,
                 recovered: false,
@@ -1500,6 +1552,7 @@ impl Editor {
             },
             window,
             files,
+            data: Vec::new(),
             listing: None,
             candidates,
             matching: Vec::new(),
@@ -1658,11 +1711,12 @@ impl Editor {
                 };
                 let command = prompt.command.clone();
                 let argument = prompt.argument;
+                let data = std::mem::take(&mut prompt.data);
                 self.close_prompt(session, effects);
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.argument = argument;
                 }
-                self.run(session, &command, Asked::Answer(&value), effects);
+                self.run(session, &command, Asked::Answer(&value, &data), effects);
             }
         }
     }
@@ -1853,10 +1907,15 @@ impl Editor {
     }
 
     fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
-        let (input, answer) = match asked {
-            Asked::Nothing => (None, None),
-            Asked::Typed(text) => (Some(text), None),
-            Asked::Answer(text) => (None, Some(text)),
+        let (input, answer, data) = match asked {
+            Asked::Nothing => (None, None, &[][..]),
+            Asked::Typed(text) => (Some(text), None, &[][..]),
+            Asked::Answer(text, data) => (None, Some(text), data),
+        };
+        // Only a script is told of the buffers, which takes the whole editor.
+        let states = match self.registry.get(name).map(|command| &command.run) {
+            Some(Run::Script) => self.buffer_states(),
+            _ => Vec::new(),
         };
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
@@ -1943,6 +2002,7 @@ impl Editor {
                     base: snapshot.version,
                     group,
                     argument,
+                    killed: false,
                 });
                 effects.push(Effect::RunScript(Box::new(ScriptCall {
                     ticket,
@@ -1962,6 +2022,8 @@ impl Editor {
                     buffers,
                     commands,
                     answer: answer.map(str::to_owned),
+                    answer_data: data.to_vec(),
+                    states,
                     mark: open.buffer.selection(window.mark).cloned(),
                     mark_active: window.mark_active,
                     kills: state.kills.entries(),
@@ -2032,6 +2094,7 @@ impl Editor {
             Read {
                 path: path.clone(),
                 waiting: vec![session],
+                outdated: Vec::new(),
             },
         );
         effects.push(Effect::ReadFile { request, path });
@@ -2052,6 +2115,15 @@ impl Editor {
         let Some(read) = self.reads.remove(&request) else {
             return;
         };
+        // Its buffer was killed meanwhile, so what was read may be from before that
+        // buffer's last save.
+        if let Ok(loaded) = &result
+            && read.outdated.contains(&loaded.path)
+            && self.buffer_of(&loaded.path).is_none()
+        {
+            self.read_again(read, effects);
+            return;
+        }
         let Loaded {
             path,
             file,
@@ -2134,6 +2206,7 @@ impl Editor {
             .path
             .clone()
             .expect("only a buffer with a path is written");
+        let written = result.is_ok();
         let text = match result {
             Ok(stamp) => {
                 open.stamp = Some(stamp);
@@ -2153,6 +2226,7 @@ impl Editor {
                 format!("cannot write {}: {error}", path.display())
             }
         };
+        let told = effects.len();
         effects.push(Effect::Message {
             session: write.session,
             text,
@@ -2169,6 +2243,23 @@ impl Editor {
                 &mut self.next_request,
                 effects,
             );
+        }
+        // A kill that waited for the file to be written happens now, if it was and
+        // no further write has begun.
+        if open.writing.is_none()
+            && let Some(doomed) = open.doomed.take()
+        {
+            if written {
+                self.kill_buffer(doomed.session, write.buffer, doomed.discard, effects);
+            } else {
+                // Before why the write failed, which is the message to leave shown.
+                let text = format!("{} was not killed", open.name);
+                let session = doomed.session;
+                effects.insert(told, Effect::Message { session, text });
+            }
+            if !self.buffers.contains_key(&write.buffer) {
+                return;
+            }
         }
         // A saved buffer needs its copy no longer.
         if self.buffers[&write.buffer].buffer.is_modified() {
@@ -2250,12 +2341,19 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        let left = state.window.buffer;
+        if left != id {
+            state.window.mark_active = false;
+            let previous = &mut state.window.previous;
+            previous.retain(|&earlier| earlier != left && earlier != id);
+            // A buffer being killed is gone already, and is not to come back to.
+            if self.buffers.contains_key(&left) {
+                previous.push(left);
+            }
+        }
         let open = self.buffers.get_mut(&id).expect("the buffer is open");
         open.buffer.attach_view(state.window.view);
         open.buffer.attach_view(state.window.anchor);
-        if state.window.buffer != id {
-            state.window.mark_active = false;
-        }
         state.window.buffer = id;
         state.window.goal = None;
         state.typing = None;
@@ -2287,6 +2385,7 @@ impl Editor {
                 path,
                 stamp: None,
                 writing: None,
+                doomed: None,
                 read_only: false,
                 recovery: None,
                 recovered: false,
@@ -2364,26 +2463,7 @@ fn discard_recovery(context: &mut Context<'_>) -> Result<(), CommandError> {
 }
 
 pub(crate) fn save(context: &mut Context<'_>, overwrite: bool) -> Result<(), CommandError> {
-    if context.open.path.is_none() {
-        return Err(CommandError(format!(
-            "{} has no file to save to",
-            context.open.name
-        )));
-    }
-    if let Some(write) = context
-        .open
-        .writing
-        .and_then(|request| context.writes.get_mut(&request))
-    {
-        let overwrite = overwrite || write.again.is_some_and(|(_, before)| before);
-        write.again = Some((context.session, overwrite));
-        return Ok(());
-    }
-    if !overwrite && !context.open.buffer.is_modified() {
-        context.message("(No changes need to be saved)");
-        return Ok(());
-    }
-    start_write(
+    request_save(
         context.buffer_id,
         context.open,
         context.session,
@@ -2391,6 +2471,42 @@ pub(crate) fn save(context: &mut Context<'_>, overwrite: bool) -> Result<(), Com
         context.writes,
         context.next_request,
         context.effects,
+    )
+}
+
+fn request_save(
+    buffer: BufferId,
+    open: &mut OpenBuffer,
+    session: SessionId,
+    overwrite: bool,
+    writes: &mut BTreeMap<RequestId, Write>,
+    next_request: &mut u64,
+    effects: &mut Vec<Effect>,
+) -> Result<(), CommandError> {
+    if open.path.is_none() {
+        return Err(CommandError(format!(
+            "{} has no file to save to",
+            open.name
+        )));
+    }
+    if let Some(write) = open.writing.and_then(|request| writes.get_mut(&request)) {
+        let overwrite = overwrite || write.again.is_some_and(|(_, before)| before);
+        write.again = Some((session, overwrite));
+        return Ok(());
+    }
+    if !overwrite && !open.buffer.is_modified() {
+        let text = "(No changes need to be saved)".to_owned();
+        effects.push(Effect::Message { session, text });
+        return Ok(());
+    }
+    start_write(
+        buffer,
+        open,
+        session,
+        overwrite,
+        writes,
+        next_request,
+        effects,
     );
     Ok(())
 }

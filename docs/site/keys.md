@@ -120,6 +120,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `save-buffer` | `C-x C-s` | Save the buffer to its file. |
 | `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
+| `save-some-buffers` | `C-x s` | Save buffers that have files and unsaved changes, asking about each. |
 | `recover-this-file` | `C-x M-r` | Put back the unsaved changes an earlier run of the server kept for this file. |
 | `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
 
@@ -130,6 +131,9 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
 | `next-buffer` | `C-x <right>` | Show the buffer opened after this one, or the first after the last. |
 | `previous-buffer` | `C-x <left>` | Show the buffer opened before this one, or the last before the first. |
+| `kill-buffer` | `C-x k` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
+
+[Killing and saving buffers](buffers.md) explains the questions asked.
 
 ## Prompts
 
