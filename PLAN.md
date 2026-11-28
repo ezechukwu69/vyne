@@ -213,8 +213,7 @@ M2, the M3, M4, M7 and M14 tracks can run in parallel.
 
 **Risk:** a spike fails and no candidate fits, which delays M1.
 
-- [ ] Cargo workspace, formatting, lints, tests and CI (written and passing locally;
-      CI has not run on GitHub)
+- [x] Cargo workspace, formatting, lints, tests and CI
 - [x] Steel spike (section 1.5) and written decision
 - [x] GPUI spike: window, large scrolling text view, IME input (input methods exercised
       through code; a manual check with a real one is outstanding)

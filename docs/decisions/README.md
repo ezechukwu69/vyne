@@ -29,6 +29,11 @@ the build directory `target/spikes`.
 All results here were recorded on 2026-11-28 on one Apple M2 laptop running macOS 26.
 Timings vary between runs. Nothing has been measured on Linux.
 
+## CI
+
+The workflow first passed on GitHub's macOS and Ubuntu runners on 2026-11-28, at commit
+`95c5752` ([run](https://github.com/ezechukwu69/vyne/actions/runs/46104496480)).
+
 ## Checks that need a person
 
 Build with `spikes/gpui/run.sh` first.
@@ -43,9 +48,7 @@ Build with `spikes/gpui/run.sh` first.
 
 ## Not yet demonstrated
 
-- CI has never run on GitHub, because nothing had been pushed when this was written. The
-  workflow's check, `scripts/check.sh`, passes with Rust 1.100.0 on macOS and in a
-  Linux (aarch64) container. GitHub's runners have not been tried, and the workflow
-  file has been parsed as YAML but not linted.
 - The two manual checks above.
+- CI runs only `scripts/check.sh` for the main workspace, on macOS and Linux. It does
+  not build or run the spikes.
 - The Steel patches have only been through short soaks on one machine.
