@@ -1,83 +1,55 @@
-# Apple M2, Darwin 25.6.0, rustc 1.100.0 (0ef1bc386 2026-11-09)
+# Apple M2, Darwin 25.6.0, rustc 1.100.0 (0ef1bc386 2026-11-09) (Homebrew)
 ## Run 1
 ropey 1.6.1          differential: 120000 edits matched String, 2400 full-text checks
 ropey 2.0.0-beta.1   differential: 120000 edits matched String, 2400 full-text checks
-zed rope             differential: 120000 edits matched String, 2400 full-text checks
 --- ropey 1.6.1
-load 99 MB from file        : 66ms, heap 113 MB, 1492538 lines
-snapshot (clone)            : p50=0.0ns p99=42.0ns max=84.0ns
-random edit                 : p50=416.0ns p99=1.8µs max=44.6µs
-edit with snapshots held    : p50=1.4µs p99=6.5µs max=59.6µs, +6435 bytes per retained version
-byte to line and UTF-16     : p50=292.0ns p99=458.0ns max=15.0µs
-edit while 4 threads read   : p50=1.0µs p99=5.9µs max=8.2ms, 126 snapshots verified
+load 99 MB from file        : 98ms, heap 113 MB, 1492538 lines
+snapshot (clone)            : p50=41.0ns p99=42.0ns max=84.0ns
+random edit                 : p50=416.0ns p99=1.8µs max=915.2µs
+edit with snapshots held    : p50=2.0µs p99=17.3µs max=1.2ms, +6435 bytes per retained version
+byte to line and UTF-16     : p50=292.0ns p99=417.0ns max=41.3µs
+edit while 4 threads read   : p50=1.1µs p99=6.8µs max=41.0ms, 131 snapshots verified
 --- ropey 2.0.0-beta.1
-load 99 MB from file        : 72ms, heap 111 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=250.0ns
-random edit                 : p50=333.0ns p99=1.8µs max=51.2µs
-edit with snapshots held    : p50=1.2µs p99=5.2µs max=45.7µs, +6071 bytes per retained version
-byte to line and UTF-16     : p50=208.0ns p99=292.0ns max=20.6µs
-edit while 4 threads read   : p50=1.3µs p99=12.0µs max=92.8ms, 119 snapshots verified
---- zed rope
-load 99 MB from file        : 75ms, heap 233 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=125.0ns
-random edit                 : p50=25.2µs p99=45.9µs max=11.6ms
-edit with snapshots held    : p50=45.8µs p99=316.3µs max=6.1ms, +100340 bytes per retained version
-byte to line and UTF-16     : p50=166.0ns p99=292.0ns max=20.2µs
-edit while 4 threads read   : p50=46.4µs p99=579.3µs max=59.1ms, 84 snapshots verified
+load 99 MB from file        : 68ms, heap 111 MB, 1492538 lines
+snapshot (clone)            : p50=41.0ns p99=42.0ns max=6.7µs
+random edit                 : p50=333.0ns p99=1.8µs max=540.0µs
+edit with snapshots held    : p50=1.2µs p99=4.2µs max=1.4ms, +6071 bytes per retained version
+byte to line and UTF-16     : p50=208.0ns p99=292.0ns max=5.8µs
+edit while 4 threads read   : p50=1.2µs p99=7.1µs max=83.5ms, 140 snapshots verified
 --- ropey 2 tracks both line kinds: LF lines=2 LF_CR lines=3
 ## Run 2
 ropey 1.6.1          differential: 120000 edits matched String, 2400 full-text checks
 ropey 2.0.0-beta.1   differential: 120000 edits matched String, 2400 full-text checks
-zed rope             differential: 120000 edits matched String, 2400 full-text checks
 --- ropey 1.6.1
-load 99 MB from file        : 69ms, heap 113 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=125.0ns
-random edit                 : p50=416.0ns p99=1.8µs max=46.2µs
-edit with snapshots held    : p50=1.2µs p99=3.8µs max=15.0µs, +6435 bytes per retained version
-byte to line and UTF-16     : p50=292.0ns p99=458.0ns max=21.2µs
-edit while 4 threads read   : p50=1.2µs p99=6.0µs max=55.7ms, 144 snapshots verified
---- ropey 2.0.0-beta.1
-load 99 MB from file        : 64ms, heap 111 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=208.0ns
-random edit                 : p50=333.0ns p99=1.7µs max=31.2µs
-edit with snapshots held    : p50=1.2µs p99=3.9µs max=28.7µs, +6071 bytes per retained version
-byte to line and UTF-16     : p50=208.0ns p99=292.0ns max=17.0µs
-edit while 4 threads read   : p50=1.1µs p99=7.4µs max=24.0ms, 109 snapshots verified
---- zed rope
-load 99 MB from file        : 78ms, heap 233 MB, 1492538 lines
+load 99 MB from file        : 65ms, heap 113 MB, 1492538 lines
 snapshot (clone)            : p50=41.0ns p99=42.0ns max=84.0ns
-random edit                 : p50=25.4µs p99=46.0µs max=319.0µs
-edit with snapshots held    : p50=38.6µs p99=176.3µs max=15.2ms, +100340 bytes per retained version
-byte to line and UTF-16     : p50=166.0ns p99=333.0ns max=23.7µs
-edit while 4 threads read   : p50=43.2µs p99=220.9µs max=7.8ms, 125 snapshots verified
+random edit                 : p50=417.0ns p99=1.8µs max=192.4µs
+edit with snapshots held    : p50=1.3µs p99=4.5µs max=32.8µs, +6435 bytes per retained version
+byte to line and UTF-16     : p50=292.0ns p99=417.0ns max=13.7µs
+edit while 4 threads read   : p50=1.2µs p99=5.6µs max=30.9ms, 139 snapshots verified
+--- ropey 2.0.0-beta.1
+load 99 MB from file        : 65ms, heap 111 MB, 1492538 lines
+snapshot (clone)            : p50=41.0ns p99=42.0ns max=166.0ns
+random edit                 : p50=333.0ns p99=1.7µs max=157.6µs
+edit with snapshots held    : p50=1.2µs p99=4.6µs max=40.4µs, +6071 bytes per retained version
+byte to line and UTF-16     : p50=208.0ns p99=333.0ns max=6.0µs
+edit while 4 threads read   : p50=1.2µs p99=8.2µs max=18.5ms, 138 snapshots verified
 --- ropey 2 tracks both line kinds: LF lines=2 LF_CR lines=3
 ## Run 3
 ropey 1.6.1          differential: 120000 edits matched String, 2400 full-text checks
 ropey 2.0.0-beta.1   differential: 120000 edits matched String, 2400 full-text checks
-zed rope             differential: 120000 edits matched String, 2400 full-text checks
 --- ropey 1.6.1
-load 99 MB from file        : 67ms, heap 113 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=12.5µs
-random edit                 : p50=416.0ns p99=1.6µs max=27.0µs
-edit with snapshots held    : p50=1.2µs p99=3.7µs max=20.5µs, +6435 bytes per retained version
-byte to line and UTF-16     : p50=292.0ns p99=417.0ns max=25.1µs
-edit while 4 threads read   : p50=1.0µs p99=4.6µs max=12.0ms, 185 snapshots verified
+load 99 MB from file        : 76ms, heap 113 MB, 1492538 lines
+snapshot (clone)            : p50=0.0ns p99=42.0ns max=125.0ns
+random edit                 : p50=417.0ns p99=1.8µs max=77.2µs
+edit with snapshots held    : p50=1.3µs p99=4.2µs max=30.9µs, +6435 bytes per retained version
+byte to line and UTF-16     : p50=292.0ns p99=417.0ns max=38.2µs
+edit while 4 threads read   : p50=1.2µs p99=6.2µs max=21.4ms, 124 snapshots verified
 --- ropey 2.0.0-beta.1
-load 99 MB from file        : 67ms, heap 111 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=167.0ns
-random edit                 : p50=333.0ns p99=1.6µs max=40.8µs
-edit with snapshots held    : p50=1.1µs p99=4.9µs max=32.7µs, +6071 bytes per retained version
-byte to line and UTF-16     : p50=208.0ns p99=333.0ns max=20.4µs
-edit while 4 threads read   : p50=1.2µs p99=6.8µs max=35.4ms, 148 snapshots verified
---- zed rope
-load 99 MB from file        : 75ms, heap 233 MB, 1492538 lines
-snapshot (clone)            : p50=41.0ns p99=42.0ns max=1.0µs
-random edit                 : p50=24.1µs p99=42.1µs max=11.7ms
-edit with snapshots held    : p50=34.6µs p99=86.3µs max=644.3µs, +100340 bytes per retained version
-byte to line and UTF-16     : p50=166.0ns p99=292.0ns max=25.3µs
-edit while 4 threads read   : p50=47.8µs p99=909.0µs max=23.7ms, 77 snapshots verified
+load 99 MB from file        : 133ms, heap 111 MB, 1492538 lines
+snapshot (clone)            : p50=41.0ns p99=42.0ns max=8.0µs
+random edit                 : p50=334.0ns p99=1.9µs max=1.5ms
+edit with snapshots held    : p50=1.3µs p99=4.3µs max=58.7µs, +6071 bytes per retained version
+byte to line and UTF-16     : p50=208.0ns p99=333.0ns max=88.2µs
+edit while 4 threads read   : p50=1.2µs p99=7.7µs max=68.8ms, 100 snapshots verified
 --- ropey 2 tracks both line kinds: LF lines=2 LF_CR lines=3
-## Batched edits
-zed rope, 10000 edits in 99 MB, run 1: separate=224.0ms one pass=180.3ms
-zed rope, 10000 edits in 99 MB, run 2: separate=207.8ms one pass=67.4ms
-zed rope, 10000 edits in 99 MB, run 3: separate=209.4ms one pass=67.5ms

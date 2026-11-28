@@ -7,9 +7,10 @@ code and output behind it.
 |---|---|---|
 | [0001](0001-scheme-runtime.md) | One shared Steel engine for all threads, with two collector patches | Accepted with risks to review |
 | [0002](0002-gpui.md) | Official GPUI from Zed's `main` branch | Accepted (chosen by the project owner) |
-| [0003](0003-text-rope.md) | Zed's `rope` behind a Vyne text module; Vyne is GPL-3.0-or-later | Accepted |
+| [0003](0003-text-rope.md) | `ropey` 2 behind a Vyne text module | Accepted |
 | [0004](0004-wire-protocol.md) | Length-prefixed MessagePack over an owner-only Unix socket | Accepted |
 | [0005](0005-embedded-browser.md) | GPUI `NativeView` makes M12 feasible on macOS | Accepted for macOS; other platforms open |
+| [0006](0006-license.md) | Source-available: Apache-2.0 with the Commons Clause | Accepted (chosen by the project owner) |
 
 ## Reproducing the evidence
 
@@ -21,7 +22,7 @@ the build directory `target/spikes`.
 | `spikes/steel/run.sh` | `results-sync.txt`, `results-nosync.txt` | About 10 minutes; peaks near 3 GB of memory |
 | `spikes/steel/check-patched.sh` | `results-patched.txt` | The chosen configuration, with controls; about 20 minutes |
 | `spikes/steel/check-upstream.sh` | `results-master.txt` | Fetches Steel from GitHub |
-| `spikes/ropey/run.sh` | `results.txt` | Rust 1.100 or newer; writes and removes a 100 MB file |
+| `spikes/ropey/run.sh` | `results.txt` | Writes and removes a 100 MB file |
 | `spikes/protocol/run.sh` | `results.txt` | |
 | `spikes/gpui/run.sh` | `results.txt` | macOS; Rust 1.100 or newer; opens windows without taking focus |
 | `spikes/gpui/check-pins.sh` | `results-pins.txt` | |

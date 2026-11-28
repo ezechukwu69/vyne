@@ -1,6 +1,5 @@
 #!/bin/sh
-# Runs the text storage spike and records the output in results.txt. Needs Rust 1.100
-# or newer for Zed's rope.
+# Runs the text storage spike and records the output in results.txt.
 cd "$(dirname "$0")" || exit 1
 cargo build --release --locked -q || exit 1
 {
@@ -10,6 +9,4 @@ cargo build --release --locked -q || exit 1
         echo "## Run $run"
         ../../target/spikes/release/ropey-spike
     done
-    echo "## Batched edits"
-    ../../target/spikes/release/ropey-spike batch
 } 2>&1 | sed "s|$HOME|~|g" | tee results.txt

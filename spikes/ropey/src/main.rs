@@ -1,6 +1,5 @@
-//! Compares Zed's rope with ropey 1.6.1 and 2.0.0-beta.1 for what Vyne needs: a
-//! correct text buffer whose snapshots can be read on other threads while it is
-//! edited.
+//! Compares ropey 1.6.1 with 2.0.0-beta.1 for what Vyne needs: a correct text
+//! buffer whose snapshots can be read on other threads while it is edited.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs::File;
@@ -34,7 +33,6 @@ const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<ropey1::Rope>();
     assert_send_sync::<ropey2::Rope>();
-    assert_send_sync::<zed_rope::Rope>();
 };
 
 /// Deterministic pseudo-random numbers (xorshift).
@@ -49,11 +47,9 @@ impl Rng {
     }
 }
 
-/// The operations the spike needs, in byte offsets, over any of the ropes.
+/// The operations the spike needs, in byte offsets, over either version.
 trait Buffer: Clone + Send + Sync + 'static {
     const NAME: &'static str;
-    /// Whether a CR that is not followed by LF ends a line.
-    const LONE_CR_ENDS_LINE: bool = true;
     fn load(path: &str) -> Self;
     fn from_text(text: &str) -> Self;
     fn bytes_len(&self) -> usize;
@@ -61,7 +57,6 @@ trait Buffer: Clone + Send + Sync + 'static {
     fn remove_range(&mut self, start: usize, end: usize);
     fn floor_boundary(&self, byte: usize) -> usize;
     fn text(&self) -> String;
-    /// Line number, counting as `LONE_CR_ENDS_LINE` says.
     fn line_of(&self, byte: usize) -> usize;
     fn utf16_of(&self, byte: usize) -> usize;
     fn line_count(&self) -> usize;
@@ -137,49 +132,11 @@ impl Buffer for ropey2::Rope {
     }
 }
 
-impl Buffer for zed_rope::Rope {
-    const NAME: &'static str = "zed rope";
-    const LONE_CR_ENDS_LINE: bool = false;
-    fn load(path: &str) -> Self {
-        Self::from(std::fs::read_to_string(path).unwrap())
-    }
-    fn from_text(text: &str) -> Self {
-        Self::from(text)
-    }
-    fn bytes_len(&self) -> usize {
-        self.len()
-    }
-    fn insert_at(&mut self, byte: usize, text: &str) {
-        self.replace(byte..byte, text);
-    }
-    fn remove_range(&mut self, start: usize, end: usize) {
-        self.replace(start..end, "");
-    }
-    fn floor_boundary(&self, byte: usize) -> usize {
-        self.floor_char_boundary(byte)
-    }
-    fn text(&self) -> String {
-        self.to_string()
-    }
-    fn line_of(&self, byte: usize) -> usize {
-        self.offset_to_point(byte).row as usize
-    }
-    fn utf16_of(&self, byte: usize) -> usize {
-        self.offset_to_offset_utf16(byte).0
-    }
-    fn line_count(&self) -> usize {
-        self.max_point().row as usize + 1
-    }
-}
-
-/// Reference answer for `line_of`: LF and CRLF each end one line, and so does a
-/// lone CR if `lone_cr` is set.
-fn reference_line(text: &str, byte: usize, lone_cr: bool) -> usize {
+/// Reference answer for `line_of`: LF, CRLF and a lone CR each end one line.
+fn reference_line(text: &str, byte: usize) -> usize {
     let bytes = text.as_bytes();
     (0..byte)
-        .filter(|&i| {
-            bytes[i] == b'\n' || (lone_cr && bytes[i] == b'\r' && bytes.get(i + 1) != Some(&b'\n'))
-        })
+        .filter(|&i| bytes[i] == b'\n' || (bytes[i] == b'\r' && bytes.get(i + 1) != Some(&b'\n')))
         .count()
 }
 
@@ -220,7 +177,7 @@ fn differential<B: Buffer>(seeds: u64, steps: usize) {
             assert_eq!(rope.bytes_len(), model.len(), "seed {seed} step {step}");
             assert_eq!(
                 rope.line_of(probe),
-                reference_line(&model, probe, B::LONE_CR_ENDS_LINE),
+                reference_line(&model, probe),
                 "line, seed {seed} step {step} byte {probe}"
             );
             assert_eq!(
@@ -358,57 +315,9 @@ fn bench<B: Buffer>(path: &str) {
     );
 }
 
-/// Applying many edits at once, as replace-all or multiple cursors would: one
-/// `replace` call per edit against one pass of a cursor over the old rope.
-fn batched_edits() {
-    const EDITS: usize = 10_000;
-    let line = "    let value = compute(input, \"héllo 🦀\"); // a line of source\n";
-    let lines = 100_000_000 / line.len();
-    let original = zed_rope::Rope::from(line.repeat(lines).as_str());
-    let column = line.find("value").unwrap();
-    let ranges: Vec<_> = (0..EDITS)
-        .map(|i| {
-            let start = i * (lines / EDITS) * line.len() + column;
-            start..start + "value".len()
-        })
-        .collect();
-
-    for run in 1..=3 {
-        let t = Instant::now();
-        let mut one_by_one = original.clone();
-        // From the end, so that earlier ranges stay valid.
-        for range in ranges.iter().rev() {
-            one_by_one.replace(range.clone(), "result");
-        }
-        let separate = t.elapsed();
-
-        let t = Instant::now();
-        let mut batched = zed_rope::Rope::new();
-        let mut cursor = original.cursor(0);
-        for range in &ranges {
-            batched.append(cursor.slice(range.start));
-            batched.push("result");
-            cursor.seek_forward(range.end);
-        }
-        batched.append(cursor.suffix());
-        let one_pass = t.elapsed();
-
-        assert_eq!(batched.len(), original.len() + EDITS);
-        assert_eq!(batched.to_string(), one_by_one.to_string());
-        println!(
-            "zed rope, {EDITS} edits in {} MB, run {run}: separate={separate:.1?} one pass={one_pass:.1?}",
-            original.len() / 1_000_000
-        );
-    }
-}
-
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("batch") {
-        return batched_edits();
-    }
     differential::<ropey1::Rope>(200, 600);
     differential::<ropey2::Rope>(200, 600);
-    differential::<zed_rope::Rope>(200, 600);
 
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -422,7 +331,6 @@ fn main() {
     file.flush().unwrap();
     bench::<ropey1::Rope>(path);
     bench::<ropey2::Rope>(path);
-    bench::<zed_rope::Rope>(path);
     std::fs::remove_file(path).unwrap();
 
     // Tree-sitter counts only LF as a row break; LSP also counts a lone CR.

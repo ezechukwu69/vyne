@@ -38,7 +38,8 @@ with a client-server approach with multi threading support
 - [ ] A design scheme for the editor ([proposal](docs/design/design-scheme.md))
 - [ ] Scheme definitions are shared: what one thread defines or changes, the others see
 - [ ] Text stored in a rope, similar to the Zed editor
-- [x] Licensed under the GPL, free for anyone to use
+- [x] Source-available and free to use, change and share; nobody may sell it
+      (Apache-2.0 with the Commons Clause)
 
 # Documentation
 

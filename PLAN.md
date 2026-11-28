@@ -12,8 +12,9 @@ display, a message area and `C-h` help.
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
 
-Vyne is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). Check that new
-dependencies have compatible licences.
+Vyne is source-available under **Apache-2.0 with the Commons Clause**
+([LICENSE](LICENSE), [decision 0006](docs/decisions/0006-license.md)): free to use,
+change and share, but not to sell. **No GPL, AGPL or LGPL dependencies.**
 
 Assumptions to correct if wrong: macOS is the first platform, Linux second, Windows
 later. Sizes are relative (S, M, L, XL), not time estimates.
@@ -159,7 +160,7 @@ package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types 
 
 | Need | Starting choice |
 |---|---|
-| Text storage | Zed's `rope` crate ([0003](docs/decisions/0003-text-rope.md)) |
+| Text storage | `ropey` 2 ([0003](docs/decisions/0003-text-rope.md)) |
 | Syntax | `tree-sitter` |
 | LSP types | `lsp-types` |
 | Git and JJ | Call the `git` and `jj` binaries, so user config and hooks apply |
@@ -219,7 +220,7 @@ M2, the M3, M4, M7 and M14 tracks can run in parallel.
       through code; a manual check with a real one is outstanding)
 - [x] Choose the GPUI source (section 1.6), including whether `gpui-component` and
       `gpui-wry` releases can be used together given their exact pins
-- [x] Choose the text rope (Zed's `rope`)
+- [x] Choose the text rope (`ropey` 2)
 - [x] Protocol spike: round-trip latency over a local socket, wire format chosen
 - [x] Short browser feasibility check, so M12 does not force a late GPUI change
 - [x] Decision records in `docs/decisions/`
@@ -234,9 +235,8 @@ M2, the M3, M4, M7 and M14 tracks can run in parallel.
 concurrent edits are easy to get subtly wrong. Keep features minimal.
 
 - [ ] Buffers with ropes, versions, transactions, multiple selections, undo
-- [ ] Text module over Zed's rope: undo stores edits, a transaction is applied in one
-      pass, large transactions do not hold up typing, and line endings are normalised
-      on load and restored on save
+- [ ] Text module over `ropey` 2: undo stores edits, and the file's line ending
+      style is preserved
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
       ([decision 0002](docs/decisions/0002-gpui.md))
