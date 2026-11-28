@@ -32,8 +32,14 @@ pub enum Request {
     Open { path: String },
     /// The window shows this many lines of text.
     Resize { rows: u32 },
-    /// Moves the window this many lines down, or up if negative.
-    Scroll { lines: i64 },
+    /// Moves the window this many lines down, or up if negative, to start `offset`
+    /// into the line it comes to: see [`TextWindow::offset`]. The offset is dropped if
+    /// there are not that many lines that way.
+    Scroll {
+        lines: i64,
+        #[serde(default)]
+        offset: u16,
+    },
     /// Closes this connection and keeps the session.
     Detach,
     /// Ends the session and the connection.
@@ -237,6 +243,11 @@ pub struct TextWindow {
     /// Whether this is the window with the focus.
     #[serde(default)]
     pub focused: bool,
+    /// How far into its first line the window starts, in 65,536ths of that line's
+    /// height. When this is not zero, `lines` holds one more line than the window is
+    /// high, if there is one. A client that cannot show part of a line ignores it.
+    #[serde(default)]
+    pub offset: u16,
 }
 
 /// A line of text without its line break, or a part of a very long one.

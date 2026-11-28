@@ -475,9 +475,10 @@ impl Core {
                 session: SessionId(session),
                 rows: rows as usize,
             }),
-            Request::Scroll { lines } => self.handle(Event::Scroll {
+            Request::Scroll { lines, offset } => self.handle(Event::Scroll {
                 session: SessionId(session),
                 lines,
+                offset,
             }),
             input => match self.input(SessionId(session), input) {
                 Ok(event) => self.handle(event),

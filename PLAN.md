@@ -306,7 +306,7 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
-**Current state (2026-11-28):** 13 of 23 items done, on branch `m1-editor`, not yet
+**Current state (2026-11-28):** 14 of 23 items done, on branch `m1-editor`, not yet
 merged into `main`. Latest features: the [mark, kill and yank, word and page
 keys](docs/features/killing.md), and the view's [tree of
 elements](docs/features/protocol.md#elements) cut to what each client declares. Designed,
@@ -319,9 +319,9 @@ and scrolling within a line.
 - [x] Text module over `ropey` 2: undo stores edits, and the file's line ending
       style is preserved
       ([decision 0003](docs/decisions/0003-text-rope.md))
-- [ ] Scroll text by line and offset, not by pixel position
-      ([decision 0002](docs/decisions/0002-gpui.md)) (partly: by line; a position
-      within a line is not yet kept)
+- [x] Scroll text by line and offset, not by pixel position
+      ([decision 0002](docs/decisions/0002-gpui.md)) (the position is kept and sent; no
+      client draws part of a line yet)
 - [x] State machine, command registry, explicit command context
       ([notes](docs/features/state-machine.md))
 - [x] Scheme runtime in `vyne-script`: carry the patched Steel crates, follow the

@@ -798,6 +798,7 @@ fn the_start_of_a_key_sequence_and_what_clients_report_end_nothing() {
     e.handle(Event::Scroll {
         session: A,
         lines: 1,
+        offset: 0,
     });
     let call = call_of(&press(&mut e, A, "C-c C-t"));
     assert_eq!(call.previous, Some(Previous::Kill));

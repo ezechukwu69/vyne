@@ -29,7 +29,7 @@ command per line:
 | `run undo` | Runs a command by name |
 | `open other.txt` | Shows another file |
 | `show` | Prints the window, and any [prompt](prompts.md) below it |
-| `resize 40`, `scroll -10` | Sets the window's height; scrolls |
+| `resize 40`, `scroll -10` | Sets the window's height; scrolls. `scroll 0 32768` starts the window halfway down its first line, which this client says but cannot draw |
 | `detach` | Leaves, keeping the session. So does the end of input |
 | `end` | Ends the session |
 | `help` | Lists these |

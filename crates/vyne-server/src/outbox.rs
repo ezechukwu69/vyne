@@ -125,6 +125,7 @@ mod tests {
             cursor: Position::default(),
             selections: Vec::new(),
             focused: true,
+            offset: 0,
         };
         ServerMessage::View(Box::new(View {
             seen,

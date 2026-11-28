@@ -25,7 +25,9 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
     let selection = buffer.selection(window.view)?;
     let head = selection.primary().head;
     let first = editor.first_line(session)?;
-    let last = (first + window.rows).min(text.line_count());
+    let offset = editor.scroll_offset(session)?;
+    // A window that starts partway into a line reaches into one more.
+    let last = (first + window.rows + usize::from(offset > 0)).min(text.line_count());
 
     let lines: Vec<Line> = (first..last).map(|line| part(text, line, head)).collect();
     let shown = text.line_range(first).start..=text.line_range(last - 1).end;
@@ -69,6 +71,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
             cursor: at(head),
             selections,
             focused: true,
+            offset,
         }),
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
@@ -224,6 +227,7 @@ mod tests {
             cursor: Position::default(),
             selections: Vec::new(),
             focused,
+            offset: 0,
         })
     }
 

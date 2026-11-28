@@ -498,7 +498,11 @@ fn a_window_follows_its_cursor_and_scrolls_apart_from_it() {
     let at = cursor(&e, A);
     let scroll = |e: &mut Editor, lines| {
         let session = A;
-        e.handle(Event::Scroll { session, lines });
+        e.handle(Event::Scroll {
+            session,
+            lines,
+            offset: 0,
+        });
         e.first_line(A).unwrap()
     };
     assert_eq!(scroll(&mut e, -50), 40);
@@ -527,6 +531,70 @@ fn a_window_follows_its_cursor_and_scrolls_apart_from_it() {
     open(&mut e, A, "/g", "");
     open(&mut e, A, "/f", "");
     assert_eq!(e.first_line(A), Some(3));
+}
+
+#[test]
+fn a_window_can_start_partway_into_a_line() {
+    let mut e = editor(&[1, 2]);
+    let lines: String = (0..100).map(|n| format!("{n}\n")).collect();
+    open(&mut e, A, "/f", &lines);
+    open(&mut e, B, "/f", &lines);
+    let rows = |e: &mut Editor, rows| e.handle(Event::Viewport { session: A, rows });
+    let scroll = |e: &mut Editor, lines, offset| {
+        e.handle(Event::Scroll {
+            session: A,
+            lines,
+            offset,
+        });
+        (e.first_line(A).unwrap(), e.scroll_offset(A).unwrap())
+    };
+    rows(&mut e, 10);
+    assert_eq!(e.scroll_offset(A), Some(0));
+    assert_eq!(scroll(&mut e, 20, 700), (20, 700));
+    // Within the line it is on.
+    assert_eq!(scroll(&mut e, 0, u16::MAX), (20, u16::MAX));
+    assert_eq!(scroll(&mut e, 1, 0), (21, 0));
+    assert_eq!(scroll(&mut e, -1, 5), (20, 5));
+    // Exactly to an end is a line there is, and further is not.
+    assert_eq!(scroll(&mut e, -20, 5), (0, 5));
+    assert_eq!(scroll(&mut e, -1, 5), (0, 0));
+    assert_eq!(scroll(&mut e, 100, 5), (100, 5));
+    assert_eq!(scroll(&mut e, 1, 5), (100, 0));
+    assert_eq!(scroll(&mut e, i64::MIN, 5), (0, 0));
+    // Each window has its own.
+    scroll(&mut e, 30, 9);
+    assert_eq!((e.first_line(B), e.scroll_offset(B)), (Some(0), Some(0)));
+
+    // It stays with its line when others add lines above.
+    press(&mut e, B, "RET RET");
+    assert_eq!((e.first_line(A), e.scroll_offset(A)), (Some(32), Some(9)));
+
+    // A buffer keeps its own while the window shows another.
+    press(&mut e, A, "M-< C-n C-n C-n C-n C-n C-n C-n C-n");
+    let to_five = 5 - e.first_line(A).unwrap() as i64;
+    assert_eq!(scroll(&mut e, to_five, 9), (5, 9));
+    open(&mut e, A, "/g", "x");
+    assert_eq!(e.scroll_offset(A), Some(0));
+    open(&mut e, A, "/f", "");
+    assert_eq!((e.first_line(A), e.scroll_offset(A)), (Some(5), Some(9)));
+
+    // A cursor brought to the first line is brought wholly into view.
+    press(&mut e, A, "C-p C-p");
+    assert_eq!((e.first_line(A), e.scroll_offset(A)), (Some(5), Some(9)));
+    press(&mut e, A, "C-p");
+    assert_eq!((e.first_line(A), e.scroll_offset(A)), (Some(5), Some(0)));
+    // So is one brought from below, and one that was out of sight.
+    scroll(&mut e, 0, 9);
+    press(&mut e, A, "M->");
+    assert_eq!(e.scroll_offset(A), Some(0));
+    scroll(&mut e, -50, 9);
+    press(&mut e, A, "C-b");
+    assert_eq!(e.scroll_offset(A), Some(0));
+    // And paging starts from the top of a line, wherever the cursor ends up in it.
+    press(&mut e, A, "M-< C-n C-n C-n C-n C-n C-n C-n C-n C-n");
+    scroll(&mut e, 0, 9);
+    press(&mut e, A, "C-v");
+    assert_eq!((e.first_line(A), e.scroll_offset(A)), (Some(8), Some(0)));
 }
 
 #[test]
@@ -1200,6 +1268,7 @@ fn random_events_keep_the_state_sound() {
                 21 => vec![Event::Scroll {
                     session,
                     lines: rng.below(9) as i64 - 4,
+                    offset: (rng.below(3) * 30_000) as u16,
                 }],
                 0 => vec![Event::SessionStarted {
                     session,
@@ -1512,6 +1581,7 @@ fn the_message_area_shows_the_latest_message_until_the_next_input() {
     e.handle(Event::Scroll {
         session: A,
         lines: 1,
+        offset: 0,
     });
     assert_eq!(echo(&e, A), Some("C-x z is undefined"));
 
@@ -1622,6 +1692,7 @@ fn a_window_at_the_end_of_the_messages_follows_them_and_others_stay() {
     e.handle(Event::Scroll {
         session: B,
         lines: 4,
+        offset: 0,
     });
     press(&mut e, c, "C-b");
     assert_eq!(e.first_line(B), Some(4));

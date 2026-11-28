@@ -119,6 +119,9 @@ pub enum Event {
     Scroll {
         session: SessionId,
         lines: i64,
+        /// How far into the line the window comes to it is to start. It is dropped
+        /// if there are not that many lines that way.
+        offset: u16,
     },
     /// A change computed elsewhere, such as by an agent or a worker.
     Edit {
@@ -251,6 +254,9 @@ pub struct Window {
     pub(crate) anchor: ViewId,
     /// How many lines of text the window shows.
     pub rows: usize,
+    /// How far into its first line the window starts, for each buffer where that is
+    /// not at the top of it. See [`Editor::scroll_offset`].
+    offsets: BTreeMap<BufferId, u16>,
     /// The columns that moving between lines aims for, while that goes on.
     pub(crate) goal: Option<Vec<usize>>,
     /// A view whose cursors are the places marked in the buffer. The buffer knows it
@@ -453,8 +459,9 @@ impl Context<'_> {
         self.open.buffer.text().line_of(anchor.primary().head)
     }
 
-    /// Makes the line holding `at` the first the window shows.
+    /// Makes the line holding `at` the first the window shows, from its top.
     pub(crate) fn scroll_to(&mut self, at: usize) -> Result<(), CommandError> {
+        self.window.offsets.remove(&self.buffer_id);
         let version = self.open.buffer.version();
         self.open
             .buffer
@@ -629,6 +636,13 @@ impl Editor {
         Some(buffer.text().line_of(anchor))
     }
 
+    /// How far into the first line shown a session's window starts, in 65,536ths of a
+    /// line's height. A client that cannot show part of a line ignores it.
+    pub fn scroll_offset(&self, session: SessionId) -> Option<u16> {
+        let window = &self.sessions.get(&session)?.window;
+        Some(window.offsets.get(&window.buffer).copied().unwrap_or(0))
+    }
+
     /// Takes in an event and returns what the outside world now has to do. Events
     /// naming a session, buffer or request that does not exist are ignored.
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
@@ -699,7 +713,11 @@ impl Editor {
                     self.follow(session);
                 }
             }
-            Event::Scroll { session, lines } => self.scroll(session, lines),
+            Event::Scroll {
+                session,
+                lines,
+                offset,
+            } => self.scroll(session, lines, offset),
             Event::Edit {
                 buffer,
                 transaction,
@@ -1133,6 +1151,7 @@ impl Editor {
             mark: ViewId(self.next_view + 3),
             buffer: self.scratch,
             rows: DEFAULT_ROWS,
+            offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
         };
@@ -1199,6 +1218,7 @@ impl Editor {
             mark: ViewId(self.next_view + 3),
             buffer: BufferId(self.next_buffer),
             rows: 1,
+            offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
         };
@@ -1404,7 +1424,7 @@ impl Editor {
         });
     }
 
-    /// Moves what a window shows as little as brings the cursor into view.
+    /// Moves what a window shows as little as brings the cursor wholly into view.
     fn follow(&mut self, session: SessionId) {
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
@@ -1419,14 +1439,17 @@ impl Editor {
             .primary()
             .head;
         let line = buffer.text().line_of(head);
-        if line < first {
+        if line <= first {
+            // On the first line too, which may be partly out of view.
             self.show_from(session, line);
         } else if line >= first + window.rows {
             self.show_from(session, line + 1 - window.rows);
         }
     }
 
-    fn scroll(&mut self, session: SessionId, lines: i64) {
+    /// Moves a window by whole lines, to start `offset` into the line it comes to,
+    /// unless there are not that many lines that way.
+    fn scroll(&mut self, session: SessionId, lines: i64, offset: u16) {
         let Some(first) = self.first_line(session) else {
             return;
         };
@@ -1434,16 +1457,27 @@ impl Editor {
         let last = self.buffers[&id].buffer.text().line_count() - 1;
         let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
         let line = if lines < 0 {
-            first.saturating_sub(by)
+            first.checked_sub(by)
         } else {
-            first.saturating_add(by).min(last)
+            first.checked_add(by).filter(|&line| line <= last)
         };
-        self.show_from(session, line);
+        let end = if lines < 0 { 0 } else { last };
+        self.show_from(session, line.unwrap_or(end));
+        if line.is_some()
+            && offset > 0
+            && let Some(state) = self.sessions.get_mut(&session)
+        {
+            state.window.offsets.insert(id, offset);
+        }
     }
 
-    /// Makes `line` the first a session's window shows.
+    /// Makes `line` the first a session's window shows, from its top.
     fn show_from(&mut self, session: SessionId, line: usize) {
-        let window = &self.sessions[&session].window;
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let window = &mut state.window;
+        window.offsets.remove(&window.buffer);
         let buffer = &mut self
             .buffers
             .get_mut(&window.buffer)

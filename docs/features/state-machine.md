@@ -36,12 +36,13 @@ has shown, so returning to a buffer restores the selection there. Another of its
 holds the [marks](killing.md), and the session holds its kill ring.
 
 A client says how many lines its window shows (`Event::Viewport`) and asks to
-`Scroll`; `Editor::first_line` answers where the window is. The place is a line, never a
-number of pixels. It is held as the cursor of a second view of the buffer, so it stays
-on the same text when lines above it change, and is kept for each buffer. When a
-command runs, a script's outcome arrives, the window changes size or it shows another
-buffer, the window moves as little as brings the cursor into view. Scrolling moves
-only the window. This runs after every key, so it is in Rust.
+`Scroll`; `Editor::first_line` and `Editor::scroll_offset` answer where the window is. The
+place is a line and a part of it, never a number of pixels. The line is held as the cursor
+of a second view of the buffer, so it stays on the same text when lines above it change;
+the part is held beside it. Both are kept for each buffer. When a command runs, a script's
+outcome arrives, the window changes size or it shows another buffer, the window moves as
+little as brings the cursor wholly into view, which on the first line means dropping the
+part. Scrolling moves only the window. This runs after every key, so it is in Rust.
 
 There is no current buffer. A command receives a `Context` naming the session, window,
 buffer and author, and can reach only that buffer. Changes go through `Context::apply`,

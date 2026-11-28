@@ -25,7 +25,7 @@ text TEXT     Enter text
 run NAME      Run a command
 open PATH     Show a file
 resize ROWS   Set how many lines the window shows
-scroll LINES  Scroll down, or up if negative
+scroll N [P]  Scroll N lines, up if negative, to start P 65536ths into a line
 show          Print the window
 detach        Disconnect and keep the session (as does the end of input)
 end           End the session
@@ -69,9 +69,15 @@ fn read(line: &str, directory: &Path) -> Result<Line, String> {
         ("resize", rows) => one(Request::Resize {
             rows: rows.trim().parse().map_err(|_| number(rows))?,
         }),
-        ("scroll", lines) => one(Request::Scroll {
-            lines: lines.trim().parse().map_err(|_| number(lines))?,
-        }),
+        ("scroll", rest) => {
+            let rest = rest.trim();
+            let (lines, offset) = rest.split_once(' ').unwrap_or((rest, "0"));
+            let offset = offset.trim();
+            one(Request::Scroll {
+                lines: lines.parse().map_err(|_| number(lines))?,
+                offset: offset.parse().map_err(|_| number(offset))?,
+            })
+        }
         ("show", "") => Ok(Line::Show),
         ("help", "") => Ok(Line::Help),
         ("detach", "") => one(Request::Detach),
@@ -105,6 +111,10 @@ fn window(window: &TextWindow) -> String {
         window.line_count,
         window.cursor.column,
     );
+    if window.offset > 0 {
+        let (part, line) = (window.offset, window.first_line + 1);
+        shown.push_str(&format!(", from {part}/65536 into line {line}"));
+    }
     for line in &window.lines {
         let before = if line.start > 0 { "…" } else { "" };
         let after = if line.cut { "…" } else { "" };
@@ -412,7 +422,20 @@ mod tests {
         assert_eq!(sent("open a b"), [open("/here/a b")]);
         assert_eq!(sent("open /there"), [open("/there")]);
         assert_eq!(sent("resize 5"), [Request::Resize { rows: 5 }]);
-        assert_eq!(sent("scroll -5"), [Request::Scroll { lines: -5 }]);
+        assert_eq!(
+            sent("scroll -5"),
+            [Request::Scroll {
+                lines: -5,
+                offset: 0
+            }]
+        );
+        assert_eq!(
+            sent("scroll 2 32768"),
+            [Request::Scroll {
+                lines: 2,
+                offset: 32768
+            }]
+        );
         assert_eq!(sent("detach"), [Request::Detach]);
         assert_eq!(sent("end"), [Request::End]);
         assert_eq!(read("show", directory), Ok(Line::Show));
@@ -452,6 +475,7 @@ mod tests {
                 cursor: Position::default(),
                 selections: Vec::new(),
                 focused: false,
+                offset: 0,
             })
         };
         let node = |kind: &str, children| {

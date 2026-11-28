@@ -34,7 +34,10 @@ fn requests() -> Vec<Request> {
             path: "/a b/c".into(),
         },
         Request::Resize { rows: u32::MAX },
-        Request::Scroll { lines: i64::MIN },
+        Request::Scroll {
+            lines: i64::MIN,
+            offset: u16::MAX,
+        },
         Request::Detach,
         Request::End,
         Request::Shutdown { force: true },
@@ -62,6 +65,7 @@ fn messages() -> Vec<ServerMessage> {
             primary: true,
         }],
         focused: true,
+        offset: u16::MAX,
     };
     let reasons = [
         CloseReason::Detached,

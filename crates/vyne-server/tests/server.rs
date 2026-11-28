@@ -159,7 +159,10 @@ fn clients_editing_at_once_end_up_with_the_same_text() {
         // With all of them done, one more round of each shows the same state.
         for client in &mut clients {
             client.send(Request::Resize { rows: 999 });
-            client.send(Request::Scroll { lines: i64::MIN });
+            client.send(Request::Scroll {
+                lines: i64::MIN,
+                offset: 0,
+            });
             client.settle();
         }
         let text = clients[0].text();
@@ -183,6 +186,30 @@ fn clients_editing_at_once_end_up_with_the_same_text() {
 }
 
 #[test]
+fn a_window_that_starts_partway_into_a_line_is_sent_one_more() {
+    let d = Directory::new();
+    let lines: String = (0..9).map(|n| format!("{n}\n")).collect();
+    let path = d.file("f", &lines);
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.send(Request::Resize { rows: 5 });
+    a.show(&path);
+    let mut at = |lines, offset| {
+        a.send(Request::Scroll { lines, offset });
+        a.settle();
+        let Element::Window(window) = &a.view.as_ref().unwrap().root else {
+            panic!("{:?}", a.view);
+        };
+        let shown: Vec<&str> = window.lines.iter().map(|line| &*line.text).collect();
+        (window.first_line, window.offset, shown.join(","))
+    };
+    assert_eq!(at(1, 0), (1, 0, "1,2,3,4,5".to_owned()));
+    assert_eq!(at(0, 30_000), (1, 30_000, "1,2,3,4,5,6".to_owned()));
+    // There is not always one more to send.
+    assert_eq!(at(7, 1), (8, 1, "8,".to_owned()));
+}
+
+#[test]
 fn a_client_can_leave_and_come_back() {
     let d = Directory::new();
     let lines: String = (0..100).map(|n| format!("{n}\n")).collect();
@@ -193,7 +220,10 @@ fn a_client_can_leave_and_come_back() {
     a.send(Request::Resize { rows: 5 });
     a.show(&path);
     a.run("M-> x C-x");
-    a.send(Request::Scroll { lines: -2 });
+    a.send(Request::Scroll {
+        lines: -2,
+        offset: 0,
+    });
     a.settle();
     let left = a.view.clone().unwrap();
     // Asked to, cut off, and disconnected by a command.
@@ -794,7 +824,13 @@ fn a_hostile_client_cannot_harm_the_others() {
             },
         ),
         framed(9, Request::Resize { rows: u32::MAX }),
-        framed(10, Request::Scroll { lines: i64::MIN }),
+        framed(
+            10,
+            Request::Scroll {
+                lines: i64::MIN,
+                offset: 0,
+            },
+        ),
         framed(11, Request::Resize { rows: 0 }),
         framed(
             0,

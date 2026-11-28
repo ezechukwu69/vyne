@@ -38,7 +38,7 @@ another. The one-entry map that names an enum variant, such as `Node`, is not co
 | `Text` | Text entered as a whole, as a paste or an input method gives it |
 | `Command` | Run a command by name |
 | `Open` | Show a file, by absolute path |
-| `Resize`, `Scroll` | How many lines the window shows; move by whole lines |
+| `Resize`, `Scroll` | How many lines the window shows; move by whole lines, to start `offset` into the line come to |
 | `Detach`, `End` | Disconnect and keep the session, or end it |
 | `Shutdown` | Stop the server; refused while files are unsaved unless `force` |
 
@@ -69,6 +69,12 @@ A `TextWindow` carries only the lines the window shows, never the whole buffer. 
 are a line and a byte offset in it. A line longer than the server's limit is sent in part:
 `start` says where the part begins and `cut` that more follows. Views name elements and
 state, not fonts, colours or pixels, so a terminal client can draw them too.
+
+A scroll position is `first_line` and `offset`, the part of that line scrolled past in
+65,536ths of its height, never a number of pixels
+([decision 0002](../decisions/0002-gpui.md)). With an offset, `lines` holds one line more
+than the window is high, if there is one. A client that cannot draw part of a line ignores
+it.
 
 ## Elements
 
@@ -123,8 +129,10 @@ Before sending a view, the server cuts its tree to what the client declared:
 ## Limits
 
 - Only whole views are sent. Each key press sends the visible lines again.
-- A scroll position is a whole line. A client may draw offset within a line itself, but
-  the protocol cannot hold or restore that offset yet.
+- The command-line client cannot draw part of a line; it says what the offset is. No client
+  draws one yet.
+- The offset is of one line's height, so it cannot say where in a wrapped line a window
+  starts if that line takes several rows. Nothing wraps lines yet.
 - The server makes no element but a text window: no mode line or splits yet. The message
   area and the prompt are fields of the view, not elements.
 - A node has no identity, and no request names one, so a client cannot yet send an event
