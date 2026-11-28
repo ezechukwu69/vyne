@@ -1,7 +1,8 @@
 # 0003: Text storage
 
-Date: 2026-11-28. Status: accepted. It replaces an earlier choice of Zed's rope, which
-is GPL and so cannot be used under Vyne's [licence](0006-license.md).
+Date: 2026-11-28. Status: accepted. It replaced an earlier choice of Zed's rope while
+Vyne's licence ruled out GPL code. The current [licence](0006-license.md) allows Zed's
+rope again, so the owner may revisit this before M1.
 
 **Requirement from the owner:** store text in a rope, similar to the Zed editor.
 
@@ -32,8 +33,8 @@ Both are `Send + Sync`. ropey 2 indexes by **byte**, as tree-sitter does, and tr
 **two kinds of line break at once**: LF only (tree-sitter rows) and LF, CR or CRLF
 (LSP).
 
-Zed's rope was measured too, before the licence changed: about twice the memory and
-slower single edits. Its code and results are in commit `92805fa`.
+Zed's rope was measured too: about twice the memory and slower single edits. Its code
+and results are in commit `92805fa`.
 
 ## Risks
 
@@ -51,7 +52,10 @@ change.
 - If 1.x is ever used, disable its default features and enable `cr_lines`: by default
   it also counts U+2028 and other separators as line breaks, which LSP does not.
 
-## Alternative
+## Alternatives
+
+Zed's own `rope` crate (GPL-3.0-or-later): the closest to Zed, at the cost measured
+above.
 
 A Vyne rope on Zed's `sum_tree` crate (Apache-2.0) would follow Zed's design more
 closely. We would have to write it without copying Zed's GPL code. Not evaluated.

@@ -10,7 +10,7 @@ code and output behind it.
 | [0003](0003-text-rope.md) | `ropey` 2 behind a Vyne text module | Accepted |
 | [0004](0004-wire-protocol.md) | Length-prefixed MessagePack over an owner-only Unix socket | Accepted |
 | [0005](0005-embedded-browser.md) | GPUI `NativeView` makes M12 feasible on macOS | Accepted for macOS; other platforms open |
-| [0006](0006-license.md) | Source-available: Apache-2.0 with the Commons Clause | Accepted (chosen by the project owner) |
+| [0006](0006-license.md) | Open source: AGPL-3.0-or-later | Accepted (chosen by the project owner) |
 
 ## Reproducing the evidence
 

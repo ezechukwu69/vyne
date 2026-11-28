@@ -2,49 +2,52 @@
 
 Date: 2026-11-28. Status: accepted by the project owner. Not reviewed by a lawyer.
 
-**Requirement from the owner:** an open source, non-commercial licence under which
-nobody, the owner included, can resell Vyne.
-
 ## Decision
 
-Vyne is **source-available** under the **Apache License 2.0 with the
-[Commons Clause](https://commonsclause.com/) condition** ([LICENSE](../../LICENSE)).
-Anyone may read, use (including at work), change and share it. The licence grants
-nobody the right to sell it. The clause defines selling to include paid hosting,
-consulting or support whose value comes entirely or substantially from Vyne.
+Vyne is **open source** under the **GNU Affero General Public License, version 3 or
+later** (`AGPL-3.0-or-later`, [LICENSE](../../LICENSE)). "Or later" matches Emacs's
+choice of its own licence version.
 
-The licensor is named as `ezechukwu69`, the owner of the repository.
+- Anyone may use, change, share **and sell** Vyne.
+- Whoever distributes it must provide the source under the same licence.
+- Whoever lets others use a **modified** version over a network must offer those users
+  its source. This matters for a client-server editor.
 
-## What the requirement cannot get
+## How we got here
 
-- **It is not "open source".** The [definition](https://opensource.org/osd) forbids
-  restricting sales or fields of use. Describe Vyne as source-available.
-- **"Non-commercial" is limited to selling.** Businesses may use Vyne.
-- **It does not bind the owner.** A licence sets terms for others, and the owner may
-  license their own work differently. No pledge not to sell has been made. Once others
-  contribute under this licence, without assigning their rights, selling their work
-  would need their permission.
+All on 2026-11-28, at the owner's direction:
+
+1. The owner wanted Vyne free to use under the GPL.
+2. The owner then required that nobody, themselves included, could resell it. Vyne
+   moved to Apache-2.0 with the Commons Clause.
+3. The owner then required a licence GitHub recognises. None of the 47 licences in
+   [GitHub's list](https://github.com/github/choosealicense.com/tree/gh-pages/_licenses)
+   forbids commercial use, so **the ban on resale was dropped** in favour of the AGPL,
+   which asks the most of anyone who resells or hosts Vyne.
 
 ## Earlier versions
 
-Commits `95c5752` and `92805fa` were published under GPL-3.0-or-later. Anyone who has
-those copies may keep using them, selling included, under that licence. History was
-not rewritten.
+Each stays available under the licence it was published with, to anyone who has it:
+`95c5752` and `92805fa` under GPL-3.0-or-later, `25e7eea` under Apache-2.0 with the
+Commons Clause. History was not rewritten.
 
 ## Dependencies
 
-- Only permissively licensed dependencies. **No GPL, AGPL or LGPL code**: their terms
-  do not allow the added restriction. A crate offered as "A OR B" is fine if one of the
-  choices is permissive.
+- Dependencies must be compatible with AGPL-3.0. Permissive, LGPL, GPL-3.0 and
+  AGPL-3.0 code is fine. **GPL-2.0-only and non-commercial or other source-available
+  code is not.**
 - Dependencies keep their own licences.
-- Zed's repository mixes licences (its `rope` crate is GPL), so check the tree again
-  whenever the locked Zed commit moves.
+- Check the tree when adding a dependency or moving the locked Zed commit.
 
-Checked on 2026-11-28 with `cargo tree --target all` over normal and build
-dependencies of the workspace and spikes: after removing Zed's rope, no crate requires
-a GPL-family licence (`r-efi` and `self_cell` offer permissive alternatives).
+The check made on 2026-11-28 (`cargo tree --target all` over normal and build
+dependencies of the workspace and spikes) found only permissive choices besides Zed's
+`rope` crate (GPL-3.0-or-later), which has since been removed and is compatible.
 
-## Alternative considered
+## Consequences
 
-[PolyForm Noncommercial](https://polyformproject.org/licenses/noncommercial/1.0.0/)
-forbids all commercial use, which would stop people using Vyne for paid work.
+- Zed's GPL crates, its rope among them, may be used again: see
+  [0003](0003-text-rope.md).
+- Some organisations do not allow AGPL software, which may limit who uses or
+  contributes to Vyne.
+- Once others contribute without assigning their rights, changing the licence again
+  would need their agreement.

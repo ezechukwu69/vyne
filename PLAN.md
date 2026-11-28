@@ -12,9 +12,9 @@ display, a message area and `C-h` help.
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
 
-Vyne is source-available under **Apache-2.0 with the Commons Clause**
-([LICENSE](LICENSE), [decision 0006](docs/decisions/0006-license.md)): free to use,
-change and share, but not to sell. **No GPL, AGPL or LGPL dependencies.**
+Vyne is open source under **AGPL-3.0-or-later** ([LICENSE](LICENSE),
+[decision 0006](docs/decisions/0006-license.md)). Dependencies must be compatible with
+it: no GPL-2.0-only or source-available code.
 
 Assumptions to correct if wrong: macOS is the first platform, Linux second, Windows
 later. Sizes are relative (S, M, L, XL), not time estimates.
