@@ -123,12 +123,14 @@ impl Drop for Directory {
 fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
     let d = Directory::new("session");
     fs::write(d.0.join("notes"), "world\n").unwrap();
-    let first = d.attach(&["notes"], "text hello \nshow\n");
+    let first = d.attach(&["notes"], "text hello \nkey C-t\nshow\n");
     assert!(first.starts_with("session 1\n"), "{first}");
     assert!(
         first.contains("notes (modified)  line 1 of 2, column 6\n| hello world\n"),
         "{first}"
     );
+    // The message area, below the window.
+    assert!(first.contains("| \nC-t is undefined\n"), "{first}");
     assert!(
         first.ends_with("detached; attach again with --session 1\n"),
         "{first}"

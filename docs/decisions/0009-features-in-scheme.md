@@ -86,6 +86,10 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   delayed as any Scheme command can. Latency of both kinds is [measured below](#latency).
 - Also in Rust, for the same reason: keeping the cursor in view, which follows every
   command.
+- Also in Rust: the [message area and the messages buffer](../features/state-machine.md#messages).
+  Rust helpers raise messages such as `Beginning of buffer` with no Scheme in the path,
+  and keeping them must not delay those keys. Scheme says what to show with `message!` and
+  decides how the messages buffer is reached.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it.
