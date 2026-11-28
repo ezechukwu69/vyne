@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::buffer::{ApplyError, Buffer, Origin, Snapshot, Transaction, ViewId};
+use crate::buffer::{Applied, ApplyError, Buffer, Origin, Snapshot, Transaction, ViewId};
 use crate::change::ChangeSet;
 use crate::command::{CommandError, Registry};
 use crate::commands;
@@ -96,6 +96,14 @@ pub enum Effect {
         snapshot: Snapshot,
         format: FileFormat,
     },
+    /// A buffer was added, with this text. Sent before any change to it.
+    Opened {
+        buffer: BufferId,
+        snapshot: Snapshot,
+    },
+    /// A buffer's text changed. Applying every such change in order to a copy of
+    /// the text keeps the copy equal to the buffer.
+    Changed { buffer: BufferId, applied: Applied },
     /// Show text in a session's message area.
     Message { session: SessionId, text: String },
     /// An [`Event::Edit`] changed nothing.
@@ -217,11 +225,29 @@ impl Context<'_> {
             group: Some(self.group),
             ..Transaction::new(self.open.buffer.version(), changes, origin)
         };
-        self.open
+        let applied = self
+            .open
             .buffer
             .apply(transaction)
-            .map(|_| ())
-            .map_err(|error| CommandError(error.to_string()))
+            .map_err(|error| CommandError(error.to_string()))?;
+        report(self.buffer_id, applied, self.effects);
+        Ok(())
+    }
+
+    /// Reverses the author's latest change to the buffer, or makes the one last
+    /// undone again. Returns what changed, or `None` if there was nothing to do.
+    pub(crate) fn revert(&mut self, redo: bool) -> Result<Option<Applied>, ApplyError> {
+        let view = Some(self.window.view);
+        let buffer = &mut self.open.buffer;
+        let applied = if redo {
+            buffer.redo(&self.author, view)?
+        } else {
+            buffer.undo(&self.author, view)?
+        };
+        if let Some(applied) = &applied {
+            report(self.buffer_id, applied.clone(), self.effects);
+        }
+        Ok(applied)
     }
 
     /// Moves the window's selection, which must fit the text as it is now.
@@ -355,10 +381,11 @@ impl Editor {
                 buffer,
                 transaction,
             } => {
-                if let Some(open) = self.buffers.get_mut(&buffer)
-                    && let Err(error) = open.buffer.apply(transaction)
-                {
-                    effects.push(Effect::EditRejected { buffer, error });
+                if let Some(open) = self.buffers.get_mut(&buffer) {
+                    match open.buffer.apply(transaction) {
+                        Ok(applied) => report(buffer, applied, &mut effects),
+                        Err(error) => effects.push(Effect::EditRejected { buffer, error }),
+                    }
                 }
             }
         }
@@ -577,6 +604,10 @@ impl Editor {
             |name| name.to_string_lossy().into_owned(),
         );
         let id = self.add_buffer(&name, Some(read.path), text, format);
+        effects.push(Effect::Opened {
+            buffer: id,
+            snapshot: self.buffers[&id].buffer.snapshot(),
+        });
         for session in read.waiting {
             self.show(session, id);
             if let Some(note) = note {
@@ -669,6 +700,13 @@ impl Editor {
             },
         );
         id
+    }
+}
+
+/// Tells the outside world about a change to a buffer's text, if there was one.
+fn report(buffer: BufferId, applied: Applied, effects: &mut Vec<Effect>) {
+    if !applied.changes.is_empty() {
+        effects.push(Effect::Changed { buffer, applied });
     }
 }
 

@@ -48,6 +48,14 @@ and a way to send their changes back ([decision 0008](../decisions/0008-command-
 To add a built-in command, add a row to `BUILT_IN` in `commands.rs` and to
 [the user page](../site/keys.md). A test fails if they differ.
 
+## Reporting changes
+
+`Opened` gives a new buffer's text, and `Changed` every later change to it with the
+resulting version, whether it came from a command, an undo or an `Edit` event. A server
+can keep clients up to date from these without resending text. `*scratch*` exists from
+the start, so no `Opened` announces it. Change text only through `Context::apply` or
+`Context::revert`, which report it.
+
 ## Files
 
 | Step | What happens |
@@ -76,8 +84,8 @@ Whoever carries out the effects must canonicalise paths before `OpenFile`, decod
 - `Event::Edit` trusts its sender: any author or view can be named. The server must
   check what a client or agent may claim.
 - No window splits, scrolling, minibuffer, search or message history yet.
-- Effects do not say which buffers or selections changed. The server will have to
-  compare versions, or the core will have to report changes.
+- Effects report buffers added and text changed, but not selections that moved or
+  whether a buffer is modified. The server will have to read those from the editor.
 
 ## Testing
 
@@ -86,4 +94,7 @@ Whoever carries out the effects must canonicalise paths before `OpenFile`, decod
 | Test | Checks |
 |---|---|
 | `random_keys_in_one_window_match_a_model` | Typing, deleting and moving against a simple model |
-| `random_events_keep_the_state_sound` | Four sessions, slow and failing files, outside edits: replay gives the same state, selections fit, one write per file, an unmodified buffer matches its file |
+| `random_events_keep_the_state_sound` | Four sessions, slow and failing files, outside edits: replay gives the same state, selections fit, copies built from effects match, one write per file, an unmodified buffer matches its file |
+
+CI runs 500 and 300 seeds. After larger changes, raise the loop bounds and run a release
+build locally.

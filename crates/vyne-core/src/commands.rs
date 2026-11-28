@@ -268,13 +268,7 @@ enum Revert {
 
 fn revert(context: &mut Context<'_>, which: Revert) -> Result<(), CommandError> {
     let before = context.selection();
-    let view = Some(context.view());
-    let author = context.author.clone();
-    let buffer = &mut context.open.buffer;
-    let result = match which {
-        Revert::Undo => buffer.undo(&author, view),
-        Revert::Redo => buffer.redo(&author, view),
-    };
+    let result = context.revert(matches!(which, Revert::Redo));
     let word = match which {
         Revert::Undo => "undo",
         Revert::Redo => "redo",

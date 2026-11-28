@@ -296,7 +296,7 @@ fn deletions_that_overlap_are_joined() {
         typed(&mut e, A, "e\u{301}x");
         select(&mut e, A, &ranges);
         let effects = press(&mut e, A, key);
-        assert!(effects.is_empty(), "{effects:?}");
+        assert!(messages(&effects).is_empty(), "{effects:?}");
         assert_eq!(text(&e, A), "x", "{key}");
         assert_eq!(selection(&e, A), Selection::cursor(0), "{key}");
     }
@@ -416,7 +416,7 @@ fn only_the_latest_file_asked_for_takes_the_window() {
         request,
         result: Ok(None),
     });
-    assert!(after.is_empty(), "{after:?}");
+    assert!(matches!(after[..], [Effect::Opened { .. }]), "{after:?}");
 }
 
 #[test]
@@ -525,7 +525,10 @@ fn outside_changes_are_rebased_or_rejected() {
         buffer: id,
         transaction: Transaction::new(seen, ChangeSet::insert(0, "> "), agent.clone()),
     });
-    assert!(effects.is_empty(), "{effects:?}");
+    assert!(
+        matches!(&effects[..], [Effect::Changed { buffer, .. }] if *buffer == id),
+        "{effects:?}"
+    );
     assert_eq!(text(&e, A), "> hello!");
     assert_eq!(cursor(&e, A), 8);
 
@@ -880,8 +883,9 @@ fn observe(editor: &Editor) -> String {
 }
 
 /// Many sessions, files that are slow or fail, and outside edits, in any order.
-/// Replaying the same events gives the same state, selections always fit, a file
-/// has one write at a time, and a buffer called unmodified matches its file.
+/// Replaying the same events gives the same state, selections always fit, copies
+/// kept from the effects match their buffers, a file has one write at a time, and a
+/// buffer called unmodified matches its file.
 #[test]
 fn random_events_keep_the_state_sound() {
     let keys = [
@@ -889,7 +893,7 @@ fn random_events_keep_the_state_sound() {
         "C-/", "C-M-_", "C-g", "C-x", "C-x C-s", "C-x C-s", "u", "C-x C-c", "C-s",
     ];
     let paths = ["/a", "/b", "/c"];
-    let (mut writes_done, mut reads_done, mut matched) = (0, 0, 0);
+    let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let mut e = Editor::new();
@@ -898,6 +902,14 @@ fn random_events_keep_the_state_sound() {
         let mut disk: BTreeMap<PathBuf, String> = BTreeMap::new();
         let mut reads: Vec<(RequestId, PathBuf)> = Vec::new();
         let mut writes: Vec<(RequestId, PathBuf, String)> = Vec::new();
+        // Copies of the buffers, built only from what the effects report.
+        let mut copies: BTreeMap<BufferId, (Text, Version)> = e
+            .buffers()
+            .map(|(id, open)| {
+                let buffer = open.buffer();
+                (id, (buffer.text().clone(), buffer.version()))
+            })
+            .collect();
 
         for step in 0..400 {
             let context = format!("seed {seed} step {step}");
@@ -1008,6 +1020,17 @@ fn random_events_keep_the_state_sound() {
                             encode(&snapshot.text, format, &mut bytes).unwrap();
                             writes.push((request, path, String::from_utf8(bytes).unwrap()));
                         }
+                        Effect::Opened { buffer, snapshot } => {
+                            let copy = (snapshot.text, snapshot.version);
+                            assert!(copies.insert(buffer, copy).is_none(), "{context}");
+                        }
+                        Effect::Changed { buffer, applied } => {
+                            let (text, version) = copies.get_mut(&buffer).expect(&context);
+                            assert!(*version < applied.version, "{context}");
+                            applied.changes.apply(text).expect(&context);
+                            *version = applied.version;
+                            changes_seen += 1;
+                        }
                         _ => {}
                     }
                 }
@@ -1020,7 +1043,15 @@ fn random_events_keep_the_state_sound() {
                     assert!(selection.fits(buffer.text()), "{context}");
                 }
             }
-            for (_, open) in e.buffers() {
+            assert_eq!(copies.len(), e.buffers().count(), "{context}");
+            for (id, open) in e.buffers() {
+                let buffer = open.buffer();
+                let (text, version) = &copies[&id];
+                assert_eq!(
+                    (text, *version),
+                    (buffer.text(), buffer.version()),
+                    "{context}"
+                );
                 if let Some(contents) = open.path().and_then(|path| disk.get(path))
                     && !open.buffer().is_modified()
                 {
@@ -1040,7 +1071,7 @@ fn random_events_keep_the_state_sound() {
         assert_eq!(observe(&replay), observe(&e), "seed {seed}");
     }
     assert!(
-        reads_done > 500 && writes_done > 500 && matched > 5000,
-        "{reads_done} {writes_done} {matched}"
+        reads_done > 500 && writes_done > 500 && matched > 5000 && changes_seen > 5000,
+        "{reads_done} {writes_done} {matched} {changes_seen}"
     );
 }

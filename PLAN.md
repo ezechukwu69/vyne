@@ -263,8 +263,8 @@ concurrent edits are easy to get subtly wrong. Keep features minimal.
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
       ([decision 0002](docs/decisions/0002-gpui.md))
-- [x] State machine, command registry (Rust only for now), explicit command context
-      (in `vyne-core`; no server runs it yet:
+- [ ] State machine, command registry (Rust only for now), explicit command context
+      (built and tested in `vyne-core`; no server runs it yet:
       [notes](docs/features/state-machine.md))
 - [ ] Core thread, worker pool, cancellation
 - [ ] Server, protocol, CLI attach, headless test client
