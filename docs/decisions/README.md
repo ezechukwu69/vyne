@@ -1,7 +1,7 @@
 # Decision records
 
-Each record settles one M0 question from [PLAN.md](../../PLAN.md) and points at the
-code and output behind it.
+Each record settles one question from [PLAN.md](../../PLAN.md). Those from M0 point at
+the code and output behind them.
 
 | # | Decision | Status |
 |---|---|---|
@@ -11,6 +11,7 @@ code and output behind it.
 | [0004](0004-wire-protocol.md) | Length-prefixed MessagePack over an owner-only Unix socket | Accepted |
 | [0005](0005-embedded-browser.md) | GPUI `NativeView` makes M12 feasible on macOS | Accepted for macOS; other platforms open |
 | [0006](0006-license.md) | Open source: AGPL-3.0-or-later | Accepted (chosen by the project owner) |
+| [0007](0007-per-author-undo.md) | Undo belongs to its author | Accepted (chosen by the project owner; conflict rules open to revision) |
 
 ## Reproducing the evidence
 

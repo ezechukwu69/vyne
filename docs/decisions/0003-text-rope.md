@@ -2,7 +2,7 @@
 
 Date: 2026-11-28. Status: accepted. It replaced an earlier choice of Zed's rope while
 Vyne's licence ruled out GPL code. The current [licence](0006-license.md) allows Zed's
-rope again, so the owner may revisit this before M1.
+rope again, so the owner may revisit this. M1 began on `ropey`.
 
 **Requirement from the owner:** store text in a rope, similar to the Zed editor.
 
@@ -43,10 +43,14 @@ commits on 2026-09-12. Its README says it is not battle tested and that the API 
 still change in small ways. 1.6.1 is the fallback, and the text module limits the
 change.
 
-## For M1
+## In M1
 
-- Undo stores edits, and the file's line ending style is preserved.
-- Move the differential test into `vyne-core`.
+Done in `vyne-core` ([notes](../features/text-model.md)): undo stores edits and the text
+they remove, line ending style is preserved, and the differential test now runs there.
+`metric_lines_lf_cr`, the second line metric, comes from `ropey`'s default features.
+
+Still open:
+
 - Load large files on a worker.
 - Many edits applied at once have not been measured.
 - If 1.x is ever used, disable its default features and enable `cr_lines`: by default

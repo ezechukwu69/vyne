@@ -23,6 +23,7 @@ with a client-server approach with multi threading support
 - [ ] external commands and AI agents being able to run commands on the server
 - [ ] Font configuration
 - [ ] Configuration of the entire UI
+- [ ] Plugins can create their own UI elements, similar to VS Code, drawn natively without a webview
 - [ ] Linting
 - [ ] Formatting
 - [ ] Debugging

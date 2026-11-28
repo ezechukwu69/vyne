@@ -1,0 +1,117 @@
+# Text, changes, buffers and undo
+
+`crates/vyne-core`, added in M1. Nothing uses it yet: there is no server or client.
+It does no IO, starts no threads and knows nothing about rendering, so it can be tested
+alone. The thread that owns a `Buffer` is meant to be the single writer
+([plan](../../PLAN.md), section 1.3).
+
+## Modules
+
+| File | Holds |
+|---|---|
+| `text.rs` | `Text`: a rope addressed by byte offset; lines, UTF-16 offsets, grapheme boundaries |
+| `format.rs` | `decode` and `encode`, and the `FileFormat` needed to write a file back as it was |
+| `change.rs` | `ChangeSet`: edits against one text, applying, inverting, mapping positions, `transform` |
+| `selection.rs` | `Selection`: one or more ranges that follow edits |
+| `buffer.rs` | `Buffer`: versions, transactions, per-view selections, undo and redo |
+| `history.rs` | Private. Who changed what, and switching one author's changes off and on |
+
+## Text and files
+
+`Text` wraps `ropey` ([decision 0003](../decisions/0003-text-rope.md)); no other module
+sees the rope. Cloning it is cheap, which is how snapshots reach other threads. All
+offsets are bytes. Only LF separates lines.
+
+`decode` rejects invalid UTF-8, remembers a byte order mark, and converts CRLF to LF
+only when **every** line break is CRLF. A file with both is kept byte for byte. A file
+read and written without edits is unchanged.
+
+**Known gap:** in a CRLF buffer, text inserted with CRLF in it would be written as
+CR CR LF. Whatever inserts outside text (paste, process output) must convert it first.
+No such caller exists yet.
+
+## Changes and concurrency
+
+A `ChangeSet` is canonical: its edits are in order, apart from each other and each does
+something. A `Transaction` names the version it was computed against. `Buffer::apply`
+checks it against that version's text, then moves it past every later change with
+`transform`. Changes that replace the same bytes conflict, and the request is refused
+without effect. At one insertion point, the change already applied comes first. A base
+older than `Limits::versions` (1000) is `Expired`, and the caller recomputes.
+
+Selections are held per `ViewId` and mapped through each change. The cursor of the view
+that made a change follows inserted text; other cursors stay before it.
+
+## Undo
+
+The rules are in [decision 0007](../decisions/0007-per-author-undo.md).
+
+`history.rs` holds the buffer as a list of **fragments** in document order. A fragment
+records the edit that inserted it and the edits that deleted it, and keeps its text
+while hidden; visible text lives only in the rope. A fragment is visible when its
+insertion is in effect and none of its deletions is. Undo and redo switch changes off
+or on and read the resulting `ChangeSet` off the fragments, so positions are never
+recomputed from old offsets. The result is committed like any other change, so clients
+and rebasing treat it the same way.
+
+Within one edit, new text goes **after** any hidden text at the position where it is
+inserted; a replacement places the new text before what it removes.
+
+**Relations between authors** are recorded by `History::connect` when a change is made.
+Two changes by different authors are related if the new one touches text the other
+inserted, lies inside text the other inserted or deleted, or deletes across text the
+other changed. If the other is in effect, the new change *needs* it, and the other
+cannot be undone first. If it is not, the two *clash* and cannot be in effect
+together through redo. `blocker` is the only place these are enforced.
+
+Invariants to keep:
+
+- A change only ever *needs* older changes.
+- A group takes no further changes once another author's change in effect needs one of
+  its changes. Together with the first rule, this means nobody can be deadlocked.
+- Changes are never renumbered, and a forgotten change keeps its current state. Before
+  its record is dropped, `compact` notes on the remaining changes what it now rules out
+  (`kept_by`, `lost_to`).
+
+**Modified state.** Each set of changes in effect has an identifier (an exclusive or of
+hashed change numbers). A buffer is unmodified when that matches the saved snapshot's,
+so undoing back to what was saved counts, even after others' changes were made and
+undone. Typing the same text again by hand does not. The same identifier decides
+whether undo may restore the earlier selection.
+
+**Limits.** Each author can undo `Limits::undo` changes (10,000); the newest group is
+always kept. `compact` runs every few hundred changes and drops what no history needs.
+
+## Cost
+
+One keystroke through `Buffer::apply`, release build, Apple M2, 112 kB of text, while
+another author has that many changes on record:
+
+| Other author's changes | Median | 99th percentile |
+|---|---|---|
+| 0 | 26–39 µs | under 0.1 ms |
+| 1,000 | about 0.18 ms | under 0.4 ms |
+| 10,000 | about 0.9 ms | about 1.1 ms |
+
+Each change walks the whole fragment list, so cost grows with the history kept, not
+with the size of the file. The slowest single keystroke seen was 3.5 ms. Measured once
+with a temporary test; there is no benchmark in the repository, and CI does not check
+this yet. If it matters later, keep fragments in a tree.
+
+## Testing
+
+`./scripts/check.sh` runs everything. All random tests are seeded and print the seed.
+
+| Test | Checks |
+|---|---|
+| `tests/buffer.rs` | Named behaviours, one rule per test |
+| `text_matches_a_string` and neighbours | `Text`, files and changes against plain strings |
+| `concurrent_changes_converge_or_conflict` | `transform`, against a separate model |
+| `clients_stay_consistent_under_concurrent_edits` | Three clients with stale requests; copies stay equal; undoing everything returns the original, redoing in reverse returns the end state |
+| `authors_working_apart_have_independent_histories` | Authors in separate regions behave as if alone, including limits |
+| `undo_touches_only_the_authors_text_and_keeps_its_order` | Overlapping edits: undo removes only the author's text, text never changes order, nobody gets stuck |
+| `history.rs` unit test | The history stays small over long sessions |
+
+After changing `history.rs`, also run the random tests with far more seeds in a release
+build (raise the loop bounds): two ways of getting stuck only appeared after several
+thousand seeds.

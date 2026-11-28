@@ -1,0 +1,427 @@
+//! A buffer: text with a version, selections for each view, and an undo history
+//! for each author.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::error::Error;
+use std::fmt;
+
+use crate::change::{Assoc, ChangeError, ChangeSet, transform};
+use crate::format::FileFormat;
+use crate::history::{Author, Direction, History, Record};
+use crate::selection::Selection;
+use crate::text::Text;
+
+/// How much of the past a buffer keeps.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// How many versions old a transaction's base may be.
+    pub versions: usize,
+    /// How many changes each author can undo. The latest group is always kept.
+    pub undo: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            versions: 1000,
+            undo: 10_000,
+        }
+    }
+}
+
+/// Counts the changes made to a buffer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(u64);
+
+/// A window or other place that has its own selection in a buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ViewId(pub u64);
+
+/// Who made a change, and by what means.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// Whose undo history the change belongs to.
+    pub author: Author,
+    /// The command that made it, if one did.
+    pub command: Option<String>,
+}
+
+impl Origin {
+    /// A change a person made directly.
+    pub fn user(id: u64) -> Self {
+        Self::from(Author::User(id))
+    }
+
+    /// The same author, acting through a command.
+    pub fn via(mut self, command: impl Into<String>) -> Self {
+        self.command = Some(command.into());
+        self
+    }
+}
+
+impl From<Author> for Origin {
+    fn from(author: Author) -> Self {
+        Self {
+            author,
+            command: None,
+        }
+    }
+}
+
+/// The buffer at one moment, to be read on any thread.
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub version: Version,
+    pub text: Text,
+    /// Identifies the contents, so that returning to them can be recognised.
+    state: u64,
+}
+
+/// A request to change a buffer.
+#[derive(Clone, Debug)]
+pub struct Transaction {
+    /// The version the changes and selection were computed against.
+    pub base: Version,
+    pub changes: ChangeSet,
+    pub origin: Origin,
+    /// The view the change comes from, if any.
+    pub view: Option<ViewId>,
+    /// The view's selection afterwards, in the text that results from applying
+    /// `changes` to `base`. Requires `view`.
+    pub selection: Option<Selection>,
+    /// An author's successive transactions with the same group, view and command
+    /// are undone together, even if others make changes in between.
+    pub group: Option<u64>,
+}
+
+impl Transaction {
+    pub fn new(base: Version, changes: ChangeSet, origin: Origin) -> Self {
+        Self {
+            base,
+            changes,
+            origin,
+            view: None,
+            selection: None,
+            group: None,
+        }
+    }
+}
+
+/// A change as it was made, for views that keep a copy of the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Applied {
+    /// The version after the change.
+    pub version: Version,
+    /// The changes against the version before.
+    pub changes: ChangeSet,
+}
+
+/// Why a buffer rejected a request. A rejected request changes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyError {
+    /// The base version has not happened yet.
+    FutureVersion,
+    /// The base version is no longer kept; compute the change again.
+    Expired,
+    /// A change made since the base version touches the same text.
+    Conflict { with: Version },
+    /// The changes do not fit the base text.
+    Invalid(ChangeError),
+    /// The selection does not fit the resulting text, or names no view.
+    InvalidSelection,
+    /// The view is not attached to the buffer.
+    UnknownView,
+    /// This other author's changes to the same text are in the way of an undo or
+    /// redo.
+    Blocked { by: Author },
+}
+
+impl fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FutureVersion => f.write_str("the base version does not exist yet"),
+            Self::Expired => f.write_str("the base version is too old"),
+            Self::Conflict { with } => {
+                write!(f, "conflicts with the change that made version {}", with.0)
+            }
+            Self::Invalid(error) => write!(f, "invalid change: {error}"),
+            Self::InvalidSelection => f.write_str("the selection does not fit"),
+            Self::UnknownView => f.write_str("the view is not attached to the buffer"),
+            Self::Blocked { by } => write!(f, "changes by {by:?} to the same text are in the way"),
+        }
+    }
+}
+
+impl Error for ApplyError {}
+
+impl From<ChangeError> for ApplyError {
+    fn from(error: ChangeError) -> Self {
+        Self::Invalid(error)
+    }
+}
+
+/// A past change: the text it was made to, and the change.
+#[derive(Clone)]
+struct Past {
+    before: Text,
+    changes: ChangeSet,
+}
+
+/// Text that changes only through transactions, undo and redo.
+#[derive(Clone)]
+pub struct Buffer {
+    text: Text,
+    format: FileFormat,
+    version: Version,
+    /// The latest changes, oldest first; the last one made `version`.
+    log: VecDeque<Past>,
+    log_limit: usize,
+    views: BTreeMap<ViewId, Selection>,
+    history: History,
+    saved_state: u64,
+}
+
+impl Buffer {
+    /// A buffer that counts as saved.
+    pub fn new(text: Text, format: FileFormat) -> Self {
+        Self::with_limits(text, format, Limits::default())
+    }
+
+    pub fn with_limits(text: Text, format: FileFormat, limits: Limits) -> Self {
+        let history = History::new(text.len(), limits.undo);
+        Self {
+            text,
+            format,
+            version: Version::default(),
+            log: VecDeque::new(),
+            log_limit: limits.versions,
+            views: BTreeMap::new(),
+            saved_state: history.state(),
+            history,
+        }
+    }
+
+    pub fn text(&self) -> &Text {
+        &self.text
+    }
+
+    pub fn format(&self) -> FileFormat {
+        self.format
+    }
+
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            version: self.version,
+            text: self.text.clone(),
+            state: self.history.state(),
+        }
+    }
+
+    /// Whether the changes in effect differ from those last saved.
+    pub fn is_modified(&self) -> bool {
+        self.history.state() != self.saved_state
+    }
+
+    /// Records that `snapshot`, of this buffer, has been written to storage. Later
+    /// changes leave the buffer modified.
+    pub fn mark_saved(&mut self, snapshot: &Snapshot) {
+        self.saved_state = snapshot.state;
+    }
+
+    /// Gives `view` a cursor at the start, unless it already has a selection.
+    pub fn attach_view(&mut self, view: ViewId) {
+        self.views
+            .entry(view)
+            .or_insert_with(|| Selection::cursor(0));
+    }
+
+    pub fn detach_view(&mut self, view: ViewId) {
+        self.views.remove(&view);
+    }
+
+    pub fn selection(&self, view: ViewId) -> Option<&Selection> {
+        self.views.get(&view)
+    }
+
+    /// Sets a view's selection, computed against version `base`.
+    pub fn set_selection(
+        &mut self,
+        view: ViewId,
+        base: Version,
+        selection: Selection,
+    ) -> Result<(), ApplyError> {
+        let mut transaction = Transaction::new(base, ChangeSet::default(), Origin::user(0));
+        transaction.view = Some(view);
+        transaction.selection = Some(selection);
+        self.apply(transaction).map(|_| ())
+    }
+
+    /// Applies a transaction, first moving it past any changes made since its base
+    /// version. A transaction without changes only sets the selection.
+    pub fn apply(&mut self, transaction: Transaction) -> Result<Applied, ApplyError> {
+        let Transaction {
+            base,
+            mut changes,
+            origin,
+            view,
+            mut selection,
+            group,
+        } = transaction;
+
+        if view.is_some_and(|view| !self.views.contains_key(&view)) {
+            return Err(ApplyError::UnknownView);
+        }
+        if base > self.version {
+            return Err(ApplyError::FutureVersion);
+        }
+        let behind = usize::try_from(self.version.0 - base.0).map_err(|_| ApplyError::Expired)?;
+        let first = self
+            .log
+            .len()
+            .checked_sub(behind)
+            .ok_or(ApplyError::Expired)?;
+        let base_text = self.log.get(first).map_or(&self.text, |past| &past.before);
+        changes.validate(base_text)?;
+        if let Some(selection) = &selection {
+            let mut result = base_text.clone();
+            changes.apply(&mut result)?;
+            if view.is_none() || !selection.fits(&result) {
+                return Err(ApplyError::InvalidSelection);
+            }
+        }
+
+        for (past, made) in self.log.range(first..).zip(base.0 + 1..) {
+            let (ours, theirs) =
+                transform(&changes, &past.changes).map_err(|_| ApplyError::Conflict {
+                    with: Version(made),
+                })?;
+            selection = selection.map(|selection| selection.map(&theirs, Assoc::Before));
+            changes = ours;
+        }
+
+        if changes.is_empty() {
+            if let (Some(view), Some(selection)) = (view, selection) {
+                self.views.insert(view, selection);
+            }
+            return Ok(Applied {
+                version: self.version,
+                changes,
+            });
+        }
+
+        let selection_before = view.and_then(|view| self.views.get(&view).cloned());
+        let (applied, before) = self.commit(changes, view);
+        if let (Some(view), Some(selection)) = (view, selection) {
+            self.views.insert(view, selection);
+        }
+        let record = Record {
+            author: origin.author,
+            command: origin.command,
+            view: view.map(|view| view.0),
+            key: group,
+            selection_before,
+            selection_after: view.and_then(|view| self.views.get(&view).cloned()),
+        };
+        self.history.record(&applied.changes, &before, record);
+        Ok(applied)
+    }
+
+    /// Reverses `author`'s latest change or group, leaving everyone else's changes
+    /// as they are. `Ok(None)` means the author has nothing to undo.
+    ///
+    /// Fails with [`ApplyError::Blocked`] while another author's change that was
+    /// built on it is in effect: one that deleted, or typed inside, the text
+    /// concerned. If `view` made the change and the contents return to what they
+    /// were, its earlier selection is restored.
+    pub fn undo(
+        &mut self,
+        author: &Author,
+        view: Option<ViewId>,
+    ) -> Result<Option<Applied>, ApplyError> {
+        self.revert(Direction::Undo, author, view)
+    }
+
+    /// Makes `author`'s latest undone change again, under the same conditions as
+    /// [`Buffer::undo`]. Only the author's own new changes discard what can be
+    /// redone.
+    pub fn redo(
+        &mut self,
+        author: &Author,
+        view: Option<ViewId>,
+    ) -> Result<Option<Applied>, ApplyError> {
+        self.revert(Direction::Redo, author, view)
+    }
+
+    /// The command that made what [`Buffer::undo`] would reverse for `author`.
+    pub fn undo_command(&self, author: &Author) -> Option<&str> {
+        self.history.undo_command(author)
+    }
+
+    fn revert(
+        &mut self,
+        direction: Direction,
+        author: &Author,
+        view: Option<ViewId>,
+    ) -> Result<Option<Applied>, ApplyError> {
+        if view.is_some_and(|view| !self.views.contains_key(&view)) {
+            return Err(ApplyError::UnknownView);
+        }
+        let reverted = self
+            .history
+            .revert(direction, author, &self.text)
+            .map_err(|by| ApplyError::Blocked { by })?;
+        let Some(reverted) = reverted else {
+            return Ok(None);
+        };
+        let applied = if reverted.changes.is_empty() {
+            Applied {
+                version: self.version,
+                changes: reverted.changes,
+            }
+        } else {
+            self.commit(reverted.changes, view).0
+        };
+        if let Some((made_by, selection)) = reverted.restore
+            && let Some(view) = view
+            && view.0 == made_by
+        {
+            self.views.insert(view, selection);
+        }
+        Ok(Some(applied))
+    }
+
+    /// Changes the text, which `changes` must fit, records the change for rebasing
+    /// and moves selections. The cursor of `author` follows inserted text; other
+    /// cursors stay before it. Also returns the text as it was.
+    fn commit(&mut self, changes: ChangeSet, author: Option<ViewId>) -> (Applied, Text) {
+        let before = self.text.clone();
+        changes
+            .apply(&mut self.text)
+            .expect("the changes were checked against this text");
+        for (view, selection) in &mut self.views {
+            let assoc = if Some(*view) == author {
+                Assoc::After
+            } else {
+                Assoc::Before
+            };
+            *selection = selection.map(&changes, assoc);
+        }
+        self.version.0 += 1;
+        self.log.push_back(Past {
+            before: before.clone(),
+            changes: changes.clone(),
+        });
+        while self.log.len() > self.log_limit {
+            self.log.pop_front();
+        }
+        let applied = Applied {
+            version: self.version,
+            changes,
+        };
+        (applied, before)
+    }
+}

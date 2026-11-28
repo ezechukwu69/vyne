@@ -7,7 +7,7 @@ later phase.** Font and entire-UI configuration were added to INSTRUCTIONS.md on
 a rope for text storage like Zed's, documentation for every feature, a command
 menu of interactive functions, project search and replace, a design scheme, status
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
-display, a message area and `C-h` help.
+display, a message area, `C-h` help and plugin-built UI without a webview.
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -107,7 +107,8 @@ Rules:
    the previous command.
 6. Every long-running task is cancellable and reports progress.
 7. Selections live in the core and are adjusted when edits arrive from elsewhere.
-8. Undo history records who made each change (user, command, agent).
+8. Undo is per author (person, agent or task), and each change records the command
+   that made it ([decision 0007](docs/decisions/0007-per-author-undo.md)).
 
 Rules 2 and 4 to 8 are expensive to retrofit. Their core support belongs in M1.
 
@@ -166,6 +167,24 @@ package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types 
 | Git and JJ | Call the `git` and `jj` binaries, so user config and hooks apply |
 | Wire format | Length-prefixed MessagePack with field names ([0004](docs/decisions/0004-wire-protocol.md)) |
 
+### 1.8 Plugin user interface — Decided
+
+Plugins create their own UI elements, in the manner of VS Code extensions, **without a
+webview**.
+
+- A plugin describes elements as data from Scheme. Each client draws them natively
+  with its own widgets and applies the user's faces and settings. A plugin cannot run
+  HTML, CSS or JavaScript, or draw pixels, and no GPUI type reaches Scheme.
+- The server holds the elements and their state, sends them to clients as versioned,
+  renderer-neutral descriptions, and receives events back as commands.
+- Every element works from the keyboard and has a documented terminal behaviour, or
+  says that the terminal client cannot show it.
+- Choosing from candidates still goes through the interface of section 1.4, and there
+  are no modal dialogs.
+- Elements never take focus unasked, and a slow or failing plugin never delays typing
+  or drawing.
+- The embedded browser (M12) is for browsing; it is not a way to build plugin UI.
+
 ## 2. Performance budget
 
 Proposed targets, measured in CI from M1 and adjusted after M0:
@@ -191,22 +210,24 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M6 | Evil and Helix keybindings | L | M2, M4 |
 | M7 | Processes and compilation mode | M | M2 |
 | M8 | Package manager | M | M2, M7 |
-| M9 | Git and JJ | XL | M4, M7 |
+| M9 | Git and JJ | XL | M4, M7, M20 |
 | M10 | External commands and AI agents | L | M2, M7 |
 | M11 | Org features | XL | M4, M6, M7 |
 | M12 | Images and embedded browser | L | M2 |
 | M13 | Terminal UI | L | M2 |
 | M14 | Fonts and UI configuration | L | M2 |
 | M15 | Linting and formatting | M | M2, M5, M7 |
-| M16 | Debugging | XL | M2, M7 |
+| M16 | Debugging | XL | M2, M7, M20 |
 | M17 | Project search and replace | L | M2, M7, M19 |
 | M18 | Status line, tab line and workspaces | L | M2, M19 |
 | M19 | Projects | M | M2, M3 |
+| M20 | Plugin user interface | XL | M2, M14, M18 |
 
 Numbers give the suggested order, except for milestones added later: M14 should
 follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
-M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
-M2, the M3, M4, M7 and M14 tracks can run in parallel.
+M15 should follow M5, M17 needs M7 and M19, and M20 must come before M9 and M16,
+whose panels are built with it. After M2, the M3, M4, M7 and M14 tracks can run in
+parallel.
 
 ### M0 — Spikes and foundations
 
@@ -235,7 +256,9 @@ M2, the M3, M4, M7 and M14 tracks can run in parallel.
 concurrent edits are easy to get subtly wrong. Keep features minimal.
 
 - [ ] Buffers with ropes, versions, transactions, multiple selections, undo
-- [ ] Text module over `ropey` 2: undo stores edits, and the file's line ending
+      (built and tested in `vyne-core`, with undo per author; no server or client
+      uses it yet: [notes](docs/features/text-model.md))
+- [x] Text module over `ropey` 2: undo stores edits, and the file's line ending
       style is preserved
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
@@ -246,6 +269,8 @@ concurrent edits are easy to get subtly wrong. Keep features minimal.
 - [ ] Renderer-neutral view and input messages, with client capability declaration
 - [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
       hard-coded in a client (groundwork for M14)
+- [ ] The view protocol has room for a versioned, extensible tree of UI elements,
+      with clients declaring which kinds they support (groundwork for M20)
 - [ ] GPUI client: text view, cursor, window splits, mode line, minibuffer
 - [ ] Minibuffer with a vertical candidate list (section 1.4), used for opening files
       and switching buffers from the start
@@ -658,6 +683,36 @@ project-local configuration can run untrusted code.
 a large project stays responsive; nothing from an untrusted project runs without
 consent.
 
+### M20 — Plugin user interface
+
+**Goal:** plugins add their own panels, views and annotations that look and behave like
+the rest of the editor, without a webview.
+
+**Risk:** a UI vocabulary that is too small pushes plugins into workarounds, and one
+that is too large is hard to keep stable and to reproduce in a terminal.
+
+- [ ] Scheme API to declare elements, update them and handle their events, with a
+      versioned schema and a documented compatibility policy
+- [ ] Places: side and bottom panels, buffers made of elements, status and tab line
+      items, popups anchored to text, context menu entries
+- [ ] Elements: text with faces and icons, rows and columns, lists, trees and tables
+      (virtualised for large data), buttons, toggles, text fields, selection lists,
+      progress indicators
+- [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
+      lines above code, hover content
+- [ ] Images through the support from M12, once it exists; no free drawing
+- [ ] Incremental updates, limits on size and update rate, and cancellation when the
+      view closes
+- [ ] Keyboard navigation and focus, accessible names, theming through named faces
+- [ ] A plugin that errors or is unloaded leaves no elements behind
+- [ ] Terminal behaviour for every element
+- [ ] Examples, user documentation and a function reference
+
+**Done when:** a sample plugin builds a tree panel with actions, a status item and
+gutter marks that work in the GUI and in the terminal client (from M13); everything in
+it can be operated from the keyboard; a plugin that stalls or floods updates does not
+delay typing.
+
 ## 4. Requirement coverage
 
 | Requirement (INSTRUCTIONS.md) | Milestone |
@@ -680,6 +735,7 @@ consent.
 | External commands and AI agents on the server | M10 |
 | Font configuration (added) | M14; groundwork in M1 |
 | Configuration of the entire UI (added) | M14; groundwork in M1 |
+| Plugin-built UI without a webview (added) | M20; groundwork in M1 |
 | Linting (added) | M5 diagnostics, M15 |
 | Formatting (added) | M5 LSP formatting, M15 |
 | Debugging (added) | M16 |
@@ -707,7 +763,8 @@ consent.
 | Scheme runtime pauses or stalls undermine multithreading | M0 spike with a fallback before any API is written |
 | GPUI is pre-1.0 and taken from a moving branch | Move the locked commit deliberately, isolate in `vyne-gui` |
 | Steel's multithreaded collector has more bugs | Heap soak in tests; fall back to one Scheme thread |
-| Concurrent edits corrupt or surprise | Single writer, versioned transactions, randomized tests |
+| Concurrent edits corrupt or surprise | Single writer, versioned transactions, per-author undo, randomized tests |
+| A plugin UI API that cannot change later | Versioned schema, capability negotiation, build the built-in panels on it first |
 | Scope (Git/JJ, Org) swamps the editor | Phase them; core usability comes first |
 | Embedded browser platform limits | Scheduled late, early feasibility check |
 | Packages and agents run untrusted actions | Permissions for agents, pinned versions and safe start mode for packages |
