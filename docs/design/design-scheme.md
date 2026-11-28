@@ -15,7 +15,7 @@ workspaces, and M2 builds the command menu.
 
 | Screens | Milestone |
 |---|---|
-| Editing, in both themes; first launch with no configuration | M1 |
+| Editing, in both themes; first launch with no configuration | M24 |
 | `M-x` command menu | M2 |
 | Git status and staging, log and diff, commit, branches, worktrees, commit and push menus | M9 |
 | Merge editor, rebase, cherry-pick, conflicts, leftover markers, use as `git mergetool`, Jujutsu | M9 |

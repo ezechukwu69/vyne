@@ -257,24 +257,26 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M9 | Git and JJ | XL | M4, M7 |
 | M10 | External commands and AI agents | L | M2, M7 |
 | M11 | Org features | XL | M4, M6, M7 |
-| M12 | Images and embedded browser | L | M2 |
-| M13 | Terminal UI | L | M2 |
-| M14 | Fonts and UI configuration | L | M2 |
+| M12 | Images and embedded browser | L | M2, M24 |
+| M13 | Terminal UI | L | M2, M24 |
+| M14 | Fonts and UI configuration | L | M2, M24 |
 | M15 | Linting and formatting | M | M2, M5, M7 |
 | M16 | Debugging | XL | M2, M7 |
 | M17 | Project search and replace | L | M2, M7, M19 |
-| M18 | Status line, tab line and workspaces | L | M2, M19 |
+| M18 | Status line, tab line and workspaces | L | M2, M19, M24 |
 | M19 | Projects | M | M2, M3 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
 | M21 | Forges and code review | XL | M9 |
-| M22 | Embedded terminal | L | M2, M7 |
+| M22 | Embedded terminal | L | M2, M7, M24 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
+| M24 | Graphical client | L | M2 |
 
-Numbers give the suggested order, except for milestones added later: M14 should
-follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
-M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
-M2, the M3, M4, M7 and M14 tracks can run in parallel. The panels of M9 and M16 should
-be built from M20's elements; one that comes first moves its panels onto them later.
+Numbers give the suggested order, except for milestones added later: M24, the graphical
+client moved out of M1, should follow M2 directly, M14 should follow M24, M19 should
+follow M3 and come before M5, M18 should follow M19, M15 should follow M5, M16 can start
+once M7 is done, and M17 needs M7 and M19. After M2, the M3, M4, M7 and M24 tracks can
+run in parallel, with M14 after M24. The panels of M9 and M16 should be built from M20's
+elements; one that comes first moves its panels onto them later.
 M21 follows M9, and uses its diff views. M22 can start once M7 is done, and M23 once
 M3 and M7 are.
 
@@ -306,7 +308,11 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
-**Current state (2026-11-28):** 16 of 23 items done, on branch `m1-editor`, not yet
+**Scope (changed by the owner, 2026-11-28):** M1 is the editor used through the
+command-line client. The graphical client, window splits and the system clipboard moved to
+[M24](#m24--graphical-client), modes to M2 and interface elements to M20.
+
+**Current state (2026-11-28):** 19 of 22 items done, on branch `m1-editor`, not yet
 merged into `main`. Latest features: [going to a
 line](docs/features/goto-line.md), [writing to another
 file](docs/features/write-file.md), [killing and saving
@@ -316,8 +322,8 @@ runs off the editor's thread, [transposing and case
 keys](docs/features/case-and-order.md), [themes and settings](docs/features/style.md) in
 Scheme, a replaceable Scheme function for [showing
 buffers](docs/site/scheme.md#showing-buffers), a window's place kept as a line and a part
-of it, and the view's [tree of elements](docs/features/protocol.md#elements). Being built:
-the remaining basic keys. Designed, not started: the mode line.
+of it, and the view's [tree of elements](docs/features/protocol.md#elements). Open: the
+three items below without a tick.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -338,14 +344,15 @@ the remaining basic keys. Designed, not started: the mode line.
       `C-g` interrupts, and a script cannot choose its author
 - [x] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
       the command
-- [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
-      selections, prompts, search, files and interface elements (partly: reading and
-      changing the text, selections and marks, the kill ring, messages, undo, saving,
-      disconnecting, prompts, opening files, switching buffers and running commands, and
-      Rust commands for incremental search; Scheme cannot yet search text itself, and
-      there is nothing for windows, the text of other buffers or interface elements)
-- [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
-      (partly: the commands and keys there are so far and both default themes; no modes)
+- [x] Host API of Rust helpers for what M1's features use: reading and changing the text,
+      selections and marks, the kill ring, messages, undo, saving, disconnecting,
+      prompts, opening files, switching buffers, running commands and Rust commands for
+      incremental search (Scheme cannot yet search text itself or read other buffers,
+      which no M1 feature does: M2; functions for windows: M24; for interface elements:
+      M20)
+- [ ] Every M1 command and key binding, and the default theme, written in Scheme (modes:
+      M2) (partly: every command and key is declared in Scheme and both default themes are
+      Scheme; how incremental search and the prompt's commands behave is in Rust)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (in place for
@@ -373,27 +380,24 @@ the remaining basic keys. Designed, not started: the mode line.
       with clients declaring which kinds they support (groundwork for M20) (nothing
       makes any element but one text window yet, so trees are tested on ones built by
       hand; elements have no identity and send nothing back, which is M20's)
-- [ ] GPUI client that draws text windows, cursors and interface elements; window
-      splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
-      (section 1.10)
-- [ ] Every command shows buffers through one Scheme function that chooses the window,
-      so that the display rules of M2 apply to all of them (partly: commands that show a
-      buffer by name call `display-buffer`, whose procedure can be replaced; files being
-      opened are shown by the core, because running Scheme when a read ends would make
-      one session wait on another's script; so is what a window shows after its buffer
-      is killed)
+- [x] Every command that shows a buffer does so through one Scheme function that chooses
+      the window, so that the display rules of M2 apply to them (`display-buffer`, whose
+      procedure can be replaced; the core still shows files being opened, what a window
+      shows after its buffer is killed and the buffer `write-file` asks about, because
+      running Scheme when a read ends would make one session wait on another's script:
+      M2)
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start (partly:
       [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the
       command-line client, with the commands and keys in Scheme; matching and selecting
       are in Rust and the client draws the list, so Scheme cannot yet change either)
-- [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
-      client, with the mark, its ring and the region, kill and yank, movement by word
-      and page, [numeric arguments and recentring](docs/features/arguments.md),
-      transposing, [case changes](docs/features/case-and-order.md), `TAB`, and
-      [killing buffers and saving several](docs/features/buffers.md) (`C-x k`, `C-x s`,
-      each answer followed by `RET`), [going to a line](docs/features/goto-line.md) and
-      [writing to another file](docs/features/write-file.md); still no system clipboard)
+- [x] Open, edit, save; basic Emacs keys (all through the command-line client, with the
+      mark, its ring and the region, kill and yank, movement by word and page, [numeric
+      arguments and recentring](docs/features/arguments.md), transposing, [case
+      changes](docs/features/case-and-order.md), `TAB`, [killing buffers and saving
+      several](docs/features/buffers.md) (`C-x k`, `C-x s`, each answer followed by
+      `RET`), [going to a line](docs/features/goto-line.md) and [writing to another
+      file](docs/features/write-file.md); system clipboard: M24)
 - [x] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
@@ -433,10 +437,12 @@ dispatch path rather than bypass the registry.
 
 - [ ] Measure garbage collection pauses with realistic commands before the API grows
 - [ ] Redefining a function takes effect for existing callers
-- [ ] Extend M1's host API to tasks, and make it stable enough for users' code
+- [ ] Extend M1's host API to tasks, to searching text and to reading other buffers,
+      and make it stable enough for users' code
 - [ ] Init file, live evaluation, error reporting that does not kill the server
 - [ ] Async tasks and cancellation from Scheme
-- [ ] Major and minor modes, hooks, layered keymaps
+- [ ] Major and minor modes, hooks, layered keymaps, with the modes of M1's features
+      written in Scheme
 - [ ] Buffer display rules in Scheme, like Emacs `display-buffer-alist`: users say in
       their init file where particular buffers open. A rule matches by buffer name,
       name pattern, major mode or a Scheme predicate, and chooses the current window,
@@ -444,7 +450,10 @@ dispatch path rather than bypass the registry.
       and size, or a panel kept at one edge of the frame; whether it takes focus; and
       what closing it restores. The first matching rule wins, the editor's defaults
       are rules that users can override, a client too small for a rule falls back
-      predictably, and a buffer raised by a background task never takes focus
+      predictably, and a buffer raised by a background task never takes focus. Files
+      being opened, the buffer a window shows after its buffer is killed and the buffer
+      `write-file` asks about, which the core shows by itself since M1, go through the
+      same rules without one session waiting on another's script
 - [ ] Interactive marking, like Emacs `(interactive)`: a function declares that users
       can call it and how to read each argument (buffer, file, number, choice and so
       on). Unmarked functions stay callable from Scheme but are not offered to users
@@ -999,12 +1008,37 @@ destroy a file; credentials must not leak; some features expect a local filesyst
 during a save damages no file and loses no text; an unreachable host never delays
 typing.
 
+### M24 — Graphical client
+
+**Goal:** draw Vyne in a window with GPUI, as in the owner's design. Moved out of M1 by
+the owner (2026-11-28), because what it draws must be checked on a screen.
+
+**Risk:** GPUI is pre-1.0, and nothing a headless test sees shows that the window looks
+or feels right.
+
+- [ ] GPUI client that draws text windows, cursors and interface elements; window
+      splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
+      (section 1.10)
+- [ ] Scheme functions for splitting, choosing and closing windows
+- [ ] System clipboard: killing and yanking reach it, through messages between the
+      server and the client
+- [ ] Text is drawn with the server's themes and settings, which no client does yet
+- [ ] Search matches are highlighted (the owner has yet to approve the `isearch` and
+      `lazy-highlight` faces)
+- [ ] The message area is drawn, and never takes focus
+- [ ] The view's tree of elements is drawn, with the kinds the client supports declared
+- [ ] A window starts part of the way down a line, as the view says
+- [ ] Key press to paint is measured against the budget of section 2
+
+**Done when:** Vyne's own source can be edited in the window; a graphical and a
+command-line client on one server stay consistent; the owner has seen each screen.
+
 ## 4. Requirement coverage
 
 | Requirement (INSTRUCTIONS.md) | Milestone |
 |---|---|
-| Emacs-based text editor in GPUI | M1, M2 |
-| Buffers and windows | M1 |
+| Emacs-based text editor in GPUI | M1, M2, M24 |
+| Buffers and windows | M1, M24 |
 | Directory editor like dired | M3 |
 | Configurable in Scheme | M1, M2 |
 | Every action a Lisp function, state machine | M1, M2 |
@@ -1020,7 +1054,7 @@ typing.
 | Merge editor (added) | M9 |
 | Forge integration and code review (added) | M21 |
 | Transient menus as a built-in interface (added) | M2; used by M9 |
-| Rules in Scheme for where buffers open (added) | M2; one display function from M1; workspaces as a target in M18 |
+| Rules in Scheme for where buffers open (added) | M2; one display function for commands from M1; workspaces as a target in M18 |
 | Embedded browser and image viewing | M12 |
 | Org mode features | M11 |
 | External commands and AI agents on the server | M10 |
@@ -1035,11 +1069,11 @@ typing.
 | Incremental search with `C-s` and `C-r` (added) | M1; preset bindings in M6 |
 | Imenu symbols in the command menu (added) | M4, M5 |
 | Eldoc-like documentation buffer (added) | M2, M5 |
-| Message area and messages buffer (added) | M1, M2 |
+| Message area and messages buffer (added) | M1, M2, M24 |
 | Help under `C-h` for every function (added) | M2 |
 | Example usage for every function in help, with preview (added) | Examples from M1; help and preview in M2 |
 | Project search and replace with editable results (added) | M17 |
-| Visual design scheme (added) | [Design scheme](docs/design/design-scheme.md); M14, M18 |
+| Visual design scheme (added) | [Design scheme](docs/design/design-scheme.md); M24, M14, M18 |
 | Status line and tab line (added) | M18 |
 | Workspaces (added) | M18 |
 | Projects, as in `project.el` (added) | M19 |
