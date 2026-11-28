@@ -127,15 +127,24 @@ helpers! {
     Context::prompt => "%prompt!", "prompts", "cx label command candidates",
         "Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.",
         "(%prompt! cx \"Colour: \" \"pick-colour\" (list (list \"red\")))";
+    Context::prompt_text => "prompt-text!", "prompts", "cx label command initial",
+        "Ask the user for any text, beginning with an input that may be empty. The command named is then run, and prompt-answer gives it what was entered.",
+        "(prompt-text! cx \"Name: \" \"greet\" \"\")";
     Context::prompt_file => "prompt-file!", "prompts", "cx label command initial",
         "Ask the user for a file, beginning with an input such as a directory ending with /, and completing the names in the directory it has reached. The command named is then run, and prompt-answer gives it the path, which need not exist.",
         "(prompt-file! cx \"Find file: \" \"find-file\" (buffer-directory cx))";
+    Context::write_file => "write-file!", "files", "cx path command",
+        "Write the buffer to the file at an absolute path, after the command's edits, and have it visit that file and take its name once written. If there is a file there already, nothing is written: the command named is run instead, and command-data gives it a list of the file's true path. It may ask the user and then call write-file-anyway!. Nothing is written if another buffer visits that file.",
+        "(write-file! cx \"/tmp/notes\" \"write-file\")";
+    Context::write_file_anyway => "write-file-anyway!", "files", "cx path",
+        "Write the buffer to the file at an absolute path as write-file! does, replacing a file that is there.",
+        "(write-file-anyway! cx \"/tmp/notes\")";
     Context::prompt_answer => "prompt-answer", "prompts", "cx",
         "Return what the user answered if the command was run to receive the answer to a prompt, and #f otherwise.",
         "(prompt-answer cx)";
-    Context::prompt_data => "prompt-data", "prompts", "cx",
-        "Return the strings the prompt kept to hand back with its answer, which are none unless the command was run to receive the answer to a prompt asked with prompt-with-data!.",
-        "(prompt-data cx)";
+    Context::command_data => "command-data", "prompts", "cx",
+        "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer, or the path in the way, for a command that write-file! runs. Otherwise the list is empty.",
+        "(command-data cx)";
     Context::keep_with_prompt => "%prompt-keep!", "prompts", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
         "(%prompt-keep! cx (list \"notes.txt\"))";

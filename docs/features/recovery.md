@@ -73,7 +73,8 @@ keeps it with the buffer and says so. Nothing changes until asked:
   other's copy of a file for an earlier run's, and discarding removes it until the other
   file changes again.
 - A copy that cannot be read is only noted in the server's log.
-- A renamed or moved file is not matched to its copy.
+- A renamed or moved file is not matched to its copy. What happens to copies when a buffer
+  is [written to another file](write-file.md#recovery-copies) is described there.
 
 ## Testing
 

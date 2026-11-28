@@ -12,6 +12,8 @@ development and not yet usable.
 - [Killing and saving buffers](buffers.md): closing buffers and saving several files
 - [Searching](search.md): finding text in a buffer as you type
 - [Killing and yanking](killing.md): selecting, moving text, words and pages
+- [Going to a line](goto-line.md): moving by line number
+- [Writing to another file](write-file.md): saving under another name
 - [Scheme](scheme.md): how commands are written
 - [Themes and settings](themes.md): colours, fonts and sizes
 

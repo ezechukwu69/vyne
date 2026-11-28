@@ -351,11 +351,11 @@ fn a_prompt_stays_open_when_the_buffer_beneath_it_is_killed() {
     assert_eq!(e.session(B).unwrap().prompt().unwrap().input(), "");
     let call = call_of(&press(&mut e, B, "RET"));
     assert_eq!(call.answer.as_deref(), Some("this"));
-    assert_eq!(call.answer_data, ["kept"]);
+    assert_eq!(call.data, ["kept"]);
     assert_eq!(call.name, "*scratch*");
     // Nothing is handed on to a later command.
     done(&mut e, &call, Vec::new());
-    assert!(call_of(&press(&mut e, B, "C-t")).answer_data.is_empty());
+    assert!(call_of(&press(&mut e, B, "C-t")).data.is_empty());
 }
 
 #[test]

@@ -30,6 +30,20 @@ Example:
 (%prompt-keep! cx (list "notes.txt"))
 ```
 
+## `command-data`
+
+```scheme
+(command-data cx)
+```
+
+Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer, or the path in the way, for a command that write-file! runs. Otherwise the list is empty.
+
+Example:
+
+```scheme
+(command-data cx)
+```
+
 ## `prompt!`
 
 ```scheme
@@ -58,20 +72,6 @@ Example:
 (prompt-answer cx)
 ```
 
-## `prompt-data`
-
-```scheme
-(prompt-data cx)
-```
-
-Return the strings the prompt kept to hand back with its answer, which are none unless the command was run to receive the answer to a prompt asked with prompt-with-data!.
-
-Example:
-
-```scheme
-(prompt-data cx)
-```
-
 ## `prompt-file!`
 
 ```scheme
@@ -86,13 +86,27 @@ Example:
 (prompt-file! cx "Find file: " "find-file" (buffer-directory cx))
 ```
 
+## `prompt-text!`
+
+```scheme
+(prompt-text! cx label command initial)
+```
+
+Ask the user for any text, beginning with an input that may be empty. The command named is then run, and prompt-answer gives it what was entered.
+
+Example:
+
+```scheme
+(prompt-text! cx "Name: " "greet" "")
+```
+
 ## `prompt-with-data!`
 
 ```scheme
 (prompt-with-data! cx label command candidates data)
 ```
 
-As prompt!, and keep a list of strings, which prompt-data gives the command that is run with the answer. It carries what the question was about, which another user's question cannot overwrite.
+As prompt!, and keep a list of strings, which command-data gives the command that is run with the answer. It carries what the question was about, which another user's question cannot overwrite.
 
 Example:
 

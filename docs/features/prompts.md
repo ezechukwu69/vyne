@@ -1,7 +1,8 @@
 # Prompts (the minibuffer)
 
-A prompt asks one session for text, with candidates to choose among. `M-x`, `C-x b` and
-`C-x C-f` are prompts. For how they look to a user, see
+A prompt asks one session for text, usually with candidates to choose among. `M-x`,
+`C-x b` and `C-x C-f` are prompts, and so are [`goto-line`](goto-line.md)'s question and
+those of [`write-file`](write-file.md). For how they look to a user, see
 [prompts](../site/prompts.md). The plan's full completion interface (section 1.4) comes in
 M2; this is the part M1 needs.
 
@@ -32,14 +33,17 @@ usually itself; accepting runs that command with the answer in the call.
         (prompt! cx "Switch to buffer: " "switch-to-buffer" (buffer-names cx)))))
 ```
 
-`prompt!` and `prompt-file!` are actions, applied after the command returns. The core keeps
-the command's name, never a Scheme value. `prompt-with-data!` also keeps a list of
-strings in the prompt, which `prompt-data` gives the command run with the answer: what the
-question was about, as in [killing a buffer](buffers.md).
+`prompt!`, `prompt-file!` and `prompt-text!` are actions, applied after the command returns.
+The core keeps the command's name, never a Scheme value. `prompt-text!` offers no
+candidates and takes any input, including none. `prompt-with-data!` also keeps a list of
+strings in the prompt, which `command-data` gives the command run with the answer: what the
+question was about, as in [killing a buffer](buffers.md) and
+[writing to another file](write-file.md).
 
 ## The prompt
 
-`Session::prompt` holds a label, the command to run, an input and candidates. The input is
+`Session::prompt` holds a label, the command to run and its argument, an input and
+candidates. The input is
 an `OpenBuffer` with a window of its own, kept outside `Editor::buffers`:
 
 - While it is open the session's commands run on it, so typing, movement, deletion and undo
@@ -64,7 +68,7 @@ carries out after the command, since it needs the whole editor. Accepting:
 | Selected | Result |
 |---|---|
 | A candidate | It is the answer. In a file prompt, the directory it names is put before it, and a directory becomes the input instead of the answer |
-| None, in a file prompt | The input is the answer |
+| None, in a file prompt or a prompt for text | The input is the answer |
 | None, otherwise | The input if it is a candidate, else `No match` |
 
 `minibuffer-accept-input` skips the selected candidate. The answer's command runs after the
@@ -94,12 +98,14 @@ strings are cut to `LINE_BYTES`; of a long input, a part ending near the cursor 
 
 ## Limits
 
-- Candidates are a fixed list or the files of a directory. A command cannot compute them as
+- Candidates, if any, are a fixed list or the files of a directory. A command cannot compute them as
   the input changes, filter or order them itself, preview them or export them.
 - No history, no recent-first order, no queue of prompts, and no way to see where the match
   is in a candidate.
-- A listed prompt always requires one of its candidates: there is no way yet to ask for free
-  text except a file path.
+- A listed prompt always requires one of its candidates. There is no way to suggest
+  candidates and also take other text, except for file paths.
+- The command-line client prints `[0/0]` after a prompt for text, as it does when nothing
+  matches: the view does not say which it is.
 - Paths are absolute: `~`, variables and relative paths are not expanded.
 - At most `CANDIDATES` (10,000) candidates. Of a larger directory, which entries are kept
   is unspecified.

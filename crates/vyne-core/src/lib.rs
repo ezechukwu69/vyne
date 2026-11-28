@@ -36,7 +36,7 @@ pub use editor::{
     BufferId, Context, Editor, Effect, Event, MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES,
     OpenBuffer, RequestId, SELF_INSERT, Session, SessionId, Window, as_stored,
 };
-pub use file::{DirEntry, Expect, FileStamp, Loaded, LoadedFile, WriteError};
+pub use file::{DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};

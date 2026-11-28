@@ -85,9 +85,11 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `beginning-of-buffer` | `M-<` | Move to the start of the buffer. |
 | `end-of-buffer` | `M->` | Move to the end of the buffer. |
 | `recenter-top-bottom` | `C-l` | Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative. |
+| `goto-line` | `M-g M-g`, `M-g g` | Move to the start of a line given by its number, or by a numeric argument, marking where the cursor was. |
 
 `M-<` and `M->` mark where the cursors were, unless a selection is under way, so that
 `C-u C-SPC` goes back.
+[Going to a line](goto-line.md) explains `goto-line`.
 
 ## Arguments
 
@@ -105,7 +107,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 - The argument so far is shown where unfinished key sequences are.
 - Moving by characters, words and lines, typing, `RET`, `TAB`, deleting, undo and redo,
   `C-v` and `M-v` (by that many lines), `C-a` and `C-e` (a line that many less one on),
-  killing lines and words, `C-SPC` and `C-l` use it. Other commands ignore it.
+  killing lines and words, `C-SPC`, `C-l` and `M-g g` (as the line to go to) use it. Other commands ignore it.
 - A negative argument turns motions, deleting and killing round.
 - One command inserts at most a mebibyte by repeating, and numbers stop at a million.
 - A command that asks a question keeps the argument for when it is answered, so
@@ -123,6 +125,9 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `save-some-buffers` | `C-x s` | Save buffers that have files and unsaved changes, asking about each. |
 | `recover-this-file` | `C-x M-r` | Put back the unsaved changes an earlier run of the server kept for this file. |
 | `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
+| `write-file` | `C-x C-w` | Write the buffer to another file, which it visits from then on. |
+
+[Writing to another file](write-file.md) explains `write-file`.
 
 ## Buffers
 

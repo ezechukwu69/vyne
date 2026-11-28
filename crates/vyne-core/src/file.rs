@@ -36,6 +36,15 @@ pub struct Loaded {
     pub recovery: Option<Text>,
 }
 
+/// What is at a path that is to be written to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The one name of the file, whatever spelling asked for it.
+    pub path: PathBuf,
+    /// Whether there is a file there.
+    pub exists: bool,
+}
+
 /// One entry of a directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirEntry {

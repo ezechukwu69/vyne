@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use common::*;
@@ -1104,7 +1104,7 @@ fn observe(editor: &Editor) -> String {
 /// The tests' editor with script commands that ask something.
 fn asking() -> Editor {
     let mut editor = fresh();
-    let definitions = ["ask", "find", "got", "kill"]
+    let definitions = ["ask", "find", "got", "kill", "move"]
         .map(|name| Definition {
             name: name.to_owned(),
             description: "A command of the tests.".to_owned(),
@@ -1114,13 +1114,18 @@ fn asking() -> Editor {
             runs: Runs::Script,
         })
         .into();
-    let bindings = [("C-t", "ask"), ("C-o", "find"), ("C-k", "kill")]
-        .map(|(keys, command)| Binding {
-            keymap: None,
-            keys: keys.to_owned(),
-            command: command.to_owned(),
-        })
-        .into();
+    let bindings = [
+        ("C-t", "ask"),
+        ("C-o", "find"),
+        ("C-k", "kill"),
+        ("C-w", "move"),
+    ]
+    .map(|(keys, command)| Binding {
+        keymap: None,
+        keys: keys.to_owned(),
+        command: command.to_owned(),
+    })
+    .into();
     assert!(editor.handle(Event::Define { definitions }).is_empty());
     assert!(editor.handle(Event::Bind { bindings }).is_empty());
     editor
@@ -1144,12 +1149,23 @@ fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
         note: String::new(),
     });
     let action = match call.command.as_str() {
+        // Told of a file in the way, or run to move there.
+        "ask" if !call.data.is_empty() && rng.below(2) == 0 => Some(Action::WriteTo {
+            path: call.data[0].clone(),
+            ask: None,
+        }),
+        "move" => Some(Action::WriteTo {
+            path: (*rng.pick(&["/a", "/b", "/c", "/d"])).to_owned(),
+            ask: (rng.below(2) == 0).then(|| "ask".to_owned()),
+        }),
         "ask" => Some(prompt(Candidates::Listed(listed.into()), "")),
         "find" => Some(prompt(Candidates::Files, rng.pick(&["/", "/a/", "a"]))),
-        _ => match rng.below(5) {
+        _ => match rng.below(7) {
             0 => Some(Action::Open("/a".to_owned())),
             1 => Some(Action::Run("minibuffer-accept".to_owned())),
             2 => Some(Action::Run("ask".to_owned())),
+            3 => Some(Action::Run("move".to_owned())),
+            4 => Some(prompt(Candidates::Text, "t")),
             _ => None,
         },
     };
@@ -1214,7 +1230,7 @@ fn random_events_keep_the_state_sound() {
     let keys = [
         "C-f", "C-b", "C-a", "C-e", "M-<", "M->", "C-n", "C-p", "DEL", "C-d", "RET", "a", "b", "é",
         "C-/", "C-M-_", "C-g", "C-x", "C-x C-s", "C-x C-s", "u", "C-x C-c", "C-s", "C-t", "C-o",
-        "/", "TAB", "M-RET", "RET", "C-k", "C-k", "M-f", "M-b", "C-v", "M-v",
+        "/", "TAB", "M-RET", "RET", "C-k", "C-k", "M-f", "M-b", "C-v", "M-v", "C-w", "C-w",
     ];
     let paths = ["/a", "/b", "/c"];
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
@@ -1222,6 +1238,7 @@ fn random_events_keep_the_state_sound() {
     let (mut copies_made, mut copies_checked) = (0, 0);
     let (mut listings_done, mut answered, mut prompted) = (0, 0, 0);
     let (mut told_kills, mut told_marks) = (0, 0);
+    let mut moved = 0;
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let mut e = asking();
@@ -1229,6 +1246,8 @@ fn random_events_keep_the_state_sound() {
         // The scripts and directory listings under way.
         let mut calls: Vec<ScriptCall> = Vec::new();
         let mut listings: Vec<RequestId> = Vec::new();
+        // The paths asked about before writing to them.
+        let mut finds: Vec<(RequestId, PathBuf)> = Vec::new();
         let mut effects_log = String::new();
         let mut disk: BTreeMap<PathBuf, String> = BTreeMap::new();
         let mut reads: Vec<(RequestId, PathBuf)> = Vec::new();
@@ -1273,6 +1292,16 @@ fn random_events_keep_the_state_sound() {
                             .collect())
                     };
                     vec![Event::DirectoryListed { request, result }]
+                }
+                32 | 33 if !finds.is_empty() => {
+                    let (request, path) = finds.remove(rng.below(finds.len()));
+                    let result = if rng.below(8) == 0 {
+                        Err("unreadable".to_owned())
+                    } else {
+                        let exists = disk.contains_key(&path);
+                        Ok(Found { path, exists })
+                    };
+                    vec![Event::FileFound { request, result }]
                 }
                 22 => vec![Event::AutoSave],
                 23 | 24 if !keeping.is_empty() => {
@@ -1421,13 +1450,16 @@ fn random_events_keep_the_state_sound() {
                             assert!(copies.insert(buffer, copy).is_none(), "{context}");
                         }
                         Effect::CancelRead { request } => {
-                            let before = reads.len() + listings.len();
+                            let before = reads.len() + listings.len() + finds.len();
                             reads.retain(|read| read.0 != request);
                             listings.retain(|&listing| listing != request);
-                            assert_eq!(reads.len() + listings.len() + 1, before, "{context}");
+                            finds.retain(|find| find.0 != request);
+                            let after = reads.len() + listings.len() + finds.len();
+                            assert_eq!(after + 1, before, "{context}");
                             reads_cancelled += 1;
                         }
                         Effect::ListDirectory { request, .. } => listings.push(request),
+                        Effect::FindFile { request, path } => finds.push((request, path)),
                         Effect::RunScript(call) => {
                             told_kills += usize::from(!call.kills.is_empty());
                             told_marks += usize::from(call.mark.is_some());
@@ -1475,6 +1507,15 @@ fn random_events_keep_the_state_sound() {
                 .count();
             assert_eq!(listings.len(), loading, "{context}");
             assert_eq!(copies.len(), e.buffers().count(), "{context}");
+            // One buffer at most visits a file, and names are each one buffer's.
+            let mut visited = BTreeSet::new();
+            let mut names = BTreeSet::new();
+            for (_, open) in e.buffers() {
+                assert!(open.path().is_none_or(|p| visited.insert(p)), "{context}");
+                assert!(names.insert(open.name()), "{context}");
+            }
+            // Only writing there makes a buffer visit /d, which nothing opens.
+            moved += usize::from(visited.contains(Path::new("/d")));
             for (id, open) in e.buffers() {
                 let buffer = open.buffer();
                 let (text, version) = &copies[&id];
@@ -1545,6 +1586,7 @@ fn random_events_keep_the_state_sound() {
         reads_cancelled > 50 && scrolled > 1000,
         "{reads_cancelled} {scrolled}"
     );
+    assert!(moved > 500, "{moved}");
 }
 
 /// The lines of the messages buffer.

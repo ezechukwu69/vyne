@@ -3,6 +3,7 @@
 // Each test program uses a different part of this.
 #![allow(dead_code)]
 
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -25,6 +26,8 @@ pub struct Server {
     pub said: Vec<(SessionId, String)>,
     /// The effects a server would carry out beyond running scripts and speaking.
     pub asked: Vec<Effect>,
+    /// The paths said to have a file when one is to be written there.
+    pub there: Vec<PathBuf>,
 }
 
 impl Server {
@@ -44,6 +47,7 @@ impl Server {
             reports,
             said: Vec::new(),
             asked: Vec::new(),
+            there: Vec::new(),
         };
         // The built-in commands and keys are reported by the time the runtime is up.
         server.take_reports();
@@ -75,6 +79,12 @@ impl Server {
                     }
                 }
                 Effect::CancelSearch { .. } => {}
+                // So is looking at a path that is to be written to.
+                Effect::FindFile { request, path } => {
+                    let exists = self.there.contains(&path);
+                    let result = Ok(Found { path, exists });
+                    self.send(Event::FileFound { request, result });
+                }
                 Effect::NotDefined { error } => panic!("{error}"),
                 Effect::NotBound { error } => panic!("{error}"),
                 other => self.asked.push(other),

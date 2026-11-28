@@ -167,8 +167,8 @@ impl Context {
         })
     }
 
-    pub(crate) fn prompt_data(self) -> Result<Vec<String>, String> {
-        self.with(|run| Ok(run.call.answer_data.clone()))
+    pub(crate) fn command_data(self) -> Result<Vec<String>, String> {
+        self.with(|run| Ok(run.call.data.clone()))
     }
 
     pub(crate) fn keep_with_prompt(self, data: Vec<String>) -> Result<(), String> {
@@ -497,10 +497,35 @@ impl Context {
         })))
     }
 
+    pub(crate) fn prompt_text(
+        self,
+        label: String,
+        command: String,
+        initial: String,
+    ) -> Result<(), String> {
+        self.act(Action::Prompt(Box::new(PromptRequest {
+            label,
+            command,
+            initial,
+            candidates: Candidates::Text,
+        })))
+    }
+
+    pub(crate) fn write_file(self, path: String, ask: String) -> Result<(), String> {
+        self.write_to(path, Some(ask))
+    }
+
+    pub(crate) fn write_file_anyway(self, path: String) -> Result<(), String> {
+        self.write_to(path, None)
+    }
+
+    fn write_to(&self, path: String, ask: Option<String>) -> Result<(), String> {
+        absolute(&path)?;
+        self.act(Action::WriteTo { path, ask })
+    }
+
     pub(crate) fn open_file(self, path: String) -> Result<(), String> {
-        if !Path::new(&path).is_absolute() {
-            return Err(format!("{path} is not an absolute path"));
-        }
+        absolute(&path)?;
         self.act(Action::Open(path))
     }
 
@@ -598,11 +623,17 @@ fn listed(run: &Run, id: usize) -> Option<(&String, &BufferState)> {
     buffers.find(|(_, state)| state.id.0 == id as u64)
 }
 
+fn absolute(path: &str) -> Result<(), String> {
+    if !Path::new(path).is_absolute() {
+        return Err(format!("{path} is not an absolute path"));
+    }
+    Ok(())
+}
+
 fn unsigned(number: isize) -> Result<usize, String> {
     usize::try_from(number).map_err(|_| format!("{number} is negative"))
 }
 
-/// A position in the text the command was given, between two characters.
 /// A cursor at each position.
 fn cursors_at(positions: Vec<isize>) -> Result<Selection, String> {
     let cursors = positions
@@ -612,6 +643,7 @@ fn cursors_at(positions: Vec<isize>) -> Result<Selection, String> {
     Selection::new(cursors, 0).ok_or_else(|| "there is no position to mark".to_owned())
 }
 
+/// A position in the text the command was given, between two characters.
 fn position_in(run: &Run, position: isize) -> Result<usize, String> {
     let at = unsigned(position)?;
     let text = &run.call.snapshot.text;

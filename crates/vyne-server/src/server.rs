@@ -13,8 +13,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Editor, Effect, Event, Expect, FileFormat, Key, Loaded, LoadedFile, RequestId, SearchJob,
-    SearchReport, SessionId, Snapshot, WriteError, decode, encode,
+    Editor, Effect, Event, Expect, FileFormat, Found, Key, Loaded, LoadedFile, RequestId,
+    SearchJob, SearchReport, SessionId, Snapshot, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION,
@@ -416,8 +416,9 @@ impl Core {
     fn take(&mut self, input: Input) {
         match input {
             Input::Event(event) => {
-                if let Event::FileRead { request, .. } | Event::DirectoryListed { request, .. } =
-                    &event
+                if let Event::FileRead { request, .. }
+                | Event::FileFound { request, .. }
+                | Event::DirectoryListed { request, .. } = &event
                 {
                     self.reads.remove(request);
                 }
@@ -644,6 +645,7 @@ impl Core {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
             Effect::ListDirectory { request, path } => self.list(request, path),
+            Effect::FindFile { request, path } => self.find(request, path),
             Effect::Search(job) => self.search(*job),
             Effect::CancelSearch { request } => {
                 if let Some(cancel) = self.searches.remove(&request) {
@@ -725,6 +727,26 @@ impl Core {
             let result = guarded(|| load(&*files, copies.as_deref(), &path, &cancel))
                 .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::FileRead { request, result }));
+        });
+    }
+
+    /// Says what is at a path that is to be written to.
+    fn find(&mut self, request: RequestId, path: PathBuf) {
+        let cancel = Cancel::default();
+        self.reads.insert(request, cancel.clone());
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.readers.submit(move || {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let result = guarded(|| {
+                let (path, contents) = files.read(&path, &cancel)?;
+                let exists = contents.is_some();
+                Ok(Found { path, exists })
+            })
+            .unwrap_or_else(|| Err("looking at it failed unexpectedly".to_owned()));
+            let _ = inputs.send(Input::Event(Event::FileFound { request, result }));
         });
     }
 

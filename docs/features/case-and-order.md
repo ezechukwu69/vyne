@@ -48,11 +48,6 @@ On a line of 1 MiB, in a release build on one machine, from key to result:
 Many cursors were not timed. The region commands, like `kill-region`, take time that grows
 with the number of cursors times the number of regions.
 
-## Not done
-
-`goto-line` (`M-g g`) needs a prompt that takes any text. `prompt!` takes only one of its
-candidates, and the file prompt completes paths.
-
 ## Testing
 
 `vyne-script/tests/words.rs`. An ignored test there times the commands on a line of 1 MiB.

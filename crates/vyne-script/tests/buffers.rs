@@ -313,7 +313,7 @@ fn a_command_of_a_users_gets_back_what_its_question_kept() {
         "which",
         "C-t",
         "(if (prompt-answer cx)
-             (message! cx (string-append (prompt-answer cx) \" \" (car (prompt-data cx))))
+             (message! cx (string-append (prompt-answer cx) \" \" (car (command-data cx))))
              (prompt-with-data! cx \"Sure? \" \"which\" (list \"yes\") (list (buffer-name cx))))",
     );
     s.open(B, "/two", "");

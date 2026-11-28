@@ -14,7 +14,7 @@ use crate::buffer::{
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
-use crate::file::{DirEntry, Expect, FileStamp, Loaded, WriteError};
+use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
@@ -31,6 +31,7 @@ use crate::text::Text;
 
 /// Closing buffers, and saving one a command was not run in.
 mod buffers;
+mod visit;
 
 /// One client's connection to the editor, which may outlive any one link to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,6 +102,11 @@ pub enum Event {
     FileWritten {
         request: RequestId,
         result: Result<FileStamp, WriteError>,
+    },
+    /// The outcome of [`Effect::FindFile`].
+    FileFound {
+        request: RequestId,
+        result: Result<Found, String>,
     },
     /// The outcome of [`Effect::ListDirectory`].
     DirectoryListed {
@@ -173,6 +179,9 @@ pub enum Effect {
         /// What the file may hold now. Anything else is [`WriteError::Changed`].
         expect: Expect,
     },
+    /// Say what is at `path`, which is to be written to, with [`Event::FileFound`].
+    /// Anything there but a regular file is an error.
+    FindFile { request: RequestId, path: PathBuf },
     /// Keep a copy of the unsaved text of the file at `path`, in place of the copy
     /// kept before in this run, or with no contents remove that copy. Then send
     /// [`Event::AutoSaved`]. The file itself is not touched.
@@ -252,10 +261,21 @@ pub struct OpenBuffer {
 struct RecoveryCopy {
     /// The version of the text in the copy, if there is one.
     holds: Option<Version>,
-    /// The request under way, and what the copy holds once it is done.
-    pending: Option<(RequestId, Option<Version>)>,
+    /// The request under way.
+    pending: Option<Pending>,
     /// Whether the latest request failed, so that only the first failure is told.
     failing: bool,
+    /// A file the buffer no longer visits whose copy is still to be removed.
+    left: Option<PathBuf>,
+}
+
+/// A request about a recovery copy that has not been answered.
+struct Pending {
+    request: RequestId,
+    /// The file whose copy it is about.
+    path: PathBuf,
+    /// What the copy holds once it is done.
+    holds: Option<Version>,
 }
 
 impl OpenBuffer {
@@ -390,8 +410,10 @@ pub struct Session {
     argument: Option<Argument>,
     pub(crate) typing: Option<Typing>,
     running: Option<Running>,
-    /// What waits for `running`, or for a search that is looking, in order. Empty
-    /// without either.
+    /// The path being looked at before the buffer is written there.
+    finding: Option<visit::Finding>,
+    /// What waits for `running`, for `finding` or for a search that is looking, in
+    /// order. Empty without any.
     pub(crate) waiting: VecDeque<Input>,
     /// The incremental search under way.
     pub(crate) search: Option<Box<Search>>,
@@ -435,7 +457,7 @@ impl Session {
         self.echo.as_deref()
     }
 
-    /// How many inputs wait for the script command or the search under way.
+    /// How many inputs wait for the script command, the write or the search under way.
     pub fn waiting(&self) -> usize {
         self.waiting.len()
     }
@@ -443,14 +465,15 @@ impl Session {
     /// Whether input has to wait.
     fn blocked(&self) -> bool {
         let looking = self.search.as_ref().is_some_and(|s| s.pending.is_some());
-        self.running.is_some() || looking
+        self.running.is_some() || self.finding.is_some() || looking
     }
 
-    /// The script command under way, which the session's input waits for.
+    /// The command under way, which the session's input waits for: a script's, or one
+    /// that waits to hear what is at the path it is to write to.
     pub fn running_command(&self) -> Option<&str> {
-        self.running
-            .as_ref()
-            .map(|running| running.command.as_str())
+        let running = self.running.as_ref().map(|running| &running.command);
+        let finding = self.finding.as_ref().map(|finding| &finding.command);
+        running.or(finding).map(String::as_str)
     }
 }
 
@@ -628,6 +651,8 @@ enum Asked<'a> {
     /// The answer to a prompt the command opened, or was named by, and what the
     /// prompt kept to hand back with it.
     Answer(&'a str, &'a [String]),
+    /// Something the core has found that the command is to deal with.
+    About(&'a [String]),
 }
 
 /// What a command asks of the open prompt, which needs the whole editor.
@@ -645,6 +670,16 @@ pub(crate) enum Then {
     Argument(Option<Argument>),
 }
 
+/// A write to start.
+struct Wanted {
+    /// Who asked, and is told how it went.
+    session: SessionId,
+    /// Whether to replace whatever the file holds.
+    overwrite: bool,
+    /// The file, if it is not the one the buffer visits.
+    to: Option<PathBuf>,
+}
+
 /// A write under way.
 pub(crate) struct Write {
     buffer: BufferId,
@@ -652,6 +687,11 @@ pub(crate) struct Write {
     snapshot: Snapshot,
     /// Who asked to save again meanwhile, and whether to overwrite.
     again: Option<(SessionId, bool)>,
+    /// The file being written, if it is not the one the buffer visits: it is to be
+    /// visited once written.
+    to: Option<PathBuf>,
+    /// Reads that found that file before the write was done.
+    held: Vec<(RequestId, Loaded)>,
 }
 
 /// A read under way, and who is waiting to see the file.
@@ -813,7 +853,7 @@ impl Editor {
                         state.argument = None;
                     }
                     self.cancel_reads(session, effects);
-                    if self.quit_script(session, effects) {
+                    if self.quit_script(session, effects) || self.quit_finding(session, effects) {
                         return;
                     }
                     // Nor does it run a command to get out of a prompt.
@@ -862,6 +902,7 @@ impl Editor {
                 }
             }
             Event::AutoSaved { request, result } => self.auto_saved(request, result, effects),
+            Event::FileFound { request, result } => self.file_found(request, result, effects),
             Event::DirectoryListed { request, result } => {
                 self.directory_listed(request, result, effects);
             }
@@ -1264,6 +1305,7 @@ impl Editor {
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
         let mut cursor_row = None;
         let (mut of_buffers, mut kept) = (Vec::new(), Vec::new());
+        let mut target = None;
         for action in actions {
             let action = match action {
                 Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
@@ -1288,6 +1330,10 @@ impl Editor {
                 }
                 Action::Run(name) => {
                     next = Some(name);
+                    continue;
+                }
+                Action::WriteTo { path, ask } => {
+                    target = Some((path, ask));
                     continue;
                 }
                 Action::Kill { pieces, join } => {
@@ -1352,6 +1398,7 @@ impl Editor {
                 | Action::Prompt(_)
                 | Action::Open(_)
                 | Action::Run(_)
+                | Action::WriteTo { .. }
                 | Action::Kill { .. }
                 | Action::Copy(_)
                 | Action::Yanked(_)
@@ -1409,11 +1456,22 @@ impl Editor {
             Some(row) => self.show_cursor_at(session, row),
             None => self.follow(session),
         }
+        if let Some((path, ask)) = target {
+            self.find_target(session, buffer_id, command, path, ask, effects);
+        }
         if let Some(name) = next {
-            if let Some(state) = self.sessions.get_mut(&session) {
-                state.argument = argument;
+            match self.sessions.get_mut(&session) {
+                // What is run next waits until the path has been looked at.
+                Some(state) if state.finding.is_some() => {
+                    state.waiting.push_front(Input::Invoke(name));
+                }
+                state => {
+                    if let Some(state) = state {
+                        state.argument = argument;
+                    }
+                    self.run(session, &name, Asked::Nothing, effects);
+                }
             }
-            self.run(session, &name, Asked::Nothing, effects);
         }
     }
 
@@ -1451,6 +1509,7 @@ impl Editor {
                 argument: None,
                 typing: None,
                 running: None,
+                finding: None,
                 waiting: VecDeque::new(),
                 search: None,
                 searches: Vec::new(),
@@ -1471,6 +1530,11 @@ impl Editor {
         if let Some(running) = state.running {
             effects.push(Effect::InterruptScript {
                 ticket: running.ticket,
+            });
+        }
+        if let Some(finding) = state.finding {
+            effects.push(Effect::CancelRead {
+                request: finding.request,
             });
         }
         for open in self.buffers.values_mut() {
@@ -1527,9 +1591,10 @@ impl Editor {
         buffer
             .set_selection(window.view, buffer.version(), end)
             .expect("the end is within the text");
-        let (files, mut candidates) = match candidates {
-            Candidates::Listed(candidates) => (false, candidates),
-            Candidates::Files => (true, Vec::new()),
+        let (files, free, mut candidates) = match candidates {
+            Candidates::Listed(candidates) => (false, false, candidates),
+            Candidates::Files => (true, false, Vec::new()),
+            Candidates::Text => (false, true, Vec::new()),
         };
         candidates.truncate(CANDIDATES);
         state.typing = None;
@@ -1553,6 +1618,7 @@ impl Editor {
             window,
             files,
             data: Vec::new(),
+            free,
             listing: None,
             candidates,
             matching: Vec::new(),
@@ -1701,7 +1767,10 @@ impl Editor {
                         return;
                     }
                     Some(chosen) => chosen,
-                    None if prompt.files || prompt.candidates.iter().any(|c| c.text == typed) => {
+                    None if prompt.files
+                        || prompt.free
+                        || prompt.candidates.iter().any(|c| c.text == typed) =>
+                    {
                         typed
                     }
                     None => {
@@ -1727,7 +1796,9 @@ impl Editor {
             let before = read.waiting.len();
             read.waiting.retain(|&waiting| waiting != session);
             let unwanted = read.waiting.is_empty() && before > 0;
-            if unwanted {
+            // A read held back by a write has been answered: there is nothing to stop.
+            let mut held = self.writes.values().flat_map(|write| &write.held);
+            if unwanted && !held.any(|&(held, _)| held == request) {
                 effects.push(Effect::CancelRead { request });
             }
             !unwanted
@@ -1911,6 +1982,7 @@ impl Editor {
             Asked::Nothing => (None, None, &[][..]),
             Asked::Typed(text) => (Some(text), None, &[][..]),
             Asked::Answer(text, data) => (None, Some(text), data),
+            Asked::About(data) => (None, None, data),
         };
         // Only a script is told of the buffers, which takes the whole editor.
         let states = match self.registry.get(name).map(|command| &command.run) {
@@ -2022,7 +2094,7 @@ impl Editor {
                     buffers,
                     commands,
                     answer: answer.map(str::to_owned),
-                    answer_data: data.to_vec(),
+                    data: data.to_vec(),
                     states,
                     mark: open.buffer.selection(window.mark).cloned(),
                     mark_active: window.mark_active,
@@ -2124,11 +2196,7 @@ impl Editor {
             self.read_again(read, effects);
             return;
         }
-        let Loaded {
-            path,
-            file,
-            recovery,
-        } = match result {
+        let loaded = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 for session in read.waiting {
@@ -2140,6 +2208,19 @@ impl Editor {
                 return;
             }
         };
+        // A buffer being written there is about to be the file's. Until that write is
+        // done, one way or the other, there is no saying what to show.
+        let mut writes = self.writes.values_mut();
+        if let Some(write) = writes.find(|write| write.to.as_ref() == Some(&loaded.path)) {
+            write.held.push((request, loaded));
+            self.reads.insert(request, read);
+            return;
+        }
+        let Loaded {
+            path,
+            file,
+            recovery,
+        } = loaded;
         // The file may be open under another spelling of its path.
         if let Some(id) = self.buffer_of(&path) {
             for session in read.waiting {
@@ -2147,10 +2228,7 @@ impl Editor {
             }
             return;
         }
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+        let name = visit::file_name(&path);
         let (text, format, stamp, note) = match file {
             Some(file) => (file.text, file.format, Some(file.stamp), None),
             None => (Text::new(), FileFormat::default(), None, Some("(New file)")),
@@ -2202,22 +2280,29 @@ impl Editor {
             return;
         };
         open.writing = None;
-        let path = open
-            .path
+        let path = write
+            .to
             .clone()
+            .or_else(|| open.path.clone())
             .expect("only a buffer with a path is written");
         let written = result.is_ok();
+        let moved = write.to.is_some() && result.is_ok();
         let text = match result {
             Ok(stamp) => {
                 open.stamp = Some(stamp);
                 open.buffer.mark_saved(&write.snapshot);
-                if open.recovered {
+                // What was recovered for a file the buffer is leaving stays kept.
+                if open.recovered && !moved {
                     open.recovered = false;
                     open.recovery = None;
                     effects.push(Effect::DiscardRecovery { path: path.clone() });
                 }
                 format!("Wrote {}", path.display())
             }
+            Err(WriteError::Changed) if write.to.is_some() => format!(
+                "{} has appeared on disk, so it was not written; write-file again to overwrite it",
+                path.display()
+            ),
             Err(WriteError::Changed) => format!(
                 "{} has changed on disk, so it was not written; save-buffer-anyway overwrites it",
                 path.display()
@@ -2231,14 +2316,25 @@ impl Editor {
             session: write.session,
             text,
         });
+        if moved {
+            self.visit(write.buffer, path, write.snapshot.version, effects);
+        }
+        let open = self
+            .buffers
+            .get_mut(&write.buffer)
+            .expect("it was just there");
         if let Some((session, overwrite)) = write.again
             && open.buffer.is_modified()
         {
+            let wanted = Wanted {
+                session,
+                overwrite,
+                to: None,
+            };
             start_write(
                 write.buffer,
                 open,
-                session,
-                overwrite,
+                wanted,
                 &mut self.writes,
                 &mut self.next_request,
                 effects,
@@ -2257,12 +2353,17 @@ impl Editor {
                 let session = doomed.session;
                 effects.insert(told, Effect::Message { session, text });
             }
-            if !self.buffers.contains_key(&write.buffer) {
-                return;
-            }
         }
-        // A saved buffer needs its copy no longer.
-        if self.buffers[&write.buffer].buffer.is_modified() {
+        // Reads that waited for this write to know what they found. After the kill,
+        // so that if the buffer has gone, its file is read again.
+        for (request, loaded) in write.held {
+            self.file_read(request, Ok(loaded), effects);
+        }
+        if !self.buffers.contains_key(&write.buffer) {
+            return;
+        }
+        // A saved buffer needs its copy no longer, nor does a file it has left.
+        if !moved && self.buffers[&write.buffer].buffer.is_modified() {
             return;
         }
         self.keep_copy(write.buffer, effects);
@@ -2271,22 +2372,56 @@ impl Editor {
     /// Asks for a buffer's recovery copy to be made to match it, if it does not and
     /// nothing is already being done to the copy. A saved buffer needs none.
     fn keep_copy(&mut self, id: BufferId, effects: &mut Vec<Effect>) {
+        // A buffer that has come to the file since, and keeps a copy of its own, has
+        // put that in place of the one left behind.
+        let replaced = self.buffers.get(&id).is_some_and(|open| {
+            open.copy.left.as_ref().is_some_and(|left| {
+                let mut visiting = self.buffers.values();
+                visiting
+                    .any(|other| other.path.as_ref() == Some(left) && other.copy.holds.is_some())
+            })
+        });
         let Some(open) = self.buffers.get_mut(&id) else {
             return;
         };
+        if replaced {
+            open.copy.left = None;
+        }
         let Some(path) = &open.path else {
             return;
         };
-        let wanted = open.buffer.is_modified().then(|| open.buffer.version());
-        if open.copy.pending.is_some() || open.copy.holds == wanted {
+        if open.copy.pending.is_some() {
+            return;
+        }
+        let (path, wanted) = match &open.copy.left {
+            Some(left) => (left.clone(), None),
+            None => {
+                let wanted = open.buffer.is_modified().then(|| open.buffer.version());
+                if open.copy.holds == wanted {
+                    return;
+                }
+                (path.clone(), wanted)
+            }
+        };
+        // One request at a time for a file, whichever buffer it comes from.
+        let busy = self.buffers.values().any(|other| {
+            let pending = other.copy.pending.as_ref();
+            pending.is_some_and(|pending| pending.path == path)
+        });
+        if busy {
             return;
         }
         self.next_request += 1;
         let request = RequestId(self.next_request);
-        open.copy.pending = Some((request, wanted));
-        effects.push(Effect::AutoSave {
+        let open = self.buffers.get_mut(&id).expect("it was just there");
+        open.copy.pending = Some(Pending {
             request,
             path: path.clone(),
+            holds: wanted,
+        });
+        effects.push(Effect::AutoSave {
+            request,
+            path,
             contents: wanted.map(|_| (open.buffer.snapshot(), open.buffer.format())),
         });
     }
@@ -2298,19 +2433,28 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) {
         let found = self.buffers.iter_mut().find(|(_, open)| {
-            let pending = open.copy.pending;
-            pending.is_some_and(|(pending, _)| pending == request)
+            let pending = open.copy.pending.as_ref();
+            pending.is_some_and(|pending| pending.request == request)
         });
         let Some((&id, open)) = found else {
             return;
         };
-        let (_, holds) = open.copy.pending.take().expect("it was just found");
+        let pending = open.copy.pending.take().expect("it was just found");
         match result {
             Ok(()) => {
-                open.copy.holds = holds;
+                let current = open.path.as_ref() == Some(&pending.path);
+                if open.copy.left.as_ref() == Some(&pending.path) {
+                    // A copy made as the buffer left the file is still to be removed.
+                    if pending.holds.is_none() {
+                        open.copy.left = None;
+                    }
+                } else if current {
+                    open.copy.holds = pending.holds;
+                }
                 open.copy.failing = false;
-                // It may have been saved while the copy was being made.
-                if !open.buffer.is_modified() {
+                // It may have been saved while the copy was being made, or have left
+                // the file, whose copy then goes before one is made for the new file.
+                if !current || !open.buffer.is_modified() {
                     self.keep_copy(id, effects);
                 }
             }
@@ -2368,13 +2512,7 @@ impl Editor {
         text: Text,
         format: FileFormat,
     ) -> BufferId {
-        let taken = |name: &str| self.buffers.values().any(|open| open.name == name);
-        let mut unique = name.to_owned();
-        let mut number = 1;
-        while taken(&unique) {
-            number += 1;
-            unique = format!("{name}<{number}>");
-        }
+        let unique = self.unused_name(name, None);
         self.next_buffer += 1;
         let id = BufferId(self.next_buffer);
         self.buffers.insert(
@@ -2499,43 +2637,45 @@ fn request_save(
         effects.push(Effect::Message { session, text });
         return Ok(());
     }
-    start_write(
-        buffer,
-        open,
+    let wanted = Wanted {
         session,
         overwrite,
-        writes,
-        next_request,
-        effects,
-    );
+        to: None,
+    };
+    start_write(buffer, open, wanted, writes, next_request, effects);
     Ok(())
 }
 
 fn start_write(
     buffer: BufferId,
     open: &mut OpenBuffer,
-    session: SessionId,
-    overwrite: bool,
+    wanted: Wanted,
     writes: &mut BTreeMap<RequestId, Write>,
     next_request: &mut u64,
     effects: &mut Vec<Effect>,
 ) {
+    let Wanted {
+        session,
+        overwrite,
+        to,
+    } = wanted;
     *next_request += 1;
     let request = RequestId(*next_request);
     let snapshot = open.buffer.snapshot();
     open.writing = Some(request);
     effects.push(Effect::WriteFile {
         request,
-        path: open
-            .path
+        path: to
             .clone()
+            .or_else(|| open.path.clone())
             .expect("only a buffer with a path is written"),
         snapshot: snapshot.clone(),
         format: open.buffer.format(),
         expect: match open.stamp {
             _ if overwrite => Expect::Anything,
-            Some(stamp) => Expect::Same(stamp),
-            None => Expect::Absent,
+            // The stamp is of the file the buffer visits, not of another.
+            Some(stamp) if to.is_none() => Expect::Same(stamp),
+            _ => Expect::Absent,
         },
     });
     writes.insert(
@@ -2545,6 +2685,8 @@ fn start_write(
             session,
             snapshot,
             again: None,
+            to,
+            held: Vec::new(),
         },
     );
 }

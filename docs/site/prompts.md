@@ -3,7 +3,7 @@
 **Vyne has no window yet.** Prompts can be tried through the
 [command-line client](running.md), which prints them below the window.
 
-Some commands ask for something at the bottom of the window, with a list to choose from:
+Some commands ask for something at the bottom of the window, most with a list to choose from:
 
 | Press | To |
 |---|---|
@@ -11,6 +11,11 @@ Some commands ask for something at the bottom of the window, with a list to choo
 | `C-x b` | Show another buffer |
 | `C-x C-f` | Open a file, or begin a new one |
 | `C-x k`, `C-x s` | [Kill a buffer, or save several](buffers.md) |
+| `C-x C-w` | [Write the buffer to another file](write-file.md) |
+| `M-g g` | [Go to a line](goto-line.md) |
+
+`M-g g` has no list: type the answer and press `RET`. The command-line client counts its
+matches as `[0/0]`.
 
 ## Choosing
 

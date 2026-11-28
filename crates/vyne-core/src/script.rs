@@ -43,8 +43,9 @@ pub struct ScriptCall {
     pub commands: Vec<(String, String)>,
     /// What the user answered, if the command is run to receive a prompt's answer.
     pub answer: Option<String>,
-    /// What that prompt kept to hand back with the answer.
-    pub answer_data: Vec<String>,
+    /// What the command is told about why it runs: the strings the prompt it answers
+    /// kept, or the path in the way of a [write](Action::WriteTo). Otherwise nothing.
+    pub data: Vec<String>,
     /// The open buffers as they were, in the order of `buffers`.
     pub states: Vec<BufferState>,
     /// The places the user has marked in the buffer, if any.
@@ -120,6 +121,11 @@ pub enum Action {
     Save,
     /// Save the buffer to its file even if others have changed the file.
     Overwrite,
+    /// Write the buffer to the file at this absolute path, which it visits from then
+    /// on. If there is a file there and `ask` names a command, nothing is written and
+    /// that command is run, its argument the file's true path. Without one the file
+    /// is overwritten.
+    WriteTo { path: String, ask: Option<String> },
     /// Undo the user's latest change in the buffer.
     Undo,
     /// Redo the change the user last undid in the buffer.

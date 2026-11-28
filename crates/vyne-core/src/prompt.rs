@@ -1,4 +1,4 @@
-//! A question a session is asked: text to enter, with candidates to choose among.
+//! A question a session is asked: text to enter, often with candidates to choose among.
 //! It is plain data, and the commands that work on it are ordinary commands.
 
 use crate::argument::Argument;
@@ -28,6 +28,8 @@ pub enum Candidates {
     Listed(Vec<Candidate>),
     /// The files in the directory the input names. Any path may be entered.
     Files,
+    /// None: whatever is entered is the answer.
+    Text,
 }
 
 /// A prompt a command asks for.
@@ -63,6 +65,8 @@ pub struct Prompt {
     pub(crate) files: bool,
     /// What the command that asked wants back with the answer.
     pub(crate) data: Vec<String>,
+    /// Whether any text answers it.
+    pub(crate) free: bool,
     pub(crate) listing: Option<Listing>,
     /// All the candidates, in order.
     pub(crate) candidates: Vec<Candidate>,

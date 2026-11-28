@@ -246,6 +246,34 @@ fn one_of_the_listed_candidates_must_be_chosen() {
 }
 
 #[test]
+fn a_prompt_for_text_takes_whatever_is_entered() {
+    let mut e = asking();
+    ask(&mut e, A, Candidates::Text, "");
+    assert_eq!(prompt(&e, A).matches(), 0);
+    assert!(!prompt(&e, A).is_loading());
+    // Even nothing at all.
+    let call = call_of(&press(&mut e, A, "RET"));
+    assert_eq!(call.answer.as_deref(), Some(""));
+    done(&mut e, &call, ScriptOutcome::default());
+
+    for keys in ["RET", "M-RET"] {
+        let effects = ask(&mut e, A, Candidates::Text, "1");
+        assert!(effects.is_empty(), "{effects:?}");
+        typed(&mut e, A, " /a b");
+        // There is nothing to choose or to complete.
+        press(&mut e, A, "C-n C-p");
+        assert!(said(&press(&mut e, A, "TAB"), A, "No match"));
+        // The other session goes on in the buffer.
+        typed(&mut e, B, "b");
+        let call = call_of(&press(&mut e, A, keys));
+        assert_eq!(call.answer.as_deref(), Some("1 /a b"));
+        assert!(call.data.is_empty());
+        assert!(closed(&e, A));
+        done(&mut e, &call, ScriptOutcome::default());
+    }
+}
+
+#[test]
 fn quitting_closes_the_prompt_without_running_anything() {
     let mut e = asking();
     ask(&mut e, A, listed(&["undo"]), "");

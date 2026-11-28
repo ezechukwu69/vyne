@@ -31,7 +31,7 @@ after them.
 A buffer is named by number because names are used again: between a question and its
 answer, another session may kill a buffer and open one of the same name. Numbers are
 never reused. For the same reason a question carries the buffers it is about with it:
-`prompt-with-data!` keeps strings in the prompt (`PromptData`), and `prompt-data` gives
+`prompt-with-data!` keeps strings in the prompt (`PromptData`), and `command-data` gives
 them to the command run with the answer. Each session's prompt holds its own.
 
 ## What the core refuses

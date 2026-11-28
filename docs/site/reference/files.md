@@ -99,3 +99,31 @@ Example:
 ```scheme
 (let ([id (buffer-id cx "notes.txt")]) (if id (save-buffer-by-id! cx id) #f))
 ```
+
+## `write-file!`
+
+```scheme
+(write-file! cx path command)
+```
+
+Write the buffer to the file at an absolute path, after the command's edits, and have it visit that file and take its name once written. If there is a file there already, nothing is written: the command named is run instead, and command-data gives it a list of the file's true path. It may ask the user and then call write-file-anyway!. Nothing is written if another buffer visits that file.
+
+Example:
+
+```scheme
+(write-file! cx "/tmp/notes" "write-file")
+```
+
+## `write-file-anyway!`
+
+```scheme
+(write-file-anyway! cx path)
+```
+
+Write the buffer to the file at an absolute path as write-file! does, replacing a file that is there.
+
+Example:
+
+```scheme
+(write-file-anyway! cx "/tmp/notes")
+```

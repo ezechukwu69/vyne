@@ -3,8 +3,10 @@
 
 use std::path::PathBuf;
 
-use super::{BufferId, Editor, Effect, MESSAGES, Read, RequestId, SessionId, Window, request_save};
-use crate::buffer::Version;
+use super::{
+    BufferId, Editor, Effect, MESSAGES, Read, RecoveryCopy, RequestId, SessionId, Window,
+    request_save,
+};
 use crate::format::FileFormat;
 use crate::script::BufferState;
 use crate::text::Text;
@@ -115,7 +117,7 @@ impl Editor {
         };
         effects.push(Effect::Closed { buffer: id });
         if let Some(path) = open.path {
-            self.forget_file(path, open.copy.pending, open.copy.holds.is_some(), effects);
+            self.forget_file(path, &open.copy, effects);
         }
         // There is always a scratch buffer: sessions start in it.
         if id == self.scratch {
@@ -175,20 +177,22 @@ impl Editor {
         earlier.or_else(newest).unwrap_or(self.scratch)
     }
 
-    /// Removes this run's recovery copy of a file whose buffer is going, and doubts
-    /// the reads under way, which may have seen the file before its last save.
-    fn forget_file(
-        &mut self,
-        path: PathBuf,
-        pending: Option<(RequestId, Option<Version>)>,
-        holds: bool,
-        effects: &mut Vec<Effect>,
-    ) {
+    /// Removes this run's recovery copies for a buffer that is going, and doubts the
+    /// reads under way, which may have seen its file before its last save.
+    fn forget_file(&mut self, path: PathBuf, copy: &RecoveryCopy, effects: &mut Vec<Effect>) {
         for read in self.reads.values_mut() {
             read.outdated.push(path.clone());
         }
-        // Whether there will be a copy once what is under way is done.
-        if pending.map_or(holds, |(_, will)| will.is_some()) {
+        let pending = copy.pending.as_ref();
+        // Whether there will be a copy of the file once what is under way is done.
+        let kept = pending
+            .filter(|pending| pending.path == path)
+            .map_or(copy.holds.is_some(), |pending| pending.holds.is_some());
+        // A file the buffer left, whose copy is not yet on its way out.
+        let left = copy.left.clone().filter(|left| {
+            !pending.is_some_and(|pending| pending.path == *left && pending.holds.is_none())
+        });
+        for path in left.into_iter().chain(kept.then_some(path)) {
             self.next_request += 1;
             effects.push(Effect::AutoSave {
                 request: RequestId(self.next_request),

@@ -252,6 +252,33 @@ fn prompts_are_printed_once_their_candidates_are_read() {
 }
 
 #[test]
+fn a_line_is_gone_to_and_a_buffer_written_to_another_file() {
+    let d = Directory::new("goto");
+    fs::write(d.0.join("notes"), "alpha\nbeta\ngamma\n").unwrap();
+    // A prompt for text has no candidates to count.
+    let input = "key M-g g\ntext 3\nshow\nkey RET\nshow\n\
+         key C-x C-w\ntext copy\nshow\nkey M-RET\n";
+    let printed = d.attach(&["notes"], input);
+    assert!(printed.contains("Goto line: 3  [0/0]"), "{printed}");
+    assert!(printed.contains("line 3 of 4, column 0"), "{printed}");
+    let asked = format!("Write file: {}/copy  [", d.0.display());
+    assert!(printed.contains(&asked), "{printed}");
+    // The file is written after the client is answered, and the buffer takes its
+    // name once the server has heard that it was.
+    let since = Instant::now();
+    loop {
+        let after = d.attach(&["--session", "1"], "show\n");
+        if after.contains("copy  line 3 of 4") {
+            break;
+        }
+        assert!(since.elapsed() < PATIENCE, "{after}");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let written = fs::read_to_string(d.0.join("copy")).unwrap();
+    assert_eq!(written, "alpha\nbeta\ngamma\n");
+}
+
+#[test]
 fn text_is_killed_and_yanked_through_the_client() {
     let d = Directory::new("kill");
     fs::write(d.0.join("notes"), "alpha beta\ngamma\ndelta\n").unwrap();

@@ -75,6 +75,37 @@
   "a M-< M->")
 (bind-key "M->" "end-of-buffer")
 
+;; Moves to the start of a line, counted from one: before the first is the first, and
+;; past the last is the end of the buffer. The primary cursor is the only one left.
+;; While selecting, the selection reaches there; otherwise the mark is left behind.
+(define (%goto-line cx number)
+  (define target
+    (cond [(< number 2) 0]
+          [(> number (line-count cx)) (buffer-size cx)]
+          [else (line-start cx (- number 1))]))
+  (define primary (list-ref (selections cx) (primary-selection cx)))
+  (if (mark-active? cx)
+      (select! cx (list (list (car primary) target)) 0)
+      (begin
+        (push-mark! cx (list (cadr primary)))
+        (select! cx (list (list target target)) 0))))
+
+(define-command "goto-line" "movement"
+  "Move to the start of a line given by its number, or by a numeric argument, marking where the cursor was."
+  "a RET b M-g g 1 RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define number (and answer (string->number (trim answer))))
+    (cond
+      [(and number (integer? number) (exact? number)) (%goto-line cx number)]
+      [(and (not answer) (prefix-argument cx) (not (plain-prefix-argument? cx)))
+       (%goto-line cx (prefix-argument cx))]
+      [else
+       (if answer (message! cx "Please enter a whole number") #f)
+       (prompt-text! cx "Goto line: " "goto-line" "")])))
+(bind-key "M-g g" "goto-line")
+(bind-key "M-g M-g" "goto-line")
+
 ;; The rest are written here.
 
 (define-command "undo" "editing"
@@ -102,6 +133,39 @@
   "a C-x M-s"
   (lambda (cx) (save-anyway! cx)))
 (bind-key "C-x M-s" "save-buffer-anyway")
+
+;; A path ending in / names a directory: the file there has the name of the buffer's
+;; file, or of the buffer if it has none.
+(define (%file-to-write cx answer)
+  (define path (buffer-path cx))
+  (cond
+    [(not (ends-with? answer "/")) answer]
+    [path (string-append answer (last (split-many path "/")))]
+    [else (string-append answer (buffer-name cx))]))
+
+;; The command runs up to three times: to ask for the path, to write there, and, when
+;; there is a file there already, to ask about replacing it and act on the answer. The
+;; argument is then that file's path, and with the answer also the buffer asked about.
+(define-command "write-file" "files"
+  "Write the buffer to another file, which it visits from then on."
+  "C-x C-w C-g"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define about (command-data cx))
+    (define asked (not (null? about)))
+    (cond
+      [(and asked answer)
+       (cond
+         [(not (equal? answer "yes")) (message! cx "Not written")]
+         [(equal? (buffer-name cx) (cadr about)) (write-file-anyway! cx (car about))]
+         [else (message! cx "Not written: this is not the buffer that was asked about")])]
+      [asked
+       (prompt-with-data!
+        cx (string-append "File " (car about) " exists; overwrite? ") "write-file"
+        (list "no" "yes") (list (car about) (buffer-name cx)))]
+      [answer (write-file! cx (%file-to-write cx answer) "write-file")]
+      [else (prompt-file! cx "Write file: " "write-file" (buffer-directory cx))])))
+(bind-key "C-x C-w" "write-file")
 
 (define-command "recover-this-file" "files"
   "Put back the unsaved changes an earlier run of the server kept for this file."
@@ -201,7 +265,7 @@
   "C-x k RET"
   (lambda (cx)
     (define chosen (prompt-answer cx))
-    (define data (prompt-data cx))
+    (define data (command-data cx))
     (define here (buffer-name cx))
     (cond
       [(not chosen)
@@ -254,7 +318,7 @@
   "a C-x s y RET"
   (lambda (cx)
     (define chosen (prompt-answer cx))
-    (define data (prompt-data cx))
+    (define data (command-data cx))
     (if (and chosen (not (null? data)))
         (%save-answered cx chosen (map string->number data))
         (let ([waiting (%unsaved cx (map (lambda (name) (buffer-id cx name)) (buffer-names cx)))])

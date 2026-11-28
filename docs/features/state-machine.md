@@ -19,6 +19,7 @@ tests.
 |---|---|
 | `editor.rs` | `Editor`, `Event`, `Effect`, sessions, windows, open buffers, `Context`, file reads and writes, scrolling, the input state machine |
 | `file.rs` | What a read found, what a write may replace, and file stamps |
+| `editor/visit.rs` | [Writing a buffer to another file](write-file.md), which it then visits |
 | `command.rs` | `Command` and `Registry` |
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
@@ -167,6 +168,7 @@ which refuse a read-only buffer and report the change.
 | `OpenFile` | Shows the buffer visiting that path, joins a read under way, or asks for `ReadFile` |
 | `FileRead` | Carries the file's one true path and what is there. Shows the buffer already visiting that path, or creates one. A missing file gives an empty buffer |
 | `save-buffer` | Asks for `WriteFile` with a snapshot and what it expects to replace |
+| `write-file` | Asks what is at the path with `FindFile`, then writes there and [moves the buffer](write-file.md) once written |
 | `FileWritten` | Marks that snapshot saved; edits made meanwhile leave the buffer modified |
 | `C-g`, or the session ends | `CancelRead` for each read that nobody else waits for |
 

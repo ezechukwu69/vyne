@@ -307,7 +307,9 @@ concurrent edits are easy to get subtly wrong, and every key press depends on th
 Scheme runtime. Keep features minimal.
 
 **Current state (2026-11-28):** 16 of 23 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest features: [killing and saving
+merged into `main`. Latest features: [going to a
+line](docs/features/goto-line.md), [writing to another
+file](docs/features/write-file.md), [killing and saving
 buffers](docs/features/buffers.md), [numeric arguments, the mark ring and
 `C-l`](docs/features/arguments.md), [incremental search](docs/features/search.md), which
 runs off the editor's thread, [transposing and case
@@ -390,8 +392,8 @@ the remaining basic keys. Designed, not started: the mode line.
       and page, [numeric arguments and recentring](docs/features/arguments.md),
       transposing, [case changes](docs/features/case-and-order.md), `TAB`, and
       [killing buffers and saving several](docs/features/buffers.md) (`C-x k`, `C-x s`,
-      each answer followed by `RET`); still no going to a line (it needs a prompt that
-      takes free text, which the core lacks), `C-x C-w` or system clipboard)
+      each answer followed by `RET`), [going to a line](docs/features/goto-line.md) and
+      [writing to another file](docs/features/write-file.md); still no system clipboard)
 - [x] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is

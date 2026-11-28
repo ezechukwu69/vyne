@@ -62,6 +62,8 @@ panics: a write left unanswered would stop its buffer from ever saving again.
 - A file is known by its canonical path, with links followed, also when it does not exist.
 - A directory is listed for a [prompt](prompts.md#files), up to 10,000 entries. Names that
   are not UTF-8 are left out.
+- Before a buffer is [written to another file](write-file.md), a reader says what is
+  there: its canonical path, and whether it exists.
 - Only regular files are opened. Reading goes in 1 MiB pieces and stops when cancelled.
 - Saving checks the file against the stamp taken when it was read or last written. A file
   changed since is left alone, and the user is told.
