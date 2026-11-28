@@ -97,6 +97,12 @@
   (lambda (cx) (save! cx)))
 (bind-key "C-x C-s" "save-buffer")
 
+(define-command "save-buffer-anyway" "files"
+  "Save the buffer to its file even if the file has changed on disk."
+  "a C-x M-s"
+  (lambda (cx) (save-anyway! cx)))
+(bind-key "C-x M-s" "save-buffer-anyway")
+
 (define-command "keyboard-quit" "session"
   "Cancel: drop extra cursors and selections."
   "C-g"

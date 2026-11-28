@@ -154,13 +154,23 @@ impl Server {
 /// Opens a file for a session, answering the read, if one is needed, with
 /// `contents`.
 pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
-    let path = path.into();
-    let effects = editor.handle(Event::OpenFile { session, path });
+    let effects = editor.handle(Event::OpenFile {
+        session,
+        path: path.into(),
+    });
     let request = match effects[..] {
         [] => return,
         [Effect::ReadFile { request, .. }] => request,
         _ => panic!("{effects:?}"),
     };
-    let result = Ok(Some(decode(contents.as_bytes()).unwrap()));
+    let (text, format) = decode(contents.as_bytes()).unwrap();
+    let result = Ok(Loaded {
+        path: path.into(),
+        file: Some(LoadedFile {
+            text,
+            format,
+            stamp: FileStamp::of(contents.as_bytes()),
+        }),
+    });
     editor.handle(Event::FileRead { request, result });
 }

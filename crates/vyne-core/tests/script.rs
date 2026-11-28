@@ -298,10 +298,7 @@ fn actions_act_on_the_buffer_the_command_was_given() {
     typed(&mut e, A, "text");
     let call = call_of(&press(&mut e, A, "C-t"));
     // The window turns to another file while the script runs.
-    e.handle(Event::FileRead {
-        request,
-        result: Ok(None),
-    });
+    e.handle(missing(request, "/slow"));
     assert_eq!(buffer_of(&e, A).name(), "slow");
     let outcome = ScriptOutcome {
         messages: vec!["saving".to_owned()],
@@ -612,5 +609,46 @@ fn random_scripts_keep_the_state_sound() {
     assert!(
         applied > 10_000 && refused > 200 && quit > 500,
         "{applied} {refused} {quit}"
+    );
+}
+
+#[test]
+fn a_window_follows_where_a_script_leaves_the_cursor() {
+    let mut e = editor(&[1]);
+    scripted(&mut e, &[("fill", "C-t")]);
+    e.handle(Event::Viewport {
+        session: A,
+        rows: 5,
+    });
+    let call = call_of(&press(&mut e, A, "C-t"));
+    let outcome = ScriptOutcome {
+        changes: ChangeSet::replace(0..0, "\n".repeat(20)).unwrap(),
+        selection: Some(Selection::cursor(20)),
+        ..ScriptOutcome::default()
+    };
+    done(&mut e, call.ticket, outcome);
+    assert_eq!(e.first_line(A), Some(16));
+}
+
+#[test]
+fn a_script_may_save_over_what_others_wrote() {
+    let mut e = editor(&[1]);
+    scripted(&mut e, &[("force", "C-t")]);
+    open(&mut e, A, "/f", "x");
+    let call = call_of(&press(&mut e, A, "C-t"));
+    let outcome = ScriptOutcome {
+        actions: vec![Action::Overwrite],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, call.ticket, outcome);
+    assert!(
+        matches!(
+            effects[..],
+            [Effect::WriteFile {
+                expect: Expect::Anything,
+                ..
+            }]
+        ),
+        "{effects:?}"
     );
 }

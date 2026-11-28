@@ -248,8 +248,7 @@ fn a_file_is_read_once_and_shown_to_everyone_waiting() {
     assert!(second.is_empty(), "{second:?}");
     // Editing goes on while the file is read.
     typed(&mut e, A, "meanwhile");
-    let result = Ok(Some(decode(b"contents").unwrap()));
-    e.handle(Event::FileRead { request, result });
+    e.handle(read(request, "/dir/notes.txt", "contents"));
     for session in [A, B] {
         assert_eq!(buffer_of(&e, session).name(), "notes.txt");
         assert_eq!(text(&e, session), "contents");
@@ -278,8 +277,7 @@ fn only_the_latest_file_asked_for_takes_the_window() {
         requests.push(request);
     }
     for (request, contents) in [(requests[1], "fast"), (requests[0], "slow")] {
-        let result = Ok(Some(decode(contents.as_bytes()).unwrap()));
-        e.handle(Event::FileRead { request, result });
+        e.handle(read(request, format!("/{contents}"), contents));
     }
     assert_eq!(text(&e, A), "fast");
 
@@ -289,12 +287,217 @@ fn only_the_latest_file_asked_for_takes_the_window() {
     let [Effect::ReadFile { request, .. }] = effects[..] else {
         panic!("{effects:?}");
     };
-    e.handle(Event::SessionEnded { session: B });
-    let after = e.handle(Event::FileRead {
+    let after = e.handle(Event::SessionEnded { session: B });
+    assert!(
+        matches!(after[..], [Effect::CancelRead { request: r }] if r == request),
+        "{after:?}"
+    );
+    assert!(e.handle(missing(request, "/gone")).is_empty());
+}
+
+#[test]
+fn quitting_cancels_a_read_nobody_else_waits_for() {
+    let mut e = editor(&[1, 2]);
+    let ask = |e: &mut Editor, session| {
+        let path = "/slow".into();
+        e.handle(Event::OpenFile { session, path })
+    };
+    let [Effect::ReadFile { request, .. }] = ask(&mut e, A)[..] else {
+        panic!("no read");
+    };
+    assert!(ask(&mut e, B).is_empty());
+    // The other session still wants it.
+    let effects = press(&mut e, A, "C-g");
+    assert!(
+        !effects
+            .iter()
+            .any(|f| matches!(f, Effect::CancelRead { .. }))
+    );
+    // A read a session has turned away from is not another session's to cancel,
+    // or its own: it finishes and the file is kept.
+    let other = |e: &mut Editor, path: &str| {
+        let path = path.into();
+        e.handle(Event::OpenFile { session: B, path })
+    };
+    let mut third = editor(&[1, 2]);
+    other(&mut third, "/first");
+    other(&mut third, "/second");
+    let cancelled = |effects: Vec<Effect>| {
+        let cancels = effects
+            .iter()
+            .filter(|f| matches!(f, Effect::CancelRead { .. }));
+        cancels.count()
+    };
+    assert_eq!(cancelled(press(&mut third, A, "C-g")), 0);
+    assert_eq!(cancelled(press(&mut third, B, "C-g")), 1);
+
+    // A session that waits for nothing cancels nothing.
+    assert!(
+        !press(&mut e, A, "C-g")
+            .iter()
+            .any(|f| matches!(f, Effect::CancelRead { .. }))
+    );
+    let effects = press(&mut e, B, "C-g");
+    assert!(matches!(
+        effects[0],
+        Effect::CancelRead { request: r } if r == request
+    ));
+    assert!(e.handle(read(request, "/slow", "late")).is_empty());
+    assert_eq!(e.buffers().count(), 1);
+    // Asking again reads again.
+    let [Effect::ReadFile { request: next, .. }] = ask(&mut e, A)[..] else {
+        panic!("no read");
+    };
+    assert_ne!(next, request);
+}
+
+#[test]
+fn a_file_asked_for_by_another_name_is_not_opened_twice() {
+    let mut e = editor(&[1, 2]);
+    open(&mut e, A, "/real/f", "one");
+    typed(&mut e, A, "!");
+    let path = "/link/f".into();
+    let effects = e.handle(Event::OpenFile { session: B, path });
+    let [Effect::ReadFile { request, .. }] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    assert!(e.handle(read(request, "/real/f", "one")).is_empty());
+    assert_eq!(text(&e, B), "!one");
+    assert_eq!(e.buffers().count(), 2);
+}
+
+#[test]
+fn a_write_says_what_it_may_replace() {
+    let mut e = editor(&[1]);
+    let expect = |effects: &[Effect]| {
+        let found = effects.iter().find_map(|effect| match effect {
+            Effect::WriteFile {
+                request, expect, ..
+            } => Some((*request, *expect)),
+            _ => None,
+        });
+        found.expect("a write")
+    };
+    let path = "/new".into();
+    let effects = e.handle(Event::OpenFile { session: A, path });
+    let [Effect::ReadFile { request, .. }] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    e.handle(missing(request, "/new"));
+    typed(&mut e, A, "1");
+    let (request, first) = expect(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(first, Expect::Absent);
+    let stamp = FileStamp::of(b"1");
+    e.handle(Event::FileWritten {
         request,
-        result: Ok(None),
+        result: Ok(stamp),
     });
-    assert!(matches!(after[..], [Effect::Opened { .. }]), "{after:?}");
+    typed(&mut e, A, "2");
+    let (request, second) = expect(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(second, Expect::Same(stamp));
+
+    // Refused: the buffer stays modified and says what would overwrite.
+    let effects = e.handle(Event::FileWritten {
+        request,
+        result: Err(WriteError::Changed),
+    });
+    assert!(said(
+        &effects,
+        A,
+        "/new has changed on disk, so it was not written; save-buffer-anyway overwrites it"
+    ));
+    assert!(buffer_of(&e, A).buffer().is_modified());
+    let (request, third) = expect(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(third, Expect::Same(stamp));
+    // A file that was there when read is expected to be as it was then.
+    open(&mut e, A, "/old", "was");
+    typed(&mut e, A, "1");
+    let (other, of_old) = expect(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(of_old, Expect::Same(FileStamp::of(b"was")));
+    written(&mut e, other);
+    open(&mut e, A, "/new", "");
+
+    // Asked to overwrite while a write is under way: the next one does, even
+    // after a plain save asks too.
+    assert!(press(&mut e, A, "C-x M-s").is_empty());
+    typed(&mut e, A, "3");
+    assert!(press(&mut e, A, "C-x C-s").is_empty());
+    let effects = e.handle(Event::FileWritten {
+        request,
+        result: Err(WriteError::Changed),
+    });
+    let (request, fourth) = expect(&effects);
+    assert_eq!(fourth, Expect::Anything);
+    written(&mut e, request);
+    // Overwriting works on an unchanged buffer too: the file may differ.
+    assert_eq!(expect(&press(&mut e, A, "C-x M-s")).1, Expect::Anything);
+}
+
+#[test]
+fn a_window_follows_its_cursor_and_scrolls_apart_from_it() {
+    let mut e = editor(&[1, 2]);
+    let lines: String = (0..100).map(|n| format!("{n}\n")).collect();
+    open(&mut e, A, "/f", &lines);
+    open(&mut e, B, "/f", &lines);
+    let rows = |e: &mut Editor, session, rows| e.handle(Event::Viewport { session, rows });
+    rows(&mut e, A, 10);
+    assert_eq!(e.first_line(A), Some(0));
+    for _ in 0..9 {
+        press(&mut e, A, "C-n");
+    }
+    assert_eq!(e.first_line(A), Some(0));
+    press(&mut e, A, "C-n");
+    assert_eq!(e.first_line(A), Some(1));
+    press(&mut e, A, "M->");
+    assert_eq!(e.first_line(A), Some(91));
+    press(&mut e, A, "C-p C-p C-p C-p C-p C-p C-p C-p C-p");
+    assert_eq!(e.first_line(A), Some(91));
+    press(&mut e, A, "C-p");
+    assert_eq!(e.first_line(A), Some(90));
+    // Each window scrolls on its own, and a smaller one keeps its cursor in view.
+    assert_eq!(e.first_line(B), Some(0));
+    rows(&mut e, A, 1);
+    assert_eq!(e.first_line(A), Some(90));
+    rows(&mut e, A, 10);
+    press(&mut e, A, "C-n C-n C-n");
+    rows(&mut e, A, 1);
+    assert_eq!(e.first_line(A), Some(93));
+    press(&mut e, A, "C-p C-p C-p");
+    rows(&mut e, A, 10);
+
+    // Scrolling leaves the cursor, until a command uses it again.
+    let at = cursor(&e, A);
+    let scroll = |e: &mut Editor, lines| {
+        let session = A;
+        e.handle(Event::Scroll { session, lines });
+        e.first_line(A).unwrap()
+    };
+    assert_eq!(scroll(&mut e, -50), 40);
+    assert_eq!(scroll(&mut e, i64::MIN), 0);
+    assert_eq!(scroll(&mut e, i64::MAX), 100);
+    assert_eq!(scroll(&mut e, -90), 10);
+    assert_eq!(cursor(&e, A), at);
+    press(&mut e, A, "C-f");
+    assert_eq!(e.first_line(A), Some(81));
+
+    // Lines added above leave the window on the same text.
+    scroll(&mut e, -31);
+    assert_eq!(e.first_line(A), Some(50));
+    press(&mut e, B, "M-< RET RET RET");
+    assert_eq!(e.first_line(A), Some(53));
+
+    // Shown again, a buffer brings its cursor into view.
+    open(&mut e, A, "/g", "x");
+    assert_eq!(e.first_line(A), Some(0));
+    open(&mut e, A, "/f", "");
+    assert_eq!(e.first_line(A), Some(84));
+
+    // Otherwise the place is as it was left.
+    press(&mut e, A, "M-< C-n C-n C-n C-n C-n");
+    assert_eq!(scroll(&mut e, 3), 3);
+    open(&mut e, A, "/g", "");
+    open(&mut e, A, "/f", "");
+    assert_eq!(e.first_line(A), Some(3));
 }
 
 #[test]
@@ -305,10 +508,7 @@ fn missing_and_unreadable_files() {
     let [Effect::ReadFile { request, .. }] = effects[..] else {
         panic!("{effects:?}");
     };
-    let effects = e.handle(Event::FileRead {
-        request,
-        result: Ok(None),
-    });
+    let effects = e.handle(missing(request, "/new"));
     assert!(said(&effects, A, "(New file)"));
     assert_eq!(buffer_of(&e, A).name(), "new");
 
@@ -383,7 +583,7 @@ fn a_failed_write_leaves_the_buffer_modified() {
     let (request, _) = write_of(&press(&mut e, A, "C-x C-s"));
     let effects = e.handle(Event::FileWritten {
         request,
-        result: Err("disk full".into()),
+        result: Err(WriteError::Failed("disk full".into())),
     });
     assert!(said(&effects, A, "cannot write /f: disk full"));
     assert!(buffer_of(&e, A).buffer().is_modified());
@@ -747,7 +947,8 @@ fn observe(editor: &Editor) -> String {
             let window = state.window();
             let buffer = editor.buffer(window.buffer).unwrap().buffer();
             seen += &format!(
-                "{session:?} {window:?} {:?} {:?}\n",
+                "{session:?} {window:?} {:?} {:?} {:?}\n",
+                editor.first_line(session),
                 state.pending_keys(),
                 buffer.selection(window.view)
             );
@@ -768,6 +969,7 @@ fn random_events_keep_the_state_sound() {
     ];
     let paths = ["/a", "/b", "/c"];
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
+    let (mut reads_cancelled, mut scrolled) = (0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let mut e = fresh();
@@ -788,7 +990,15 @@ fn random_events_keep_the_state_sound() {
         for step in 0..400 {
             let context = format!("seed {seed} step {step}");
             let session = SessionId(1 + rng.below(4) as u64);
-            let events: Vec<Event> = match rng.below(20) {
+            let events: Vec<Event> = match rng.below(22) {
+                20 => vec![Event::Viewport {
+                    session,
+                    rows: rng.below(5),
+                }],
+                21 => vec![Event::Scroll {
+                    session,
+                    lines: rng.below(9) as i64 - 4,
+                }],
                 0 => vec![Event::SessionStarted {
                     session,
                     user: session.0 % 3,
@@ -801,23 +1011,25 @@ fn random_events_keep_the_state_sound() {
                 3 if !reads.is_empty() => {
                     let (request, path) = reads.remove(rng.below(reads.len()));
                     reads_done += 1;
-                    let result = if rng.below(8) == 0 {
-                        Err("unreadable".to_owned())
+                    vec![if rng.below(8) == 0 {
+                        let result = Err("unreadable".to_owned());
+                        Event::FileRead { request, result }
                     } else {
-                        Ok(disk
-                            .get(&path)
-                            .map(|contents| decode(contents.as_bytes()).unwrap()))
-                    };
-                    vec![Event::FileRead { request, result }]
+                        match disk.get(&path) {
+                            Some(contents) => common::read(request, path, contents),
+                            None => missing(request, path),
+                        }
+                    }]
                 }
                 4 | 5 if !writes.is_empty() => {
                     let (request, path, contents) = writes.remove(rng.below(writes.len()));
                     let result = if rng.below(5) == 0 {
-                        Err("no space".to_owned())
+                        Err(WriteError::Failed("no space".to_owned()))
                     } else {
+                        let stamp = FileStamp::of(contents.as_bytes());
                         disk.insert(path, contents);
                         writes_done += 1;
-                        Ok(())
+                        Ok(stamp)
                     };
                     vec![Event::FileWritten { request, result }]
                 }
@@ -888,6 +1100,7 @@ fn random_events_keep_the_state_sound() {
                             path,
                             snapshot,
                             format,
+                            ..
                         } => {
                             assert!(writes.iter().all(|write| write.1 != path), "{context}");
                             let mut bytes = Vec::new();
@@ -897,6 +1110,12 @@ fn random_events_keep_the_state_sound() {
                         Effect::Opened { buffer, snapshot } => {
                             let copy = (snapshot.text, snapshot.version);
                             assert!(copies.insert(buffer, copy).is_none(), "{context}");
+                        }
+                        Effect::CancelRead { request } => {
+                            let before = reads.len();
+                            reads.retain(|read| read.0 != request);
+                            assert_eq!(reads.len() + 1, before, "{context}");
+                            reads_cancelled += 1;
                         }
                         Effect::Changed { buffer, applied } => {
                             let (text, version) = copies.get_mut(&buffer).expect(&context);
@@ -915,6 +1134,9 @@ fn random_events_keep_the_state_sound() {
                     let buffer = e.buffer(window.buffer).unwrap().buffer();
                     let selection = buffer.selection(window.view).expect(&context);
                     assert!(selection.fits(buffer.text()), "{context}");
+                    let first = e.first_line(session).expect(&context);
+                    assert!(first < buffer.text().line_count(), "{context}");
+                    scrolled += usize::from(first > 0);
                 }
             }
             assert_eq!(copies.len(), e.buffers().count(), "{context}");
@@ -947,5 +1169,9 @@ fn random_events_keep_the_state_sound() {
     assert!(
         reads_done > 500 && writes_done > 500 && matched > 5000 && changes_seen > 5000,
         "{reads_done} {writes_done} {matched} {changes_seen}"
+    );
+    assert!(
+        reads_cancelled > 50 && scrolled > 1000,
+        "{reads_cancelled} {scrolled}"
     );
 }

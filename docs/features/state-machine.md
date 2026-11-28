@@ -17,7 +17,8 @@ tests.
 
 | File | Holds |
 |---|---|
-| `editor.rs` | `Editor`, `Event`, `Effect`, sessions, windows, open buffers, `Context`, file reads and writes, the input state machine |
+| `editor.rs` | `Editor`, `Event`, `Effect`, sessions, windows, open buffers, `Context`, file reads and writes, scrolling, the input state machine |
+| `file.rs` | What a read found, what a write may replace, and file stamps |
 | `command.rs` | `Command` and `Registry` |
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
@@ -32,6 +33,14 @@ client that loses its connection can return to it. The server decides when that 
 
 Each session has one window for now. A window's `ViewId` is attached to every buffer it
 has shown, so returning to a buffer restores the selection there.
+
+A client says how many lines its window shows (`Event::Viewport`) and asks to
+`Scroll`; `Editor::first_line` answers where the window is. The place is a line, never a
+number of pixels. It is held as the cursor of a second view of the buffer, so it stays
+on the same text when lines above it change, and is kept for each buffer. When a
+command runs, a script's outcome arrives, the window changes size or it shows another
+buffer, the window moves as little as brings the cursor into view. Scrolling moves
+only the window. This runs after every key, so it is in Rust.
 
 There is no current buffer. A command receives a `Context` naming the session, window,
 buffer and author, and can reach only that buffer. Changes go through `Context::apply`,
@@ -78,7 +87,7 @@ need the script to cooperate, so it frees its session even if the script cannot 
 interrupted.
 
 A `ScriptOutcome` holds changes and a selection for the snapshot it was given,
-messages, and actions (save, undo, redo, disconnect). It names no author, view or
+messages, and actions (save, overwrite, undo, redo, disconnect). It names no author, view or
 buffer: the core takes those from the call, so a script cannot act as someone else.
 
 - The changes are one transaction, and so one undo step. It is moved past changes made
@@ -105,31 +114,36 @@ the start, so no `Opened` announces it. Change text only through `Context::apply
 | Step | What happens |
 |---|---|
 | `OpenFile` | Shows the buffer visiting that path, joins a read under way, or asks for `ReadFile` |
-| `FileRead` | Creates the buffer and shows it to the sessions still waiting. A missing file gives an empty buffer |
-| `save-buffer` | Asks for `WriteFile` with a snapshot |
+| `FileRead` | Carries the file's one true path and what is there. Shows the buffer already visiting that path, or creates one. A missing file gives an empty buffer |
+| `save-buffer` | Asks for `WriteFile` with a snapshot and what it expects to replace |
 | `FileWritten` | Marks that snapshot saved; edits made meanwhile leave the buffer modified |
+| `C-g`, or the session ends | `CancelRead` for each read that nobody else waits for |
 
 A buffer has at most one write under way, so an older write cannot finish after a newer
 one. Saving during a write starts another afterwards if still needed. A session only
 takes over its window for the latest file it asked for.
 
-Whoever carries out the effects must canonicalise paths before `OpenFile`, decode with
-`decode`, and write with `encode`.
+A read gives the file's `FileStamp`, and so does a write. The next write expects that
+stamp, or no file if there was none; if it finds otherwise it reports
+`WriteError::Changed` and the user is told. `save-buffer-anyway` writes whatever is
+there.
+
+Whoever carries out the effects must give each read the file's canonical path, decode
+with `decode`, write with `encode` and check the expectation.
 
 ## Known gaps
 
-- `WriteFile` does not check that the file is unchanged on disk since it was read, so
-  outside changes would be overwritten. This must be handled before anyone relies on
-  saving.
+- A change on disk is noticed only on saving. Nothing watches files, and there is no
+  way yet to read a file again.
 - A write whose outcome never arrives leaves its buffer unable to save again. Every
   `ReadFile` and `WriteFile` must be answered.
-- Reads cannot be cancelled, buffers cannot be closed and sessions have no way to
-  switch buffers yet.
+- Buffers cannot be closed and sessions have no way to switch buffers yet.
 - `Event::Edit` trusts its sender: any author or view can be named. The server must
   check what a client or agent may claim.
 - A script that never answers leaves its session waiting until the user presses
   `C-g`. Nothing times it out.
-- No window splits, scrolling, minibuffer, search or message history yet.
+- No window splits, minibuffer, search or message history yet. Long lines are not
+  scrolled sideways here; see the server's view.
 - Effects report buffers added and text changed, but not selections that moved or
   whether a buffer is modified. The server will have to read those from the editor.
 
@@ -140,7 +154,7 @@ Whoever carries out the effects must canonicalise paths before `OpenFile`, decod
 | Test | Checks |
 |---|---|
 | `random_keys_in_one_window_match_a_model` | Typing, deleting and moving against a simple model |
-| `random_events_keep_the_state_sound` | Four sessions, slow and failing files, outside edits: replay gives the same state, selections fit, copies built from effects match, one write per file, an unmodified buffer matches its file |
+| `random_events_keep_the_state_sound` | Four sessions, slow, failing and cancelled files, scrolling, outside edits: replay gives the same state, selections and windows fit, copies built from effects match, one write per file, an unmodified buffer matches its file |
 
 `tests/script.rs`: named behaviours of script commands, plus two seeded random tests.
 

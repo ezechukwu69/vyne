@@ -85,6 +85,9 @@ helpers! {
     Context::save => "save!", "files", "cx",
         "Save the buffer to its file, after the command's own edits.",
         "(save! cx)";
+    Context::save_anyway => "save-anyway!", "files", "cx",
+        "Save the buffer to its file, after the command's own edits, even if the file has changed on disk since it was read.",
+        "(save-anyway! cx)";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

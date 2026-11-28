@@ -40,6 +40,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | Command | Keys | What it does |
 |---|---|---|
 | `save-buffer` | `C-x C-s` | Save the buffer to its file. |
+| `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
 
 ## Session
 

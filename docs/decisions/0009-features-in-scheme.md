@@ -84,6 +84,8 @@ yet.
   them stays the column that vertical movement aims for, which a script command cannot
   set. Undo, redo, save, quit and disconnect are written in Scheme and so can be
   delayed as any Scheme command can. The latency of both kinds is not yet measured.
+- Also in Rust, for the same reason: keeping the cursor in view, which follows every
+  command.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it. Key-press latency must be measured, both through helpers and through

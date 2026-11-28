@@ -12,7 +12,7 @@ pub const B: SessionId = SessionId(2);
 
 /// The keys the tests press. Vyne's own are bound in Scheme, which the core does not
 /// have; `vyne-script` tests those.
-const KEYS: [(&str, &str); 25] = [
+const KEYS: [(&str, &str); 26] = [
     ("RET", "newline"),
     ("DEL", "delete-backward-char"),
     ("C-d", "delete-char"),
@@ -36,6 +36,7 @@ const KEYS: [(&str, &str); 25] = [
     ("M-<", "beginning-of-buffer"),
     ("M->", "end-of-buffer"),
     ("C-x C-s", "save-buffer"),
+    ("C-x M-s", "save-buffer-anyway"),
     ("C-g", "keyboard-quit"),
     ("C-x C-c", "save-buffers-kill-client"),
 ];
@@ -156,13 +157,42 @@ pub fn said(effects: &[Effect], session: SessionId, text: &str) -> bool {
 
 /// Opens a file for a session and answers the read with `contents`.
 pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
-    let path = PathBuf::from(path);
-    let effects = editor.handle(Event::OpenFile { session, path });
-    let [Effect::ReadFile { request, .. }] = effects[..] else {
-        panic!("{effects:?}");
+    let effects = editor.handle(Event::OpenFile {
+        session,
+        path: path.into(),
+    });
+    match effects[..] {
+        // It is already open.
+        [] => {}
+        [Effect::ReadFile { request, .. }] => {
+            editor.handle(read(request, path, contents));
+        }
+        _ => panic!("{effects:?}"),
+    }
+}
+
+/// The answer to a read of `path` that found these contents.
+pub fn read(request: RequestId, path: impl Into<PathBuf>, contents: &str) -> Event {
+    let (text, format) = decode(contents.as_bytes()).unwrap();
+    let file = LoadedFile {
+        text,
+        format,
+        stamp: FileStamp::of(contents.as_bytes()),
     };
-    let result = Ok(Some(decode(contents.as_bytes()).unwrap()));
-    editor.handle(Event::FileRead { request, result });
+    let result = Ok(Loaded {
+        path: path.into(),
+        file: Some(file),
+    });
+    Event::FileRead { request, result }
+}
+
+/// The answer to a read of a path where there is no file.
+pub fn missing(request: RequestId, path: impl Into<PathBuf>) -> Event {
+    let result = Ok(Loaded {
+        path: path.into(),
+        file: None,
+    });
+    Event::FileRead { request, result }
 }
 
 /// The one write among the effects, as its request and the text to be written.
@@ -183,7 +213,7 @@ pub fn write_of(effects: &[Effect]) -> (RequestId, String) {
 pub fn written(editor: &mut Editor, request: RequestId) -> Vec<Effect> {
     editor.handle(Event::FileWritten {
         request,
-        result: Ok(()),
+        result: Ok(FileStamp::of(b"written")),
     })
 }
 

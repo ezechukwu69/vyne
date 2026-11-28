@@ -142,7 +142,9 @@ fn seen(editor: &Editor, effects: &[Effect]) -> String {
         .iter()
         .filter_map(|effect| match effect {
             Effect::Message { session, text } => Some(format!("{session:?} {text}")),
-            Effect::WriteFile { snapshot, .. } => Some(format!("write {:?}", snapshot.text)),
+            Effect::WriteFile {
+                snapshot, expect, ..
+            } => Some(format!("write {:?} {expect:?}", snapshot.text)),
             Effect::Disconnect { session } => Some(format!("leave {session:?}")),
             _ => None,
         })
@@ -171,8 +173,8 @@ impl Rng {
 #[test]
 fn scheme_commands_match_the_rust_ones() {
     let keys = [
-        "C-/", "C-/", "C-_", "C-x u", "C-M-_", "C-M-_", "C-x C-s", "C-g", "C-g", "C-x C-c", "a",
-        "b", "é", "RET", "DEL", "C-b", "C-f", "C-p", "C-a",
+        "C-/", "C-/", "C-_", "C-x u", "C-M-_", "C-M-_", "C-x C-s", "C-g", "C-g", "C-x C-c",
+        "C-x M-s", "a", "b", "é", "RET", "DEL", "C-b", "C-f", "C-p", "C-a",
     ];
     let mut s = Server::new();
     let (mut compared, mut ran) = (0, 0);
@@ -228,8 +230,14 @@ fn scheme_commands_match_the_rust_ones() {
                     effects = s.editor.handle(report);
                     ran += 1;
                 }
-                answer_writes(&mut rust, &expected);
-                answer_writes(&mut s.editor, &effects);
+                // Now and then the file has changed under the editor.
+                let result = if rng.below(4) == 0 {
+                    Err(WriteError::Changed)
+                } else {
+                    Ok(FileStamp::of(b"written"))
+                };
+                answer_writes(&mut rust, &expected, &result);
+                answer_writes(&mut s.editor, &effects, &result);
                 assert_eq!(
                     seen(&s.editor, &effects),
                     seen(&rust, &expected),
@@ -243,12 +251,13 @@ fn scheme_commands_match_the_rust_ones() {
     assert!(compared > 5000 && ran > 2000, "{compared} {ran}");
 }
 
-fn answer_writes(editor: &mut Editor, effects: &[Effect]) {
+/// Answers every write with `result`.
+fn answer_writes(editor: &mut Editor, effects: &[Effect], result: &Result<FileStamp, WriteError>) {
     for effect in effects {
         if let Effect::WriteFile { request, .. } = effect {
             editor.handle(Event::FileWritten {
                 request: *request,
-                result: Ok(()),
+                result: result.clone(),
             });
         }
     }

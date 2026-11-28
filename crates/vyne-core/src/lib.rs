@@ -9,6 +9,7 @@ mod change;
 mod command;
 mod commands;
 mod editor;
+mod file;
 mod format;
 mod history;
 mod key;
@@ -27,6 +28,7 @@ pub use editor::{
     BufferId, Context, Editor, Effect, Event, OpenBuffer, RequestId, SELF_INSERT, Session,
     SessionId, Window,
 };
+pub use file::{Expect, FileStamp, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};

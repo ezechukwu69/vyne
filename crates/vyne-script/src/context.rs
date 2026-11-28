@@ -179,6 +179,10 @@ impl Context {
         self.act(Action::Save)
     }
 
+    pub(crate) fn save_anyway(self) -> Result<(), String> {
+        self.act(Action::Overwrite)
+    }
+
     pub(crate) fn undo(self) -> Result<(), String> {
         self.act(Action::Undo)
     }

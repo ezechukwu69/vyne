@@ -100,6 +100,13 @@ earlier, on any thread; they keep calling the old one. `set!` does change them. 
 editor user expects redefinition to take effect, so M2 must provide it, for example
 by treating redefinition as assignment or by resolving commands by name.
 
+A redefinition that fails is worse. Seen in M1, in unpatched `steel-core` 0.8.3 as
+well as ours: after `(define s (car 1))` on an existing `s`, using `s` reports a free
+identifier until it is defined again. After a similar failure of a definition made by a
+macro, the next use panicked (`env.rs`, index out of bounds). Rule 6 recovers from the
+panic, losing definitions made since the start. Loading user code (M2) must not leave
+names in this state.
+
 ## Alternatives
 
 - **Unpatched shared engine:** crashes.

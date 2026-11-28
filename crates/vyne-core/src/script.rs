@@ -56,6 +56,8 @@ pub struct ScriptOutcome {
 pub enum Action {
     /// Save the buffer to its file.
     Save,
+    /// Save the buffer to its file even if others have changed the file.
+    Overwrite,
     /// Undo the user's latest change in the buffer.
     Undo,
     /// Redo the change the user last undid in the buffer.

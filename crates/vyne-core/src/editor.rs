@@ -11,6 +11,7 @@ use crate::buffer::{Applied, ApplyError, Buffer, Origin, Snapshot, Transaction, 
 use crate::change::ChangeSet;
 use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
+use crate::file::{Expect, FileStamp, Loaded, WriteError};
 use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
@@ -35,6 +36,11 @@ pub const SELF_INSERT: &str = "self-insert-command";
 
 /// How many insertions by typing one undo reverses at most, as in Emacs.
 const TYPING_GROUP: usize = 20;
+
+/// How many lines a window shows until its client says.
+const DEFAULT_ROWS: usize = 24;
+/// The most a client can say a window shows.
+const MAX_ROWS: usize = 1000;
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -62,21 +68,31 @@ pub enum Event {
         session: SessionId,
         command: String,
     },
-    /// Shows a file in the session's window. The path must be absolute and in one
-    /// canonical form, or the same file may be opened twice.
+    /// Shows a file in the session's window. The path must be absolute.
     OpenFile {
         session: SessionId,
         path: PathBuf,
     },
-    /// The outcome of [`Effect::ReadFile`]. `Ok(None)` means there is no such file.
+    /// The outcome of [`Effect::ReadFile`].
     FileRead {
         request: RequestId,
-        result: Result<Option<(Text, FileFormat)>, String>,
+        result: Result<Loaded, String>,
     },
-    /// The outcome of [`Effect::WriteFile`].
+    /// The outcome of [`Effect::WriteFile`]: the stamp of what is now in the file.
     FileWritten {
         request: RequestId,
-        result: Result<(), String>,
+        result: Result<FileStamp, WriteError>,
+    },
+    /// The session's window shows this many lines of text.
+    Viewport {
+        session: SessionId,
+        rows: usize,
+    },
+    /// Shows the text this many lines further down, or up if negative, leaving the
+    /// cursor where it is.
+    Scroll {
+        session: SessionId,
+        lines: i64,
     },
     /// A change computed elsewhere, such as by an agent or a worker.
     Edit {
@@ -109,7 +125,11 @@ pub enum Effect {
         path: PathBuf,
         snapshot: Snapshot,
         format: FileFormat,
+        /// What the file may hold now. Anything else is [`WriteError::Changed`].
+        expect: Expect,
     },
+    /// Nobody wants that read any more. Its outcome will be ignored.
+    CancelRead { request: RequestId },
     /// A buffer was added, with this text. Sent before any change to it.
     Opened {
         buffer: BufferId,
@@ -140,6 +160,8 @@ pub struct OpenBuffer {
     pub(crate) buffer: Buffer,
     name: String,
     path: Option<PathBuf>,
+    /// The file's contents as last read or written, if it has existed.
+    stamp: Option<FileStamp>,
     /// The write under way, if any.
     writing: Option<RequestId>,
 }
@@ -163,6 +185,11 @@ impl OpenBuffer {
 pub struct Window {
     pub view: ViewId,
     pub buffer: BufferId,
+    /// A second view of the buffer, whose cursor marks the first line shown, so
+    /// that the window stays on the same text when the text above it changes.
+    pub(crate) anchor: ViewId,
+    /// How many lines of text the window shows.
+    pub rows: usize,
     /// The columns that moving between lines aims for, while that goes on.
     pub(crate) goal: Option<Vec<usize>>,
 }
@@ -215,6 +242,11 @@ impl Session {
 
     pub fn pending_keys(&self) -> &[Key] {
         &self.pending
+    }
+
+    /// How many inputs wait for the script command under way.
+    pub fn waiting(&self) -> usize {
+        self.waiting.len()
     }
 
     /// The script command under way, which the session's input waits for.
@@ -325,8 +357,8 @@ pub(crate) struct Write {
     buffer: BufferId,
     session: SessionId,
     snapshot: Snapshot,
-    /// Who asked to save again meanwhile.
-    again: Option<SessionId>,
+    /// Who asked to save again meanwhile, and whether to overwrite.
+    again: Option<(SessionId, bool)>,
 }
 
 /// A read under way, and who is waiting to see the file.
@@ -407,6 +439,14 @@ impl Editor {
         self.buffers.iter().map(|(&id, buffer)| (id, buffer))
     }
 
+    /// The first line a session's window shows, counted from zero.
+    pub fn first_line(&self, session: SessionId) -> Option<usize> {
+        let window = &self.sessions.get(&session)?.window;
+        let buffer = &self.buffers.get(&window.buffer)?.buffer;
+        let anchor = buffer.selection(window.anchor)?.primary().head;
+        Some(buffer.text().line_of(anchor))
+    }
+
     /// Takes in an event and returns what the outside world now has to do. Events
     /// naming a session, buffer or request that does not exist are ignored.
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
@@ -415,9 +455,13 @@ impl Editor {
             Event::SessionStarted { session, user } => self.start(session, user),
             Event::SessionEnded { session } => self.end(session, &mut effects),
             Event::Key { session, key } => {
-                // C-g does not wait: it is the way out of a script that hangs.
-                if key == quit_key() && self.quit_script(session, &mut effects) {
-                    return effects;
+                // C-g does not wait: it is the way out of a script that hangs,
+                // and of a file that is slow to open.
+                if key == quit_key() {
+                    self.cancel_reads(session, &mut effects);
+                    if self.quit_script(session, &mut effects) {
+                        return effects;
+                    }
                 }
                 self.input(session, Input::Key(key), &mut effects);
             }
@@ -434,6 +478,13 @@ impl Editor {
             Event::FileWritten { request, result } => {
                 self.file_written(request, result, &mut effects);
             }
+            Event::Viewport { session, rows } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.window.rows = rows.clamp(1, MAX_ROWS);
+                    self.follow(session);
+                }
+            }
+            Event::Scroll { session, lines } => self.scroll(session, lines),
             Event::Edit {
                 buffer,
                 transaction,
@@ -592,6 +643,7 @@ impl Editor {
         for text in messages {
             effects.push(Effect::Message { session, text });
         }
+        // The buffer may no longer be the one the window shows.
         for action in actions {
             let mut context = Context {
                 session,
@@ -608,7 +660,8 @@ impl Editor {
                 effects,
             };
             let done = match action {
-                Action::Save => save(&mut context),
+                Action::Save => save(&mut context, false),
+                Action::Overwrite => save(&mut context, true),
                 Action::Undo => commands::undo(&mut context),
                 Action::Redo => commands::redo(&mut context),
                 Action::Disconnect => {
@@ -620,23 +673,28 @@ impl Editor {
                 context.message(error.0);
             }
         }
+        self.follow(session);
     }
 
     fn start(&mut self, session: SessionId, user: u64) {
         if self.sessions.contains_key(&session) {
             return;
         }
-        self.next_view += 1;
         let window = Window {
-            view: ViewId(self.next_view),
+            view: ViewId(self.next_view + 1),
+            anchor: ViewId(self.next_view + 2),
             buffer: self.scratch,
+            rows: DEFAULT_ROWS,
             goal: None,
         };
-        self.buffers
+        self.next_view += 2;
+        let scratch = &mut self
+            .buffers
             .get_mut(&self.scratch)
             .expect("the scratch buffer stays")
-            .buffer
-            .attach_view(window.view);
+            .buffer;
+        scratch.attach_view(window.view);
+        scratch.attach_view(window.anchor);
         self.sessions.insert(
             session,
             Session {
@@ -661,10 +719,73 @@ impl Editor {
         }
         for open in self.buffers.values_mut() {
             open.buffer.detach_view(state.window.view);
+            open.buffer.detach_view(state.window.anchor);
         }
-        for read in self.reads.values_mut() {
+        self.cancel_reads(session, effects);
+    }
+
+    /// Stops waiting for a session's files, and for reads nobody else wants.
+    fn cancel_reads(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
+        self.reads.retain(|&request, read| {
+            let before = read.waiting.len();
             read.waiting.retain(|&waiting| waiting != session);
+            let unwanted = read.waiting.is_empty() && before > 0;
+            if unwanted {
+                effects.push(Effect::CancelRead { request });
+            }
+            !unwanted
+        });
+    }
+
+    /// Moves what a window shows as little as brings the cursor into view.
+    fn follow(&mut self, session: SessionId) {
+        let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
+            return;
+        };
+        let Some(first) = self.first_line(session) else {
+            return;
+        };
+        let buffer = &self.buffers[&window.buffer].buffer;
+        let head = buffer
+            .selection(window.view)
+            .expect("a window's view is attached to its buffer")
+            .primary()
+            .head;
+        let line = buffer.text().line_of(head);
+        if line < first {
+            self.show_from(session, line);
+        } else if line >= first + window.rows {
+            self.show_from(session, line + 1 - window.rows);
         }
+    }
+
+    fn scroll(&mut self, session: SessionId, lines: i64) {
+        let Some(first) = self.first_line(session) else {
+            return;
+        };
+        let id = self.sessions[&session].window.buffer;
+        let last = self.buffers[&id].buffer.text().line_count() - 1;
+        let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
+        let line = if lines < 0 {
+            first.saturating_sub(by)
+        } else {
+            first.saturating_add(by).min(last)
+        };
+        self.show_from(session, line);
+    }
+
+    /// Makes `line` the first a session's window shows.
+    fn show_from(&mut self, session: SessionId, line: usize) {
+        let window = &self.sessions[&session].window;
+        let buffer = &mut self
+            .buffers
+            .get_mut(&window.buffer)
+            .expect("a window shows an open buffer")
+            .buffer;
+        let start = buffer.text().line_range(line).start;
+        buffer
+            .set_selection(window.anchor, buffer.version(), Selection::cursor(start))
+            .expect("a line starts within the current text");
     }
 
     /// The input state machine: keys gather until they name a command, type a
@@ -806,17 +927,14 @@ impl Editor {
         if let Err(error) = run(&mut context) {
             context.message(error.0);
         }
+        self.follow(session);
     }
 
     fn open(&mut self, session: SessionId, path: PathBuf, effects: &mut Vec<Effect>) {
         if !self.sessions.contains_key(&session) {
             return;
         }
-        let open = self
-            .buffers
-            .iter()
-            .find(|(_, open)| open.path.as_deref() == Some(path.as_path()));
-        if let Some((&id, _)) = open {
+        if let Some(id) = self.buffer_of(&path) {
             self.forget_waiting(session);
             self.show(session, id);
             return;
@@ -848,15 +966,14 @@ impl Editor {
     fn file_read(
         &mut self,
         request: RequestId,
-        result: Result<Option<(Text, FileFormat)>, String>,
+        result: Result<Loaded, String>,
         effects: &mut Vec<Effect>,
     ) {
         let Some(read) = self.reads.remove(&request) else {
             return;
         };
-        let (text, format, note) = match result {
-            Ok(Some((text, format))) => (text, format, None),
-            Ok(None) => (Text::new(), FileFormat::default(), Some("(New file)")),
+        let Loaded { path, file } = match result {
+            Ok(loaded) => loaded,
             Err(error) => {
                 for session in read.waiting {
                     effects.push(Effect::Message {
@@ -867,11 +984,23 @@ impl Editor {
                 return;
             }
         };
-        let name = read.path.file_name().map_or_else(
-            || read.path.display().to_string(),
+        // The file may be open under another spelling of its path.
+        if let Some(id) = self.buffer_of(&path) {
+            for session in read.waiting {
+                self.show(session, id);
+            }
+            return;
+        }
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let id = self.add_buffer(&name, Some(read.path), text, format);
+        let (text, format, stamp, note) = match file {
+            Some(file) => (file.text, file.format, Some(file.stamp), None),
+            None => (Text::new(), FileFormat::default(), None, Some("(New file)")),
+        };
+        let id = self.add_buffer(&name, Some(path), text, format);
+        self.buffers.get_mut(&id).expect("it was just added").stamp = stamp;
         effects.push(Effect::Opened {
             buffer: id,
             snapshot: self.buffers[&id].buffer.snapshot(),
@@ -887,10 +1016,17 @@ impl Editor {
         }
     }
 
+    fn buffer_of(&self, path: &Path) -> Option<BufferId> {
+        self.buffers
+            .iter()
+            .find(|(_, open)| open.path.as_deref() == Some(path))
+            .map(|(&id, _)| id)
+    }
+
     fn file_written(
         &mut self,
         request: RequestId,
-        result: Result<(), String>,
+        result: Result<FileStamp, WriteError>,
         effects: &mut Vec<Effect>,
     ) {
         let Some(write) = self.writes.remove(&request) else {
@@ -905,23 +1041,31 @@ impl Editor {
             .clone()
             .expect("only a buffer with a path is written");
         let text = match result {
-            Ok(()) => {
+            Ok(stamp) => {
+                open.stamp = Some(stamp);
                 open.buffer.mark_saved(&write.snapshot);
                 format!("Wrote {}", path.display())
             }
-            Err(error) => format!("cannot write {}: {error}", path.display()),
+            Err(WriteError::Changed) => format!(
+                "{} has changed on disk, so it was not written; save-buffer-anyway overwrites it",
+                path.display()
+            ),
+            Err(WriteError::Failed(error)) => {
+                format!("cannot write {}: {error}", path.display())
+            }
         };
         effects.push(Effect::Message {
             session: write.session,
             text,
         });
-        if let Some(session) = write.again
+        if let Some((session, overwrite)) = write.again
             && open.buffer.is_modified()
         {
             start_write(
                 write.buffer,
                 open,
                 session,
+                overwrite,
                 &mut self.writes,
                 &mut self.next_request,
                 effects,
@@ -936,9 +1080,11 @@ impl Editor {
         };
         let open = self.buffers.get_mut(&id).expect("the buffer is open");
         open.buffer.attach_view(state.window.view);
+        open.buffer.attach_view(state.window.anchor);
         state.window.buffer = id;
         state.window.goal = None;
         state.typing = None;
+        self.follow(session);
     }
 
     /// Adds a buffer under `name`, or `name<2>` and so on if that is taken.
@@ -964,6 +1110,7 @@ impl Editor {
                 buffer: Buffer::new(text, format),
                 name: unique,
                 path,
+                stamp: None,
                 writing: None,
             },
         );
@@ -983,9 +1130,10 @@ fn report(buffer: BufferId, applied: Applied, effects: &mut Vec<Effect>) {
     }
 }
 
-/// Saves the buffer of a command's context. One write per buffer is under way at a
-/// time, so that an older one can never finish after a newer one.
-pub(crate) fn save(context: &mut Context<'_>) -> Result<(), CommandError> {
+/// Saves the buffer of a command's context, replacing a file changed by others only
+/// to `overwrite` it. One write per buffer is under way at a time, so that an older
+/// one can never finish after a newer one.
+pub(crate) fn save(context: &mut Context<'_>, overwrite: bool) -> Result<(), CommandError> {
     if context.open.path.is_none() {
         return Err(CommandError(format!(
             "{} has no file to save to",
@@ -997,10 +1145,11 @@ pub(crate) fn save(context: &mut Context<'_>) -> Result<(), CommandError> {
         .writing
         .and_then(|request| context.writes.get_mut(&request))
     {
-        write.again = Some(context.session);
+        let overwrite = overwrite || write.again.is_some_and(|(_, before)| before);
+        write.again = Some((context.session, overwrite));
         return Ok(());
     }
-    if !context.open.buffer.is_modified() {
+    if !overwrite && !context.open.buffer.is_modified() {
         context.message("(No changes need to be saved)");
         return Ok(());
     }
@@ -1008,6 +1157,7 @@ pub(crate) fn save(context: &mut Context<'_>) -> Result<(), CommandError> {
         context.buffer_id,
         context.open,
         context.session,
+        overwrite,
         context.writes,
         context.next_request,
         context.effects,
@@ -1019,6 +1169,7 @@ fn start_write(
     buffer: BufferId,
     open: &mut OpenBuffer,
     session: SessionId,
+    overwrite: bool,
     writes: &mut BTreeMap<RequestId, Write>,
     next_request: &mut u64,
     effects: &mut Vec<Effect>,
@@ -1035,6 +1186,11 @@ fn start_write(
             .expect("only a buffer with a path is written"),
         snapshot: snapshot.clone(),
         format: open.buffer.format(),
+        expect: match open.stamp {
+            _ if overwrite => Expect::Anything,
+            Some(stamp) => Expect::Same(stamp),
+            None => Expect::Absent,
+        },
     });
     writes.insert(
         request,

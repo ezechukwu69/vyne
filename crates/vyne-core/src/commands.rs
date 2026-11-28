@@ -13,7 +13,7 @@ use crate::text::Text;
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 17] = [
+const HELPERS: [(&str, CommandFn); 18] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -28,7 +28,8 @@ const HELPERS: [(&str, CommandFn); 17] = [
     ("move-end-of-line", line_end),
     ("beginning-of-buffer", buffer_start),
     ("end-of-buffer", buffer_end),
-    ("save-buffer", editor::save),
+    ("save-buffer", save),
+    ("save-buffer-anyway", save_anyway),
     ("keyboard-quit", quit),
     ("save-buffers-kill-client", leave),
 ];
@@ -339,6 +340,14 @@ fn quit(context: &mut Context<'_>) -> Result<(), CommandError> {
     context.select(Selection::cursor(head))?;
     context.message("Quit");
     Ok(())
+}
+
+fn save(context: &mut Context<'_>) -> Result<(), CommandError> {
+    editor::save(context, false)
+}
+
+fn save_anyway(context: &mut Context<'_>) -> Result<(), CommandError> {
+    editor::save(context, true)
 }
 
 fn leave(context: &mut Context<'_>) -> Result<(), CommandError> {
