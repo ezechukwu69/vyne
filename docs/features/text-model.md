@@ -26,10 +26,6 @@ offsets are bytes. Only LF separates lines.
 only when **every** line break is CRLF. A file with both is kept byte for byte. A file
 read and written without edits is unchanged.
 
-**Known gap:** in a CRLF buffer, text inserted with CRLF in it would be written as
-CR CR LF. Whatever inserts outside text (paste, process output) must convert it first.
-No such caller exists yet.
-
 ## Changes and concurrency
 
 A `ChangeSet` is canonical: its edits are in order, apart from each other and each does
@@ -68,7 +64,9 @@ Invariants to keep:
 
 - A change only ever *needs* older changes.
 - A group takes no further changes once another author's change in effect needs one of
-  its changes. Together with the first rule, this means nobody can be deadlocked.
+  its changes. Together with the first rule, this is why authors cannot all be waiting
+  for each other, as long as no related change has been forgotten. A forgotten change
+  can block another for good.
 - Changes are never renumbered, and a forgotten change keeps its current state. Before
   its record is dropped, `compact` notes on the remaining changes what it now rules out
   (`kept_by`, `lost_to`).
@@ -98,6 +96,17 @@ with the size of the file. The slowest single keystroke seen was 3.5 ms. Measure
 with a temporary test; there is no benchmark in the repository, and CI does not check
 this yet. If it matters later, keep fragments in a tree.
 
+## Known gaps
+
+- **Memory for deleted text is not measured.** Hidden text is kept as its own `String`,
+  not shared with the rope, so deleting all of a large file copies it, and undoing or
+  redoing copies it again. History limits count changes, not bytes. Check this against
+  the plan's 100 MB file goal before relying on it.
+- In a CRLF buffer, text inserted with CRLF in it would be written as CR CR LF.
+  Whatever inserts outside text (paste, process output) must convert it first. No such
+  caller exists yet.
+- Latency is not measured in CI.
+
 ## Testing
 
 `./scripts/check.sh` runs everything. All random tests are seeded and print the seed.
@@ -112,6 +121,10 @@ this yet. If it matters later, keep fragments in a tree.
 | `undo_touches_only_the_authors_text_and_keeps_its_order` | Overlapping edits: undo removes only the author's text, text never changes order, nobody gets stuck |
 | `history.rs` unit test | The history stays small over long sessions |
 
-After changing `history.rs`, also run the random tests with far more seeds in a release
-build (raise the loop bounds): two ways of getting stuck only appeared after several
-thousand seeds.
+CI samples the guarantee that nobody gets stuck: 600 seeds, checked every 25 steps, in
+histories where nothing is forgotten. After changing `history.rs`, also run the random
+tests in a release build with far more seeds and more frequent checks (raise the loop
+bounds): two ways of getting stuck only appeared after several thousand seeds. The
+current code passed one such local run on 2026-11-28: 40,000 seeds each for the client
+and zone tests, and 120,000 for the ordering test, which checked for stuck authors
+every 5 steps. That run is not part of CI.

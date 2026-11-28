@@ -29,9 +29,10 @@ would let one person silently reverse another's work.
 The history keeps the text that undoable changes refer to, including deleted text, in
 document order, and switches changes on and off. When a change is made, it records
 which other authors' changes it touches. Those links always point from a newer change
-to an older one, so authors cannot end up all waiting for each other: whatever has
-happened, taking turns undoes everything. A group stops accepting changes once another
-author has built on it, for the same reason. See
+to an older one, and a group stops accepting changes once another author has built on
+it. So authors should never end up all waiting for each other: as long as no related
+change has been forgotten, taking turns undoes everything that is still remembered.
+Randomized tests check this by sampling; it is not proved. See
 [the architecture note](../features/text-model.md).
 
 ## Consequences

@@ -167,10 +167,10 @@ package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types 
 | Git and JJ | Call the `git` and `jj` binaries, so user config and hooks apply |
 | Wire format | Length-prefixed MessagePack with field names ([0004](docs/decisions/0004-wire-protocol.md)) |
 
-### 1.8 Plugin user interface — Decided
+### 1.8 Plugin user interface — Proposed
 
-Plugins create their own UI elements, in the manner of VS Code extensions, **without a
-webview**.
+Required by the project owner: plugins create their own UI elements, in the manner of
+VS Code extensions, **without a webview**. How, below and in M20, is a proposal.
 
 - A plugin describes elements as data from Scheme. Each client draws them natively
   with its own widgets and applies the user's faces and settings. A plugin cannot run
@@ -210,14 +210,14 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M6 | Evil and Helix keybindings | L | M2, M4 |
 | M7 | Processes and compilation mode | M | M2 |
 | M8 | Package manager | M | M2, M7 |
-| M9 | Git and JJ | XL | M4, M7, M20 |
+| M9 | Git and JJ | XL | M4, M7 |
 | M10 | External commands and AI agents | L | M2, M7 |
 | M11 | Org features | XL | M4, M6, M7 |
 | M12 | Images and embedded browser | L | M2 |
 | M13 | Terminal UI | L | M2 |
 | M14 | Fonts and UI configuration | L | M2 |
 | M15 | Linting and formatting | M | M2, M5, M7 |
-| M16 | Debugging | XL | M2, M7, M20 |
+| M16 | Debugging | XL | M2, M7 |
 | M17 | Project search and replace | L | M2, M7, M19 |
 | M18 | Status line, tab line and workspaces | L | M2, M19 |
 | M19 | Projects | M | M2, M3 |
@@ -225,9 +225,9 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 
 Numbers give the suggested order, except for milestones added later: M14 should
 follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
-M15 should follow M5, M17 needs M7 and M19, and M20 must come before M9 and M16,
-whose panels are built with it. After M2, the M3, M4, M7 and M14 tracks can run in
-parallel.
+M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
+M2, the M3, M4, M7 and M14 tracks can run in parallel. The panels of M9 and M16 should
+be built from M20's elements; one that comes first moves its panels onto them later.
 
 ### M0 — Spikes and foundations
 
@@ -764,7 +764,7 @@ delay typing.
 | GPUI is pre-1.0 and taken from a moving branch | Move the locked commit deliberately, isolate in `vyne-gui` |
 | Steel's multithreaded collector has more bugs | Heap soak in tests; fall back to one Scheme thread |
 | Concurrent edits corrupt or surprise | Single writer, versioned transactions, per-author undo, randomized tests |
-| A plugin UI API that cannot change later | Versioned schema, capability negotiation, build the built-in panels on it first |
+| A plugin UI API that cannot change later | Versioned schema, capability negotiation, try it on built-in panels before calling it stable |
 | Scope (Git/JJ, Org) swamps the editor | Phase them; core usability comes first |
 | Embedded browser platform limits | Scheduled late, early feasibility check |
 | Packages and agents run untrusted actions | Permissions for agents, pinned versions and safe start mode for packages |
