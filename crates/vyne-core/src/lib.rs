@@ -25,8 +25,8 @@ pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use commands::helper_names;
 pub use editor::{
-    BufferId, Context, Editor, Effect, Event, OpenBuffer, RequestId, SELF_INSERT, Session,
-    SessionId, Window,
+    BufferId, Context, Editor, Effect, Event, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer,
+    RequestId, SELF_INSERT, Session, SessionId, Window,
 };
 pub use file::{Expect, FileStamp, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};

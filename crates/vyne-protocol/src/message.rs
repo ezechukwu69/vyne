@@ -102,6 +102,9 @@ pub struct View {
     pub running: Option<String>,
     /// The keys of a sequence not yet complete.
     pub keys: String,
+    /// What the message area below the windows shows, if anything: the latest message,
+    /// until the session's next input. It never takes focus.
+    pub message: Option<String>,
     /// The file being read to be shown, if one is.
     pub opening: Option<String>,
 }

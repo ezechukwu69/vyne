@@ -308,10 +308,8 @@ fn actions_act_on_the_buffer_the_command_was_given() {
     let effects = done(&mut e, call.ticket, outcome);
     assert_eq!(write_of(&effects).1, "text");
     assert!(said(&effects, A, "saving"));
-    assert!(matches!(
-        effects.last(),
-        Some(Effect::Disconnect { session: A })
-    ));
+    let left = |effect: &Effect| matches!(effect, Effect::Disconnect { session: A });
+    assert!(effects.iter().any(left), "{effects:?}");
 
     // In an empty buffer there is nothing of this user's to undo.
     let call = call_of(&press(&mut e, A, "C-o"));
@@ -340,7 +338,7 @@ fn a_definition_replaces_a_command_of_its_name() {
     let effects = e.handle(Event::Define {
         definitions: vec![bare, definition("fine")],
     });
-    let [Effect::NotDefined { ref error }] = effects[..] else {
+    let [Effect::NotDefined { ref error }, Effect::Changed { .. }] = effects[..] else {
         panic!("{effects:?}");
     };
     assert_eq!(*error, RegisterError::Undocumented("bare".to_owned()));
@@ -496,6 +494,7 @@ fn random_scripts_keep_the_state_sound() {
         // Calls not yet answered or interrupted, and ones that were.
         let mut awaited: Vec<ScriptCall> = Vec::new();
         let mut past: Vec<ScriptCall> = Vec::new();
+        let scratch = e.buffers().next().unwrap().0;
         let (mut copy, mut copied) = {
             let buffer = e.buffers().next().unwrap().1.buffer();
             (buffer.text().clone(), buffer.version())
@@ -559,8 +558,9 @@ fn random_scripts_keep_the_state_sound() {
                         quit += 1;
                     }
                     Effect::Changed {
-                        applied: change, ..
-                    } => {
+                        buffer,
+                        applied: change,
+                    } if buffer == scratch => {
                         assert!(copied < change.version, "{context}");
                         change.changes.apply(&mut copy).expect(&context);
                         copied = change.version;
@@ -650,5 +650,36 @@ fn a_script_may_save_over_what_others_wrote() {
             }]
         ),
         "{effects:?}"
+    );
+}
+
+#[test]
+fn what_was_said_before_an_input_that_waited_does_not_outlast_it() {
+    let mut e = editor(&[1]);
+    scripted(&mut e, &[("speak", "C-t")]);
+    let call = call_of(&press(&mut e, A, "C-t"));
+    typed(&mut e, A, "x");
+    let outcome = ScriptOutcome {
+        messages: vec!["spoken".to_owned()],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, call.ticket, outcome.clone());
+    assert!(said(&effects, A, "spoken"));
+    assert_eq!(e.session(A).unwrap().echo(), None);
+
+    // With nothing waiting it stays, and an input's own message replaces it.
+    let call = call_of(&press(&mut e, A, "C-t"));
+    done(&mut e, call.ticket, outcome.clone());
+    assert_eq!(e.session(A).unwrap().echo(), Some("spoken"));
+    let call = call_of(&press(&mut e, A, "C-t"));
+    press(&mut e, A, "C-x z");
+    let effects = done(&mut e, call.ticket, outcome);
+    assert_eq!(messages(&effects).len(), 2);
+    assert_eq!(e.session(A).unwrap().echo(), Some("C-x z is undefined"));
+    // Each is noted once.
+    let log = e.buffers().find(|(_, open)| open.name() == MESSAGES);
+    assert_eq!(
+        log.unwrap().1.buffer().text().to_string(),
+        "spoken\nspoken\nspoken\nC-x z is undefined\n"
     );
 }

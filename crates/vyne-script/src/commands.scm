@@ -103,6 +103,34 @@
   (lambda (cx) (save-anyway! cx)))
 (bind-key "C-x M-s" "save-buffer-anyway")
 
+(define-command "view-echo-area-messages" "buffers"
+  "Show the messages buffer, which keeps what the message area has said."
+  "C-h e"
+  (lambda (cx) (show-buffer! cx "*messages*")))
+(bind-key "C-h e" "view-echo-area-messages")
+
+;; Shows the buffer that many places after this one in the list of buffers, which
+;; is in the order they were opened and wraps around.
+(define (%show-neighbouring-buffer cx step)
+  (define names (buffer-names cx))
+  (define here (buffer-name cx))
+  (define (place rest at)
+    (if (equal? (car rest) here) at (place (cdr rest) (+ at 1))))
+  (define there (+ (place names 0) step (length names)))
+  (show-buffer! cx (list-ref names (modulo there (length names)))))
+
+(define-command "next-buffer" "buffers"
+  "Show the buffer opened after this one, or the first after the last."
+  "C-x <right>"
+  (lambda (cx) (%show-neighbouring-buffer cx 1)))
+(bind-key "C-x <right>" "next-buffer")
+
+(define-command "previous-buffer" "buffers"
+  "Show the buffer opened before this one, or the last before the first."
+  "C-x <left>"
+  (lambda (cx) (%show-neighbouring-buffer cx -1)))
+(bind-key "C-x <left>" "previous-buffer")
+
 (define-command "keyboard-quit" "session"
   "Cancel: drop extra cursors and selections."
   "C-g"

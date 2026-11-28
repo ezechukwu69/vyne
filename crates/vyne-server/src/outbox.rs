@@ -130,6 +130,7 @@ mod tests {
             root: Element::Window(window),
             running: None,
             keys: String::new(),
+            message: None,
             opening: None,
         }))
     }

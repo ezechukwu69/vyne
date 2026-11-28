@@ -42,6 +42,14 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `save-buffer` | `C-x C-s` | Save the buffer to its file. |
 | `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
 
+## Buffers
+
+| Command | Keys | What it does |
+|---|---|---|
+| `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
+| `next-buffer` | `C-x <right>` | Show the buffer opened after this one, or the first after the last. |
+| `previous-buffer` | `C-x <left>` | Show the buffer opened before this one, or the last before the first. |
+
 ## Session
 
 | Command | Keys | What it does |
@@ -60,6 +68,16 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 - Typing is undone up to 20 characters at a time. Pasted text is undone on its own.
 - Repeating `undo` goes further back; it never redoes, unlike Emacs' default. Use
   `undo-redo`.
+
+## Messages
+
+- Short feedback and errors appear in the message area below the window. It shows the
+  latest message until you next press a key, enter text, run a command or open a file,
+  and it never takes focus.
+- The `*messages*` buffer keeps the last 1,000 lines said, to every session. You can move
+  and select in it but not change it. A window whose cursor is at its end follows new
+  lines. `C-x <left>` leaves it.
+- The command-line client prints each message as it arrives.
 
 ## Files
 

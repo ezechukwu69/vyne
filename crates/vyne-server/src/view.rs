@@ -65,6 +65,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         }),
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
+        message: state.echo().map(str::to_owned),
         opening: editor
             .opening(session)
             .map(|path| path.display().to_string()),

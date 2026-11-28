@@ -16,6 +16,20 @@ Example:
 (message! cx (string-append "In " (buffer-name cx)))
 ```
 
+## `buffer-names`
+
+```scheme
+(buffer-names cx)
+```
+
+Return the names of the open buffers, oldest first.
+
+Example:
+
+```scheme
+(message! cx (car (buffer-names cx)))
+```
+
 ## `buffer-path`
 
 ```scheme
@@ -140,4 +154,18 @@ Example:
 
 ```scheme
 (previous-grapheme cx (buffer-size cx))
+```
+
+## `show-buffer!`
+
+```scheme
+(show-buffer! cx name)
+```
+
+Show the buffer of a name in the window, after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.
+
+Example:
+
+```scheme
+(show-buffer! cx "*messages*")
 ```

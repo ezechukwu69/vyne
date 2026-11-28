@@ -113,6 +113,10 @@ fn window(view: &View) -> String {
     if !view.keys.is_empty() {
         shown.push_str(&format!("\n{}-", view.keys));
     }
+    // The message area, below the window.
+    if let Some(message) = &view.message {
+        shown.push_str(&format!("\n{}", printable(message)));
+    }
     shown
 }
 

@@ -7,8 +7,10 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use crate::buffer::{Applied, ApplyError, Buffer, Origin, Snapshot, Transaction, Version, ViewId};
-use crate::change::ChangeSet;
+use crate::buffer::{
+    Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
+};
+use crate::change::{ChangeSet, Edit};
 use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::file::{Expect, FileStamp, Loaded, WriteError};
@@ -41,6 +43,13 @@ const TYPING_GROUP: usize = 20;
 const DEFAULT_ROWS: usize = 24;
 /// The most a client can say a window shows.
 const MAX_ROWS: usize = 1000;
+
+/// The buffer that keeps what the message area has said.
+pub const MESSAGES: &str = "*messages*";
+/// How many lines of it are kept.
+pub const MESSAGE_LINES: usize = 1000;
+/// The longest message, in bytes. A longer one is cut.
+pub const MESSAGE_BYTES: usize = 16 * 1024;
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -164,6 +173,8 @@ pub struct OpenBuffer {
     stamp: Option<FileStamp>,
     /// The write under way, if any.
     writing: Option<RequestId>,
+    /// Whether only the editor itself changes the text.
+    read_only: bool,
 }
 
 impl OpenBuffer {
@@ -229,6 +240,8 @@ pub struct Session {
     running: Option<Running>,
     /// What waits for `running` to finish, in order. Empty without it.
     waiting: VecDeque<Input>,
+    /// The latest thing said to the session since its latest input.
+    echo: Option<String>,
 }
 
 impl Session {
@@ -242,6 +255,11 @@ impl Session {
 
     pub fn pending_keys(&self) -> &[Key] {
         &self.pending
+    }
+
+    /// What the message area shows: the latest message, until the next input.
+    pub fn echo(&self) -> Option<&str> {
+        self.echo.as_deref()
     }
 
     /// How many inputs wait for the script command under way.
@@ -302,6 +320,9 @@ impl Context<'_> {
         changes: ChangeSet,
         selection: Option<Selection>,
     ) -> Result<(), CommandError> {
+        if self.open.read_only && !changes.is_empty() {
+            return Err(CommandError(ApplyError::ReadOnly.to_string()));
+        }
         let origin = Origin::from(self.author.clone()).via(self.command);
         let transaction = Transaction {
             view: Some(self.window.view),
@@ -321,6 +342,9 @@ impl Context<'_> {
     /// Reverses the author's latest change to the buffer, or makes the one last
     /// undone again. Returns what changed, or `None` if there was nothing to do.
     pub(crate) fn revert(&mut self, redo: bool) -> Result<Option<Applied>, ApplyError> {
+        if self.open.read_only {
+            return Err(ApplyError::ReadOnly);
+        }
         let view = Some(self.window.view);
         let buffer = &mut self.open.buffer;
         let applied = if redo {
@@ -375,6 +399,9 @@ pub struct Editor {
     reads: BTreeMap<RequestId, Read>,
     writes: BTreeMap<RequestId, Write>,
     scratch: BufferId,
+    messages: BufferId,
+    /// How many of the effects being gathered have had their messages recorded.
+    recorded: usize,
     next_buffer: u64,
     next_view: u64,
     next_request: u64,
@@ -400,6 +427,8 @@ impl Editor {
             reads: BTreeMap::new(),
             writes: BTreeMap::new(),
             scratch: BufferId(0),
+            messages: BufferId(0),
+            recorded: 0,
             next_buffer: 0,
             next_view: 0,
             next_request: 0,
@@ -407,6 +436,18 @@ impl Editor {
             next_ticket: 0,
         };
         editor.scratch = editor.add_buffer("*scratch*", None, Text::new(), FileFormat::default());
+        editor.messages = editor.add_buffer(MESSAGES, None, Text::new(), FileFormat::default());
+        let messages = editor
+            .buffers
+            .get_mut(&editor.messages)
+            .expect("just added");
+        messages.read_only = true;
+        // Nothing in it is undone, so it keeps no history to speak of.
+        let limits = Limits {
+            undo: 1,
+            ..Limits::default()
+        };
+        messages.buffer = Buffer::with_limits(Text::new(), FileFormat::default(), limits);
         editor
     }
 
@@ -459,32 +500,39 @@ impl Editor {
     /// naming a session, buffer or request that does not exist are ignored.
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = Vec::new();
+        self.recorded = 0;
+        self.dispatch(event, &mut effects);
+        self.record_messages(&mut effects);
+        effects
+    }
+
+    fn dispatch(&mut self, event: Event, effects: &mut Vec<Effect>) {
         match event {
             Event::SessionStarted { session, user } => self.start(session, user),
-            Event::SessionEnded { session } => self.end(session, &mut effects),
+            Event::SessionEnded { session } => self.end(session, effects),
             Event::Key { session, key } => {
                 // C-g does not wait: it is the way out of a script that hangs,
                 // and of a file that is slow to open.
                 if key == quit_key() {
-                    self.cancel_reads(session, &mut effects);
-                    if self.quit_script(session, &mut effects) {
-                        return effects;
+                    self.cancel_reads(session, effects);
+                    if self.quit_script(session, effects) {
+                        return;
                     }
                 }
-                self.input(session, Input::Key(key), &mut effects);
+                self.input(session, Input::Key(key), effects);
             }
             Event::Text { session, text } => {
-                self.input(session, Input::Text(text), &mut effects);
+                self.input(session, Input::Text(text), effects);
             }
             Event::Invoke { session, command } => {
-                self.input(session, Input::Invoke(command), &mut effects);
+                self.input(session, Input::Invoke(command), effects);
             }
             Event::OpenFile { session, path } => {
-                self.input(session, Input::OpenFile(path), &mut effects);
+                self.input(session, Input::OpenFile(path), effects);
             }
-            Event::FileRead { request, result } => self.file_read(request, result, &mut effects),
+            Event::FileRead { request, result } => self.file_read(request, result, effects),
             Event::FileWritten { request, result } => {
-                self.file_written(request, result, &mut effects);
+                self.file_written(request, result, effects);
             }
             Event::Viewport { session, rows } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
@@ -498,8 +546,13 @@ impl Editor {
                 transaction,
             } => {
                 if let Some(open) = self.buffers.get_mut(&buffer) {
-                    match open.buffer.apply(transaction) {
-                        Ok(applied) => report(buffer, applied, &mut effects),
+                    let applied = if open.read_only {
+                        Err(ApplyError::ReadOnly)
+                    } else {
+                        open.buffer.apply(transaction)
+                    };
+                    match applied {
+                        Ok(applied) => report(buffer, applied, effects),
                         Err(error) => effects.push(Effect::EditRejected { buffer, error }),
                     }
                 }
@@ -519,14 +572,95 @@ impl Editor {
                 }
             }
             Event::ScriptDone { ticket, result } => {
-                self.script_done(ticket, result, &mut effects);
+                self.script_done(ticket, result, effects);
             }
         }
-        effects
+    }
+
+    /// Puts each message among the effects not yet recorded in its session's message
+    /// area and in the messages buffer, and each refused declaration in the buffer.
+    fn record_messages(&mut self, effects: &mut Vec<Effect>) {
+        let mut said = Vec::new();
+        for effect in &mut effects[self.recorded..] {
+            match effect {
+                Effect::Message { session, text } => {
+                    text.truncate(text.floor_char_boundary(MESSAGE_BYTES));
+                    if let Some(state) = self.sessions.get_mut(session) {
+                        state.echo = Some(text.clone());
+                    }
+                    said.push(text.clone());
+                }
+                Effect::NotDefined { error } => said.push(error.to_string()),
+                Effect::NotBound { error } => said.push(error.to_string()),
+                _ => {}
+            }
+        }
+        if !said.is_empty() {
+            self.log_messages(&said, effects);
+        }
+        self.recorded = effects.len();
+    }
+
+    /// Adds lines to the messages buffer, dropping the oldest beyond its limit. A
+    /// window whose cursor is at the end stays there.
+    fn log_messages(&mut self, said: &[String], effects: &mut Vec<Effect>) {
+        let id = self.messages;
+        let open = self
+            .buffers
+            .get_mut(&id)
+            .expect("the messages buffer stays");
+        let buffer = &mut open.buffer;
+        let end = buffer.text().len();
+        let followers: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| state.window.buffer == id)
+            .filter(|(_, state)| {
+                let selection = buffer.selection(state.window.view);
+                selection.is_some_and(|selection| selection.primary().head == end)
+            })
+            .map(|(&session, _)| session)
+            .collect();
+
+        let mut added = String::new();
+        for text in said {
+            added.push_str(&as_stored(text, buffer.format()));
+            added.push('\n');
+        }
+        let apply = |buffer: &mut Buffer, changes, effects: &mut Vec<Effect>| {
+            let origin = Origin::from(Author::Task("messages".to_owned()));
+            let transaction = Transaction::new(buffer.version(), changes, origin);
+            let applied = buffer
+                .apply(transaction)
+                .expect("a change made for the text as it is fits");
+            report(id, applied, effects);
+        };
+        apply(buffer, ChangeSet::insert(end, added), effects);
+        // Every message ends its line, so the last line is empty.
+        let kept = buffer.text().line_count() - 1;
+        if kept > MESSAGE_LINES {
+            let cut = buffer.text().line_range(kept - MESSAGE_LINES).start;
+            let changes = ChangeSet::new([Edit::new(0..cut, "")]).expect("one edit");
+            apply(buffer, changes, effects);
+        }
+        buffer.mark_saved(&buffer.snapshot());
+        let end = buffer.text().len();
+        for session in &followers {
+            let view = self.sessions[session].window.view;
+            buffer
+                .set_selection(view, buffer.version(), Selection::cursor(end))
+                .expect("the end is within the text");
+        }
+        // Other windows stay where they were scrolled to.
+        for session in followers {
+            self.follow(session);
+        }
     }
 
     /// Takes a session's input now, or after the script it is waiting for.
     fn input(&mut self, session: SessionId, input: Input, effects: &mut Vec<Effect>) {
+        // So that nothing said before this input outlasts it in the message area.
+        self.record_messages(effects);
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -534,6 +668,8 @@ impl Editor {
             state.waiting.push_back(input);
             return;
         }
+        // What was said is over once the user goes on.
+        state.echo = None;
         match input {
             Input::Key(key) => self.key(session, key, effects),
             Input::Text(text) => {
@@ -625,6 +761,13 @@ impl Editor {
             messages,
             actions,
         } = outcome;
+        if open.read_only && !changes.is_empty() {
+            effects.push(Effect::Message {
+                session,
+                text: format!("{command} did nothing: {}", ApplyError::ReadOnly),
+            });
+            return;
+        }
         if !changes.is_empty() || selection.is_some() {
             // Others may have changed the buffer since the script was given it.
             let transaction = Transaction {
@@ -652,7 +795,12 @@ impl Editor {
             effects.push(Effect::Message { session, text });
         }
         // The buffer may no longer be the one the window shows.
+        let mut shown = None;
         for action in actions {
+            if let Action::Show(name) = action {
+                shown = Some(name);
+                continue;
+            }
             let mut context = Context {
                 session,
                 author: Author::User(state.user),
@@ -676,9 +824,21 @@ impl Editor {
                     context.effects.push(Effect::Disconnect { session });
                     Ok(())
                 }
+                Action::Show(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
+            }
+        }
+        // Last, since the rest is about the buffer the command ran in.
+        if let Some(name) = shown {
+            let found = self.buffers.iter().find(|(_, open)| open.name == name);
+            match found.map(|(&id, _)| id) {
+                Some(id) => self.show(session, id),
+                None => effects.push(Effect::Message {
+                    session,
+                    text: format!("no buffer named {name}"),
+                }),
             }
         }
         self.follow(session);
@@ -712,6 +872,7 @@ impl Editor {
                 typing: None,
                 running: None,
                 waiting: VecDeque::new(),
+                echo: None,
             },
         );
     }
@@ -882,6 +1043,15 @@ impl Editor {
         );
         // Any command ends a run of line movements unless it carries it on.
         let previous_goal = state.window.goal.take();
+        // Only a script is told of the other buffers.
+        let buffers = match command.run {
+            Run::Script => self
+                .buffers
+                .values()
+                .map(|open| open.name.clone())
+                .collect(),
+            Run::Rust(_) => Vec::new(),
+        };
         let open = self
             .buffers
             .get_mut(&buffer_id)
@@ -914,6 +1084,7 @@ impl Editor {
                         .selection(state.window.view)
                         .expect("a window's view is attached to its buffer")
                         .clone(),
+                    buffers,
                 })));
                 return;
             }
@@ -1120,6 +1291,7 @@ impl Editor {
                 path,
                 stamp: None,
                 writing: None,
+                read_only: false,
             },
         );
         id

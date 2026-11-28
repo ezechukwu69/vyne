@@ -34,6 +34,8 @@ pub struct ScriptCall {
     pub snapshot: Snapshot,
     /// The window's selection in that text.
     pub selection: Selection,
+    /// The names of the open buffers, oldest first.
+    pub buffers: Vec<String>,
 }
 
 /// What a command did. It names no author, view or buffer: the core knows whose
@@ -52,7 +54,7 @@ pub struct ScriptOutcome {
 }
 
 /// Something a command asks of the core, which needs the editor as it is by then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Save the buffer to its file.
     Save,
@@ -64,6 +66,8 @@ pub enum Action {
     Redo,
     /// End the session's connection.
     Disconnect,
+    /// Show the buffer of this name in the session's window.
+    Show(String),
 }
 
 /// A command as a script declares it.

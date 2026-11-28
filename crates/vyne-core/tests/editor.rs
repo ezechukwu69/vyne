@@ -261,7 +261,7 @@ fn a_file_is_read_once_and_shown_to_everyone_waiting() {
     let again = e.handle(Event::OpenFile { session: A, path });
     assert!(again.is_empty());
     assert_eq!(text(&e, A), "contents");
-    assert_eq!(e.buffers().count(), 3);
+    assert_eq!(e.buffers().count(), 4);
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn quitting_cancels_a_read_nobody_else_waits_for() {
         Effect::CancelRead { request: r } if r == request
     ));
     assert!(e.handle(read(request, "/slow", "late")).is_empty());
-    assert_eq!(e.buffers().count(), 1);
+    assert_eq!(e.buffers().count(), 2);
     // Asking again reads again.
     let [Effect::ReadFile { request: next, .. }] = ask(&mut e, A)[..] else {
         panic!("no read");
@@ -392,7 +392,7 @@ fn a_file_asked_for_by_another_name_is_not_opened_twice() {
     };
     assert!(e.handle(read(request, "/real/f", "one")).is_empty());
     assert_eq!(text(&e, B), "!one");
-    assert_eq!(e.buffers().count(), 2);
+    assert_eq!(e.buffers().count(), 3);
 }
 
 #[test]
@@ -601,7 +601,8 @@ fn writes_of_one_file_never_overlap() {
     let (third, _) = write_of(&press(&mut e, A, "C-x C-s"));
     press(&mut e, A, "C-x C-s");
     let effects = written(&mut e, third);
-    assert_eq!(effects.len(), 1, "{effects:?}");
+    let wrote = |effect: &Effect| matches!(effect, Effect::WriteFile { .. });
+    assert!(!effects.iter().any(wrote), "{effects:?}");
 }
 
 #[test]
@@ -690,7 +691,7 @@ fn definitions_and_bindings_that_do_not_work_are_refused() {
     let effects = e.handle(Event::Define {
         definitions: vec![definition],
     });
-    let [Effect::NotDefined { ref error }] = effects[..] else {
+    let [Effect::NotDefined { ref error }, Effect::Changed { .. }] = effects[..] else {
         panic!("{effects:?}");
     };
     assert_eq!(*error, RegisterError::NoHelper("flight".into()));
@@ -710,8 +711,12 @@ fn definitions_and_bindings_that_do_not_work_are_refused() {
             binding("C-c c", "newline"),
         ],
     });
-    assert_eq!(effects.len(), 3, "{effects:?}");
-    assert!(effects.iter().all(|e| matches!(e, Effect::NotBound { .. })));
+    // The three refusals, and the change that notes them in the messages buffer.
+    assert_eq!(effects.len(), 4, "{effects:?}");
+    let refused = effects
+        .iter()
+        .filter(|e| matches!(e, Effect::NotBound { .. }));
+    assert_eq!(refused.count(), 3, "{effects:?}");
     typed(&mut e, A, "x");
     press(&mut e, A, "C-c a C-c c");
     assert_eq!(text(&e, A), "x\n\n");
@@ -1203,4 +1208,235 @@ fn random_events_keep_the_state_sound() {
         reads_cancelled > 50 && scrolled > 1000,
         "{reads_cancelled} {scrolled}"
     );
+}
+
+/// The lines of the messages buffer.
+fn logged(e: &Editor) -> Vec<String> {
+    let log = messages_buffer(e).1.buffer().text().to_string();
+    log.lines().map(str::to_owned).collect()
+}
+
+fn messages_buffer(e: &Editor) -> (BufferId, &OpenBuffer) {
+    e.buffers()
+        .find(|(_, open)| open.name() == MESSAGES)
+        .expect("there is always one")
+}
+
+fn echo(e: &Editor, session: SessionId) -> Option<&str> {
+    e.session(session).unwrap().echo()
+}
+
+/// Shows the messages buffer in a session's window.
+fn view_messages(e: &mut Editor, session: SessionId) {
+    e.handle(Event::Define {
+        definitions: vec![Definition {
+            name: "view".into(),
+            description: "Show the messages.".into(),
+            category: "test".into(),
+            example: "C-t".into(),
+            interactive: true,
+            runs: Runs::Script,
+        }],
+    });
+    let effects = e.handle(Event::Invoke {
+        session,
+        command: "view".into(),
+    });
+    let [Effect::RunScript(ref call)] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    assert!(call.buffers.iter().any(|name| name == MESSAGES));
+    let ticket = call.ticket;
+    let result = Ok(ScriptOutcome {
+        actions: vec![Action::Show(MESSAGES.into())],
+        ..ScriptOutcome::default()
+    });
+    e.handle(Event::ScriptDone { ticket, result });
+    assert_eq!(buffer_of(e, session).name(), MESSAGES);
+}
+
+#[test]
+fn the_message_area_shows_the_latest_message_until_the_next_input() {
+    let mut e = editor(&[1, 2]);
+    assert_eq!(echo(&e, A), None);
+    press(&mut e, A, "C-x z");
+    assert_eq!(echo(&e, A), Some("C-x z is undefined"));
+    assert_eq!(echo(&e, B), None);
+
+    // Another session's input, and things that are not input, leave it.
+    typed(&mut e, B, "b");
+    e.handle(Event::Viewport {
+        session: A,
+        rows: 3,
+    });
+    e.handle(Event::Scroll {
+        session: A,
+        lines: 1,
+    });
+    assert_eq!(echo(&e, A), Some("C-x z is undefined"));
+
+    // The next input ends it, even one that only begins a key sequence.
+    press(&mut e, A, "C-x");
+    assert_eq!(echo(&e, A), None);
+    assert_eq!(logged(&e), ["C-x z is undefined"]);
+}
+
+#[test]
+fn the_messages_buffer_keeps_what_everyone_was_told() {
+    let mut e = editor(&[1, 2]);
+    press(&mut e, A, "C-b");
+    press(&mut e, B, "C-x z");
+    press(&mut e, A, "C-b");
+    assert_eq!(
+        logged(&e),
+        [
+            "Beginning of buffer",
+            "C-x z is undefined",
+            "Beginning of buffer"
+        ]
+    );
+    assert!(!messages_buffer(&e).1.buffer().is_modified());
+}
+
+#[test]
+fn only_the_editor_changes_the_messages_buffer() {
+    let mut e = editor(&[1]);
+    press(&mut e, A, "C-b");
+    view_messages(&mut e, A);
+    let told = "Beginning of buffer\n";
+    assert_eq!(text(&e, A), told);
+
+    for keys in ["x", "RET", "DEL", "C-d"] {
+        press(&mut e, A, keys);
+        assert!(text(&e, A).starts_with(told), "{keys}");
+    }
+    assert!(said(&press(&mut e, A, "x"), A, "the buffer is read-only"));
+    assert!(said(&press(&mut e, A, "C-/"), A, "the buffer is read-only"));
+
+    // Nor may a client or a script.
+    let id = messages_buffer(&e).0;
+    let version = messages_buffer(&e).1.buffer().version();
+    let transaction = Transaction::new(
+        version,
+        ChangeSet::insert(0, "forged"),
+        Author::Agent("helper".into()).into(),
+    );
+    let effects = e.handle(Event::Edit {
+        buffer: id,
+        transaction,
+    });
+    assert!(matches!(
+        effects[..],
+        [Effect::EditRejected {
+            error: ApplyError::ReadOnly,
+            ..
+        }]
+    ));
+    let effects = e.handle(Event::Invoke {
+        session: A,
+        command: "view".into(),
+    });
+    let [Effect::RunScript(ref call)] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    let ticket = call.ticket;
+    let result = Ok(ScriptOutcome {
+        changes: ChangeSet::insert(0, "forged"),
+        ..ScriptOutcome::default()
+    });
+    let effects = e.handle(Event::ScriptDone { ticket, result });
+    assert!(said(
+        &effects,
+        A,
+        "view did nothing: the buffer is read-only"
+    ));
+    assert!(!text(&e, A).contains("forged"));
+
+    // Moving and selecting are allowed.
+    press(&mut e, A, "M-<");
+    assert_eq!(cursor(&e, A), 0);
+    press(&mut e, A, "C-f");
+    assert_eq!(cursor(&e, A), 1);
+}
+
+#[test]
+fn a_window_at_the_end_of_the_messages_follows_them_and_others_stay() {
+    let mut e = editor(&[1, 2, 3]);
+    for session in [A, B] {
+        view_messages(&mut e, session);
+        e.handle(Event::Viewport { session, rows: 3 });
+    }
+    // B reads from the start; A stays at the end.
+    let c = SessionId(3);
+    press(&mut e, c, "C-b");
+    press(&mut e, B, "M-<");
+    for _ in 0..9 {
+        press(&mut e, c, "C-b");
+    }
+    assert_eq!(cursor(&e, A), text(&e, A).len());
+    assert_eq!(e.first_line(A), Some(8));
+    assert_eq!(cursor(&e, B), 0);
+    assert_eq!(e.first_line(B), Some(0));
+
+    // A window scrolled away from its cursor is not pulled back.
+    e.handle(Event::Scroll {
+        session: B,
+        lines: 4,
+    });
+    press(&mut e, c, "C-b");
+    assert_eq!(e.first_line(B), Some(4));
+}
+
+#[test]
+fn old_and_long_messages_are_cut_short() {
+    let mut e = editor(&[1]);
+    view_messages(&mut e, A);
+    for number in 0..MESSAGE_LINES + 5 {
+        e.handle(Event::Invoke {
+            session: A,
+            command: format!("none-{number}"),
+        });
+    }
+    let lines = logged(&e);
+    assert_eq!(lines.len(), MESSAGE_LINES);
+    assert_eq!(lines[0], "no command named none-5");
+    assert_eq!(
+        lines[MESSAGE_LINES - 1],
+        format!("no command named none-{}", MESSAGE_LINES + 4)
+    );
+
+    // Cut between characters.
+    let effects = e.handle(Event::Invoke {
+        session: A,
+        command: "é".repeat(MESSAGE_BYTES),
+    });
+    let told = &common::messages(&effects)[0].1;
+    assert!(told.len() <= MESSAGE_BYTES && told.len() > MESSAGE_BYTES - 4);
+    assert_eq!(echo(&e, A), Some(told.as_str()));
+    assert_eq!(logged(&e).last(), Some(told));
+}
+
+#[test]
+fn a_command_may_show_a_buffer_which_must_exist() {
+    let mut e = editor(&[1]);
+    view_messages(&mut e, A);
+    let effects = e.handle(Event::Invoke {
+        session: A,
+        command: "view".into(),
+    });
+    let [Effect::RunScript(ref call)] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    let ticket = call.ticket;
+    let result = Ok(ScriptOutcome {
+        actions: vec![
+            Action::Show("*scratch*".into()),
+            Action::Show("nowhere".into()),
+        ],
+        ..ScriptOutcome::default()
+    });
+    // The last request to show counts.
+    let effects = e.handle(Event::ScriptDone { ticket, result });
+    assert!(said(&effects, A, "no buffer named nowhere"));
+    assert_eq!(buffer_of(&e, A).name(), MESSAGES);
 }

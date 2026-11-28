@@ -344,9 +344,9 @@ Scheme runtime. Keep features minimal.
 - [x] Server, protocol, CLI attach, headless test client
       ([server](docs/features/server.md), [protocol](docs/features/protocol.md),
       [using it](docs/site/running.md))
-- [x] Renderer-neutral view and input messages, with client capability declaration
-      (a client declares them; the server does not act on them while there is only one
-      kind of element)
+- [ ] Renderer-neutral view and input messages, with client capability declaration
+      (partly: the messages are done; a client sends its declaration, which the server
+      does not read while there is only one kind of element)
 - [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
       hard-coded in a client (groundwork for M14) (partly: views carry no fonts,
       colours or sizes; there are no faces or settings yet)
@@ -366,8 +366,10 @@ Scheme runtime. Keep features minimal.
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
       typed, regular expression variant
-- [ ] Message area below the windows for short feedback and errors, which never takes
-      focus, and a messages buffer that keeps their history
+- [x] Message area below the windows for short feedback and errors, which never takes
+      focus, and a messages buffer that keeps their history (in the core and the view,
+      and shown by the command-line client; drawing it in the graphical client comes with
+      that client)
 - [ ] Autosave and crash recovery
 
 Multiple selections come now because Helix editing depends on them.

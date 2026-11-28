@@ -141,6 +141,8 @@ pub enum ApplyError {
     /// This other author's changes to the same text are in the way of an undo or
     /// redo.
     Blocked { by: Author },
+    /// The buffer's text is not for its readers to change.
+    ReadOnly,
 }
 
 impl fmt::Display for ApplyError {
@@ -155,6 +157,7 @@ impl fmt::Display for ApplyError {
             Self::InvalidSelection => f.write_str("the selection does not fit"),
             Self::UnknownView => f.write_str("the view is not attached to the buffer"),
             Self::Blocked { by } => write!(f, "changes by {by:?} to the same text are in the way"),
+            Self::ReadOnly => f.write_str("the buffer is read-only"),
         }
     }
 }

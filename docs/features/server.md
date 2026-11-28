@@ -86,7 +86,9 @@ with unsaved changes lost.
   and the socket's directory is the only protection. Peer credentials are not checked.
 - A session lasts until it is ended or the server stops. Nothing expires one, and there is
   no way to list them.
-- A message for a session that no client is attached to is dropped.
+- A message for a session that no client is attached to is not sent. A client attaching
+  later finds the latest in the view, until the session's next input, and all of them in
+  `*messages*`.
 - There is no limit on the number of connections.
 - Reads that never return, as on a dead network file system, keep their thread. Four of
   them stop further files from opening; editing and saving go on.

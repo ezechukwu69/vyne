@@ -48,6 +48,31 @@ fn typing_shows_in_the_view() {
 }
 
 #[test]
+fn the_message_area_is_part_of_the_view() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.settle();
+    assert_eq!(a.view.as_ref().unwrap().message, None);
+    a.run("C-b");
+    let message = |a: &TestClient| a.view.as_ref().unwrap().message.clone();
+    assert_eq!(message(&a).as_deref(), Some("Beginning of buffer"));
+    a.run("x");
+    assert_eq!(message(&a), None);
+
+    // It outlasts the client, and the messages are kept.
+    a.run("C-f");
+    let session = a.client.session();
+    a.send(Request::Detach);
+    a.ends();
+    let mut a = TestClient::attach(&server, Attach::Session(session)).unwrap();
+    a.settle();
+    assert_eq!(message(&a).as_deref(), Some("End of buffer"));
+    a.run("C-h e");
+    assert_eq!(a.window().name, "*messages*");
+    assert_eq!(a.text(), "Beginning of buffer\nEnd of buffer\n");
+}
+
+#[test]
 fn two_clients_of_one_file_stay_consistent() {
     let d = Directory::new();
     let path = d.file("shared", "start\n");

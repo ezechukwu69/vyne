@@ -73,6 +73,20 @@ impl Context {
         self.with(|run| Ok(run.call.name.clone()))
     }
 
+    pub(crate) fn buffer_names(self) -> Result<Vec<String>, String> {
+        self.with(|run| Ok(run.call.buffers.clone()))
+    }
+
+    pub(crate) fn show_buffer(self, name: String) -> Result<(), String> {
+        self.with(|run| {
+            if !run.call.buffers.contains(&name) {
+                return Err(format!("there is no buffer named {name}"));
+            }
+            run.actions.push(Action::Show(name));
+            Ok(())
+        })
+    }
+
     pub(crate) fn buffer_path(self) -> Result<Option<String>, String> {
         self.with(|run| {
             let path = run.call.path.as_ref();

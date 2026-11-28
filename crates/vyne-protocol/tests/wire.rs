@@ -77,6 +77,7 @@ fn messages() -> Vec<ServerMessage> {
             root: Element::Window(window),
             running: Some("slow".into()),
             keys: "C-x".into(),
+            message: Some("Quit".into()),
             opening: Some("/f".into()),
         })),
         ServerMessage::Message { text: "hi".into() },

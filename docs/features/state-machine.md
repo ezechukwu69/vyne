@@ -87,27 +87,51 @@ need the script to cooperate, so it frees its session even if the script cannot 
 interrupted.
 
 A `ScriptOutcome` holds changes and a selection for the snapshot it was given,
-messages, and actions (save, overwrite, undo, redo, disconnect). It names no author, view or
+messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer). It names no
+author, view or
 buffer: the core takes those from the call, so a script cannot act as someone else.
 
 - The changes are one transaction, and so one undo step. It is moved past changes made
   since the snapshot. If they touch the same text, or the outcome does not fit the
   text, nothing happens but a message: no messages or actions from it either.
 - Actions follow the changes and act on the buffer the command was given, even if the
-  window has since turned to another.
+  window has since turned to another. Showing a buffer comes after the others, and only
+  the last such request counts.
+- A script is given the names of the open buffers, so that Scheme decides which to show.
 - A ticket is never reused, and an outcome nobody waits for is ignored.
 - The queue has no size limit here. The server bounds what a client can send while its
   session waits.
 - A script command does not join or keep a run of vertical movement: the next
   `next-line` starts from the cursor's column.
 
+## Messages
+
+Every `Effect::Message` is also kept in two places, both plain state in the core:
+
+| Place | Holds | Ends |
+|---|---|---|
+| `Session::echo`, the message area | The latest message to that session | With the session's next input |
+| The `*messages*` buffer | The last `MESSAGE_LINES` lines said to anyone, and refused definitions and bindings | Never |
+
+`record_messages` reads the effects gathered so far. It runs at the end of every event and
+before each input is taken, so that a message from a finished script cannot outlast the
+input that had waited for that script. A message is cut to `MESSAGE_BYTES`. Scroll and
+size changes are not input.
+
+`*messages*` is an ordinary buffer marked read-only: commands, undo, scripts and
+`Event::Edit` are refused, and selections still move. Only `log_messages` changes its
+text, reporting it with `Changed` like any change. It is never modified, keeps one step of
+undo history, and moves a window along only if its cursor was at the end. Since one buffer
+serves every session, each user can read what the others were told.
+
 ## Reporting changes
 
 `Opened` gives a new buffer's text, and `Changed` every later change to it with the
 resulting version, whether it came from a command, an undo or an `Edit` event. A server
-can keep clients up to date from these without resending text. `*scratch*` exists from
-the start, so no `Opened` announces it. Change text only through `Context::apply` or
-`Context::revert`, which report it.
+can keep clients up to date from these without resending text. `*scratch*` and
+`*messages*` exist from the start, so no `Opened` announces them. Commands change text only
+through `Context::apply` or `Context::revert`, which refuse a read-only buffer and report
+the change.
 
 ## Files
 
@@ -138,12 +162,13 @@ with `decode`, write with `encode` and check the expectation; the server does
   way yet to read a file again.
 - A write whose outcome never arrives leaves its buffer unable to save again. Every
   `ReadFile` and `WriteFile` must be answered.
-- Buffers cannot be closed and sessions have no way to switch buffers yet.
+- Buffers cannot be closed. A session changes buffer only by opening a file or going
+  through the buffers in order.
 - `Event::Edit` trusts its sender: any author or view can be named. Clients of the
   server cannot send it; whatever lets agents send it must check what they claim.
 - A script that never answers leaves its session waiting until the user presses
   `C-g`. Nothing times it out.
-- No window splits, minibuffer, search or message history yet. Long lines are not
+- No window splits, minibuffer or search yet. Long lines are not
   scrolled sideways: the server sends the part around the cursor.
 - Effects report buffers added and text changed, but not selections that moved or
   whether a buffer is modified. The server builds views from the editor's state instead.

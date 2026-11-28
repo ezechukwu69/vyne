@@ -105,6 +105,8 @@ fn in_rust(scheme: &Editor) -> Editor {
     let definitions = scheme
         .registry()
         .iter()
+        // Commands that only Scheme has, no key pressed here runs.
+        .filter(|command| helper_names().any(|helper| helper == command.name))
         .map(|command| Definition {
             name: command.name.clone(),
             description: command.description.clone(),
@@ -306,4 +308,39 @@ fn a_new_engine_restores_the_built_in_commands() {
     s.run("c");
     assert_eq!(s.text(), "c");
     assert!(s.heard().is_empty());
+}
+
+#[test]
+fn the_messages_are_shown_and_buffers_gone_through_in_order() {
+    let mut s = Server::new();
+    s.open(A, "/one", "1");
+    let name = |s: &Server| {
+        let window = s.editor.session(A).unwrap().window();
+        s.editor.buffer(window.buffer).unwrap().name().to_owned()
+    };
+    s.run("C-b");
+    s.run("C-h e");
+    assert_eq!(name(&s), "*messages*");
+    assert!(s.text().ends_with("Beginning of buffer\n"), "{}", s.text());
+
+    // In the order they were opened, around both ends.
+    for expected in ["one", "*scratch*", "*messages*"] {
+        s.run("C-x <right>");
+        assert_eq!(name(&s), expected);
+    }
+    for expected in ["*scratch*", "one", "*messages*"] {
+        s.run("C-x <left>");
+        assert_eq!(name(&s), expected);
+    }
+    assert_eq!(s.heard(), ["Beginning of buffer"]);
+
+    // A script may show only a buffer there is.
+    s.command("lost", "C-t", "(show-buffer! cx \"nowhere\")");
+    s.run("C-t");
+    let heard = s.heard();
+    assert!(
+        heard[0].contains("there is no buffer named nowhere"),
+        "{heard:?}"
+    );
+    assert_eq!(name(&s), "*messages*");
 }

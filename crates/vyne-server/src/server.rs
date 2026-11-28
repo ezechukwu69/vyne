@@ -35,8 +35,6 @@ const UNTAKEN: usize = 256;
 const HELD: usize = 10_000;
 /// How many events the core takes before it sends views again.
 const BATCH: usize = 64;
-/// The longest line for the message area, in bytes.
-const MESSAGE: usize = 64 * 1024;
 /// How much of what a client sent is repeated in saying what was wrong with it.
 const ECHOED: usize = 80;
 /// How long a client may take to accept a message before it is given up on.
@@ -550,9 +548,8 @@ impl Core {
                 format,
                 expect,
             } => self.write(request, path, snapshot, format, expect),
-            Effect::Message { session, mut text } => {
+            Effect::Message { session, text } => {
                 if let Some(id) = self.connection_of(session.0) {
-                    text.truncate(text.floor_char_boundary(MESSAGE));
                     self.connections[&id]
                         .outbox
                         .push(ServerMessage::Message { text });

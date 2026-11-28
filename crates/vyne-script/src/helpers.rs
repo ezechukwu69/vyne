@@ -37,6 +37,12 @@ helpers! {
     Context::buffer_name => "buffer-name", "buffers", "cx",
         "Return the buffer's name.",
         "(message! cx (string-append \"In \" (buffer-name cx)))";
+    Context::buffer_names => "buffer-names", "buffers", "cx",
+        "Return the names of the open buffers, oldest first.",
+        "(message! cx (car (buffer-names cx)))";
+    Context::show_buffer => "show-buffer!", "buffers", "cx name",
+        "Show the buffer of a name in the window, after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.",
+        "(show-buffer! cx \"*messages*\")";
     Context::buffer_path => "buffer-path", "buffers", "cx",
         "Return the path of the buffer's file, or #f if it has none.",
         "(or (buffer-path cx) \"no file\")";

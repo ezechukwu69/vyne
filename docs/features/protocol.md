@@ -23,7 +23,9 @@ over 16 MiB, and values nested more than 64 deep, are refused.
 2. The server answers `Welcome` with the session number (0 for control), or `Closed`
    with `Refused` and why.
 3. The client sends requests, each with a number that only grows. The server sends views,
-   messages and errors as they happen. There is no reply per request.
+   messages and errors as they happen. There is no reply per request. A `Message` reports
+   a line as it is said; `View::message` is what the message area shows now, which also
+   reaches a client that attaches later. A client with a message area draws the latter.
 4. `Closed` is the last message, and says why: `Detached`, `Replaced`, `Ended`,
    `Stopping` or `Refused`.
 
@@ -76,7 +78,8 @@ state, not fonts, colours or pixels, so a terminal client can draw them too.
 - Only whole views are sent. Each key press sends the visible lines again.
 - A scroll position is a whole line. A client may draw offset within a line itself, but
   the protocol cannot hold or restore that offset yet.
-- The one element is a text window: no mode line, message area, prompt or splits yet.
+- The one element is a text window: no mode line, prompt or splits yet. The message area
+  is a field of the view, not an element.
 - `Capabilities` lists the elements a client can draw, and the server does not yet read
   it.
 
