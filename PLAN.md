@@ -280,6 +280,11 @@ elements; one that comes first moves its panels onto them later.
 M21 follows M9, and uses its diff views. M22 can start once M7 is done, and M23 once
 M3 and M7 are.
 
+**Progress (2026-11-28):** M0 and M1 are done and merged into `main`. M0's
+[manual checks](docs/decisions/README.md), with a real input method and of the embedded
+browser, are still outstanding. No later milestone has started; M2 is next in the
+suggested order.
+
 ### M0 — Spikes and foundations
 
 **Goal:** settle the choices that everything else is built on.
@@ -433,7 +438,42 @@ on while a read stalls or a command never ends. With a read and a command stalle
 helper keys took 0.31 ms at the 99th percentile, painting excluded and on one
 machine; CI does not measure latency yet. Vyne's own source has been edited once through
 the command-line client, in a scratch copy: lines added to two files of the core, one of
-2,700 lines, saved, and the core's tests passed afterwards.
+2,700 lines, saved, and the core's tests passed afterwards. A forced stop with unsaved
+changes, a restart, `C-x M-r` and saving restored them.
+
+#### Left open when M1 was accepted
+
+None of this is an item of any milestone yet.
+
+Not decided by the owner:
+
+- Whether `bind-key` should also take a command itself, as in
+  `(bind-key "C-/" undo)`, instead of only its name.
+- Whether the internal functions, whose names begin with `%`, should be documented too.
+- Whether `accept-candidate!` may take a candidate its command never saw, when a
+  directory listing arrives while the command runs
+  ([prompts](docs/features/prompts.md)).
+- Whether to report the bugs found in Steel
+  ([decision 0001](docs/decisions/0001-scheme-runtime.md)) and in
+  `unicode-segmentation` ([notes](docs/features/killing.md)) to those projects.
+
+Known limits, not fixed:
+
+- The command-line client does not hold piped input back for a save, so a script can
+  leave before hearing whether the file was written
+  ([running](docs/site/running.md)).
+- A socket path of about 100 bytes or more is refused
+  ([running](docs/site/running.md)).
+- In the command-line client, `scroll` can leave the cursor outside what is shown.
+- `C-x C-s` in a prompt says that `*minibuffer*` has no file to save to.
+- `C-x C-w` onto a read-only file asks about overwriting before refusing.
+- Some file errors end with the system's text, such as `(os error 20)`.
+- In a narrow failure case an old recovery copy can remain: another buffer was taking
+  the copy over, its own copy then failed, and it was saved.
+- Undo refusing to cross another author's changes has not been tried end to end,
+  because clients of one server act as one user.
+- One soak test run hung once, unexplained
+  ([notes](docs/features/scheme-runtime.md)).
 
 ### M2 — Scheme, modes and keymaps
 
@@ -630,6 +670,9 @@ and partial staging can corrupt the index if patches are wrong.
       binary files), shows JJ conflicts, and can be started as Git's merge tool
 - [ ] Nothing is written as resolved without being asked for, and conflict markers
       left in a result are reported first
+
+The owner's design shows the merge editor (section 1.10): check these items against that
+screen before building it.
 
 Suggested order: Git status, diff, stage and commit; then the rest of Git and the
 merge editor; then JJ.
@@ -993,7 +1036,8 @@ terminal.
 **Plan:** the Vyne server stays on the user's machine. Rust helpers run the system's
 OpenSSH and read and write over it, so that nothing has to be installed on the other
 machine. Opening and saving go through one Rust file interface from M1, so that remote
-names can be added without changing their callers.
+names can be added without changing their callers. Whether a server running on the other
+machine, as in VS Code's remote development, is also wanted is not decided.
 
 **Risk:** a slow or dead connection can stall whatever waits on it; a broken save can
 destroy a file; credentials must not leak; some features expect a local filesystem.
@@ -1101,7 +1145,7 @@ command-line client on one server stay consistent; the owner has seen each scree
 | Risk | Response |
 |---|---|
 | Scheme runtime pauses or stalls undermine multithreading | M0 spike with a fallback before any API is written |
-| Every key press runs Scheme, so a slow collection or runtime bug hurts basic editing | Measure latency in M1, keep `C-g` in the core, record any Rust exception |
+| Every key press runs Scheme, so a slow collection or runtime bug hurts basic editing | Latency measured in M1 ([decision 0009](docs/decisions/0009-features-in-scheme.md#latency)), though CI does not measure it; keep `C-g` in the core, record any Rust exception |
 | GPUI is pre-1.0 and taken from a moving branch | Move the locked commit deliberately, isolate in `vyne-gui` |
 | Steel's multithreaded collector has more bugs | Heap soak in tests; fall back to one Scheme thread |
 | Concurrent edits corrupt or surprise | Single writer, versioned transactions, per-author undo, randomized tests |
