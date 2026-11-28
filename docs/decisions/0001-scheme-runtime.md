@@ -125,4 +125,4 @@ by treating redefinition as assignment or by resolving commands by name.
 
 Rust values held by Scheme during collection (upstream issue 681 reports a deadlock
 around such values across blocking calls), continuations across threads, memory use
-over long sessions, and Linux.
+over long sessions, and anything on Linux beyond the tests CI runs there.

@@ -55,5 +55,5 @@ Build with `spikes/gpui/run.sh` first.
 - The two manual checks above.
 - CI runs `scripts/check.sh` for the main workspace and checks the vendored Steel
   copy, on macOS and Linux. It does not build or run the spikes.
-- The Steel patches have only been through short soaks and tests on one machine,
-  and CI's runners.
+- The Steel patches have been through short soaks and tests on one machine, and the
+  host tests and ten second soak that CI runs. Nothing longer.
