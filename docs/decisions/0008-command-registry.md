@@ -20,7 +20,7 @@ to take over the event handler. Neither buys anything before Scheme exists.
 ## Consequences
 
 - The core has no dependency on Steel.
-- A command is a plain function pointer, run on the core thread. M2 needs a second kind
-  that is carried out on a script thread, since the core must not run Scheme
-  (section 1.3 of the plan).
+- A command is a plain function pointer, run on the core thread, or since M1 a script
+  command that is carried out outside the core, which must not run Scheme
+  (section 1.3 of the plan, [decision 0009](0009-features-in-scheme.md)).
 - The GUI, command line and agents reach the same registry through events.

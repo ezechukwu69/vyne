@@ -1,0 +1,74 @@
+//! Commands that run outside the core, in Scheme: what the core hands over and what
+//! it takes back.
+//!
+//! The core never runs a script. It asks with [`Effect::RunScript`](crate::Effect), and
+//! the answer comes back as [`Event::ScriptDone`](crate::Event), so that replaying
+//! events needs no script.
+
+use std::path::PathBuf;
+
+use crate::buffer::Snapshot;
+use crate::change::ChangeSet;
+use crate::editor::{BufferId, SessionId};
+use crate::format::FileFormat;
+use crate::selection::Selection;
+
+/// Matches a script that was asked for with its outcome. Never used twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Ticket(pub u64);
+
+/// A command to run, and everything it may read.
+#[derive(Clone, Debug)]
+pub struct ScriptCall {
+    pub ticket: Ticket,
+    pub session: SessionId,
+    /// The name the command was run by.
+    pub command: String,
+    /// The text being typed, for [`SELF_INSERT`](crate::SELF_INSERT).
+    pub input: Option<String>,
+    pub buffer: BufferId,
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub format: FileFormat,
+    /// The text when the command was run.
+    pub snapshot: Snapshot,
+    /// The window's selection in that text.
+    pub selection: Selection,
+}
+
+/// What a command did. It names no author, view or buffer: the core knows whose
+/// command this was.
+#[derive(Clone, Debug, Default)]
+pub struct ScriptOutcome {
+    /// Changes to the text the command was given.
+    pub changes: ChangeSet,
+    /// The selection afterwards, in the text that those changes give. Without one the
+    /// selection only moves as the changes require.
+    pub selection: Option<Selection>,
+    /// Lines for the message area, in order.
+    pub messages: Vec<String>,
+    /// What the core is to do after the changes.
+    pub actions: Vec<Action>,
+}
+
+/// Something a command asks of the core, which needs the editor as it is by then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Save the buffer to its file.
+    Save,
+    /// Undo the user's latest change in the buffer.
+    Undo,
+    /// Redo the change the user last undid in the buffer.
+    Redo,
+    /// End the session's connection.
+    Disconnect,
+}
+
+/// A command written in a script, as the core lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Definition {
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub interactive: bool,
+}

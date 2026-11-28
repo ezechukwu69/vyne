@@ -52,7 +52,10 @@ server.
 
 ## How commands run (to be proven)
 
-The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so:
+The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so the
+following. The core's part (points 1, 3, 4 and 7) is built and tested
+([notes](../features/state-machine.md#script-commands)); nothing runs Scheme through
+it yet.
 
 1. A key resolves to a command name in the core. Unless a helper runs it (above), the
    core asks the script host to run it, handing over a snapshot of what it works on.

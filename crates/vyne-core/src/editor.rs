@@ -4,17 +4,18 @@
 //! the outside world is returned as an [`Effect`], and its outcome comes back as
 //! another event. The same events therefore always give the same state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use crate::buffer::{Applied, ApplyError, Buffer, Origin, Snapshot, Transaction, ViewId};
+use crate::buffer::{Applied, ApplyError, Buffer, Origin, Snapshot, Transaction, Version, ViewId};
 use crate::change::ChangeSet;
-use crate::command::{CommandError, Registry};
+use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
 use crate::keymap::{Keymap, Lookup};
+use crate::script::{Action, Definition, ScriptCall, ScriptOutcome, Ticket};
 use crate::selection::Selection;
 use crate::text::Text;
 
@@ -82,6 +83,15 @@ pub enum Event {
         buffer: BufferId,
         transaction: Transaction,
     },
+    /// A script has these commands, which replace any others of their names.
+    Define {
+        definitions: Vec<Definition>,
+    },
+    /// The outcome of [`Effect::RunScript`]. An error is words for the message area.
+    ScriptDone {
+        ticket: Ticket,
+        result: Result<ScriptOutcome, String>,
+    },
 }
 
 /// Something for the outside world to do.
@@ -110,6 +120,13 @@ pub enum Effect {
     EditRejected { buffer: BufferId, error: ApplyError },
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
+    /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
+    /// order asked for.
+    RunScript(Box<ScriptCall>),
+    /// Stop that script if it has not finished; its outcome is no longer wanted.
+    InterruptScript { ticket: Ticket },
+    /// A definition in an [`Event::Define`] was refused.
+    NotDefined { error: RegisterError },
 }
 
 /// A buffer together with what it is called and where it is stored.
@@ -151,12 +168,34 @@ struct Typing {
     count: usize,
 }
 
+/// A session's script that has not reported back.
+struct Running {
+    ticket: Ticket,
+    command: String,
+    /// The buffer the script was given, which the window may have left since.
+    buffer: BufferId,
+    /// The version of that buffer the script saw.
+    base: Version,
+    group: u64,
+}
+
+/// Input that arrived while a script ran.
+enum Input {
+    Key(Key),
+    Text(String),
+    Invoke(String),
+    OpenFile(PathBuf),
+}
+
 pub struct Session {
     user: u64,
     window: Window,
     /// The keys of a sequence not yet complete.
     pending: Vec<Key>,
     typing: Option<Typing>,
+    running: Option<Running>,
+    /// What waits for `running` to finish, in order. Empty without it.
+    waiting: VecDeque<Input>,
 }
 
 impl Session {
@@ -170,6 +209,13 @@ impl Session {
 
     pub fn pending_keys(&self) -> &[Key] {
         &self.pending
+    }
+
+    /// The script command under way, which the session's input waits for.
+    pub fn running_command(&self) -> Option<&str> {
+        self.running
+            .as_ref()
+            .map(|running| running.command.as_str())
     }
 }
 
@@ -295,6 +341,7 @@ pub struct Editor {
     next_view: u64,
     next_request: u64,
     next_group: u64,
+    next_ticket: u64,
 }
 
 impl Default for Editor {
@@ -318,6 +365,7 @@ impl Editor {
             next_view: 0,
             next_request: 0,
             next_group: 0,
+            next_ticket: 0,
         };
         editor.scratch = editor.add_buffer("*scratch*", None, Text::new(), FileFormat::default());
         editor
@@ -358,21 +406,23 @@ impl Editor {
         let mut effects = Vec::new();
         match event {
             Event::SessionStarted { session, user } => self.start(session, user),
-            Event::SessionEnded { session } => self.end(session),
-            Event::Key { session, key } => self.key(session, key, &mut effects),
-            Event::Text { session, text } => {
-                if let Some(state) = self.sessions.get_mut(&session) {
-                    state.pending.clear();
-                    self.run(session, SELF_INSERT, Some(&text), &mut effects);
+            Event::SessionEnded { session } => self.end(session, &mut effects),
+            Event::Key { session, key } => {
+                // C-g does not wait: it is the way out of a script that hangs.
+                if key == quit_key() && self.quit_script(session, &mut effects) {
+                    return effects;
                 }
+                self.input(session, Input::Key(key), &mut effects);
+            }
+            Event::Text { session, text } => {
+                self.input(session, Input::Text(text), &mut effects);
             }
             Event::Invoke { session, command } => {
-                if let Some(state) = self.sessions.get_mut(&session) {
-                    state.pending.clear();
-                    self.run(session, &command, None, &mut effects);
-                }
+                self.input(session, Input::Invoke(command), &mut effects);
             }
-            Event::OpenFile { session, path } => self.open(session, path, &mut effects),
+            Event::OpenFile { session, path } => {
+                self.input(session, Input::OpenFile(path), &mut effects);
+            }
             Event::FileRead { request, result } => self.file_read(request, result, &mut effects),
             Event::FileWritten { request, result } => {
                 self.file_written(request, result, &mut effects);
@@ -388,8 +438,174 @@ impl Editor {
                     }
                 }
             }
+            Event::Define { definitions } => {
+                for definition in definitions {
+                    if let Err(error) = self.registry.define(definition) {
+                        effects.push(Effect::NotDefined { error });
+                    }
+                }
+            }
+            Event::ScriptDone { ticket, result } => {
+                self.script_done(ticket, result, &mut effects);
+            }
         }
         effects
+    }
+
+    /// Takes a session's input now, or after the script it is waiting for.
+    fn input(&mut self, session: SessionId, input: Input, effects: &mut Vec<Effect>) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if state.running.is_some() {
+            state.waiting.push_back(input);
+            return;
+        }
+        match input {
+            Input::Key(key) => self.key(session, key, effects),
+            Input::Text(text) => {
+                state.pending.clear();
+                self.run(session, SELF_INSERT, Some(&text), effects);
+            }
+            Input::Invoke(command) => {
+                state.pending.clear();
+                self.run(session, &command, None, effects);
+            }
+            Input::OpenFile(path) => self.open(session, path, effects),
+        }
+    }
+
+    /// Gives up on a session's script, if it has one, along with what waited for it.
+    fn quit_script(&mut self, session: SessionId, effects: &mut Vec<Effect>) -> bool {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return false;
+        };
+        let Some(running) = state.running.take() else {
+            return false;
+        };
+        state.waiting.clear();
+        effects.push(Effect::InterruptScript {
+            ticket: running.ticket,
+        });
+        effects.push(Effect::Message {
+            session,
+            text: "Quit".to_owned(),
+        });
+        true
+    }
+
+    fn script_done(
+        &mut self,
+        ticket: Ticket,
+        result: Result<ScriptOutcome, String>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let found = self.sessions.iter_mut().find(|(_, state)| {
+            state
+                .running
+                .as_ref()
+                .is_some_and(|running| running.ticket == ticket)
+        });
+        let Some((&session, state)) = found else {
+            return;
+        };
+        let running = state.running.take().expect("it was just found");
+        match result {
+            Ok(outcome) => self.finish_script(session, running, outcome, effects),
+            Err(text) => effects.push(Effect::Message { session, text }),
+        }
+        // Take up what waited, until another script has to be waited for.
+        while let Some(state) = self.sessions.get_mut(&session)
+            && state.running.is_none()
+            && let Some(input) = state.waiting.pop_front()
+        {
+            self.input(session, input, effects);
+        }
+    }
+
+    /// Makes a script's changes, as the session's user, and does what it asked.
+    fn finish_script(
+        &mut self,
+        session: SessionId,
+        running: Running,
+        outcome: ScriptOutcome,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Running {
+            ticket: _,
+            command,
+            buffer: buffer_id,
+            base,
+            group,
+        } = running;
+        let state = self
+            .sessions
+            .get_mut(&session)
+            .expect("the session was found by its script");
+        let open = self
+            .buffers
+            .get_mut(&buffer_id)
+            .expect("a script's buffer stays open");
+        let ScriptOutcome {
+            changes,
+            selection,
+            messages,
+            actions,
+        } = outcome;
+        if !changes.is_empty() || selection.is_some() {
+            // Others may have changed the buffer since the script was given it.
+            let transaction = Transaction {
+                view: Some(state.window.view),
+                selection,
+                group: Some(group),
+                ..Transaction::new(
+                    base,
+                    changes,
+                    Origin::from(Author::User(state.user)).via(command.clone()),
+                )
+            };
+            match open.buffer.apply(transaction) {
+                Ok(applied) => report(buffer_id, applied, effects),
+                Err(error) => {
+                    effects.push(Effect::Message {
+                        session,
+                        text: format!("{command} did nothing: {error}"),
+                    });
+                    return;
+                }
+            }
+        }
+        for text in messages {
+            effects.push(Effect::Message { session, text });
+        }
+        for action in actions {
+            let mut context = Context {
+                session,
+                author: Author::User(state.user),
+                command: &command,
+                input: None,
+                buffer_id,
+                open,
+                window: &mut state.window,
+                group,
+                previous_goal: None,
+                writes: &mut self.writes,
+                next_request: &mut self.next_request,
+                effects,
+            };
+            let done = match action {
+                Action::Save => save(&mut context),
+                Action::Undo => commands::undo(&mut context),
+                Action::Redo => commands::redo(&mut context),
+                Action::Disconnect => {
+                    context.effects.push(Effect::Disconnect { session });
+                    Ok(())
+                }
+            };
+            if let Err(error) = done {
+                context.message(error.0);
+            }
+        }
     }
 
     fn start(&mut self, session: SessionId, user: u64) {
@@ -414,14 +630,21 @@ impl Editor {
                 window,
                 pending: Vec::new(),
                 typing: None,
+                running: None,
+                waiting: VecDeque::new(),
             },
         );
     }
 
-    fn end(&mut self, session: SessionId) {
+    fn end(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
         let Some(state) = self.sessions.remove(&session) else {
             return;
         };
+        if let Some(running) = state.running {
+            effects.push(Effect::InterruptScript {
+                ticket: running.ticket,
+            });
+        }
         for open in self.buffers.values_mut() {
             open.buffer.detach_view(state.window.view);
         }
@@ -437,8 +660,7 @@ impl Editor {
             return;
         };
         // C-g always gets out of a sequence.
-        let quit = key == Key::new(KeyCode::Char('g')).control();
-        if quit {
+        if key == quit_key() {
             state.pending.clear();
         }
         state.pending.push(key);
@@ -521,6 +743,38 @@ impl Editor {
             .buffers
             .get_mut(&buffer_id)
             .expect("a window shows an open buffer");
+        let run = match command.run {
+            Run::Rust(run) => run,
+            Run::Script => {
+                self.next_ticket += 1;
+                let ticket = Ticket(self.next_ticket);
+                let snapshot = open.buffer.snapshot();
+                state.running = Some(Running {
+                    ticket,
+                    command: name.to_owned(),
+                    buffer: buffer_id,
+                    base: snapshot.version,
+                    group,
+                });
+                effects.push(Effect::RunScript(Box::new(ScriptCall {
+                    ticket,
+                    session,
+                    command: name.to_owned(),
+                    input: input.map(str::to_owned),
+                    buffer: buffer_id,
+                    name: open.name.clone(),
+                    path: open.path.clone(),
+                    format: open.buffer.format(),
+                    snapshot,
+                    selection: open
+                        .buffer
+                        .selection(state.window.view)
+                        .expect("a window's view is attached to its buffer")
+                        .clone(),
+                })));
+                return;
+            }
+        };
         let mut context = Context {
             session,
             author: Author::User(state.user),
@@ -535,7 +789,7 @@ impl Editor {
             next_request: &mut self.next_request,
             effects,
         };
-        if let Err(error) = (command.run)(&mut context) {
+        if let Err(error) = run(&mut context) {
             context.message(error.0);
         }
     }
@@ -701,6 +955,11 @@ impl Editor {
         );
         id
     }
+}
+
+/// The key that cancels.
+fn quit_key() -> Key {
+    Key::new(KeyCode::Char('g')).control()
 }
 
 /// Tells the outside world about a change to a buffer's text, if there was one.

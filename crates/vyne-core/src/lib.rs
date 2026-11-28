@@ -13,6 +13,7 @@ mod format;
 mod history;
 mod key;
 mod keymap;
+mod script;
 mod selection;
 mod text;
 
@@ -20,7 +21,7 @@ pub use buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
-pub use command::{Command, CommandError, CommandFn, RegisterError, Registry};
+pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use editor::{
     BufferId, Context, Editor, Effect, Event, OpenBuffer, RequestId, SELF_INSERT, Session,
     SessionId, Window,
@@ -29,5 +30,6 @@ pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
+pub use script::{Action, Definition, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
 pub use text::Text;

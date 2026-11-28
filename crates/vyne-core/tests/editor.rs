@@ -1,134 +1,12 @@
 //! The editor as a client drives it: events in, effects out.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use common::*;
 use vyne_core::*;
-
-const A: SessionId = SessionId(1);
-const B: SessionId = SessionId(2);
-
-/// An editor with one session per given user, numbered from one.
-fn editor(users: &[u64]) -> Editor {
-    let mut editor = Editor::new();
-    for (index, &user) in users.iter().enumerate() {
-        let session = SessionId(index as u64 + 1);
-        let effects = editor.handle(Event::SessionStarted { session, user });
-        assert!(effects.is_empty());
-    }
-    editor
-}
-
-/// Presses a sequence such as `C-x C-s`.
-fn press(editor: &mut Editor, session: SessionId, keys: &str) -> Vec<Effect> {
-    Key::sequence(keys)
-        .unwrap()
-        .into_iter()
-        .flat_map(|key| editor.handle(Event::Key { session, key }))
-        .collect()
-}
-
-/// Types text one key at a time.
-fn typed(editor: &mut Editor, session: SessionId, text: &str) {
-    for c in text.chars() {
-        let code = match c {
-            '\n' => KeyCode::Enter,
-            c => KeyCode::Char(c),
-        };
-        let key = Key::new(code);
-        editor.handle(Event::Key { session, key });
-    }
-}
-
-fn buffer_of(editor: &Editor, session: SessionId) -> &OpenBuffer {
-    let id = editor.session(session).unwrap().window().buffer;
-    editor.buffer(id).unwrap()
-}
-
-fn text(editor: &Editor, session: SessionId) -> String {
-    buffer_of(editor, session).buffer().text().to_string()
-}
-
-fn selection(editor: &Editor, session: SessionId) -> Selection {
-    let view = editor.session(session).unwrap().window().view;
-    buffer_of(editor, session)
-        .buffer()
-        .selection(view)
-        .unwrap()
-        .clone()
-}
-
-fn cursor(editor: &Editor, session: SessionId) -> usize {
-    selection(editor, session).primary().head
-}
-
-/// Gives the session's window these selections, as a client would.
-fn select(editor: &mut Editor, session: SessionId, ranges: &[(usize, usize)]) {
-    let window = editor.session(session).unwrap().window();
-    let (view, buffer) = (window.view, window.buffer);
-    let ranges = ranges
-        .iter()
-        .map(|&(anchor, head)| SelectionRange::new(anchor, head))
-        .collect();
-    let version = editor.buffer(buffer).unwrap().buffer().version();
-    let transaction = Transaction {
-        view: Some(view),
-        selection: Some(Selection::new(ranges, 0).unwrap()),
-        ..Transaction::new(version, ChangeSet::default(), Origin::user(0))
-    };
-    let effects = editor.handle(Event::Edit {
-        buffer,
-        transaction,
-    });
-    assert!(effects.is_empty(), "{effects:?}");
-}
-
-fn messages(effects: &[Effect]) -> Vec<(SessionId, String)> {
-    effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::Message { session, text } => Some((*session, text.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
-fn said(effects: &[Effect], session: SessionId, text: &str) -> bool {
-    messages(effects).contains(&(session, text.to_owned()))
-}
-
-/// Opens a file for a session and answers the read with `contents`.
-fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
-    let path = PathBuf::from(path);
-    let effects = editor.handle(Event::OpenFile { session, path });
-    let [Effect::ReadFile { request, .. }] = effects[..] else {
-        panic!("{effects:?}");
-    };
-    let result = Ok(Some(decode(contents.as_bytes()).unwrap()));
-    editor.handle(Event::FileRead { request, result });
-}
-
-/// The one write among the effects, as its request and the text to be written.
-fn write_of(effects: &[Effect]) -> (RequestId, String) {
-    let writes: Vec<_> = effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::WriteFile {
-                request, snapshot, ..
-            } => Some((*request, snapshot.text.to_string())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(writes.len(), 1, "{effects:?}");
-    writes[0].clone()
-}
-
-fn written(editor: &mut Editor, request: RequestId) -> Vec<Effect> {
-    editor.handle(Event::FileWritten {
-        request,
-        result: Ok(()),
-    })
-}
 
 #[test]
 fn typing_is_undone_twenty_characters_at_a_time() {
@@ -622,7 +500,7 @@ fn commands_can_be_added() {
         description: "Add an exclamation mark.".into(),
         category: "test".into(),
         interactive: true,
-        run: shout,
+        run: Run::Rust(shout),
     };
     e.registry_mut().register(command.clone()).unwrap();
     assert_eq!(
@@ -668,7 +546,7 @@ fn one_command_is_one_undo_step() {
         description: "Put the buffer in parentheses.".into(),
         category: "test".into(),
         interactive: true,
-        run: wrap,
+        run: Run::Rust(wrap),
     };
     e.registry_mut().register(command).unwrap();
     for _ in 0..2 {
@@ -730,26 +608,6 @@ fn bindings_may_not_hide_each_other() {
     assert_eq!(lookup("C-c b"), Lookup::Unbound);
     assert_eq!(lookup("C-b"), Lookup::Unbound);
     assert_eq!(lookup("C-d"), Lookup::Unbound);
-}
-
-/// A small xorshift generator, so that failures can be repeated from their seed.
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
-    }
-
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % bound as u64) as usize
-    }
-
-    fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
-        &from[self.below(from.len())]
-    }
 }
 
 /// One window editing, modelled as a list of lines of characters.

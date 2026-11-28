@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
-use crate::command::{Command, CommandError, CommandFn, Registry};
+use crate::command::{Command, CommandError, CommandFn, Registry, Run};
 use crate::editor::{self, Context, Effect, SELF_INSERT};
 use crate::history::Author;
 use crate::keymap::Keymap;
@@ -143,7 +143,7 @@ pub(crate) fn registry() -> Registry {
             category: category.to_owned(),
             // Typing runs this one; picking it from a list would insert nothing.
             interactive: name != SELF_INSERT,
-            run,
+            run: Run::Rust(run),
         };
         registry.register(command).expect("built-in names differ");
     }
@@ -308,11 +308,11 @@ fn name_of(author: &Author) -> String {
     }
 }
 
-fn undo(context: &mut Context<'_>) -> Result<(), CommandError> {
+pub(crate) fn undo(context: &mut Context<'_>) -> Result<(), CommandError> {
     revert(context, Revert::Undo)
 }
 
-fn redo(context: &mut Context<'_>) -> Result<(), CommandError> {
+pub(crate) fn redo(context: &mut Context<'_>) -> Result<(), CommandError> {
     revert(context, Revert::Redo)
 }
 
