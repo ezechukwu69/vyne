@@ -734,13 +734,20 @@ impl Core {
         if self.copies.is_some() {
             self.last_copies(inputs);
         }
+        // Whether copying was given up on, in which case its thread is not waited for.
+        let stuck = self.editor.is_writing();
         let Self {
             writers,
+            copiers,
             connections,
             ..
         } = self;
         // Files being written are finished, so that none is left half done.
         writers.finish();
+        // So are discards of recovery copies, which nothing reports back on.
+        if !stuck {
+            copiers.finish();
+        }
         for connection in connections.values() {
             connection.gate.close();
             connection.outbox.close(CloseReason::Stopping);
