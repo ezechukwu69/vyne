@@ -11,6 +11,7 @@ use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
 use crate::editor::{BufferId, SessionId};
 use crate::format::FileFormat;
+use crate::prompt::PromptRequest;
 use crate::selection::Selection;
 
 /// Matches a script that was asked for with its outcome. Never used twice.
@@ -36,6 +37,10 @@ pub struct ScriptCall {
     pub selection: Selection,
     /// The names of the open buffers, oldest first.
     pub buffers: Vec<String>,
+    /// The commands a user may be offered, by name, each with its description.
+    pub commands: Vec<(String, String)>,
+    /// What the user answered, if the command is run to receive a prompt's answer.
+    pub answer: Option<String>,
 }
 
 /// What a command did. It names no author, view or buffer: the core knows whose
@@ -72,6 +77,12 @@ pub enum Action {
     Recover,
     /// Remove that text.
     DiscardRecovery,
+    /// Ask the user something.
+    Prompt(Box<PromptRequest>),
+    /// Show the file at this absolute path in the session's window.
+    Open(String),
+    /// Run this command next.
+    Run(String),
 }
 
 /// A command as a script declares it.
@@ -98,6 +109,8 @@ pub enum Runs {
 /// Keys a script binds to a command, such as `C-x C-s`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    /// The keymap, such as [`MINIBUFFER`](crate::MINIBUFFER), or the global one.
+    pub keymap: Option<String>,
     pub keys: String,
     pub command: String,
 }

@@ -94,7 +94,7 @@ fn window(view: &View) -> String {
     let modified = if window.modified { " (modified)" } else { "" };
     let mut shown = format!(
         "{}{modified}  line {} of {}, column {}",
-        window.name,
+        printable(&window.name),
         window.cursor.line + 1,
         window.line_count,
         window.cursor.column,
@@ -108,10 +108,34 @@ fn window(view: &View) -> String {
         shown.push_str(&format!("\nopening {}", printable(path)));
     }
     if let Some(command) = &view.running {
-        shown.push_str(&format!("\nwaiting for {command}"));
+        shown.push_str(&format!("\nwaiting for {}", printable(command)));
     }
     if !view.keys.is_empty() {
-        shown.push_str(&format!("\n{}-", view.keys));
+        shown.push_str(&format!("\n{}-", printable(&view.keys)));
+    }
+    if let Some(prompt) = &view.prompt {
+        shown.push_str(&format!(
+            "\n{}{}",
+            printable(&prompt.label),
+            printable(&prompt.input)
+        ));
+        if prompt.loading {
+            shown.push_str("  [reading]");
+        } else {
+            let at = prompt.selected.map_or(0, |selected| selected + 1);
+            shown.push_str(&format!("  [{at}/{}]", prompt.matches));
+        }
+        for (number, candidate) in (prompt.first..).zip(&prompt.candidates) {
+            let mark = if prompt.selected == Some(number) {
+                '>'
+            } else {
+                ' '
+            };
+            shown.push_str(&format!("\n{mark} {}", printable(&candidate.text)));
+            if !candidate.note.is_empty() {
+                shown.push_str(&format!("  -- {}", printable(&candidate.note)));
+            }
+        }
     }
     // The message area, below the window.
     if let Some(message) = &view.message {
@@ -121,7 +145,7 @@ fn window(view: &View) -> String {
 }
 
 /// Text that cannot command the terminal it is printed on.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars()
         .map(|c| {
             if c.is_control() && c != '\t' {
@@ -225,7 +249,10 @@ impl Attached {
         let deadline = Instant::now() + patience;
         while self.closed.is_none() {
             let settled = self.view.as_ref().is_some_and(|view| {
-                view.seen >= self.sent && view.running.is_none() && view.opening.is_none()
+                view.seen >= self.sent
+                    && view.running.is_none()
+                    && view.opening.is_none()
+                    && view.prompt.as_ref().is_none_or(|prompt| !prompt.loading)
             });
             let left = if settled {
                 // Whatever else has arrived already.

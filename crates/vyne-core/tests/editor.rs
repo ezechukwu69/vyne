@@ -699,6 +699,7 @@ fn definitions_and_bindings_that_do_not_work_are_refused() {
 
     // The first binding stands, and so do those after the refused one.
     let binding = |keys: &str, command: &str| Binding {
+        keymap: None,
         keys: keys.into(),
         command: command.into(),
     };
@@ -728,6 +729,7 @@ fn a_key_bound_to_no_command_says_so() {
     let mut e = editor(&[1]);
     e.handle(Event::Bind {
         bindings: vec![Binding {
+            keymap: None,
             keys: "C-t".into(),
             command: "later".into(),
         }],
@@ -980,8 +982,17 @@ fn observe(editor: &Editor) -> String {
         if let Some(state) = editor.session(session) {
             let window = state.window();
             let buffer = editor.buffer(window.buffer).unwrap().buffer();
+            let prompt = state.prompt().map(|prompt| {
+                (
+                    prompt.input(),
+                    prompt.cursor(),
+                    prompt.selected(),
+                    prompt.matches(),
+                    prompt.is_loading(),
+                )
+            });
             seen += &format!(
-                "{session:?} {window:?} {:?} {:?} {:?}\n",
+                "{session:?} {window:?} {:?} {:?} {:?} {prompt:?}\n",
                 editor.first_line(session),
                 state.pending_keys(),
                 buffer.selection(window.view)
@@ -991,24 +1002,91 @@ fn observe(editor: &Editor) -> String {
     seen
 }
 
+/// The tests' editor with script commands that ask something.
+fn asking() -> Editor {
+    let mut editor = fresh();
+    let definitions = ["ask", "find", "got"]
+        .map(|name| Definition {
+            name: name.to_owned(),
+            description: "A command of the tests.".to_owned(),
+            category: "test".to_owned(),
+            example: "C-g".to_owned(),
+            interactive: true,
+            runs: Runs::Script,
+        })
+        .into();
+    let bindings = [("C-t", "ask"), ("C-o", "find")]
+        .map(|(keys, command)| Binding {
+            keymap: None,
+            keys: keys.to_owned(),
+            command: command.to_owned(),
+        })
+        .into();
+    assert!(editor.handle(Event::Define { definitions }).is_empty());
+    assert!(editor.handle(Event::Bind { bindings }).is_empty());
+    editor
+}
+
+/// What a command of [`asking`] does.
+fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
+    let prompt = |candidates, initial: &str| {
+        Action::Prompt(Box::new(PromptRequest {
+            label: "Which: ".to_owned(),
+            command: "got".to_owned(),
+            initial: initial.to_owned(),
+            candidates,
+        }))
+    };
+    let listed = ["ab", "b", "a\u{e9}"].map(|text| Candidate {
+        text: text.to_owned(),
+        note: String::new(),
+    });
+    let action = match call.command.as_str() {
+        "ask" => Some(prompt(Candidates::Listed(listed.into()), "")),
+        "find" => Some(prompt(Candidates::Files, rng.pick(&["/", "/a/", "a"]))),
+        _ => match rng.below(5) {
+            0 => Some(Action::Open("/a".to_owned())),
+            1 => Some(Action::Run("minibuffer-accept".to_owned())),
+            2 => Some(Action::Run("ask".to_owned())),
+            _ => None,
+        },
+    };
+    let changes = if rng.below(4) == 0 {
+        ChangeSet::replace(0..0, "b/").unwrap()
+    } else {
+        ChangeSet::default()
+    };
+    ScriptOutcome {
+        changes,
+        actions: action.into_iter().collect(),
+        ..ScriptOutcome::default()
+    }
+}
+
 /// Many sessions, files that are slow or fail, and outside edits, in any order.
 /// Replaying the same events gives the same state, selections always fit, copies
 /// kept from the effects match their buffers, a file has one write at a time, and a
-/// buffer called unmodified matches its file.
+/// buffer called unmodified matches its file. A prompt's selection is among what
+/// matches, and the directory listings wanted are those the prompts wait for.
 #[test]
 fn random_events_keep_the_state_sound() {
     let keys = [
         "C-f", "C-b", "C-a", "C-e", "M-<", "M->", "C-n", "C-p", "DEL", "C-d", "RET", "a", "b", "é",
-        "C-/", "C-M-_", "C-g", "C-x", "C-x C-s", "C-x C-s", "u", "C-x C-c", "C-s",
+        "C-/", "C-M-_", "C-g", "C-x", "C-x C-s", "C-x C-s", "u", "C-x C-c", "C-s", "C-t", "C-o",
+        "/", "TAB", "M-RET", "RET",
     ];
     let paths = ["/a", "/b", "/c"];
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
     let (mut reads_cancelled, mut scrolled) = (0, 0);
     let (mut copies_made, mut copies_checked) = (0, 0);
+    let (mut listings_done, mut answered, mut prompted) = (0, 0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
-        let mut e = fresh();
+        let mut e = asking();
         let mut log = Vec::new();
+        // The scripts and directory listings under way.
+        let mut calls: Vec<ScriptCall> = Vec::new();
+        let mut listings: Vec<RequestId> = Vec::new();
         let mut effects_log = String::new();
         let mut disk: BTreeMap<PathBuf, String> = BTreeMap::new();
         let mut reads: Vec<(RequestId, PathBuf)> = Vec::new();
@@ -1025,10 +1103,35 @@ fn random_events_keep_the_state_sound() {
             })
             .collect();
 
-        for step in 0..400 {
+        for step in 0..550 {
             let context = format!("seed {seed} step {step}");
             let session = SessionId(1 + rng.below(4) as u64);
-            let events: Vec<Event> = match rng.below(26) {
+            let events: Vec<Event> = match rng.below(36) {
+                26..=29 if !calls.is_empty() => {
+                    let call = calls.remove(rng.below(calls.len()));
+                    answered += usize::from(call.answer.is_some());
+                    vec![Event::ScriptDone {
+                        ticket: call.ticket,
+                        result: Ok(asked_for(&call, &mut rng)),
+                    }]
+                }
+                30 | 31 if !listings.is_empty() => {
+                    let request = listings.remove(rng.below(listings.len()));
+                    listings_done += 1;
+                    let result = if rng.below(6) == 0 {
+                        Err("unreadable".to_owned())
+                    } else {
+                        let names = [("ab", false), ("a", true), ("b", true), (".c", false)];
+                        let names = names.iter().skip(rng.below(3));
+                        Ok(names
+                            .map(|&(name, directory)| DirEntry {
+                                name: name.to_owned(),
+                                directory,
+                            })
+                            .collect())
+                    };
+                    vec![Event::DirectoryListed { request, result }]
+                }
                 22 => vec![Event::AutoSave],
                 23 | 24 if !keeping.is_empty() => {
                     let (request, path, text) = keeping.remove(rng.below(keeping.len()));
@@ -1175,10 +1278,16 @@ fn random_events_keep_the_state_sound() {
                             assert!(copies.insert(buffer, copy).is_none(), "{context}");
                         }
                         Effect::CancelRead { request } => {
-                            let before = reads.len();
+                            let before = reads.len() + listings.len();
                             reads.retain(|read| read.0 != request);
-                            assert_eq!(reads.len() + 1, before, "{context}");
+                            listings.retain(|&listing| listing != request);
+                            assert_eq!(reads.len() + listings.len() + 1, before, "{context}");
                             reads_cancelled += 1;
+                        }
+                        Effect::ListDirectory { request, .. } => listings.push(request),
+                        Effect::RunScript(call) => calls.push(*call),
+                        Effect::InterruptScript { ticket } => {
+                            calls.retain(|call| call.ticket != ticket);
                         }
                         Effect::Changed { buffer, applied } => {
                             let (text, version) = copies.get_mut(&buffer).expect(&context);
@@ -1200,8 +1309,22 @@ fn random_events_keep_the_state_sound() {
                     let first = e.first_line(session).expect(&context);
                     assert!(first < buffer.text().line_count(), "{context}");
                     scrolled += usize::from(first > 0);
+                    if let Some(prompt) = state.prompt() {
+                        prompted += 1;
+                        let matches = prompt.matches();
+                        assert_eq!(prompt.selected().is_some(), matches > 0, "{context}");
+                        assert!(prompt.selected().is_none_or(|at| at < matches), "{context}");
+                        assert_eq!(prompt.candidates_from(0).count(), matches, "{context}");
+                        assert!(prompt.cursor() <= prompt.input().len(), "{context}");
+                        assert!(!prompt.input().contains('\r'), "{context}");
+                    }
                 }
             }
+            let loading = (1..=4)
+                .filter_map(|session| e.session(SessionId(session))?.prompt())
+                .filter(|prompt| prompt.is_loading())
+                .count();
+            assert_eq!(listings.len(), loading, "{context}");
             assert_eq!(copies.len(), e.buffers().count(), "{context}");
             for (id, open) in e.buffers() {
                 let buffer = open.buffer();
@@ -1221,7 +1344,7 @@ fn random_events_keep_the_state_sound() {
                 }
             }
         }
-        let mut replay = fresh();
+        let mut replay = asking();
         let replayed: String = log
             .into_iter()
             .map(|event| format!("{:?}\n", replay.handle(event)))
@@ -1253,6 +1376,10 @@ fn random_events_keep_the_state_sound() {
         assert_eq!(kept, unsaved, "seed {seed}");
         copies_checked += unsaved.len();
     }
+    assert!(
+        listings_done > 300 && answered > 500 && prompted > 5000,
+        "{listings_done} {answered} {prompted}"
+    );
     assert!(
         copies_made > 500 && copies_checked > 100,
         "{copies_made} {copies_checked}"

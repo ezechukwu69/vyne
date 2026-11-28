@@ -132,6 +132,7 @@ mod tests {
             keys: String::new(),
             message: None,
             opening: None,
+            prompt: None,
         }))
     }
 

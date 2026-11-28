@@ -8,5 +8,6 @@
 - [files](files.md)
 - [keys](keys.md)
 - [messages](messages.md)
+- [prompts](prompts.md)
 - [selections](selections.md)
 - [session](session.md)

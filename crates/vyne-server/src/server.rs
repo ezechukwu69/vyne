@@ -372,7 +372,9 @@ impl Core {
     fn take(&mut self, input: Input) {
         match input {
             Input::Event(event) => {
-                if let Event::FileRead { request, .. } = &event {
+                if let Event::FileRead { request, .. } | Event::DirectoryListed { request, .. } =
+                    &event
+                {
                     self.reads.remove(request);
                 }
                 self.handle(event);
@@ -579,6 +581,7 @@ impl Core {
     fn carry_out(&mut self, effect: Effect) {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
+            Effect::ListDirectory { request, path } => self.list(request, path),
             Effect::CancelRead { request } => {
                 if let Some(cancel) = self.reads.remove(&request) {
                     cancel.cancel();
@@ -644,6 +647,21 @@ impl Core {
             let result = guarded(|| load(&*files, copies.as_deref(), &path, &cancel))
                 .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::FileRead { request, result }));
+        });
+    }
+
+    fn list(&mut self, request: RequestId, path: PathBuf) {
+        let cancel = Cancel::default();
+        self.reads.insert(request, cancel.clone());
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.readers.submit(move || {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let result = guarded(|| files.list(&path, &cancel))
+                .unwrap_or_else(|| Err("listing it failed unexpectedly".to_owned()));
+            let _ = inputs.send(Input::Event(Event::DirectoryListed { request, result }));
         });
     }
 

@@ -327,8 +327,9 @@ Scheme runtime. Keep features minimal.
       the command
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements (partly: reading and
-      changing the text and selections, messages, undo, saving and disconnecting;
-      nothing for windows, prompts, search, other buffers or interface elements)
+      changing the text and selections, messages, undo, saving, disconnecting, prompts,
+      opening files, switching buffers and running commands; nothing for windows, search,
+      the text of other buffers or interface elements)
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
       (partly: the commands and keys there are so far; no modes or theme yet)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
@@ -359,9 +360,12 @@ Scheme runtime. Keep features minimal.
 - [ ] Every command shows buffers through one Scheme function that chooses the window,
       so that the display rules of M2 apply to all of them
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
-      for opening files and switching buffers from the start
+      for opening files and switching buffers from the start (partly:
+      [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the
+      command-line client, with the commands and keys in Scheme; matching and selecting
+      are in Rust and the client draws the list, so Scheme cannot yet change either)
 - [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
-      client, where a file is opened by an `open` line; `C-x C-f` needs the minibuffer)
+      client; no mark, kill and yank, or movement by word or page yet)
 - [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is

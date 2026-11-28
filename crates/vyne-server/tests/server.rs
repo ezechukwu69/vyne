@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::*;
-use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_core::{DirEntry, Expect, FileStamp, WriteError};
 use vyne_protocol::*;
 use vyne_server::*;
 
@@ -229,6 +229,84 @@ fn a_client_can_leave_and_come_back() {
     ));
 }
 
+/// What the view says of the prompt, once no candidates are still being read.
+#[track_caller]
+fn prompted(client: &mut TestClient) -> Prompt {
+    client.settle();
+    client.until(|client| {
+        let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+        prompt.is_some_and(|prompt| !prompt.loading)
+    });
+    client.view.as_ref().unwrap().prompt.clone().unwrap()
+}
+
+fn texts(prompt: &Prompt) -> Vec<&str> {
+    let candidates = prompt.candidates.iter();
+    candidates
+        .map(|candidate| candidate.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_file_is_found_through_a_prompt_that_outlasts_the_connection() {
+    let d = Directory::new();
+    std::fs::create_dir(d.0.join("more")).unwrap();
+    for number in 0..25 {
+        d.file(&format!("more/f{number:02}"), &format!("file {number}"));
+    }
+    let start = d.file("start", "start");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&start);
+    a.press("C-x C-f");
+    let prompt = prompted(&mut a);
+    let directory = d.path("");
+    assert_eq!(prompt.label, "Find file: ");
+    assert_eq!(prompt.input, directory);
+    assert_eq!(prompt.cursor, directory.len() as u64);
+    assert_eq!(texts(&prompt), ["more/", "start"]);
+    assert_eq!((prompt.selected, prompt.matches), (Some(0), 2));
+
+    // Into the directory, whose candidates are sent a page at a time.
+    a.press("RET");
+    let prompt = prompted(&mut a);
+    assert_eq!(prompt.input, d.path("more/"));
+    assert_eq!((prompt.first, prompt.matches), (0, 25));
+    assert_eq!(prompt.candidates.len(), PAGE);
+    a.run(&"C-n ".repeat(12));
+    let prompt = prompted(&mut a);
+    assert_eq!((prompt.first, prompt.selected), (10, Some(12)));
+    assert_eq!(texts(&prompt)[2], "f12");
+    a.run("C-p C-p C-p C-p C-p C-p C-p C-p C-p C-p C-p C-p C-p");
+    let prompt = prompted(&mut a);
+    assert_eq!((prompt.first, prompt.selected), (20, Some(24)));
+    assert_eq!(texts(&prompt), ["f20", "f21", "f22", "f23", "f24"]);
+
+    // A client that comes back finds the question still asked.
+    let session = a.client.session();
+    drop(a);
+    let mut a = TestClient::attach(&server, Attach::Session(session)).unwrap();
+    assert_eq!(prompted(&mut a), prompt);
+    a.run("RET");
+    a.until(|client| client.window().name == "f24");
+    assert_eq!(a.view.as_ref().unwrap().prompt, None);
+    assert_eq!(a.text(), "file 24");
+
+    // Of a very long input the part by the cursor is sent.
+    a.press("C-x b");
+    a.send(Request::Text {
+        text: "é".repeat(LINE_BYTES),
+    });
+    let prompt = prompted(&mut a);
+    assert!(prompt.input.len() <= LINE_BYTES);
+    assert_eq!(prompt.cursor, prompt.input.len() as u64);
+    assert_eq!((prompt.selected, prompt.matches), (None, 0));
+    a.run("C-a");
+    let prompt = prompted(&mut a);
+    assert_eq!(prompt.cursor, 0);
+    assert!(prompt.input.starts_with('é') && prompt.input.len() <= LINE_BYTES);
+}
+
 #[test]
 fn a_file_changed_elsewhere_is_not_overwritten_unasked() {
     let d = Directory::new();
@@ -284,6 +362,28 @@ impl Awkward {
 }
 
 impl FileStore for Awkward {
+    fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String> {
+        let entry = |name: &str, directory| DirEntry {
+            name: name.to_owned(),
+            directory,
+        };
+        match path.to_str().unwrap() {
+            "/stalls/" => {
+                self.started.fetch_add(1, Ordering::SeqCst);
+                let deadline = Instant::now() + LIMIT;
+                while !cancel.is_cancelled() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                if cancel.is_cancelled() {
+                    self.given_up.fetch_add(1, Ordering::SeqCst);
+                }
+                Err("given up".to_owned())
+            }
+            "/panics/" => panic!("a test panics"),
+            _ => Ok(vec![entry("stalls", true), entry("file", false)]),
+        }
+    }
+
     fn read(&self, path: &Path, cancel: &Cancel) -> Result<(PathBuf, Option<Vec<u8>>), String> {
         match path.to_str().unwrap() {
             "/stalls" => {
@@ -386,6 +486,47 @@ fn a_read_nobody_wants_is_told_to_stop() {
     b.send(Request::End);
     assert_eq!(b.ends(), CloseReason::Ended);
     until(&files.given_up, 2);
+}
+
+#[test]
+fn a_stalled_or_failing_listing_holds_up_nobody() {
+    let files = Arc::<Awkward>::default();
+    let server = with(&files, "");
+    let mut a = TestClient::new(&server);
+    let until = |count: &AtomicUsize, expected| {
+        let deadline = Instant::now() + LIMIT;
+        while count.load(Ordering::SeqCst) < expected {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    a.press("C-x C-f");
+    assert_eq!(texts(&prompted(&mut a)), ["file", "stalls/"]);
+    a.run("C-n RET");
+    until(&files.started, 1);
+    let loading = |client: &TestClient| {
+        let prompt = client.view.as_ref().unwrap().prompt.as_ref();
+        prompt.is_some_and(|prompt| prompt.loading)
+    };
+    assert!(loading(&a));
+    // Others carry on, and so does typing in the prompt.
+    let mut b = TestClient::new(&server);
+    b.press("C-x C-f");
+    prompted(&mut b);
+    a.run("x");
+    assert!(loading(&a));
+    assert_eq!(files.given_up.load(Ordering::SeqCst), 0);
+    a.run("C-g");
+    until(&files.given_up, 1);
+    assert_eq!(a.view.as_ref().unwrap().prompt, None);
+
+    a.press("C-x C-f");
+    prompted(&mut a);
+    a.send(Request::Text {
+        text: "panics/".to_owned(),
+    });
+    a.hear("cannot list /panics/: listing it failed unexpectedly");
+    assert_eq!(prompted(&mut a).matches, 0);
 }
 
 #[test]

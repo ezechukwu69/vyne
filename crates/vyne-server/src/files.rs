@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_core::{CANDIDATES, DirEntry, Expect, FileStamp, WriteError};
 
 /// How much of a file is read between looks at whether it is still wanted.
 const CHUNK: u64 = 1024 * 1024;
@@ -36,6 +36,11 @@ pub trait FileStore: Send + Sync {
     /// if there is no such file. A long read gives up once cancelled.
     fn read(&self, path: &Path, cancel: &Cancel) -> Result<(PathBuf, Option<Vec<u8>>), String>;
 
+    /// What is in the directory at an absolute path, at most [`CANDIDATES`] entries in
+    /// no particular order, and none if there is no such directory. Names that are
+    /// not UTF-8 are left out. A long listing gives up once cancelled.
+    fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String>;
+
     /// Puts `contents` in the file, if it holds what is expected. Returns the stamp
     /// of what it holds then.
     fn write(&self, path: &Path, contents: &[u8], expect: Expect) -> Result<FileStamp, WriteError>;
@@ -51,6 +56,33 @@ impl FileStore for LocalFiles {
         let path = canonical(path).map_err(text)?;
         let contents = contents(&path, cancel).map_err(text)?;
         Ok((path, contents))
+    }
+
+    fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String> {
+        let entries = match fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            if cancel.is_cancelled() {
+                return Err("cancelled".to_owned());
+            }
+            let entry = entry.map_err(|error| error.to_string())?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let directory = entry.file_type().is_ok_and(|kind| {
+                // A link is what it leads to.
+                kind.is_dir() || kind.is_symlink() && entry.path().is_dir()
+            });
+            found.push(DirEntry { name, directory });
+            if found.len() == CANDIDATES {
+                break;
+            }
+        }
+        Ok(found)
     }
 
     fn write(

@@ -2,6 +2,20 @@
 
 # Scheme functions: commands
 
+## `command-list`
+
+```scheme
+(command-list cx)
+```
+
+Return the commands offered to users, each as a list of its name and description.
+
+Example:
+
+```scheme
+(message! cx (car (car (command-list cx))))
+```
+
 ## `command-name`
 
 ```scheme
@@ -44,6 +58,20 @@ Example:
 ```scheme
 (define-helper-command "forward-too" "forward-char" "movement"
   "Move every cursor forward one character." "a C-b M-x forward-too" #t)
+```
+
+## `run-command!`
+
+```scheme
+(run-command! cx name)
+```
+
+Run a command by name after this one, as if the user had run it. If a command asks twice, the last one counts.
+
+Example:
+
+```scheme
+(run-command! cx "end-of-buffer")
 ```
 
 ## `typed-text`

@@ -13,11 +13,14 @@ use crate::buffer::{
 use crate::change::{ChangeSet, Edit};
 use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
-use crate::file::{Expect, FileStamp, Loaded, WriteError};
+use crate::file::{DirEntry, Expect, FileStamp, Loaded, WriteError};
 use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
+use crate::prompt::{
+    CANDIDATES, Candidate, Candidates, Listing, MINIBUFFER, Prompt, PromptRequest,
+};
 use crate::script::{Action, Binding, Definition, ScriptCall, ScriptOutcome, Ticket};
 use crate::selection::Selection;
 use crate::text::Text;
@@ -92,6 +95,11 @@ pub enum Event {
         request: RequestId,
         result: Result<FileStamp, WriteError>,
     },
+    /// The outcome of [`Effect::ListDirectory`].
+    DirectoryListed {
+        request: RequestId,
+        result: Result<Vec<DirEntry>, String>,
+    },
     /// Time to keep copies of what is not saved. The core reads no clock, so whoever
     /// runs it says when.
     AutoSave,
@@ -155,6 +163,9 @@ pub enum Effect {
     },
     /// Remove what earlier runs kept for the file at `path`.
     DiscardRecovery { path: PathBuf },
+    /// List the directory at `path`, then send [`Event::DirectoryListed`]. One that
+    /// does not exist has no entries.
+    ListDirectory { request: RequestId, path: PathBuf },
     /// Nobody wants that read any more. Its outcome will be ignored.
     CancelRead { request: RequestId },
     /// A buffer was added, with this text. Sent before any change to it.
@@ -199,6 +210,9 @@ pub struct OpenBuffer {
     recovered: bool,
     /// The copy this run keeps of the unsaved text.
     copy: RecoveryCopy,
+    /// Whether it is not one of the editor's buffers, such as a prompt's input, whose
+    /// changes nobody outside is told of.
+    private: bool,
 }
 
 /// What this run's recovery copy of a buffer holds.
@@ -277,6 +291,8 @@ pub struct Session {
     waiting: VecDeque<Input>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
+    /// The question it is being asked. Its input goes there while there is one.
+    prompt: Option<Prompt>,
 }
 
 impl Session {
@@ -290,6 +306,11 @@ impl Session {
 
     pub fn pending_keys(&self) -> &[Key] {
         &self.pending
+    }
+
+    /// The question the session is being asked, if any.
+    pub fn prompt(&self) -> Option<&Prompt> {
+        self.prompt.as_ref()
     }
 
     /// What the message area shows: the latest message, until the next input.
@@ -324,6 +345,10 @@ pub struct Context<'a> {
     pub(crate) window: &'a mut Window,
     /// Changes with the same group are undone together.
     group: u64,
+    /// Whether the command runs in a prompt's input.
+    prompting: bool,
+    /// What the editor is to do for the command once it has run.
+    then: Option<Then>,
     /// The columns the command before this one was aiming for.
     pub(crate) previous_goal: Option<Vec<usize>>,
     pub(crate) writes: &'a mut BTreeMap<RequestId, Write>,
@@ -370,7 +395,9 @@ impl Context<'_> {
             .buffer
             .apply(transaction)
             .map_err(|error| CommandError(error.to_string()))?;
-        report(self.buffer_id, applied, self.effects);
+        if !self.open.private {
+            report(self.buffer_id, applied, self.effects);
+        }
         Ok(())
     }
 
@@ -387,7 +414,9 @@ impl Context<'_> {
         } else {
             buffer.undo(&self.author, view)?
         };
-        if let Some(applied) = &applied {
+        if let Some(applied) = &applied
+            && !self.open.private
+        {
             report(self.buffer_id, applied.clone(), self.effects);
         }
         Ok(applied)
@@ -402,6 +431,15 @@ impl Context<'_> {
             .map_err(|error| CommandError(error.to_string()))
     }
 
+    /// Asks the editor to act on the open prompt once the command has run.
+    pub(crate) fn then(&mut self, then: Then) -> Result<(), CommandError> {
+        if !self.prompting {
+            return Err(CommandError("There is no prompt".to_owned()));
+        }
+        self.then = Some(then);
+        Ok(())
+    }
+
     pub fn message(&mut self, text: impl Into<String>) {
         let session = self.session;
         self.effects.push(Effect::Message {
@@ -409,6 +447,27 @@ impl Context<'_> {
             text: text.into(),
         });
     }
+}
+
+/// What a command is run with.
+#[derive(Clone, Copy)]
+enum Asked<'a> {
+    Nothing,
+    /// Text being typed.
+    Typed(&'a str),
+    /// The answer to a prompt the command opened, or was named by.
+    Answer(&'a str),
+}
+
+/// What a command asks of the open prompt, which needs the whole editor.
+#[derive(Clone, Copy)]
+pub(crate) enum Then {
+    /// Answer with the selected candidate, or with the input as it is.
+    Accept { input: bool },
+    /// Select the candidate this many further on, going round at the ends.
+    Select(isize),
+    /// Make the input the selected candidate.
+    Insert,
 }
 
 /// A write under way.
@@ -429,6 +488,8 @@ struct Read {
 pub struct Editor {
     registry: Registry,
     keymap: Keymap,
+    /// The keymaps by name, which apply only where their names say.
+    keymaps: BTreeMap<String, Keymap>,
     buffers: BTreeMap<BufferId, OpenBuffer>,
     sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
@@ -457,6 +518,7 @@ impl Editor {
         let mut editor = Self {
             registry: Registry::default(),
             keymap: Keymap::default(),
+            keymaps: BTreeMap::new(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
             reads: BTreeMap::new(),
@@ -503,6 +565,11 @@ impl Editor {
         &mut self.keymap
     }
 
+    /// The keymaps other than the global one, by name.
+    pub fn keymaps(&self) -> impl Iterator<Item = (&str, &Keymap)> {
+        self.keymaps.iter().map(|(name, map)| (name.as_str(), map))
+    }
+
     pub fn session(&self, id: SessionId) -> Option<&Session> {
         self.sessions.get(&id)
     }
@@ -537,6 +604,7 @@ impl Editor {
         let mut effects = Vec::new();
         self.recorded = 0;
         self.dispatch(event, &mut effects);
+        self.refresh_prompts(&mut effects);
         self.record_messages(&mut effects);
         effects
     }
@@ -551,6 +619,19 @@ impl Editor {
                 if key == quit_key() {
                     self.cancel_reads(session, effects);
                     if self.quit_script(session, effects) {
+                        return;
+                    }
+                    // Nor does it run a command to get out of a prompt.
+                    if self.close_prompt(session, effects) {
+                        if let Some(state) = self.sessions.get_mut(&session) {
+                            state.pending.clear();
+                            state.echo = None;
+                            state.typing = None;
+                        }
+                        effects.push(Effect::Message {
+                            session,
+                            text: "Quit".to_owned(),
+                        });
                         return;
                     }
                 }
@@ -576,6 +657,9 @@ impl Editor {
                 }
             }
             Event::AutoSaved { request, result } => self.auto_saved(request, result, effects),
+            Event::DirectoryListed { request, result } => {
+                self.directory_listed(request, result, effects);
+            }
             Event::Viewport { session, rows } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.window.rows = rows.clamp(1, MAX_ROWS);
@@ -607,8 +691,17 @@ impl Editor {
                 }
             }
             Event::Bind { bindings } => {
-                for Binding { keys, command } in bindings {
-                    if let Err(error) = self.keymap.bind(&keys, command) {
+                for Binding {
+                    keymap,
+                    keys,
+                    command,
+                } in bindings
+                {
+                    let map = match keymap {
+                        Some(name) => self.keymaps.entry(name).or_default(),
+                        None => &mut self.keymap,
+                    };
+                    if let Err(error) = map.bind(&keys, command) {
                         effects.push(Effect::NotBound { error });
                     }
                 }
@@ -716,11 +809,16 @@ impl Editor {
             Input::Key(key) => self.key(session, key, effects),
             Input::Text(text) => {
                 state.pending.clear();
-                self.run(session, SELF_INSERT, Some(&text), effects);
+                // A prompt's input is one line.
+                let text = match state.prompt {
+                    Some(_) => text.replace("\r\n", " ").replace(['\r', '\n'], " "),
+                    None => text,
+                };
+                self.run(session, SELF_INSERT, Asked::Typed(&text), effects);
             }
             Input::Invoke(command) => {
                 state.pending.clear();
-                self.run(session, &command, None, effects);
+                self.run(session, &command, Asked::Nothing, effects);
             }
             Input::OpenFile(path) => self.open(session, path, effects),
         }
@@ -793,10 +891,21 @@ impl Editor {
             .sessions
             .get_mut(&session)
             .expect("the session was found by its script");
-        let open = self
-            .buffers
-            .get_mut(&buffer_id)
-            .expect("a script's buffer stays open");
+        // The command ran in the prompt's input, or in a buffer.
+        let (open, window) = match &mut state.prompt {
+            Some(prompt) if prompt.window.buffer == buffer_id => {
+                (&mut prompt.open, &mut prompt.window)
+            }
+            _ => match self.buffers.get_mut(&buffer_id) {
+                Some(open) => (open, &mut state.window),
+                None => {
+                    let text = format!("{command} did nothing: its prompt has closed");
+                    effects.push(Effect::Message { session, text });
+                    return;
+                }
+            },
+        };
+        let prompting = open.private;
         let ScriptOutcome {
             changes,
             selection,
@@ -813,7 +922,7 @@ impl Editor {
         if !changes.is_empty() || selection.is_some() {
             // Others may have changed the buffer since the script was given it.
             let transaction = Transaction {
-                view: Some(state.window.view),
+                view: Some(window.view),
                 selection,
                 group: Some(group),
                 ..Transaction::new(
@@ -823,7 +932,11 @@ impl Editor {
                 )
             };
             match open.buffer.apply(transaction) {
-                Ok(applied) => report(buffer_id, applied, effects),
+                Ok(applied) => {
+                    if !prompting {
+                        report(buffer_id, applied, effects);
+                    }
+                }
                 Err(error) => {
                     effects.push(Effect::Message {
                         session,
@@ -837,21 +950,39 @@ impl Editor {
             effects.push(Effect::Message { session, text });
         }
         // The buffer may no longer be the one the window shows.
-        let mut shown = None;
+        // What needs the whole editor comes after the rest.
+        let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
         for action in actions {
-            if let Action::Show(name) = action {
-                shown = Some(name);
-                continue;
-            }
+            let action = match action {
+                Action::Show(name) => {
+                    shown = Some(name);
+                    continue;
+                }
+                Action::Prompt(request) => {
+                    asked = Some(*request);
+                    continue;
+                }
+                Action::Open(path) => {
+                    opened = Some(path);
+                    continue;
+                }
+                Action::Run(name) => {
+                    next = Some(name);
+                    continue;
+                }
+                action => action,
+            };
             let mut context = Context {
                 session,
                 author: Author::User(state.user),
                 command: &command,
                 input: None,
                 buffer_id,
-                open,
-                window: &mut state.window,
+                open: &mut *open,
+                window: &mut *window,
                 group,
+                prompting,
+                then: None,
                 previous_goal: None,
                 writes: &mut self.writes,
                 next_request: &mut self.next_request,
@@ -868,13 +999,14 @@ impl Editor {
                 }
                 Action::Recover => recover(&mut context),
                 Action::DiscardRecovery => discard_recovery(&mut context),
-                Action::Show(_) => unreachable!("taken above"),
+                Action::Show(_) | Action::Prompt(_) | Action::Open(_) | Action::Run(_) => {
+                    unreachable!("taken above")
+                }
             };
             if let Err(error) = done {
                 context.message(error.0);
             }
         }
-        // Last, since the rest is about the buffer the command ran in.
         if let Some(name) = shown {
             let found = self.buffers.iter().find(|(_, open)| open.name == name);
             match found.map(|(&id, _)| id) {
@@ -885,7 +1017,24 @@ impl Editor {
                 }),
             }
         }
+        if let Some(path) = opened {
+            let path = PathBuf::from(path);
+            if path.is_absolute() {
+                self.open(session, path, effects);
+            } else {
+                let text = format!("{} is not an absolute path", path.display());
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        if let Some(request) = asked
+            && let Err(text) = self.open_prompt(session, request)
+        {
+            effects.push(Effect::Message { session, text });
+        }
         self.follow(session);
+        if let Some(name) = next {
+            self.run(session, &name, Asked::Nothing, effects);
+        }
     }
 
     fn start(&mut self, session: SessionId, user: u64) {
@@ -917,11 +1066,13 @@ impl Editor {
                 running: None,
                 waiting: VecDeque::new(),
                 echo: None,
+                prompt: None,
             },
         );
     }
 
     fn end(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
+        self.close_prompt(session, effects);
         let Some(state) = self.sessions.remove(&session) else {
             return;
         };
@@ -935,6 +1086,216 @@ impl Editor {
             open.buffer.detach_view(state.window.anchor);
         }
         self.cancel_reads(session, effects);
+    }
+
+    fn open_prompt(&mut self, session: SessionId, request: PromptRequest) -> Result<(), String> {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        if state.prompt.is_some() {
+            return Err("There is already a prompt".to_owned());
+        }
+        let PromptRequest {
+            label,
+            command,
+            initial,
+            candidates,
+        } = request;
+        self.next_buffer += 1;
+        let window = Window {
+            view: ViewId(self.next_view + 1),
+            anchor: ViewId(self.next_view + 2),
+            buffer: BufferId(self.next_buffer),
+            rows: 1,
+            goal: None,
+        };
+        self.next_view += 2;
+        let mut buffer = Buffer::new(Text::from(initial.as_str()), FileFormat::default());
+        buffer.attach_view(window.view);
+        buffer.attach_view(window.anchor);
+        let end = Selection::cursor(initial.len());
+        buffer
+            .set_selection(window.view, buffer.version(), end)
+            .expect("the end is within the text");
+        let (files, mut candidates) = match candidates {
+            Candidates::Listed(candidates) => (false, candidates),
+            Candidates::Files => (true, Vec::new()),
+        };
+        candidates.truncate(CANDIDATES);
+        state.typing = None;
+        state.prompt = Some(Prompt {
+            label,
+            command,
+            open: OpenBuffer {
+                buffer,
+                name: " *minibuffer*".to_owned(),
+                path: None,
+                stamp: None,
+                writing: None,
+                read_only: false,
+                recovery: None,
+                recovered: false,
+                copy: RecoveryCopy::default(),
+                private: true,
+            },
+            window,
+            files,
+            listing: None,
+            candidates,
+            matching: Vec::new(),
+            selected: 0,
+            filtered: None,
+        });
+        Ok(())
+    }
+
+    /// Ends a session's prompt, if it has one, unanswered or not.
+    fn close_prompt(&mut self, session: SessionId, effects: &mut Vec<Effect>) -> bool {
+        let state = self.sessions.get_mut(&session);
+        let Some(prompt) = state.and_then(|state| state.prompt.take()) else {
+            return false;
+        };
+        if let Some(request) = prompt.listing.and_then(|listing| listing.pending) {
+            effects.push(Effect::CancelRead { request });
+        }
+        true
+    }
+
+    /// Brings each prompt's candidates up to date with its input, asking for the
+    /// directory a file prompt's input has come to name.
+    fn refresh_prompts(&mut self, effects: &mut Vec<Effect>) {
+        for state in self.sessions.values_mut() {
+            let Some(prompt) = &mut state.prompt else {
+                continue;
+            };
+            if prompt.filtered == Some(prompt.open.buffer.version()) {
+                continue;
+            }
+            if prompt.files {
+                let input = prompt.input();
+                let named = input.rfind('/').map(|slash| &input[..=slash]);
+                // A relative path would depend on where the server runs.
+                let named = named.filter(|directory| directory.starts_with('/'));
+                let listed = prompt.listing.as_ref();
+                if named != listed.map(|listing| listing.directory.as_str()) {
+                    if let Some(request) = listed.and_then(|listing| listing.pending) {
+                        effects.push(Effect::CancelRead { request });
+                    }
+                    prompt.candidates.clear();
+                    prompt.listing = named.map(|directory| {
+                        self.next_request += 1;
+                        let request = RequestId(self.next_request);
+                        effects.push(Effect::ListDirectory {
+                            request,
+                            path: directory.into(),
+                        });
+                        Listing {
+                            directory: directory.to_owned(),
+                            pending: Some(request),
+                        }
+                    });
+                }
+            }
+            prompt.filter();
+        }
+    }
+
+    fn directory_listed(
+        &mut self,
+        request: RequestId,
+        result: Result<Vec<DirEntry>, String>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let found = self.sessions.iter_mut().find_map(|(&session, state)| {
+            let prompt = state.prompt.as_mut()?;
+            let pending = prompt.listing.as_ref()?.pending;
+            (pending == Some(request)).then_some((session, prompt))
+        });
+        let Some((session, prompt)) = found else {
+            return;
+        };
+        let listing = prompt.listing.as_mut().expect("it was found by it");
+        listing.pending = None;
+        match result {
+            Ok(mut entries) => {
+                entries.sort_by(|a, b| a.name.cmp(&b.name));
+                entries.truncate(CANDIDATES);
+                prompt.candidates = entries
+                    .into_iter()
+                    .map(|entry| {
+                        let slash = if entry.directory { "/" } else { "" };
+                        Candidate {
+                            text: entry.name + slash,
+                            note: String::new(),
+                        }
+                    })
+                    .collect();
+            }
+            Err(error) => {
+                let text = format!("cannot list {}: {error}", listing.directory);
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        prompt.filter();
+    }
+
+    /// Does what a command asked of the session's prompt.
+    fn act_on_prompt(&mut self, session: SessionId, then: Then, effects: &mut Vec<Effect>) {
+        // The same event may have changed the input since it was last matched.
+        self.refresh_prompts(effects);
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let user = state.user;
+        let Some(prompt) = state.prompt.as_mut() else {
+            return;
+        };
+        let count = prompt.matches();
+        // The selected candidate as it would be entered.
+        let chosen = prompt.selected().and_then(|selected| {
+            let text = &prompt.candidates_from(selected).next()?.text;
+            let directory = prompt.listing.as_ref().filter(|_| prompt.files);
+            let directory = directory.map_or("", |listing| &listing.directory);
+            Some(format!("{directory}{text}"))
+        });
+        match then {
+            Then::Select(by) => {
+                if count > 0 {
+                    // At most a few thousand, so neither conversion can fail.
+                    let at = prompt.selected.cast_signed() + by;
+                    prompt.selected = at.rem_euclid(count.cast_signed()).cast_unsigned();
+                }
+            }
+            Then::Insert => match chosen {
+                Some(chosen) => {
+                    self.next_group += 1;
+                    set_input(prompt, &chosen, user, self.next_group);
+                }
+                None => effects.push(no_match(session)),
+            },
+            Then::Accept { input } => {
+                let typed = prompt.input();
+                let value = match chosen.filter(|_| !input) {
+                    // Choosing a directory goes into it.
+                    Some(chosen) if prompt.files && chosen.ends_with('/') => {
+                        self.next_group += 1;
+                        set_input(prompt, &chosen, user, self.next_group);
+                        return;
+                    }
+                    Some(chosen) => chosen,
+                    None if prompt.files || prompt.candidates.iter().any(|c| c.text == typed) => {
+                        typed
+                    }
+                    None => {
+                        effects.push(no_match(session));
+                        return;
+                    }
+                };
+                let command = prompt.command.clone();
+                self.close_prompt(session, effects);
+                self.run(session, &command, Asked::Answer(&value), effects);
+            }
+        }
     }
 
     /// Stops waiting for a session's files, and for reads nobody else wants.
@@ -1012,12 +1373,17 @@ impl Editor {
             state.pending.clear();
         }
         state.pending.push(key);
-        match self.keymap.lookup(&state.pending) {
+        let above = state.prompt.as_ref().and(self.keymaps.get(MINIBUFFER));
+        let found = match above.map(|map| map.lookup(&state.pending)) {
+            Some(Lookup::Unbound) | None => self.keymap.lookup(&state.pending),
+            Some(found) => found,
+        };
+        match found {
             Lookup::Prefix => {}
             Lookup::Command(command) => {
                 let command = command.to_owned();
                 state.pending.clear();
-                self.run(session, &command, None, effects);
+                self.run(session, &command, Asked::Nothing, effects);
             }
             Lookup::Unbound => {
                 let keys = std::mem::take(&mut state.pending);
@@ -1025,7 +1391,7 @@ impl Editor {
                     Some(c) if keys.len() == 1 => {
                         let mut buffer = [0; 4];
                         let text = c.encode_utf8(&mut buffer);
-                        self.run(session, SELF_INSERT, Some(text), effects);
+                        self.run(session, SELF_INSERT, Asked::Typed(text), effects);
                     }
                     _ => {
                         state.typing = None;
@@ -1041,13 +1407,12 @@ impl Editor {
         }
     }
 
-    fn run(
-        &mut self,
-        session: SessionId,
-        name: &str,
-        input: Option<&str>,
-        effects: &mut Vec<Effect>,
-    ) {
+    fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
+        let (input, answer) = match asked {
+            Asked::Nothing => (None, None),
+            Asked::Typed(text) => (Some(text), None),
+            Asked::Answer(text) => (None, Some(text)),
+        };
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -1058,7 +1423,10 @@ impl Editor {
             });
             return;
         };
-        let buffer_id = state.window.buffer;
+        // A prompt takes everything while it is open.
+        let prompt = state.prompt.as_ref();
+        let prompting = prompt.is_some();
+        let buffer_id = prompt.map_or(state.window.buffer, |prompt| prompt.window.buffer);
         // Typing without interruption is undone a stretch at a time. Longer text,
         // such as a paste, stands alone.
         let one_character = input.is_some_and(|text| text.chars().count() == 1);
@@ -1085,21 +1453,32 @@ impl Editor {
             },
             |typing| typing.group,
         );
-        // Any command ends a run of line movements unless it carries it on.
-        let previous_goal = state.window.goal.take();
-        // Only a script is told of the other buffers.
-        let buffers = match command.run {
-            Run::Script => self
-                .buffers
-                .values()
-                .map(|open| open.name.clone())
-                .collect(),
-            Run::Rust(_) => Vec::new(),
+        // Only a script is told of the other buffers and the commands.
+        let (buffers, commands) = match command.run {
+            Run::Script => (
+                self.buffers
+                    .values()
+                    .map(|open| open.name.clone())
+                    .collect(),
+                self.registry
+                    .iter()
+                    .filter(|command| command.interactive)
+                    .map(|command| (command.name.clone(), command.description.clone()))
+                    .collect(),
+            ),
+            Run::Rust(_) => (Vec::new(), Vec::new()),
         };
-        let open = self
-            .buffers
-            .get_mut(&buffer_id)
-            .expect("a window shows an open buffer");
+        let (open, window) = match &mut state.prompt {
+            Some(prompt) => (&mut prompt.open, &mut prompt.window),
+            None => (
+                self.buffers
+                    .get_mut(&buffer_id)
+                    .expect("a window shows an open buffer"),
+                &mut state.window,
+            ),
+        };
+        // Any command ends a run of line movements unless it carries it on.
+        let previous_goal = window.goal.take();
         let run = match command.run {
             Run::Rust(run) => run,
             Run::Script => {
@@ -1125,10 +1504,12 @@ impl Editor {
                     snapshot,
                     selection: open
                         .buffer
-                        .selection(state.window.view)
+                        .selection(window.view)
                         .expect("a window's view is attached to its buffer")
                         .clone(),
                     buffers,
+                    commands,
+                    answer: answer.map(str::to_owned),
                 })));
                 return;
             }
@@ -1140,8 +1521,10 @@ impl Editor {
             input,
             buffer_id,
             open,
-            window: &mut state.window,
+            window,
             group,
+            prompting,
+            then: None,
             previous_goal,
             writes: &mut self.writes,
             next_request: &mut self.next_request,
@@ -1150,7 +1533,11 @@ impl Editor {
         if let Err(error) = run(&mut context) {
             context.message(error.0);
         }
+        let then = context.then.take();
         self.follow(session);
+        if let Some(then) = then {
+            self.act_on_prompt(session, then, effects);
+        }
     }
 
     fn open(&mut self, session: SessionId, path: PathBuf, effects: &mut Vec<Effect>) {
@@ -1431,9 +1818,33 @@ impl Editor {
                 recovery: None,
                 recovered: false,
                 copy: RecoveryCopy::default(),
+                private: false,
             },
         );
         id
+    }
+}
+
+/// Replaces a prompt's input, leaving the cursor after it. The change is the user's,
+/// to undo as one step.
+fn set_input(prompt: &mut Prompt, input: &str, user: u64, group: u64) {
+    let buffer = &mut prompt.open.buffer;
+    let changes = ChangeSet::replace(0..buffer.text().len(), input).expect("the whole text");
+    let transaction = Transaction {
+        view: Some(prompt.window.view),
+        selection: Some(Selection::cursor(input.len())),
+        group: Some(group),
+        ..Transaction::new(buffer.version(), changes, Origin::from(Author::User(user)))
+    };
+    buffer
+        .apply(transaction)
+        .expect("a change made for the text as it is fits");
+}
+
+fn no_match(session: SessionId) -> Effect {
+    Effect::Message {
+        session,
+        text: "No match".to_owned(),
     }
 }
 

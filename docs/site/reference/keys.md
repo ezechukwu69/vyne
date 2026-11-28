@@ -15,3 +15,17 @@ Example:
 ```scheme
 (bind-key "C-c u" "undo")
 ```
+
+## `bind-key-in`
+
+```scheme
+(bind-key-in keymap keys command)
+```
+
+Bind a key sequence in a keymap other than the global one. The keys of the "minibuffer" keymap apply while a prompt is open, before the global ones.
+
+Example:
+
+```scheme
+(bind-key-in "minibuffer" "C-j" "minibuffer-accept")
+```

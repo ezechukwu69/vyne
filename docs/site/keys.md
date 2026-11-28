@@ -52,6 +52,25 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `next-buffer` | `C-x <right>` | Show the buffer opened after this one, or the first after the last. |
 | `previous-buffer` | `C-x <left>` | Show the buffer opened before this one, or the last before the first. |
 
+## Prompts
+
+| Command | Keys | What it does |
+|---|---|---|
+| `execute-extended-command` | `M-x` | Run a command chosen by name. |
+| `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
+| `switch-to-buffer` | `C-x b` | Show a buffer chosen by name. |
+
+[Prompts](prompts.md) explains how to answer them. These keys apply while one is open,
+before the ones above:
+
+| Command | Keys | What it does |
+|---|---|---|
+| `minibuffer-accept` | `RET` | Answer the prompt with the selected candidate; on a directory, go into it. |
+| `minibuffer-accept-input` | `M-RET` | Answer the prompt with the input as it is, whatever is selected. |
+| `minibuffer-next-candidate` | `<down>`, `C-n` | Select the next candidate. |
+| `minibuffer-previous-candidate` | `<up>`, `C-p` | Select the previous candidate. |
+| `minibuffer-insert-candidate` | `TAB` | Make the input the selected candidate. |
+
 ## Session
 
 | Command | Keys | What it does |

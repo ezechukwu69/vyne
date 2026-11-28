@@ -23,6 +23,8 @@ pub struct Server {
     pub reports: mpsc::Receiver<Event>,
     /// Lines for the message areas not yet looked at.
     pub said: Vec<(SessionId, String)>,
+    /// The effects a server would carry out beyond running scripts and speaking.
+    pub asked: Vec<Effect>,
 }
 
 impl Server {
@@ -41,6 +43,7 @@ impl Server {
             scripts,
             reports,
             said: Vec::new(),
+            asked: Vec::new(),
         };
         // The built-in commands and keys are reported by the time the runtime is up.
         server.take_reports();
@@ -62,7 +65,7 @@ impl Server {
                 Effect::Message { session, text } => self.said.push((session, text)),
                 Effect::NotDefined { error } => panic!("{error}"),
                 Effect::NotBound { error } => panic!("{error}"),
-                _ => {}
+                other => self.asked.push(other),
             }
         }
     }

@@ -200,6 +200,36 @@ fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
 }
 
 #[test]
+fn prompts_are_printed_once_their_candidates_are_read() {
+    let d = Directory::new("prompt");
+    fs::write(d.0.join("notes"), "world\n").unwrap();
+    fs::write(d.0.join("other"), "there\n").unwrap();
+    // A name that would give the terminal orders.
+    fs::write(d.0.join("z\u{1b}[2J"), "").unwrap();
+    let said = d.attach(
+        &["notes"],
+        "key C-x C-f\nshow\ntext oth\nshow\nkey RET\nshow\n\
+         key C-x b\nshow\nkey C-g\nkey M-x\ntext undo-r\nshow\nkey C-g\nopen z\u{1b}[2J\nshow\n",
+    );
+    assert!(said.contains("z\u{fffd}[2J  line 1"), "{said}");
+    assert!(!said.contains('\u{1b}'), "{said:?}");
+    let directory = d.0.display();
+    let asked = format!("Find file: {directory}/  [1/");
+    assert!(said.contains(&asked), "{said}");
+    let narrowed = format!("Find file: {directory}/oth  [1/1]\n> other\n");
+    assert!(said.contains(&narrowed), "{said}");
+    assert!(said.contains("| there\n"), "{said}");
+    assert!(
+        said.contains("Switch to buffer:   [1/4]\n> *scratch*\n  *messages*\n  notes\n  other\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains("M-x undo-r  [1/1]\n> undo-redo  -- Redo the change you last undid"),
+        "{said}"
+    );
+}
+
+#[test]
 fn clients_that_start_at_once_share_one_server() {
     let d = Directory::new("race");
     let mut sessions: Vec<String> = thread::scope(|scope| {

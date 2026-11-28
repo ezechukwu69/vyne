@@ -27,7 +27,7 @@ changed, so a burst of keys does not build a view for each.
 | `server.rs` | The core thread, connections, requests and effects |
 | `view.rs` | The view of a session, from the editor's state |
 | `outbox.rs` | What waits to be sent to one client |
-| `files.rs` | Reading and saving, behind the `FileStore` trait |
+| `files.rs` | Reading, listing and saving, behind the `FileStore` trait |
 | `pool.rs` | Worker threads |
 | `recovery.rs` | [Recovery copies](recovery.md) of unsaved text |
 | `socket.rs` | The Unix socket |
@@ -51,6 +51,8 @@ Effects are matched exhaustively, and every read and write is answered, even if 
 panics: a write left unanswered would stop its buffer from ever saving again.
 
 - A file is known by its canonical path, with links followed, also when it does not exist.
+- A directory is listed for a [prompt](prompts.md#files), up to 10,000 entries. Names that
+  are not UTF-8 are left out.
 - Only regular files are opened. Reading goes in 1 MiB pieces and stops when cancelled.
 - Saving checks the file against the stamp taken when it was read or last written. A file
   changed since is left alone, and the user is told.
@@ -93,8 +95,8 @@ copies of the last round.
   later finds the latest in the view, until the session's next input, and all of them in
   `*messages*`.
 - There is no limit on the number of connections.
-- Reads that never return, as on a dead network file system, keep their thread. Four of
-  them stop further files from opening; editing and saving go on.
+- Reads and listings that never return, as on a dead network file system, keep their
+  thread. Four of them stop further files from opening; editing and saving go on.
 - Saving checks and then renames, so a change made by another program between the two is
   overwritten.
 - Saving by rename loses extended attributes and access control lists.

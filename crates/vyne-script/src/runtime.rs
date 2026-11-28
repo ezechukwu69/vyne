@@ -241,9 +241,26 @@ fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> E
     let theirs = Arc::clone(declared);
     engine.register_fn("%bind-key!", move |keys: String, command: String| {
         Key::sequence(&keys).map_err(|error| error.to_string())?;
-        lock(&theirs).bindings.push(Binding { keys, command });
+        lock(&theirs).bindings.push(Binding {
+            keymap: None,
+            keys,
+            command,
+        });
         Ok::<(), String>(())
     });
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%bind-key-in!",
+        move |keymap: String, keys: String, command: String| {
+            Key::sequence(&keys).map_err(|error| error.to_string())?;
+            lock(&theirs).bindings.push(Binding {
+                keymap: Some(keymap),
+                keys,
+                command,
+            });
+            Ok::<(), String>(())
+        },
+    );
 
     extend(&mut engine);
     for source in SOURCES {

@@ -41,7 +41,23 @@ for yours to end.
 ```
 
 Keys are written as in [Emacs](keys.md). Binding a sequence again replaces it. A
-sequence cannot also be the start of a longer one.
+sequence cannot also be the start of a longer one. `bind-key-in` binds keys that apply only
+somewhere: `"minibuffer"` is the keys of a prompt.
+
+## Asking
+
+A command that needs an answer asks, and is run again with it:
+
+```scheme
+(define-command "greet" "editing" "Greet somebody chosen from a list." "(greet cx)"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (if chosen
+        (message! cx (string-append "Hello, " chosen))
+        (prompt! cx "Greet: " "greet" (list "Ada" (list "Grace" "an admiral"))))))
+```
+
+`prompt-file!` asks for a file instead. See [prompts](reference/prompts.md).
 
 ## Key presses
 

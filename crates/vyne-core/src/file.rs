@@ -36,6 +36,14 @@ pub struct Loaded {
     pub recovery: Option<Text>,
 }
 
+/// One entry of a directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    /// Whether it is a directory, or a link to one.
+    pub directory: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct LoadedFile {
     pub text: Text,

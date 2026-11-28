@@ -5,10 +5,14 @@
 //! keeps one cannot read or act through it later.
 
 use std::ops::Range;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::Custom;
-use vyne_core::{Action, ChangeSet, Edit, ScriptCall, ScriptOutcome, Selection, SelectionRange};
+use vyne_core::{
+    Action, Candidate, Candidates, ChangeSet, Edit, PromptRequest, ScriptCall, ScriptOutcome,
+    Selection, SelectionRange,
+};
 
 const ENDED: &str = "this command has ended";
 
@@ -211,6 +215,82 @@ impl Context {
 
     pub(crate) fn discard_recovery(self) -> Result<(), String> {
         self.act(Action::DiscardRecovery)
+    }
+
+    pub(crate) fn prompt_answer(self) -> Result<Option<String>, String> {
+        self.with(|run| Ok(run.call.answer.clone()))
+    }
+
+    pub(crate) fn prompt(
+        self,
+        label: String,
+        command: String,
+        candidates: Vec<Vec<String>>,
+    ) -> Result<(), String> {
+        let candidates = candidates
+            .into_iter()
+            .map(|parts| match <[String; 2]>::try_from(parts) {
+                Ok([text, note]) => Ok(Candidate { text, note }),
+                Err(mut parts) if parts.len() == 1 => Ok(Candidate {
+                    text: parts.remove(0),
+                    note: String::new(),
+                }),
+                Err(_) => Err("a candidate is a text, or a list of a text and a note".to_owned()),
+            })
+            .collect::<Result<_, _>>()?;
+        self.act(Action::Prompt(Box::new(PromptRequest {
+            label,
+            command,
+            initial: String::new(),
+            candidates: Candidates::Listed(candidates),
+        })))
+    }
+
+    pub(crate) fn prompt_file(
+        self,
+        label: String,
+        command: String,
+        initial: String,
+    ) -> Result<(), String> {
+        self.act(Action::Prompt(Box::new(PromptRequest {
+            label,
+            command,
+            initial,
+            candidates: Candidates::Files,
+        })))
+    }
+
+    pub(crate) fn open_file(self, path: String) -> Result<(), String> {
+        if !Path::new(&path).is_absolute() {
+            return Err(format!("{path} is not an absolute path"));
+        }
+        self.act(Action::Open(path))
+    }
+
+    pub(crate) fn run_command(self, name: String) -> Result<(), String> {
+        self.act(Action::Run(name))
+    }
+
+    pub(crate) fn commands(self) -> Result<Vec<Vec<String>>, String> {
+        self.with(|run| {
+            let commands = run.call.commands.iter();
+            Ok(commands
+                .map(|(name, description)| vec![name.clone(), description.clone()])
+                .collect())
+        })
+    }
+
+    pub(crate) fn buffer_directory(self) -> Result<String, String> {
+        self.with(|run| {
+            let directory = run.call.path.as_deref().and_then(Path::parent);
+            let mut directory = directory.map_or_else(String::new, |directory| {
+                directory.to_string_lossy().into_owned()
+            });
+            if !directory.ends_with('/') {
+                directory.push('/');
+            }
+            Ok(directory)
+        })
     }
 
     pub(crate) fn disconnect(self) -> Result<(), String> {

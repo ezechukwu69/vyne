@@ -79,6 +79,19 @@ fn messages() -> Vec<ServerMessage> {
             keys: "C-x".into(),
             message: Some("Quit".into()),
             opening: Some("/f".into()),
+            prompt: Some(Prompt {
+                label: "M-x ".into(),
+                input: "un".into(),
+                cursor: 2,
+                candidates: vec![Candidate {
+                    text: "undo".into(),
+                    note: "Undo.".into(),
+                }],
+                first: 0,
+                selected: Some(0),
+                matches: 1,
+                loading: false,
+            }),
         })),
         ServerMessage::Message { text: "hi".into() },
         ServerMessage::Error {

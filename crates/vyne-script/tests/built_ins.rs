@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 12] = [
+const KEY_PRESS: [&str; 17] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -20,6 +20,11 @@ const KEY_PRESS: [&str; 12] = [
     "move-end-of-line",
     "beginning-of-buffer",
     "end-of-buffer",
+    "minibuffer-accept",
+    "minibuffer-accept-input",
+    "minibuffer-next-candidate",
+    "minibuffer-previous-candidate",
+    "minibuffer-insert-candidate",
 ];
 
 #[test]
@@ -28,7 +33,9 @@ fn every_command_is_documented_and_every_key_runs_one() {
     let registry = s.editor.registry();
     for command in registry.iter() {
         assert!(command.description.ends_with('.'), "{}", command.name);
-        assert_eq!(command.interactive, command.name != SELF_INSERT);
+        // Typing, and the keys of a prompt, are no use picked from a list.
+        let offered = command.name != SELF_INSERT && command.category != "prompts";
+        assert_eq!(command.interactive, offered, "{}", command.name);
         let rust = matches!(command.run, Run::Rust(_));
         assert_eq!(
             rust,
@@ -41,9 +48,21 @@ fn every_command_is_documented_and_every_key_runs_one() {
     for helper in helper_names() {
         assert!(registry.get(helper).is_some(), "{helper}");
     }
-    for (keys, command) in s.editor.keymap().bindings() {
+    for (_, keys, command) in bindings(&s.editor) {
         assert!(registry.get(command).is_some(), "{keys:?} runs {command}");
     }
+}
+
+/// Every binding, with the name of its keymap unless it is the global one.
+fn bindings(editor: &Editor) -> Vec<(Option<&str>, &[Key], &str)> {
+    let global = editor
+        .keymap()
+        .bindings()
+        .map(|(keys, to)| (None, keys, to));
+    let named = editor
+        .keymaps()
+        .flat_map(|(name, map)| map.bindings().map(move |(keys, to)| (Some(name), keys, to)));
+    global.chain(named).collect()
 }
 
 /// The user page lists every command with its keys.
@@ -52,12 +71,10 @@ fn the_documented_keys_are_the_bound_ones() {
     let page = include_str!("../../../docs/site/keys.md");
     let s = Server::new();
     for command in s.editor.registry().iter() {
-        let mut keys: Vec<String> = s
-            .editor
-            .keymap()
-            .bindings()
-            .filter(|&(_, bound)| bound == command.name)
-            .map(|(keys, _)| {
+        let mut keys: Vec<String> = bindings(&s.editor)
+            .into_iter()
+            .filter(|&(_, _, bound)| bound == command.name)
+            .map(|(_, keys, _)| {
                 let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
                 format!("`{}`", keys.join(" "))
             })
@@ -85,7 +102,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // Opening it may be remarked on.
         s.heard();
         let keys = Key::sequence(&command.example).unwrap();
-        let runs_it = s.editor.keymap().bindings().any(|(bound, name)| {
+        let runs_it = bindings(&s.editor).into_iter().any(|(_, bound, name)| {
             name == command.name && keys.windows(bound.len()).any(|part| part == bound)
         });
         assert!(
@@ -126,12 +143,12 @@ fn in_rust(scheme: &Editor) -> Editor {
             runs: Runs::Helper(command.name.clone()),
         })
         .collect();
-    let bindings = scheme
-        .keymap()
-        .bindings()
-        .map(|(keys, command)| {
+    let bindings = bindings(scheme)
+        .into_iter()
+        .map(|(keymap, keys, command)| {
             let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
             Binding {
+                keymap: keymap.map(str::to_owned),
                 keys: keys.join(" "),
                 command: command.to_owned(),
             }

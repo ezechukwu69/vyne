@@ -56,10 +56,11 @@ loses nothing.
 | `running` | The script command that the session's input is waiting for |
 | `opening` | The file being read to be shown |
 | `keys` | The keys of a sequence not yet complete |
+| `prompt` | The [prompt](prompts.md#the-view) the session is asked, with a page of candidates |
 
-A client knows that what it sent has taken effect when `seen` has reached its number and
-neither `running` nor `opening` is set. A command that saves a file may still be
-writing: its message follows.
+A client knows that what it sent has taken effect when `seen` has reached its number,
+neither `running` nor `opening` is set and no prompt is `loading`. A command that saves a
+file may still be writing: its message follows.
 
 A `TextWindow` carries only the lines the window shows, never the whole buffer. Positions
 are a line and a byte offset in it. A line longer than the server's limit is sent in part:
@@ -78,8 +79,8 @@ state, not fonts, colours or pixels, so a terminal client can draw them too.
 - Only whole views are sent. Each key press sends the visible lines again.
 - A scroll position is a whole line. A client may draw offset within a line itself, but
   the protocol cannot hold or restore that offset yet.
-- The one element is a text window: no mode line, prompt or splits yet. The message area
-  is a field of the view, not an element.
+- The one element is a text window: no mode line or splits yet. The message area and the
+  prompt are fields of the view, not elements.
 - `Capabilities` lists the elements a client can draw, and the server does not yet read
   it.
 

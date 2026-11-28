@@ -14,7 +14,7 @@ the code and output behind them.
 | [0007](0007-per-author-undo.md) | Undo belongs to its author | Accepted (chosen by the project owner; conflict rules open to revision) |
 | [0008](0008-command-registry.md) | The command registry lives in the core | Superseded in part by 0009 |
 | [0009](0009-features-in-scheme.md) | Features are written in Scheme over Rust helpers | Boundary accepted (required by the project owner); execution design to be proven |
-| [0010](0010-state-between-keys.md) | State between keys lives in the core | Proposed |
+| [0010](0010-state-between-keys.md) | State between keys lives in the core | Proposed; partly proven by the minibuffer |
 
 ## Reproducing the evidence
 

@@ -41,6 +41,17 @@ const KEYS: [(&str, &str); 26] = [
     ("C-x C-c", "save-buffers-kill-client"),
 ];
 
+/// The keys of a prompt.
+const PROMPT_KEYS: [(&str, &str); 7] = [
+    ("RET", "minibuffer-accept"),
+    ("M-RET", "minibuffer-accept-input"),
+    ("C-n", "minibuffer-next-candidate"),
+    ("<down>", "minibuffer-next-candidate"),
+    ("C-p", "minibuffer-previous-candidate"),
+    ("<up>", "minibuffer-previous-candidate"),
+    ("TAB", "minibuffer-insert-candidate"),
+];
+
 /// An editor with every command the core can run itself, under Emacs keys.
 pub fn fresh() -> Editor {
     let mut editor = Editor::new();
@@ -54,9 +65,12 @@ pub fn fresh() -> Editor {
             runs: Runs::Helper(name.to_owned()),
         })
         .collect();
-    let bindings = KEYS
-        .iter()
-        .map(|&(keys, command)| Binding {
+    let global = KEYS.iter().map(|&bound| (None, bound));
+    let prompt = PROMPT_KEYS.iter().map(|&bound| (Some(MINIBUFFER), bound));
+    let bindings = global
+        .chain(prompt)
+        .map(|(keymap, (keys, command))| Binding {
+            keymap: keymap.map(str::to_owned),
             keys: keys.to_owned(),
             command: command.to_owned(),
         })

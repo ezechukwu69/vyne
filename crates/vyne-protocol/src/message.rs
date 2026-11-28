@@ -107,6 +107,36 @@ pub struct View {
     pub message: Option<String>,
     /// The file being read to be shown, if one is.
     pub opening: Option<String>,
+    /// The question the session is being asked, shown below the windows. While there is
+    /// one, input goes to it.
+    pub prompt: Option<Prompt>,
+}
+
+/// A question and what has been entered in answer, with a page of the candidates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prompt {
+    /// Shown before the input.
+    pub label: String,
+    pub input: String,
+    /// The cursor's place in `input`, in bytes.
+    pub cursor: u64,
+    /// The candidates from number `first` on of those that match, a page of them.
+    pub candidates: Vec<Candidate>,
+    /// Counting from zero.
+    pub first: u64,
+    /// The number of the selected candidate, which is among `candidates`.
+    pub selected: Option<u64>,
+    /// How many candidates match.
+    pub matches: u64,
+    /// Whether candidates are still being read.
+    pub loading: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Candidate {
+    pub text: String,
+    /// What to show beside it, possibly nothing.
+    pub note: String,
 }
 
 /// A part of the interface. Clients draw elements and decide nothing about which

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_core::{DirEntry, Expect, FileStamp, WriteError};
 use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, View};
 use vyne_server::{Cancel, FileStore, Options, Server};
 
@@ -73,6 +73,10 @@ impl FileStore for Files {
         }
         let line = "A line of ordinary length, such as source code has.\n";
         Ok((path.into(), Some(line.repeat(10_000).into_bytes())))
+    }
+
+    fn list(&self, _: &Path, _: &Cancel) -> Result<Vec<DirEntry>, String> {
+        Ok(Vec::new())
     }
 
     fn write(&self, _: &Path, contents: &[u8], _: Expect) -> Result<FileStamp, WriteError> {

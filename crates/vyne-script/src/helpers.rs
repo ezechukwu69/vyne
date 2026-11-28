@@ -100,6 +100,27 @@ helpers! {
     Context::discard_recovery => "discard-recovery!", "files", "cx",
         "Remove the text an earlier run kept for the buffer's file.",
         "(discard-recovery! cx)";
+    Context::prompt => "%prompt!", "prompts", "cx label command candidates",
+        "Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.",
+        "(%prompt! cx \"Colour: \" \"pick-colour\" (list (list \"red\")))";
+    Context::prompt_file => "prompt-file!", "prompts", "cx label command initial",
+        "Ask the user for a file, beginning with an input such as a directory ending with /, and completing the names in the directory it has reached. The command named is then run, and prompt-answer gives it the path, which need not exist.",
+        "(prompt-file! cx \"Find file: \" \"find-file\" (buffer-directory cx))";
+    Context::prompt_answer => "prompt-answer", "prompts", "cx",
+        "Return what the user answered if the command was run to receive the answer to a prompt, and #f otherwise.",
+        "(prompt-answer cx)";
+    Context::open_file => "open-file!", "files", "cx path",
+        "Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.",
+        "(open-file! cx \"/etc/hosts\")";
+    Context::buffer_directory => "buffer-directory", "files", "cx",
+        "Return the directory of the buffer's file, ending with /, or / if it has no file.",
+        "(buffer-directory cx)";
+    Context::commands => "command-list", "commands", "cx",
+        "Return the commands offered to users, each as a list of its name and description.",
+        "(message! cx (car (car (command-list cx))))";
+    Context::run_command => "run-command!", "commands", "cx name",
+        "Run a command by name after this one, as if the user had run it. If a command asks twice, the last one counts.",
+        "(run-command! cx \"end-of-buffer\")";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

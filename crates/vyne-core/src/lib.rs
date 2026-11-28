@@ -14,6 +14,7 @@ mod format;
 mod history;
 mod key;
 mod keymap;
+mod prompt;
 mod script;
 mod selection;
 mod text;
@@ -28,11 +29,12 @@ pub use editor::{
     BufferId, Context, Editor, Effect, Event, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer,
     RequestId, SELF_INSERT, Session, SessionId, Window,
 };
-pub use file::{Expect, FileStamp, Loaded, LoadedFile, WriteError};
+pub use file::{DirEntry, Expect, FileStamp, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
+pub use prompt::{CANDIDATES, Candidate, Candidates, MINIBUFFER, Prompt, PromptRequest};
 pub use script::{Action, Binding, Definition, Runs, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
 pub use text::Text;

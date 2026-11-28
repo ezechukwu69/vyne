@@ -35,6 +35,27 @@
 (define (bind-key keys command)
   (%bind-key! keys command))
 
+(%document! "bind-key-in"
+            "keys"
+            "keymap keys command"
+            "Bind a key sequence in a keymap other than the global one. The keys of the \"minibuffer\" keymap apply while a prompt is open, before the global ones."
+            "(bind-key-in \"minibuffer\" \"C-j\" \"minibuffer-accept\")")
+
+(define (bind-key-in keymap keys command)
+  (%bind-key-in! keymap keys command))
+
+(%document! "prompt!"
+            "prompts"
+            "cx label command candidates"
+            "Ask the user to choose among candidates, each a string, or a list of a string and a note shown beside it. When one is chosen the command named is run, and prompt-answer gives it the choice."
+            "(prompt! cx \"Colour: \" \"pick-colour\" (list \"red\" (list \"blue\" \"calm\")))")
+
+(define (prompt! cx label command candidates)
+  (%prompt! cx label command
+            (map (lambda (candidate)
+                   (if (string? candidate) (list candidate) candidate))
+                 candidates)))
+
 (define (%run-command name context)
   (let ([procedure (hash-try-get %commands name)])
     (if procedure

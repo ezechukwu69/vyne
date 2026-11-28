@@ -173,7 +173,8 @@ fn main() -> ExitCode {
     match run(asked, socket) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure { why, code }) => {
-            eprintln!("vyne: {why}");
+            // It may name files, whose names could give the terminal orders.
+            eprintln!("vyne: {}", attach::printable(&why));
             ExitCode::from(code)
         }
     }

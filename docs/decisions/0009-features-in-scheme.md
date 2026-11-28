@@ -79,13 +79,18 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
 
 - The Scheme runtime moves from M2 to the start of M1, with the patched `steel-core`
   that decision 0001 requires.
-- Vyne's commands and keys are declared in Scheme (`commands.scm`). Twelve, those of
-  typing, moving and deleting, run Rust helpers: the key-press exception above. With
-  them stays the column that vertical movement aims for, which a script command cannot
+- Vyne's commands and keys are declared in Scheme (`commands.scm`). Those of typing,
+  moving, deleting and answering a prompt run Rust helpers: the key-press exception above.
+  With them stays the column that vertical movement aims for, which a script command cannot
   set. Undo, redo, save, quit and disconnect are written in Scheme and so can be
   delayed as any Scheme command can. Latency of both kinds is [measured below](#latency).
 - Also in Rust, for the same reason: keeping the cursor in view, which follows every
   command.
+- Also in Rust: matching and selecting a [prompt's](../features/prompts.md) candidates,
+  which follows every key typed in one. Matching 10,000 file names took under 0.5 ms a key
+  (release build, Apple M2; measured once, not in CI). The cost of this exception is that
+  Scheme cannot yet change how candidates are matched or laid out; M2's completion
+  interface has to give it that.
 - Also in Rust: the [message area and the messages buffer](../features/state-machine.md#messages).
   Rust helpers raise messages such as `Beginning of buffer` with no Scheme in the path,
   and keeping them must not delay those keys. Scheme says what to show with `message!` and

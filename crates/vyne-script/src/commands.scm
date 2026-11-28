@@ -128,8 +128,11 @@
   (define here (buffer-name cx))
   (define (place rest at)
     (if (equal? (car rest) here) at (place (cdr rest) (+ at 1))))
-  (define there (+ (place names 0) step (length names)))
-  (show-buffer! cx (list-ref names (modulo there (length names)))))
+  (if (member here names)
+      (let ([there (+ (place names 0) step (length names))])
+        (show-buffer! cx (list-ref names (modulo there (length names)))))
+      ;; A prompt's input is none of them.
+      (message! cx "A prompt has no neighbouring buffer")))
 
 (define-command "next-buffer" "buffers"
   "Show the buffer opened after this one, or the first after the last."
@@ -142,6 +145,73 @@
   "C-x <left>"
   (lambda (cx) (%show-neighbouring-buffer cx -1)))
 (bind-key "C-x <left>" "previous-buffer")
+
+;; Commands that ask something run again with the answer.
+
+(define-command "execute-extended-command" "commands"
+  "Run a command chosen by name."
+  "M-x"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (if chosen
+        (run-command! cx chosen)
+        (prompt! cx "M-x " "execute-extended-command" (command-list cx)))))
+(bind-key "M-x" "execute-extended-command")
+
+(define-command "switch-to-buffer" "buffers"
+  "Show a buffer chosen by name."
+  "C-x b RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (define here (buffer-name cx))
+    (if chosen
+        (show-buffer! cx chosen)
+        ;; The others first, so that RET alone goes to another buffer.
+        (prompt! cx "Switch to buffer: " "switch-to-buffer"
+                 (append (filter (lambda (name) (not (equal? name here))) (buffer-names cx))
+                         (list here))))))
+(bind-key "C-x b" "switch-to-buffer")
+
+(define-command "find-file" "files"
+  "Show a file chosen by its path, creating it when first saved if it is not there."
+  "C-x C-f C-g"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (if chosen
+        (open-file! cx chosen)
+        (prompt-file! cx "Find file: " "find-file" (buffer-directory cx)))))
+(bind-key "C-x C-f" "find-file")
+
+;; The keys of a prompt. Choosing runs Rust helpers, so that it never waits.
+(define (in-prompt name description example)
+  (define-helper-command name name "prompts" description example #f))
+
+(in-prompt "minibuffer-accept"
+  "Answer the prompt with the selected candidate; on a directory, go into it."
+  "C-x b RET")
+(bind-key-in "minibuffer" "RET" "minibuffer-accept")
+
+(in-prompt "minibuffer-accept-input"
+  "Answer the prompt with the input as it is, whatever is selected."
+  "C-x C-f x M-RET")
+(bind-key-in "minibuffer" "M-RET" "minibuffer-accept-input")
+
+(in-prompt "minibuffer-next-candidate"
+  "Select the next candidate."
+  "C-x b C-n C-g")
+(bind-key-in "minibuffer" "C-n" "minibuffer-next-candidate")
+(bind-key-in "minibuffer" "<down>" "minibuffer-next-candidate")
+
+(in-prompt "minibuffer-previous-candidate"
+  "Select the previous candidate."
+  "C-x b C-p C-g")
+(bind-key-in "minibuffer" "C-p" "minibuffer-previous-candidate")
+(bind-key-in "minibuffer" "<up>" "minibuffer-previous-candidate")
+
+(in-prompt "minibuffer-insert-candidate"
+  "Make the input the selected candidate."
+  "C-x b TAB C-g")
+(bind-key-in "minibuffer" "TAB" "minibuffer-insert-candidate")
 
 (define-command "keyboard-quit" "session"
   "Cancel: drop extra cursors and selections."

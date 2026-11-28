@@ -28,7 +28,7 @@ command per line:
 | `text Hello` | Enters text |
 | `run undo` | Runs a command by name |
 | `open other.txt` | Shows another file |
-| `show` | Prints the window |
+| `show` | Prints the window, and any [prompt](prompts.md) below it |
 | `resize 40`, `scroll -10` | Sets the window's height; scrolls |
 | `detach` | Leaves, keeping the session. So does the end of input |
 | `end` | Ends the session |

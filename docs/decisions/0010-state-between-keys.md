@@ -1,7 +1,7 @@
 # 0010: State between keys lives in the core
 
-Date: 2026-11-28. Status: proposed. To be proven by the minibuffer and incremental
-search in M1.
+Date: 2026-11-28. Status: proposed. Partly proven by the
+[minibuffer](../features/prompts.md); incremental search in M1 is to prove the rest.
 
 ## Question
 
@@ -28,6 +28,14 @@ it.
 - A view shows an active prompt as an element below the windows, which clients draw
   and never lay out themselves.
 - Closing a session drops its state.
+
+## So far
+
+- A prompt works as above, with candidates from a fixed list or a directory. It has no
+  command to run after its text changes.
+- There is one named keymap, `minibuffer`, in effect while a prompt is open. There is no
+  stack of them.
+- There are no named values.
 
 ## Open
 

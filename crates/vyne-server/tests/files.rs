@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::Directory;
-use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_core::{DirEntry, Expect, FileStamp, WriteError};
 use vyne_server::{Cancel, FileStore, LocalFiles, canonical};
 
 fn read(path: &str) -> Result<(PathBuf, Option<Vec<u8>>), String> {
@@ -58,6 +58,40 @@ fn a_file_has_one_name_whether_or_not_it_exists() {
     assert_eq!(name("to-later").unwrap(), d.0.join("sub/later"));
     assert!(name("round").is_err());
     assert!(name("sub/none/..").is_err());
+}
+
+#[test]
+fn a_directory_is_listed_with_links_taken_for_what_they_lead_to() {
+    let d = Directory::new();
+    fs::create_dir(d.0.join("sub")).unwrap();
+    d.file("plain", "x");
+    d.file(".hidden", "x");
+    symlink("sub", d.0.join("to-sub")).unwrap();
+    symlink("plain", d.0.join("to-plain")).unwrap();
+    symlink("nowhere", d.0.join("to-nowhere")).unwrap();
+    let list = |path: &str| LocalFiles.list(Path::new(path), &Cancel::default());
+    let mut found = list(&d.path("")).unwrap();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    let expected = [
+        (".hidden", false),
+        ("plain", false),
+        ("sub", true),
+        ("to-nowhere", false),
+        ("to-plain", false),
+        ("to-sub", true),
+    ];
+    let expected = expected.map(|(name, directory)| DirEntry {
+        name: name.to_owned(),
+        directory,
+    });
+    assert_eq!(found, expected);
+    // A directory yet to be made has nothing in it.
+    assert_eq!(list(&d.path("none/")).unwrap(), []);
+    assert!(list(&d.path("plain")).is_err());
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let cancelled = LocalFiles.list(&d.0, &cancel);
+    assert_eq!(cancelled.unwrap_err(), "cancelled");
 }
 
 #[test]

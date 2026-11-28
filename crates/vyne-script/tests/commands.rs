@@ -319,6 +319,8 @@ fn every_documented_example_runs() {
             command: name.clone(),
         });
         s.settle();
+        // Out of any prompt the example opened, so that the next sees the text.
+        s.press(A, "C-g");
         let failed: Vec<String> = s
             .heard()
             .into_iter()
@@ -326,4 +328,159 @@ fn every_documented_example_runs() {
             .collect();
         assert!(failed.is_empty(), "{}: {failed:?}", function.name);
     }
+}
+
+/// The candidates of A's prompt, each as its text and note.
+fn offered(s: &Server) -> Vec<(String, String)> {
+    let prompt = s.editor.session(A).unwrap().prompt().expect("a prompt");
+    let candidates = prompt.candidates_from(0);
+    candidates
+        .map(|candidate| (candidate.text.clone(), candidate.note.clone()))
+        .collect()
+}
+
+fn names(s: &Server) -> Vec<String> {
+    offered(s).into_iter().map(|(text, _)| text).collect()
+}
+
+fn label_and_input(s: &Server) -> Option<(String, String)> {
+    let prompt = s.editor.session(A).unwrap().prompt()?;
+    Some((prompt.label().to_owned(), prompt.input()))
+}
+
+#[test]
+fn any_command_offered_to_users_is_run_by_name() {
+    let mut s = Server::new();
+    s.enter(A, "ab");
+    s.run("C-a M-x");
+    assert_eq!(label_and_input(&s), Some(("M-x ".into(), String::new())));
+    let offered = offered(&s);
+    let note = |name: &str| {
+        let found = offered.iter().find(|(text, _)| text == name);
+        found.map(|(_, note)| note.as_str())
+    };
+    assert_eq!(
+        note("undo"),
+        Some("Undo your latest change in this buffer.")
+    );
+    // Typing and a prompt's own keys are no use picked from a list.
+    assert_eq!(note("self-insert-command"), None);
+    assert_eq!(note("minibuffer-accept"), None);
+    s.enter(A, "end-of-buf");
+    s.run("RET");
+    assert_eq!(label_and_input(&s), None);
+    assert_eq!(s.selection(), [(2, 2)]);
+
+    // One that asks something asks it.
+    s.run("M-x");
+    s.enter(A, "switch-to-buffer");
+    s.run("RET");
+    assert_eq!(label_and_input(&s).unwrap().0, "Switch to buffer: ");
+}
+
+#[test]
+fn a_prompt_has_no_neighbouring_buffer() {
+    let mut s = Server::new();
+    s.run("M-x C-x <right>");
+    assert_eq!(s.heard(), ["A prompt has no neighbouring buffer"]);
+    assert!(label_and_input(&s).is_some());
+}
+
+#[test]
+fn buffers_are_switched_by_name_the_current_one_offered_last() {
+    let mut s = Server::new();
+    s.open(A, "/d/one", "1");
+    s.run("C-x b");
+    assert_eq!(names(&s), ["*scratch*", "*messages*", "one"]);
+    s.run("RET");
+    assert_eq!(s.text(), "");
+    s.run("C-x b");
+    assert_eq!(names(&s).last().unwrap(), "*scratch*");
+    s.enter(A, "one");
+    s.run("RET");
+    assert_eq!(s.text(), "1");
+    assert_eq!(s.heard(), Vec::<String>::new());
+}
+
+#[test]
+fn files_are_found_from_the_directory_of_the_buffer() {
+    let mut s = Server::new();
+    s.run("C-x C-f");
+    assert_eq!(
+        label_and_input(&s),
+        Some(("Find file: ".into(), "/".into()))
+    );
+    s.run("C-g");
+    s.open(A, "/d/one", "1");
+    s.asked.clear();
+    s.run("C-x C-f");
+    assert_eq!(label_and_input(&s).unwrap().1, "/d/");
+    let [Effect::ListDirectory { request, ref path }] = s.asked[..] else {
+        panic!("{:?}", s.asked);
+    };
+    assert_eq!(path.to_str(), Some("/d/"));
+    let entries = vec![DirEntry {
+        name: "two".to_owned(),
+        directory: false,
+    }];
+    s.send(Event::DirectoryListed {
+        request,
+        result: Ok(entries),
+    });
+    s.asked.clear();
+    s.run("RET");
+    let read = s.asked.iter().find_map(|effect| match effect {
+        Effect::ReadFile { path, .. } => path.to_str(),
+        _ => None,
+    });
+    assert_eq!(read, Some("/d/two"), "{:?}", s.asked);
+}
+
+#[test]
+fn a_command_asks_with_candidates_of_its_own() {
+    let mut s = Server::new();
+    s.command(
+        "colour",
+        "C-t",
+        "(if (prompt-answer cx)
+             (message! cx (prompt-answer cx))
+             (prompt! cx \"Colour: \" \"colour\" (list \"red\" (list \"blue\" \"calm\"))))",
+    );
+    s.run("C-t");
+    let expected = [("red", ""), ("blue", "calm")];
+    assert_eq!(
+        offered(&s),
+        expected.map(|(text, note)| (text.to_owned(), note.to_owned()))
+    );
+    s.run("C-n RET");
+    assert_eq!(s.heard(), ["blue"]);
+
+    s.command(
+        "wrong",
+        "C-o",
+        "(prompt! cx \"Colour: \" \"colour\" (list (list \"a\" \"b\" \"c\")))",
+    );
+    s.run("C-o");
+    let heard = s.heard();
+    assert!(heard[0].contains("a candidate is a text"), "{heard:?}");
+    assert_eq!(label_and_input(&s), None);
+
+    s.command("far", "C-v", "(open-file! cx \"near\")");
+    s.run("C-v");
+    let heard = s.heard();
+    assert!(heard[0].contains("not an absolute path"), "{heard:?}");
+}
+
+#[test]
+fn keys_are_bound_for_prompts_alone() {
+    let mut s = Server::new();
+    s.eval("(bind-key-in \"minibuffer\" \"C-j\" \"minibuffer-accept\")")
+        .unwrap();
+    s.run("C-j");
+    assert_eq!(s.heard(), ["C-j is undefined"]);
+    s.run("C-x b C-j");
+    assert_eq!(label_and_input(&s), None);
+    assert_eq!(s.heard(), Vec::<String>::new());
+    let error = s.eval("(bind-key-in \"minibuffer\" \"nonsense\" \"undo\")");
+    assert!(error.is_err(), "{error:?}");
 }

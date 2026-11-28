@@ -103,6 +103,12 @@ discard recovered text). It names no author, view or buffer: the core takes thos
 - A script command does not join or keep a run of vertical movement: the next
   `next-line` starts from the cursor's column.
 
+## Prompts
+
+A session may hold one [prompt](prompts.md). While it does, `run` works on the prompt's
+input instead of the window's buffer, and `finish_script` applies an outcome to whichever
+the command was given.
+
 ## Messages
 
 Every `Effect::Message` is also kept in two places, both plain state in the core:
@@ -170,8 +176,8 @@ with `AutoSave` and `AutoSaved`.
   server cannot send it; whatever lets agents send it must check what they claim.
 - A script that never answers leaves its session waiting until the user presses
   `C-g`. Nothing times it out.
-- No window splits, minibuffer or search yet. Long lines are not
-  scrolled sideways: the server sends the part around the cursor.
+- No window splits or search yet. Long lines are not scrolled sideways: the server sends
+  the part around the cursor.
 - Effects report buffers added and text changed, but not selections that moved or
   whether a buffer is modified. The server builds views from the editor's state instead.
 

@@ -8,6 +8,7 @@ development and not yet usable.
 - [Running Vyne](running.md): the server and the command-line client
 - [Editing](editing.md): files, recovery, selections, undo and redo
 - [Commands and keys](keys.md): what the built-in commands do
+- [Prompts](prompts.md): running commands and finding buffers and files
 - [Scheme](scheme.md): how commands are written
 
 ## Scheme function reference

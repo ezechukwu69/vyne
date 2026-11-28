@@ -220,5 +220,9 @@ now tested.
 - The documentation rule holds for helpers in the list and for commands. A function
   made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.
+- **One unexplained hang.** On 2026-11-28, in the eighth of fifteen repeated test runs, a
+  soak round did not finish within 120 s. 60 further runs of the soak alone all passed. The
+  test builds its own engine, and the script thread and Steel copies had not changed.
+  Nothing shows what hung. If it recurs, sample the process before ending it.
 - Latency through this host has been
   [measured](../decisions/0009-features-in-scheme.md#latency) on one machine only.

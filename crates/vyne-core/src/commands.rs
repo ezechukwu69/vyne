@@ -5,7 +5,7 @@ use std::ops::Range;
 use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, CommandFn};
-use crate::editor::{self, Context, Effect, SELF_INSERT};
+use crate::editor::{self, Context, Effect, SELF_INSERT, Then};
 use crate::history::Author;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
@@ -13,7 +13,7 @@ use crate::text::Text;
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 18] = [
+const HELPERS: [(&str, CommandFn); 23] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -32,6 +32,11 @@ const HELPERS: [(&str, CommandFn); 18] = [
     ("save-buffer-anyway", save_anyway),
     ("keyboard-quit", quit),
     ("save-buffers-kill-client", leave),
+    ("minibuffer-accept", accept),
+    ("minibuffer-accept-input", accept_input),
+    ("minibuffer-next-candidate", next_candidate),
+    ("minibuffer-previous-candidate", previous_candidate),
+    ("minibuffer-insert-candidate", insert_candidate),
 ];
 
 /// The helper of this name.
@@ -333,6 +338,26 @@ fn next_line(context: &mut Context<'_>) -> Result<(), CommandError> {
 
 fn previous_line(context: &mut Context<'_>) -> Result<(), CommandError> {
     vertical(context, false)
+}
+
+fn accept(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then(Then::Accept { input: false })
+}
+
+fn accept_input(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then(Then::Accept { input: true })
+}
+
+fn next_candidate(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then(Then::Select(1))
+}
+
+fn previous_candidate(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then(Then::Select(-1))
+}
+
+fn insert_candidate(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then(Then::Insert)
 }
 
 fn quit(context: &mut Context<'_>) -> Result<(), CommandError> {

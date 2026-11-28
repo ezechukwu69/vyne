@@ -2,6 +2,20 @@
 
 # Scheme functions: files
 
+## `buffer-directory`
+
+```scheme
+(buffer-directory cx)
+```
+
+Return the directory of the buffer's file, ending with /, or / if it has no file.
+
+Example:
+
+```scheme
+(buffer-directory cx)
+```
+
 ## `discard-recovery!`
 
 ```scheme
@@ -14,6 +28,20 @@ Example:
 
 ```scheme
 (discard-recovery! cx)
+```
+
+## `open-file!`
+
+```scheme
+(open-file! cx path)
+```
+
+Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.
+
+Example:
+
+```scheme
+(open-file! cx "/etc/hosts")
 ```
 
 ## `recover!`
