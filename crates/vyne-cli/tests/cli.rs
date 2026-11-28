@@ -230,6 +230,31 @@ fn prompts_are_printed_once_their_candidates_are_read() {
 }
 
 #[test]
+fn text_is_killed_and_yanked_through_the_client() {
+    let d = Directory::new("kill");
+    fs::write(d.0.join("notes"), "alpha beta\ngamma\ndelta\n").unwrap();
+    // The first line goes with its break, and comes back at the end.
+    let input = "key C-k C-k\nshow\nkey M-> C-y\nshow\n";
+    let printed = d.attach(&["notes"], input);
+    assert!(
+        printed.contains("line 1 of 3, column 0\n| gamma\n| delta\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("| gamma\n| delta\n| alpha beta\n"),
+        "{printed}"
+    );
+    // A word picked out with the mark moves to where the cursor goes next.
+    let input = "key M-< C-SPC M-f C-w\nkey M-f C-y\nresize 3\nkey C-v\nshow\nend\n";
+    let printed = d.attach(&["--session", "1"], input);
+    // Scrolled a line down, with the word after "delta".
+    assert!(
+        printed.contains("line 2 of 4, column 10\n| deltagamma\n| alpha beta\n| \n"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn clients_that_start_at_once_share_one_server() {
     let d = Directory::new("race");
     let mut sessions: Vec<String> = thread::scope(|scope| {

@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 17] = [
+const KEY_PRESS: [&str; 22] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -25,6 +25,11 @@ const KEY_PRESS: [&str; 17] = [
     "minibuffer-next-candidate",
     "minibuffer-previous-candidate",
     "minibuffer-insert-candidate",
+    "forward-word",
+    "backward-word",
+    "scroll-up-command",
+    "scroll-down-command",
+    "insert-tab",
 ];
 
 #[test]
@@ -99,6 +104,12 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // The commands about recovered text need there to be some.
         let kept = command.name.contains("recover").then_some("kept");
         open_with(&mut s.editor, A, "/example", "", kept);
+        // A window this small gives the examples that scroll somewhere to go.
+        let viewport = Event::Viewport {
+            session: A,
+            rows: 2,
+        };
+        assert!(s.editor.handle(viewport).is_empty());
         // Opening it may be remarked on.
         s.heard();
         let keys = Key::sequence(&command.example).unwrap();

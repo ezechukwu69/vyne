@@ -2,6 +2,34 @@
 
 # Scheme functions: selections
 
+## `mark`
+
+```scheme
+(mark cx)
+```
+
+Return the positions marked in the buffer, one for each cursor that set them, or #f if none are.
+
+Example:
+
+```scheme
+(mark cx)
+```
+
+## `mark-active?`
+
+```scheme
+(mark-active? cx)
+```
+
+Return whether moving selects from the mark.
+
+Example:
+
+```scheme
+(mark-active? cx)
+```
+
 ## `primary-selection`
 
 ```scheme
@@ -42,4 +70,32 @@ Example:
 
 ```scheme
 (map (lambda (range) (car (cdr range))) (selections cx))
+```
+
+## `set-mark!`
+
+```scheme
+(set-mark! cx positions)
+```
+
+Mark positions in the buffer, given in the text as it is after the command's edits.
+
+Example:
+
+```scheme
+(set-mark! cx (list 0))
+```
+
+## `set-mark-active!`
+
+```scheme
+(set-mark-active! cx active)
+```
+
+Say whether moving is to select from the mark. A command that changes the text ends it unless it says otherwise.
+
+Example:
+
+```scheme
+(set-mark-active! cx #t)
 ```

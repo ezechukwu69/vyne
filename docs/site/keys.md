@@ -21,6 +21,24 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u` | Undo your latest change in this buffer. |
 | `undo-redo` | `C-M-_` | Redo the change you last undid in this buffer. |
+| `insert-tab` | `TAB` | Insert a tab at every cursor. |
+
+## Selecting, killing and yanking
+
+[Killing and yanking](killing.md) explains how these work together.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `set-mark-command` | `C-@`, `C-SPC` | Mark the places of the cursors, and select from them as you move; again, to stop. |
+| `exchange-point-and-mark` | `C-x C-x` | Put the cursor where the mark is and the mark where the cursor was, selecting between. |
+| `mark-whole-buffer` | `C-x h` | Select the whole buffer, with the cursor at its start. |
+| `kill-line` | `C-k` | Remove the rest of the line, or the line break if only blanks are left before it. |
+| `kill-word` | `M-d` | Remove from each cursor to the end of the word after it. |
+| `backward-kill-word` | `M-DEL` | Remove from each cursor back to the start of the word before it. |
+| `kill-region` | `C-w` | Remove the region, keeping it to be yanked. |
+| `kill-ring-save` | `M-w` | Keep a copy of the region to be yanked. |
+| `yank` | `C-y` | Insert the latest kill at every cursor, replacing selections, and mark where it begins. |
+| `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest. |
 
 ## Movement
 
@@ -30,6 +48,10 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `backward-char` | `<left>`, `C-b` | Move every cursor back one character. |
 | `next-line` | `<down>`, `C-n` | Move every cursor down one line. |
 | `previous-line` | `<up>`, `C-p` | Move every cursor up one line. |
+| `forward-word` | `M-f` | Move every cursor to the end of the word after it. |
+| `backward-word` | `M-b` | Move every cursor to the start of the word before it. |
+| `scroll-up-command` | `<next>`, `C-v` | Show the text further down, keeping two lines in view. |
+| `scroll-down-command` | `<prior>`, `M-v` | Show the text further up, keeping two lines in view. |
 | `move-beginning-of-line` | `<home>`, `C-a` | Move every cursor to the start of its line. |
 | `move-end-of-line` | `<end>`, `C-e` | Move every cursor to the end of its line. |
 | `beginning-of-buffer` | `M-<` | Move to the start of the buffer. |

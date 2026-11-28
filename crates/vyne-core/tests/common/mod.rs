@@ -12,7 +12,7 @@ pub const B: SessionId = SessionId(2);
 
 /// The keys the tests press. Vyne's own are bound in Scheme, which the core does not
 /// have; `vyne-script` tests those.
-const KEYS: [(&str, &str); 26] = [
+const KEYS: [(&str, &str); 31] = [
     ("RET", "newline"),
     ("DEL", "delete-backward-char"),
     ("C-d", "delete-char"),
@@ -35,6 +35,11 @@ const KEYS: [(&str, &str); 26] = [
     ("<end>", "move-end-of-line"),
     ("M-<", "beginning-of-buffer"),
     ("M->", "end-of-buffer"),
+    ("M-f", "forward-word"),
+    ("M-b", "backward-word"),
+    ("C-v", "scroll-up-command"),
+    ("M-v", "scroll-down-command"),
+    ("TAB", "insert-tab"),
     ("C-x C-s", "save-buffer"),
     ("C-x M-s", "save-buffer-anyway"),
     ("C-g", "keyboard-quit"),

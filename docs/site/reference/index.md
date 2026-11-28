@@ -7,6 +7,7 @@
 - [editing](editing.md)
 - [files](files.md)
 - [keys](keys.md)
+- [killing](killing.md)
 - [messages](messages.md)
 - [prompts](prompts.md)
 - [selections](selections.md)

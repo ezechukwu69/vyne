@@ -306,6 +306,12 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
+**Current state (2026-11-28):** 11 of 23 items done, on branch `m1-editor`, not yet
+merged into `main`. Latest feature: the [mark, kill and yank, word and page
+keys](docs/features/killing.md). In progress: the view's tree of elements and client
+capabilities. Designed, not started: incremental search; faces, the theme, the mode line,
+the one display function and scrolling within a line.
+
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
       [notes](docs/features/text-model.md))
@@ -327,9 +333,9 @@ Scheme runtime. Keep features minimal.
       the command
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements (partly: reading and
-      changing the text and selections, messages, undo, saving, disconnecting, prompts,
-      opening files, switching buffers and running commands; nothing for windows, search,
-      the text of other buffers or interface elements)
+      changing the text, selections and marks, the kill ring, messages, undo, saving,
+      disconnecting, prompts, opening files, switching buffers and running commands;
+      nothing for windows, search, the text of other buffers or interface elements)
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
       (partly: the commands and keys there are so far; no modes or theme yet)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
@@ -365,11 +371,13 @@ Scheme runtime. Keep features minimal.
       command-line client, with the commands and keys in Scheme; matching and selecting
       are in Rust and the client draws the list, so Scheme cannot yet change either)
 - [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
-      client; no mark, kill and yank, or movement by word or page yet)
+      client, with the mark and region, kill and yank, movement by word and page, and
+      `TAB`; still no `C-u` or mark ring, `C-t`, `M-t`, case commands, `C-l`, going to a
+      line, `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
 - [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
-      typed, regular expression variant
+      typed, regular expression variant (not started; designed)
 - [x] Message area below the windows for short feedback and errors, which never takes
       focus, and a messages buffer that keeps their history (in the core and the view,
       and shown by the command-line client; drawing it in the graphical client comes with

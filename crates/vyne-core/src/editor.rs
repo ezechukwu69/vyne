@@ -18,10 +18,11 @@ use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
+use crate::kill::{Join, KillRing};
 use crate::prompt::{
     CANDIDATES, Candidate, Candidates, Listing, MINIBUFFER, Prompt, PromptRequest,
 };
-use crate::script::{Action, Binding, Definition, ScriptCall, ScriptOutcome, Ticket};
+use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
 use crate::selection::Selection;
 use crate::text::Text;
 
@@ -252,6 +253,11 @@ pub struct Window {
     pub rows: usize,
     /// The columns that moving between lines aims for, while that goes on.
     pub(crate) goal: Option<Vec<usize>>,
+    /// A view whose cursors are the places marked in the buffer. The buffer knows it
+    /// only once something is marked there.
+    pub(crate) mark: ViewId,
+    /// Whether moving selects from the mark.
+    pub(crate) mark_active: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -293,6 +299,10 @@ pub struct Session {
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
     prompt: Option<Prompt>,
+    /// The text it has killed.
+    kills: KillRing,
+    /// What its last command did, if it matters to the next.
+    last: Option<Previous>,
 }
 
 impl Session {
@@ -395,6 +405,10 @@ impl Context<'_> {
             .buffer
             .apply(transaction)
             .map_err(|error| CommandError(error.to_string()))?;
+        // Changing the text ends selecting from the mark.
+        if !applied.changes.is_empty() {
+            self.window.mark_active = false;
+        }
         if !self.open.private {
             report(self.buffer_id, applied, self.effects);
         }
@@ -414,10 +428,11 @@ impl Context<'_> {
         } else {
             buffer.undo(&self.author, view)?
         };
-        if let Some(applied) = &applied
-            && !self.open.private
-        {
-            report(self.buffer_id, applied.clone(), self.effects);
+        if let Some(applied) = &applied {
+            self.window.mark_active = false;
+            if !self.open.private {
+                report(self.buffer_id, applied.clone(), self.effects);
+            }
         }
         Ok(applied)
     }
@@ -428,6 +443,22 @@ impl Context<'_> {
         self.open
             .buffer
             .set_selection(self.window.view, version, selection)
+            .map_err(|error| CommandError(error.to_string()))
+    }
+
+    /// The first line the window shows.
+    pub(crate) fn first_line(&self) -> usize {
+        let anchor = self.open.buffer.selection(self.window.anchor);
+        let anchor = anchor.expect("a window's views are attached to its buffer");
+        self.open.buffer.text().line_of(anchor.primary().head)
+    }
+
+    /// Makes the line holding `at` the first the window shows.
+    pub(crate) fn scroll_to(&mut self, at: usize) -> Result<(), CommandError> {
+        let version = self.open.buffer.version();
+        self.open
+            .buffer
+            .set_selection(self.window.anchor, version, Selection::cursor(at))
             .map_err(|error| CommandError(error.to_string()))
     }
 
@@ -627,6 +658,8 @@ impl Editor {
                             state.pending.clear();
                             state.echo = None;
                             state.typing = None;
+                            state.last = None;
+                            state.window.mark_active = false;
                         }
                         effects.push(Effect::Message {
                             session,
@@ -820,7 +853,10 @@ impl Editor {
                 state.pending.clear();
                 self.run(session, &command, Asked::Nothing, effects);
             }
-            Input::OpenFile(path) => self.open(session, path, effects),
+            Input::OpenFile(path) => {
+                state.last = None;
+                self.open(session, path, effects);
+            }
         }
     }
 
@@ -833,6 +869,11 @@ impl Editor {
             return false;
         };
         state.waiting.clear();
+        // Quitting ends selecting, here as when it runs a command.
+        state.window.mark_active = false;
+        if let Some(prompt) = &mut state.prompt {
+            prompt.window.mark_active = false;
+        }
         effects.push(Effect::InterruptScript {
             ticket: running.ticket,
         });
@@ -909,6 +950,8 @@ impl Editor {
         let ScriptOutcome {
             changes,
             selection,
+            mark,
+            mark_active,
             messages,
             actions,
         } = outcome;
@@ -919,11 +962,20 @@ impl Editor {
             });
             return;
         }
-        if !changes.is_empty() || selection.is_some() {
+        if !changes.is_empty() || selection.is_some() || mark.is_some() {
+            // Changing the text ends selecting from the mark, unless the command
+            // says otherwise below.
+            let changed = !changes.is_empty();
+            // The buffer learns of the view of the marks with the first of them.
+            let unmarked = open.buffer.selection(window.mark).is_none();
+            if mark.is_some() {
+                open.buffer.attach_view(window.mark);
+            }
             // Others may have changed the buffer since the script was given it.
             let transaction = Transaction {
                 view: Some(window.view),
                 selection,
+                mark: mark.map(|mark| (window.mark, mark)),
                 group: Some(group),
                 ..Transaction::new(
                     base,
@@ -933,11 +985,19 @@ impl Editor {
             };
             match open.buffer.apply(transaction) {
                 Ok(applied) => {
+                    // The window may have turned to another buffer, where selecting
+                    // is its own affair.
+                    if changed && window.buffer == buffer_id {
+                        window.mark_active = false;
+                    }
                     if !prompting {
                         report(buffer_id, applied, effects);
                     }
                 }
                 Err(error) => {
+                    if unmarked {
+                        open.buffer.detach_view(window.mark);
+                    }
                     effects.push(Effect::Message {
                         session,
                         text: format!("{command} did nothing: {error}"),
@@ -945,6 +1005,11 @@ impl Editor {
                     return;
                 }
             }
+        }
+        if let Some(active) = mark_active
+            && window.buffer == buffer_id
+        {
+            window.mark_active = active;
         }
         for text in messages {
             effects.push(Effect::Message { session, text });
@@ -968,6 +1033,23 @@ impl Editor {
                 }
                 Action::Run(name) => {
                     next = Some(name);
+                    continue;
+                }
+                Action::Kill { pieces, join } => {
+                    // Killing nothing keeps nothing for the next kill to join.
+                    if pieces.iter().any(|piece| !piece.is_empty()) {
+                        state.last = Some(Previous::Kill);
+                    }
+                    state.kills.push(pieces, join);
+                    continue;
+                }
+                Action::Copy(pieces) => {
+                    state.last.take_if(|last| *last == Previous::Kill);
+                    state.kills.push(pieces, Join::New);
+                    continue;
+                }
+                Action::Yanked(back) => {
+                    state.last = Some(Previous::Yank(back));
                     continue;
                 }
                 action => action,
@@ -999,9 +1081,13 @@ impl Editor {
                 }
                 Action::Recover => recover(&mut context),
                 Action::DiscardRecovery => discard_recovery(&mut context),
-                Action::Show(_) | Action::Prompt(_) | Action::Open(_) | Action::Run(_) => {
-                    unreachable!("taken above")
-                }
+                Action::Show(_)
+                | Action::Prompt(_)
+                | Action::Open(_)
+                | Action::Run(_)
+                | Action::Kill { .. }
+                | Action::Copy(_)
+                | Action::Yanked(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
@@ -1044,11 +1130,13 @@ impl Editor {
         let window = Window {
             view: ViewId(self.next_view + 1),
             anchor: ViewId(self.next_view + 2),
+            mark: ViewId(self.next_view + 3),
             buffer: self.scratch,
             rows: DEFAULT_ROWS,
             goal: None,
+            mark_active: false,
         };
-        self.next_view += 2;
+        self.next_view += 3;
         let scratch = &mut self
             .buffers
             .get_mut(&self.scratch)
@@ -1067,6 +1155,8 @@ impl Editor {
                 waiting: VecDeque::new(),
                 echo: None,
                 prompt: None,
+                kills: KillRing::default(),
+                last: None,
             },
         );
     }
@@ -1084,6 +1174,7 @@ impl Editor {
         for open in self.buffers.values_mut() {
             open.buffer.detach_view(state.window.view);
             open.buffer.detach_view(state.window.anchor);
+            open.buffer.detach_view(state.window.mark);
         }
         self.cancel_reads(session, effects);
     }
@@ -1105,11 +1196,13 @@ impl Editor {
         let window = Window {
             view: ViewId(self.next_view + 1),
             anchor: ViewId(self.next_view + 2),
+            mark: ViewId(self.next_view + 3),
             buffer: BufferId(self.next_buffer),
             rows: 1,
             goal: None,
+            mark_active: false,
         };
-        self.next_view += 2;
+        self.next_view += 3;
         let mut buffer = Buffer::new(Text::from(initial.as_str()), FileFormat::default());
         buffer.attach_view(window.view);
         buffer.attach_view(window.anchor);
@@ -1396,6 +1489,7 @@ impl Editor {
                     _ => {
                         state.typing = None;
                         state.window.goal = None;
+                        state.last = None;
                         let names: Vec<String> = keys.iter().map(Key::to_string).collect();
                         effects.push(Effect::Message {
                             session,
@@ -1417,6 +1511,7 @@ impl Editor {
             return;
         };
         let Some(command) = self.registry.get(name) else {
+            state.last = None;
             effects.push(Effect::Message {
                 session,
                 text: format!("no command named {name}"),
@@ -1477,8 +1572,10 @@ impl Editor {
                 &mut state.window,
             ),
         };
-        // Any command ends a run of line movements unless it carries it on.
+        // Any command ends a run of line movements unless it carries it on, and
+        // what the last command did matters only to this one.
         let previous_goal = window.goal.take();
+        let previous = state.last.take();
         let run = match command.run {
             Run::Rust(run) => run,
             Run::Script => {
@@ -1510,6 +1607,11 @@ impl Editor {
                     buffers,
                     commands,
                     answer: answer.map(str::to_owned),
+                    mark: open.buffer.selection(window.mark).cloned(),
+                    mark_active: window.mark_active,
+                    kills: state.kills.entries(),
+                    previous,
+                    prompting,
                 })));
                 return;
             }
@@ -1783,6 +1885,9 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("the buffer is open");
         open.buffer.attach_view(state.window.view);
         open.buffer.attach_view(state.window.anchor);
+        if state.window.buffer != id {
+            state.window.mark_active = false;
+        }
         state.window.buffer = id;
         state.window.goal = None;
         state.typing = None;
@@ -1839,6 +1944,7 @@ fn set_input(prompt: &mut Prompt, input: &str, user: u64, group: u64) {
     buffer
         .apply(transaction)
         .expect("a change made for the text as it is fits");
+    prompt.window.mark_active = false;
 }
 
 fn no_match(session: SessionId) -> Effect {
@@ -1961,7 +2067,7 @@ fn start_write(
 
 /// Text from outside, with line breaks as the buffer keeps them. A file with mixed
 /// line endings takes it as it is.
-pub(crate) fn as_stored(text: &str, format: FileFormat) -> String {
+pub fn as_stored(text: &str, format: FileFormat) -> String {
     match format.line_ending {
         LineEnding::Mixed => text.to_owned(),
         LineEnding::Lf | LineEnding::CrLf => text.replace("\r\n", "\n"),

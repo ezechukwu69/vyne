@@ -59,6 +59,17 @@ A command that needs an answer asks, and is run again with it:
 
 `prompt-file!` asks for a file instead. See [prompts](reference/prompts.md).
 
+## Killing
+
+A command that removes text can keep it, to be yanked with `C-y`:
+
+```scheme
+(kill! cx (list (buffer-substring cx from to)) "new")
+```
+
+The list has a string for each cursor. See [killing](reference/killing.md) and, for the
+mark, [selections](reference/selections.md).
+
 ## Key presses
 
 Pressing keys is kept fast on a best-effort basis: common editing keys can run directly

@@ -86,6 +86,9 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   delayed as any Scheme command can. Latency of both kinds is [measured below](#latency).
 - Also in Rust, for the same reason: keeping the cursor in view, which follows every
   command.
+- Also in Rust, being key presses: moving by word and page and inserting a tab. The
+  [kill ring](../features/killing.md) is data in the core, and every command using it is
+  Scheme.
 - Also in Rust: matching and selecting a [prompt's](../features/prompts.md) candidates,
   which follows every key typed in one. Matching 10,000 file names took under 0.5 ms a key
   (release build, Apple M2; measured once, not in CI). The cost of this exception is that
@@ -155,3 +158,9 @@ What they show:
 - A script command that never ends delays every other session's Scheme keys for as long
   as it runs. This is not in the table and remains to be solved before M2's background
   scripts.
+
+After the mark and kill ring were added (2026-11-28), the quiet scenario was run four times
+for 60 s on that build and four on the one before, in turn, at a load average between 3 and
+7. Medians (1.39–1.67 ms) and 99th percentiles (4.1–5.1 ms) matched. Both builds had keys
+over 16 ms: 9 of about 76,000 before, with the longest 25 ms, and 18 of about 77,000 after,
+with the longest 78 ms. Whether that difference comes from the change is not known.

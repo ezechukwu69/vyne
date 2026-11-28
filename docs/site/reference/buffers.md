@@ -142,6 +142,20 @@ Example:
 (next-grapheme cx 0)
 ```
 
+## `next-word`
+
+```scheme
+(next-word cx position)
+```
+
+Return the position where the word after a position ends, or the end of the text. A word is a run of letters and digits.
+
+Example:
+
+```scheme
+(next-word cx 0)
+```
+
 ## `previous-grapheme`
 
 ```scheme
@@ -156,6 +170,20 @@ Example:
 (previous-grapheme cx (buffer-size cx))
 ```
 
+## `previous-word`
+
+```scheme
+(previous-word cx position)
+```
+
+Return the position where the word before a position starts, or zero.
+
+Example:
+
+```scheme
+(previous-word cx (buffer-size cx))
+```
+
 ## `show-buffer!`
 
 ```scheme
@@ -168,4 +196,18 @@ Example:
 
 ```scheme
 (show-buffer! cx "*messages*")
+```
+
+## `text-size`
+
+```scheme
+(text-size cx text)
+```
+
+Return how many bytes a string takes, which is how far it moves the positions after it.
+
+Example:
+
+```scheme
+(text-size cx "é")
 ```

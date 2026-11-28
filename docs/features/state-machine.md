@@ -32,7 +32,8 @@ unfinished sequence, and the current run of typing. It lasts until `SessionEnded
 client that loses its connection can return to it. The server decides when that is.
 
 Each session has one window for now. A window's `ViewId` is attached to every buffer it
-has shown, so returning to a buffer restores the selection there.
+has shown, so returning to a buffer restores the selection there. Another of its views
+holds the [marks](killing.md), and the session holds its kill ring.
 
 A client says how many lines its window shows (`Event::Viewport`) and asks to
 `Scroll`; `Editor::first_line` answers where the window is. The place is a line, never a
@@ -75,7 +76,7 @@ never waits for a script.
 
 | Step | What happens |
 |---|---|
-| A script command runs | `Effect::RunScript` carries a `ScriptCall`: a ticket, the command, typed input, a snapshot of the buffer and the window's selection. The session is now waiting |
+| A script command runs | `Effect::RunScript` carries a `ScriptCall`: a ticket, the command, typed input, a snapshot of the buffer, the window's selection and marks, the session's kills, whether the command before killed or yanked, and whether the buffer is a prompt's input. The session is now waiting |
 | More input from that session | Keys, text, invoked commands and file requests queue in the session, in order |
 | `Event::ScriptDone` | The outcome is carried out, then the queue is taken up until another script has to be waited for |
 | `C-g` while waiting | The session stops waiting at once: `Effect::InterruptScript`, the queue is dropped, and the outcome will be ignored |
@@ -86,9 +87,9 @@ other sessions' script commands wait their turn behind a slow one. `C-g` does no
 need the script to cooperate, so it frees its session even if the script cannot be
 interrupted.
 
-A `ScriptOutcome` holds changes and a selection for the snapshot it was given,
+A `ScriptOutcome` holds changes, a selection and marks for the snapshot it was given,
 messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer, recover and
-discard recovered text). It names no author, view or buffer: the core takes those from the call, so a script cannot act as someone else.
+discard recovered text, keep killed or copied text and note a yank). It names no author, view or buffer: the core takes those from the call, so a script cannot act as someone else.
 
 - The changes are one transaction, and so one undo step. It is moved past changes made
   since the snapshot. If they touch the same text, or the outcome does not fit the

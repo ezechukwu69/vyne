@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::Custom;
 use vyne_core::{
-    Action, Candidate, Candidates, ChangeSet, Edit, PromptRequest, ScriptCall, ScriptOutcome,
-    Selection, SelectionRange,
+    Action, Candidate, Candidates, ChangeSet, Edit, Join, Previous, PromptRequest, ScriptCall,
+    ScriptOutcome, Selection, SelectionRange, as_stored,
 };
 
 const ENDED: &str = "this command has ended";
@@ -20,6 +20,8 @@ struct Run {
     call: ScriptCall,
     edits: Vec<Edit>,
     selection: Option<Selection>,
+    mark: Option<Selection>,
+    mark_active: Option<bool>,
     messages: Vec<String>,
     actions: Vec<Action>,
 }
@@ -39,6 +41,8 @@ impl Context {
             call,
             edits: Vec::new(),
             selection: None,
+            mark: None,
+            mark_active: None,
             messages: Vec::new(),
             actions: Vec::new(),
         }))))
@@ -60,6 +64,8 @@ impl Context {
         Ok(ScriptOutcome {
             changes,
             selection: run.selection,
+            mark: run.mark,
+            mark_active: run.mark_active,
             messages: run.messages,
             actions: run.actions,
         })
@@ -177,6 +183,112 @@ impl Context {
             run.selection = Some(selection);
             Ok(())
         })
+    }
+
+    pub(crate) fn mark(self) -> Result<Option<Vec<usize>>, String> {
+        self.with(|run| {
+            let mark = run.call.mark.as_ref();
+            Ok(mark.map(|mark| mark.ranges().iter().map(|range| range.head).collect()))
+        })
+    }
+
+    pub(crate) fn set_mark(self, positions: Vec<isize>) -> Result<(), String> {
+        self.with(|run| {
+            let cursors = positions
+                .into_iter()
+                .map(|at| unsigned(at).map(SelectionRange::cursor))
+                .collect::<Result<Vec<_>, String>>()?;
+            let mark = Selection::new(cursors, 0).ok_or("there is no position to mark")?;
+            run.mark = Some(mark);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn mark_active(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.mark_active))
+    }
+
+    pub(crate) fn set_mark_active(self, active: bool) -> Result<(), String> {
+        self.with(|run| {
+            run.mark_active = Some(active);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn kill(self, pieces: Vec<String>, join: String) -> Result<(), String> {
+        let join = match join.as_str() {
+            "new" => Join::New,
+            "after" => Join::After,
+            "before" => Join::Before,
+            _ => return Err(format!("text joins as new, after or before, not {join}")),
+        };
+        self.act(Action::Kill { pieces, join })
+    }
+
+    pub(crate) fn copy(self, pieces: Vec<String>) -> Result<(), String> {
+        self.act(Action::Copy(pieces))
+    }
+
+    pub(crate) fn kill_ring_length(self) -> Result<usize, String> {
+        self.with(|run| Ok(run.call.kills.len()))
+    }
+
+    pub(crate) fn kill_ring_ref(self, back: isize) -> Result<Option<Vec<String>>, String> {
+        self.with(|run| {
+            let Some(kill) = run.call.kills.get(unsigned(back)?) else {
+                return Ok(None);
+            };
+            let cursors = run.call.selection.ranges().len();
+            let stored = |piece: &str| {
+                // A prompt's input is one line, however the text gets there.
+                if run.call.prompting {
+                    piece.replace("\r\n", " ").replace(['\r', '\n'], " ")
+                } else {
+                    as_stored(piece, run.call.format)
+                }
+            };
+            Ok(Some(if kill.len() == cursors {
+                kill.iter().map(|piece| stored(piece)).collect()
+            } else {
+                vec![stored(&kill.join("\n")); cursors]
+            }))
+        })
+    }
+
+    pub(crate) fn last_kill(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.previous == Some(Previous::Kill)))
+    }
+
+    pub(crate) fn last_yank(self) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            Ok(match run.call.previous {
+                Some(Previous::Yank(back)) => Some(back),
+                _ => None,
+            })
+        })
+    }
+
+    pub(crate) fn yanked(self, back: isize) -> Result<(), String> {
+        let back = unsigned(back)?;
+        self.act(Action::Yanked(back))
+    }
+
+    pub(crate) fn next_word(self, position: isize) -> Result<usize, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(run.call.snapshot.text.next_word_end(at))
+        })
+    }
+
+    pub(crate) fn previous_word(self, position: isize) -> Result<usize, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(run.call.snapshot.text.prev_word_start(at))
+        })
+    }
+
+    pub(crate) fn text_size(self, text: String) -> Result<usize, String> {
+        self.with(|_| Ok(text.len()))
     }
 
     pub(crate) fn message(self, text: String) -> Result<(), String> {

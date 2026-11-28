@@ -9,6 +9,7 @@ development and not yet usable.
 - [Editing](editing.md): files, recovery, selections, undo and redo
 - [Commands and keys](keys.md): what the built-in commands do
 - [Prompts](prompts.md): running commands and finding buffers and files
+- [Killing and yanking](killing.md): selecting, moving text, words and pages
 - [Scheme](scheme.md): how commands are written
 
 ## Scheme function reference

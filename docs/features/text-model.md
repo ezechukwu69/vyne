@@ -38,6 +38,10 @@ older than `Limits::versions` (1000) is `Expired`, and the caller recomputes.
 Selections are held per `ViewId` and mapped through each change. The cursor of the view
 that made a change follows inserted text; other cursors stay before it.
 
+A transaction can also place the selection of a second view, `Transaction::mark`, given in
+the text after its changes. It is checked and moved like the first, stays before text
+inserted at it, and undo does not restore it. [Marks](killing.md) use this.
+
 ## Undo
 
 The rules are in [decision 0007](../decisions/0007-per-author-undo.md).

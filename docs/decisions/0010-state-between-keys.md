@@ -35,7 +35,10 @@ it.
   command to run after its text changes.
 - There is one named keymap, `minibuffer`, in effect while a prompt is open. There is no
   stack of them.
-- There are no named values.
+- There are no named values. The mark, whether it is selecting, the kill ring and what
+  the last command did are typed fields of the session
+  ([killing](../features/killing.md)), which differs from the table above: they are used by
+  the core as well as by Scheme.
 
 ## Open
 

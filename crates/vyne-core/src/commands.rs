@@ -13,7 +13,7 @@ use crate::text::Text;
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 23] = [
+const HELPERS: [(&str, CommandFn); 28] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -28,6 +28,11 @@ const HELPERS: [(&str, CommandFn); 23] = [
     ("move-end-of-line", line_end),
     ("beginning-of-buffer", buffer_start),
     ("end-of-buffer", buffer_end),
+    ("forward-word", forward_word),
+    ("backward-word", backward_word),
+    ("scroll-up-command", page_down),
+    ("scroll-down-command", page_up),
+    ("insert-tab", insert_tab),
     ("save-buffer", save),
     ("save-buffer-anyway", save_anyway),
     ("keyboard-quit", quit),
@@ -205,22 +210,41 @@ pub(crate) fn redo(context: &mut Context<'_>) -> Result<(), CommandError> {
     revert(context, Revert::Redo)
 }
 
-/// Moves every cursor to where `to` says, dropping selections.
+/// The range from where a motion takes a cursor to `head`: while selecting from the
+/// mark the other end stays.
+fn moved(context_extends: bool, range: &SelectionRange, head: usize) -> SelectionRange {
+    if context_extends {
+        SelectionRange::new(range.anchor, head)
+    } else {
+        SelectionRange::cursor(head)
+    }
+}
+
+/// Moves every cursor to where `to` says, dropping selections unless they are being
+/// made from the mark.
 fn move_each(
     context: &mut Context<'_>,
     mut to: impl FnMut(&Text, usize, usize) -> usize,
 ) -> Result<Selection, CommandError> {
     let selection = context.selection();
+    let extends = context.window.mark_active;
     let text = context.buffer().text();
-    let cursors = selection
+    let ranges = selection
         .ranges()
         .iter()
         .enumerate()
-        .map(|(index, range)| SelectionRange::cursor(to(text, range.head, index)))
+        .map(|(index, range)| moved(extends, range, to(text, range.head, index)))
         .collect();
-    let moved = Selection::new(cursors, selection.primary_index()).expect("one cursor per range");
-    context.select(moved.clone())?;
-    Ok(moved)
+    let after = Selection::new(ranges, selection.primary_index()).expect("one range per range");
+    context.select(after.clone())?;
+    Ok(after)
+}
+
+/// Moves the primary cursor to `to`, dropping the others.
+fn jump(context: &mut Context<'_>, to: usize) -> Result<(), CommandError> {
+    let range = context.selection().primary();
+    let range = moved(context.window.mark_active, &range, to);
+    context.select(Selection::new(vec![range], 0).expect("one range"))
 }
 
 fn motion(
@@ -265,37 +289,95 @@ fn line_end(context: &mut Context<'_>) -> Result<(), CommandError> {
 }
 
 fn buffer_start(context: &mut Context<'_>) -> Result<(), CommandError> {
-    context.select(Selection::cursor(0))
+    jump(context, 0)
 }
 
 fn buffer_end(context: &mut Context<'_>) -> Result<(), CommandError> {
     let end = context.buffer().text().len();
-    context.select(Selection::cursor(end))
+    jump(context, end)
+}
+
+fn forward_word(context: &mut Context<'_>) -> Result<(), CommandError> {
+    motion(context, Text::next_word_end, Some("End of buffer"))
+}
+
+fn backward_word(context: &mut Context<'_>) -> Result<(), CommandError> {
+    motion(context, Text::prev_word_start, Some("Beginning of buffer"))
+}
+
+fn insert_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
+    insert(context, "\t")
+}
+
+/// Scrolls by a window's height, two lines of which stay in view. The cursors move
+/// by as many lines as keeps the primary one in view.
+fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
+    let selection = context.selection();
+    let rows = context.window.rows.max(1);
+    let step = rows.saturating_sub(2).max(1);
+    let first = context.first_line();
+    let text = context.buffer().text();
+    let last = text.line_count() - 1;
+    // With the end of the text in view there is nothing further down to show.
+    let to = if !down {
+        first.saturating_sub(step)
+    } else if first + rows > last {
+        first
+    } else {
+        (first + step).min(last)
+    };
+    if to == first {
+        let edge = if down {
+            "End of buffer"
+        } else {
+            "Beginning of buffer"
+        };
+        return Err(CommandError(edge.to_owned()));
+    }
+    let at = text.line_range(to).start;
+    // Where the primary cursor has to go to be in view.
+    let line = text.line_of(selection.primary().head);
+    let target = line.clamp(to, (to + rows - 1).min(last));
+    context.scroll_to(at)?;
+    if target == line {
+        return Ok(());
+    }
+    let down_by = target.saturating_sub(line);
+    let up_by = line.saturating_sub(target);
+    move_each(context, |text, head, _| {
+        let line = (text.line_of(head) + down_by).saturating_sub(up_by);
+        let line = line.min(text.line_count() - 1);
+        at_column(text, line, column(text, head))
+    })?;
+    Ok(())
+}
+
+fn page_down(context: &mut Context<'_>) -> Result<(), CommandError> {
+    page(context, true)
+}
+
+fn page_up(context: &mut Context<'_>) -> Result<(), CommandError> {
+    page(context, false)
 }
 
 /// The number of characters between the start of the line and `at`.
 fn column(text: &Text, at: usize) -> usize {
-    let mut position = text.line_range(text.line_of(at)).start;
-    let mut column = 0;
-    while position < at {
-        position = text.next_grapheme_boundary(position);
-        column += 1;
+    let start = text.line_range(text.line_of(at)).start;
+    if start >= at {
+        return 0;
     }
-    column
+    let before = text.boundaries_after(start).take_while(|&next| next < at);
+    before.count() + 1
 }
 
 /// The position `column` characters into a line, or its end if it is shorter.
 fn at_column(text: &Text, line: usize, column: usize) -> usize {
     let range = text.line_range(line);
-    let mut position = range.start;
-    for _ in 0..column {
-        let next = text.next_grapheme_boundary(position);
-        if next > range.end {
-            break;
-        }
-        position = next;
-    }
-    position
+    text.boundaries_after(range.start)
+        .take(column)
+        .take_while(|&next| next <= range.end)
+        .last()
+        .unwrap_or(range.start)
 }
 
 fn vertical(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
@@ -361,6 +443,7 @@ fn insert_candidate(context: &mut Context<'_>) -> Result<(), CommandError> {
 }
 
 fn quit(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.window.mark_active = false;
     let head = context.selection().primary().head;
     context.select(Selection::cursor(head))?;
     context.message("Quit");

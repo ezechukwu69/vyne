@@ -829,6 +829,9 @@ fn keys_are_written_as_in_emacs() {
         "DEL",
         "SPC",
         "C-SPC",
+        "C-@",
+        "<next>",
+        "<prior>",
         "<left>",
         "C-<delete>",
         "é",
@@ -1005,7 +1008,7 @@ fn observe(editor: &Editor) -> String {
 /// The tests' editor with script commands that ask something.
 fn asking() -> Editor {
     let mut editor = fresh();
-    let definitions = ["ask", "find", "got"]
+    let definitions = ["ask", "find", "got", "kill"]
         .map(|name| Definition {
             name: name.to_owned(),
             description: "A command of the tests.".to_owned(),
@@ -1015,7 +1018,7 @@ fn asking() -> Editor {
             runs: Runs::Script,
         })
         .into();
-    let bindings = [("C-t", "ask"), ("C-o", "find")]
+    let bindings = [("C-t", "ask"), ("C-o", "find"), ("C-k", "kill")]
         .map(|(keys, command)| Binding {
             keymap: None,
             keys: keys.to_owned(),
@@ -1029,6 +1032,9 @@ fn asking() -> Editor {
 
 /// What a command of [`asking`] does.
 fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
+    if call.command == "kill" {
+        return killed(call, rng);
+    }
     let prompt = |candidates, initial: &str| {
         Action::Prompt(Box::new(PromptRequest {
             label: "Which: ".to_owned(),
@@ -1063,6 +1069,45 @@ fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
     }
 }
 
+/// Any of the things a command may do with the text, the marks and the kills.
+fn killed(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
+    let text = &call.snapshot.text;
+    let at = |rng: &mut Rng, text: &Text| text.floor_char_boundary(rng.below(text.len() + 1));
+    let (a, b) = (at(rng, text), at(rng, text));
+    let (from, to) = (a.min(b), a.max(b));
+    let changes = match rng.below(3) {
+        0 => ChangeSet::default(),
+        1 => ChangeSet::replace(from..to, "").unwrap(),
+        _ => ChangeSet::replace(from..from, "k k\n").unwrap(),
+    };
+    let mut after = text.clone();
+    changes.apply(&mut after).unwrap();
+    let marks: Vec<SelectionRange> = (0..1 + rng.below(3))
+        .map(|_| {
+            // Now and then a place the text does not have.
+            let beyond = usize::from(rng.below(10) == 0) * (after.len() + 1);
+            SelectionRange::cursor(at(rng, &after) + beyond)
+        })
+        .collect();
+    let piece = text.slice(from..to).unwrap();
+    let action = match rng.below(4) {
+        0 => Some(Action::Kill {
+            pieces: vec![piece],
+            join: *rng.pick(&[Join::New, Join::After, Join::Before]),
+        }),
+        1 => Some(Action::Copy(vec![piece])),
+        2 => Some(Action::Yanked(rng.below(3))),
+        _ => None,
+    };
+    ScriptOutcome {
+        changes,
+        mark: (rng.below(2) == 0).then(|| Selection::new(marks, 0).unwrap()),
+        mark_active: (rng.below(2) == 0).then(|| rng.below(2) == 0),
+        actions: action.into_iter().collect(),
+        ..ScriptOutcome::default()
+    }
+}
+
 /// Many sessions, files that are slow or fail, and outside edits, in any order.
 /// Replaying the same events gives the same state, selections always fit, copies
 /// kept from the effects match their buffers, a file has one write at a time, and a
@@ -1073,13 +1118,14 @@ fn random_events_keep_the_state_sound() {
     let keys = [
         "C-f", "C-b", "C-a", "C-e", "M-<", "M->", "C-n", "C-p", "DEL", "C-d", "RET", "a", "b", "é",
         "C-/", "C-M-_", "C-g", "C-x", "C-x C-s", "C-x C-s", "u", "C-x C-c", "C-s", "C-t", "C-o",
-        "/", "TAB", "M-RET", "RET",
+        "/", "TAB", "M-RET", "RET", "C-k", "C-k", "M-f", "M-b", "C-v", "M-v",
     ];
     let paths = ["/a", "/b", "/c"];
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
     let (mut reads_cancelled, mut scrolled) = (0, 0);
     let (mut copies_made, mut copies_checked) = (0, 0);
     let (mut listings_done, mut answered, mut prompted) = (0, 0, 0);
+    let (mut told_kills, mut told_marks) = (0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let mut e = asking();
@@ -1285,7 +1331,13 @@ fn random_events_keep_the_state_sound() {
                             reads_cancelled += 1;
                         }
                         Effect::ListDirectory { request, .. } => listings.push(request),
-                        Effect::RunScript(call) => calls.push(*call),
+                        Effect::RunScript(call) => {
+                            told_kills += usize::from(!call.kills.is_empty());
+                            told_marks += usize::from(call.mark.is_some());
+                            let fits = |mark: &Selection| mark.fits(&call.snapshot.text);
+                            assert!(call.mark.as_ref().is_none_or(fits), "{context}");
+                            calls.push(*call);
+                        }
                         Effect::InterruptScript { ticket } => {
                             calls.retain(|call| call.ticket != ticket);
                         }
@@ -1376,6 +1428,10 @@ fn random_events_keep_the_state_sound() {
         assert_eq!(kept, unsaved, "seed {seed}");
         copies_checked += unsaved.len();
     }
+    assert!(
+        told_kills > 500 && told_marks > 500,
+        "{told_kills} {told_marks}"
+    );
     assert!(
         listings_done > 300 && answered > 500 && prompted > 5000,
         "{listings_done} {answered} {prompted}"

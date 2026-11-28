@@ -46,6 +46,9 @@ A window can have several selections at once. Selections that overlap are merged
 all of them move correctly when text changes elsewhere, including changes made by other
 people.
 
+Each cursor has its own mark, and keeps its own piece of what is killed: see
+[killing and yanking](killing.md).
+
 ## Undo and redo
 
 Undo is yours. It reverses your own changes, including those made by commands you ran,

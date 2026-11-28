@@ -213,6 +213,260 @@
   "C-x b TAB C-g")
 (bind-key-in "minibuffer" "TAB" "minibuffer-insert-candidate")
 
+;; The mark and the kill ring. The region is what is selected, or else what lies
+;; between each cursor and its mark.
+
+(define (%heads cx)
+  (map (lambda (selection) (list-ref selection 1)) (selections cx)))
+
+(define (%select-at cx positions)
+  (define primary (min (primary-selection cx) (- (length positions) 1)))
+  (select! cx (map (lambda (at) (list at at)) positions) primary))
+
+;; The marks and cursors that belong together: all of them if there are as many of
+;; one as of the other, and otherwise the primary ones.
+(define (%paired cx marks)
+  (define heads (%heads cx))
+  (define (nth list index) (list-ref list (min index (- (length list) 1))))
+  (if (= (length marks) (length heads))
+      (map list marks heads)
+      (list (list (nth marks (primary-selection cx))
+                  (nth heads (primary-selection cx))))))
+
+;; Each pair of positions in order, or #f if there is no region.
+(define (%region cx)
+  (define (ordered pair)
+    (list (apply min pair) (apply max pair)))
+  (define chosen (selections cx))
+  (cond
+    [(not (equal? (filter (lambda (s) (not (= (car s) (cadr s)))) chosen) '()))
+     (map ordered chosen)]
+    [(mark cx) (map ordered (%paired cx (mark cx)))]
+    [else #f]))
+
+;; Ranges in order, with those that overlap made one.
+(define (%merged ranges)
+  (define (join done rest)
+    (cond
+      [(null? rest) (reverse done)]
+      [(and (pair? done) (< (car (car rest)) (cadr (car done))))
+       (join (cons (list (car (car done))
+                         (max (cadr (car done)) (cadr (car rest))))
+                   (cdr done))
+             (cdr rest))]
+      [else (join (cons (car rest) done) (cdr rest))]))
+  (join '() (sort ranges (lambda (a b) (< (car a) (car b))))))
+
+(define (%texts cx ranges)
+  (map (lambda (range) (buffer-substring cx (car range) (cadr range))) ranges))
+
+;; Where a position is once the ranges, which do not overlap, are gone.
+(define (%after-removing ranges at)
+  (define (gone range)
+    (max 0 (- (min at (cadr range)) (car range))))
+  (- at (apply + (map gone ranges))))
+
+;; Removes the ranges, keeping their text, and leaves cursors with nothing
+;; selected. Killing again at once adds to the kill.
+(define (%kill cx ranges direction)
+  (define merged (%merged ranges))
+  (define heads (%heads cx))
+  (for-each (lambda (range) (replace! cx (car range) (cadr range) "")) merged)
+  (kill! cx (%texts cx merged) (if (last-command-killed? cx) direction "new"))
+  (%select-at cx (map (lambda (at) (%after-removing merged at)) heads)))
+
+;; Whether the primary cursor is at the start of its region, so that the region
+;; goes before a kill made just now.
+(define (%backward? cx)
+  (define primary (list-ref (selections cx) (primary-selection cx)))
+  (define marks (mark cx))
+  (cond
+    [(not (= (car primary) (cadr primary))) (< (cadr primary) (car primary))]
+    [marks (let ([pair (car (%paired cx marks))])
+             (< (cadr pair) (car pair)))]
+    [else #f]))
+
+(define (%no-region cx)
+  (message! cx "The mark is not set, so there is no region"))
+
+(define-command "set-mark-command" "editing"
+  "Mark the places of the cursors, and select from them as you move; again, to stop."
+  "C-SPC"
+  (lambda (cx)
+    (define heads (%heads cx))
+    (if (and (mark-active? cx) (equal? (mark cx) heads))
+        (set-mark-active! cx #f)
+        (begin
+          (set-mark! cx heads)
+          (set-mark-active! cx #t)))
+    (%select-at cx heads)))
+(bind-key "C-SPC" "set-mark-command")
+;; What a terminal sends for C-SPC.
+(bind-key "C-@" "set-mark-command")
+
+(define-command "exchange-point-and-mark" "editing"
+  "Put the cursor where the mark is and the mark where the cursor was, selecting between."
+  "C-SPC C-x C-x"
+  (lambda (cx)
+    (define marks (mark cx))
+    (if marks
+        (let ([pairs (%paired cx marks)])
+          (set-mark! cx (map cadr pairs))
+          (set-mark-active! cx #t)
+          (select! cx
+                   (map (lambda (pair) (list (cadr pair) (car pair))) pairs)
+                   (min (primary-selection cx) (- (length pairs) 1))))
+        (message! cx "No mark is set in this buffer"))))
+(bind-key "C-x C-x" "exchange-point-and-mark")
+
+(define-command "mark-whole-buffer" "editing"
+  "Select the whole buffer, with the cursor at its start."
+  "C-x h"
+  (lambda (cx)
+    (set-mark! cx (list (buffer-size cx)))
+    (set-mark-active! cx #t)
+    (select! cx (list (list (buffer-size cx) 0)) 0)))
+(bind-key "C-x h" "mark-whole-buffer")
+
+(define-command "kill-region" "killing"
+  "Remove the region, keeping it to be yanked."
+  "C-x h C-w"
+  (lambda (cx)
+    (define region (%region cx))
+    (if region
+        (%kill cx region (if (%backward? cx) "before" "after"))
+        (%no-region cx))))
+(bind-key "C-w" "kill-region")
+
+(define-command "kill-ring-save" "killing"
+  "Keep a copy of the region to be yanked."
+  "C-x h M-w"
+  (lambda (cx)
+    (define region (%region cx))
+    (if region
+        (begin
+          (copy! cx (%texts cx (%merged region)))
+          (set-mark-active! cx #f)
+          (%select-at cx (%heads cx)))
+        (%no-region cx))))
+(bind-key "M-w" "kill-ring-save")
+
+(define (%blank? text)
+  (equal? (trim text) ""))
+
+(define-command "kill-line" "killing"
+  "Remove the rest of the line, or the line break if only blanks are left before it."
+  "a C-a C-k"
+  (lambda (cx)
+    (define (to-kill at)
+      (define line (line-at cx at))
+      (define end (line-end cx line))
+      (list at
+            (if (and (< (+ line 1) (line-count cx))
+                     (%blank? (buffer-substring cx at end)))
+                (line-start cx (+ line 1))
+                end)))
+    (define ranges (map to-kill (%heads cx)))
+    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
+        (message! cx "End of buffer")
+        (%kill cx ranges "after"))))
+(bind-key "C-k" "kill-line")
+
+(define-command "kill-word" "killing"
+  "Remove from each cursor to the end of the word after it."
+  "a C-a M-d"
+  (lambda (cx)
+    (define ranges (map (lambda (at) (list at (next-word cx at))) (%heads cx)))
+    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
+        (message! cx "End of buffer")
+        (%kill cx ranges "after"))))
+(bind-key "M-d" "kill-word")
+
+(define-command "backward-kill-word" "killing"
+  "Remove from each cursor back to the start of the word before it."
+  "a M-DEL"
+  (lambda (cx)
+    (define ranges (map (lambda (at) (list (previous-word cx at) at)) (%heads cx)))
+    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
+        (message! cx "Beginning of buffer")
+        (%kill cx ranges "before"))))
+(bind-key "M-DEL" "backward-kill-word")
+
+(define-command "yank" "killing"
+  "Insert the latest kill at every cursor, replacing selections, and mark where it begins."
+  "a C-a C-k C-y"
+  (lambda (cx)
+    (define pieces (kill-ring-ref cx 0))
+    (define (place chosen pieces moved starts ends)
+      (if (null? chosen)
+          (begin
+            (set-mark! cx (reverse starts))
+            (set-mark-active! cx #f)
+            (%select-at cx (reverse ends))
+            (yanked! cx 0))
+          (let* ([from (apply min (car chosen))]
+                 [to (apply max (car chosen))]
+                 [size (text-size cx (car pieces))]
+                 [start (+ from moved)])
+            (replace! cx from to (car pieces))
+            (place (cdr chosen) (cdr pieces) (+ moved (- size (- to from)))
+                   (cons start starts) (cons (+ start size) ends)))))
+    (if pieces
+        (place (selections cx) pieces 0 '() '())
+        (message! cx "The kill ring is empty"))))
+(bind-key "C-y" "yank")
+
+(define-command "yank-pop" "killing"
+  "Replace what was just yanked with the kill before it, going round to the latest."
+  "a C-a C-k C-y M-y"
+  (lambda (cx)
+    (define back (last-command-yanked cx))
+    (define marks (mark cx))
+    (define end (car (%heads cx)))
+    (cond
+      [(not back) (message! cx "The command before was not a yank")]
+      [(> (length (selections cx)) 1)
+       (message! cx "Only one cursor can go through the kills")]
+      ;; Only what was yanked is replaced, not what others typed since.
+      [(not (and marks
+                 (<= (car marks) end)
+                 (equal? (buffer-substring cx (car marks) end)
+                         (car (kill-ring-ref cx back)))))
+       (message! cx "The yanked text has changed")]
+      [else
+       (let* ([next (modulo (+ back 1) (kill-ring-length cx))]
+              [piece (car (kill-ring-ref cx next))]
+              [start (car marks)])
+         (replace! cx start end piece)
+         (set-mark! cx (list start))
+         (%select-at cx (list (+ start (text-size cx piece))))
+         (yanked! cx next))])))
+(bind-key "M-y" "yank-pop")
+
+;; Moving by words and by windows, and inserting a tab, run directly in the core.
+(built-in "forward-word" "movement"
+  "Move every cursor to the end of the word after it." "a C-a M-f")
+(bind-key "M-f" "forward-word")
+
+(built-in "backward-word" "movement"
+  "Move every cursor to the start of the word before it." "a M-b")
+(bind-key "M-b" "backward-word")
+
+(built-in "scroll-up-command" "movement"
+  "Show the text further down, keeping two lines in view." "a RET b RET c M-< C-v")
+(bind-key "C-v" "scroll-up-command")
+(bind-key "<next>" "scroll-up-command")
+
+(built-in "scroll-down-command" "movement"
+  "Show the text further up, keeping two lines in view."
+  "a RET b RET c M-< C-v M-v")
+(bind-key "M-v" "scroll-down-command")
+(bind-key "<prior>" "scroll-down-command")
+
+(built-in "insert-tab" "editing"
+  "Insert a tab at every cursor." "TAB")
+(bind-key "TAB" "insert-tab")
+
 (define-command "keyboard-quit" "session"
   "Cancel: drop extra cursors and selections."
   "C-g"
@@ -220,7 +474,13 @@
     ;; The head of the primary selection stays, as the only cursor.
     (define primary (list-ref (selections cx) (primary-selection cx)))
     (define head (list-ref primary 1))
+    ;; So does its mark, where each cursor has one.
+    (define marks (mark cx))
+    (if (and marks (= (length marks) (length (selections cx))))
+        (set-mark! cx (list (list-ref marks (primary-selection cx))))
+        #f)
     (select! cx (list (list head head)) 0)
+    (set-mark-active! cx #f)
     (message! cx "Quit")))
 (bind-key "C-g" "keyboard-quit")
 

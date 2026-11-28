@@ -11,6 +11,7 @@ use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
 use crate::editor::{BufferId, SessionId};
 use crate::format::FileFormat;
+use crate::kill::{Join, Kill};
 use crate::prompt::PromptRequest;
 use crate::selection::Selection;
 
@@ -41,6 +42,25 @@ pub struct ScriptCall {
     pub commands: Vec<(String, String)>,
     /// What the user answered, if the command is run to receive a prompt's answer.
     pub answer: Option<String>,
+    /// The places the user has marked in the buffer, if any.
+    pub mark: Option<Selection>,
+    /// Whether moving selects from the mark.
+    pub mark_active: bool,
+    /// What the user has killed, newest first.
+    pub kills: Vec<Kill>,
+    /// What the command before this one did, if it matters to the next.
+    pub previous: Option<Previous>,
+    /// Whether the buffer is a prompt's input, which is one line.
+    pub prompting: bool,
+}
+
+/// What a command did that the next one may build on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Previous {
+    /// It killed text, which more killing joins.
+    Kill,
+    /// It yanked the kill this many places before the newest.
+    Yank(usize),
 }
 
 /// What a command did. It names no author, view or buffer: the core knows whose
@@ -52,6 +72,10 @@ pub struct ScriptOutcome {
     /// The selection afterwards, in the text that those changes give. Without one the
     /// selection only moves as the changes require.
     pub selection: Option<Selection>,
+    /// New marks, in the same text, if the command sets them.
+    pub mark: Option<Selection>,
+    /// Whether moving is to select from the mark, if the command says.
+    pub mark_active: Option<bool>,
     /// Lines for the message area, in order.
     pub messages: Vec<String>,
     /// What the core is to do after the changes.
@@ -83,6 +107,12 @@ pub enum Action {
     Open(String),
     /// Run this command next.
     Run(String),
+    /// Keep text that was removed, a piece for each cursor.
+    Kill { pieces: Vec<String>, join: Join },
+    /// Keep a copy of text, as a kill of its own that more killing does not join.
+    Copy(Vec<String>),
+    /// Remember that the kill this many places before the newest was yanked.
+    Yanked(usize),
 }
 
 /// A command as a script declares it.

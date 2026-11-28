@@ -14,6 +14,7 @@ mod format;
 mod history;
 mod key;
 mod keymap;
+mod kill;
 mod prompt;
 mod script;
 mod selection;
@@ -27,14 +28,15 @@ pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run
 pub use commands::helper_names;
 pub use editor::{
     BufferId, Context, Editor, Effect, Event, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer,
-    RequestId, SELF_INSERT, Session, SessionId, Window,
+    RequestId, SELF_INSERT, Session, SessionId, Window, as_stored,
 };
 pub use file::{DirEntry, Expect, FileStamp, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
+pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
 pub use prompt::{CANDIDATES, Candidate, Candidates, MINIBUFFER, Prompt, PromptRequest};
-pub use script::{Action, Binding, Definition, Runs, ScriptCall, ScriptOutcome, Ticket};
+pub use script::{Action, Binding, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
 pub use text::Text;

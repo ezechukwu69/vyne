@@ -96,6 +96,9 @@ pub struct Transaction {
     /// The view's selection afterwards, in the text that results from applying
     /// `changes` to `base`. Requires `view`.
     pub selection: Option<Selection>,
+    /// Another view of the author's, such as the one that marks a place, and its
+    /// selection afterwards, given as `selection` is. Undoing does not restore it.
+    pub mark: Option<(ViewId, Selection)>,
     /// An author's successive transactions with the same group, view and command
     /// are undone together, even if others make changes in between.
     pub group: Option<u64>,
@@ -109,6 +112,7 @@ impl Transaction {
             origin,
             view: None,
             selection: None,
+            mark: None,
             group: None,
         }
     }
@@ -279,10 +283,12 @@ impl Buffer {
             origin,
             view,
             mut selection,
+            mut mark,
             group,
         } = transaction;
 
-        if view.is_some_and(|view| !self.views.contains_key(&view)) {
+        let mut views = view.into_iter().chain(mark.as_ref().map(|mark| mark.0));
+        if views.any(|view| !self.views.contains_key(&view)) {
             return Err(ApplyError::UnknownView);
         }
         if base > self.version {
@@ -296,10 +302,15 @@ impl Buffer {
             .ok_or(ApplyError::Expired)?;
         let base_text = self.log.get(first).map_or(&self.text, |past| &past.before);
         changes.validate(base_text)?;
-        if let Some(selection) = &selection {
+        if selection.is_some() || mark.is_some() {
             let mut result = base_text.clone();
             changes.apply(&mut result)?;
-            if view.is_none() || !selection.fits(&result) {
+            let unfit = |selection: &Selection| !selection.fits(&result);
+            if selection
+                .as_ref()
+                .is_some_and(|s| view.is_none() || unfit(s))
+                || mark.as_ref().is_some_and(|mark| unfit(&mark.1))
+            {
                 return Err(ApplyError::InvalidSelection);
             }
         }
@@ -310,6 +321,7 @@ impl Buffer {
                     with: Version(made),
                 })?;
             selection = selection.map(|selection| selection.map(&theirs, Assoc::Before));
+            mark = mark.map(|(view, mark)| (view, mark.map(&theirs, Assoc::Before)));
             changes = ours;
         }
 
@@ -317,6 +329,7 @@ impl Buffer {
             if let (Some(view), Some(selection)) = (view, selection) {
                 self.views.insert(view, selection);
             }
+            self.views.extend(mark);
             return Ok(Applied {
                 version: self.version,
                 changes,
@@ -328,6 +341,7 @@ impl Buffer {
         if let (Some(view), Some(selection)) = (view, selection) {
             self.views.insert(view, selection);
         }
+        self.views.extend(mark);
         let record = Record {
             author: origin.author,
             command: origin.command,

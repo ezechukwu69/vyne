@@ -121,6 +121,48 @@ helpers! {
     Context::run_command => "run-command!", "commands", "cx name",
         "Run a command by name after this one, as if the user had run it. If a command asks twice, the last one counts.",
         "(run-command! cx \"end-of-buffer\")";
+    Context::next_word => "next-word", "buffers", "cx position",
+        "Return the position where the word after a position ends, or the end of the text. A word is a run of letters and digits.",
+        "(next-word cx 0)";
+    Context::previous_word => "previous-word", "buffers", "cx position",
+        "Return the position where the word before a position starts, or zero.",
+        "(previous-word cx (buffer-size cx))";
+    Context::text_size => "text-size", "buffers", "cx text",
+        "Return how many bytes a string takes, which is how far it moves the positions after it.",
+        "(text-size cx \"é\")";
+    Context::mark => "mark", "selections", "cx",
+        "Return the positions marked in the buffer, one for each cursor that set them, or #f if none are.",
+        "(mark cx)";
+    Context::set_mark => "set-mark!", "selections", "cx positions",
+        "Mark positions in the buffer, given in the text as it is after the command's edits.",
+        "(set-mark! cx (list 0))";
+    Context::mark_active => "mark-active?", "selections", "cx",
+        "Return whether moving selects from the mark.",
+        "(mark-active? cx)";
+    Context::set_mark_active => "set-mark-active!", "selections", "cx active",
+        "Say whether moving is to select from the mark. A command that changes the text ends it unless it says otherwise.",
+        "(set-mark-active! cx #t)";
+    Context::kill => "kill!", "killing", "cx pieces join",
+        "Keep text the command removes, a string for each cursor. The join is \"new\" for a kill of its own, or \"after\" or \"before\" to add to the latest one.",
+        "(kill! cx (list \"gone\") \"new\")";
+    Context::copy => "copy!", "killing", "cx pieces",
+        "Keep a copy of text, a string for each cursor, as a kill that later killing does not add to by itself.",
+        "(copy! cx (list \"copied\"))";
+    Context::kill_ring_length => "kill-ring-length", "killing", "cx",
+        "Return how many kills are kept.",
+        "(kill-ring-length cx)";
+    Context::kill_ring_ref => "kill-ring-ref", "killing", "cx back",
+        "Return the kill so many before the latest, which is zero, as a string for each of the command's selections, with the buffer's line endings; or #f if there is none. A kill made with another number of cursors gives each the whole of it, a line apiece.",
+        "(kill-ring-ref cx 0)";
+    Context::last_kill => "last-command-killed?", "killing", "cx",
+        "Return whether the command before this one killed text.",
+        "(last-command-killed? cx)";
+    Context::last_yank => "last-command-yanked", "killing", "cx",
+        "Return which kill the command before this one yanked, counting back from the latest, or #f if it yanked none.",
+        "(last-command-yanked cx)";
+    Context::yanked => "yanked!", "killing", "cx back",
+        "Say that the command yanked the kill so many before the latest.",
+        "(yanked! cx 0)";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
