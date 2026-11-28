@@ -42,6 +42,7 @@ with a client-server approach with multi threading support
 - [ ] `C-h` help to inspect all functions the editor has
 - [ ] Status line and tab line
 - [ ] Workspaces
+- [ ] Rules for where specific buffers open, configured in Scheme
 - [ ] Project management, similar to `project.el`
 - [ ] A design scheme for the editor, following the design provided for its look and feel
       ([values](docs/design/design-scheme.md))

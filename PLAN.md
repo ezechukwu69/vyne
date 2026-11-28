@@ -10,8 +10,9 @@ line and tab line, workspaces, projects, incremental search, imenu, an eldoc-lik
 display, a message area, `C-h` help, plugin-built UI without a webview, theming
 with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
 forge integration with code review, the rule that features and modes are written
-in Scheme over a Rust core, an embedded terminal, and editing files on other machines
-over SSH. The owner has also provided a design for the look and feel (section 1.10).
+in Scheme over a Rust core, an embedded terminal, editing files on other machines
+over SSH, and rules in Scheme for where particular buffers open. The owner has also
+provided a design for the look and feel (section 1.10).
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -339,6 +340,8 @@ Scheme runtime. Keep features minimal.
 - [ ] GPUI client that draws text windows, cursors and interface elements; window
       splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
       (section 1.10)
+- [ ] Every command shows buffers through one Scheme function that chooses the window,
+      so that the display rules of M2 apply to all of them
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start
 - [ ] Open, edit, save; basic Emacs keys
@@ -371,6 +374,14 @@ dispatch path rather than bypass the registry.
 - [ ] Init file, live evaluation, error reporting that does not kill the server
 - [ ] Async tasks and cancellation from Scheme
 - [ ] Major and minor modes, hooks, layered keymaps
+- [ ] Buffer display rules in Scheme, like Emacs `display-buffer-alist`: users say in
+      their init file where particular buffers open. A rule matches by buffer name,
+      name pattern, major mode or a Scheme predicate, and chooses the current window,
+      a window already showing the buffer, another window, a split with a direction
+      and size, or a panel kept at one edge of the frame; whether it takes focus; and
+      what closing it restores. The first matching rule wins, the editor's defaults
+      are rules that users can override, a client too small for a rule falls back
+      predictably, and a buffer raised by a background task never takes focus
 - [ ] Interactive marking, like Emacs `(interactive)`: a function declares that users
       can call it and how to read each argument (buffer, file, number, choice and so
       on). Unmarked functions stay callable from Scheme but are not offered to users
@@ -403,7 +414,8 @@ dispatch path rather than bypass the registry.
 description fails CI; the command menu lists exactly the functions marked interactive,
 including ones defined or redefined at runtime, in the GUI and (from M13) the
 terminal; a menu with switches, options and actions can be defined entirely in
-Scheme; every key-bound action resolves to a Scheme command; a mode with its
+Scheme; a rule in the init file changes where a buffer opens, whichever command shows
+it; every key-bound action resolves to a Scheme command; a mode with its
 own keymap can be written without Rust changes; a script in an infinite loop can be
 interrupted, and while a background script runs, typing meets the budget of section 2
 at the 99th percentile.
@@ -745,6 +757,7 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [ ] Workspaces: create, rename, switch, close and reorder; each keeps its window
       layout, buffer list and working directory; move a buffer between workspaces
 - [ ] A workspace per project (M19) on demand, and a workspace bar
+- [ ] Buffer display rules (M2) can send a buffer to a named workspace
 - [ ] Save and restore workspaces across server restarts, tolerating missing files
 - [ ] Each client chooses its workspace; define what two clients on one workspace see
 - [ ] Commands marked interactive, keybindings for all three presets, and terminal
@@ -937,6 +950,7 @@ typing.
 | Merge editor (added) | M9 |
 | Forge integration and code review (added) | M21 |
 | Transient menus as a built-in interface (added) | M2; used by M9 |
+| Rules in Scheme for where buffers open (added) | M2; one display function from M1; workspaces as a target in M18 |
 | Embedded browser and image viewing | M12 |
 | Org mode features | M11 |
 | External commands and AI agents on the server | M10 |
