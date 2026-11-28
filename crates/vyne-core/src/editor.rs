@@ -7,10 +7,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
+use crate::argument::{ARGUMENT_KEYS, Argument};
 use crate::buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
-use crate::change::{ChangeSet, Edit};
+use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::file::{DirEntry, Expect, FileStamp, Loaded, WriteError};
@@ -24,7 +25,7 @@ use crate::prompt::{
 };
 use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
-use crate::selection::Selection;
+use crate::selection::{Selection, SelectionRange};
 use crate::style::{Style, StyleChange};
 use crate::text::Text;
 
@@ -283,6 +284,58 @@ pub struct Window {
     pub(crate) mark: ViewId,
     /// Whether moving selects from the mark.
     pub(crate) mark_active: bool,
+    /// Views whose cursors are the places marked before, latest first, for each
+    /// buffer that has any. See [`MARKS`].
+    pub(crate) rings: BTreeMap<BufferId, VecDeque<ViewId>>,
+}
+
+/// How many earlier marks a window keeps for each buffer.
+pub const MARKS: usize = 16;
+
+impl Window {
+    /// Keeps a place that stops being the window's mark in a buffer, to go back to.
+    /// Beyond [`MARKS`] of them the oldest goes.
+    pub(crate) fn keep_mark(
+        &mut self,
+        id: BufferId,
+        buffer: &mut Buffer,
+        mark: Selection,
+        next_view: &mut u64,
+    ) {
+        let ring = self.rings.entry(id).or_default();
+        let oldest = (ring.len() >= MARKS).then(|| ring.pop_back()).flatten();
+        let view = oldest.unwrap_or_else(|| {
+            *next_view += 1;
+            ViewId(*next_view)
+        });
+        buffer.attach_view(view);
+        buffer
+            .set_selection(view, buffer.version(), mark)
+            .expect("a mark fits the text it was taken from");
+        ring.push_front(view);
+    }
+
+    /// Returns the window's mark in a buffer, if it has one, and makes the latest
+    /// one kept its mark instead. The one returned becomes the oldest kept.
+    pub(crate) fn pop_mark(&mut self, id: BufferId, buffer: &mut Buffer) -> Option<Selection> {
+        let mark = buffer.selection(self.mark)?.clone();
+        if let Some(ring) = self.rings.get_mut(&id)
+            && let Some(view) = ring.pop_front()
+        {
+            let attached = "a kept mark's view is attached to its buffer";
+            let earlier = buffer.selection(view).expect(attached).clone();
+            let version = buffer.version();
+            let fits = "marks fit the current text";
+            buffer
+                .set_selection(self.mark, version, earlier)
+                .expect(fits);
+            buffer
+                .set_selection(view, version, mark.clone())
+                .expect(fits);
+            ring.push_back(view);
+        }
+        Some(mark)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -301,6 +354,9 @@ struct Running {
     /// The version of that buffer the script saw.
     base: Version,
     group: u64,
+    /// The argument it was given, which a question it asks keeps and a command
+    /// it runs gets.
+    argument: Option<Argument>,
 }
 
 /// Input that arrived while a script ran.
@@ -316,6 +372,10 @@ pub struct Session {
     pub(crate) window: Window,
     /// The keys of a sequence not yet complete.
     pub(crate) pending: Vec<Key>,
+    /// The key that completed the sequence a command is about to be run by.
+    invoked: Option<Key>,
+    /// The universal argument typed for the next command.
+    argument: Option<Argument>,
     pub(crate) typing: Option<Typing>,
     running: Option<Running>,
     /// What waits for `running`, or for a search that is looking, in order. Empty
@@ -346,6 +406,11 @@ impl Session {
 
     pub fn pending_keys(&self) -> &[Key] {
         &self.pending
+    }
+
+    /// The universal argument typed for the next command, if any.
+    pub fn argument(&self) -> Option<Argument> {
+        self.argument
     }
 
     /// The question the session is being asked, if any.
@@ -386,6 +451,11 @@ pub struct Context<'a> {
     pub command: &'a str,
     /// The text being typed, for [`SELF_INSERT`].
     pub input: Option<&'a str>,
+    /// The universal argument the command was given.
+    pub(crate) argument: Option<Argument>,
+    /// The key that completed the sequence the command was run by.
+    pub(crate) key: Option<Key>,
+    pub(crate) next_view: &'a mut u64,
     pub buffer_id: BufferId,
     pub(crate) open: &'a mut OpenBuffer,
     pub(crate) window: &'a mut Window,
@@ -499,6 +569,26 @@ impl Context<'_> {
             .map_err(|error| CommandError(error.to_string()))
     }
 
+    /// Marks where the cursors are, keeping the mark there was to go back to.
+    pub(crate) fn push_mark(&mut self) -> Result<(), CommandError> {
+        let selection = self.selection();
+        let heads = selection
+            .ranges()
+            .iter()
+            .map(|range| SelectionRange::cursor(range.head))
+            .collect();
+        let heads = Selection::new(heads, selection.primary_index()).expect("one per range");
+        let buffer = &mut self.open.buffer;
+        if let Some(mark) = buffer.selection(self.window.mark).cloned() {
+            self.window
+                .keep_mark(self.buffer_id, buffer, mark, self.next_view);
+        }
+        buffer.attach_view(self.window.mark);
+        buffer
+            .set_selection(self.window.mark, buffer.version(), heads)
+            .map_err(|error| CommandError(error.to_string()))
+    }
+
     /// Asks the editor to act on the open prompt once the command has run.
     pub(crate) fn then(&mut self, then: Then) -> Result<(), CommandError> {
         if !self.prompting {
@@ -538,6 +628,8 @@ pub(crate) enum Then {
     Insert,
     /// Carry out a search command, which needs the whole editor too.
     Search(SearchOp),
+    /// Give the next command this argument.
+    Argument(Option<Argument>),
 }
 
 /// A write under way.
@@ -702,6 +794,9 @@ impl Editor {
                 // C-g does not wait: it is the way out of a script that hangs,
                 // and of a file that is slow to open.
                 if key == quit_key() {
+                    if let Some(state) = self.sessions.get_mut(&session) {
+                        state.argument = None;
+                    }
                     self.cancel_reads(session, effects);
                     if self.quit_script(session, effects) {
                         return;
@@ -951,6 +1046,7 @@ impl Editor {
             }
             Input::OpenFile(path) => {
                 state.last = None;
+                state.argument = None;
                 self.open(session, path, effects);
             }
         }
@@ -1046,6 +1142,7 @@ impl Editor {
             buffer: buffer_id,
             base,
             group,
+            argument,
         } = running;
         let state = self
             .sessions
@@ -1071,6 +1168,7 @@ impl Editor {
             selection,
             mark,
             mark_active,
+            push_mark,
             messages,
             actions,
         } = outcome;
@@ -1087,6 +1185,9 @@ impl Editor {
             let changed = !changes.is_empty();
             // The buffer learns of the view of the marks with the first of them.
             let unmarked = open.buffer.selection(window.mark).is_none();
+            let kept = (push_mark && mark.is_some())
+                .then(|| open.buffer.selection(window.mark).cloned())
+                .flatten();
             if mark.is_some() {
                 open.buffer.attach_view(window.mark);
             }
@@ -1108,6 +1209,10 @@ impl Editor {
                     // is its own affair.
                     if changed && window.buffer == buffer_id {
                         window.mark_active = false;
+                    }
+                    if let Some(kept) = kept {
+                        let kept = kept.map(&applied.changes, Assoc::Before);
+                        window.keep_mark(buffer_id, &mut open.buffer, kept, &mut self.next_view);
                     }
                     if !prompting {
                         report(buffer_id, applied, effects);
@@ -1136,6 +1241,7 @@ impl Editor {
         // The buffer may no longer be the one the window shows.
         // What needs the whole editor comes after the rest.
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
+        let mut cursor_row = None;
         for action in actions {
             let action = match action {
                 Action::Show(name) => {
@@ -1171,6 +1277,14 @@ impl Editor {
                     state.last = Some(Previous::Yank(back));
                     continue;
                 }
+                Action::Recentered(step) => {
+                    state.last = Some(Previous::Recenter(step));
+                    continue;
+                }
+                Action::ShowCursorAt(row) => {
+                    cursor_row = Some(row);
+                    continue;
+                }
                 action => action,
             };
             let mut context = Context {
@@ -1185,6 +1299,9 @@ impl Editor {
                 prompting,
                 then: None,
                 previous_goal: None,
+                argument,
+                key: None,
+                next_view: &mut self.next_view,
                 writes: &mut self.writes,
                 next_request: &mut self.next_request,
                 effects,
@@ -1199,6 +1316,7 @@ impl Editor {
                     Ok(())
                 }
                 Action::Recover => recover(&mut context),
+                Action::PopMark => commands::pop_mark(&mut context),
                 Action::DiscardRecovery => discard_recovery(&mut context),
                 Action::Show(_)
                 | Action::Prompt(_)
@@ -1206,7 +1324,9 @@ impl Editor {
                 | Action::Run(_)
                 | Action::Kill { .. }
                 | Action::Copy(_)
-                | Action::Yanked(_) => unreachable!("taken above"),
+                | Action::Yanked(_)
+                | Action::Recentered(_)
+                | Action::ShowCursorAt(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
@@ -1232,12 +1352,18 @@ impl Editor {
             }
         }
         if let Some(request) = asked
-            && let Err(text) = self.open_prompt(session, request)
+            && let Err(text) = self.open_prompt(session, request, argument)
         {
             effects.push(Effect::Message { session, text });
         }
-        self.follow(session);
+        match cursor_row {
+            Some(row) => self.show_cursor_at(session, row),
+            None => self.follow(session),
+        }
         if let Some(name) = next {
+            if let Some(state) = self.sessions.get_mut(&session) {
+                state.argument = argument;
+            }
             self.run(session, &name, Asked::Nothing, effects);
         }
     }
@@ -1255,6 +1381,7 @@ impl Editor {
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
+            rings: BTreeMap::new(),
         };
         self.next_view += 3;
         let scratch = &mut self
@@ -1270,6 +1397,8 @@ impl Editor {
                 user,
                 window,
                 pending: Vec::new(),
+                invoked: None,
+                argument: None,
                 typing: None,
                 running: None,
                 waiting: VecDeque::new(),
@@ -1299,10 +1428,22 @@ impl Editor {
             open.buffer.detach_view(state.window.anchor);
             open.buffer.detach_view(state.window.mark);
         }
+        for (id, ring) in &state.window.rings {
+            if let Some(open) = self.buffers.get_mut(id) {
+                for &view in ring {
+                    open.buffer.detach_view(view);
+                }
+            }
+        }
         self.cancel_reads(session, effects);
     }
 
-    fn open_prompt(&mut self, session: SessionId, request: PromptRequest) -> Result<(), String> {
+    fn open_prompt(
+        &mut self,
+        session: SessionId,
+        request: PromptRequest,
+        argument: Option<Argument>,
+    ) -> Result<(), String> {
         let Some(state) = self.sessions.get_mut(&session) else {
             return Ok(());
         };
@@ -1325,6 +1466,7 @@ impl Editor {
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
+            rings: BTreeMap::new(),
         };
         self.next_view += 3;
         let mut buffer = Buffer::new(Text::from(initial.as_str()), FileFormat::default());
@@ -1343,6 +1485,7 @@ impl Editor {
         state.prompt = Some(Prompt {
             label,
             command,
+            argument,
             open: OpenBuffer {
                 buffer,
                 name: " *minibuffer*".to_owned(),
@@ -1480,7 +1623,7 @@ impl Editor {
             Some(format!("{directory}{text}"))
         });
         match then {
-            Then::Search(_) => unreachable!("taken above"),
+            Then::Search(_) | Then::Argument(_) => unreachable!("taken before"),
             Then::Select(by) => {
                 if count > 0 {
                     // At most a few thousand, so neither conversion can fail.
@@ -1514,7 +1657,11 @@ impl Editor {
                     }
                 };
                 let command = prompt.command.clone();
+                let argument = prompt.argument;
                 self.close_prompt(session, effects);
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.argument = argument;
+                }
                 self.run(session, &command, Asked::Answer(&value), effects);
             }
         }
@@ -1554,6 +1701,23 @@ impl Editor {
         } else if line >= first + window.rows {
             self.show_from(session, line + 1 - window.rows);
         }
+    }
+
+    /// Scrolls a window so that the cursor's line is `row` lines below the top, as
+    /// far as the window is high and the text goes back.
+    fn show_cursor_at(&mut self, session: SessionId, row: usize) {
+        let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
+            return;
+        };
+        let buffer = &self.buffers[&window.buffer].buffer;
+        let head = buffer
+            .selection(window.view)
+            .expect("a window's view is attached to its buffer")
+            .primary()
+            .head;
+        let line = buffer.text().line_of(head);
+        let row = row.min(window.rows.saturating_sub(1));
+        self.show_from(session, line.saturating_sub(row));
     }
 
     /// Moves a window by whole lines, to start `offset` into the line it comes to,
@@ -1609,6 +1773,7 @@ impl Editor {
             state.pending.clear();
         }
         state.pending.push(key);
+        state.invoked = Some(key);
         if state.search.is_some() {
             let within = self.keymaps.get(SEARCH_KEYS);
             match within.map_or(Lookup::Unbound, |map| map.lookup(&state.pending)) {
@@ -1645,11 +1810,17 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        let above = state.prompt.as_ref().and(self.keymaps.get(MINIBUFFER));
-        let found = match above.map(|map| map.lookup(&state.pending)) {
-            Some(Lookup::Unbound) | None => self.keymap.lookup(&state.pending),
-            Some(found) => found,
-        };
+        // While an argument may be added to, its keys come before all others, and a
+        // prompt's before the global ones.
+        let adding = state.argument.is_some_and(Argument::is_open);
+        let argument = adding.then(|| self.keymaps.get(ARGUMENT_KEYS)).flatten();
+        let prompt = state.prompt.as_ref().and(self.keymaps.get(MINIBUFFER));
+        let found = [argument, prompt]
+            .into_iter()
+            .flatten()
+            .map(|map| map.lookup(&state.pending))
+            .find(|found| !matches!(found, Lookup::Unbound))
+            .unwrap_or_else(|| self.keymap.lookup(&state.pending));
         match found {
             Lookup::Prefix => {}
             Lookup::Command(command) => {
@@ -1669,6 +1840,7 @@ impl Editor {
                         state.typing = None;
                         state.window.goal = None;
                         state.last = None;
+                        state.argument = None;
                         let names: Vec<String> = keys.iter().map(Key::to_string).collect();
                         effects.push(Effect::Message {
                             session,
@@ -1689,6 +1861,9 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        // An argument is for one command, whether or not it makes anything of it.
+        let argument = state.argument.take();
+        let key = state.invoked.take();
         let Some(command) = self.registry.get(name) else {
             state.last = None;
             effects.push(Effect::Message {
@@ -1767,6 +1942,7 @@ impl Editor {
                     buffer: buffer_id,
                     base: snapshot.version,
                     group,
+                    argument,
                 });
                 effects.push(Effect::RunScript(Box::new(ScriptCall {
                     ticket,
@@ -1791,6 +1967,8 @@ impl Editor {
                     kills: state.kills.entries(),
                     previous,
                     prompting,
+                    argument,
+                    rows: window.rows,
                 })));
                 return;
             }
@@ -1807,6 +1985,9 @@ impl Editor {
             prompting,
             then: None,
             previous_goal,
+            argument,
+            key,
+            next_view: &mut self.next_view,
             writes: &mut self.writes,
             next_request: &mut self.next_request,
             effects,
@@ -1815,6 +1996,14 @@ impl Editor {
             context.message(error.0);
         }
         let then = context.then.take();
+        if let Some(Then::Argument(next)) = then {
+            // Such a command only gets ready for the next one, which is to find what
+            // the command before it left.
+            context.window.goal = context.previous_goal.take();
+            state.argument = next;
+            state.last = previous;
+            return;
+        }
         self.follow(session);
         if let Some(then) = then {
             self.act_on_prompt(session, then, effects);

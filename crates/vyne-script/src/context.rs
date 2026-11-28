@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::Custom;
 use vyne_core::{
-    Action, Candidate, Candidates, ChangeSet, Edit, Join, Previous, PromptRequest, ScriptCall,
-    ScriptOutcome, Selection, SelectionRange, as_stored,
+    Action, Argument, Candidate, Candidates, ChangeSet, Edit, Join, Previous, PromptRequest,
+    ScriptCall, ScriptOutcome, Selection, SelectionRange, as_stored,
 };
 
 const ENDED: &str = "this command has ended";
@@ -24,6 +24,8 @@ struct Run {
     mark_active: Option<bool>,
     messages: Vec<String>,
     actions: Vec<Action>,
+    /// Whether the marks being replaced are kept.
+    push_mark: bool,
 }
 
 #[derive(Clone)]
@@ -43,6 +45,7 @@ impl Context {
             selection: None,
             mark: None,
             mark_active: None,
+            push_mark: false,
             messages: Vec::new(),
             actions: Vec::new(),
         }))))
@@ -66,6 +69,7 @@ impl Context {
             selection: run.selection,
             mark: run.mark,
             mark_active: run.mark_active,
+            push_mark: run.push_mark,
             messages: run.messages,
             actions: run.actions,
         })
@@ -194,14 +198,57 @@ impl Context {
 
     pub(crate) fn set_mark(self, positions: Vec<isize>) -> Result<(), String> {
         self.with(|run| {
-            let cursors = positions
-                .into_iter()
-                .map(|at| unsigned(at).map(SelectionRange::cursor))
-                .collect::<Result<Vec<_>, String>>()?;
-            let mark = Selection::new(cursors, 0).ok_or("there is no position to mark")?;
-            run.mark = Some(mark);
+            run.mark = Some(cursors_at(positions)?);
             Ok(())
         })
+    }
+
+    /// Like `set_mark`, keeping the marks replaced to go back to.
+    pub(crate) fn push_mark(self, positions: Vec<isize>) -> Result<(), String> {
+        self.with(|run| {
+            run.mark = Some(cursors_at(positions)?);
+            run.push_mark = true;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn pop_mark(self) -> Result<(), String> {
+        self.act(Action::PopMark)
+    }
+
+    pub(crate) fn prefix_argument(self) -> Result<Option<isize>, String> {
+        self.with(|run| {
+            let value = run.call.argument.map(Argument::value);
+            Ok(value.map(|value| isize::try_from(value).expect("an argument is small")))
+        })
+    }
+
+    pub(crate) fn plain_prefix_argument(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.argument.is_some_and(Argument::is_bare)))
+    }
+
+    pub(crate) fn window_lines(self) -> Result<usize, String> {
+        self.with(|run| Ok(run.call.rows))
+    }
+
+    pub(crate) fn show_cursor_at(self, row: isize) -> Result<(), String> {
+        let row = unsigned(row)?;
+        self.act(Action::ShowCursorAt(row))
+    }
+
+    pub(crate) fn last_recenter(self) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            Ok(match run.call.previous {
+                Some(Previous::Recenter(step)) => Some(usize::from(step)),
+                _ => None,
+            })
+        })
+    }
+
+    pub(crate) fn recentered(self, step: isize) -> Result<(), String> {
+        let step = unsigned(step)?;
+        let step = u8::try_from(step).map_err(|_| "there are not that many steps")?;
+        self.act(Action::Recentered(step))
     }
 
     pub(crate) fn mark_active(self) -> Result<bool, String> {
@@ -476,6 +523,15 @@ fn unsigned(number: isize) -> Result<usize, String> {
 }
 
 /// A position in the text the command was given, between two characters.
+/// A cursor at each position.
+fn cursors_at(positions: Vec<isize>) -> Result<Selection, String> {
+    let cursors = positions
+        .into_iter()
+        .map(|at| unsigned(at).map(SelectionRange::cursor))
+        .collect::<Result<Vec<_>, String>>()?;
+    Selection::new(cursors, 0).ok_or_else(|| "there is no position to mark".to_owned())
+}
+
 fn position_in(run: &Run, position: isize) -> Result<usize, String> {
     let at = unsigned(position)?;
     let text = &run.call.snapshot.text;

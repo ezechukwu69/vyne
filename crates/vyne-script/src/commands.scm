@@ -290,16 +290,19 @@
   (message! cx "The mark is not set, so there is no region"))
 
 (define-command "set-mark-command" "editing"
-  "Mark the places of the cursors, and select from them as you move; again, to stop."
-  "C-SPC"
+  "Mark the places of the cursors, and select from them as you move; again, to stop. After C-u, go back to the mark, and to the one before it each time after."
+  "C-SPC C-u C-SPC"
   (lambda (cx)
     (define heads (%heads cx))
-    (if (and (mark-active? cx) (equal? (mark cx) heads))
-        (set-mark-active! cx #f)
-        (begin
-          (set-mark! cx heads)
-          (set-mark-active! cx #t)))
-    (%select-at cx heads)))
+    (cond
+      [(prefix-argument cx) (pop-mark! cx)]
+      [(and (mark-active? cx) (equal? (mark cx) heads))
+       (set-mark-active! cx #f)
+       (%select-at cx heads)]
+      [else
+       (push-mark! cx heads)
+       (set-mark-active! cx #t)
+       (%select-at cx heads)])))
 (bind-key "C-SPC" "set-mark-command")
 ;; What a terminal sends for C-SPC.
 (bind-key "C-@" "set-mark-command")
@@ -323,7 +326,7 @@
   "Select the whole buffer, with the cursor at its start."
   "C-x h"
   (lambda (cx)
-    (set-mark! cx (list (buffer-size cx)))
+    (push-mark! cx (list (buffer-size cx)))
     (set-mark-active! cx #t)
     (select! cx (list (list (buffer-size cx) 0)) 0)))
 (bind-key "C-x h" "mark-whole-buffer")
@@ -354,10 +357,18 @@
 (define (%blank? text)
   (equal? (trim text) ""))
 
+;; Kills the ranges, each a start and an end, going `forward` or back from the
+;; cursors; with nothing in any of them, says which end of the text that is.
+(define (%kill-toward cx ranges forward)
+  (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
+      (message! cx (if forward "End of buffer" "Beginning of buffer"))
+      (%kill cx ranges (if forward "after" "before"))))
+
 (define-command "kill-line" "killing"
-  "Remove the rest of the line, or the line break if only blanks are left before it."
+  "Remove the rest of the line, or the line break if only blanks are left before it. With an argument, remove that many lines, or back to the start of a line if it is not positive."
   "a C-a C-k"
   (lambda (cx)
+    (define argument (prefix-argument cx))
     (define (to-kill at)
       (define line (line-at cx at))
       (define end (line-end cx line))
@@ -366,30 +377,46 @@
                      (%blank? (buffer-substring cx at end)))
                 (line-start cx (+ line 1))
                 end)))
-    (define ranges (map to-kill (%heads cx)))
-    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
-        (message! cx "End of buffer")
-        (%kill cx ranges "after"))))
+    ;; From the cursor to where the line that many on starts.
+    (define (lines-to-kill at)
+      (define target (+ (line-at cx at) argument))
+      (define there
+        (if (< target (line-count cx))
+            (line-start cx (max 0 target))
+            (buffer-size cx)))
+      (list (min at there) (max at there)))
+    (%kill-toward cx
+                  (map (if argument lines-to-kill to-kill) (%heads cx))
+                  (or (not argument) (> argument 0)))))
 (bind-key "C-k" "kill-line")
 
+;; Removes from each cursor over `count` words, back if it is negative.
+(define (%kill-words cx count)
+  (define step (if (< count 0) previous-word next-word))
+  (define (over at left)
+    (define further (step cx at))
+    (if (or (= left 0) (= further at))
+        at
+        (over further (- left 1))))
+  (%kill-toward cx
+                (map (lambda (at)
+                       (define to (over at (abs count)))
+                       (list (min at to) (max at to)))
+                     (%heads cx))
+                (>= count 0)))
+
 (define-command "kill-word" "killing"
-  "Remove from each cursor to the end of the word after it."
+  "Remove from each cursor to the end of the word after it, or over as many words as the argument says."
   "a C-a M-d"
   (lambda (cx)
-    (define ranges (map (lambda (at) (list at (next-word cx at))) (%heads cx)))
-    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
-        (message! cx "End of buffer")
-        (%kill cx ranges "after"))))
+    (%kill-words cx (or (prefix-argument cx) 1))))
 (bind-key "M-d" "kill-word")
 
 (define-command "backward-kill-word" "killing"
-  "Remove from each cursor back to the start of the word before it."
+  "Remove from each cursor back to the start of the word before it, or over as many words as the argument says."
   "a M-DEL"
   (lambda (cx)
-    (define ranges (map (lambda (at) (list (previous-word cx at) at)) (%heads cx)))
-    (if (equal? (filter (lambda (r) (< (car r) (cadr r))) ranges) '())
-        (message! cx "Beginning of buffer")
-        (%kill cx ranges "before"))))
+    (%kill-words cx (- 0 (or (prefix-argument cx) 1)))))
 (bind-key "M-DEL" "backward-kill-word")
 
 (define-command "yank" "killing"
@@ -400,7 +427,7 @@
     (define (place chosen pieces moved starts ends)
       (if (null? chosen)
           (begin
-            (set-mark! cx (reverse starts))
+            (push-mark! cx (reverse starts))
             (set-mark-active! cx #f)
             (%select-at cx (reverse ends))
             (yanked! cx 0))
@@ -629,6 +656,50 @@
 (built-in "insert-tab" "editing"
   "Insert a tab at every cursor." "TAB")
 (bind-key "TAB" "insert-tab")
+
+(define-command "recenter-top-bottom" "movement"
+  "Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative."
+  "a RET b C-l C-l"
+  (lambda (cx)
+    (define lines (window-lines cx))
+    (define middle (quotient lines 2))
+    (define argument (prefix-argument cx))
+    (cond
+      [(not argument)
+       (let* ([last (last-command-recentered cx)]
+              [step (if last (modulo (+ last 1) 3) 0)])
+         (show-cursor-at! cx (list-ref (list middle 0 (- lines 1)) step))
+         (recentered! cx step))]
+      [(plain-prefix-argument? cx) (show-cursor-at! cx middle)]
+      [(< argument 0) (show-cursor-at! cx (max 0 (+ lines argument)))]
+      [else (show-cursor-at! cx argument)])))
+(bind-key "C-l" "recenter-top-bottom")
+
+;; The universal argument: how many times the next command is to act, or what else it
+;; is told. These are the core's own, so that typing it does not wait.
+(define (argument-command name description example)
+  (define-helper-command name name "arguments" description example #f))
+
+(argument-command "universal-argument"
+  "Give the next command the argument four, four times more each time again; digits typed then give it a number instead."
+  "C-u a")
+(bind-key "C-u" "universal-argument")
+(bind-key-in "universal-argument" "C-u" "universal-argument")
+
+(argument-command "digit-argument"
+  "Add a digit to the argument for the next command."
+  "M-3 a")
+
+(argument-command "negative-argument"
+  "Make the argument for the next command negative."
+  "a b M-- C-f")
+(bind-key "M--" "negative-argument")
+(bind-key-in "universal-argument" "-" "negative-argument")
+
+(for-each (lambda (digit)
+            (bind-key (string-append "M-" digit) "digit-argument")
+            (bind-key-in "universal-argument" digit "digit-argument"))
+          (list "0" "1" "2" "3" "4" "5" "6" "7" "8" "9"))
 
 (define-command "keyboard-quit" "session"
   "Cancel: drop extra cursors and selections."

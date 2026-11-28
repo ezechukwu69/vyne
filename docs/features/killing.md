@@ -30,6 +30,13 @@ A script reads marks with `mark` and sets them with `set-mark!`, in the text aft
 edits. They go with the transaction (`Transaction::mark`), so they are checked and moved
 past others' changes like the selection. Undo does not restore them.
 
+`Window::rings` keeps earlier marks, up to `MARKS` (16) for each window and buffer, as
+further views, so that they move with edits too. `push-mark!`, the end of a search, and
+`M-<` and `M->` keep the mark they replace; `set-mark!` does not, which is what
+`yank-pop`, `exchange-point-and-mark` and quitting want. `C-u C-SPC` (`pop-mark!`) puts
+the cursor at the mark and takes the latest kept one as the mark, the one left becoming
+the oldest, so that repeating it goes round. The views are detached when the session ends.
+
 ## The kill ring
 
 `Session::kills` (`KillRing`) keeps at most `KILLS` entries and `KILL_BYTES` bytes, always the
@@ -59,7 +66,8 @@ number of lines.
 
 - One kill ring per session. Another session of the same user does not see it, and nothing
   reaches the system clipboard.
-- No mark ring, prefix arguments, rectangle commands or syntax-aware words.
+- No global mark ring across buffers, rectangle commands or syntax-aware words.
+  [Arguments](arguments.md) count lines and words killed; `C-y` takes none.
 - The command-line client does not show selections, so the region cannot be seen there.
 - `yank-pop` works with one cursor.
 - Typing with a selection replaces it, as before.

@@ -698,7 +698,7 @@ impl Editor {
             }
             state.searches.push(text);
         }
-        let window = &state.window;
+        let window = &mut state.window;
         let buffer = &mut self
             .buffers
             .get_mut(&search.buffer)
@@ -709,6 +709,9 @@ impl Editor {
         let now = buffer.selection(window.view).expect(attached).primary();
         // A selection under way keeps its mark.
         if now.head != origin.head && !window.mark_active {
+            if let Some(mark) = buffer.selection(window.mark).cloned() {
+                window.keep_mark(search.buffer, buffer, mark, &mut self.next_view);
+            }
             buffer.attach_view(window.mark);
             buffer
                 .set_selection(

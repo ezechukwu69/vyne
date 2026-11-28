@@ -2,11 +2,13 @@
 
 use std::ops::Range;
 
+use crate::argument::Argument;
 use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, CommandFn};
 use crate::editor::{self, Context, Effect, SELF_INSERT, Then};
 use crate::history::Author;
+use crate::key::KeyCode;
 use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
@@ -14,7 +16,7 @@ use crate::text::Text;
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 38] = [
+const HELPERS: [(&str, CommandFn); 41] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -53,7 +55,61 @@ const HELPERS: [(&str, CommandFn); 38] = [
     ("isearch-toggle-case-fold", search_toggle_case),
     ("isearch-ring-retreat", search_earlier),
     ("isearch-ring-advance", search_later),
+    ("universal-argument", universal_argument),
+    ("digit-argument", digit_argument),
+    ("negative-argument", negative_argument),
 ];
+
+/// The most text one command inserts by repeating what it was given.
+const REPEATED_BYTES: usize = 1024 * 1024;
+
+/// How many times the argument asks for: once without one.
+fn times(context: &Context<'_>) -> i64 {
+    context.argument.map_or(1, Argument::value)
+}
+
+fn argue(context: &mut Context<'_>, argument: Option<Argument>) -> Result<(), CommandError> {
+    context.then = Some(Then::Argument(argument));
+    Ok(())
+}
+
+fn universal_argument(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let argument = Argument::universal(context.argument);
+    argue(context, Some(argument))
+}
+
+fn digit_argument(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let digit = match context.key.map(|key| key.code) {
+        Some(KeyCode::Char(c)) => c.to_digit(10),
+        _ => None,
+    };
+    let Some(digit) = digit else {
+        return Err(CommandError("digit-argument needs a digit key".to_owned()));
+    };
+    let argument = Argument::digit(context.argument, digit);
+    argue(context, Some(argument))
+}
+
+fn negative_argument(context: &mut Context<'_>) -> Result<(), CommandError> {
+    // Typed plainly once there is a number, a minus sign is only that.
+    let plain = context.key.is_some_and(|key| key.typed() == Some('-'));
+    if plain && !matches!(context.argument, None | Some(Argument::Universal(_))) {
+        context.input = Some("-");
+        return self_insert(context);
+    }
+    let argument = Argument::negate(context.argument);
+    argue(context, argument)
+}
+
+/// Goes to the mark, and makes the one kept before it the mark.
+pub(crate) fn pop_mark(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let buffer = &mut context.open.buffer;
+    let Some(mark) = context.window.pop_mark(context.buffer_id, buffer) else {
+        return Err(CommandError("No mark is set in this buffer".to_owned()));
+    };
+    context.window.mark_active = false;
+    context.select(mark)
+}
 
 /// Whether a helper acts on a search under way.
 pub(crate) fn searches(helper: &str) -> bool {
@@ -177,24 +233,54 @@ fn insert(context: &mut Context<'_>, text: &str) -> Result<(), CommandError> {
     replace(context, ranges, selection.primary_index(), text)
 }
 
+/// Inserts text as many times as the argument asks for.
+fn insert_times(context: &mut Context<'_>, text: &str) -> Result<(), CommandError> {
+    let Ok(count) = usize::try_from(times(context)) else {
+        return Err(CommandError("Cannot insert less than nothing".to_owned()));
+    };
+    if count == 0 {
+        return Ok(());
+    }
+    if text.len().saturating_mul(count) > REPEATED_BYTES.max(text.len()) {
+        return Err(CommandError("That is too much to insert".to_owned()));
+    }
+    insert(context, &text.repeat(count))
+}
+
 fn self_insert(context: &mut Context<'_>) -> Result<(), CommandError> {
     let Some(input) = context.input else {
         return Err(CommandError("there is nothing to insert".to_owned()));
     };
     let text = editor::as_stored(input, context.buffer().format());
-    insert(context, &text)
+    insert_times(context, &text)
 }
 
 fn newline(context: &mut Context<'_>) -> Result<(), CommandError> {
-    insert(context, "\n")
+    insert_times(context, "\n")
 }
 
-/// Deletes each selection, or from each cursor to where `reach` leads.
-fn delete(
-    context: &mut Context<'_>,
-    reach: fn(&Text, usize) -> usize,
-    at_edge: &str,
-) -> Result<(), CommandError> {
+/// Takes `step` up to `count` times from a position, while it still leads somewhere.
+fn repeated(text: &Text, mut at: usize, count: u64, step: Step) -> usize {
+    for _ in 0..count {
+        let next = step(text, at);
+        if next == at {
+            break;
+        }
+        at = next;
+    }
+    at
+}
+
+/// Deletes each selection, or from each cursor as many characters as the argument
+/// asks for, the other way if it is negative.
+fn delete(context: &mut Context<'_>, forward: bool) -> Result<(), CommandError> {
+    let count = times(context);
+    let forward = forward == (count >= 0);
+    let (reach, at_edge): (Step, _) = if forward {
+        (Text::next_grapheme_boundary, "End of buffer")
+    } else {
+        (Text::prev_grapheme_boundary, "Beginning of buffer")
+    };
     let selection = context.selection();
     let text = context.buffer().text();
     let ranges: Vec<Range<usize>> = selection
@@ -202,7 +288,7 @@ fn delete(
         .iter()
         .map(|range| {
             if range.is_cursor() {
-                let other = reach(text, range.head);
+                let other = repeated(text, range.head, count.unsigned_abs(), reach);
                 range.head.min(other)..range.head.max(other)
             } else {
                 range.start()..range.end()
@@ -210,17 +296,20 @@ fn delete(
         })
         .collect();
     if ranges.iter().all(Range::is_empty) {
+        if count == 0 {
+            return Ok(());
+        }
         return Err(CommandError(at_edge.to_owned()));
     }
     replace(context, ranges, selection.primary_index(), "")
 }
 
 fn delete_backward(context: &mut Context<'_>) -> Result<(), CommandError> {
-    delete(context, Text::prev_grapheme_boundary, "Beginning of buffer")
+    delete(context, false)
 }
 
 fn delete_forward(context: &mut Context<'_>) -> Result<(), CommandError> {
-    delete(context, Text::next_grapheme_boundary, "End of buffer")
+    delete(context, true)
 }
 
 enum Revert {
@@ -270,12 +359,25 @@ fn name_of(author: &Author) -> String {
     }
 }
 
+/// Undoes or redoes as many changes as the argument asks for, as far as there are.
+fn revert_times(context: &mut Context<'_>, redo: bool) -> Result<(), CommandError> {
+    for done in 0..times(context).unsigned_abs() {
+        let which = if redo { Revert::Redo } else { Revert::Undo };
+        match revert(context, which) {
+            Err(error) if done == 0 => return Err(error),
+            Err(_) => break,
+            Ok(()) => {}
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn undo(context: &mut Context<'_>) -> Result<(), CommandError> {
-    revert(context, Revert::Undo)
+    revert_times(context, false)
 }
 
 pub(crate) fn redo(context: &mut Context<'_>) -> Result<(), CommandError> {
-    revert(context, Revert::Redo)
+    revert_times(context, true)
 }
 
 /// The range from where a motion takes a cursor to `head`: while selecting from the
@@ -315,66 +417,93 @@ fn jump(context: &mut Context<'_>, to: usize) -> Result<(), CommandError> {
     context.select(Selection::new(vec![range], 0).expect("one range"))
 }
 
+/// A place a step from another: a character, a word.
+type Step = fn(&Text, usize) -> usize;
+
+/// Moves every cursor as many steps `ahead` as the argument asks for, or `behind` if
+/// it is negative. Each comes with what to say when no cursor can move.
 fn motion(
     context: &mut Context<'_>,
-    to: fn(&Text, usize) -> usize,
-    at_edge: Option<&str>,
+    ahead: (Step, &str),
+    behind: (Step, &str),
 ) -> Result<(), CommandError> {
+    let count = times(context);
+    let (step, at_edge) = if count < 0 { behind } else { ahead };
     let before = context.selection();
-    let after = move_each(context, |text, head, _| to(text, head))?;
-    match at_edge {
-        Some(message) if before == after => Err(CommandError(message.to_owned())),
-        _ => Ok(()),
+    let after = move_each(context, |text, head, _| {
+        repeated(text, head, count.unsigned_abs(), step)
+    })?;
+    if before == after && count != 0 {
+        return Err(CommandError(at_edge.to_owned()));
     }
+    Ok(())
+}
+
+const NEXT_CHAR: (Step, &str) = (Text::next_grapheme_boundary, "End of buffer");
+const PREVIOUS_CHAR: (Step, &str) = (Text::prev_grapheme_boundary, "Beginning of buffer");
+const NEXT_WORD: (Step, &str) = (Text::next_word_end, "End of buffer");
+const PREVIOUS_WORD: (Step, &str) = (Text::prev_word_start, "Beginning of buffer");
+
+/// The line `by` lines on from another, as far as the text goes.
+fn line_from(text: &Text, line: usize, by: i64) -> usize {
+    let by = isize::try_from(by).expect("an argument is small");
+    line.saturating_add_signed(by).min(text.line_count() - 1)
+}
+
+/// Moves every cursor to an end of its line, or of the line one less than the
+/// argument on from it.
+fn line_edge(context: &mut Context<'_>, end: bool) -> Result<(), CommandError> {
+    let by = times(context) - 1;
+    move_each(context, |text, head, _| {
+        let range = text.line_range(line_from(text, text.line_of(head), by));
+        if end { range.end } else { range.start }
+    })?;
+    Ok(())
 }
 
 fn forward_char(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(context, Text::next_grapheme_boundary, Some("End of buffer"))
+    motion(context, NEXT_CHAR, PREVIOUS_CHAR)
 }
 
 fn backward_char(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(
-        context,
-        Text::prev_grapheme_boundary,
-        Some("Beginning of buffer"),
-    )
+    motion(context, PREVIOUS_CHAR, NEXT_CHAR)
 }
 
 fn line_start(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(
-        context,
-        |text, at| text.line_range(text.line_of(at)).start,
-        None,
-    )
+    line_edge(context, false)
 }
 
 fn line_end(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(
-        context,
-        |text, at| text.line_range(text.line_of(at)).end,
-        None,
-    )
+    line_edge(context, true)
+}
+
+/// Goes to an end of the text, marking where the cursors were unless selecting.
+fn leap(context: &mut Context<'_>, to: usize) -> Result<(), CommandError> {
+    if !context.window.mark_active {
+        context.push_mark()?;
+    }
+    jump(context, to)
 }
 
 fn buffer_start(context: &mut Context<'_>) -> Result<(), CommandError> {
-    jump(context, 0)
+    leap(context, 0)
 }
 
 fn buffer_end(context: &mut Context<'_>) -> Result<(), CommandError> {
     let end = context.buffer().text().len();
-    jump(context, end)
+    leap(context, end)
 }
 
 fn forward_word(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(context, Text::next_word_end, Some("End of buffer"))
+    motion(context, NEXT_WORD, PREVIOUS_WORD)
 }
 
 fn backward_word(context: &mut Context<'_>) -> Result<(), CommandError> {
-    motion(context, Text::prev_word_start, Some("Beginning of buffer"))
+    motion(context, PREVIOUS_WORD, NEXT_WORD)
 }
 
 fn insert_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
-    insert(context, "\t")
+    insert_times(context, "\t")
 }
 
 /// Scrolls by a window's height, two lines of which stay in view. The cursors move
@@ -382,14 +511,22 @@ fn insert_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
 fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     let selection = context.selection();
     let rows = context.window.rows.max(1);
-    let step = rows.saturating_sub(2).max(1);
+    // An argument says how many lines, the other way if it is negative.
+    let (down, step) = match context.argument.map(Argument::value) {
+        Some(0) => return Ok(()),
+        Some(lines) => {
+            let step = usize::try_from(lines.unsigned_abs()).expect("an argument is small");
+            (down == (lines > 0), step)
+        }
+        None => (down, rows.saturating_sub(2).max(1)),
+    };
     let first = context.first_line();
     let text = context.buffer().text();
     let last = text.line_count() - 1;
     // With the end of the text in view there is nothing further down to show.
     let to = if !down {
         first.saturating_sub(step)
-    } else if first + rows > last {
+    } else if context.argument.is_none() && first + rows > last {
         first
     } else {
         (first + step).min(last)
@@ -460,19 +597,21 @@ fn vertical(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
             .map(|range| column(text, range.head))
             .collect(),
     };
+    let count = times(context);
+    let by = if down { count } else { -count };
     let after = move_each(context, |text, head, index| {
         let line = text.line_of(head);
-        let target = if down {
-            (line + 1 < text.line_count()).then(|| line + 1)
-        } else {
-            line.checked_sub(1)
-        };
+        let target = line_from(text, line, by);
         // On the first or last line there is nowhere to go.
-        target.map_or(head, |line| at_column(text, line, columns[index]))
+        if target == line {
+            head
+        } else {
+            at_column(text, target, columns[index])
+        }
     })?;
     context.window.goal = Some(columns);
-    if after == selection {
-        let message = if down {
+    if after == selection && by != 0 {
+        let message = if by > 0 {
             "End of buffer"
         } else {
             "Beginning of buffer"

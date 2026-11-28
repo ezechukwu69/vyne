@@ -136,6 +136,30 @@ helpers! {
     Context::set_mark => "set-mark!", "selections", "cx positions",
         "Mark positions in the buffer, given in the text as it is after the command's edits.",
         "(set-mark! cx (list 0))";
+    Context::push_mark => "push-mark!", "selections", "cx positions",
+        "Mark positions as set-mark! does, keeping the marks they replace to go back to. Sixteen are kept for each window and buffer.",
+        "(push-mark! cx (list 0))";
+    Context::pop_mark => "pop-mark!", "selections", "cx",
+        "After the command's edits, move to the marks and make the ones kept before them the marks. It says so if there are none.",
+        "(pop-mark! cx)";
+    Context::prefix_argument => "prefix-argument", "commands", "cx",
+        "Return the number the user gave the command with C-u or digit keys, or #f if none. C-u alone gives four.",
+        "(prefix-argument cx)";
+    Context::plain_prefix_argument => "plain-prefix-argument?", "commands", "cx",
+        "Return whether the command was given C-u with no number or sign.",
+        "(plain-prefix-argument? cx)";
+    Context::window_lines => "window-lines", "windows", "cx",
+        "Return how many lines of text the window shows.",
+        "(window-lines cx)";
+    Context::show_cursor_at => "show-cursor-at!", "windows", "cx line",
+        "After the command's edits, scroll so that the cursor's line is so many lines below the top of the window, which is zero, as far as the window and the text allow. If a command asks twice, the last one counts.",
+        "(show-cursor-at! cx 0)";
+    Context::last_recenter => "last-command-recentered", "windows", "cx",
+        "Return the step the command before this one said it had scrolled around the cursor to, or #f.",
+        "(last-command-recentered cx)";
+    Context::recentered => "recentered!", "windows", "cx step",
+        "Say that the command scrolled around the cursor, to this step of its round, for the next command to ask about.",
+        "(recentered! cx 0)";
     Context::mark_active => "mark-active?", "selections", "cx",
         "Return whether moving selects from the mark.",
         "(mark-active? cx)";

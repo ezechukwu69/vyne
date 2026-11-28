@@ -1,6 +1,7 @@
 //! A question a session is asked: text to enter, with candidates to choose among.
 //! It is plain data, and the commands that work on it are ordinary commands.
 
+use crate::argument::Argument;
 use crate::buffer::Version;
 use crate::editor::{OpenBuffer, RequestId, Window};
 
@@ -53,6 +54,8 @@ pub(crate) struct Listing {
 pub struct Prompt {
     pub(crate) label: String,
     pub(crate) command: String,
+    /// The argument the asking command was given, which the answer's is given too.
+    pub(crate) argument: Option<Argument>,
     /// The input, in a buffer of the prompt's own.
     pub(crate) open: OpenBuffer,
     pub(crate) window: Window,

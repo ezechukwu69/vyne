@@ -752,8 +752,8 @@ fn a_search_leaves_no_view_behind() {
         s.typed("two");
         s.press("RET");
     }
-    // The mark that accepting set is all that stays.
-    assert_eq!(views(&s), before + 1);
+    // The mark the second search set, and the one it replaced, are all that stay.
+    assert_eq!(views(&s), before + 2);
     s.press("C-s");
     s.send(Event::SessionEnded { session: A });
     // The ended session's cursor and first line go too.

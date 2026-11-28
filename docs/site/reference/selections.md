@@ -30,6 +30,20 @@ Example:
 (mark-active? cx)
 ```
 
+## `pop-mark!`
+
+```scheme
+(pop-mark! cx)
+```
+
+After the command's edits, move to the marks and make the ones kept before them the marks. It says so if there are none.
+
+Example:
+
+```scheme
+(pop-mark! cx)
+```
+
 ## `primary-selection`
 
 ```scheme
@@ -42,6 +56,20 @@ Example:
 
 ```scheme
 (list-ref (selections cx) (primary-selection cx))
+```
+
+## `push-mark!`
+
+```scheme
+(push-mark! cx positions)
+```
+
+Mark positions as set-mark! does, keeping the marks they replace to go back to. Sixteen are kept for each window and buffer.
+
+Example:
+
+```scheme
+(push-mark! cx (list 0))
 ```
 
 ## `select!`

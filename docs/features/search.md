@@ -91,8 +91,9 @@ The two faces are Vyne's additions to the design ([themes](style.md)).
 
 A session that searches gets two threads, one that finds and marks and one that counts, so
 that a count of a long text does not hold up the next match, and no session's search holds
-up another's. They end with the session. A job that panics is answered as one that cannot
-be searched for. A stopping server does not wait for them.
+up another's. They end with the session. A find that panics is answered as a query that cannot
+be searched for; a panicking mark or count is dropped, leaving no count. A stopping server
+does not wait for them.
 
 ## Limits
 

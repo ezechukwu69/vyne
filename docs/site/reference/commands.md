@@ -60,6 +60,34 @@ Example:
   "Move every cursor forward one character." "a C-b M-x forward-too" #t)
 ```
 
+## `plain-prefix-argument?`
+
+```scheme
+(plain-prefix-argument? cx)
+```
+
+Return whether the command was given C-u with no number or sign.
+
+Example:
+
+```scheme
+(plain-prefix-argument? cx)
+```
+
+## `prefix-argument`
+
+```scheme
+(prefix-argument cx)
+```
+
+Return the number the user gave the command with C-u or digit keys, or #f if none. C-u alone gives four.
+
+Example:
+
+```scheme
+(prefix-argument cx)
+```
+
 ## `run-command!`
 
 ```scheme

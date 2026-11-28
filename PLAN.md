@@ -307,7 +307,8 @@ concurrent edits are easy to get subtly wrong, and every key press depends on th
 Scheme runtime. Keep features minimal.
 
 **Current state (2026-11-28):** 16 of 23 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest features: [incremental search](docs/features/search.md), which
+merged into `main`. Latest features: [numeric arguments, the mark ring and
+`C-l`](docs/features/arguments.md), [incremental search](docs/features/search.md), which
 runs off the editor's thread, [transposing and case
 keys](docs/features/case-and-order.md), [themes and settings](docs/features/style.md) in
 Scheme, a replaceable Scheme function for [showing
@@ -383,10 +384,11 @@ the remaining basic keys. Designed, not started: the mode line.
       command-line client, with the commands and keys in Scheme; matching and selecting
       are in Rust and the client draws the list, so Scheme cannot yet change either)
 - [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
-      client, with the mark and region, kill and yank, movement by word and page,
+      client, with the mark, its ring and the region, kill and yank, movement by word
+      and page, [numeric arguments and recentring](docs/features/arguments.md),
       transposing, [case changes](docs/features/case-and-order.md) and `TAB`; still no
-      `C-u` or mark ring, `C-l`, going to a line (it needs a prompt that takes free
-      text, which the core lacks), `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
+      going to a line (it needs a prompt that takes free text, which the core lacks),
+      `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
 - [x] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is

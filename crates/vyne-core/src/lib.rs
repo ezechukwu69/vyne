@@ -4,6 +4,7 @@
 //! It does no IO, starts no threads and knows nothing about how clients draw. See
 //! `docs/features/text-model.md` and `docs/features/state-machine.md`.
 
+mod argument;
 mod buffer;
 mod change;
 mod command;
@@ -24,6 +25,7 @@ mod selection;
 mod style;
 mod text;
 
+pub use argument::{ARGUMENT_KEYS, Argument};
 pub use buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
@@ -31,8 +33,8 @@ pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use commands::helper_names;
 pub use editor::{
-    BufferId, Context, Editor, Effect, Event, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer,
-    RequestId, SELF_INSERT, Session, SessionId, Window, as_stored,
+    BufferId, Context, Editor, Effect, Event, MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES,
+    OpenBuffer, RequestId, SELF_INSERT, Session, SessionId, Window, as_stored,
 };
 pub use file::{DirEntry, Expect, FileStamp, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};

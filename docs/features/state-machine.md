@@ -23,13 +23,15 @@ tests.
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
 | `search.rs`, `isearch.rs`, `scan.rs` | [Incremental search](search.md): its state and jobs, what the editor does for it, and the scanner |
+| `argument.rs` | [The universal argument](arguments.md) |
 | `key.rs` | `Key` and its Emacs notation |
 | `keymap.rs` | Key sequences to command names |
 
 ## Sessions and windows
 
 A session is one client's state: the person using it, its window, the keys of an
-unfinished sequence, and the current run of typing. It lasts until `SessionEnded`, so a
+unfinished sequence, the [argument](arguments.md) typed for the next command, and the
+current run of typing. It lasts until `SessionEnded`, so a
 client that loses its connection can return to it. The server decides when that is.
 
 Each session has one window for now. A window's `ViewId` is attached to every buffer it

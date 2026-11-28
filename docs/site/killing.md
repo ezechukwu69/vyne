@@ -10,6 +10,10 @@ selected. `C-g`, a change to the text or switching buffers ends it; pressing `C-
 the same place does too. The mark stays: `C-x C-x` swaps it with the cursor and selects
 again. `C-x h` selects everything.
 
+`C-u C-SPC` goes back to the mark, and each time after to the one marked before it. Sixteen
+earlier marks are kept in each buffer. Ending a [search](search.md) and jumping with `M-<`
+or `M->` mark where you were.
+
 ## Killing
 
 Killing removes text and keeps it.
@@ -24,6 +28,9 @@ Killing removes text and keeps it.
 Kills made one straight after another are kept as one. `C-w` adds the region to the start
 of it if the cursor is before the mark, and to the end otherwise. Deleting with `DEL` or
 `C-d` keeps nothing.
+
+With an [argument](keys.md#arguments), `C-u 3 C-k` kills three lines, `C-u 0 C-k` back to
+the start of the line, and `M-3 M-d` three words.
 
 ## Yanking
 

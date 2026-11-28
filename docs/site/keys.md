@@ -49,7 +49,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 - Words are runs of letters and digits, of one script or several.
 - With several cursors each acts for itself. Where two would change the same text, the
   first does and they become one cursor.
-- There are no repeat counts or negative arguments yet.
+- These commands take no [argument](#arguments) yet.
 
 ## Selecting, killing and yanking
 
@@ -57,12 +57,12 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `set-mark-command` | `C-@`, `C-SPC` | Mark the places of the cursors, and select from them as you move; again, to stop. |
+| `set-mark-command` | `C-@`, `C-SPC` | Mark the places of the cursors, and select from them as you move; again, to stop. After C-u, go back to the mark, and to the one before it each time after. |
 | `exchange-point-and-mark` | `C-x C-x` | Put the cursor where the mark is and the mark where the cursor was, selecting between. |
 | `mark-whole-buffer` | `C-x h` | Select the whole buffer, with the cursor at its start. |
-| `kill-line` | `C-k` | Remove the rest of the line, or the line break if only blanks are left before it. |
-| `kill-word` | `M-d` | Remove from each cursor to the end of the word after it. |
-| `backward-kill-word` | `M-DEL` | Remove from each cursor back to the start of the word before it. |
+| `kill-line` | `C-k` | Remove the rest of the line, or the line break if only blanks are left before it. With an argument, remove that many lines, or back to the start of a line if it is not positive. |
+| `kill-word` | `M-d` | Remove from each cursor to the end of the word after it, or over as many words as the argument says. |
+| `backward-kill-word` | `M-DEL` | Remove from each cursor back to the start of the word before it, or over as many words as the argument says. |
 | `kill-region` | `C-w` | Remove the region, keeping it to be yanked. |
 | `kill-ring-save` | `M-w` | Keep a copy of the region to be yanked. |
 | `yank` | `C-y` | Insert the latest kill at every cursor, replacing selections, and mark where it begins. |
@@ -84,6 +84,35 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `move-end-of-line` | `<end>`, `C-e` | Move every cursor to the end of its line. |
 | `beginning-of-buffer` | `M-<` | Move to the start of the buffer. |
 | `end-of-buffer` | `M->` | Move to the end of the buffer. |
+| `recenter-top-bottom` | `C-l` | Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative. |
+
+`M-<` and `M->` mark where the cursors were, unless a selection is under way, so that
+`C-u C-SPC` goes back.
+
+## Arguments
+
+`C-u` and the digit keys give the next command a number, usually how many times to act.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `universal-argument` | `C-u` | Give the next command the argument four, four times more each time again; digits typed then give it a number instead. |
+| `digit-argument` | `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `M-0`, `M-1`, `M-2`, `M-3`, `M-4`, `M-5`, `M-6`, `M-7`, `M-8`, `M-9` | Add a digit to the argument for the next command. |
+| `negative-argument` | `-`, `M--` | Make the argument for the next command negative. |
+
+- The plain digits and `-` mean this only while an argument is being typed. `-` is typed
+  as itself once there are digits, and another `C-u` ends the number so that digits type
+  again: `C-u 3 C-u 0` types `000`.
+- The argument so far is shown where unfinished key sequences are.
+- Moving by characters, words and lines, typing, `RET`, `TAB`, deleting, undo and redo,
+  `C-v` and `M-v` (by that many lines), `C-a` and `C-e` (a line that many less one on),
+  killing lines and words, `C-SPC` and `C-l` use it. Other commands ignore it.
+- A negative argument turns motions, deleting and killing round.
+- One command inserts at most a mebibyte by repeating, and numbers stop at a million.
+- A command that asks a question keeps the argument for when it is answered, so
+  `C-u 3 M-x forward-char` moves three characters.
+- Unlike Emacs, deleting with an argument does not keep what is deleted to be yanked,
+  `C-u` before `undo` repeats it rather than undoing within the region, and `C-y`,
+  `M-y`, searching, transposing and changing case take no argument.
 
 ## Files
 

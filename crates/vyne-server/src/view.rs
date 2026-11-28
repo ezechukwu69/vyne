@@ -123,10 +123,11 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         })
         .collect();
 
-    let keys: Vec<String> = state
-        .pending_keys()
-        .iter()
-        .map(ToString::to_string)
+    // The argument typed for the next command comes before the keys of its name.
+    let argument = state.argument().map(|argument| argument.to_string());
+    let keys: Vec<String> = argument
+        .into_iter()
+        .chain(state.pending_keys().iter().map(ToString::to_string))
         .collect();
     Some(View {
         seen,

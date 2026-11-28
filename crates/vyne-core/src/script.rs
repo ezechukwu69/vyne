@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use crate::argument::Argument;
 use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
 use crate::editor::{BufferId, SessionId};
@@ -52,6 +53,10 @@ pub struct ScriptCall {
     pub previous: Option<Previous>,
     /// Whether the buffer is a prompt's input, which is one line.
     pub prompting: bool,
+    /// The universal argument the command was given.
+    pub argument: Option<Argument>,
+    /// How many lines of text the window shows.
+    pub rows: usize,
 }
 
 /// What a command did that the next one may build on.
@@ -61,6 +66,8 @@ pub enum Previous {
     Kill,
     /// It yanked the kill this many places before the newest.
     Yank(usize),
+    /// It scrolled the window around the cursor, as this step of its round.
+    Recenter(u8),
 }
 
 /// What a command did. It names no author, view or buffer: the core knows whose
@@ -76,6 +83,8 @@ pub struct ScriptOutcome {
     pub mark: Option<Selection>,
     /// Whether moving is to select from the mark, if the command says.
     pub mark_active: Option<bool>,
+    /// Whether the marks that `mark` replaces are kept to go back to.
+    pub push_mark: bool,
     /// Lines for the message area, in order.
     pub messages: Vec<String>,
     /// What the core is to do after the changes.
@@ -85,6 +94,12 @@ pub struct ScriptOutcome {
 /// Something a command asks of the core, which needs the editor as it is by then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Go to the mark, and make the latest mark kept before it the mark.
+    PopMark,
+    /// Scroll so that the cursor's line is this many lines below the window's top.
+    ShowCursorAt(usize),
+    /// Say that the command scrolled around the cursor, as this step of its round.
+    Recentered(u8),
     /// Save the buffer to its file.
     Save,
     /// Save the buffer to its file even if others have changed the file.
