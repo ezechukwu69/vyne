@@ -12,7 +12,8 @@ the code and output behind them.
 | [0005](0005-embedded-browser.md) | GPUI `NativeView` makes M12 feasible on macOS | Accepted for macOS; other platforms open |
 | [0006](0006-license.md) | Open source: AGPL-3.0-or-later | Accepted (chosen by the project owner) |
 | [0007](0007-per-author-undo.md) | Undo belongs to its author | Accepted (chosen by the project owner; conflict rules open to revision) |
-| [0008](0008-command-registry.md) | The command registry lives in the core | Accepted for M1 |
+| [0008](0008-command-registry.md) | The command registry lives in the core | Superseded in part by 0009 |
+| [0009](0009-features-in-scheme.md) | Features are written in Scheme over Rust helpers | Boundary accepted (required by the project owner); execution design to be proven |
 
 ## Reproducing the evidence
 

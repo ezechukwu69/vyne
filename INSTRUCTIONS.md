@@ -27,6 +27,7 @@ with a client-server approach with multi threading support
 - [ ] Font configuration
 - [ ] Configuration of the entire UI
 - [ ] Theming: users can theme the editor, with options to import Neovim, Zed and Emacs themes
+- [ ] Features and modes are written in Lisp (Scheme) rather than Rust wherever possible: the core is the editor and rendering, Scheme does the logic and lays out the UI, and Rust provides helpers that Scheme calls
 - [ ] Plugins can create their own UI elements, similar to VS Code, drawn natively without a webview
 - [ ] Linting
 - [ ] Formatting

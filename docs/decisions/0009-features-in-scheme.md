@@ -1,0 +1,61 @@
+# 0009: Features are written in Scheme
+
+Date: 2026-11-28. Status: the boundary is accepted (required by the project owner); how
+commands run is a design to be proven in M1. Supersedes the parts of
+[0008](0008-command-registry.md) that make commands Rust functions.
+
+## Requirement
+
+> Features and modes should not be written in Rust where possible, such that the core is
+> the editor and rendering while Lisp does the rest for actual logic and laying out the
+> UI. Helpers can be written in Rust to be called by Lisp.
+
+## Boundary
+
+| Rust | Scheme |
+|---|---|
+| Text, buffers, transactions and undo | Commands |
+| Selections, sessions and window state as plain data | Modes |
+| Key sequences and keymap lookup | Which keys are bound in which keymap |
+| Running scripts, interrupting them and replaying their results | Prompts and the minibuffer, incremental search, the message area |
+| Protocol, server, worker pool and file IO | Layout of the mode line, status line, tab line, panels and menus |
+| Helpers: searching, listing files, parsing, calling programs | Deciding what to do with what a helper returns |
+| Drawing text windows and interface elements in each client | The default theme |
+
+- A new feature starts in Scheme. When it needs something Rust must do, add a helper that
+  does one general job, and keep the decisions in Scheme.
+- A feature or part of one stays in Rust only if Scheme cannot do it, or if measurements
+  show Scheme misses the performance budget. Record each such exception here with its
+  numbers. A Rust helper for a hot path stays a named function that users can replace.
+- Every function Scheme can call, written in either language, has a description and a
+  category, and appears in the generated function reference.
+
+## How commands run (to be proven)
+
+The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so:
+
+1. A key resolves to a command name in the core. The core asks the script host to run
+   it, handing over a snapshot of what it works on.
+2. Scheme reads the snapshot and calls helpers, which build a list of changes. The
+   outcome returns to the core as an event, tagged with the buffer version it was made
+   against, and is rebased or rejected like any transaction.
+3. A session's later keys wait until its command has finished, so they see its changes,
+   including changed keymaps.
+4. `C-g` and interrupting a script are handled by the core, since Scheme may be stuck.
+5. The core creates the value that identifies the session and author. A script cannot
+   make one or name another author.
+6. Rust keeps no Scheme values, only plain data, so nothing needs rooting
+   ([0001](0001-scheme-runtime.md), rule 8). Anything that must hold a Scheme value
+   follows that rule.
+7. Because results are events, replaying a log of events still gives the same state.
+   Tests run the same Scheme on one thread.
+
+## Consequences
+
+- The Scheme runtime moves from M2 to the start of M1, with the patched `steel-core`
+  that decision 0001 requires.
+- The built-in commands written in Rust are to be rewritten in Scheme.
+- Typing waits for Scheme, so a garbage collection delays it. Decision 0001 measured
+  pauses up to 1.3 s under synthetic cyclic garbage. Key-press latency must be measured
+  before M1's key handling counts as done.
+- The bugs and risks of Steel recorded in 0001 now affect basic editing.

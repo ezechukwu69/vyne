@@ -1,6 +1,7 @@
 # 0008: The command registry lives in the core
 
-Date: 2026-11-28. Status: accepted for M1; revisit when Scheme arrives in M2.
+Date: 2026-11-28. Status: superseded in part by [0009](0009-features-in-scheme.md):
+commands are to be written in Scheme from M1. Where the registry lives is unchanged.
 
 [PLAN.md](../../PLAN.md) first placed the command registry in a `vyne-script` crate.
 

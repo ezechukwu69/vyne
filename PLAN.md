@@ -9,7 +9,8 @@ menu of interactive functions, project search and replace, a design scheme, stat
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
 display, a message area, `C-h` help, plugin-built UI without a webview, theming
 with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
-forge integration with code review.
+forge integration with code review, and the rule that features and modes are written
+in Scheme over a Rust core.
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -34,7 +35,7 @@ The web pages include a **Scheme function reference**: every function Vyne expos
 Scheme, grouped by category (for example buffers, windows, UI, fonts, LSP, Git), one
 page per category at `docs/site/reference/<category>.md`. Each entry gives the name,
 arguments, return value, what it does, errors, which thread may call it, and an
-example. A function is added to the reference in the same change that adds it. From M2,
+example. A function is added to the reference in the same change that adds it. From M1,
 generate these pages from the documentation attached to each registered function, so
 they cannot drift from the code, and fail CI when a function has no description or
 category.
@@ -54,8 +55,8 @@ A headless server owns all editor state. Clients render it and send input.
 
 | Crate | Responsibility |
 |---|---|
-| `vyne-core` | Buffers, selections, undo, windows, modes, keymaps, state machine, command registry ([0008](docs/decisions/0008-command-registry.md)) |
-| `vyne-script` | Scheme runtime, host API |
+| `vyne-core` | Text, buffers, selections, undo, sessions, window state, key sequences and keymap lookup, command registry ([0008](docs/decisions/0008-command-registry.md)) |
+| `vyne-script` | Scheme runtime, host API, Rust helpers and the features shipped in Scheme ([section 1.9](#19-rust-and-scheme--decided)) |
 | `vyne-protocol` | Message types, framing, protocol version |
 | `vyne-server` | Sessions, scheduler, workers, socket listener |
 | `vyne-gui` | GPUI client |
@@ -79,8 +80,8 @@ Later subsystems (LSP, syntax, VCS and so on) get their own crates when they sta
 (state, event) -> (new state, effects)
 ```
 
-- Every user-visible action is a named command. From M2 on, commands are Scheme
-  functions that call Rust primitives.
+- Every user-visible action is a named command. Commands are Scheme functions that
+  call Rust helpers ([section 1.9](#19-rust-and-scheme--decided)).
 - The core does no blocking work. Effects (file IO, processes, LSP, parsing, git)
   go to workers, which send results back as events.
 - Input handling is itself a state machine: key sequences, prefix keys and modal
@@ -193,6 +194,22 @@ VS Code extensions, **without a webview**. How, below and in M20, is a proposal.
   or drawing.
 - The embedded browser (M12) is for browsing; it is not a way to build plugin UI.
 
+### 1.9 Rust and Scheme — Decided
+
+Required by the project owner: features and modes are not written in Rust where
+possible. **The Rust core is the editor and rendering; Scheme does the logic and lays
+out the interface**, calling helpers written in Rust.
+[Decision 0009](docs/decisions/0009-features-in-scheme.md) draws the boundary.
+
+- Commands, modes, key bindings, prompts, search, messages, status and tab lines,
+  panels, menus and the default theme are Scheme.
+- Rust holds text and editor state, runs workers and IO, draws, and offers helpers that
+  do one general job, such as searching or listing files.
+- This applies to every milestone. Where a feature below names Rust behaviour, it means
+  a helper; the behaviour users see is Scheme.
+- An exception needs a reason that was measured or a thing Scheme cannot do, recorded
+  in the decision.
+
 ## 2. Performance budget
 
 Proposed targets, measured in CI from M1 and adjusted after M0:
@@ -200,8 +217,8 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 - Key press to paint: under 16 ms at the 99th percentile.
 - The same budget holds while a worker is deliberately stalled. From M2 it also
   holds at the 99th percentile while a background script runs. **The worst case is not
-  guaranteed:** a garbage collection pauses every Scheme thread, and synthetic cyclic
-  garbage caused pauses of up to 1.3 s
+  guaranteed:** key presses run Scheme from M1, a garbage collection pauses every
+  Scheme thread, and synthetic cyclic garbage caused pauses of up to 1.3 s
   ([decision 0001](docs/decisions/0001-scheme-runtime.md)).
 - A 100 MB file opens without blocking input.
 
@@ -260,10 +277,12 @@ M21 follows M9, and uses its diff views.
 
 ### M1 — Concurrent core and first editor
 
-**Goal:** a usable client-server editor that is concurrent from the first version.
+**Goal:** a usable client-server editor that is concurrent from the first version,
+with its features written in Scheme (section 1.9).
 
 **Risk:** the largest milestone; transaction rebasing, selections and undo under
-concurrent edits are easy to get subtly wrong. Keep features minimal.
+concurrent edits are easy to get subtly wrong, and every key press depends on the
+Scheme runtime. Keep features minimal.
 
 - [ ] Buffers with ropes, versions, transactions, multiple selections, undo
       (built and tested in `vyne-core`, with undo per author; no server or client
@@ -273,9 +292,22 @@ concurrent edits are easy to get subtly wrong. Keep features minimal.
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
       ([decision 0002](docs/decisions/0002-gpui.md))
-- [ ] State machine, command registry (Rust only for now), explicit command context
-      (built and tested in `vyne-core`; no server runs it yet:
+- [ ] State machine, command registry, explicit command context (built and tested in
+      `vyne-core` with commands in Rust; no server runs it yet:
       [notes](docs/features/state-machine.md))
+- [ ] Scheme runtime in `vyne-script`: carry the patched `steel-core`, follow the
+      host rules of [decision 0001](docs/decisions/0001-scheme-runtime.md) and run its
+      heap soak as a test
+- [ ] Commands run in Scheme on a script thread, as in
+      [decision 0009](docs/decisions/0009-features-in-scheme.md): later keys wait,
+      `C-g` interrupts, and a script cannot choose its author
+- [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
+      selections, prompts, search, files and interface elements
+- [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
+- [ ] Each function Scheme can call has a description and a category; the Scheme
+      function reference is generated from them, and CI checks that it is current
+- [ ] Key-press latency measured through Scheme, including beside a background thread
+      creating garbage, with any Rust exception recorded with its numbers
 - [ ] Core thread, worker pool, cancellation
 - [ ] Server, protocol, CLI attach, headless test client
 - [ ] Renderer-neutral view and input messages, with client capability declaration
@@ -283,9 +315,10 @@ concurrent edits are easy to get subtly wrong. Keep features minimal.
       hard-coded in a client (groundwork for M14)
 - [ ] The view protocol has room for a versioned, extensible tree of UI elements,
       with clients declaring which kinds they support (groundwork for M20)
-- [ ] GPUI client: text view, cursor, window splits, mode line, minibuffer
-- [ ] Minibuffer with a vertical candidate list (section 1.4), used for opening files
-      and switching buffers from the start
+- [ ] GPUI client that draws text windows, cursors and interface elements; window
+      splits, mode line and minibuffer are laid out by Scheme
+- [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
+      for opening files and switching buffers from the start
 - [ ] Open, edit, save; basic Emacs keys
 - [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
@@ -303,19 +336,16 @@ concurrent-edit tests pass; the latency budget holds with a stalled worker.
 
 ### M2 — Scheme, modes and keymaps
 
-**Goal:** make the editor programmable, with every action a Scheme command.
+**Goal:** open the Scheme the editor is written in to users: modes, hooks, live
+changes and the completion interface.
 
 **Risk:** calling through Scheme may be too slow for primitive edits such as
 inserting a character. Measure it here; if it misses the budget, optimize the
 dispatch path rather than bypass the registry.
 
-- [ ] Carry the patched `steel-core`, follow the host rules of
-      [decision 0001](docs/decisions/0001-scheme-runtime.md), and run its heap soak
-      as a test
 - [ ] Measure garbage collection pauses with realistic commands before the API grows
 - [ ] Redefining a function takes effect for existing callers
-- [ ] Host API for buffers, windows, selections, minibuffer and tasks
-- [ ] All M1 commands redefined in Scheme over Rust primitives
+- [ ] Extend M1's host API to tasks, and make it stable enough for users' code
 - [ ] Init file, live evaluation, error reporting that does not kill the server
 - [ ] Async tasks and cancellation from Scheme
 - [ ] Major and minor modes, hooks, layered keymaps
@@ -346,8 +376,6 @@ dispatch path rather than bypass the registry.
       built-in menu; every entry carries a description
 - [ ] Transient menus work from the keyboard in the GUI and the terminal client
 - [ ] API version number
-- [ ] Each registered function carries a description and category; the Scheme
-      function reference is generated from them, and CI checks that it is current
 
 **Done when:** every function can be found and described from `C-h`, and one without a
 description fails CI; the command menu lists exactly the functions marked interactive,
@@ -801,7 +829,7 @@ a network; a slow or unreachable forge never delays typing.
 | Emacs-based text editor in GPUI | M1, M2 |
 | Buffers and windows | M1 |
 | Directory editor like dired | M3 |
-| Configurable in Scheme | M2 |
+| Configurable in Scheme | M1, M2 |
 | Every action a Lisp function, state machine | M1, M2 |
 | Client-server | M1 |
 | LSP with default and extra config | M5 |
@@ -811,6 +839,7 @@ a network; a slow or unreachable forge never delays typing.
 | Major and minor modes with keybindings | M2 |
 | Evil, Emacs, Helix keybindings | M1 (basic Emacs), M6 |
 | Git and JJ | M9 |
+| Features and modes in Scheme over a Rust core (added) | M1 onwards (section 1.9) |
 | Merge editor (added) | M9 |
 | Forge integration and code review (added) | M21 |
 | Transient menus as a built-in interface (added) | M2; used by M9 |
@@ -835,7 +864,7 @@ a network; a slow or unreachable forge never delays typing.
 | Status line and tab line (added) | M18 |
 | Workspaces (added) | M18 |
 | Projects, as in `project.el` (added) | M19 |
-| Shared Scheme definitions (added) | M0 decision, M2 |
+| Shared Scheme definitions (added) | M0 decision, M1, M2 |
 | Rope text storage like Zed's (added) | M0 decision, M1 |
 | Documentation pages, architecture notes and function reference (added) | Every milestone |
 | Multithreaded by default (added) | Section 1.3; M0 onward |
@@ -846,6 +875,7 @@ a network; a slow or unreachable forge never delays typing.
 | Risk | Response |
 |---|---|
 | Scheme runtime pauses or stalls undermine multithreading | M0 spike with a fallback before any API is written |
+| Every key press runs Scheme, so a slow collection or runtime bug hurts basic editing | Measure latency in M1, keep `C-g` in the core, record any Rust exception |
 | GPUI is pre-1.0 and taken from a moving branch | Move the locked commit deliberately, isolate in `vyne-gui` |
 | Steel's multithreaded collector has more bugs | Heap soak in tests; fall back to one Scheme thread |
 | Concurrent edits corrupt or surprise | Single writer, versioned transactions, per-author undo, randomized tests |
