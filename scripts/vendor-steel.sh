@@ -30,8 +30,9 @@ vendor() {
 
     # A path dependency has no use for its own lock file.
     rm "$tree/Cargo.lock"
+    # A patch must fit exactly: GNU patch otherwise leaves backup files behind.
     for p in spikes/steel/"$name-$version"-*.patch; do
-        patch -s -d "$tree" -p1 <"$p"
+        patch -s -F0 --no-backup-if-mismatch -d "$tree" -p1 <"$p"
     done
     cp vendor/steel-licenses/LICENSE-MIT vendor/steel-licenses/LICENSE-APACHE "$tree/"
 
