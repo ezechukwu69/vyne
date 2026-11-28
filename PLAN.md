@@ -308,10 +308,11 @@ Scheme runtime. Keep features minimal.
 
 **Current state (2026-11-28):** 14 of 23 items done, on branch `m1-editor`, not yet
 merged into `main`. Latest features: the [mark, kill and yank, word and page
-keys](docs/features/killing.md), and the view's [tree of
-elements](docs/features/protocol.md#elements) cut to what each client declares. Designed,
-not started: incremental search; faces, the theme, the mode line, the one display function
-and scrolling within a line.
+keys](docs/features/killing.md), the view's [tree of
+elements](docs/features/protocol.md#elements) cut to what each client declares, a window's
+place kept as a line and a part of it, and a replaceable Scheme function for [showing
+buffers](docs/site/scheme.md#showing-buffers). Being built: incremental search. Designed,
+not started: faces, the theme and the mode line.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -366,7 +367,10 @@ and scrolling within a line.
       splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
       (section 1.10)
 - [ ] Every command shows buffers through one Scheme function that chooses the window,
-      so that the display rules of M2 apply to all of them
+      so that the display rules of M2 apply to all of them (partly: commands that show a
+      buffer by name call `display-buffer`, whose procedure can be replaced; files being
+      opened are shown by the core, because running Scheme when a read ends would make
+      one session wait on another's script)
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start (partly:
       [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the

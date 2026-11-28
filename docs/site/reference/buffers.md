@@ -2,6 +2,20 @@
 
 # Scheme functions: buffers
 
+## `%show-buffer!`
+
+```scheme
+(%show-buffer! cx name)
+```
+
+Show the buffer of a name in the window, without asking the display function: see display-buffer. It happens after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.
+
+Example:
+
+```scheme
+(%show-buffer! cx "*scratch*")
+```
+
 ## `buffer-name`
 
 ```scheme
@@ -70,6 +84,34 @@ Example:
 
 ```scheme
 (buffer-substring cx 0 (buffer-size cx))
+```
+
+## `display-buffer`
+
+```scheme
+(display-buffer cx name)
+```
+
+Show the buffer of a name where the display function puts it, which unless replaced is the window the command was run in. Commands that show a buffer by name do it with this, so that one function decides for all of them. A file being opened is not yet shown through it.
+
+Example:
+
+```scheme
+(display-buffer cx "*scratch*")
+```
+
+## `display-buffer-function`
+
+```scheme
+(display-buffer-function)
+```
+
+Return the procedure display-buffer calls, which takes a command's context and a buffer's name.
+
+Example:
+
+```scheme
+(display-buffer-function)
 ```
 
 ## `line-at`
@@ -184,18 +226,22 @@ Example:
 (previous-word cx (buffer-size cx))
 ```
 
-## `show-buffer!`
+## `set-display-buffer-function!`
 
 ```scheme
-(show-buffer! cx name)
+(set-display-buffer-function! procedure)
 ```
 
-Show the buffer of a name in the window, after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.
+Replace the procedure display-buffer calls. To add to what is done now, keep the present procedure and call it: calling display-buffer from the new one would never end.
 
 Example:
 
 ```scheme
-(show-buffer! cx "*messages*")
+(let ([show (display-buffer-function)])
+  (set-display-buffer-function!
+    (lambda (cx name)
+      (message! cx name)
+      (show cx name))))
 ```
 
 ## `text-size`

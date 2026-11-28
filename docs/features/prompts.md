@@ -28,7 +28,7 @@ usually itself; accepting runs that command with the answer in the call.
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (if chosen
-        (show-buffer! cx chosen)
+        (display-buffer cx chosen)
         (prompt! cx "Switch to buffer: " "switch-to-buffer" (buffer-names cx)))))
 ```
 

@@ -99,6 +99,11 @@ discard recovered text, keep killed or copied text and note a yank). It names no
   window has since turned to another. Showing a buffer comes after the others, and only
   the last such request counts.
 - A script is given the names of the open buffers, so that Scheme decides which to show.
+  Vyne's commands ask for it with `display-buffer` (`prelude.scm`), which calls a
+  procedure a user can replace; only that file calls the helper under it. Files are still
+  shown by the core, both one already open and one that has just been read: running Scheme
+  when a read ends would queue that session's input behind whatever command the one script
+  thread is running, so another session's runaway command would stall it.
 - A ticket is never reused, and an outcome nobody waits for is ignored.
 - The queue has no size limit here. The server bounds what a client can send while its
   session waits.

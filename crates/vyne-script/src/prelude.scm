@@ -56,6 +56,39 @@
                    (if (string? candidate) (list candidate) candidate))
                  candidates)))
 
+;; Where buffers are shown is decided here and nowhere else in Scheme.
+
+(define %display %show-buffer!)
+
+(%document! "display-buffer"
+            "buffers"
+            "cx name"
+            "Show the buffer of a name where the display function puts it, which unless replaced is the window the command was run in. Commands that show a buffer by name do it with this, so that one function decides for all of them. A file being opened is not yet shown through it."
+            "(display-buffer cx \"*scratch*\")")
+
+(define (display-buffer cx name)
+  (%display cx name))
+
+(%document! "display-buffer-function"
+            "buffers"
+            ""
+            "Return the procedure display-buffer calls, which takes a command's context and a buffer's name."
+            "(display-buffer-function)")
+
+(define (display-buffer-function)
+  %display)
+
+(%document! "set-display-buffer-function!"
+            "buffers"
+            "procedure"
+            "Replace the procedure display-buffer calls. To add to what is done now, keep the present procedure and call it: calling display-buffer from the new one would never end."
+            "(let ([show (display-buffer-function)])\n  (set-display-buffer-function!\n    (lambda (cx name)\n      (message! cx name)\n      (show cx name))))")
+
+(define (set-display-buffer-function! procedure)
+  (if (function? procedure)
+      (set! %display procedure)
+      (error "set-display-buffer-function! needs a procedure, not" procedure)))
+
 (define (%run-command name context)
   (let ([procedure (hash-try-get %commands name)])
     (if procedure

@@ -118,7 +118,7 @@
 (define-command "view-echo-area-messages" "buffers"
   "Show the messages buffer, which keeps what the message area has said."
   "C-h e"
-  (lambda (cx) (show-buffer! cx "*messages*")))
+  (lambda (cx) (display-buffer cx "*messages*")))
 (bind-key "C-h e" "view-echo-area-messages")
 
 ;; Shows the buffer that many places after this one in the list of buffers, which
@@ -130,7 +130,7 @@
     (if (equal? (car rest) here) at (place (cdr rest) (+ at 1))))
   (if (member here names)
       (let ([there (+ (place names 0) step (length names))])
-        (show-buffer! cx (list-ref names (modulo there (length names)))))
+        (display-buffer cx (list-ref names (modulo there (length names)))))
       ;; A prompt's input is none of them.
       (message! cx "A prompt has no neighbouring buffer")))
 
@@ -165,7 +165,7 @@
     (define chosen (prompt-answer cx))
     (define here (buffer-name cx))
     (if chosen
-        (show-buffer! cx chosen)
+        (display-buffer cx chosen)
         ;; The others first, so that RET alone goes to another buffer.
         (prompt! cx "Switch to buffer: " "switch-to-buffer"
                  (append (filter (lambda (name) (not (equal? name here))) (buffer-names cx))

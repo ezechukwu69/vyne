@@ -137,6 +137,56 @@ fn every_built_in_example_runs_its_command_without_complaint() {
     }
 }
 
+#[test]
+fn one_function_decides_where_every_named_buffer_is_shown() {
+    let mut s = Server::new();
+    open_with(&mut s.editor, A, "/one", "", None);
+    s.heard();
+    // It wraps what was there, and sends everything to the messages.
+    s.eval(
+        r#"(let ([show (display-buffer-function)])
+             (set-display-buffer-function!
+               (lambda (cx name)
+                 (message! cx (string-append "asked for " name))
+                 (show cx "*messages*"))))"#,
+    )
+    .unwrap();
+    for (keys, asked) in [
+        ("C-x <right>", "*scratch*"),
+        ("C-h e", "*messages*"),
+        ("C-x b o n e RET", "one"),
+    ] {
+        // Back to a file, so that being sent to the messages shows.
+        let path = "/one".into();
+        s.send(Event::OpenFile { session: A, path });
+        s.settle();
+        s.heard();
+        s.run(keys);
+        assert_eq!(s.heard(), [format!("asked for {asked}")], "{keys}");
+        let window = s.editor.session(A).unwrap().window();
+        let shown = s.editor.buffer(window.buffer).unwrap().name();
+        assert_eq!(shown, "*messages*", "{keys}");
+    }
+
+    // Anything but a procedure is refused, and the function stays.
+    let refused = s
+        .eval("(set-display-buffer-function! \"one\")")
+        .unwrap_err();
+    assert!(refused.contains("needs a procedure"), "{refused}");
+    s.run("C-h e");
+    assert_eq!(s.heard(), ["asked for *messages*"]);
+}
+
+/// Vyne's own commands go through the display function, never around it.
+#[test]
+fn no_built_in_command_shows_a_buffer_by_itself() {
+    let commands = include_str!("../src/commands.scm");
+    assert!(!commands.contains("show-buffer!"));
+    assert!(commands.contains("(display-buffer cx "));
+    let prelude = include_str!("../src/prelude.scm");
+    assert_eq!(prelude.matches("%show-buffer!").count(), 1);
+}
+
 /// An editor whose commands are all the core's own helpers, under the same keys.
 fn in_rust(scheme: &Editor) -> Editor {
     let mut editor = Editor::new();
@@ -373,7 +423,7 @@ fn the_messages_are_shown_and_buffers_gone_through_in_order() {
     assert_eq!(s.heard(), ["Beginning of buffer"]);
 
     // A script may show only a buffer there is.
-    s.command("lost", "C-t", "(show-buffer! cx \"nowhere\")");
+    s.command("lost", "C-t", "(display-buffer cx \"nowhere\")");
     s.run("C-t");
     let heard = s.heard();
     assert!(

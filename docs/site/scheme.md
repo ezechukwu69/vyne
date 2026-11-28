@@ -70,6 +70,21 @@ A command that removes text can keep it, to be yanked with `C-y`:
 The list has a string for each cursor. See [killing](reference/killing.md) and, for the
 mark, [selections](reference/selections.md).
 
+## Showing buffers
+
+`(display-buffer cx name)` shows a buffer. Vyne's own commands that show a buffer by name
+use it, so replacing its procedure changes where all of them put it:
+
+```scheme
+(let ([show (display-buffer-function)])
+  (set-display-buffer-function!
+    (lambda (cx name)
+      (message! cx (string-append "Showing " name))
+      (show cx name))))
+```
+
+A file you open does not go through it yet. See [buffers](reference/buffers.md).
+
 ## Key presses
 
 Pressing keys is kept fast on a best-effort basis: common editing keys can run directly
