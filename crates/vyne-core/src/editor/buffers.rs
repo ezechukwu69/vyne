@@ -188,9 +188,19 @@ impl Editor {
         let kept = pending
             .filter(|pending| pending.path == path)
             .map_or(copy.holds.is_some(), |pending| pending.holds.is_some());
-        // A file the buffer left, whose copy is not yet on its way out.
+        // A file the buffer left, whose copy is not yet on its way out. If a buffer
+        // that has come to the file since has taken the copy over, or is making one
+        // of its own, the copy there is no longer this one's to remove.
         let left = copy.left.clone().filter(|left| {
-            !pending.is_some_and(|pending| pending.path == *left && pending.holds.is_none())
+            let leaving =
+                pending.is_some_and(|pending| pending.path == *left && pending.holds.is_none());
+            let taken = self.buffers.values().any(|other| {
+                let asked = other.copy.pending.as_ref();
+                let making =
+                    asked.is_some_and(|asked| asked.path == *left && asked.holds.is_some());
+                other.sees_to_copy_of(left) || other.path.as_ref() == Some(left) && making
+            });
+            !leaving && !taken
         });
         for path in left.into_iter().chain(kept.then_some(path)) {
             self.next_request += 1;

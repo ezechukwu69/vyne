@@ -64,7 +64,7 @@ the same file.
 | Scripts given it | Left to finish; their outcome does nothing but say `its buffer was killed`. Input waiting for them then goes to the buffer shown |
 | Open prompts | Stay. The answer's command runs on the buffer the window shows by then |
 | Reads under way | One that finds the closed file, under another name, is asked again: it may be from before the last save |
-| This run's recovery copy | Removed (`Effect::AutoSave` without contents), if there is one or one is being made |
+| This run's recovery copy | Removed (`Effect::AutoSave` without contents), if there is one or one is being made. One of a file it had [left](write-file.md#recovery-copies) is not, if another buffer visiting that file has taken it over or is making one |
 | Text an earlier run kept | Left on disk, and offered when the file is next opened |
 | `*scratch*` | A new, empty one is made at once, announced with `Effect::Opened` |
 
@@ -92,7 +92,7 @@ when a write ends. Of these commands only `v` shows a buffer by name, and it use
 
 | Where | Checks |
 |---|---|
-| `vyne-core/tests/buffers.rs` | Each row above with scripts answered by hand; a seeded random test mixing kills with sessions, searches, prompts, slow scripts, reads, writes and copies |
+| `vyne-core/tests/buffers.rs` | Each row above with scripts answered by hand; a seeded random test mixing kills with sessions, searches, prompts, slow scripts, reads, saves, writes to other files and copies, answered in any order |
 | `vyne-script/tests/buffers.rs` | Both commands as written in Scheme, with a second session editing, killing and asking at the same time |
 | `vyne-server/tests/buffers.rs` | Both through a running server with two clients: real files written, windows moved and recovery copies removed |
 | `vyne-script/tests/built_ins.rs` | The examples of both commands |

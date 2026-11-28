@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use common::*;
@@ -585,10 +585,42 @@ impl Rng {
     }
 }
 
+/// The paths the random test opens and writes to. `/link` is another name for `/a`.
+const PATHS: [&str; 5] = ["/a", "/b", "/c", "/d", "/link"];
+
+/// The one name of the file at a path.
+fn true_path(path: &Path) -> PathBuf {
+    if path == Path::new("/link") {
+        "/a".into()
+    } else {
+        path.to_owned()
+    }
+}
+
 /// What a script might ask for, whatever it was told.
 fn anything(e: &Editor, call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
-    // One of the buffers it knew of, which may be gone by now.
-    let state = &call.states[rng.below(call.states.len())];
+    // Asked whether to replace a file: mostly yes.
+    if call.command == "ask" && !call.data.is_empty() {
+        let write = Action::WriteTo {
+            path: call.data[0].clone(),
+            ask: None,
+        };
+        return ScriptOutcome {
+            actions: if rng.below(4) == 0 {
+                Vec::new()
+            } else {
+                vec![write]
+            },
+            ..ScriptOutcome::default()
+        };
+    }
+    // One of the buffers it knew of, which may be gone by now. Half the time its
+    // own, so that kills meet its writes.
+    let own = call.states.iter().find(|state| state.id == call.buffer);
+    let state = match own {
+        Some(own) if rng.below(2) == 0 => own,
+        _ => &call.states[rng.below(call.states.len())],
+    };
     let discard = match rng.below(3) {
         0 => None,
         1 => Some(state.version),
@@ -598,22 +630,29 @@ fn anything(e: &Editor, call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
         ),
     };
     let buffer = state.id;
-    let mut actions = match rng.below(7) {
-        0..=2 => vec![Action::KillBuffer { buffer, discard }],
+    let kill = Action::KillBuffer { buffer, discard };
+    let write = Action::WriteTo {
+        path: PATHS[rng.below(PATHS.len())].to_owned(),
+        ask: (rng.below(2) == 0).then(|| "ask".to_owned()),
+    };
+    let mut actions = match rng.below(14) {
+        0..=2 => vec![kill],
         3 => vec![Action::SaveBuffer(buffer)],
-        4 => vec![
-            Action::SaveBuffer(buffer),
-            Action::KillBuffer { buffer, discard },
-        ],
+        4 => vec![Action::SaveBuffer(buffer), kill],
         5 => vec![Action::Prompt(Box::new(PromptRequest {
             label: "Which: ".to_owned(),
             command: "act".to_owned(),
             initial: String::new(),
             candidates: Candidates::Listed(vec![Candidate::default()]),
         }))],
-        _ => vec![Action::Show(
+        6 => vec![Action::Show(
             call.buffers[rng.below(call.buffers.len())].clone(),
         )],
+        7..=11 => vec![write],
+        // The others are done first, so the buffer may be gone or being written
+        // when the path is to be looked at.
+        12 => vec![write, kill],
+        _ => vec![Action::SaveBuffer(buffer), write],
     };
     if rng.below(6) == 0 {
         actions.push(Action::Undo);
@@ -630,194 +669,566 @@ fn anything(e: &Editor, call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
     }
 }
 
-/// Kills mixed with typing, searching, prompts, slow scripts, reads, writes and
-/// copies in three sessions: nothing panics, windows show open buffers, copies of
-/// the buffers built from effects match, and the recovery copies end as exactly the
-/// unsaved files.
-#[test]
-fn random_kills_keep_the_state_sound() {
-    let keys = [
-        "C-t", "C-t", "C-t", "C-s", "C-s", "a", "b", "DEL", "RET", "C-g", "C-/", "C-x C-s", "M-<",
-        "C-v",
-    ];
-    let paths = ["/a", "/b", "/c"];
-    let (mut killed, mut searched_away, mut dropped) = (0, 0, 0);
-    for seed in 1..=300_u64 {
-        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+/// Something asked of the outside world that has not been answered.
+enum Wanted {
+    Script(Box<ScriptCall>),
+    Search(Box<SearchJob>),
+    Read(RequestId, PathBuf),
+    Find {
+        request: RequestId,
+        path: PathBuf,
+        buffer: BufferId,
+    },
+    Write {
+        request: RequestId,
+        path: PathBuf,
+        text: String,
+        expect: Expect,
+        /// Whether the buffer is to move to the file, and which that is.
+        moving: Option<BufferId>,
+    },
+    /// A request about a recovery copy. It has been carried out, or not, already.
+    Copy(RequestId, Result<(), String>),
+}
+
+/// How often the things the random test is after have happened.
+#[derive(Debug, Default)]
+struct Seen {
+    killed: usize,
+    searched_away: usize,
+    dropped: usize,
+    moved: usize,
+    /// A kill asked for while its buffer was being written to another file.
+    kill_waited_for_move: usize,
+    /// A buffer closed while another was being written to another file.
+    killed_beside_move: usize,
+    /// A buffer closed while it, or the file it visited, was being looked at.
+    killed_while_found: usize,
+    /// A file asked to be opened while a buffer was being written to it.
+    opened_while_written: usize,
+    /// What such a read found arriving before the write was done.
+    read_while_written: usize,
+    copies_made: usize,
+    removals_failed: usize,
+    /// Copies left at the end because their removal failed as their buffer went.
+    excused: usize,
+}
+
+/// Says which seed was running if the test fails, panics in the editor included.
+struct Seeded(u64);
+
+impl Drop for Seeded {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("failed with seed {}", self.0);
+        }
+    }
+}
+
+/// The editor, and a model of everything outside it.
+struct World {
+    e: Editor,
+    rng: Rng,
+    seen: Seen,
+    wanted: Vec<Wanted>,
+    /// The files, by their true paths.
+    disk: BTreeMap<PathBuf, String>,
+    /// The recovery copies. Requests about them are carried out in the order made.
+    kept: BTreeMap<PathBuf, String>,
+    /// Copies of the buffers, built only from what the effects report.
+    mirrors: BTreeMap<BufferId, Text>,
+    /// For each file, the buffer that last put a copy of it there.
+    made_by: BTreeMap<PathBuf, BufferId>,
+    /// For each file, the buffer that is to see to its copy: the one that last put
+    /// it there, or has since been written to the file.
+    owner: BTreeMap<PathBuf, BufferId>,
+    /// Files with a copy that was to be removed and was not, each with the buffer
+    /// that was to see to it then.
+    unremoved: BTreeMap<PathBuf, BufferId>,
+    /// Whether removing a copy can fail, as well as making one.
+    removals_fail: bool,
+    /// Whether the run is ending, when nothing new is asked and copies succeed.
+    ending: bool,
+}
+
+impl World {
+    fn new(seed: u64) -> Self {
         let mut e = two();
-        let mut calls: Vec<ScriptCall> = Vec::new();
-        let mut reads: Vec<(RequestId, PathBuf)> = Vec::new();
-        let mut writes: Vec<(RequestId, PathBuf)> = Vec::new();
-        let mut searches: Vec<Box<SearchJob>> = Vec::new();
-        // Copies are made in the order asked for, as one thread would.
-        let mut keeping: VecDeque<(RequestId, PathBuf, Option<String>)> = VecDeque::new();
-        let mut kept: BTreeMap<PathBuf, String> = BTreeMap::new();
-        let mut mirrors: BTreeMap<BufferId, Text> = e
+        let definitions = vec![Definition {
+            name: "ask".to_owned(),
+            description: "Asks whether to replace a file.".to_owned(),
+            category: "test".to_owned(),
+            example: "(ask cx)".to_owned(),
+            interactive: true,
+            runs: Runs::Script,
+        }];
+        assert!(e.handle(Event::Define { definitions }).is_empty());
+        let mirrors = e
             .buffers()
             .map(|(id, open)| (id, open.buffer().text().clone()))
             .collect();
-        for step in 0..400 {
-            let context = format!("seed {seed} step {step}");
-            let session = SessionId(1 + rng.below(3) as u64);
-            let events = match rng.below(16) {
-                0 => vec![Event::SessionStarted {
+        let disk = ["/a", "/b"]
+            .map(|path| (PathBuf::from(path), "ab\nab\n".to_owned()))
+            .into();
+        Self {
+            e,
+            rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
+            seen: Seen::default(),
+            wanted: Vec::new(),
+            disk,
+            kept: BTreeMap::new(),
+            mirrors,
+            made_by: BTreeMap::new(),
+            owner: BTreeMap::new(),
+            unremoved: BTreeMap::new(),
+            removals_fail: seed.is_multiple_of(2),
+            ending: false,
+        }
+    }
+
+    /// Whether a buffer is being written to this file, which it does not visit.
+    fn moving_to(&self, file: &Path) -> bool {
+        self.wanted.iter().any(
+            |wanted| matches!(wanted, Wanted::Write { path, moving: Some(_), .. } if path == file),
+        )
+    }
+
+    /// Takes one of the unanswered requests, any of them, and answers it.
+    fn answer(&mut self, context: &str) {
+        let at = self.rng.below(self.wanted.len());
+        match self.wanted.remove(at) {
+            Wanted::Script(call) => {
+                let outcome = if self.ending {
+                    ScriptOutcome::default()
+                } else {
+                    anything(&self.e, &call, &mut self.rng)
+                };
+                let event = Event::ScriptDone {
+                    ticket: call.ticket,
+                    result: Ok(outcome),
+                };
+                self.handle(event, Some(call.buffer), context);
+            }
+            Wanted::Search(job) => {
+                let (session, request) = (job.session, job.request);
+                let report = job.run(|| false).expect("not cancelled");
+                let event = Event::Searched {
                     session,
-                    user: session.0,
-                }],
-                1 if rng.below(8) == 0 => vec![Event::SessionEnded { session }],
-                2 | 3 => vec![Event::OpenFile {
-                    session,
-                    path: paths[rng.below(paths.len())].into(),
-                }],
-                4 if !reads.is_empty() => {
-                    let (request, path) = reads.remove(rng.below(reads.len()));
-                    vec![read(request, path, "ab\nab\n")]
+                    request,
+                    report,
+                };
+                self.handle(event, None, context);
+            }
+            Wanted::Read(request, path) => {
+                let file = true_path(&path);
+                let event = if self.rng.below(8) == 0 {
+                    let result = Err("unreadable".to_owned());
+                    Event::FileRead { request, result }
+                } else {
+                    self.seen.read_while_written += usize::from(self.moving_to(&file));
+                    match self.disk.get(&file) {
+                        Some(contents) => read(request, file, contents),
+                        None => missing(request, file),
+                    }
+                };
+                self.handle(event, None, context);
+            }
+            Wanted::Find {
+                request,
+                path,
+                buffer,
+            } => {
+                let result = if self.rng.below(8) == 0 {
+                    Err("unreadable".to_owned())
+                } else {
+                    let path = true_path(&path);
+                    let exists = self.disk.contains_key(&path);
+                    Ok(Found { path, exists })
+                };
+                self.handle(Event::FileFound { request, result }, Some(buffer), context);
+            }
+            Wanted::Write {
+                request,
+                path,
+                text,
+                expect,
+                moving,
+            } => {
+                let there = self.disk.get(&path);
+                let changed = match expect {
+                    Expect::Absent => there.is_some(),
+                    Expect::Same(stamp) => {
+                        there.is_some_and(|text| FileStamp::of(text.as_bytes()) != stamp)
+                    }
+                    Expect::Anything => false,
+                };
+                let result = match self.rng.below(6) {
+                    0 => Err(WriteError::Failed("no space".to_owned())),
+                    1 => Err(WriteError::Changed),
+                    _ if changed => Err(WriteError::Changed),
+                    _ => {
+                        let stamp = FileStamp::of(text.as_bytes());
+                        // A buffer coming to a file takes over the copy kept of it.
+                        if let Some(buffer) = moving
+                            && self.kept.contains_key(&path)
+                        {
+                            self.owner.insert(path.clone(), buffer);
+                        }
+                        self.disk.insert(path, text);
+                        Ok(stamp)
+                    }
+                };
+                self.handle(Event::FileWritten { request, result }, None, context);
+            }
+            Wanted::Copy(request, result) => {
+                self.handle(Event::AutoSaved { request, result }, None, context);
+            }
+        }
+    }
+
+    /// Gives the editor an event, carries out what it asks, and checks its state.
+    /// `about` is the buffer of the script or the look that the event answers.
+    fn handle(&mut self, event: Event, about: Option<BufferId>, context: &str) {
+        let searching = |e: &Editor| {
+            let sessions = (1..=3).map(SessionId);
+            sessions.filter(|&s| e.search(s).is_some()).count()
+        };
+        let searching_before = searching(&self.e);
+        let before: BTreeMap<BufferId, Option<PathBuf>> = self
+            .e
+            .buffers()
+            .map(|(id, open)| (id, open.path().map(Path::to_owned)))
+            .collect();
+        if let Event::OpenFile { session, path } = &event {
+            // Input that waits asks for nothing yet.
+            let state = self.e.session(*session);
+            if state.is_some_and(|s| s.running_command().is_none() && s.waiting() == 0) {
+                self.seen.opened_while_written += usize::from(self.moving_to(&true_path(path)));
+            }
+        }
+        let found = matches!(event, Event::FileFound { .. });
+
+        let effects = self.e.handle(event);
+
+        if !closed(&effects).is_empty() && searching(&self.e) < searching_before {
+            self.seen.searched_away += 1;
+        }
+        for (_, text) in messages(&effects) {
+            self.seen.dropped += usize::from(text.ends_with("its buffer was killed"));
+            if let Some(name) = text.strip_suffix(" will be killed once it has been written") {
+                let id = named(&self.e, name).expect(context);
+                let moving = self.wanted.iter().any(|wanted| {
+                    matches!(wanted, Wanted::Write { moving: Some(buffer), .. } if *buffer == id)
+                });
+                self.seen.kill_waited_for_move += usize::from(moving);
+            }
+        }
+        for effect in effects {
+            match effect {
+                Effect::RunScript(call) => self.wanted.push(Wanted::Script(call)),
+                Effect::InterruptScript { ticket } => self.wanted.retain(
+                    |wanted| !matches!(wanted, Wanted::Script(call) if call.ticket == ticket),
+                ),
+                Effect::Search(job) => self.wanted.push(Wanted::Search(job)),
+                Effect::CancelSearch { request } => self.wanted.retain(
+                    |wanted| !matches!(wanted, Wanted::Search(job) if job.request == request),
+                ),
+                Effect::ReadFile { request, path } => {
+                    self.wanted.push(Wanted::Read(request, path));
                 }
-                5 if !writes.is_empty() => {
-                    let (request, _) = writes.remove(rng.below(writes.len()));
-                    let result = if rng.below(4) == 0 {
-                        Err(WriteError::Changed)
-                    } else {
-                        Ok(FileStamp::of(b"w"))
-                    };
-                    vec![Event::FileWritten { request, result }]
-                }
-                6 | 7 if !calls.is_empty() => {
-                    let call = calls.remove(rng.below(calls.len()));
-                    let result = Ok(anything(&e, &call, &mut rng));
-                    vec![Event::ScriptDone {
-                        ticket: call.ticket,
-                        result,
-                    }]
-                }
-                8 if !searches.is_empty() => {
-                    let job = searches.remove(rng.below(searches.len()));
-                    let (session, request) = (job.session, job.request);
-                    let report = job.run(|| false).expect("not cancelled");
-                    vec![Event::Searched {
-                        session,
+                Effect::FindFile { request, path } => {
+                    let buffer = about.expect("only a script asks to write");
+                    self.wanted.push(Wanted::Find {
                         request,
-                        report,
-                    }]
+                        path,
+                        buffer,
+                    });
                 }
-                9 => vec![Event::AutoSave],
-                10 if !keeping.is_empty() => {
-                    let (request, path, text) = keeping.pop_front().unwrap();
-                    // A removal that fails for a buffer already gone is not retried.
-                    let result = if text.is_some() && rng.below(6) == 0 {
+                Effect::CancelRead { request: cancelled } => {
+                    let wanted = self.wanted.len();
+                    self.wanted.retain(|wanted| {
+                        !matches!(
+                            wanted,
+                            Wanted::Read(request, _) | Wanted::Find { request, .. }
+                                if *request == cancelled
+                        )
+                    });
+                    assert_eq!(self.wanted.len() + 1, wanted, "{context}");
+                }
+                Effect::WriteFile {
+                    request,
+                    path,
+                    snapshot,
+                    format,
+                    expect,
+                } => {
+                    // Never two at once for one file, killed buffers or not.
+                    let twice = self.wanted.iter().any(
+                        |wanted| matches!(wanted, Wanted::Write { path: other, .. } if *other == path),
+                    );
+                    assert!(!twice, "{context}: two writes of {path:?}");
+                    // A write to a file no buffer visits is to move one there, which
+                    // only the answer to a look begins.
+                    let mut buffers = self.e.buffers();
+                    let visited = buffers.any(|(_, open)| open.path() == Some(&path));
+                    let moving = (!visited).then(|| {
+                        assert!(found, "{context}: an unasked write to {path:?}");
+                        about.expect("a look is for a buffer")
+                    });
+                    let mut bytes = Vec::new();
+                    encode(&snapshot.text, format, &mut bytes).unwrap();
+                    let text = String::from_utf8(bytes).unwrap();
+                    self.wanted.push(Wanted::Write {
+                        request,
+                        path,
+                        text,
+                        expect,
+                        moving,
+                    });
+                }
+                Effect::AutoSave {
+                    request,
+                    path,
+                    contents,
+                } => {
+                    let removal = contents.is_none();
+                    let mut buffers = self.e.buffers();
+                    let visiting = buffers.find(|(_, open)| open.path() == Some(&path));
+                    // The copy of unsaved text is not removed from under its buffer,
+                    // whatever other buffer is killed or leaves the file.
+                    if let Some((id, open)) = visiting
+                        && removal
+                        && self.made_by.get(&path) == Some(&id)
+                    {
+                        let modified = open.buffer().is_modified();
+                        assert!(!modified, "{context}: the copy of {path:?} is removed");
+                    }
+                    let visiting = visiting.map(|(id, _)| id);
+                    let fails =
+                        !self.ending && (!removal || self.removals_fail) && self.rng.below(6) == 0;
+                    let result = if fails {
+                        if removal && self.kept.contains_key(&path) {
+                            self.seen.removals_failed += 1;
+                            let asked = self.owner[&path];
+                            self.unremoved.insert(path, asked);
+                        }
                         Err("no space".to_owned())
                     } else {
-                        match text {
-                            Some(text) => kept.insert(path, text),
-                            None => kept.remove(&path),
+                        self.unremoved.remove(&path);
+                        match contents {
+                            Some((snapshot, _)) => {
+                                self.seen.copies_made += 1;
+                                let by = visiting.expect(context);
+                                self.made_by.insert(path.clone(), by);
+                                self.owner.insert(path.clone(), by);
+                                self.kept.insert(path, snapshot.text.to_string())
+                            }
+                            None => {
+                                self.made_by.remove(&path);
+                                self.owner.remove(&path);
+                                self.kept.remove(&path)
+                            }
                         };
                         Ok(())
                     };
-                    vec![Event::AutoSaved { request, result }]
+                    self.wanted.push(Wanted::Copy(request, result));
                 }
-                _ => Key::sequence(keys[rng.below(keys.len())])
-                    .unwrap()
-                    .into_iter()
-                    .map(|key| Event::Key { session, key })
-                    .collect(),
-            };
-            for event in events {
-                let searching = (1..=3)
-                    .filter(|&s| e.search(SessionId(s)).is_some())
-                    .count();
-                let effects = e.handle(event);
-                if !closed(&effects).is_empty() {
-                    killed += 1;
-                    let after = (1..=3)
-                        .filter(|&s| e.search(SessionId(s)).is_some())
-                        .count();
-                    searched_away += usize::from(after < searching);
+                Effect::Opened { buffer, snapshot } => {
+                    let new = self.mirrors.insert(buffer, snapshot.text).is_none();
+                    assert!(new, "{context}");
                 }
-                dropped += messages(&effects)
-                    .iter()
-                    .filter(|(_, text)| text.ends_with("its buffer was killed"))
-                    .count();
-                for effect in effects {
-                    match effect {
-                        Effect::RunScript(call) => calls.push(*call),
-                        Effect::InterruptScript { ticket } => {
-                            calls.retain(|call| call.ticket != ticket);
+                Effect::Changed { buffer, applied } => {
+                    let text = self.mirrors.get_mut(&buffer).expect(context);
+                    applied.changes.apply(text).expect(context);
+                }
+                Effect::Closed { buffer } => {
+                    assert!(self.mirrors.remove(&buffer).is_some(), "{context}");
+                    self.seen.killed += 1;
+                    let path = before.get(&buffer).and_then(Option::as_ref);
+                    let (mut beside, mut looked_at) = (false, false);
+                    for wanted in &self.wanted {
+                        match wanted {
+                            Wanted::Write {
+                                moving: Some(other),
+                                ..
+                            } => beside |= *other != buffer,
+                            Wanted::Find {
+                                buffer: of,
+                                path: at,
+                                ..
+                            } => looked_at |= *of == buffer || path == Some(&true_path(at)),
+                            _ => {}
                         }
-                        Effect::ReadFile { request, path } => reads.push((request, path)),
-                        Effect::CancelRead { request } => reads.retain(|r| r.0 != request),
-                        Effect::WriteFile { request, path, .. } => {
-                            // Never two at once for one file, killed buffers or not.
-                            assert!(writes.iter().all(|w| w.1 != path), "{context}");
-                            writes.push((request, path));
-                        }
-                        Effect::Search(job) => searches.push(job),
-                        Effect::CancelSearch { request } => {
-                            searches.retain(|job| job.request != request);
-                        }
-                        Effect::AutoSave {
-                            request,
-                            path,
-                            contents,
-                        } => {
-                            let text = contents.map(|(s, _)| s.text.to_string());
-                            keeping.push_back((request, path, text));
-                        }
-                        Effect::Opened { buffer, snapshot } => {
-                            assert!(mirrors.insert(buffer, snapshot.text).is_none(), "{context}");
-                        }
-                        Effect::Changed { buffer, applied } => {
-                            let text = mirrors.get_mut(&buffer).expect(&context);
-                            applied.changes.apply(text).expect(&context);
-                        }
-                        Effect::Closed { buffer } => {
-                            assert!(mirrors.remove(&buffer).is_some(), "{context}");
-                        }
-                        _ => {}
                     }
+                    self.seen.killed_beside_move += usize::from(beside);
+                    self.seen.killed_while_found += usize::from(looked_at);
                 }
-            }
-            assert_eq!(mirrors.len(), e.buffers().count(), "{context}");
-            for (id, open) in e.buffers() {
-                assert_eq!(&mirrors[&id], open.buffer().text(), "{context}");
-            }
-            assert!(named(&e, "*scratch*").is_some(), "{context}");
-            for session in (1..=3).map(SessionId) {
-                if let Some(state) = e.session(session) {
-                    let window = state.window();
-                    let buffer = e.buffer(window.buffer).expect(&context).buffer();
-                    let selection = buffer.selection(window.view).expect(&context);
-                    assert!(selection.fits(buffer.text()), "{context}");
-                    assert!(e.first_line(session).is_some(), "{context}");
-                    // Looks into the search's buffer, which must be open.
-                    e.search(session);
-                }
+                _ => {}
             }
         }
-        // Left to catch up, the copies are exactly the files with unsaved changes.
+        self.check(&before, context);
+    }
+
+    /// What holds after every event.
+    fn check(&mut self, before: &BTreeMap<BufferId, Option<PathBuf>>, context: &str) {
+        let e = &self.e;
+        assert_eq!(self.mirrors.len(), e.buffers().count(), "{context}");
+        let mut paths = BTreeSet::new();
+        for (id, open) in e.buffers() {
+            assert_eq!(&self.mirrors[&id], open.buffer().text(), "{context}");
+            let Some(path) = open.path() else {
+                continue;
+            };
+            assert!(paths.insert(path), "{context}: two buffers visit {path:?}");
+            let moved = before
+                .get(&id)
+                .is_some_and(|before| before.as_deref() != Some(path));
+            self.seen.moved += usize::from(moved);
+        }
+        assert!(named(e, "*scratch*").is_some(), "{context}");
+        for session in (1..=3).map(SessionId) {
+            if let Some(state) = e.session(session) {
+                let window = state.window();
+                let buffer = e.buffer(window.buffer).expect(context).buffer();
+                let selection = buffer.selection(window.view).expect(context);
+                assert!(selection.fits(buffer.text()), "{context}");
+                assert!(e.first_line(session).is_some(), "{context}");
+                // Looks into the search's buffer, which must be open.
+                e.search(session);
+            }
+        }
+    }
+
+    /// Answers everything outstanding, and sees that nothing is left over.
+    fn end(&mut self, context: &str) {
+        self.ending = true;
+        // Once nothing is outstanding, another round of copies, until one asks nothing.
+        let mut answers = 0;
         loop {
-            let asked = e.handle(Event::AutoSave);
-            keeping.extend(copies(&asked));
-            let Some((request, path, text)) = keeping.pop_front() else {
+            while !self.wanted.is_empty() {
+                answers += 1;
+                assert!(answers < 10_000, "{context}: the requests never end");
+                self.answer(context);
+            }
+            self.handle(Event::AutoSave, None, context);
+            if self.wanted.is_empty() {
                 break;
-            };
-            match text {
-                Some(text) => kept.insert(path, text),
-                None => kept.remove(&path),
-            };
-            let result = Ok(());
-            keeping.extend(copies(&e.handle(Event::AutoSaved { request, result })));
+            }
         }
-        let unsaved: BTreeMap<PathBuf, String> = e
+        assert!(!self.e.is_writing(), "{context}");
+        for session in (1..=3).map(SessionId) {
+            if let Some(state) = self.e.session(session) {
+                assert_eq!(self.e.opening(session), None, "{context}");
+                assert_eq!(state.running_command(), None, "{context}");
+                assert_eq!(state.waiting(), 0, "{context}");
+            }
+        }
+        // A copy that could not be removed is not tried again once the buffer that
+        // was to see to it has been killed, even if another has come to the file and
+        // gone since. Any other copy of a file that was killed or left must be gone.
+        let unsaved: BTreeMap<PathBuf, String> = self
+            .e
             .buffers()
             .filter(|(_, open)| open.buffer().is_modified())
             .filter_map(|(_, open)| {
                 Some((open.path()?.to_owned(), open.buffer().text().to_string()))
             })
             .collect();
-        assert_eq!(kept, unsaved, "seed {seed}");
+        let e = &self.e;
+        let (unremoved, owner) = (&self.unremoved, &self.owner);
+        let held = self.kept.len();
+        self.kept.retain(|path, _| {
+            let dead = |id: BufferId| e.buffer(id).is_none();
+            let given_up = unremoved
+                .get(path)
+                .is_some_and(|&asked| dead(asked) || dead(owner[path]));
+            unsaved.contains_key(path) || !given_up
+        });
+        self.seen.excused += held - self.kept.len();
+        // Left to catch up, the copies are exactly the files with unsaved changes.
+        assert_eq!(self.kept, unsaved, "{context}");
+    }
+}
+
+/// One random run of three sessions.
+fn random_run(seed: u64) -> Seen {
+    let keys = [
+        "C-t", "C-t", "C-t", "C-t", "C-t", "C-s", "C-s", "a", "b", "DEL", "RET", "C-g", "C-/",
+        "C-x C-s", "M-<", "C-v",
+    ];
+    let _seeded = Seeded(seed);
+    let mut world = World::new(seed);
+    for step in 0..400 {
+        let context = format!("seed {seed} step {step}");
+        let session = SessionId(1 + world.rng.below(3) as u64);
+        let events = match world.rng.below(20) {
+            0 => vec![Event::SessionStarted {
+                session,
+                user: session.0,
+            }],
+            1 if world.rng.below(8) == 0 => vec![Event::SessionEnded { session }],
+            2 | 3 => vec![Event::OpenFile {
+                session,
+                path: PATHS[world.rng.below(PATHS.len())].into(),
+            }],
+            4 => vec![Event::AutoSave],
+            5..=12 if !world.wanted.is_empty() => {
+                world.answer(&context);
+                continue;
+            }
+            _ => Key::sequence(keys[world.rng.below(keys.len())])
+                .unwrap()
+                .into_iter()
+                .map(|key| Event::Key { session, key })
+                .collect(),
+        };
+        for event in events {
+            world.handle(event, None, &context);
+        }
+    }
+    world.end(&format!("seed {seed} at the end"));
+    world.seen
+}
+
+/// Kills mixed with typing, searching, prompts, slow scripts, saves, writes to other
+/// files, reads and copies in three sessions, answered in any order: nothing panics,
+/// windows show open buffers, a file has one buffer and one write, copies of the
+/// buffers built from effects match, everything asked is finished with, and the
+/// recovery copies end as exactly the unsaved files.
+#[test]
+fn random_kills_keep_the_state_sound() {
+    let mut seen = Seen::default();
+    // The last is the first found to remove the copy a buffer had made of a file
+    // another had left, as that one was killed.
+    for seed in (1..=300).chain([7342]) {
+        let run = random_run(seed);
+        seen.killed += run.killed;
+        seen.searched_away += run.searched_away;
+        seen.dropped += run.dropped;
+        seen.moved += run.moved;
+        seen.kill_waited_for_move += run.kill_waited_for_move;
+        seen.killed_beside_move += run.killed_beside_move;
+        seen.killed_while_found += run.killed_while_found;
+        seen.opened_while_written += run.opened_while_written;
+        seen.read_while_written += run.read_while_written;
+        seen.copies_made += run.copies_made;
+        seen.removals_failed += run.removals_failed;
+        seen.excused += run.excused;
     }
     assert!(
-        killed > 500 && searched_away > 20 && dropped > 50,
-        "{killed} {searched_away} {dropped}"
+        seen.killed > 500 && seen.searched_away > 20 && seen.dropped > 50 && seen.moved > 200,
+        "{seen:?}"
+    );
+    assert!(
+        seen.kill_waited_for_move > 20
+            && seen.killed_beside_move > 15
+            && seen.killed_while_found > 30
+            && seen.opened_while_written > 20
+            && seen.read_while_written > 20,
+        "{seen:?}"
+    );
+    assert!(
+        seen.copies_made > 800 && seen.removals_failed > 40 && seen.excused > 5,
+        "{seen:?}"
     );
 }

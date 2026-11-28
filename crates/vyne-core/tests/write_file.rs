@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use common::*;
@@ -742,4 +743,99 @@ fn a_buffer_killed_while_written_elsewhere_goes_and_its_new_file_is_read_again()
     e.handle(read(again[0], "/d/new", "xmine"));
     assert_eq!(text(&e, B), "xmine");
     assert_eq!(named(&e, B).0, "new");
+}
+
+#[test]
+fn killing_a_buffer_leaves_the_copy_another_has_made_of_a_file_it_left() {
+    // With the other's copy made, and with it still being made.
+    for answered in [true, false] {
+        let mut e = writing();
+        open(&mut e, B, "/d/other", "other");
+        open(&mut e, A, "/d/old", "text");
+        typed(&mut e, A, "x");
+        let asked = copies(&e.handle(Event::AutoSave));
+        copied(&mut e, asked[0].0);
+        let left = shown(&e, A);
+        let (write, _) = start(&mut e, A, "/d/new");
+        let removal = copies(&written(&mut e, write));
+        let result = Err("no space".to_owned());
+        e.handle(Event::AutoSaved {
+            request: removal[0].0,
+            result,
+        });
+
+        // The other buffer comes to the file left, with changes made on the way.
+        let (write, _) = start(&mut e, B, "/d/old");
+        typed(&mut e, B, "y");
+        let made = copies(&written(&mut e, write));
+        assert_eq!(
+            (made[0].1.as_str(), made[0].2.as_deref()),
+            ("/d/old", Some("yother"))
+        );
+        if answered {
+            copied(&mut e, made[0].0);
+        }
+
+        let effects = act(&mut e, A, vec![killed(left, None)]);
+        let removed: Vec<_> = copies(&effects).into_iter().map(|copy| copy.1).collect();
+        assert_eq!(removed, ["/d/new"]);
+    }
+}
+
+#[test]
+fn a_copy_left_behind_is_not_forgotten_by_a_buffer_still_leaving_another() {
+    /// Does what the requests about copies ask, in the order made, to a model of
+    /// the copies, and returns them to be answered.
+    fn keep(
+        kept: &mut BTreeMap<String, String>,
+        effects: &[Effect],
+    ) -> Vec<(RequestId, String, Option<String>)> {
+        let asked = copies(effects);
+        for (_, path, text) in &asked {
+            match text {
+                Some(text) => kept.insert(path.clone(), text.clone()),
+                None => kept.remove(path),
+            };
+        }
+        asked
+    }
+
+    let mut e = writing();
+    let mut kept = BTreeMap::new();
+    open(&mut e, A, "/d/a", "a");
+    open(&mut e, B, "/d/c", "c");
+    typed(&mut e, A, "x");
+    typed(&mut e, B, "y");
+    for (request, ..) in keep(&mut kept, &e.handle(Event::AutoSave)) {
+        copied(&mut e, request);
+    }
+    // A leaves /d/a, whose copy cannot be removed the first time.
+    let (write, _) = start(&mut e, A, "/d/b");
+    let removal = copies(&written(&mut e, write));
+    assert_eq!((removal[0].1.as_str(), &removal[0].2), ("/d/a", &None));
+    let result = Err("no space".to_owned());
+    e.handle(Event::AutoSaved {
+        request: removal[0].0,
+        result,
+    });
+    // B comes to /d/a while the copy of the file it left is still being removed, and
+    // leaves again before that is done.
+    let (write, _) = start(&mut e, B, "/d/a");
+    let mut asked = keep(&mut kept, &written(&mut e, write));
+    asked.extend(keep(&mut kept, &e.handle(Event::AutoSave)));
+    let (write, _) = start(&mut e, B, "/d/d");
+    asked.extend(keep(&mut kept, &written(&mut e, write)));
+
+    // Everything is answered, and rounds go on until one asks for nothing.
+    loop {
+        while let Some((request, ..)) = asked.pop() {
+            asked.extend(keep(&mut kept, &copied(&mut e, request)));
+        }
+        asked = keep(&mut kept, &e.handle(Event::AutoSave));
+        if asked.is_empty() {
+            break;
+        }
+    }
+    assert!(!e.is_writing());
+    assert_eq!(kept, BTreeMap::new());
 }

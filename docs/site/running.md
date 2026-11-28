@@ -61,6 +61,13 @@ Attaching to a session that another client holds takes it over.
 
 All three, and `attach`, take `--socket PATH`; the variable `VYNE_SOCKET` does the same. The
 socket's directory must be yours alone, with mode 0700; `vyne` makes it if need be.
+The socket's full path must be short, as the system requires: under about 100 bytes. A
+longer one is refused, with `path must be shorter than SUN_LEN` or, from `attach`, with
+`no server answered`.
+
+Piped input is not held back for a save to finish: a script that ends just after
+`C-x C-s` may leave before the file is written, and without hearing whether it was. The
+server still writes it.
 
 A server started by `attach` writes what goes wrong to a file beside its socket
 (`server.log` for the default one), except the first time, before the directory exists.

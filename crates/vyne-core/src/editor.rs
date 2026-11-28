@@ -290,6 +290,16 @@ impl OpenBuffer {
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
+
+    /// Whether this buffer visits the file and has its copy to replace or remove, and
+    /// would not lose track of it by moving on, as it would while another file it left
+    /// still has a copy to be removed.
+    fn sees_to_copy_of(&self, path: &Path) -> bool {
+        let left = self.copy.left.as_deref();
+        self.path.as_deref() == Some(path)
+            && self.copy.holds.is_some()
+            && left.is_none_or(|left| left == path)
+    }
 }
 
 /// A place showing a buffer, with its own selection there.
@@ -2376,9 +2386,8 @@ impl Editor {
         // put that in place of the one left behind.
         let replaced = self.buffers.get(&id).is_some_and(|open| {
             open.copy.left.as_ref().is_some_and(|left| {
-                let mut visiting = self.buffers.values();
-                visiting
-                    .any(|other| other.path.as_ref() == Some(left) && other.copy.holds.is_some())
+                let mut buffers = self.buffers.values();
+                buffers.any(|other| other.sees_to_copy_of(left))
             })
         });
         let Some(open) = self.buffers.get_mut(&id) else {

@@ -60,6 +60,10 @@ The core asks about one file's copy once at a time, whichever buffer it is for. 
 old copy is gone, none is made for the new file, so a copy that cannot be removed also
 delays that one.
 
+A buffer that comes to a file whose copy another buffer is still to remove takes that
+copy over, unless it has an old copy of a different file to remove first: it could move
+again without having seen to this one.
+
 ## Differences from Emacs
 
 Compared with the source of Emacs 32.0.50.
@@ -90,6 +94,7 @@ Compared with the source of Emacs 32.0.50.
 |---|---|
 | `vyne-core/tests/write_file.rs` | Each step and refusal, failures, saves and reads during the write, quitting, a second session, recovery copies, `*scratch*` |
 | `vyne-core/tests/editor.rs`, `random_events_keep_the_state_sound` | Mixed with everything else: one buffer and one write for a file, unique names, copies matching the unsaved files |
+| `vyne-core/tests/buffers.rs`, `random_kills_keep_the_state_sound` | Mixed with kills and saves, answered in any order: nothing left waiting, and no copy left of a file killed or left |
 | `vyne-script/tests/goto_write.rs` | The command and its keys |
 | `vyne-server/tests/write_file.rs` | Real files and links, a second client, real recovery copies |
 | `vyne-cli/tests/cli.rs` | Through the command-line client |
