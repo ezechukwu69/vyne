@@ -205,6 +205,14 @@ impl Context {
         self.act(Action::Redo)
     }
 
+    pub(crate) fn recover(self) -> Result<(), String> {
+        self.act(Action::Recover)
+    }
+
+    pub(crate) fn discard_recovery(self) -> Result<(), String> {
+        self.act(Action::DiscardRecovery)
+    }
+
     pub(crate) fn disconnect(self) -> Result<(), String> {
         self.act(Action::Disconnect)
     }

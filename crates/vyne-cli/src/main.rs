@@ -8,7 +8,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use vyne_protocol::{Attach, Capabilities, Client, CloseReason, Request, ServerMessage};
-use vyne_server::{Options, Server, claim, connect, default_socket};
+use vyne_server::{
+    Options, Recovery, Server, claim, connect, default_recovery_directory, default_socket,
+};
 
 const USAGE: &str = "\
 usage: vyne server [--socket PATH]
@@ -23,10 +25,14 @@ attach  Connect to a server, starting one if none is running, and follow
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
 
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
-XDG_RUNTIME_DIR or the temporary directory.";
+XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text are kept
+under VYNE_STATE_DIR, or XDG_STATE_HOME, or ~/.local/state/vyne.";
 
 /// How long a server has to stop.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How often a server copies unsaved text, so that a crash loses no more than this.
+const COPIES: Duration = Duration::from_secs(5);
 
 /// The exit code of a server that finds another has its socket.
 const TAKEN: u8 = 3;
@@ -95,7 +101,18 @@ fn serve(socket: &Path) -> Result<(), Failure> {
         },
         why: error.to_string(),
     })?;
-    let server = Server::start(Options::default()).map_err(|error| error.to_string())?;
+    let recovery = default_recovery_directory().map(|directory| Recovery {
+        directory,
+        every: COPIES,
+    });
+    if recovery.is_none() {
+        eprintln!("vyne: no home directory, so unsaved text is not copied for recovery");
+    }
+    let options = Options {
+        recovery,
+        ..Options::default()
+    };
+    let server = Server::start(options).map_err(|error| error.to_string())?;
     let listening = claim
         .listen(server.connector())
         .map_err(|error| error.to_string())?;

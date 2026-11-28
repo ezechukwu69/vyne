@@ -814,3 +814,165 @@ fn scheme_that_does_not_load_stops_the_start() {
     });
     assert!(result.is_err());
 }
+
+/// A server that keeps recovery copies in `directory`.
+fn keeping(directory: &Path, every: Duration) -> Server {
+    Server::start(Options {
+        recovery: Some(Recovery {
+            directory: directory.to_owned(),
+            every,
+        }),
+        ..Options::default()
+    })
+    .unwrap()
+}
+
+/// The copies in a directory, leaving out any still being written, whose names start
+/// with a dot.
+fn copy_files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            !name.starts_with('.')
+        })
+        .collect()
+}
+
+/// What the copies in a directory hold, in order.
+fn kept(directory: &Path) -> Vec<String> {
+    let mut kept: Vec<String> = copy_files(directory)
+        .into_iter()
+        // One may go between being listed and being read.
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .collect();
+    kept.sort();
+    kept
+}
+
+#[track_caller]
+fn eventually(what: &str, done: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !done() {
+        assert!(since.elapsed() < Duration::from_secs(30), "never: {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn unsaved_files_are_copied_privately_until_they_are_saved() {
+    let d = Directory::new();
+    let copies = PathBuf::from(d.path("state/recovery"));
+    let path = d.file("notes", "old\r\n");
+    let server = keeping(&copies, Duration::from_millis(20));
+    let mut a = TestClient::new(&server);
+    // The scratch buffer has no file to be recovered through.
+    a.run("s c r a t c h");
+    a.show(&path);
+    a.run("n e w SPC");
+    // As it would be saved, line endings and all.
+    eventually("a copy", || kept(&copies) == ["new old\r\n"]);
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&copies), 0o700);
+    assert_eq!(mode(&copy_files(&copies)[0]), 0o600);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "old\r\n");
+
+    a.run("C-x C-s");
+    eventually("no copy", || kept(&copies).is_empty());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new old\r\n");
+    assert_eq!(fs::read_dir(&copies).unwrap().count(), 0);
+}
+
+#[test]
+fn a_stopping_server_copies_what_is_unsaved_for_the_next() {
+    let d = Directory::new();
+    let copies = PathBuf::from(d.path("recovery"));
+    let path = d.file("notes", "old\n");
+    // So long between rounds that only stopping makes a copy.
+    let hour = Duration::from_secs(3600);
+    for round in ["first ", "second "] {
+        let server = keeping(&copies, hour);
+        let mut a = TestClient::new(&server);
+        a.show(&path);
+        for key in round.chars() {
+            a.send(Request::Text {
+                text: key.to_string(),
+            });
+        }
+        a.settle();
+        a.send(Request::Shutdown { force: false });
+        a.hear("unsaved changes in notes; stopping must be forced, and then only recovery copies");
+        a.send(Request::Shutdown { force: true });
+        a.ends();
+        server.wait().unwrap();
+    }
+    // Each run keeps its own, and neither touched the file.
+    assert_eq!(kept(&copies), ["first old\n", "second old\n"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "old\n");
+
+    // The newest is offered, and both go once it is recovered and saved.
+    let server = keeping(&copies, hour);
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.hear(
+        "notes has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back",
+    );
+    assert_eq!(a.text(), "old\n");
+    a.run("C-x M-r");
+    assert_eq!(a.text(), "second old\n");
+    a.run("C-x C-s");
+    eventually("both discarded", || kept(&copies).is_empty());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "second old\n");
+}
+
+#[test]
+fn a_stopping_server_leaves_no_copy_of_what_was_saved() {
+    let d = Directory::new();
+    let copies = PathBuf::from(d.path("recovery"));
+    let path = d.file("notes", "old\n");
+    let server = keeping(&copies, Duration::from_millis(10));
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("x");
+    eventually("a copy", || !kept(&copies).is_empty());
+    // The save is still on its way, or just done, as the server is stopped.
+    a.run("C-x C-s");
+    server.stop().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "xold\n");
+    assert_eq!(fs::read_dir(&copies).unwrap().count(), 0);
+}
+
+#[test]
+fn copies_that_cannot_be_kept_are_told_of_and_hold_nothing_up() {
+    let d = Directory::new();
+    // A file where the directory should be.
+    let copies = PathBuf::from(d.file("recovery", ""));
+    let path = d.file("notes", "old\n");
+    let server = keeping(&copies, Duration::from_millis(10));
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("x");
+    a.until(|a| {
+        a.said
+            .iter()
+            .any(|told| told.starts_with("cannot keep a recovery copy of notes"))
+    });
+    // Opening, editing, saving and stopping go on.
+    thread::sleep(Duration::from_millis(100));
+    a.run("y C-x C-s");
+    a.until(|a| a.said.iter().any(|told| told.starts_with("Wrote ")));
+    let told = a
+        .said
+        .iter()
+        .filter(|told| told.starts_with("cannot keep"))
+        .count();
+    assert_eq!(told, 1, "{:?}", a.said);
+    a.run("z");
+    a.send(Request::Shutdown { force: true });
+    a.ends();
+    server.wait().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "xyold\n");
+}

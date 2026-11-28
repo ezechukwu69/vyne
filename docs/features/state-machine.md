@@ -87,9 +87,8 @@ need the script to cooperate, so it frees its session even if the script cannot 
 interrupted.
 
 A `ScriptOutcome` holds changes and a selection for the snapshot it was given,
-messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer). It names no
-author, view or
-buffer: the core takes those from the call, so a script cannot act as someone else.
+messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer, recover and
+discard recovered text). It names no author, view or buffer: the core takes those from the call, so a script cannot act as someone else.
 
 - The changes are one transaction, and so one undo step. It is moved past changes made
   since the snapshot. If they touch the same text, or the outcome does not fit the
@@ -155,6 +154,9 @@ there.
 Whoever carries out the effects must give each read the file's canonical path, decode
 with `decode`, write with `encode` and check the expectation; the server does
 ([files](server.md#files)). `Editor::opening` names the file a session is waiting to see.
+
+[Recovery copies](recovery.md) of unsaved text are asked for and answered the same way,
+with `AutoSave` and `AutoSaved`.
 
 ## Known gaps
 

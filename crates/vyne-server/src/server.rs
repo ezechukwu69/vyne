@@ -6,10 +6,10 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vyne_core::{
     Editor, Effect, Event, Expect, FileFormat, Key, Loaded, LoadedFile, RequestId, SessionId,
@@ -24,6 +24,7 @@ use vyne_script::Runtime;
 use crate::files::{Cancel, FileStore, LocalFiles};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
+use crate::recovery::{Copies, Recovery};
 use crate::view::view;
 
 /// Whom every connection acts for. The socket lets in only the server's owner.
@@ -40,6 +41,11 @@ const ECHOED: usize = 80;
 /// How long a client may take to accept a message before it is given up on.
 const SENDING: Duration = Duration::from_secs(10);
 
+/// How long a stopping server waits for copies of what is unsaved.
+const LAST_COPIES: Duration = Duration::from_secs(10);
+/// The shortest time between rounds of copies.
+const SOONEST: Duration = Duration::from_millis(10);
+
 /// How a server is to run.
 pub struct Options {
     pub files: Arc<dyn FileStore>,
@@ -49,6 +55,8 @@ pub struct Options {
     pub writers: usize,
     /// Scheme to evaluate before any client is served.
     pub scheme: Option<String>,
+    /// Where copies of unsaved text are kept. Without it none are.
+    pub recovery: Option<Recovery>,
 }
 
 impl Default for Options {
@@ -58,6 +66,7 @@ impl Default for Options {
             readers: 4,
             writers: 2,
             scheme: None,
+            recovery: None,
         }
     }
 }
@@ -242,6 +251,13 @@ impl Server {
             files: options.files,
             readers: Pool::new("read", options.readers)?,
             writers: Pool::new("write", options.writers)?,
+            // One thread, so that what is done to a copy is done in order, and apart
+            // from the writers, so that copying never holds up saving.
+            copiers: Pool::new("copy", 1)?,
+            every: options.recovery.as_ref().map(|r| r.every.max(SOONEST)),
+            copies: options
+                .recovery
+                .map(|recovery| Arc::new(Copies::new(recovery.directory))),
             reads: BTreeMap::new(),
             connections: BTreeMap::new(),
             inputs: inputs.clone(),
@@ -302,6 +318,10 @@ struct Core {
     files: Arc<dyn FileStore>,
     readers: Pool,
     writers: Pool,
+    copiers: Pool,
+    /// Where copies of unsaved text go, and how often.
+    copies: Option<Arc<Copies>>,
+    every: Option<Duration>,
     /// The reads under way.
     reads: BTreeMap<RequestId, Cancel>,
     connections: BTreeMap<ConnectionId, Connection>,
@@ -314,21 +334,39 @@ struct Core {
 
 impl Core {
     fn run(mut self, inputs: &Receiver<Input>) {
+        let mut due = self.every.map(|every| Instant::now() + every);
         while !self.stopping {
-            let Ok(first) = inputs.recv() else { break };
-            self.take(first);
-            for _ in 1..BATCH {
-                if self.stopping {
-                    break;
+            let first = match due {
+                Some(due) => inputs.recv_timeout(due.saturating_duration_since(Instant::now())),
+                None => inputs.recv().map_err(RecvTimeoutError::from),
+            };
+            match first {
+                Ok(first) => {
+                    self.take(first);
+                    for _ in 1..BATCH {
+                        if self.stopping {
+                            break;
+                        }
+                        let Ok(next) = inputs.try_recv() else { break };
+                        self.take(next);
+                    }
                 }
-                let Ok(next) = inputs.try_recv() else { break };
-                self.take(next);
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            // Looked at after every batch, so that a stream of input cannot put it off.
+            if let (Some(at), Some(every)) = (due, self.every)
+                && Instant::now() >= at
+                && !self.stopping
+            {
+                self.handle(Event::AutoSave);
+                due = Some(Instant::now() + every);
             }
             if !self.stopping {
                 self.show();
             }
         }
-        self.finish();
+        self.finish(inputs);
     }
 
     fn take(&mut self, input: Input) {
@@ -508,8 +546,13 @@ impl Core {
         if unsaved.is_empty() || force {
             self.stopping = true;
         } else {
+            let lost = if self.copies.is_some() {
+                "and then only recovery copies keep them"
+            } else {
+                "which loses them"
+            };
             let text = format!(
-                "unsaved changes in {}; stopping must be forced to lose them",
+                "unsaved changes in {}; stopping must be forced, {lost}",
                 unsaved.join(", ")
             );
             self.refuse(id, Some(seq), text);
@@ -548,6 +591,21 @@ impl Core {
                 format,
                 expect,
             } => self.write(request, path, snapshot, format, expect),
+            Effect::AutoSave {
+                request,
+                path,
+                contents,
+            } => self.copy(request, path, contents),
+            Effect::DiscardRecovery { path } => {
+                if let Some(copies) = self.copies.clone() {
+                    self.copiers.submit(move || {
+                        if let Err(error) = copies.discard(&path) {
+                            let path = path.display();
+                            eprintln!("vyne: cannot discard the recovery copy of {path}: {error}");
+                        }
+                    });
+                }
+            }
             Effect::Message { session, text } => {
                 if let Some(id) = self.connection_of(session.0) {
                     self.connections[&id]
@@ -576,13 +634,14 @@ impl Core {
         let cancel = Cancel::default();
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
+        let copies = self.copies.clone();
         let inputs = self.inputs.clone();
         self.readers.submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
             // Every read wanted is answered, even one that fails badly.
-            let result = guarded(|| load(&*files, &path, &cancel))
+            let result = guarded(|| load(&*files, copies.as_deref(), &path, &cancel))
                 .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::FileRead { request, result }));
         });
@@ -613,6 +672,40 @@ impl Core {
         });
     }
 
+    /// Makes the recovery copy of a file hold some text, or removes it.
+    fn copy(
+        &mut self,
+        request: RequestId,
+        path: PathBuf,
+        contents: Option<(Snapshot, FileFormat)>,
+    ) {
+        let copies = self.copies.clone();
+        let inputs = self.inputs.clone();
+        self.copiers.submit(move || {
+            let result = guarded(|| {
+                let Some(copies) = &copies else {
+                    return Ok(());
+                };
+                match contents {
+                    Some((snapshot, format)) => {
+                        let mut bytes = Vec::with_capacity(snapshot.text.len());
+                        encode(&snapshot.text, format, &mut bytes)
+                            .map_err(|error| error.to_string())?;
+                        copies.keep(&path, &bytes)
+                    }
+                    None => copies.remove(&path),
+                }
+                .map_err(|error| error.to_string())
+            })
+            .unwrap_or_else(|| Err("copying it failed unexpectedly".to_owned()));
+            if let Err(error) = &result {
+                let path = path.display();
+                eprintln!("vyne: cannot keep a recovery copy of {path}: {error}");
+            }
+            let _ = inputs.send(Input::Event(Event::AutoSaved { request, result }));
+        });
+    }
+
     /// Sends each client its view, if it is not what the client has.
     fn show(&mut self) {
         for connection in self.connections.values_mut() {
@@ -631,12 +724,15 @@ impl Core {
         }
     }
 
-    fn finish(mut self) {
+    fn finish(mut self, inputs: &Receiver<Input>) {
         // Ending the sessions interrupts their scripts and gives up their reads.
         for session in 1..=self.sessions {
             self.handle(Event::SessionEnded {
                 session: SessionId(session),
             });
+        }
+        if self.copies.is_some() {
+            self.last_copies(inputs);
         }
         let Self {
             writers,
@@ -655,13 +751,60 @@ impl Core {
     }
 }
 
+impl Core {
+    /// Copies whatever is unsaved as the server stops, once the files being written
+    /// are written, waiting no longer than [`LAST_COPIES`].
+    fn last_copies(&mut self, inputs: &Receiver<Input>) {
+        let until = Instant::now() + LAST_COPIES;
+        self.handle(Event::AutoSave);
+        while self.editor.is_writing() {
+            let wait = until.saturating_duration_since(Instant::now());
+            match inputs.recv_timeout(wait) {
+                Ok(Input::Event(event @ Event::FileWritten { .. })) => {
+                    self.handle(event);
+                    self.handle(Event::AutoSave);
+                }
+                Ok(Input::Event(event @ Event::AutoSaved { .. })) => {
+                    // A failure is not tried again, or it could go on for ever.
+                    let kept = matches!(event, Event::AutoSaved { result: Ok(()), .. });
+                    self.handle(event);
+                    if kept {
+                        self.handle(Event::AutoSave);
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+}
+
 /// What `job` returns, or `None` if it panicked.
 fn guarded<T>(job: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
 }
 
-fn load(files: &dyn FileStore, path: &std::path::Path, cancel: &Cancel) -> Result<Loaded, String> {
+fn load(
+    files: &dyn FileStore,
+    copies: Option<&Copies>,
+    path: &std::path::Path,
+    cancel: &Cancel,
+) -> Result<Loaded, String> {
     let (path, contents) = files.read(path, cancel)?;
+    // A copy that cannot be read does not keep the file from being opened.
+    let recovery = copies.and_then(|copies| {
+        let left = copies.left(&path).map_err(|error| error.to_string());
+        let text = left.and_then(|left| {
+            left.map(|bytes| decode(&bytes).map(|(text, _)| text))
+                .transpose()
+                .map_err(|error| error.to_string())
+        });
+        text.unwrap_or_else(|error| {
+            let path = path.display();
+            eprintln!("vyne: cannot read the recovery copy of {path}: {error}");
+            None
+        })
+    });
     let file = match contents {
         None => None,
         Some(bytes) => {
@@ -673,5 +816,9 @@ fn load(files: &dyn FileStore, path: &std::path::Path, cancel: &Cancel) -> Resul
             })
         }
     };
-    Ok(Loaded { path, file })
+    Ok(Loaded {
+        path,
+        file,
+        recovery,
+    })
 }

@@ -136,7 +136,7 @@ fn directory(socket: &Path) -> io::Result<&Path> {
 }
 
 /// Checks that `directory` is one that only the user can enter.
-fn private(directory: &Path) -> io::Result<()> {
+pub(crate) fn private(directory: &Path) -> io::Result<()> {
     // Not following a link, which someone else could have put there.
     let found = fs::symlink_metadata(directory)?;
     if !found.is_dir() || found.uid() != user() || found.mode() & 0o077 != 0 {

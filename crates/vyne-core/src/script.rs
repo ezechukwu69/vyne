@@ -68,6 +68,10 @@ pub enum Action {
     Disconnect,
     /// Show the buffer of this name in the session's window.
     Show(String),
+    /// Put back the text an earlier run kept for this file and never saved.
+    Recover,
+    /// Remove that text.
+    DiscardRecovery,
 }
 
 /// A command as a script declares it.

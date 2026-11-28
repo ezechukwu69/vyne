@@ -94,6 +94,12 @@ helpers! {
     Context::save_anyway => "save-anyway!", "files", "cx",
         "Save the buffer to its file, after the command's own edits, even if the file has changed on disk since it was read.",
         "(save-anyway! cx)";
+    Context::recover => "recover!", "files", "cx",
+        "Replace the buffer's text with the text an earlier run kept for its file and never saved, after the command's own edits. The file is not written.",
+        "(recover! cx)";
+    Context::discard_recovery => "discard-recovery!", "files", "cx",
+        "Remove the text an earlier run kept for the buffer's file.",
+        "(discard-recovery! cx)";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

@@ -2,7 +2,8 @@
 
 **Vyne has no window yet.** What runs today is the server and a client that reads commands
 as lines of text. It is useful for trying and testing the editor, not for daily work. Keep
-copies of anything you edit with it: there is no autosave.
+copies of anything you edit with it. Unsaved changes to files are kept for
+[recovery](editing.md#recovery).
 
 ## Building
 
@@ -50,9 +51,9 @@ Attaching to a session that another client holds takes it over.
 
 | Command | Does |
 |---|---|
-| `vyne server` | Runs the server in this terminal. Interrupting it loses unsaved changes |
+| `vyne server` | Runs the server in this terminal. Interrupting it leaves unsaved changes to [recovery](editing.md#recovery) |
 | `vyne stop` | Stops the server. Refused while files have unsaved changes |
-| `vyne stop --force` | Stops it and loses them |
+| `vyne stop --force` | Stops it. The unsaved changes remain only as recovery copies |
 
 All three, and `attach`, take `--socket PATH`; the variable `VYNE_SOCKET` does the same. The
 socket's directory must be yours alone, with mode 0700; `vyne` makes it if need be.

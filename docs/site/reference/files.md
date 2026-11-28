@@ -2,6 +2,34 @@
 
 # Scheme functions: files
 
+## `discard-recovery!`
+
+```scheme
+(discard-recovery! cx)
+```
+
+Remove the text an earlier run kept for the buffer's file.
+
+Example:
+
+```scheme
+(discard-recovery! cx)
+```
+
+## `recover!`
+
+```scheme
+(recover! cx)
+```
+
+Replace the buffer's text with the text an earlier run kept for its file and never saved, after the command's own edits. The file is not written.
+
+Example:
+
+```scheme
+(recover! cx)
+```
+
 ## `save!`
 
 ```scheme

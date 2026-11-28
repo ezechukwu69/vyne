@@ -154,6 +154,17 @@ impl Server {
 /// Opens a file for a session, answering the read, if one is needed, with
 /// `contents`.
 pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
+    open_with(editor, session, path, contents, None);
+}
+
+/// As `open`, and the read also finds the text an earlier run kept, if given.
+pub fn open_with(
+    editor: &mut Editor,
+    session: SessionId,
+    path: &str,
+    contents: &str,
+    kept: Option<&str>,
+) {
     let effects = editor.handle(Event::OpenFile {
         session,
         path: path.into(),
@@ -166,6 +177,7 @@ pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str)
     let (text, format) = decode(contents.as_bytes()).unwrap();
     let result = Ok(Loaded {
         path: path.into(),
+        recovery: kept.map(|kept| decode(kept.as_bytes()).unwrap().0),
         file: Some(LoadedFile {
             text,
             format,

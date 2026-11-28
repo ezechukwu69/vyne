@@ -92,6 +92,14 @@ pub enum Event {
         request: RequestId,
         result: Result<FileStamp, WriteError>,
     },
+    /// Time to keep copies of what is not saved. The core reads no clock, so whoever
+    /// runs it says when.
+    AutoSave,
+    /// The outcome of [`Effect::AutoSave`].
+    AutoSaved {
+        request: RequestId,
+        result: Result<(), String>,
+    },
     /// The session's window shows this many lines of text.
     Viewport {
         session: SessionId,
@@ -137,6 +145,16 @@ pub enum Effect {
         /// What the file may hold now. Anything else is [`WriteError::Changed`].
         expect: Expect,
     },
+    /// Keep a copy of the unsaved text of the file at `path`, in place of the copy
+    /// kept before in this run, or with no contents remove that copy. Then send
+    /// [`Event::AutoSaved`]. The file itself is not touched.
+    AutoSave {
+        request: RequestId,
+        path: PathBuf,
+        contents: Option<(Snapshot, FileFormat)>,
+    },
+    /// Remove what earlier runs kept for the file at `path`.
+    DiscardRecovery { path: PathBuf },
     /// Nobody wants that read any more. Its outcome will be ignored.
     CancelRead { request: RequestId },
     /// A buffer was added, with this text. Sent before any change to it.
@@ -175,6 +193,23 @@ pub struct OpenBuffer {
     writing: Option<RequestId>,
     /// Whether only the editor itself changes the text.
     read_only: bool,
+    /// Text an earlier run kept for the file, neither saved nor discarded since.
+    recovery: Option<Text>,
+    /// Whether it has been put back, so that the next save is the end of it.
+    recovered: bool,
+    /// The copy this run keeps of the unsaved text.
+    copy: RecoveryCopy,
+}
+
+/// What this run's recovery copy of a buffer holds.
+#[derive(Default)]
+struct RecoveryCopy {
+    /// The version of the text in the copy, if there is one.
+    holds: Option<Version>,
+    /// The request under way, and what the copy holds once it is done.
+    pending: Option<(RequestId, Option<Version>)>,
+    /// Whether the latest request failed, so that only the first failure is told.
+    failing: bool,
 }
 
 impl OpenBuffer {
@@ -534,6 +569,13 @@ impl Editor {
             Event::FileWritten { request, result } => {
                 self.file_written(request, result, effects);
             }
+            Event::AutoSave => {
+                let buffers: Vec<BufferId> = self.buffers.keys().copied().collect();
+                for buffer in buffers {
+                    self.keep_copy(buffer, effects);
+                }
+            }
+            Event::AutoSaved { request, result } => self.auto_saved(request, result, effects),
             Event::Viewport { session, rows } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.window.rows = rows.clamp(1, MAX_ROWS);
@@ -824,6 +866,8 @@ impl Editor {
                     context.effects.push(Effect::Disconnect { session });
                     Ok(())
                 }
+                Action::Recover => recover(&mut context),
+                Action::DiscardRecovery => discard_recovery(&mut context),
                 Action::Show(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
@@ -1151,7 +1195,11 @@ impl Editor {
         let Some(read) = self.reads.remove(&request) else {
             return;
         };
-        let Loaded { path, file } = match result {
+        let Loaded {
+            path,
+            file,
+            recovery,
+        } = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 for session in read.waiting {
@@ -1178,19 +1226,29 @@ impl Editor {
             Some(file) => (file.text, file.format, Some(file.stamp), None),
             None => (Text::new(), FileFormat::default(), None, Some("(New file)")),
         };
+        // A copy with nothing the file lacks is of no use.
+        let stale = recovery.as_ref() == Some(&text);
+        if stale {
+            effects.push(Effect::DiscardRecovery { path: path.clone() });
+        }
+        let recovery = recovery.filter(|_| !stale);
+        let found = recovery.is_some().then(|| {
+            format!(
+                "{name} has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
+            )
+        });
         let id = self.add_buffer(&name, Some(path), text, format);
-        self.buffers.get_mut(&id).expect("it was just added").stamp = stamp;
+        let open = self.buffers.get_mut(&id).expect("it was just added");
+        open.stamp = stamp;
+        open.recovery = recovery;
         effects.push(Effect::Opened {
             buffer: id,
             snapshot: self.buffers[&id].buffer.snapshot(),
         });
         for session in read.waiting {
             self.show(session, id);
-            if let Some(note) = note {
-                effects.push(Effect::Message {
-                    session,
-                    text: note.to_owned(),
-                });
+            for text in note.map(str::to_owned).into_iter().chain(found.clone()) {
+                effects.push(Effect::Message { session, text });
             }
         }
     }
@@ -1223,6 +1281,11 @@ impl Editor {
             Ok(stamp) => {
                 open.stamp = Some(stamp);
                 open.buffer.mark_saved(&write.snapshot);
+                if open.recovered {
+                    open.recovered = false;
+                    open.recovery = None;
+                    effects.push(Effect::DiscardRecovery { path: path.clone() });
+                }
                 format!("Wrote {}", path.display())
             }
             Err(WriteError::Changed) => format!(
@@ -1250,6 +1313,79 @@ impl Editor {
                 effects,
             );
         }
+        // A saved buffer needs its copy no longer.
+        if self.buffers[&write.buffer].buffer.is_modified() {
+            return;
+        }
+        self.keep_copy(write.buffer, effects);
+    }
+
+    /// Asks for a buffer's recovery copy to be made to match it, if it does not and
+    /// nothing is already being done to the copy. A saved buffer needs none.
+    fn keep_copy(&mut self, id: BufferId, effects: &mut Vec<Effect>) {
+        let Some(open) = self.buffers.get_mut(&id) else {
+            return;
+        };
+        let Some(path) = &open.path else {
+            return;
+        };
+        let wanted = open.buffer.is_modified().then(|| open.buffer.version());
+        if open.copy.pending.is_some() || open.copy.holds == wanted {
+            return;
+        }
+        self.next_request += 1;
+        let request = RequestId(self.next_request);
+        open.copy.pending = Some((request, wanted));
+        effects.push(Effect::AutoSave {
+            request,
+            path: path.clone(),
+            contents: wanted.map(|_| (open.buffer.snapshot(), open.buffer.format())),
+        });
+    }
+
+    fn auto_saved(
+        &mut self,
+        request: RequestId,
+        result: Result<(), String>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let found = self.buffers.iter_mut().find(|(_, open)| {
+            let pending = open.copy.pending;
+            pending.is_some_and(|(pending, _)| pending == request)
+        });
+        let Some((&id, open)) = found else {
+            return;
+        };
+        let (_, holds) = open.copy.pending.take().expect("it was just found");
+        match result {
+            Ok(()) => {
+                open.copy.holds = holds;
+                open.copy.failing = false;
+                // It may have been saved while the copy was being made.
+                if !open.buffer.is_modified() {
+                    self.keep_copy(id, effects);
+                }
+            }
+            Err(error) => {
+                if !open.copy.failing {
+                    open.copy.failing = true;
+                    let text = format!("cannot keep a recovery copy of {}: {error}", open.name);
+                    for &session in self.sessions.keys() {
+                        let text = text.clone();
+                        effects.push(Effect::Message { session, text });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a file or a recovery copy is still being written.
+    pub fn is_writing(&self) -> bool {
+        !self.writes.is_empty()
+            || self
+                .buffers
+                .values()
+                .any(|open| open.copy.pending.is_some())
     }
 
     /// Shows a buffer in a session's window, keeping any selection it had there.
@@ -1292,6 +1428,9 @@ impl Editor {
                 stamp: None,
                 writing: None,
                 read_only: false,
+                recovery: None,
+                recovered: false,
+                copy: RecoveryCopy::default(),
             },
         );
         id
@@ -1313,6 +1452,32 @@ fn report(buffer: BufferId, applied: Applied, effects: &mut Vec<Effect>) {
 /// Saves the buffer of a command's context, replacing a file changed by others only
 /// to `overwrite` it. One write per buffer is under way at a time, so that an older
 /// one can never finish after a newer one.
+/// Replaces the buffer's text with what an earlier run kept, as a change like any
+/// other. The file is not written.
+fn recover(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let Some(kept) = &context.open.recovery else {
+        return Err(CommandError("There is nothing to recover".to_owned()));
+    };
+    let len = context.open.buffer.text().len();
+    let changes = ChangeSet::replace(0..len, kept.to_string()).expect("the whole text");
+    context.apply(changes, Some(Selection::cursor(0)))?;
+    context.open.recovered = true;
+    context.message("Recovered. Save to keep the text; undo to go back");
+    Ok(())
+}
+
+fn discard_recovery(context: &mut Context<'_>) -> Result<(), CommandError> {
+    if context.open.recovery.take().is_none() {
+        return Err(CommandError("There is nothing to discard".to_owned()));
+    }
+    context.open.recovered = false;
+    let path = context.open.path.clone();
+    let path = path.expect("only a file has recovered text");
+    context.effects.push(Effect::DiscardRecovery { path });
+    context.message("Discarded the recovered text");
+    Ok(())
+}
+
 pub(crate) fn save(context: &mut Context<'_>, overwrite: bool) -> Result<(), CommandError> {
     if context.open.path.is_none() {
         return Err(CommandError(format!(

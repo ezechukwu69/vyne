@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 /// a server and keep it open for as long as that runs.
 fn spawn(command: &mut Command) -> Child {
     static STARTING: Mutex<()> = Mutex::new(());
+    // No test may keep its recovery copies among the user's own.
+    if command.get_envs().all(|(name, _)| name != "VYNE_STATE_DIR") {
+        let state = format!("vyne-c-{}-state", std::process::id());
+        command.env("VYNE_STATE_DIR", std::env::temp_dir().join(state));
+    }
     let _one = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     command
         .stdin(Stdio::piped())
@@ -86,7 +91,9 @@ impl Directory {
             Command::new(env!("CARGO_BIN_EXE_vyne"))
                 .args(["attach", "--socket", "run/s.sock"])
                 .args(args)
-                .current_dir(&self.0),
+                .current_dir(&self.0)
+                // A server it starts takes this from it.
+                .env("VYNE_STATE_DIR", self.0.join("state")),
         )
     }
 
@@ -229,4 +236,69 @@ fn a_server_that_cannot_start_is_reported() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let why = String::from_utf8_lossy(&output.stderr);
     assert!(why.contains("no server answered"), "{why}");
+}
+
+#[test]
+fn unsaved_text_survives_a_server_that_is_killed() {
+    let d = Directory::new("crash");
+    fs::write(d.0.join("notes"), "world\n").unwrap();
+    let start = || {
+        let child = spawn(
+            Command::new(env!("CARGO_BIN_EXE_vyne"))
+                .args(["server", "--socket", &d.socket()])
+                .env("VYNE_STATE_DIR", d.0.join("state")),
+        );
+        let since = Instant::now();
+        while UnixStream::connect(d.socket()).is_err() {
+            assert!(since.elapsed() < PATIENCE, "the server does not listen");
+            thread::sleep(Duration::from_millis(20));
+        }
+        child
+    };
+    let mut server = start();
+    d.attach(&["notes"], "text hello \n");
+    // The copy, once it holds what was typed.
+    let kept = || {
+        let copies = fs::read_dir(d.0.join("state/recovery")).ok()?;
+        copies
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                // Not one still being written, which a name starting with a dot is.
+                let hidden = path.file_name()?.to_str()?.starts_with('.');
+                (!hidden).then(|| fs::read_to_string(path).ok())?
+            })
+            .find(|text| text == "hello world\n")
+    };
+    let since = Instant::now();
+    while kept().is_none() {
+        assert!(since.elapsed() < PATIENCE, "no copy was kept");
+        thread::sleep(Duration::from_millis(50));
+    }
+    // SIGKILL: the server has no chance to do anything more.
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert_eq!(fs::read_to_string(d.0.join("notes")).unwrap(), "world\n");
+
+    let mut server = start();
+    let found = d.attach(&["notes"], "show\n");
+    assert!(found.contains("| world\n"), "{found}");
+    assert!(
+        found.contains("notes has unsaved changes from an earlier run"),
+        "{found}"
+    );
+    let saved = d.attach(
+        &["notes"],
+        "run recover-this-file\nshow\nkey C-x C-s\nshow\n",
+    );
+    assert!(saved.contains("| hello world\n"), "{saved}");
+    // The file is written after the client is answered. Saved, no copy is left.
+    let since = Instant::now();
+    while fs::read_to_string(d.0.join("notes")).unwrap() != "hello world\n"
+        || fs::read_dir(d.0.join("state/recovery")).unwrap().count() > 0
+    {
+        assert!(since.elapsed() < PATIENCE, "not saved, or a copy is left");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(d.stop(false).status.success());
+    assert!(server.wait().unwrap().success());
 }

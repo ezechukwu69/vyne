@@ -103,6 +103,18 @@
   (lambda (cx) (save-anyway! cx)))
 (bind-key "C-x M-s" "save-buffer-anyway")
 
+(define-command "recover-this-file" "files"
+  "Put back the unsaved changes an earlier run of the server kept for this file."
+  "C-x M-r"
+  (lambda (cx) (recover! cx)))
+(bind-key "C-x M-r" "recover-this-file")
+
+(define-command "discard-recovery-data" "files"
+  "Remove the unsaved changes an earlier run of the server kept for this file."
+  "C-x M-k"
+  (lambda (cx) (discard-recovery! cx)))
+(bind-key "C-x M-k" "discard-recovery-data")
+
 (define-command "view-echo-area-messages" "buffers"
   "Show the messages buffer, which keeps what the message area has said."
   "C-h e"

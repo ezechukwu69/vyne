@@ -10,6 +10,36 @@
 - Line endings and a byte order mark are kept. A file that mixes LF and CRLF is left
   exactly as it is.
 
+## Recovery
+
+While the server runs, it keeps a copy of each file's unsaved changes, made every five
+seconds and once more as it stops. This is not saving: your file changes only when you
+save. If the server crashes or the machine stops, at most the last few seconds are lost.
+
+When you open such a file again, Vyne says that it has unsaved changes from an earlier
+run. Nothing changes until you choose:
+
+| To | Press, or `run` in the command-line client |
+|---|---|
+| Put the changes back | `C-x M-r`, `recover-this-file` |
+| Throw them away | `C-x M-k`, `discard-recovery-data` |
+
+Putting them back is an ordinary change: undo reverses it, and the copy is removed once
+you save. If you save without recovering, the copy is kept and offered again after the
+server's next start.
+
+Copies are kept in `~/.local/state/vyne/recovery`, which only you can read; set
+`VYNE_STATE_DIR` or `XDG_STATE_HOME` before starting the server to keep them elsewhere.
+They are plain files with your file's name, so you can also look at them yourself.
+
+Limits:
+
+- The `*scratch*` buffer is not copied.
+- Nothing lists which files have copies. You are told when you open one.
+- The offer does not say how old the copy is. If the file may have changed since, look
+  at the result before saving, or undo.
+- If you run two servers at once, each may offer the other's copies. Do not discard them.
+
 ## Several cursors
 
 A window can have several selections at once. Selections that overlap are merged, and

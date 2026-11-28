@@ -12,6 +12,7 @@ come and go while buffers and sessions stay. `vyne server` runs it
 | Script thread | 1 | Runs Scheme (`vyne-script`) | Scripts |
 | Readers | 4 | Read and decode files | The file system |
 | Writers | 2 | Encode and write files | The file system |
+| Copier | 1 | Keeps [recovery copies](recovery.md), in order, apart from the writers | The file system |
 | From and to each client | 2 each | Read frames; send what waits | The client |
 | Listener | 1 | Accepts connections | The socket |
 
@@ -28,6 +29,7 @@ changed, so a burst of keys does not build a view for each.
 | `outbox.rs` | What waits to be sent to one client |
 | `files.rs` | Reading and saving, behind the `FileStore` trait |
 | `pool.rs` | Worker threads |
+| `recovery.rs` | [Recovery copies](recovery.md) of unsaved text |
 | `socket.rs` | The Unix socket |
 
 ## Clients that misbehave
@@ -64,9 +66,10 @@ remote files (plan, M23) have somewhere to go.
 ## Stopping
 
 `vyne stop` is refused while a buffer with a file has unsaved changes, unless forced. The
-server then ends the sessions, finishes the writes under way, tells each client it is
-stopping and removes its socket. A signal such as `C-c` in its terminal ends it at once,
-with unsaved changes lost.
+server then ends the sessions, finishes the writes under way, makes a last
+[recovery copy](recovery.md) of what is unsaved, tells each client it is stopping and
+removes its socket. A signal such as `C-c` in its terminal ends it at once, leaving the
+copies of the last round.
 
 ## The socket
 
@@ -96,7 +99,7 @@ with unsaved changes lost.
   overwritten.
 - Saving by rename loses extended attributes and access control lists.
 - Paths must be UTF-8.
-- Nothing is autosaved: if the server dies, unsaved changes are lost.
+- `*scratch*` has no [recovery copy](recovery.md): if the server ends, it is lost.
 - Key-press latency is [measured](../decisions/0009-features-in-scheme.md#latency) without
   painting, on one machine, and not in CI.
 - Linux is tested by CI only.

@@ -41,6 +41,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `save-buffer` | `C-x C-s` | Save the buffer to its file. |
 | `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
+| `recover-this-file` | `C-x M-r` | Put back the unsaved changes an earlier run of the server kept for this file. |
+| `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
 
 ## Buffers
 
@@ -83,4 +85,5 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 
 - Saving refuses to overwrite a file that another program has changed since it was
   opened or last saved. `C-x M-s` overwrites it anyway.
-- There is no autosave or crash recovery yet.
+- Unsaved changes in files are copied for [recovery](editing.md#recovery). That is not
+  saving: the file itself is only changed when you save.

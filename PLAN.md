@@ -370,7 +370,9 @@ Scheme runtime. Keep features minimal.
       focus, and a messages buffer that keeps their history (in the core and the view,
       and shown by the command-line client; drawing it in the graphical client comes with
       that client)
-- [ ] Autosave and crash recovery
+- [x] Autosave and crash recovery, for buffers with a file
+      ([how](docs/features/recovery.md); tested by killing a server, not by cutting
+      power; `*scratch*` is not covered)
 
 Multiple selections come now because Helix editing depends on them.
 

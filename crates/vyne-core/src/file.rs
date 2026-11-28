@@ -32,6 +32,8 @@ pub struct Loaded {
     pub path: PathBuf,
     /// `None` if there is no such file.
     pub file: Option<LoadedFile>,
+    /// A copy of this file's text that an earlier run kept because it was not saved.
+    pub recovery: Option<Text>,
 }
 
 #[derive(Clone, Debug)]

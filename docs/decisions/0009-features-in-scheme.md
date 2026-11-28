@@ -90,6 +90,9 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   Rust helpers raise messages such as `Beginning of buffer` with no Scheme in the path,
   and keeping them must not delay those keys. Scheme says what to show with `message!` and
   decides how the messages buffer is reached.
+- Also in Rust: deciding when to keep [recovery copies](../features/recovery.md) of unsaved
+  text, which must go on when Scheme is stuck or has failed. The commands that use them are
+  in Scheme.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it.

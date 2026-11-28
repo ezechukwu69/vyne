@@ -79,7 +79,11 @@ fn every_built_in_example_runs_its_command_without_complaint() {
     let commands: Vec<Command> = Server::new().editor.registry().iter().cloned().collect();
     for command in commands {
         let mut s = Server::new();
-        s.open(A, "/example", "");
+        // The commands about recovered text need there to be some.
+        let kept = command.name.contains("recover").then_some("kept");
+        open_with(&mut s.editor, A, "/example", "", kept);
+        // Opening it may be remarked on.
+        s.heard();
         let keys = Key::sequence(&command.example).unwrap();
         let runs_it = s.editor.keymap().bindings().any(|(bound, name)| {
             name == command.name && keys.windows(bound.len()).any(|part| part == bound)
@@ -94,7 +98,13 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             s.send(Event::Key { session: A, key });
             s.settle();
         }
-        let complaints: Vec<String> = s.heard().into_iter().filter(|t| t != "Quit").collect();
+        // Some commands say what they did.
+        let done = ["Quit", "Recovered.", "Discarded "];
+        let complaints: Vec<String> = s
+            .heard()
+            .into_iter()
+            .filter(|told| !done.iter().any(|start| told.starts_with(start)))
+            .collect();
         assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
     }
 }

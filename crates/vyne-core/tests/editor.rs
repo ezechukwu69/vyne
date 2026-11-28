@@ -1004,6 +1004,7 @@ fn random_events_keep_the_state_sound() {
     let paths = ["/a", "/b", "/c"];
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
     let (mut reads_cancelled, mut scrolled) = (0, 0);
+    let (mut copies_made, mut copies_checked) = (0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let mut e = fresh();
@@ -1012,6 +1013,9 @@ fn random_events_keep_the_state_sound() {
         let mut disk: BTreeMap<PathBuf, String> = BTreeMap::new();
         let mut reads: Vec<(RequestId, PathBuf)> = Vec::new();
         let mut writes: Vec<(RequestId, PathBuf, String)> = Vec::new();
+        // The recovery copies, and the requests about them not yet answered.
+        let mut kept: BTreeMap<PathBuf, String> = BTreeMap::new();
+        let mut keeping: Vec<(RequestId, PathBuf, Option<String>)> = Vec::new();
         // Copies of the buffers, built only from what the effects report.
         let mut copies: BTreeMap<BufferId, (Text, Version)> = e
             .buffers()
@@ -1024,7 +1028,22 @@ fn random_events_keep_the_state_sound() {
         for step in 0..400 {
             let context = format!("seed {seed} step {step}");
             let session = SessionId(1 + rng.below(4) as u64);
-            let events: Vec<Event> = match rng.below(22) {
+            let events: Vec<Event> = match rng.below(26) {
+                22 => vec![Event::AutoSave],
+                23 | 24 if !keeping.is_empty() => {
+                    let (request, path, text) = keeping.remove(rng.below(keeping.len()));
+                    let result = if rng.below(6) == 0 {
+                        Err("no space".to_owned())
+                    } else {
+                        match text {
+                            Some(text) => kept.insert(path, text),
+                            None => kept.remove(&path),
+                        };
+                        copies_made += 1;
+                        Ok(())
+                    };
+                    vec![Event::AutoSaved { request, result }]
+                }
                 20 => vec![Event::Viewport {
                     session,
                     rows: rng.below(5),
@@ -1141,6 +1160,16 @@ fn random_events_keep_the_state_sound() {
                             encode(&snapshot.text, format, &mut bytes).unwrap();
                             writes.push((request, path, String::from_utf8(bytes).unwrap()));
                         }
+                        Effect::AutoSave {
+                            request,
+                            path,
+                            contents,
+                        } => {
+                            // Never two at once for one file.
+                            assert!(keeping.iter().all(|copy| copy.1 != path), "{context}");
+                            let text = contents.map(|(snapshot, _)| snapshot.text.to_string());
+                            keeping.push((request, path, text));
+                        }
                         Effect::Opened { buffer, snapshot } => {
                             let copy = (snapshot.text, snapshot.version);
                             assert!(copies.insert(buffer, copy).is_none(), "{context}");
@@ -1199,7 +1228,35 @@ fn random_events_keep_the_state_sound() {
             .collect();
         assert_eq!(replayed, effects_log, "seed {seed}");
         assert_eq!(observe(&replay), observe(&e), "seed {seed}");
+
+        // Left to catch up, the copies are exactly the files with unsaved changes.
+        let mut asked = e.handle(Event::AutoSave);
+        loop {
+            keeping.extend(copies_asked(&asked));
+            let Some((request, path, text)) = keeping.pop() else {
+                break;
+            };
+            match text {
+                Some(text) => kept.insert(path, text),
+                None => kept.remove(&path),
+            };
+            asked = copied(&mut e, request);
+            asked.extend(e.handle(Event::AutoSave));
+        }
+        let unsaved: BTreeMap<PathBuf, String> = e
+            .buffers()
+            .filter(|(_, open)| open.buffer().is_modified())
+            .filter_map(|(_, open)| {
+                Some((open.path()?.to_owned(), open.buffer().text().to_string()))
+            })
+            .collect();
+        assert_eq!(kept, unsaved, "seed {seed}");
+        copies_checked += unsaved.len();
     }
+    assert!(
+        copies_made > 500 && copies_checked > 100,
+        "{copies_made} {copies_checked}"
+    );
     assert!(
         reads_done > 500 && writes_done > 500 && matched > 5000 && changes_seen > 5000,
         "{reads_done} {writes_done} {matched} {changes_seen}"
@@ -1439,4 +1496,240 @@ fn a_command_may_show_a_buffer_which_must_exist() {
     let effects = e.handle(Event::ScriptDone { ticket, result });
     assert!(said(&effects, A, "no buffer named nowhere"));
     assert_eq!(buffer_of(&e, A).name(), MESSAGES);
+}
+
+/// The requests for recovery copies among the effects: the path and, unless the copy
+/// is to be removed, the text it is to hold.
+fn copies_asked(effects: &[Effect]) -> Vec<(RequestId, PathBuf, Option<String>)> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::AutoSave {
+                request,
+                path,
+                contents,
+            } => {
+                let text = contents.as_ref().map(|(kept, _)| kept.text.to_string());
+                Some((*request, path.clone(), text))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ticks, and gives the one copy asked for, if any is.
+fn tick(e: &mut Editor) -> Option<(RequestId, Option<String>)> {
+    let mut asked = copies_asked(&e.handle(Event::AutoSave));
+    assert!(asked.len() <= 1, "{asked:?}");
+    asked.pop().map(|(request, _, text)| (request, text))
+}
+
+fn copied(e: &mut Editor, request: RequestId) -> Vec<Effect> {
+    e.handle(Event::AutoSaved {
+        request,
+        result: Ok(()),
+    })
+}
+
+#[test]
+fn only_unsaved_changes_to_files_are_copied() {
+    let mut e = editor(&[1]);
+    // Neither a buffer with no file nor the messages.
+    typed(&mut e, A, "scratch");
+    press(&mut e, A, "C-x z");
+    assert_eq!(tick(&mut e), None);
+    open(&mut e, A, "/f", "");
+    assert_eq!(tick(&mut e), None);
+
+    typed(&mut e, A, "one");
+    let (first, text) = tick(&mut e).unwrap();
+    assert_eq!(text.as_deref(), Some("one"));
+    // One at a time, and not again while nothing changes.
+    typed(&mut e, A, " two");
+    assert_eq!(tick(&mut e), None);
+    assert!(copied(&mut e, first).is_empty());
+    let (second, text) = tick(&mut e).unwrap();
+    assert_eq!(text.as_deref(), Some("one two"));
+    copied(&mut e, second);
+    assert_eq!(tick(&mut e), None);
+
+    // Saved, the copy goes at once.
+    let (write, _) = write_of(&press(&mut e, A, "C-x C-s"));
+    let asked = copies_asked(&written(&mut e, write));
+    let [(remove, ref path, None)] = asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(path, Path::new("/f"));
+    copied(&mut e, remove);
+    assert_eq!(tick(&mut e), None);
+
+    // So does one whose changes are all undone, at the next tick.
+    typed(&mut e, A, "!");
+    let (third, _) = tick(&mut e).unwrap();
+    copied(&mut e, third);
+    press(&mut e, A, "C-/");
+    let (remove, text) = tick(&mut e).unwrap();
+    assert_eq!(text, None);
+    copied(&mut e, remove);
+    assert_eq!(tick(&mut e), None);
+}
+
+#[test]
+fn a_file_saved_while_it_is_being_copied_loses_the_copy() {
+    let mut e = editor(&[1]);
+    open(&mut e, A, "/f", "");
+    typed(&mut e, A, "x");
+    let (copy, _) = tick(&mut e).unwrap();
+    let (write, _) = write_of(&press(&mut e, A, "C-x C-s"));
+    // Not while the copy is under way, or the two could finish in either order.
+    assert!(copies_asked(&written(&mut e, write)).is_empty());
+    assert!(e.is_writing());
+    let asked = copies_asked(&copied(&mut e, copy));
+    let [(remove, _, None)] = asked[..] else {
+        panic!("{asked:?}");
+    };
+    copied(&mut e, remove);
+    assert!(!e.is_writing());
+}
+
+#[test]
+fn a_copy_that_fails_is_told_once_and_tried_again() {
+    let mut e = editor(&[1, 2]);
+    open(&mut e, A, "/f", "");
+    typed(&mut e, A, "x");
+    let fail = |e: &mut Editor| {
+        let (request, text) = tick(e).unwrap();
+        assert_eq!(text.as_deref(), Some("x"));
+        let result = Err("no space".to_owned());
+        common::messages(&e.handle(Event::AutoSaved { request, result }))
+    };
+    let told = "cannot keep a recovery copy of f: no space".to_owned();
+    assert_eq!(fail(&mut e), [(A, told.clone()), (B, told.clone())]);
+    assert_eq!(fail(&mut e), []);
+    let (request, _) = tick(&mut e).unwrap();
+    copied(&mut e, request);
+    // After one that worked, the next failure is news again.
+    typed(&mut e, A, "y");
+    let (request, _) = tick(&mut e).unwrap();
+    let result = Err("no space".to_owned());
+    let effects = e.handle(Event::AutoSaved { request, result });
+    assert!(said(&effects, A, &told));
+}
+
+/// Opens `/f` where an earlier run has kept `kept`.
+fn open_kept(e: &mut Editor, session: SessionId, contents: &str, kept: &str) -> Vec<Effect> {
+    let effects = e.handle(Event::OpenFile {
+        session,
+        path: "/f".into(),
+    });
+    let [Effect::ReadFile { request, .. }] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    let Event::FileRead { request, result } = common::read(request, "/f", contents) else {
+        unreachable!()
+    };
+    let mut found = result.unwrap();
+    found.recovery = Some(decode(kept.as_bytes()).unwrap().0);
+    e.handle(Event::FileRead {
+        request,
+        result: Ok(found),
+    })
+}
+
+/// Runs a command that asks the core for `action`.
+fn act(e: &mut Editor, session: SessionId, action: Action) -> Vec<Effect> {
+    e.handle(Event::Define {
+        definitions: vec![Definition {
+            name: "act".into(),
+            description: "Act.".into(),
+            category: "test".into(),
+            example: "C-t".into(),
+            interactive: true,
+            runs: Runs::Script,
+        }],
+    });
+    let effects = e.handle(Event::Invoke {
+        session,
+        command: "act".into(),
+    });
+    let [Effect::RunScript(ref call)] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    let ticket = call.ticket;
+    let result = Ok(ScriptOutcome {
+        actions: vec![action],
+        ..ScriptOutcome::default()
+    });
+    e.handle(Event::ScriptDone { ticket, result })
+}
+
+fn discards(effects: &[Effect]) -> usize {
+    effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::DiscardRecovery { .. }))
+        .count()
+}
+
+#[test]
+fn recovered_text_is_offered_put_back_by_choice_and_gone_once_saved() {
+    let mut e = editor(&[1]);
+    let effects = open_kept(&mut e, A, "saved\n", "unsaved\n");
+    assert!(said(
+        &effects,
+        A,
+        "f has unsaved changes from an earlier run: recover-this-file (C-x M-r) puts them back"
+    ));
+    assert_eq!(discards(&effects), 0);
+    // Nothing has changed yet.
+    assert_eq!(text(&e, A), "saved\n");
+    assert!(!buffer_of(&e, A).buffer().is_modified());
+
+    // Saving without recovering keeps it for another time.
+    typed(&mut e, A, "mine ");
+    let (write, _) = write_of(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(discards(&written(&mut e, write)), 0);
+
+    act(&mut e, A, Action::Recover);
+    assert_eq!(text(&e, A), "unsaved\n");
+    assert!(buffer_of(&e, A).buffer().is_modified());
+    // It is a change like any other, and can be put back again after an undo.
+    press(&mut e, A, "C-/");
+    assert_eq!(text(&e, A), "mine saved\n");
+    act(&mut e, A, Action::Recover);
+
+    let (write, contents) = write_of(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(contents, "unsaved\n");
+    // A write that fails leaves it.
+    let effects = e.handle(Event::FileWritten {
+        request: write,
+        result: Err(WriteError::Failed("no space".into())),
+    });
+    assert_eq!(discards(&effects), 0);
+    let (write, _) = write_of(&press(&mut e, A, "C-x C-s"));
+    assert_eq!(discards(&written(&mut e, write)), 1);
+    assert!(said(
+        &act(&mut e, A, Action::Recover),
+        A,
+        "There is nothing to recover"
+    ));
+}
+
+#[test]
+fn recovered_text_can_be_discarded_and_a_stale_copy_goes_unasked() {
+    let mut e = editor(&[1]);
+    let effects = open_kept(&mut e, A, "same\n", "same\n");
+    assert_eq!(discards(&effects), 1);
+    assert!(common::messages(&effects).is_empty());
+
+    let mut e = editor(&[1]);
+    open_kept(&mut e, A, "saved\n", "unsaved\n");
+    let effects = act(&mut e, A, Action::DiscardRecovery);
+    assert_eq!(discards(&effects), 1);
+    assert_eq!(text(&e, A), "saved\n");
+    for (action, refusal) in [
+        (Action::Recover, "There is nothing to recover"),
+        (Action::DiscardRecovery, "There is nothing to discard"),
+    ] {
+        assert!(said(&act(&mut e, A, action), A, refusal));
+    }
 }

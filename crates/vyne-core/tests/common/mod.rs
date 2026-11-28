@@ -182,6 +182,7 @@ pub fn read(request: RequestId, path: impl Into<PathBuf>, contents: &str) -> Eve
     let result = Ok(Loaded {
         path: path.into(),
         file: Some(file),
+        recovery: None,
     });
     Event::FileRead { request, result }
 }
@@ -191,6 +192,7 @@ pub fn missing(request: RequestId, path: impl Into<PathBuf>) -> Event {
     let result = Ok(Loaded {
         path: path.into(),
         file: None,
+        recovery: None,
     });
     Event::FileRead { request, result }
 }
