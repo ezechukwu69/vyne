@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::argument::{ARGUMENT_KEYS, Argument};
 use crate::buffer::{
@@ -21,7 +22,7 @@ use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
 use crate::kill::{Join, KillRing};
 use crate::prompt::{
-    CANDIDATES, Candidate, Candidates, Listing, MINIBUFFER, Prompt, PromptRequest,
+    CANDIDATES, Candidate, Candidates, Choice, Listing, MINIBUFFER, Prompt, PromptRequest,
 };
 use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
@@ -406,6 +407,8 @@ pub(crate) enum Input {
     Key(Key),
     Text(String),
     Invoke(String),
+    /// The command a script asked to be run after it, with the argument it gets.
+    Next(String, Option<Argument>),
     OpenFile(PathBuf),
 }
 
@@ -678,6 +681,13 @@ pub(crate) enum Then {
     Search(SearchOp),
     /// Give the next command this argument.
     Argument(Option<Argument>),
+}
+
+/// The command a change is part of, and what it is undone together with.
+#[derive(Clone, Copy)]
+struct Step<'a> {
+    command: &'a str,
+    group: u64,
 }
 
 /// A write to start.
@@ -1077,8 +1087,11 @@ impl Editor {
             state.waiting.push_back(input);
             return;
         }
-        // What was said is over once the user goes on.
-        state.echo = None;
+        // What was said is over once the user goes on. A command still to run for an
+        // earlier one is not the user going on.
+        if !matches!(input, Input::Next(..)) {
+            state.echo = None;
+        }
         // A search takes typed text, and ends for anything else that is not its own.
         if state.search.is_some() {
             match &input {
@@ -1088,8 +1101,11 @@ impl Editor {
                     self.search_for(session, text, effects);
                     return;
                 }
-                Input::Invoke(command) if self.registry.searching(command) => {}
-                Input::Invoke(_) | Input::OpenFile(_) => self.finish_search(session, effects),
+                Input::Invoke(command) | Input::Next(command, _)
+                    if self.registry.searching(command) => {}
+                Input::Invoke(_) | Input::Next(..) | Input::OpenFile(_) => {
+                    self.finish_search(session, effects);
+                }
             }
         }
         let Some(state) = self.sessions.get_mut(&session) else {
@@ -1108,6 +1124,11 @@ impl Editor {
             }
             Input::Invoke(command) => {
                 state.pending.clear();
+                self.run(session, &command, Asked::Nothing, effects);
+            }
+            Input::Next(command, argument) => {
+                state.pending.clear();
+                state.argument = argument;
                 self.run(session, &command, Asked::Nothing, effects);
             }
             Input::OpenFile(path) => {
@@ -1316,6 +1337,7 @@ impl Editor {
         let mut cursor_row = None;
         let (mut of_buffers, mut kept) = (Vec::new(), Vec::new());
         let mut target = None;
+        let (mut choice, mut accept) = (None, None);
         for action in actions {
             let action = match action {
                 Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
@@ -1371,6 +1393,14 @@ impl Editor {
                     cursor_row = Some(row);
                     continue;
                 }
+                Action::SelectCandidate(chosen) => {
+                    choice = Some(chosen);
+                    continue;
+                }
+                Action::Accept { input } => {
+                    accept = Some(input);
+                    continue;
+                }
                 action => action,
             };
             let mut context = Context {
@@ -1416,7 +1446,9 @@ impl Editor {
                 | Action::ShowCursorAt(_)
                 | Action::SaveBuffer(_)
                 | Action::KillBuffer { .. }
-                | Action::PromptData(_) => unreachable!("taken above"),
+                | Action::PromptData(_)
+                | Action::SelectCandidate(_)
+                | Action::Accept { .. } => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
@@ -1467,13 +1499,27 @@ impl Editor {
             None => self.follow(session),
         }
         if let Some((path, ask)) = target {
-            self.find_target(session, buffer_id, command, path, ask, effects);
+            self.find_target(session, buffer_id, command.clone(), path, ask, effects);
+        }
+        // Answering closes the prompt, so it comes after all that was done to it.
+        if choice.is_some() || accept.is_some() {
+            if prompting {
+                let by = Step {
+                    command: &command,
+                    group,
+                };
+                self.answer_prompt(session, choice, accept, by, effects);
+            } else {
+                let text = format!("{command}: there is no prompt");
+                effects.push(Effect::Message { session, text });
+            }
         }
         if let Some(name) = next {
             match self.sessions.get_mut(&session) {
-                // What is run next waits until the path has been looked at.
-                Some(state) if state.finding.is_some() => {
-                    state.waiting.push_front(Input::Invoke(name));
+                // What is run next waits until the path has been looked at, or the
+                // command given the answer has finished.
+                Some(state) if state.blocked() => {
+                    state.waiting.push_front(Input::Next(name, argument));
                 }
                 state => {
                     if let Some(state) = state {
@@ -1482,6 +1528,38 @@ impl Editor {
                     self.run(session, &name, Asked::Nothing, effects);
                 }
             }
+        }
+    }
+
+    /// Selects and answers as a script that ran in the session's prompt asked, now
+    /// that the rest of what it did is done.
+    fn answer_prompt(
+        &mut self,
+        session: SessionId,
+        choice: Option<Choice>,
+        mut accept: Option<bool>,
+        by: Step<'_>,
+        effects: &mut Vec<Effect>,
+    ) {
+        if let Some(choice) = choice {
+            // The command may have edited the input.
+            self.refresh_prompts(effects);
+            let state = self.sessions.get_mut(&session);
+            let prompt = state.and_then(|state| state.prompt.as_mut());
+            if !prompt.is_some_and(|prompt| prompt.select(&choice)) {
+                // Another candidate is selected, which is not what is to be accepted.
+                let refused = accept.take_if(|input| !*input).is_some();
+                let so = if refused {
+                    ", so nothing was accepted"
+                } else {
+                    ""
+                };
+                let text = format!("{} is no longer offered{so}", choice.answer());
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        if let Some(input) = accept {
+            self.act_on_prompt(session, Then::Accept { input }, by, effects);
         }
     }
 
@@ -1630,7 +1708,7 @@ impl Editor {
             data: Vec::new(),
             free,
             listing: None,
-            candidates,
+            candidates: candidates.into(),
             matching: Vec::new(),
             selected: 0,
             filtered: None,
@@ -1670,7 +1748,7 @@ impl Editor {
                     if let Some(request) = listed.and_then(|listing| listing.pending) {
                         effects.push(Effect::CancelRead { request });
                     }
-                    prompt.candidates.clear();
+                    prompt.candidates = Arc::default();
                     prompt.listing = named.map(|directory| {
                         self.next_request += 1;
                         let request = RequestId(self.next_request);
@@ -1709,16 +1787,14 @@ impl Editor {
             Ok(mut entries) => {
                 entries.sort_by(|a, b| a.name.cmp(&b.name));
                 entries.truncate(CANDIDATES);
-                prompt.candidates = entries
-                    .into_iter()
-                    .map(|entry| {
-                        let slash = if entry.directory { "/" } else { "" };
-                        Candidate {
-                            text: entry.name + slash,
-                            note: String::new(),
-                        }
-                    })
-                    .collect();
+                let candidates = entries.into_iter().map(|entry| {
+                    let slash = if entry.directory { "/" } else { "" };
+                    Candidate {
+                        text: entry.name + slash,
+                        note: String::new(),
+                    }
+                });
+                prompt.candidates = candidates.collect();
             }
             Err(error) => {
                 let text = format!("cannot list {}: {error}", listing.directory);
@@ -1729,7 +1805,13 @@ impl Editor {
     }
 
     /// Does what a command asked of the session's prompt.
-    fn act_on_prompt(&mut self, session: SessionId, then: Then, effects: &mut Vec<Effect>) {
+    fn act_on_prompt(
+        &mut self,
+        session: SessionId,
+        then: Then,
+        by: Step<'_>,
+        effects: &mut Vec<Effect>,
+    ) {
         if let Then::Search(op) = then {
             self.search_command(session, op, effects);
             return;
@@ -1744,13 +1826,7 @@ impl Editor {
             return;
         };
         let count = prompt.matches();
-        // The selected candidate as it would be entered.
-        let chosen = prompt.selected().and_then(|selected| {
-            let text = &prompt.candidates_from(selected).next()?.text;
-            let directory = prompt.listing.as_ref().filter(|_| prompt.files);
-            let directory = directory.map_or("", |listing| &listing.directory);
-            Some(format!("{directory}{text}"))
-        });
+        let chosen = prompt.chosen();
         match then {
             Then::Search(_) | Then::Argument(_) => unreachable!("taken before"),
             Then::Select(by) => {
@@ -1761,10 +1837,7 @@ impl Editor {
                 }
             }
             Then::Insert => match chosen {
-                Some(chosen) => {
-                    self.next_group += 1;
-                    set_input(prompt, &chosen, user, self.next_group);
-                }
+                Some(chosen) => set_input(prompt, &chosen, user, by),
                 None => effects.push(no_match(session)),
             },
             Then::Accept { input } => {
@@ -1772,8 +1845,7 @@ impl Editor {
                 let value = match chosen.filter(|_| !input) {
                     // Choosing a directory goes into it.
                     Some(chosen) if prompt.files && chosen.ends_with('/') => {
-                        self.next_group += 1;
-                        set_input(prompt, &chosen, user, self.next_group);
+                        set_input(prompt, &chosen, user, by);
                         return;
                     }
                     Some(chosen) => chosen,
@@ -1995,10 +2067,21 @@ impl Editor {
             Asked::About(data) => (None, None, data),
         };
         // Only a script is told of the buffers, which takes the whole editor.
-        let states = match self.registry.get(name).map(|command| &command.run) {
-            Some(Run::Script) => self.buffer_states(),
-            _ => Vec::new(),
+        let script = matches!(
+            self.registry.get(name).map(|command| &command.run),
+            Some(Run::Script)
+        );
+        let states = if script {
+            self.buffer_states()
+        } else {
+            Vec::new()
         };
+        // And of a prompt's candidates, which an earlier input of this same event
+        // may have left to be matched again.
+        let prompted = |state: &Session| state.prompt.is_some();
+        if script && self.sessions.get(&session).is_some_and(prompted) {
+            self.refresh_prompts(effects);
+        }
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -2058,6 +2141,8 @@ impl Editor {
             ),
             Run::Rust(_) => (Vec::new(), Vec::new()),
         };
+        let candidates = state.prompt.as_ref().filter(|_| script);
+        let candidates = candidates.map(Prompt::snapshot);
         let (open, window) = match &mut state.prompt {
             Some(prompt) => (&mut prompt.open, &mut prompt.window),
             None => (
@@ -2110,7 +2195,7 @@ impl Editor {
                     mark_active: window.mark_active,
                     kills: state.kills.entries(),
                     previous,
-                    prompting,
+                    prompt: candidates,
                     argument,
                     rows: window.rows,
                 })));
@@ -2150,7 +2235,11 @@ impl Editor {
         }
         self.follow(session);
         if let Some(then) = then {
-            self.act_on_prompt(session, then, effects);
+            let by = Step {
+                command: name,
+                group,
+            };
+            self.act_on_prompt(session, then, by, effects);
         }
     }
 
@@ -2545,15 +2634,19 @@ impl Editor {
 }
 
 /// Replaces a prompt's input, leaving the cursor after it. The change is the user's,
-/// to undo as one step.
-fn set_input(prompt: &mut Prompt, input: &str, user: u64, group: u64) {
+/// to undo as one step with any other the same command made.
+fn set_input(prompt: &mut Prompt, input: &str, user: u64, by: Step<'_>) {
     let buffer = &mut prompt.open.buffer;
     let changes = ChangeSet::replace(0..buffer.text().len(), input).expect("the whole text");
     let transaction = Transaction {
         view: Some(prompt.window.view),
         selection: Some(Selection::cursor(input.len())),
-        group: Some(group),
-        ..Transaction::new(buffer.version(), changes, Origin::from(Author::User(user)))
+        group: Some(by.group),
+        ..Transaction::new(
+            buffer.version(),
+            changes,
+            Origin::from(Author::User(user)).via(by.command),
+        )
     };
     buffer
         .apply(transaction)

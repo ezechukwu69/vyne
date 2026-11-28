@@ -1176,7 +1176,7 @@ fn quitting_a_prompt_ends_selecting_behind_it() {
     run(&mut e, A, acting([asking("", "yes")]));
     press(&mut e, A, "C-g");
     let next = told(&mut e, A);
-    assert!(!next.prompting);
+    assert!(next.prompt.is_none());
     assert!(!next.mark_active);
 }
 

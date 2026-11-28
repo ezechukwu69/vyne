@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use steel::rvals::Custom;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Edit, Join,
-    Previous, PromptRequest, ScriptCall, ScriptOutcome, Selection, SelectionRange, as_stored,
+    Previous, PromptRequest, PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange,
+    as_stored,
 };
 
 const ENDED: &str = "this command has ended";
@@ -362,7 +363,7 @@ impl Context {
             let cursors = run.call.selection.ranges().len();
             let stored = |piece: &str| {
                 // A prompt's input is one line, however the text gets there.
-                if run.call.prompting {
+                if run.call.prompt.is_some() {
                     piece.replace("\r\n", " ").replace(['\r', '\n'], " ")
                 } else {
                     as_stored(piece, run.call.format)
@@ -456,6 +457,46 @@ impl Context {
 
     pub(crate) fn prompt_answer(self) -> Result<Option<String>, String> {
         self.with(|run| Ok(run.call.answer.clone()))
+    }
+
+    pub(crate) fn prompt_candidates(self) -> Result<Option<Vec<String>>, String> {
+        self.with(|run| {
+            let prompt = run.call.prompt.as_ref();
+            Ok(prompt.map(|prompt| prompt.answers().collect()))
+        })
+    }
+
+    pub(crate) fn prompt_selected(self) -> Result<Option<usize>, String> {
+        self.with(|run| Ok(run.call.prompt.as_ref().and_then(PromptSnapshot::selected)))
+    }
+
+    pub(crate) fn select_candidate(self, place: isize) -> Result<(), String> {
+        let place = unsigned(place)?;
+        self.with(|run| {
+            let prompt = open_prompt(run)?;
+            let Some(choice) = prompt.choice(place) else {
+                let matches = prompt.matches();
+                return Err(format!("there is no candidate {place} among {matches}"));
+            };
+            run.actions.push(Action::SelectCandidate(choice));
+            Ok(())
+        })
+    }
+
+    pub(crate) fn accept_candidate(self) -> Result<(), String> {
+        self.accept(false)
+    }
+
+    pub(crate) fn accept_input(self) -> Result<(), String> {
+        self.accept(true)
+    }
+
+    fn accept(&self, input: bool) -> Result<(), String> {
+        self.with(|run| {
+            open_prompt(run)?;
+            run.actions.push(Action::Accept { input });
+            Ok(())
+        })
     }
 
     pub(crate) fn prompt(
@@ -615,6 +656,12 @@ fn push_titlecase(to: &mut String, c: char) {
             to.push(next);
         }
     }
+}
+
+/// The prompt the command was run in.
+fn open_prompt(run: &Run) -> Result<&PromptSnapshot, String> {
+    let prompt = run.call.prompt.as_ref();
+    prompt.ok_or_else(|| "there is no prompt".to_owned())
 }
 
 /// The open buffer of this number, with its name.

@@ -312,8 +312,9 @@ Scheme runtime. Keep features minimal.
 command-line client. The graphical client, window splits and the system clipboard moved to
 [M24](#m24--graphical-client), modes to M2 and interface elements to M20.
 
-**Current state (2026-11-28):** 20 of 22 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest features: [going to a
+**Current state (2026-11-28):** all 22 items done, on branch `m1-editor`, not yet
+merged into `main`. Latest features: [Scheme functions that read and answer a
+prompt](docs/features/prompts.md), [going to a
 line](docs/features/goto-line.md), [writing to another
 file](docs/features/write-file.md), [killing and saving
 buffers](docs/features/buffers.md), [numeric arguments, the mark ring and
@@ -322,8 +323,7 @@ runs off the editor's thread, [transposing and case
 keys](docs/features/case-and-order.md), [themes and settings](docs/features/style.md) in
 Scheme, a replaceable Scheme function for [showing
 buffers](docs/site/scheme.md#showing-buffers), a window's place kept as a line and a part
-of it, and the view's [tree of elements](docs/features/protocol.md#elements). Open: the
-two items below without a tick.
+of it, and the view's [tree of elements](docs/features/protocol.md#elements).
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -356,11 +356,12 @@ two items below without a tick.
       behave is in Rust, as
       [decision 0009](docs/decisions/0009-features-in-scheme.md#consequences) records and
       the owner accepted on 2026-11-28)
-- [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
+- [x] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
-      them, and CI checks that it is current and that the examples run (in place for
-      the [functions there are so far](docs/site/reference/index.md); stays open while
-      M1 adds more)
+      them, and CI checks that it is current and that the examples run (the
+      [reference](docs/site/reference/index.md) for M1's functions; tests also fail for a
+      missing part and for a public function written in Scheme without documentation;
+      names beginning with `%` are internal, can be reached, and are not all documented)
 - [x] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)
@@ -389,11 +390,12 @@ two items below without a tick.
       shows after its buffer is killed and the buffer `write-file` asks about, because
       running Scheme when a read ends would make one session wait on another's script:
       M2)
-- [ ] Minibuffer with a vertical candidate list (section 1.4), used for opening files
+- [x] Minibuffer with a vertical candidate list (section 1.4), used for opening files
       and switching buffers from the start, with its commands and keys in Scheme, which
-      Scheme can read, select in and accept (matching: M2; drawing: M24) (partly:
-      [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the
-      command-line client; Scheme cannot yet read or select in a prompt)
+      Scheme can read, select in and accept (matching: M2; drawing: M24)
+      ([how](docs/features/prompts.md): `C-x C-f`, `C-x b` and `M-x` work in the
+      command-line client; Scheme reads the matching candidates' text, not their notes or
+      the prompt's label, and the keys as shipped run Rust helpers)
 - [x] Open, edit, save; basic Emacs keys (all through the command-line client, with the
       mark, its ring and the region, kill and yank, movement by word and page, [numeric
       arguments and recentring](docs/features/arguments.md), transposing, [case

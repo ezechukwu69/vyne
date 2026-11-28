@@ -13,7 +13,7 @@ use crate::change::ChangeSet;
 use crate::editor::{BufferId, SessionId};
 use crate::format::FileFormat;
 use crate::kill::{Join, Kill};
-use crate::prompt::PromptRequest;
+use crate::prompt::{Choice, PromptRequest, PromptSnapshot};
 use crate::selection::Selection;
 
 /// Matches a script that was asked for with its outcome. Never used twice.
@@ -56,8 +56,8 @@ pub struct ScriptCall {
     pub kills: Vec<Kill>,
     /// What the command before this one did, if it matters to the next.
     pub previous: Option<Previous>,
-    /// Whether the buffer is a prompt's input, which is one line.
-    pub prompting: bool,
+    /// The prompt's candidates, if the buffer is a prompt's input, which is one line.
+    pub prompt: Option<PromptSnapshot>,
     /// The universal argument the command was given.
     pub argument: Option<Argument>,
     /// How many lines of text the window shows.
@@ -160,6 +160,11 @@ pub enum Action {
     },
     /// Hand these back with the answer to the prompt asked for beside it.
     PromptData(Vec<String>),
+    /// Select this candidate of the prompt the command ran in, after its edits.
+    SelectCandidate(Choice),
+    /// Answer the prompt the command ran in, after all else it did to it: with the
+    /// selected candidate, or with the input as it is.
+    Accept { input: bool },
 }
 
 /// A command as a script declares it.

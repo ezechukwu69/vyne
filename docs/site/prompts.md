@@ -33,6 +33,45 @@ which match is selected and how many there are.
 
 The usual editing keys work in the input.
 
+## Changing what the keys do
+
+Each key above runs a command, which can be [defined again in Scheme](scheme.md). A
+command run in a prompt works on the input, and can also read the candidates, select one
+and answer. With this, `TAB` answers at once when only one candidate is left:
+
+```scheme
+(define-command "minibuffer-insert-candidate" "prompts"
+  "Answer with the only candidate left, or else copy the selected one into the input."
+  "C-x b TAB C-g"
+  (lambda (cx)
+    (define candidates (prompt-candidates cx))
+    (define selected (prompt-selected cx))
+    (cond
+      [(not selected) (message! cx "No match")]
+      [(null? (cdr candidates)) (accept-candidate! cx)]
+      [else
+       (let* ([chosen (list-ref candidates selected)]
+              [end (text-size cx chosen)])
+         (replace! cx 0 (buffer-size cx) chosen)
+         (select! cx (list (list end end)) 0))])))
+```
+
+| Function | Does |
+|---|---|
+| `(prompt-candidates cx)` | The candidates that match, best first, each as the answer it would give (with its directory, for a file); `#f` outside a prompt |
+| `(prompt-selected cx)` | Which of them is selected, counting from zero, or `#f` |
+| `(select-candidate! cx n)` | Select one of them |
+| `(accept-candidate! cx)` | Do what `RET` does |
+| `(accept-input! cx)` | Do what `M-RET` does |
+
+The last three happen after the command ends, and after its changes to the input. If a
+change to the input leaves the candidate you selected out of the list, you are told, and
+`accept-candidate!` then does nothing. See the [reference](reference/prompts.md).
+
+A key you change this way runs Scheme, so it can take longer, and it waits while anyone's
+command is running. `C-g` gives up on it. How candidates are matched cannot be changed
+yet.
+
 ## Files
 
 `C-x C-f` starts in the directory of the file you are looking at, or in `/`. Choosing a

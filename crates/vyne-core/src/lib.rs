@@ -42,7 +42,9 @@ pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
-pub use prompt::{CANDIDATES, Candidate, Candidates, MINIBUFFER, Prompt, PromptRequest};
+pub use prompt::{
+    CANDIDATES, Candidate, Candidates, Choice, MINIBUFFER, Prompt, PromptRequest, PromptSnapshot,
+};
 pub use scan::{
     Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,
     Syntax, Tally, count, scan,

@@ -1,0 +1,507 @@
+//! What Scheme can do with an open prompt, as `docs/features/prompts.md` describes.
+
+mod common;
+
+use std::sync::mpsc;
+
+use common::*;
+use vyne_core::*;
+use vyne_script::steel::steel_vm::register_fn::RegisterFn;
+
+/// A server where `C-t` asks to choose among `undo`, `redo` and `save`, `C-o` asks
+/// for a file in `/d/`, `C-r` asks for text, and each answer is said.
+fn asking(s: &mut Server) {
+    s.define(
+        "got",
+        r#"(message! cx (string-append "got " (prompt-answer cx)))"#,
+    );
+    s.command(
+        "ask",
+        "C-t",
+        r#"(prompt! cx "Which: " "got" (list "undo" "redo" "save"))"#,
+    );
+    s.command(
+        "ask-file",
+        "C-o",
+        r#"(prompt-file! cx "File: " "got" "/d/")"#,
+    );
+    s.command("ask-text", "C-r", r#"(prompt-text! cx "Text: " "got" "t")"#);
+    s.command(
+        "tell",
+        "C-j",
+        r#"(message! cx (to-string (list (prompt-candidates cx) (prompt-selected cx))))"#,
+    );
+}
+
+fn server() -> Server {
+    let mut s = Server::new();
+    asking(&mut s);
+    s
+}
+
+/// Answers every listing asked for since the last call.
+fn list(s: &mut Server) {
+    for effect in std::mem::take(&mut s.asked) {
+        let Effect::ListDirectory { request, path } = effect else {
+            continue;
+        };
+        let names: &[(&str, bool)] = match path.to_str() {
+            Some("/d/") => &[("sub", true), ("same", false), (".hidden", false)],
+            Some("/d/sub/") => &[("deeper", true), ("same", false), ("sum", false)],
+            _ => &[],
+        };
+        let entries = names.iter().map(|&(name, directory)| DirEntry {
+            name: name.to_owned(),
+            directory,
+        });
+        let result = Ok(entries.collect());
+        s.send(Event::DirectoryListed { request, result });
+    }
+}
+
+/// A's prompt as its label, input, cursor, matches and selection.
+fn prompt(s: &Server, session: SessionId) -> Option<String> {
+    let prompt = s.editor.session(session).unwrap().prompt()?;
+    let matching: Vec<&str> = prompt
+        .candidates_from(0)
+        .map(|candidate| candidate.text.as_str())
+        .collect();
+    Some(format!(
+        "{}{:?} at {} of {matching:?} at {:?}",
+        prompt.label(),
+        prompt.input(),
+        prompt.cursor(),
+        prompt.selected()
+    ))
+}
+
+fn input(s: &Server, session: SessionId) -> String {
+    let prompt = s.editor.session(session).unwrap().prompt();
+    prompt.expect("a prompt is open").input()
+}
+
+fn selected(s: &Server, session: SessionId) -> Option<usize> {
+    let prompt = s.editor.session(session).unwrap().prompt();
+    prompt.expect("a prompt is open").selected()
+}
+
+#[test]
+fn a_command_in_a_prompt_reads_its_candidates_and_the_selection() {
+    let mut s = server();
+    s.run("C-j");
+    assert_eq!(s.heard(), ["(#false #false)"]);
+    s.run("C-t d o C-n C-j");
+    assert_eq!(s.heard(), [r#"(("undo" "redo") 1)"#]);
+    // Each on its own: C-g would give up on a command still running.
+    for keys in ["z C-j", "C-g", "C-r", "C-j", "C-g"] {
+        s.run(keys);
+    }
+    assert_eq!(s.heard(), ["(() #false)", "Quit", "(() #false)", "Quit"]);
+    s.run("C-o");
+    s.run("C-j");
+    assert_eq!(s.heard(), ["(() #false)"]);
+    list(&mut s);
+    s.run("C-j");
+    assert_eq!(s.heard(), [r#"(("/d/same" "/d/sub/") 0)"#]);
+    // The buffer has the other session's own view of things.
+    s.press(B, "C-j");
+    s.settle();
+    assert_eq!(s.heard(), ["(#false #false)"]);
+}
+
+#[test]
+fn a_command_in_a_prompt_chooses_and_answers() {
+    let mut s = server();
+    s.command("second", "C-c s", "(select-candidate! cx 1)");
+    s.command(
+        "take-second",
+        "C-c a",
+        r#"(select-candidate! cx 1) (accept-candidate! cx) (message! cx "taking")"#,
+    );
+    s.command(
+        "take-input",
+        "C-c i",
+        r#"(replace! cx (buffer-size cx) (buffer-size cx) "do") (accept-input! cx)
+           (run-command! cx "got-more")"#,
+    );
+    s.define("got-more", r#"(message! cx "and more")"#);
+    s.run("C-t C-c s");
+    assert_eq!(selected(&s, A), Some(1));
+    assert!(s.heard().is_empty());
+    s.run("C-p C-c a");
+    assert_eq!(s.heard(), ["taking", "got redo"]);
+    assert_eq!(prompt(&s, A), None);
+
+    s.run("C-r C-c i");
+    assert_eq!(s.heard(), ["got tdo", "and more"]);
+    assert_eq!(prompt(&s, A), None);
+    assert_eq!(s.text(), "");
+
+    s.run("C-o");
+    list(&mut s);
+    s.run("C-c a");
+    assert_eq!(s.heard(), ["taking"]);
+    assert_eq!(input(&s, A), "/d/sub/");
+    list(&mut s);
+    s.run("C-c a");
+    assert_eq!(s.heard(), ["taking", "got /d/sub/same"]);
+}
+
+#[test]
+fn what_cannot_be_done_is_an_error_and_the_command_does_nothing() {
+    let mut s = server();
+    let bodies = [
+        ("(select-candidate! cx 0)", "there is no prompt"),
+        ("(accept-candidate! cx)", "there is no prompt"),
+        ("(accept-input! cx)", "there is no prompt"),
+        ("(select-candidate! cx -1)", "-1 is negative"),
+    ];
+    s.enter(A, "text");
+    for (number, (body, error)) in bodies.into_iter().enumerate() {
+        let name = format!("wrong-{number}");
+        let body = format!(r#"(replace! cx 0 0 "no ") {body}"#);
+        s.define(&name, &body);
+        s.send(Event::Invoke {
+            session: A,
+            command: name.clone(),
+        });
+        s.settle();
+        let heard = s.heard();
+        assert_eq!(heard.len(), 1, "{body}: {heard:?}");
+        assert!(heard[0].starts_with(&name), "{heard:?}");
+        assert!(heard[0].contains(error), "{body}: {heard:?}");
+        assert_eq!(s.text(), "text");
+    }
+
+    s.command(
+        "third",
+        "C-c 3",
+        r#"(replace! cx 0 0 "no ") (accept-input! cx) (select-candidate! cx 3)"#,
+    );
+    s.command(
+        "negative",
+        "C-c n",
+        "(accept-input! cx) (select-candidate! cx -1)",
+    );
+    s.command("first", "C-c 0", "(select-candidate! cx 0)");
+    s.run("C-t");
+    let open = prompt(&s, A);
+    for (keys, error) in [
+        ("C-c 3", "there is no candidate 3 among 3"),
+        ("C-c n", "-1 is negative"),
+    ] {
+        s.run(keys);
+        let heard = s.heard();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].contains(error), "{heard:?}");
+        assert_eq!(prompt(&s, A), open);
+    }
+    s.run("z z C-c 0");
+    let heard = s.heard();
+    assert!(
+        heard[0].contains("there is no candidate 0 among 0"),
+        "{heard:?}"
+    );
+    // No refusal of the core's left it unable to go on.
+    s.run("DEL DEL RET");
+    assert_eq!(s.heard(), ["got undo"]);
+}
+
+/// The new functions' examples in help are written to do nothing outside a prompt,
+/// so they are run in one too.
+#[test]
+fn the_examples_run_in_a_prompt() {
+    let mut s = server();
+    let names = [
+        "prompt-candidates",
+        "prompt-selected",
+        "select-candidate!",
+        "accept-candidate!",
+        "accept-input!",
+    ];
+    let documented = s.scripts.documentation();
+    for (number, name) in names.into_iter().enumerate() {
+        let function = documented.iter().find(|function| function.name == name);
+        let function = function.expect("it is documented");
+        assert_eq!(function.category, "prompts");
+        let command = format!("example-{number}");
+        s.define(&command, &function.example);
+        // Text answers either way of accepting.
+        s.run(if name == "accept-input!" {
+            "C-r"
+        } else {
+            "C-t"
+        });
+        s.send(Event::Invoke {
+            session: A,
+            command,
+        });
+        s.settle();
+        let heard = s.heard();
+        let expected: &[&str] = match name {
+            "prompt-candidates" => &["3"],
+            "prompt-selected" => &["undo"],
+            "accept-candidate!" => &["got undo"],
+            "accept-input!" => &["got t"],
+            _ => &[],
+        };
+        assert_eq!(heard, expected, "{name}");
+        let answered = name.starts_with("accept");
+        assert_eq!(prompt(&s, A).is_none(), answered, "{name}");
+        if !answered {
+            s.run("C-g");
+            s.heard();
+        }
+    }
+}
+
+#[test]
+fn the_user_pages_example_does_what_it_says() {
+    let page = include_str!("../../../docs/site/prompts.md");
+    let examples: Vec<&str> = page
+        .split("```scheme\n")
+        .skip(1)
+        .map(|rest| rest.split_once("```").expect("the block ends").0)
+        .collect();
+    assert_eq!(examples.len(), 1);
+    let mut s = server();
+    s.eval(examples[0]).unwrap();
+
+    // Several left: the selected one goes into the input.
+    s.run("C-t C-n TAB");
+    assert_eq!(input(&s, A), "redo");
+    assert_eq!(s.editor.session(A).unwrap().prompt().unwrap().cursor(), 4);
+    assert!(s.heard().is_empty());
+    // One change, to undo in one step.
+    s.run("C-/");
+    assert_eq!(input(&s, A), "");
+    // One left: it is the answer.
+    s.run("s a TAB");
+    assert_eq!(s.heard(), ["got save"]);
+    assert_eq!(prompt(&s, A), None);
+    // None left.
+    s.run("C-t z TAB");
+    assert_eq!(s.heard(), ["No match"]);
+    assert_eq!(input(&s, A), "z");
+    s.run("C-g");
+    s.heard();
+    // A directory that is the only one left is gone into.
+    s.run("C-o");
+    list(&mut s);
+    s.run("s u TAB");
+    assert_eq!(input(&s, A), "/d/sub/");
+    list(&mut s);
+    // Bytes, not characters, are counted for the cursor.
+    s.run("C-g");
+    s.heard();
+    s.command(
+        "accented",
+        "C-q",
+        r#"(prompt! cx "Which: " "got" (list "été" "étage"))"#,
+    );
+    s.run("C-q TAB");
+    assert_eq!(input(&s, A), "été");
+    assert_eq!(s.editor.session(A).unwrap().prompt().unwrap().cursor(), 5);
+}
+
+/// The five keys of a prompt, written in Scheme.
+const IN_SCHEME: &str = r#"
+(define (again name procedure)
+  (define-command name "prompts" "A key of a prompt, in Scheme." "C-g" procedure))
+(define (step cx by)
+  (define at (prompt-selected cx))
+  (if at
+      (select-candidate! cx (modulo (+ at by) (length (prompt-candidates cx))))
+      #f))
+(again "minibuffer-accept" (lambda (cx) (accept-candidate! cx)))
+(again "minibuffer-accept-input" (lambda (cx) (accept-input! cx)))
+(again "minibuffer-next-candidate" (lambda (cx) (step cx 1)))
+(again "minibuffer-previous-candidate" (lambda (cx) (step cx -1)))
+(again "minibuffer-insert-candidate"
+  (lambda (cx)
+    (define at (prompt-selected cx))
+    (if at
+        (let* ([chosen (list-ref (prompt-candidates cx) at)]
+               [end (text-size cx chosen)])
+          (replace! cx 0 (buffer-size cx) chosen)
+          (select! cx (list (list end end)) 0))
+        (message! cx "No match"))))
+"#;
+
+#[test]
+fn the_keys_written_in_scheme_do_what_the_helpers_do() {
+    let keys = [
+        "C-n", "C-n", "C-n", "C-p", "C-p", "TAB", "TAB", "RET", "RET", "RET", "M-RET", "DEL",
+        "DEL", "C-b", "C-a", "C-e", "C-/", "C-/", "C-M-_", "C-g", "C-t", "C-t", "C-o", "C-o",
+        "C-r", "a", "d", "e", "o", "s", "u", "/", ".",
+    ];
+    let mut rust = server();
+    let mut scheme = server();
+    scheme.eval(IN_SCHEME).unwrap();
+    for name in helper_names().filter(|name| name.starts_with("minibuffer-")) {
+        let command = scheme.editor.registry().get(name).unwrap();
+        assert!(matches!(command.run, Run::Script), "{name}");
+    }
+    let (mut answers, mut descents, mut refusals, mut moves) = (0, 0, 0, 0);
+    for seed in 1..=80_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        for s in [&mut rust, &mut scheme] {
+            s.run("C-g C-g");
+            s.heard();
+        }
+        for step in 0..150 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let key = keys[(state % keys.len() as u64) as usize];
+            // The directory is not listed at once every time.
+            let listing = state >> 32 & 3 != 0;
+            let before = prompt(&rust, A);
+            for s in [&mut rust, &mut scheme] {
+                s.run(key);
+                if listing {
+                    list(s);
+                }
+            }
+            let (expected, found) = (rust.heard(), scheme.heard());
+            let context = format!("seed {seed} step {step}: {key} after {before:?}");
+            assert_eq!(found, expected, "{context}");
+            assert_eq!(prompt(&scheme, A), prompt(&rust, A), "{context}");
+            answers += expected
+                .iter()
+                .filter(|said| said.starts_with("got "))
+                .count();
+            refusals += expected.iter().filter(|said| *said == "No match").count();
+            let after = prompt(&rust, A);
+            let entered = |prompt: &Option<String>, directory: &str| {
+                prompt.as_ref().is_some_and(|p| p.contains(directory))
+            };
+            descents += usize::from(
+                key == "RET"
+                    && entered(&after, r#""/d/sub/" at"#)
+                    && !entered(&before, r#""/d/sub/" at"#),
+            );
+            moves += usize::from(["C-n", "C-p"].contains(&key) && before != after);
+        }
+    }
+    assert!(
+        answers > 50 && descents > 5 && refusals > 20 && moves > 100,
+        "{answers} {descents} {refusals} {moves}"
+    );
+}
+
+#[test]
+fn every_candidate_a_prompt_keeps_reaches_scheme() {
+    let mut s = server();
+    s.command(
+        "ask-many",
+        "C-c m",
+        r#"(prompt! cx "Which: " "got"
+             (map (lambda (n) (string-append "c" (number->string n))) (range 0 10001)))"#,
+    );
+    s.command(
+        "take-last",
+        "C-c l",
+        r#"(define candidates (prompt-candidates cx))
+           (message! cx (number->string (length candidates)))
+           (select-candidate! cx (- (length candidates) 1))
+           (accept-candidate! cx)"#,
+    );
+    s.command("take-beyond", "C-c b", "(select-candidate! cx 10000)");
+    s.run("C-c m C-c b");
+    let heard = s.heard();
+    assert!(
+        heard[0].contains("there is no candidate 10000 among 10000"),
+        "{heard:?}"
+    );
+    s.run("C-c l");
+    assert_eq!(s.heard(), ["10000", "got c9999"]);
+}
+
+/// A server whose scripts can say that they have started, and then never end.
+fn reporting() -> (Server, mpsc::Receiver<()>) {
+    let (started, receiver) = mpsc::channel();
+    let mut s = Server::with(move |engine| {
+        let started = std::sync::Mutex::new(started.clone());
+        engine.register_fn("started!", move || {
+            let _ = started.lock().unwrap().send(());
+        });
+    });
+    asking(&mut s);
+    s.eval("(define (spin) (spin))").unwrap();
+    s.command("hang", "C-c h", "(started!) (spin)");
+    (s, receiver)
+}
+
+#[test]
+fn keys_of_a_prompt_answer_while_a_script_never_ends() {
+    let (mut s, started) = reporting();
+    s.eval(
+        r#"(define-command "next-in-scheme" "prompts" "Select the next." "C-g"
+             (lambda (cx) (select-candidate! cx (+ (prompt-selected cx) 1))))
+           (bind-key-in "minibuffer" "C-j" "next-in-scheme")"#,
+    )
+    .unwrap();
+    s.run("C-t");
+    s.press(B, "C-c h");
+    started.recv_timeout(LIMIT).expect("the script starts");
+
+    // Nothing here waits: each key has had its effect when it has been handled.
+    s.press(A, "d o");
+    assert_eq!(input(&s, A), "do");
+    s.press(A, "C-n");
+    assert_eq!(selected(&s, A), Some(1));
+    s.press(A, "<up>");
+    assert_eq!(selected(&s, A), Some(0));
+    s.press(A, "<down> TAB");
+    assert_eq!(input(&s, A), "redo");
+    assert!(!s.waiting(A));
+
+    // A command in Scheme waits its turn, and its session with it.
+    s.press(A, "DEL DEL C-j x");
+    assert!(s.waiting(A));
+    assert_eq!(input(&s, A), "re");
+    assert_eq!(selected(&s, A), Some(0));
+    assert_eq!(s.editor.session(A).unwrap().waiting(), 1);
+    s.press(A, "C-g");
+    assert_eq!(s.heard(), ["Quit"]);
+    assert!(!s.waiting(A) && s.waiting(B));
+    // The prompt is as it was, and what waited is dropped.
+    assert_eq!(input(&s, A), "re");
+    s.press(A, "C-a C-d");
+    assert_eq!(input(&s, A), "e");
+    // The answer's command is a script, so it waits too.
+    s.press(A, "DEL C-d RET");
+    assert_eq!(prompt(&s, A), None);
+    assert!(s.waiting(A));
+    s.press(A, "C-g");
+    assert!(s.waiting(B));
+
+    s.press(B, "C-g");
+    s.heard();
+    // The scripts given up on say nothing when their turn has gone by.
+    s.run("C-t C-j RET");
+    assert_eq!(s.heard(), ["got redo"]);
+}
+
+#[test]
+fn quitting_a_command_that_has_asked_to_accept_accepts_nothing() {
+    let (mut s, started) = reporting();
+    s.command(
+        "accept-and-hang",
+        "C-c a",
+        r#"(replace! cx 0 0 "sa") (select-candidate! cx 1) (accept-candidate! cx)
+           (accept-input! cx) (started!) (spin)"#,
+    );
+    s.run("C-t");
+    let open = prompt(&s, A);
+    s.press(A, "C-c a");
+    started.recv_timeout(LIMIT).expect("the script starts");
+    s.press(A, "C-g");
+    assert_eq!(s.heard(), ["Quit"]);
+    assert_eq!(prompt(&s, A), open);
+    // The script has been stopped, so the next one runs.
+    s.run("C-j");
+    assert_eq!(s.heard(), [r#"(("undo" "redo" "save") 0)"#]);
+    assert_eq!(prompt(&s, A), open);
+}

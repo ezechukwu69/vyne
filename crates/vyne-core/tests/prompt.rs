@@ -532,6 +532,435 @@ fn a_command_may_open_a_file_run_another_and_ask_again() {
     assert_eq!(shown(&e, B), ["second"]);
 }
 
+/// Runs the script command `ask` in A's prompt.
+fn within(e: &mut Editor) -> ScriptCall {
+    call_of(&press(e, A, "C-t"))
+}
+
+/// What the call was told it could choose among, and which was selected.
+fn told(call: &ScriptCall) -> (Vec<String>, Option<usize>) {
+    let prompt = call.prompt.as_ref().expect("it ran in a prompt");
+    let answers: Vec<String> = prompt.answers().collect();
+    assert_eq!(prompt.matches(), answers.len());
+    (answers, prompt.selected())
+}
+
+fn choosing(call: &ScriptCall, place: usize) -> Action {
+    let prompt = call.prompt.as_ref().expect("it ran in a prompt");
+    Action::SelectCandidate(prompt.choice(place).expect("there is such a candidate"))
+}
+
+const ACCEPT: Action = Action::Accept { input: false };
+const ACCEPT_INPUT: Action = Action::Accept { input: true };
+
+fn editing(range: std::ops::Range<usize>, new: &str) -> ChangeSet {
+    ChangeSet::replace(range, new).unwrap()
+}
+
+fn ran_a_script(effects: &[Effect]) -> bool {
+    effects.iter().any(|e| matches!(e, Effect::RunScript(_)))
+}
+
+#[test]
+fn only_a_command_run_in_a_prompt_is_told_of_candidates() {
+    let mut e = asking();
+    let call = call_of(&press(&mut e, A, "C-t"));
+    assert!(call.prompt.is_none());
+    done(&mut e, &call, ScriptOutcome::default());
+
+    ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    // The keys of the prompt need no script, and so are told nothing.
+    assert!(!ran_a_script(&press(&mut e, A, "C-n C-n C-p")));
+    typed(&mut e, A, "do");
+    press(&mut e, A, "C-n");
+    let call = within(&mut e);
+    assert_eq!(told(&call), (vec!["undo".into(), "redo".into()], Some(1)));
+    assert_eq!(call.prompt.as_ref().unwrap().choice(2), None);
+    // The other session's command is not run in a prompt.
+    assert!(call_of(&press(&mut e, B, "C-t")).prompt.is_none());
+    done(&mut e, &call, ScriptOutcome::default());
+
+    typed(&mut e, A, "zz");
+    assert_eq!(told(&within(&mut e)), (Vec::new(), None));
+}
+
+#[test]
+fn answers_in_a_file_prompt_begin_with_the_directory() {
+    let mut e = asking();
+    let (request, _) = listing_of(&ask(&mut e, A, Candidates::Files, "/d/"));
+    // While the directory is listed there is nothing to tell of.
+    let call = within(&mut e);
+    assert_eq!(told(&call), (Vec::new(), None));
+    done(&mut e, &call, ScriptOutcome::default());
+    e.handle(entries(request, &["lib.rs", "sub/"]));
+    let call = within(&mut e);
+    assert_eq!(
+        told(&call),
+        (vec!["/d/lib.rs".into(), "/d/sub/".into()], Some(0))
+    );
+
+    // Choosing a directory goes into it, undone with what else the command did.
+    let outcome = ScriptOutcome {
+        changes: editing(3..3, "su"),
+        actions: vec![choosing(&call, 1), ACCEPT],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &call, outcome);
+    assert_eq!(listing_of(&effects).1, "/d/sub/");
+    assert!(!ran_a_script(&effects));
+    assert_eq!(prompt(&e, A).input(), "/d/sub/");
+    assert_eq!(prompt(&e, A).cursor(), 7);
+    press(&mut e, A, "C-/");
+    assert_eq!(prompt(&e, A).input(), "/d/");
+}
+
+#[test]
+fn a_listing_that_arrives_meanwhile_is_what_accepting_goes_by() {
+    let mut e = asking();
+    for (action, answer) in [(ACCEPT, "/d/new.rs"), (ACCEPT_INPUT, "/d/new")] {
+        let (request, _) = listing_of(&ask(&mut e, A, Candidates::Files, "/d/new"));
+        let call = within(&mut e);
+        assert_eq!(told(&call), (Vec::new(), None));
+        e.handle(entries(request, &["new.rs"]));
+        let answered = call_of(&done(&mut e, &call, acting([action])));
+        assert_eq!(answered.answer.as_deref(), Some(answer));
+        done(&mut e, &answered, ScriptOutcome::default());
+    }
+}
+
+#[test]
+fn a_command_is_told_of_the_candidates_of_the_input_as_it_is() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    let first = within(&mut e);
+    // Typed while it runs, and followed by another command: both come out of the
+    // queue in the one event that ends the first.
+    assert!(press(&mut e, A, "s a C-t").is_empty());
+    let second = call_of(&done(&mut e, &first, ScriptOutcome::default()));
+    assert_eq!(second.snapshot.text.to_string(), "sa");
+    assert_eq!(told(&second), (vec!["save".into()], Some(0)));
+
+    // A command run next in a prompt just asked for is told of its candidates.
+    let call = call_of(&press(&mut e, B, "C-t"));
+    let actions = [Action::Run("ask".to_owned()), request(listed(&["x"]), "")];
+    let next = call_of(&done(&mut e, &call, acting(actions)));
+    assert_eq!(told(&next), (vec!["x".into()], Some(0)));
+}
+
+#[test]
+fn a_command_chooses_a_candidate_it_saw_and_accepts_it() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    let call = within(&mut e);
+    let effects = done(&mut e, &call, acting([choosing(&call, 2)]));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(prompt(&e, A).selected(), Some(2));
+    // Of two choices the last counts, and it need not be accepted at once.
+    let call = within(&mut e);
+    let actions = [choosing(&call, 0), choosing(&call, 1)];
+    done(&mut e, &call, acting(actions));
+    assert_eq!(prompt(&e, A).selected(), Some(1));
+    // Asked first, the answer still comes after the choice.
+    let call = within(&mut e);
+    let actions = [ACCEPT, choosing(&call, 2)];
+    let answered = call_of(&done(&mut e, &call, acting(actions)));
+    assert!(closed(&e, A));
+    assert_eq!(answered.command, "got");
+    assert_eq!(answered.answer.as_deref(), Some("save"));
+    assert!(answered.prompt.is_none());
+}
+
+#[test]
+fn the_candidate_chosen_is_selected_wherever_the_edits_put_it() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    let call = within(&mut e);
+    // "redo" goes from second to first.
+    let outcome = ScriptOutcome {
+        changes: editing(0..0, "re"),
+        actions: vec![choosing(&call, 1), ACCEPT],
+        ..ScriptOutcome::default()
+    };
+    let answered = call_of(&done(&mut e, &call, outcome));
+    assert_eq!(answered.answer.as_deref(), Some("redo"));
+    done(&mut e, &answered, ScriptOutcome::default());
+
+    // "save" goes from third to second.
+    ask(&mut e, A, listed(&["undo", "sand", "save"]), "");
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        changes: editing(0..0, "sa"),
+        actions: vec![choosing(&call, 2)],
+        ..ScriptOutcome::default()
+    };
+    done(&mut e, &call, outcome);
+    assert_eq!(prompt(&e, A).selected(), Some(1));
+}
+
+#[test]
+fn a_candidate_that_is_no_longer_offered_is_said_to_be_and_nothing_else_is_accepted() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        changes: editing(0..0, "re"),
+        actions: vec![choosing(&call, 0), ACCEPT],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &call, outcome);
+    let refusal = "undo is no longer offered, so nothing was accepted";
+    assert!(said(&effects, A, refusal), "{effects:?}");
+    assert!(!ran_a_script(&effects));
+    assert_eq!(prompt(&e, A).input(), "re");
+    assert_eq!(prompt(&e, A).selected(), Some(0));
+
+    // The input needs no candidate selected.
+    press(&mut e, A, "DEL DEL");
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        changes: editing(0..0, "redo"),
+        actions: vec![choosing(&call, 0), ACCEPT_INPUT],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &call, outcome);
+    assert!(
+        said(&effects, A, "undo is no longer offered"),
+        "{effects:?}"
+    );
+    assert_eq!(call_of(&effects).answer.as_deref(), Some("redo"));
+
+    // A file of the same name in another directory is another file.
+    let mut e = asking();
+    let (request, _) = listing_of(&ask(&mut e, A, Candidates::Files, "/d/"));
+    e.handle(entries(request, &["same"]));
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        changes: editing(1..2, "e"),
+        actions: vec![choosing(&call, 0), ACCEPT],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &call, outcome);
+    let refusal = "/d/same is no longer offered, so nothing was accepted";
+    assert!(said(&effects, A, refusal), "{effects:?}");
+    assert_eq!(listing_of(&effects).1, "/e/");
+    assert_eq!(prompt(&e, A).input(), "/e/");
+}
+
+#[test]
+fn accepting_for_a_command_goes_by_the_input_it_leaves() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    // Selected before, but the edit selects the first of what then matches.
+    press(&mut e, A, "C-n");
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        changes: editing(0..0, "un"),
+        actions: vec![ACCEPT],
+        ..ScriptOutcome::default()
+    };
+    let answered = call_of(&done(&mut e, &call, outcome));
+    assert_eq!(answered.answer.as_deref(), Some("undo"));
+    done(&mut e, &answered, ScriptOutcome::default());
+
+    // Untouched, the selection is the one the user made.
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    press(&mut e, A, "C-n");
+    let call = within(&mut e);
+    let answered = call_of(&done(&mut e, &call, acting([ACCEPT])));
+    assert_eq!(answered.answer.as_deref(), Some("redo"));
+    done(&mut e, &answered, ScriptOutcome::default());
+
+    // The refusals are the keys'.
+    ask(&mut e, A, listed(&["undo"]), "");
+    for action in [ACCEPT, ACCEPT_INPUT] {
+        let call = within(&mut e);
+        let outcome = ScriptOutcome {
+            changes: editing(0..0, "z"),
+            actions: vec![action],
+            ..ScriptOutcome::default()
+        };
+        let effects = done(&mut e, &call, outcome);
+        assert!(said(&effects, A, "No match"), "{effects:?}");
+        assert!(!ran_a_script(&effects));
+        assert!(!closed(&e, A));
+    }
+    // Of the two ways the last asked counts: the input is no candidate.
+    press(&mut e, A, "C-a C-d C-d");
+    typed(&mut e, A, "un");
+    let call = within(&mut e);
+    let effects = done(&mut e, &call, acting([ACCEPT, ACCEPT_INPUT]));
+    assert!(said(&effects, A, "No match"), "{effects:?}");
+    let call = within(&mut e);
+    let answered = call_of(&done(&mut e, &call, acting([ACCEPT_INPUT, ACCEPT])));
+    assert_eq!(answered.answer.as_deref(), Some("undo"));
+}
+
+#[test]
+fn a_prompt_is_answered_after_all_else_the_command_did_to_it() {
+    let mut e = asking();
+    typed(&mut e, A, "text");
+    ask(&mut e, A, Candidates::Text, "");
+    typed(&mut e, A, "gone");
+    let call = within(&mut e);
+    let outcome = ScriptOutcome {
+        messages: vec!["answering".to_owned()],
+        // The new question is asked while this prompt is open.
+        actions: vec![
+            ACCEPT,
+            Action::Save,
+            Action::Undo,
+            request(listed(&["other"]), ""),
+        ],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &call, outcome);
+    let heard: Vec<String> = messages(&effects)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(
+        heard,
+        [
+            "answering",
+            " *minibuffer* has no file to save to",
+            "There is already a prompt",
+        ]
+    );
+    let answered = call_of(&effects);
+    assert_eq!(answered.answer.as_deref(), Some(""));
+    assert_eq!(answered.snapshot.text.to_string(), "text");
+    assert!(closed(&e, A));
+}
+
+#[test]
+fn a_command_to_run_next_runs_after_the_command_given_the_answer() {
+    let mut e = asking();
+    typed(&mut e, A, "ab");
+    ask(&mut e, A, listed(&["undo"]), "");
+    e.keymap_mut().bind("C-u", "universal-argument").unwrap();
+    press(&mut e, A, "C-u");
+    let call = within(&mut e);
+    // Typed while the command runs.
+    assert!(press(&mut e, A, "z").is_empty());
+    let next = Action::Run("ask".to_owned());
+    let effects = done(&mut e, &call, acting([next, ACCEPT]));
+    let answered = call_of(&effects);
+    assert_eq!(answered.command, "got");
+    // The command to run next waits for it, and what was typed for that.
+    assert_eq!(text(&e, A), "ab");
+    let outcome = ScriptOutcome {
+        messages: vec!["answered".to_owned()],
+        ..ScriptOutcome::default()
+    };
+    let effects = done(&mut e, &answered, outcome);
+    let next = call_of(&effects);
+    assert_eq!(next.command, "ask");
+    assert_eq!(next.argument.map(Argument::value), Some(4));
+    assert_eq!(next.snapshot.text.to_string(), "ab");
+    // What was just said is still to be seen.
+    assert_eq!(e.session(A).unwrap().echo(), Some("answered"));
+    done(&mut e, &next, ScriptOutcome::default());
+    assert_eq!(text(&e, A), "abz");
+
+    // With nothing to wait for, as when nothing matches, it runs at once, in the
+    // prompt still open.
+    ask(&mut e, A, listed(&[]), "");
+    let call = within(&mut e);
+    let next = Action::Run("ask".to_owned());
+    let next = call_of(&done(&mut e, &call, acting([next, ACCEPT])));
+    assert_eq!(told(&next), (Vec::new(), None));
+}
+
+#[test]
+fn quitting_the_answered_command_drops_the_one_to_run_next() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo"]), "");
+    let call = within(&mut e);
+    let next = Action::Run("ask".to_owned());
+    let answered = call_of(&done(&mut e, &call, acting([ACCEPT, next])));
+    let effects = press(&mut e, A, "C-g");
+    assert!(!ran_a_script(&effects));
+    assert!(done(&mut e, &answered, ScriptOutcome::default()).is_empty());
+    assert_eq!(e.session(A).unwrap().waiting(), 0);
+}
+
+#[test]
+fn a_command_that_ran_in_no_prompt_cannot_answer_one() {
+    let mut e = asking();
+    ask(&mut e, B, listed(&["undo"]), "");
+    // A prompt's choice, from a command that ran in another.
+    let theirs = call_of(&press(&mut e, B, "C-t"));
+    let choice = choosing(&theirs, 0);
+    for action in [choice, ACCEPT, ACCEPT_INPUT] {
+        let call = call_of(&press(&mut e, A, "C-t"));
+        // Not even one the same outcome asks for.
+        let actions = [action, request(listed(&["undo"]), "")];
+        let effects = done(&mut e, &call, acting(actions));
+        assert!(said(&effects, A, "ask: there is no prompt"), "{effects:?}");
+        assert!(!ran_a_script(&effects));
+        assert_eq!(shown(&e, A), ["undo"]);
+        press(&mut e, A, "C-g");
+    }
+    assert_eq!(shown(&e, B), ["undo"]);
+}
+
+#[test]
+fn an_answer_that_comes_after_quitting_touches_no_prompt() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    let late = within(&mut e);
+    let actions = || acting([choosing(&late, 1), ACCEPT]);
+    press(&mut e, A, "C-g");
+    // The prompt is as it was.
+    assert!(done(&mut e, &late, actions()).is_empty());
+    assert_eq!(prompt(&e, A).selected(), Some(0));
+    // Nor does it reach the one that has taken its place.
+    press(&mut e, A, "C-g");
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    assert!(done(&mut e, &late, actions()).is_empty());
+    assert_eq!(prompt(&e, A).selected(), Some(0));
+    // Nor one open while another command runs.
+    let call = within(&mut e);
+    assert!(done(&mut e, &late, actions()).is_empty());
+    assert_eq!(e.session(A).unwrap().running_command(), Some("ask"));
+    done(&mut e, &call, ScriptOutcome::default());
+
+    let late = within(&mut e);
+    e.handle(Event::SessionEnded { session: A });
+    assert!(done(&mut e, &late, acting([ACCEPT])).is_empty());
+}
+
+#[test]
+fn a_command_answers_only_its_own_sessions_prompt() {
+    let mut e = asking();
+    ask(&mut e, A, listed(&["undo", "redo"]), "");
+    ask(&mut e, B, listed(&["undo", "redo"]), "");
+    let call = within(&mut e);
+    typed(&mut e, B, "re");
+    let answered = call_of(&done(&mut e, &call, acting([choosing(&call, 1), ACCEPT])));
+    assert_eq!(
+        (answered.session, answered.answer.as_deref()),
+        (A, Some("redo"))
+    );
+    assert_eq!(prompt(&e, B).input(), "re");
+    assert_eq!(prompt(&e, B).selected(), Some(0));
+}
+
+#[test]
+fn a_command_is_told_of_no_more_candidates_than_a_prompt_keeps() {
+    let mut e = asking();
+    let many: Vec<String> = (0..=CANDIDATES).map(|n| format!("c{n}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    ask(&mut e, A, listed(&many), "");
+    let call = within(&mut e);
+    let prompt = call.prompt.as_ref().unwrap();
+    assert_eq!(prompt.matches(), CANDIDATES);
+    assert!(prompt.choice(CANDIDATES).is_none());
+    let actions = [choosing(&call, CANDIDATES - 1), ACCEPT];
+    let answered = call_of(&done(&mut e, &call, acting(actions)));
+    assert_eq!(answered.answer, Some(format!("c{}", CANDIDATES - 1)));
+}
+
 #[test]
 fn only_scripts_are_told_the_commands_offered() {
     let mut e = asking();

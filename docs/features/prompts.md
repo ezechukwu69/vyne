@@ -74,6 +74,76 @@ carries out after the command, since it needs the whole editor. Accepting:
 `minibuffer-accept-input` skips the selected candidate. The answer's command runs after the
 prompt is gone, on the buffer the window shows, and may ask again.
 
+## From Scheme
+
+A command run in a prompt, such as a `minibuffer-*` command that `define-command` has
+replaced, can read the candidates and answer. The built-in commands stay Rust helpers, so
+their keys wait for no script. A replaced one is a script like any other: its session
+waits for it, behind whatever script is running, and `C-g` gives up on it.
+
+| Function | Gives or asks for |
+|---|---|
+| `prompt-candidates` | The matching candidates, best first, each as the string accepting it would answer with; an empty list if none match; `#f` outside a prompt |
+| `prompt-selected` | The selected one's index in that list, or `#f` |
+| `select-candidate!` | `Action::SelectCandidate` |
+| `accept-candidate!`, `accept-input!` | `Action::Accept`, which the core carries out as `Then::Accept`, the code the helpers use |
+
+`ScriptCall::prompt` holds a `PromptSnapshot`, only for a command run in a prompt. It
+shares the candidates with the prompt and copies the places of those matching; the strings
+are made when Scheme asks for them. Candidates are matched again before it is taken, since
+an earlier input of the same event may have changed the input.
+
+The core carries out what the command asked once the command has returned, in this order:
+
+1. Its edits, selections and marks, then its messages and other requests, such as `undo!`,
+   `save!`, those about buffers, `open-file!`, `prompt!` and `write-file!`.
+2. `select-candidate!`, among the candidates matching the input as it now is.
+3. `accept-candidate!` or `accept-input!`, which also runs the command given the answer.
+4. `run-command!`. If the command given the answer is a script, this waits for it, ahead of
+   anything typed meanwhile. It keeps the first command's argument.
+
+| Case | What happens |
+|---|---|
+| Not run in a prompt | The readers give `#f`. The other three are Scheme errors, so the command does nothing |
+| An index that is negative or past the list | A Scheme error, so the command does nothing |
+| The candidate chosen is no longer among those matching | A message names it. `accept-candidate!` is dropped, so that nothing else is answered with; `accept-input!` goes ahead |
+| The candidate chosen has moved | It is selected where it is. It is known by what it answers, so a file of the same name in another directory is another. Candidates that answer alike are told apart by their place among all of them |
+| Accepting without choosing | The input as the command left it is matched. If the command changed it, the first match is selected; otherwise the selection is the user's |
+| The command saw no candidates, because the directory was still being listed, and the listing arrived before it ended | `accept-candidate!` takes the first, as `RET` pressed then would |
+| `prompt!` and an accept | `There is already a prompt`, as without the accept, which goes ahead |
+| `save!` | The input has no file, which is said; the accept goes ahead |
+| An accept refused, or one that goes into a directory | The prompt stays, and `run-command!` runs in it |
+| Asked more than once | The last choice counts, and the last of the two ways to accept |
+| `C-g` while the command runs | Nothing it asked for happens. The prompt stays, as it was; a second `C-g` closes it |
+| The prompt is gone when the command ends | Only quitting or ending the session can do this, and both give up on the command first, so its outcome is ignored. It cannot reach a later prompt |
+| An error, or edits that overlap | Nothing it asked for happens |
+
+A session sees and answers only its own prompt. A command's edits to the input and the
+directory it then goes into are one undo step.
+
+### Cost
+
+Measured once, not in CI, in a release build on an Apple M2 laptop with 16 GB running macOS
+26.6, at a load average between 4 and 13: medians of 500 runs of a command, with the runtime
+and the core in one test process, from invoking it to its outcome being applied.
+
+| A command that | No prompt or 3 candidates | 10,000 candidates | 99th percentile at 10,000 |
+|---|---|---|---|
+| Does nothing | 10-12 µs | 13 µs | 19 µs |
+| Calls `prompt-selected` | 10-11 µs | 13 µs | 20 µs |
+| Calls `prompt-candidates` | 10 µs | 0.65 ms | 0.75 ms |
+| Selects the next, using `prompt-candidates` | 10-11 µs | 0.65 ms | 0.76 ms |
+
+- The core's part, making the call with its snapshot, took 5-6 µs at 10,000 candidates and
+  3-4 µs at 3 or with no prompt.
+- Of the 0.65 ms, making the list of strings from the snapshot in Rust took 0.28 ms when
+  timed alone. The rest, not timed on its own, includes handing it to Scheme.
+- Keys that run helpers are told nothing. Against the commit before these functions, built
+  and run in turn six times, typing a character among 10,000 candidates, which matches them
+  again, took 0.31-0.32 ms at the median on both, and `C-n` 0.3 µs on both. Holding the
+  candidates as a shared `Vec` rather than a shared slice made that typing about 2% slower.
+- Delays from collecting the lists in Scheme were not measured.
+
 ## Matching
 
 A candidate matches if it holds every word of the query. A word without capitals ignores
@@ -100,6 +170,9 @@ strings are cut to `LINE_BYTES`; of a long input, a part ending near the cursor 
 
 - Candidates, if any, are a fixed list or the files of a directory. A command cannot compute them as
   the input changes, filter or order them itself, preview them or export them.
+- Scheme is given a candidate as its answer alone: not its note, and not the label or the
+  command of the prompt. `prompt-candidates` makes the whole list, even to count it.
+- A command replaced with `define-command` is offered by `M-x`, unlike the helper it replaces.
 - No history, no recent-first order, no queue of prompts, and no way to see where the match
   is in a candidate.
 - A listed prompt always requires one of its candidates. There is no way to suggest
@@ -116,8 +189,9 @@ strings are cut to `LINE_BYTES`; of a long input, a part ending near the cursor 
 
 | Test | Checks |
 |---|---|
-| `vyne-core/tests/prompt.rs` | Input, matching, selection, accepting, quitting, file listings and their cancellation |
+| `vyne-core/tests/prompt.rs` | Input, matching, selection, accepting, quitting, file listings and their cancellation; what a script is told of a prompt, and its choosing and accepting |
 | `vyne-core/tests/editor.rs`, `random_events_keep_the_state_sound` | Prompts mixed with everything else: the selection is among the matches, and the listings outstanding are those prompts wait for |
 | `vyne-script/tests/commands.rs` | The three commands, a command asking for itself, keys for prompts |
+| `vyne-script/tests/prompts.rs` | The functions in Scheme; the five keys rewritten in Scheme against the helpers; the user page's example; keys while a script never ends |
 | `vyne-server/tests/` | Listing real directories; stalled and failing listings; paging; a prompt kept across connections |
 | `vyne-cli/tests/cli.rs` | What the client prints |

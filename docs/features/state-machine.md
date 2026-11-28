@@ -82,7 +82,7 @@ never waits for a script.
 
 | Step | What happens |
 |---|---|
-| A script command runs | `Effect::RunScript` carries a `ScriptCall`: a ticket, the command, typed input, a snapshot of the buffer, the window's selection and marks, the session's kills, whether the command before killed or yanked, and whether the buffer is a prompt's input. The session is now waiting |
+| A script command runs | `Effect::RunScript` carries a `ScriptCall`: a ticket, the command, typed input, a snapshot of the buffer, the window's selection and marks, the session's kills, whether the command before killed or yanked, and, if the buffer is a prompt's input, the [prompt's candidates](prompts.md#from-scheme). The session is now waiting |
 | More input from that session | Keys, text, invoked commands and file requests queue in the session, in order |
 | `Event::ScriptDone` | The outcome is carried out, then the queue is taken up until another script has to be waited for |
 | `C-g` while waiting | The session stops waiting at once: `Effect::InterruptScript`, the queue is dropped, and the outcome will be ignored |
@@ -95,7 +95,8 @@ interrupted.
 
 A `ScriptOutcome` holds changes, a selection and marks for the snapshot it was given,
 messages, and actions (save, overwrite, undo, redo, disconnect, show a buffer, recover and
-discard recovered text, keep killed or copied text and note a yank, and
+discard recovered text, keep killed or copied text and note a yank,
+[select a candidate or answer](prompts.md#from-scheme) the prompt it ran in, and
 [save or close a buffer](buffers.md) by its number). It names no author or view, and no
 buffer but for those two: the core takes them from the call, so a script cannot act as
 someone else.

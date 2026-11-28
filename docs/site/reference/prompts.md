@@ -30,6 +30,34 @@ Example:
 (%prompt-keep! cx (list "notes.txt"))
 ```
 
+## `accept-candidate!`
+
+```scheme
+(accept-candidate! cx)
+```
+
+Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.
+
+Example:
+
+```scheme
+(if (prompt-candidates cx) (accept-candidate! cx) #f)
+```
+
+## `accept-input!`
+
+```scheme
+(accept-input! cx)
+```
+
+Answer the prompt the command was run in with its input as it is, whatever is selected, as minibuffer-accept-input does, after the command's edits and its other requests. A prompt that requires one of its candidates says No match unless the input is one. Of this and accept-candidate!, the last asked counts. Running outside a prompt is an error.
+
+Example:
+
+```scheme
+(if (prompt-candidates cx) (accept-input! cx) #f)
+```
+
 ## `command-data`
 
 ```scheme
@@ -72,6 +100,21 @@ Example:
 (prompt-answer cx)
 ```
 
+## `prompt-candidates`
+
+```scheme
+(prompt-candidates cx)
+```
+
+Return the candidates that matched the input of the prompt the command was run in, best first, each as the string that accepting it would answer with: in a file prompt it begins with the directory, and a directory ends with /. The list is empty if nothing matches, if the prompt is for text, and while a directory is being listed. Return #f if the command was not run in a prompt. Like all a command reads, this is what there was when it began.
+
+Example:
+
+```scheme
+(let ([offered (prompt-candidates cx)])
+  (if offered (message! cx (number->string (length offered))) #f))
+```
+
 ## `prompt-file!`
 
 ```scheme
@@ -84,6 +127,21 @@ Example:
 
 ```scheme
 (prompt-file! cx "Find file: " "find-file" (buffer-directory cx))
+```
+
+## `prompt-selected`
+
+```scheme
+(prompt-selected cx)
+```
+
+Return the index, in the list prompt-candidates gives, of the candidate selected when the command began, or #f if none was or the command was not run in a prompt.
+
+Example:
+
+```scheme
+(let ([at (prompt-selected cx)])
+  (if at (message! cx (list-ref (prompt-candidates cx) at)) #f))
 ```
 
 ## `prompt-text!`
@@ -112,4 +170,18 @@ Example:
 
 ```scheme
 (prompt-with-data! cx "Sure? " "confirmed" (list "no" "yes") (list "notes.txt"))
+```
+
+## `select-candidate!`
+
+```scheme
+(select-candidate! cx index)
+```
+
+Select a candidate of the prompt the command was run in, by its index in the list prompt-candidates gives, after the command's edits and its other requests. The candidate chosen is selected even if it has moved, as the edits may have it do; if it is no longer among those matching, the command says so and a following accept-candidate! does nothing. If a command asks twice, the last one counts. An index that is not in the list is an error, as is running outside a prompt.
+
+Example:
+
+```scheme
+(if (prompt-selected cx) (select-candidate! cx 0) #f)
 ```

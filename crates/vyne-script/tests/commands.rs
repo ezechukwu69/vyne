@@ -304,6 +304,38 @@ fn after_a_panic_the_engine_is_new_and_still_works() {
     assert_eq!(s.heard(), ["back"]);
 }
 
+/// What Vyne's own Scheme defines without a `%` is there for users to call, so help
+/// has to describe it.
+#[test]
+fn every_public_function_written_in_scheme_is_documented() {
+    let s = Server::new();
+    let documented = s.scripts.documentation();
+    let sources = [
+        include_str!("../src/prelude.scm"),
+        include_str!("../src/theme.scm"),
+        include_str!("../src/commands.scm"),
+    ];
+    let mut public = 0;
+    for line in sources.iter().flat_map(|source| source.lines()) {
+        let forms = ["(define ", "(define-syntax "];
+        let Some(rest) = forms.iter().find_map(|form| line.strip_prefix(form)) else {
+            continue;
+        };
+        let name = rest.trim_start_matches('(').split([' ', ')']).next();
+        let name = name.expect("a split gives at least one part");
+        if name.starts_with('%') {
+            continue;
+        }
+        public += 1;
+        let found = documented.iter().any(|function| function.name == name);
+        assert!(
+            found,
+            "{name} has no %document!, and no % to make it private"
+        );
+    }
+    assert!(public > 10, "only {public} definitions were found");
+}
+
 /// Every example in help runs, in a command, against some text.
 #[test]
 fn every_documented_example_runs() {

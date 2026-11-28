@@ -1174,9 +1174,21 @@ fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
     } else {
         ChangeSet::default()
     };
+    let mut actions: Vec<Action> = action.into_iter().collect();
+    // A candidate it saw, and the prompt it ran in, though there may have been none.
+    if let Some(prompt) = &call.prompt
+        && let Some(choice) = prompt.choice(rng.below(prompt.matches() + 1))
+        && rng.below(2) == 0
+    {
+        actions.push(Action::SelectCandidate(choice));
+    }
+    if rng.below(6) == 0 {
+        let input = rng.below(2) == 0;
+        actions.insert(rng.below(actions.len() + 1), Action::Accept { input });
+    }
     ScriptOutcome {
         changes,
-        actions: action.into_iter().collect(),
+        actions,
         ..ScriptOutcome::default()
     }
 }

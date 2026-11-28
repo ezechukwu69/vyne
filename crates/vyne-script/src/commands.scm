@@ -3,7 +3,7 @@
 
 ;; Typing, moving and deleting run Rust helpers, so that those keys never wait for
 ;; Scheme. Defining one of these names again with define-command replaces it.
-(define (built-in name category description example)
+(define (%built-in name category description example)
   (define-helper-command name name category description example #t))
 
 ;; Typing is not offered in the command menu: picked there, it would insert nothing.
@@ -13,64 +13,64 @@
   "a"
   #f)
 
-(built-in "newline" "editing"
+(%built-in "newline" "editing"
   "Break the line at every cursor."
   "a RET b")
 (bind-key "RET" "newline")
 
-(built-in "delete-backward-char" "editing"
+(%built-in "delete-backward-char" "editing"
   "Delete the character before every cursor, or the selections."
   "a b DEL")
 (bind-key "DEL" "delete-backward-char")
 
-(built-in "delete-char" "editing"
+(%built-in "delete-char" "editing"
   "Delete the character after every cursor, or the selections."
   "a b C-b C-d")
 (bind-key "C-d" "delete-char")
 (bind-key "<delete>" "delete-char")
 
-(built-in "forward-char" "movement"
+(%built-in "forward-char" "movement"
   "Move every cursor forward one character."
   "a C-b C-f")
 (bind-key "C-f" "forward-char")
 (bind-key "<right>" "forward-char")
 
-(built-in "backward-char" "movement"
+(%built-in "backward-char" "movement"
   "Move every cursor back one character."
   "a b C-b")
 (bind-key "C-b" "backward-char")
 (bind-key "<left>" "backward-char")
 
-(built-in "next-line" "movement"
+(%built-in "next-line" "movement"
   "Move every cursor down one line."
   "a RET b M-< C-n")
 (bind-key "C-n" "next-line")
 (bind-key "<down>" "next-line")
 
-(built-in "previous-line" "movement"
+(%built-in "previous-line" "movement"
   "Move every cursor up one line."
   "a RET b C-p")
 (bind-key "C-p" "previous-line")
 (bind-key "<up>" "previous-line")
 
-(built-in "move-beginning-of-line" "movement"
+(%built-in "move-beginning-of-line" "movement"
   "Move every cursor to the start of its line."
   "a b C-a")
 (bind-key "C-a" "move-beginning-of-line")
 (bind-key "<home>" "move-beginning-of-line")
 
-(built-in "move-end-of-line" "movement"
+(%built-in "move-end-of-line" "movement"
   "Move every cursor to the end of its line."
   "a b C-a C-e")
 (bind-key "C-e" "move-end-of-line")
 (bind-key "<end>" "move-end-of-line")
 
-(built-in "beginning-of-buffer" "movement"
+(%built-in "beginning-of-buffer" "movement"
   "Move to the start of the buffer."
   "a b M-<")
 (bind-key "M-<" "beginning-of-buffer")
 
-(built-in "end-of-buffer" "movement"
+(%built-in "end-of-buffer" "movement"
   "Move to the end of the buffer."
   "a M-< M->")
 (bind-key "M->" "end-of-buffer")
@@ -337,33 +337,34 @@
         (prompt-file! cx "Find file: " "find-file" (buffer-directory cx)))))
 (bind-key "C-x C-f" "find-file")
 
-;; The keys of a prompt. Choosing runs Rust helpers, so that it never waits.
-(define (in-prompt name description example)
+;; The keys of a prompt. Choosing runs Rust helpers, so that it never waits. Whoever
+;; defines one of them again has prompt-candidates and accept-candidate! to do it with.
+(define (%in-prompt name description example)
   (define-helper-command name name "prompts" description example #f))
 
-(in-prompt "minibuffer-accept"
+(%in-prompt "minibuffer-accept"
   "Answer the prompt with the selected candidate; on a directory, go into it."
   "C-x b RET")
 (bind-key-in "minibuffer" "RET" "minibuffer-accept")
 
-(in-prompt "minibuffer-accept-input"
+(%in-prompt "minibuffer-accept-input"
   "Answer the prompt with the input as it is, whatever is selected."
   "C-x C-f x M-RET")
 (bind-key-in "minibuffer" "M-RET" "minibuffer-accept-input")
 
-(in-prompt "minibuffer-next-candidate"
+(%in-prompt "minibuffer-next-candidate"
   "Select the next candidate."
   "C-x b C-n C-g")
 (bind-key-in "minibuffer" "C-n" "minibuffer-next-candidate")
 (bind-key-in "minibuffer" "<down>" "minibuffer-next-candidate")
 
-(in-prompt "minibuffer-previous-candidate"
+(%in-prompt "minibuffer-previous-candidate"
   "Select the previous candidate."
   "C-x b C-p C-g")
 (bind-key-in "minibuffer" "C-p" "minibuffer-previous-candidate")
 (bind-key-in "minibuffer" "<up>" "minibuffer-previous-candidate")
 
-(in-prompt "minibuffer-insert-candidate"
+(%in-prompt "minibuffer-insert-candidate"
   "Make the input the selected candidate."
   "C-x b TAB C-g")
 (bind-key-in "minibuffer" "TAB" "minibuffer-insert-candidate")
@@ -789,26 +790,26 @@
 (bind-key "C-x C-l" "downcase-region")
 
 ;; Moving by words and by windows, and inserting a tab, run directly in the core.
-(built-in "forward-word" "movement"
+(%built-in "forward-word" "movement"
   "Move every cursor to the end of the word after it." "a C-a M-f")
 (bind-key "M-f" "forward-word")
 
-(built-in "backward-word" "movement"
+(%built-in "backward-word" "movement"
   "Move every cursor to the start of the word before it." "a M-b")
 (bind-key "M-b" "backward-word")
 
-(built-in "scroll-up-command" "movement"
+(%built-in "scroll-up-command" "movement"
   "Show the text further down, keeping two lines in view." "a RET b RET c M-< C-v")
 (bind-key "C-v" "scroll-up-command")
 (bind-key "<next>" "scroll-up-command")
 
-(built-in "scroll-down-command" "movement"
+(%built-in "scroll-down-command" "movement"
   "Show the text further up, keeping two lines in view."
   "a RET b RET c M-< C-v M-v")
 (bind-key "M-v" "scroll-down-command")
 (bind-key "<prior>" "scroll-down-command")
 
-(built-in "insert-tab" "editing"
+(%built-in "insert-tab" "editing"
   "Insert a tab at every cursor." "TAB")
 (bind-key "TAB" "insert-tab")
 
@@ -832,20 +833,20 @@
 
 ;; The universal argument: how many times the next command is to act, or what else it
 ;; is told. These are the core's own, so that typing it does not wait.
-(define (argument-command name description example)
+(define (%argument-command name description example)
   (define-helper-command name name "arguments" description example #f))
 
-(argument-command "universal-argument"
+(%argument-command "universal-argument"
   "Give the next command the argument four, four times more each time again; digits typed then give it a number instead."
   "C-u a")
 (bind-key "C-u" "universal-argument")
 (bind-key-in "universal-argument" "C-u" "universal-argument")
 
-(argument-command "digit-argument"
+(%argument-command "digit-argument"
   "Add a digit to the argument for the next command."
   "M-3 a")
 
-(argument-command "negative-argument"
+(%argument-command "negative-argument"
   "Make the argument for the next command negative."
   "a b M-- C-f")
 (bind-key "M--" "negative-argument")
@@ -881,60 +882,60 @@
 
 ;; Searching the buffer as the string is typed. These run Rust helpers: the search is
 ;; the core's, which has it done on another thread (docs/features/search.md).
-(built-in "isearch-forward" "search"
+(%built-in "isearch-forward" "search"
   "Search forward for what is typed, or go on to the next match."
   "a SPC a M-< C-s a C-s RET")
 (bind-key "C-s" "isearch-forward")
 (bind-key-in "isearch" "C-s" "isearch-forward")
 
-(built-in "isearch-backward" "search"
+(%built-in "isearch-backward" "search"
   "Search backward for what is typed, or go on to the match before."
   "a SPC a C-r a RET")
 (bind-key "C-r" "isearch-backward")
 (bind-key-in "isearch" "C-r" "isearch-backward")
 
-(built-in "isearch-forward-regexp" "search"
+(%built-in "isearch-forward-regexp" "search"
   "Search forward for the regular expression typed, or go on to the next match."
   "a 1 M-< C-M-s [ 0 - 9 ] RET")
 (bind-key "C-M-s" "isearch-forward-regexp")
 (bind-key-in "isearch" "C-M-s" "isearch-forward-regexp")
 
-(built-in "isearch-backward-regexp" "search"
+(%built-in "isearch-backward-regexp" "search"
   "Search backward for the regular expression typed, or go on to the match before."
   "a 1 C-M-r a . RET")
 (bind-key "C-M-r" "isearch-backward-regexp")
 (bind-key-in "isearch" "C-M-r" "isearch-backward-regexp")
 
 ;; The keys that apply during a search. Other keys end it and do what they always do.
-(define (in-search name description example)
+(define (%in-search name description example)
   (define-helper-command name name "isearch" description example #f))
 
-(in-search "isearch-delete-char"
+(%in-search "isearch-delete-char"
   "Take back the latest change to the search: a character, or a move to a match."
   "a b M-< C-s a x DEL RET")
 (bind-key-in "isearch" "DEL" "isearch-delete-char")
 
-(in-search "isearch-exit"
+(%in-search "isearch-exit"
   "End the search where it is, marking where it began."
   "a M-< C-s a RET")
 (bind-key-in "isearch" "RET" "isearch-exit")
 
-(in-search "isearch-toggle-regexp"
+(%in-search "isearch-toggle-regexp"
   "Switch between searching for the string as it is and as a regular expression."
   "a b M-< C-s a . M-r RET")
 (bind-key-in "isearch" "M-r" "isearch-toggle-regexp")
 
-(in-search "isearch-toggle-case-fold"
+(%in-search "isearch-toggle-case-fold"
   "Switch between letters matching their other case and only their own."
   "A M-< C-s a M-c RET")
 (bind-key-in "isearch" "M-c" "isearch-toggle-case-fold")
 
-(in-search "isearch-ring-retreat"
+(%in-search "isearch-ring-retreat"
   "Search for the string searched for before this one."
   "a M-< C-s a RET M-< C-s M-p RET")
 (bind-key-in "isearch" "M-p" "isearch-ring-retreat")
 
-(in-search "isearch-ring-advance"
+(%in-search "isearch-ring-advance"
   "Search for the string searched for after this one."
   "a SPC b M-< C-s a RET C-s b RET M-< C-s M-p M-p M-n RET")
 (bind-key-in "isearch" "M-n" "isearch-ring-advance")
