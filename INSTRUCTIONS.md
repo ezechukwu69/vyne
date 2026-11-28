@@ -18,6 +18,8 @@ with a client-server approach with multi threading support
 - [ ] minor and major modes with keybinding attachment on those modes
 - [ ] Have an option for evil, emacs, helix keybinds
 - [ ] Git and JJ support, with staging, worktrees, branching, checkout, committing etc. Similar to magit with pretty diffs support
+- [ ] Merge editor as part of the Git feature, for resolving conflicts
+- [ ] Transient menus, like Emacs transient, as a built-in user interface
 - [ ] Add embedded browser support, image viewing support
 - [ ] Org mode features
 - [ ] external commands and AI agents being able to run commands on the server

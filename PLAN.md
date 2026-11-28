@@ -7,8 +7,8 @@ later phase.** Font and entire-UI configuration were added to INSTRUCTIONS.md on
 a rope for text storage like Zed's, documentation for every feature, a command
 menu of interactive functions, project search and replace, a design scheme, status
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
-display, a message area, `C-h` help, plugin-built UI without a webview and theming
-with import of Neovim, Zed and Emacs themes.
+display, a message area, `C-h` help, plugin-built UI without a webview, theming
+with import of Neovim, Zed and Emacs themes, a merge editor and transient menus.
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -137,6 +137,12 @@ interface at the bottom of the frame, in the style of Emacs Vertico**.
   asking; they are announced in the message area.
 
 M1 builds the basic minibuffer, and M2 the full interface and its API.
+
+A second built-in interface, **transient menus** in the manner of Emacs `transient`
+(as used by Magit), gathers a command and its options: a panel at the bottom of the
+frame lists keys for switches, option values and actions. It is not a dialog. When an
+option needs a value chosen or typed, it uses the interface above. M2 builds it, and
+features such as Git (M9) define their menus through the same Scheme API.
 
 ### 1.5 Scheme runtime — Decided in M0
 
@@ -329,6 +335,13 @@ dispatch path rather than bypass the registry.
       function being typed, shown in the message area, with the full text in a
       documentation buffer on request; sources are pluggable
 - [ ] Message and documentation display callable from Scheme
+- [ ] Transient menus (section 1.4): prefix commands that open a panel of grouped
+      keys; switches and options that stay set while the menu is open; actions that
+      receive them; nested menus and going back; `C-g` to leave; help for any entry
+- [ ] Transient arguments can be saved as defaults and recalled from history
+- [ ] Define and change transient menus from Scheme, including adding entries to a
+      built-in menu; every entry carries a description
+- [ ] Transient menus work from the keyboard in the GUI and the terminal client
 - [ ] API version number
 - [ ] Each registered function carries a description and category; the Scheme
       function reference is generated from them, and CI checks that it is current
@@ -336,7 +349,8 @@ dispatch path rather than bypass the registry.
 **Done when:** every function can be found and described from `C-h`, and one without a
 description fails CI; the command menu lists exactly the functions marked interactive,
 including ones defined or redefined at runtime, in the GUI and (from M13) the
-terminal; every key-bound action resolves to a Scheme command; a mode with its
+terminal; a menu with switches, options and actions can be defined entirely in
+Scheme; every key-bound action resolves to a Scheme command; a mode with its
 own keymap can be written without Rust changes; a script in an infinite loop can be
 interrupted, and while a background script runs, typing meets the budget of section 2
 at the 99th percentile.
@@ -452,12 +466,23 @@ and partial staging can corrupt the index if patches are wrong.
 - [ ] Git: stage and unstage by file, hunk and line
 - [ ] JJ: describe, new, split, squash
 - [ ] Commit, branch or bookmark, checkout, worktrees or workspaces
-- [ ] Push, pull, fetch, rebase, conflict resolution
+- [ ] Push, pull, fetch, rebase
+- [ ] Git and JJ actions and their options offered through transient menus (M2)
+- [ ] Merge editor for conflicts: base, both sides and the editable result shown
+      together with word-level differences; take either side, both or neither for
+      each conflict or the whole file; move between conflicts; undo; mark resolved
+      and continue the merge or rebase
+- [ ] Merge editor handles conflicts that are not plain text edits (renamed, deleted,
+      binary files), shows JJ conflicts, and can be started as Git's merge tool
+- [ ] Nothing is written as resolved without being asked for, and conflict markers
+      left in a result are reported first
 
-Suggested order: Git status, diff, stage and commit; then the rest of Git; then JJ.
+Suggested order: Git status, diff, stage and commit; then the rest of Git and the
+merge editor; then JJ.
 
 **Done when:** a normal day of work on this repository needs no external VCS tool,
-and large diffs load without blocking input.
+including resolving a conflicted merge and rebase in the merge editor, and large diffs
+load without blocking input.
 
 ### M10 — External commands and AI agents
 
@@ -746,6 +771,8 @@ delay typing.
 | Major and minor modes with keybindings | M2 |
 | Evil, Emacs, Helix keybindings | M1 (basic Emacs), M6 |
 | Git and JJ | M9 |
+| Merge editor (added) | M9 |
+| Transient menus as a built-in interface (added) | M2; used by M9 |
 | Embedded browser and image viewing | M12 |
 | Org mode features | M11 |
 | External commands and AI agents on the server | M10 |
