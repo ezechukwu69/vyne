@@ -16,8 +16,8 @@ use vyne_core::{
     Snapshot, WriteError, decode, encode,
 };
 use vyne_protocol::{
-    Attach, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION, View,
-    read_frame, write_frame,
+    Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION,
+    View, read_frame, write_frame,
 };
 use vyne_script::Runtime;
 
@@ -25,7 +25,7 @@ use crate::files::{Cancel, FileStore, LocalFiles};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::recovery::{Copies, Recovery};
-use crate::view::view;
+use crate::view::{fit, view};
 
 /// Whom every connection acts for. The socket lets in only the server's owner.
 const OWNER: u64 = 1;
@@ -77,7 +77,7 @@ type ConnectionId = u64;
 enum Input {
     /// From the script runtime and the workers.
     Event(Event),
-    Connected(ConnectionId, Connection),
+    Connected(ConnectionId, Box<Connection>),
     Request {
         connection: ConnectionId,
         /// Or why the frame could not be read, and its number if that could.
@@ -137,7 +137,7 @@ impl Connector {
         let gate = Arc::<Gate>::default();
         let mut writer = stream.try_clone()?;
         writer.set_write_timeout(Some(SENDING))?;
-        let connection = Connection::new(Arc::clone(&outbox), Arc::clone(&gate));
+        let connection = Box::new(Connection::new(Arc::clone(&outbox), Arc::clone(&gate)));
         // Before anything it sends can arrive.
         if self.inputs.send(Input::Connected(id, connection)).is_err() {
             return Err(io::Error::other("the server has stopped"));
@@ -205,7 +205,10 @@ struct Connection {
     gate: Arc<Gate>,
     /// `None` until greeted, and 0 for a control connection.
     session: Option<u64>,
+    /// What the client declared in its greeting that it can draw.
+    capabilities: Capabilities,
     seen: u64,
+    /// The view last sent, as it was sent.
     shown: Option<View>,
 }
 
@@ -215,8 +218,21 @@ impl Connection {
             outbox,
             gate,
             session: None,
+            capabilities: Capabilities::default(),
             seen: 0,
             shown: None,
+        }
+    }
+
+    /// Sends what of a view the client can be sent, unless that is what it has.
+    fn show(&mut self, mut now: View) {
+        let Some(root) = fit(now.root, &self.capabilities) else {
+            return;
+        };
+        now.root = root;
+        if self.shown.as_ref() != Some(&now) {
+            self.outbox.push(ServerMessage::View(Box::new(now.clone())));
+            self.shown = Some(now);
         }
     }
 }
@@ -229,13 +245,13 @@ pub struct Server {
 
 impl Server {
     /// Starts the editor, with its commands defined and ready to be connected to.
-    pub fn start(options: Options) -> io::Result<Self> {
+    pub fn start(mut options: Options) -> io::Result<Self> {
         let (inputs, receiver) = mpsc::channel();
         let report = inputs.clone();
         let mut runtime = Runtime::spawn(move |event| {
             let _ = report.send(Input::Event(event));
         })?;
-        if let Some(code) = options.scheme {
+        if let Some(code) = options.scheme.take() {
             let (done, evaluated) = mpsc::channel();
             runtime.evaluate(code, move |result| {
                 let _ = done.send(result);
@@ -245,25 +261,7 @@ impl Server {
                 .map_err(io::Error::other)?
                 .map_err(io::Error::other)?;
         }
-        let core = Core {
-            editor: Editor::new(),
-            runtime,
-            files: options.files,
-            readers: Pool::new("read", options.readers)?,
-            writers: Pool::new("write", options.writers)?,
-            // One thread, so that what is done to a copy is done in order, and apart
-            // from the writers, so that copying never holds up saving.
-            copiers: Pool::new("copy", 1)?,
-            every: options.recovery.as_ref().map(|r| r.every.max(SOONEST)),
-            copies: options
-                .recovery
-                .map(|recovery| Arc::new(Copies::new(recovery.directory))),
-            reads: BTreeMap::new(),
-            connections: BTreeMap::new(),
-            inputs: inputs.clone(),
-            sessions: 0,
-            stopping: false,
-        };
+        let core = Core::new(options, runtime, inputs.clone())?;
         let core = thread::Builder::new()
             .name("vyne-core".to_owned())
             .spawn(move || core.run(&receiver))?;
@@ -333,6 +331,29 @@ struct Core {
 }
 
 impl Core {
+    /// `inputs` is where workers report to. `Options::scheme` is the caller's to run.
+    fn new(options: Options, runtime: Runtime, inputs: Sender<Input>) -> io::Result<Self> {
+        Ok(Self {
+            editor: Editor::new(),
+            runtime,
+            files: options.files,
+            readers: Pool::new("read", options.readers)?,
+            writers: Pool::new("write", options.writers)?,
+            // One thread, so that what is done to a copy is done in order, and apart
+            // from the writers, so that copying never holds up saving.
+            copiers: Pool::new("copy", 1)?,
+            every: options.recovery.as_ref().map(|r| r.every.max(SOONEST)),
+            copies: options
+                .recovery
+                .map(|recovery| Arc::new(Copies::new(recovery.directory))),
+            reads: BTreeMap::new(),
+            connections: BTreeMap::new(),
+            inputs,
+            sessions: 0,
+            stopping: false,
+        })
+    }
+
     fn run(mut self, inputs: &Receiver<Input>) {
         let mut due = self.every.map(|every| Instant::now() + every);
         while !self.stopping {
@@ -380,7 +401,7 @@ impl Core {
                 self.handle(event);
             }
             Input::Connected(id, connection) => {
-                self.connections.insert(id, connection);
+                self.connections.insert(id, *connection);
             }
             Input::Request { connection, frame } => {
                 let Some(found) = self.connections.get(&connection) else {
@@ -421,6 +442,7 @@ impl Core {
             match request {
                 Request::Hello(hello) if hello.version == VERSION => {
                     connection.seen = seq;
+                    connection.capabilities = hello.capabilities;
                     self.greet(id, hello.attach);
                 }
                 Request::Hello(hello) => {
@@ -730,14 +752,8 @@ impl Core {
             let Some(session) = connection.session else {
                 continue;
             };
-            let now = view(&self.editor, SessionId(session), connection.seen);
-            if let Some(now) = now
-                && connection.shown.as_ref() != Some(&now)
-            {
-                connection
-                    .outbox
-                    .push(ServerMessage::View(Box::new(now.clone())));
-                connection.shown = Some(now);
+            if let Some(now) = view(&self.editor, SessionId(session), connection.seen) {
+                connection.show(now);
             }
         }
     }
@@ -846,4 +862,70 @@ fn load(
         file,
         recovery,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vyne_protocol::{Element, Hello, Node};
+
+    use super::*;
+
+    /// Nothing makes nodes yet, so the view with them is made here.
+    #[test]
+    fn a_client_is_sent_what_fits_its_greeting_when_that_changes() {
+        let (inputs, _receiver) = mpsc::channel();
+        let runtime = Runtime::spawn(|_| {}).unwrap();
+        let mut core = Core::new(Options::default(), runtime, inputs).unwrap();
+        let outbox = Arc::<Outbox>::default();
+        let connection = Connection::new(Arc::clone(&outbox), Arc::default());
+        core.take(Input::Connected(1, Box::new(connection)));
+        let capabilities = Capabilities {
+            versions: BTreeMap::from([("split".to_owned(), 1)]),
+            ..Capabilities::default()
+        };
+        let hello = Request::Hello(Hello {
+            version: VERSION,
+            attach: Attach::New,
+            capabilities: capabilities.clone(),
+        });
+        core.take(Input::Request {
+            connection: 1,
+            frame: Ok(ClientFrame {
+                seq: 1,
+                request: hello,
+            }),
+        });
+        assert_eq!(core.connections[&1].capabilities, capabilities);
+
+        let plain = view(&core.editor, SessionId(1), 1).unwrap();
+        let node = |kind: &str, children| {
+            Element::Node(Node {
+                kind: kind.to_owned(),
+                version: 1,
+                attributes: BTreeMap::new(),
+                children,
+            })
+        };
+        let with = |panels: &[&str]| {
+            let mut children = vec![plain.root.clone()];
+            children.extend(panels.iter().map(|kind| node(kind, Vec::new())));
+            View {
+                root: node("split", children),
+                ..plain.clone()
+            }
+        };
+        let connection = core.connections.get_mut(&1).unwrap();
+        connection.show(with(&["panel"]));
+        let next = || outbox.next().unwrap();
+        assert!(matches!(next(), ServerMessage::Welcome { .. }));
+        assert_eq!(next(), ServerMessage::View(Box::new(with(&[]))));
+        // What differs only in what is left out is not sent again.
+        connection.show(with(&["panel", "tree"]));
+        connection.show(with(&[]));
+        connection.show(with(&["split"]));
+        assert_eq!(next(), ServerMessage::View(Box::new(with(&["split"]))));
+        outbox.close(CloseReason::Ended);
+        assert!(matches!(next(), ServerMessage::Closed { .. }));
+        assert!(outbox.next().is_none());
+    }
 }

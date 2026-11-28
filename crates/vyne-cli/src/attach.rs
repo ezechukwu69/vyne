@@ -13,7 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vyne_protocol::{
-    Attach, Capabilities, Client, ClientError, CloseReason, Element, Request, ServerMessage, View,
+    Attach, Capabilities, Client, ClientError, CloseReason, Element, Request, ServerMessage,
+    TextWindow, View,
 };
 
 use crate::TAKEN;
@@ -88,9 +89,14 @@ fn open(path: &Path) -> Result<Request, String> {
     })
 }
 
-/// The window, as text.
-fn window(view: &View) -> String {
-    let Element::Window(window) = &view.root;
+/// What this client declares that it draws: text windows, which every client does,
+/// and no kind of node.
+fn capabilities() -> Capabilities {
+    Capabilities::default()
+}
+
+/// A text window, as text.
+fn window(window: &TextWindow) -> String {
     let modified = if window.modified { " (modified)" } else { "" };
     let mut shown = format!(
         "{}{modified}  line {} of {}, column {}",
@@ -104,6 +110,28 @@ fn window(view: &View) -> String {
         let after = if line.cut { "…" } else { "" };
         shown.push_str(&format!("\n| {before}{}{after}", printable(&line.text)));
     }
+    shown
+}
+
+/// A tree of elements, as text: its windows in order. A server sends no node to this
+/// client, but one that did would have it named and what is inside it shown.
+fn element(element: &Element) -> String {
+    match element {
+        Element::Window(found) => window(found),
+        Element::Node(node) => {
+            let mut shown = format!("(cannot draw: {})", printable(&node.kind));
+            for child in &node.children {
+                shown.push('\n');
+                shown.push_str(&self::element(child));
+            }
+            shown
+        }
+    }
+}
+
+/// The view, as text.
+fn screen(view: &View) -> String {
+    let mut shown = element(&view.root);
     if let Some(path) = &view.opening {
         shown.push_str(&format!("\nopening {}", printable(path)));
     }
@@ -137,7 +165,7 @@ fn window(view: &View) -> String {
             }
         }
     }
-    // The message area, below the window.
+    // The message area, below the windows.
     if let Some(message) = &view.message {
         shown.push_str(&format!("\n{}", printable(message)));
     }
@@ -293,7 +321,7 @@ pub fn attach(socket: &Path, session: Option<u64>, file: Option<PathBuf>) -> Res
     let directory = std::env::current_dir().map_err(|error| error.to_string())?;
     let file = file.map(|file| open(&directory.join(file))).transpose()?;
     let attach = session.map_or(Attach::New, Attach::Session);
-    let client = Client::greet(connect(socket)?, attach, Capabilities::default())
+    let client = Client::greet(connect(socket)?, attach, capabilities())
         .map_err(|error| error.to_string())?;
     let mut out = io::stdout().lock();
     let say = |out: &mut dyn Write, text: &str| {
@@ -336,7 +364,7 @@ pub fn attach(socket: &Path, session: Option<u64>, file: Option<PathBuf>) -> Res
                 // A file may have arrived since the last line.
                 attached.settle(EFFECT, &mut out)?;
                 if let Some(view) = &attached.view {
-                    say(&mut out, &window(view))?;
+                    say(&mut out, &screen(view))?;
                 }
             }
             Ok(Line::Help) => say(&mut out, HELP)?,
@@ -403,6 +431,48 @@ mod tests {
         ] {
             assert!(read(wrong, directory).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_node_is_named_and_what_is_inside_it_shown() {
+        use vyne_protocol::{Line as Text, Node, Position};
+        let window = |name: &str| {
+            Element::Window(TextWindow {
+                buffer: 0,
+                name: name.to_owned(),
+                modified: false,
+                revision: 0,
+                first_line: 0,
+                line_count: 1,
+                lines: vec![Text {
+                    start: 0,
+                    text: format!("in {name}"),
+                    cut: false,
+                }],
+                cursor: Position::default(),
+                selections: Vec::new(),
+                focused: false,
+            })
+        };
+        let node = |kind: &str, children| {
+            Element::Node(Node {
+                kind: kind.to_owned(),
+                version: 1,
+                attributes: Default::default(),
+                children,
+            })
+        };
+        let tree = node(
+            "split",
+            vec![window("a"), node("bad\u{1b}", Vec::new()), window("b")],
+        );
+        assert_eq!(
+            element(&tree),
+            "(cannot draw: split)\n\
+             a  line 1 of 1, column 0\n| in a\n\
+             (cannot draw: bad\u{fffd})\n\
+             b  line 1 of 1, column 0\n| in b"
+        );
     }
 
     #[test]

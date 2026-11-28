@@ -16,10 +16,13 @@ the editor.
 ## A connection
 
 A frame is a 4-byte little-endian length and a MessagePack value with field names. Frames
-over 16 MiB, and values nested more than 64 deep, are refused.
+over 16 MiB are refused, and so is a message with more than 63 arrays and maps one inside
+another. The one-entry map that names an enum variant, such as `Node`, is not counted.
 
 1. The client sends `Hello`: the protocol `VERSION`, what it wants (`New` session, an
-   existing `Session`, or `Control`) and its capabilities.
+   existing `Session`, or `Control`) and its [capabilities](#capabilities), which hold
+   for the whole connection. A greeting without them declares nothing beyond what every
+   client draws.
 2. The server answers `Welcome` with the session number (0 for control), or `Closed`
    with `Refused` and why.
 3. The client sends requests, each with a number that only grows. The server sends views,
@@ -52,7 +55,7 @@ loses nothing.
 | Field | Meaning |
 |---|---|
 | `seen` | The number of the last request the server has taken from this client |
-| `root` | The tree of elements. So far one `Window` |
+| `root` | The tree of [elements](#elements). The server so far makes one `Window` |
 | `running` | The script command that the session's input is waiting for |
 | `opening` | The file being read to be shown |
 | `keys` | The keys of a sequence not yet complete |
@@ -67,11 +70,54 @@ are a line and a byte offset in it. A line longer than the server's limit is sen
 `start` says where the part begins and `cut` that more follows. Views name elements and
 state, not fonts, colours or pixels, so a terminal client can draw them too.
 
+## Elements
+
+An element is one of two things:
+
+| Element | Holds | Sent to |
+|---|---|---|
+| `Window` | A `TextWindow`: lines of a buffer, and `focused`, which marks the window with the focus | Every client |
+| `Node` | A `kind` (a name), a `version` (from 1), `attributes` by name and `children`, which are elements | A client that declared the kind at that version or a later one |
+
+An attribute's value is a boolean, a signed 64-bit integer, text or a list of values. The
+version says what a node's attributes and children mean. No kind of node is defined yet.
+
+### Capabilities
+
+| Field | Meaning |
+|---|---|
+| `elements` | Kinds the client can draw, besides windows. One named only here is drawn at version 1 |
+| `versions` | The highest version the client can draw of each kind named in it. This declares the kind, with or without `elements` |
+
+`versions` is a field of its own, with a default, so that a greeting that has only
+`elements` is still read ([decision 0004](../decisions/0004-wire-protocol.md)).
+`vyne attach` declares neither: it draws only text windows. Given a node all the same, it
+names the kind and shows what is inside.
+
+### What a client is sent
+
+Before sending a view, the server cuts its tree to what the client declared:
+
+- A node of a kind the client did not declare, or of a later version than it declared, is
+  left out with everything inside it.
+- So is a node that nests too deeply: more than `MAX_ELEMENT_DEPTH` (24) elements deep,
+  counting the root, or with more than `MAX_VALUE_DEPTH` (8) lists one inside another in an
+  attribute. A window deeper than that is left out too. These bounds keep a view's elements
+  within what the decoder reads, which the encoder does not check.
+- If this would leave out the window with the focus, that window alone is sent as the root.
+  So a client that declares no container still gets the window it types into. The focus is
+  on the first window marked `focused`, or if none is, on the first window.
+
 ## Changing the protocol
 
 - Add a field only as `Option` or with a serde default, so that older peers still read it.
-- A new element or message variant is refused by older peers. Add it to what
-  `Capabilities` can declare and send it only to a peer that declared it.
+- Make a new element a kind of `Node`. Raise its version when its attributes or children
+  change meaning. A client declares both, so neither changes the messages.
+- A new `Element`, `Value` or message variant is refused by older peers. Add it to what
+  `Capabilities` can declare and send it only to a peer that declared it. A new `Value`
+  variant may go with a new version of the kinds that use it.
+- A field that adds a level of arrays or maps around elements takes from the room under
+  the decoder's depth limit: the deepest view now uses 57 of 63.
 - Otherwise raise `VERSION`. Nothing has been released, so version 1 still changes freely.
 
 ## Limits
@@ -79,13 +125,19 @@ state, not fonts, colours or pixels, so a terminal client can draw them too.
 - Only whole views are sent. Each key press sends the visible lines again.
 - A scroll position is a whole line. A client may draw offset within a line itself, but
   the protocol cannot hold or restore that offset yet.
-- The one element is a text window: no mode line or splits yet. The message area and the
-  prompt are fields of the view, not elements.
-- `Capabilities` lists the elements a client can draw, and the server does not yet read
-  it.
+- The server makes no element but a text window: no mode line or splits yet. The message
+  area and the prompt are fields of the view, not elements.
+- A node has no identity, and no request names one, so a client cannot yet send an event
+  back to an element.
+- When the focused window is sent alone, the rest of the tree is lost, including parts the
+  client could draw.
+- A view of which nothing can be sent is not sent. That takes a tree with no window, which
+  the server does not make.
 
 ## Testing
 
-`crates/vyne-protocol/tests/wire.rs` covers round trips, unknown fields and
-variants, truncated, oversized and randomly damaged frames, and the client's greeting.
-The server's tests speak the protocol from end to end.
+`crates/vyne-protocol/tests/wire.rs` covers round trips, the deepest tree allowed, unknown
+fields and variants, greetings that say less or more about capabilities, truncated,
+oversized and randomly damaged frames, and the client's greeting. The server's tests speak
+the protocol from end to end. Nothing makes nodes yet, so
+[cutting views to capabilities](server.md#testing) is tested on trees built by hand.

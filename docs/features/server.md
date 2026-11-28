@@ -25,12 +25,20 @@ changed, so a burst of keys does not build a view for each.
 | File | Holds |
 |---|---|
 | `server.rs` | The core thread, connections, requests and effects |
-| `view.rs` | The view of a session, from the editor's state |
+| `view.rs` | The view of a session, from the editor's state, and what of it a client can be sent |
 | `outbox.rs` | What waits to be sent to one client |
 | `files.rs` | Reading, listing and saving, behind the `FileStore` trait |
 | `pool.rs` | Worker threads |
 | `recovery.rs` | [Recovery copies](recovery.md) of unsaved text |
 | `socket.rs` | The Unix socket |
+
+## What each client is sent
+
+The server keeps the [capabilities](protocol.md#capabilities) of a connection's greeting
+with the connection. It cuts each view [to them](protocol.md#what-a-client-is-sent) before
+comparing it with the last one sent, so a change only within what is left out sends
+nothing. Cutting moves the elements kept and copies no lines, unless the focused window
+has to be taken out of a tree to be sent alone.
 
 ## Clients that misbehave
 
@@ -112,6 +120,8 @@ copies of the last round.
   that can block goes to a pool, behind `guarded`, and always reports back.
 - A new request goes in `message.rs` and `Core::request`. Check everything a client sends:
   it is untrusted, though it is the owner's.
+- An element goes in the tree that `view` builds, with the focused window marked. What a
+  client cannot draw is taken out afterwards, so `view` need not ask.
 - Test through a client over `UnixStream::pair`, as in `tests/common`.
 
 ## Testing
@@ -119,5 +129,7 @@ copies of the last round.
 `tests/server.rs` drives the server as clients do: clients editing one file at once from
 their own threads (eight seeds), leaving and returning, takeover, stalled and panicking
 reads and writes, a script that never ends, hostile and random bytes, a client that does
-not read, stopping, and the socket's permissions. `tests/files.rs` covers saving on real
-temporary files. `crates/vyne-cli/tests/cli.rs` runs the `vyne` binary.
+not read, stopping, a greeting without capabilities, and the socket's permissions.
+Unit tests in `view.rs` cut hand-built trees to capabilities, and one in `server.rs` checks
+that a greeting's are kept and used before views are compared. `tests/files.rs` covers
+saving on real temporary files. `crates/vyne-cli/tests/cli.rs` runs the `vyne` binary.

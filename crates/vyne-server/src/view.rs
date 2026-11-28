@@ -1,7 +1,11 @@
-//! What a session's client is to show, taken from the editor's state.
+//! What a session's client is to show, taken from the editor's state, and what of it
+//! a client can be sent.
 
 use vyne_core::{Editor, SessionId, Text};
-use vyne_protocol::{Candidate, Element, Line, Position, Prompt, Selected, TextWindow, View};
+use vyne_protocol::{
+    Candidate, Capabilities, Element, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Position, Prompt,
+    Selected, TextWindow, Value, View,
+};
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
 /// cursor if that is on it.
@@ -64,6 +68,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
             lines,
             cursor: at(head),
             selections,
+            focused: true,
         }),
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
@@ -72,6 +77,79 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         opening: editor
             .opening(session)
             .map(|path| path.display().to_string()),
+    })
+}
+
+/// What of a tree of elements can be sent to a client that declared `capabilities`:
+/// an element that cannot is left out with all that is inside it. If that would leave
+/// out the window with the focus, the window alone is sent instead.
+///
+/// `None` if nothing can be sent, which takes a tree without a window.
+pub fn fit(root: Element, capabilities: &Capabilities) -> Option<Element> {
+    match root.focused_window() {
+        Some(focus) if !keeps(&root, focus, capabilities, 1) => {
+            Some(Element::Window(focus.clone()))
+        }
+        _ => prune(root, capabilities, 1),
+    }
+}
+
+/// Whether an element, `depth` elements down counting itself, can be sent, leaving
+/// aside what is inside it.
+fn sendable(element: &Element, capabilities: &Capabilities, depth: usize) -> bool {
+    depth <= MAX_ELEMENT_DEPTH
+        && match element {
+            Element::Window(_) => true,
+            Element::Node(node) => {
+                capabilities.draws(&node.kind, node.version)
+                    && node
+                        .attributes
+                        .values()
+                        .all(|value| nests_within(value, MAX_VALUE_DEPTH))
+            }
+        }
+}
+
+/// Whether no more than `lists` lists are one inside another.
+fn nests_within(value: &Value, lists: usize) -> bool {
+    match value {
+        Value::List(items) => lists > 0 && items.iter().all(|item| nests_within(item, lists - 1)),
+        Value::Bool(_) | Value::Integer(_) | Value::Text(_) => true,
+    }
+}
+
+/// Whether `window` is still there once what cannot be sent is gone.
+fn keeps(
+    element: &Element,
+    window: &TextWindow,
+    capabilities: &Capabilities,
+    depth: usize,
+) -> bool {
+    sendable(element, capabilities, depth)
+        && match element {
+            Element::Window(found) => std::ptr::eq(found, window),
+            Element::Node(node) => node
+                .children
+                .iter()
+                .any(|child| keeps(child, window, capabilities, depth + 1)),
+        }
+}
+
+/// Moves what can be sent out of a tree, so that no line of a window is copied.
+fn prune(element: Element, capabilities: &Capabilities, depth: usize) -> Option<Element> {
+    if !sendable(&element, capabilities, depth) {
+        return None;
+    }
+    Some(match element {
+        Element::Node(mut node) => {
+            node.children = node
+                .children
+                .into_iter()
+                .filter_map(|child| prune(child, capabilities, depth + 1))
+                .collect();
+            Element::Node(node)
+        }
+        window @ Element::Window(_) => window,
     })
 }
 
@@ -123,5 +201,199 @@ fn part(text: &Text, line: usize, head: usize) -> Line {
         start: (start - range.start) as u64,
         text: text.slice(start..end).expect("within the line"),
         cut: end < range.end,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use vyne_protocol::{Node, ServerMessage, decode, encode};
+
+    use super::*;
+
+    fn window(name: &str, focused: bool) -> Element {
+        Element::Window(TextWindow {
+            buffer: 0,
+            name: name.to_owned(),
+            modified: false,
+            revision: 0,
+            first_line: 0,
+            line_count: 1,
+            lines: Vec::new(),
+            cursor: Position::default(),
+            selections: Vec::new(),
+            focused,
+        })
+    }
+
+    fn node(kind: &str, version: u32, children: Vec<Element>) -> Element {
+        Element::Node(Node {
+            kind: kind.to_owned(),
+            version,
+            attributes: BTreeMap::new(),
+            children,
+        })
+    }
+
+    fn declaring(kinds: &[(&str, u32)]) -> Capabilities {
+        Capabilities {
+            elements: Vec::new(),
+            versions: kinds
+                .iter()
+                .map(|&(kind, version)| (kind.to_owned(), version))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn what_was_not_declared_is_left_out_with_all_inside_it() {
+        let can = declaring(&[("split", 1), ("label", 2)]);
+        let tree = node(
+            "split",
+            1,
+            vec![
+                node("label", 1, Vec::new()),
+                node("label", 2, Vec::new()),
+                // Too new, so the label inside it goes too.
+                node("label", 3, vec![node("label", 1, Vec::new())]),
+                // Not declared, so the split inside it goes too.
+                node("panel", 1, vec![node("split", 1, Vec::new())]),
+                window("a", true),
+            ],
+        );
+        let left = node(
+            "split",
+            1,
+            vec![
+                node("label", 1, Vec::new()),
+                node("label", 2, Vec::new()),
+                window("a", true),
+            ],
+        );
+        assert_eq!(fit(tree, &can), Some(left));
+    }
+
+    #[test]
+    fn a_kind_named_without_a_version_is_drawn_at_the_first() {
+        let mut can = Capabilities {
+            elements: vec!["label".to_owned()],
+            versions: BTreeMap::new(),
+        };
+        assert!(can.draws("label", 1));
+        assert!(!can.draws("label", 2));
+        assert!(!can.draws("panel", 1));
+        // A version given for it counts instead.
+        can.versions.insert("label".to_owned(), 3);
+        assert!(can.draws("label", 3));
+        assert!(!can.draws("label", 4));
+    }
+
+    #[test]
+    fn the_window_with_the_focus_is_always_sent() {
+        let split = |version| {
+            node(
+                "split",
+                version,
+                vec![window("a", false), window("b", true)],
+            )
+        };
+        let alone = Some(window("b", true));
+        // The container is not declared, or is too new.
+        assert_eq!(fit(split(1), &Capabilities::default()), alone);
+        assert_eq!(fit(split(2), &declaring(&[("split", 1)])), alone);
+        assert_eq!(fit(split(1), &declaring(&[("split", 1)])), Some(split(1)));
+        // Only the part holding it cannot be sent.
+        let tree = node(
+            "split",
+            1,
+            vec![
+                window("a", false),
+                node("panel", 1, vec![window("b", true)]),
+            ],
+        );
+        assert_eq!(fit(tree, &declaring(&[("split", 1)])), alone);
+        // With none marked, it is the first.
+        let unmarked = node("split", 1, vec![window("c", false), window("d", false)]);
+        assert_eq!(
+            fit(unmarked, &Capabilities::default()),
+            Some(window("c", false))
+        );
+        // A window is sent to every client.
+        let one = window("a", true);
+        assert_eq!(fit(one.clone(), &Capabilities::default()), Some(one));
+    }
+
+    #[test]
+    fn a_tree_without_a_window_is_sent_as_far_as_it_can_be() {
+        let tree = || node("split", 1, vec![node("panel", 1, Vec::new())]);
+        assert_eq!(fit(tree(), &Capabilities::default()), None);
+        assert_eq!(
+            fit(tree(), &declaring(&[("split", 1)])),
+            Some(node("split", 1, Vec::new()))
+        );
+    }
+
+    /// An element with nodes around it, `depth` elements in all.
+    fn wrapped(mut element: Element, depth: usize) -> Element {
+        for _ in 1..depth {
+            element = node("box", 1, vec![element]);
+        }
+        element
+    }
+
+    /// A node with an attribute of `lists` lists, one inside another.
+    fn listing(lists: usize) -> Element {
+        let mut value = Value::Integer(0);
+        for _ in 0..lists {
+            value = Value::List(vec![value]);
+        }
+        Element::Node(Node {
+            kind: "box".to_owned(),
+            version: 1,
+            attributes: BTreeMap::from([("value".to_owned(), value)]),
+            children: Vec::new(),
+        })
+    }
+
+    fn arrives(root: Element) {
+        let message = ServerMessage::View(Box::new(View {
+            seen: 1,
+            root,
+            running: None,
+            keys: String::new(),
+            message: None,
+            opening: None,
+            prompt: None,
+        }));
+        let bytes = encode(&message).unwrap();
+        assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);
+    }
+
+    #[test]
+    fn what_nests_too_deeply_to_be_read_is_left_out() {
+        let can = declaring(&[("box", 1)]);
+        // The deepest tree and value allowed are sent whole, and can be read.
+        let deepest = wrapped(listing(MAX_VALUE_DEPTH), MAX_ELEMENT_DEPTH);
+        assert_eq!(fit(deepest.clone(), &can), Some(deepest.clone()));
+        arrives(deepest);
+
+        // A list too many takes its node with it.
+        let around = |inner| node("box", 1, vec![window("a", true), inner]);
+        assert_eq!(
+            fit(around(listing(MAX_VALUE_DEPTH + 1)), &can),
+            Some(node("box", 1, vec![window("a", true)]))
+        );
+
+        // So does an element too many.
+        let deeper = around(wrapped(listing(0), MAX_ELEMENT_DEPTH));
+        let cut = around(wrapped(node("box", 1, Vec::new()), MAX_ELEMENT_DEPTH - 1));
+        assert_eq!(fit(deeper, &can), Some(cut));
+
+        // A window with the focus that is too deep is sent alone.
+        let deep = wrapped(window("a", true), MAX_ELEMENT_DEPTH);
+        assert_eq!(fit(deep.clone(), &can), Some(deep));
+        let deep = wrapped(window("a", true), MAX_ELEMENT_DEPTH + 1);
+        assert_eq!(fit(deep, &can), Some(window("a", true)));
     }
 }

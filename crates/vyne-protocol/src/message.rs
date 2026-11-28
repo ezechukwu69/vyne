@@ -1,4 +1,12 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+/// The most elements a server sends one inside another, counting the root.
+pub const MAX_ELEMENT_DEPTH: usize = 24;
+
+/// The most lists a server sends one inside another in a node's attribute.
+pub const MAX_VALUE_DEPTH: usize = 8;
 
 /// A request, numbered by its client so that views can say how far they are.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,9 +64,23 @@ pub enum Attach {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     /// Kinds of [`Element`] the client can draw, besides `window`. The server sends
-    /// no other kinds.
+    /// no other kinds. A kind named only here is drawn at version 1.
     #[serde(default)]
     pub elements: Vec<String>,
+    /// The highest version the client can draw of a kind of [`Node`]. Naming a kind
+    /// here declares it, whether or not `elements` names it too.
+    #[serde(default)]
+    pub versions: BTreeMap<String, u32>,
+}
+
+impl Capabilities {
+    /// Whether the client declared that it can draw this version of a kind.
+    pub fn draws(&self, kind: &str, version: u32) -> bool {
+        match self.versions.get(kind) {
+            Some(&highest) => version <= highest,
+            None => version <= 1 && self.elements.iter().any(|named| named == kind),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,8 +165,54 @@ pub struct Candidate {
 /// there are. New kinds are sent only to clients that declare them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Element {
-    /// Lines of a buffer, with the cursor and selections.
+    /// Lines of a buffer, with the cursor and selections. Every client draws these.
     Window(TextWindow),
+    /// Any other element.
+    Node(Node),
+}
+
+impl Element {
+    /// The text window with the focus among this element and those inside it: the
+    /// first marked so, or if none is, the first.
+    pub fn focused_window(&self) -> Option<&TextWindow> {
+        self.window_where(&|window| window.focused)
+            .or_else(|| self.window_where(&|_| true))
+    }
+
+    fn window_where(&self, wanted: &dyn Fn(&TextWindow) -> bool) -> Option<&TextWindow> {
+        match self {
+            Self::Window(window) => wanted(window).then_some(window),
+            Self::Node(node) => node
+                .children
+                .iter()
+                .find_map(|child| child.window_where(wanted)),
+        }
+    }
+}
+
+/// An element whose kind is named, so that kinds can be added without changing the
+/// messages. Sent only to a client that declared the kind at this version or a later
+/// one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Node {
+    pub kind: String,
+    /// Which form of the kind this is, counting from 1. It says what the attributes
+    /// and children mean.
+    pub version: u32,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, Value>,
+    /// The elements inside this one, in order.
+    #[serde(default)]
+    pub children: Vec<Element>,
+}
+
+/// The value of a node's attribute.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Value {
+    Bool(bool),
+    Integer(i64),
+    Text(String),
+    List(Vec<Value>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +234,9 @@ pub struct TextWindow {
     /// The selections that reach into `lines`, in order. Past a limit, later ones
     /// are left out.
     pub selections: Vec<Selected>,
+    /// Whether this is the window with the focus.
+    #[serde(default)]
+    pub focused: bool,
 }
 
 /// A line of text without its line break, or a part of a very long one.

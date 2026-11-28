@@ -306,11 +306,12 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
-**Current state (2026-11-28):** 11 of 23 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest feature: the [mark, kill and yank, word and page
-keys](docs/features/killing.md). In progress: the view's tree of elements and client
-capabilities. Designed, not started: incremental search; faces, the theme, the mode line,
-the one display function and scrolling within a line.
+**Current state (2026-11-28):** 13 of 23 items done, on branch `m1-editor`, not yet
+merged into `main`. Latest features: the [mark, kill and yank, word and page
+keys](docs/features/killing.md), and the view's [tree of
+elements](docs/features/protocol.md#elements) cut to what each client declares. Designed,
+not started: incremental search; faces, the theme, the mode line, the one display function
+and scrolling within a line.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -351,15 +352,16 @@ the one display function and scrolling within a line.
 - [x] Server, protocol, CLI attach, headless test client
       ([server](docs/features/server.md), [protocol](docs/features/protocol.md),
       [using it](docs/site/running.md))
-- [ ] Renderer-neutral view and input messages, with client capability declaration
-      (partly: the messages are done; a client sends its declaration, which the server
-      does not read while there is only one kind of element)
+- [x] Renderer-neutral view and input messages, with client capability declaration
+      ([protocol](docs/features/protocol.md); the server sends a client only the
+      elements it declared)
 - [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
       hard-coded in a client (groundwork for M14) (partly: views carry no fonts,
       colours or sizes; there are no faces or settings yet)
-- [ ] The view protocol has room for a versioned, extensible tree of UI elements,
-      with clients declaring which kinds they support (groundwork for M20) (partly: a
-      versioned protocol with a root element; it cannot yet hold a tree)
+- [x] The view protocol has room for a versioned, extensible tree of UI elements,
+      with clients declaring which kinds they support (groundwork for M20) (nothing
+      makes any element but one text window yet, so trees are tested on ones built by
+      hand; elements have no identity and send nothing back, which is M20's)
 - [ ] GPUI client that draws text windows, cursors and interface elements; window
       splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
       (section 1.10)

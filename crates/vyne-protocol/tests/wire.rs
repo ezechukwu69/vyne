@@ -1,5 +1,6 @@
 //! The wire format: what is sent arrives, and nothing else does harm.
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::os::unix::net::UnixStream;
 use std::thread;
@@ -14,6 +15,7 @@ fn requests() -> Vec<Request> {
             attach,
             capabilities: Capabilities {
                 elements: vec!["panel".to_owned()],
+                versions: BTreeMap::from([("split".to_owned(), u32::MAX)]),
             },
         })
     };
@@ -59,6 +61,7 @@ fn messages() -> Vec<ServerMessage> {
             head: at(4, 6),
             primary: true,
         }],
+        focused: true,
     };
     let reasons = [
         CloseReason::Detached,
@@ -93,6 +96,20 @@ fn messages() -> Vec<ServerMessage> {
                 loading: false,
             }),
         })),
+        ServerMessage::View(Box::new(viewing(Element::Node(Node {
+            kind: "split".into(),
+            version: 2,
+            attributes: BTreeMap::from([
+                ("shown".into(), Value::Bool(false)),
+                ("least".into(), Value::Integer(i64::MIN)),
+                ("most".into(), Value::Integer(i64::MAX)),
+                (
+                    "list".into(),
+                    Value::List(vec![Value::Text("é".into()), Value::List(Vec::new())]),
+                ),
+            ]),
+            children: vec![node(Vec::new())],
+        })))),
         ServerMessage::Message { text: "hi".into() },
         ServerMessage::Error {
             seq: Some(1),
@@ -168,6 +185,215 @@ fn unknown_fields_are_passed_over_and_unknown_requests_refused() {
         decode::<ClientFrame>(&unknown),
         Err(FrameError::Unreadable(_))
     ));
+}
+
+fn viewing(root: Element) -> View {
+    View {
+        seen: 1,
+        root,
+        running: None,
+        keys: String::new(),
+        message: None,
+        opening: None,
+        prompt: None,
+    }
+}
+
+fn node(children: Vec<Element>) -> Element {
+    Element::Node(Node {
+        kind: "box".into(),
+        version: 1,
+        attributes: BTreeMap::new(),
+        children,
+    })
+}
+
+#[test]
+fn a_greeting_may_say_less_or_more_about_what_it_draws() {
+    #[derive(serde::Serialize)]
+    enum Other<T> {
+        Hello(T),
+    }
+    #[derive(serde::Serialize)]
+    struct Bare {
+        version: u32,
+        attach: Attach,
+    }
+    #[derive(serde::Serialize)]
+    struct Declaring<T> {
+        version: u32,
+        attach: Attach,
+        capabilities: T,
+        added: bool,
+    }
+    #[derive(serde::Serialize)]
+    struct Earlier {
+        elements: Vec<&'static str>,
+    }
+    #[derive(serde::Serialize)]
+    struct Later {
+        versions: BTreeMap<&'static str, u32>,
+        added: Vec<u32>,
+    }
+    fn declared(hello: impl serde::Serialize) -> Capabilities {
+        let bytes = encode(&Other::Hello(hello)).unwrap();
+        match decode(&bytes).unwrap() {
+            Request::Hello(hello) => hello.capabilities,
+            other => panic!("{other:?}"),
+        }
+    }
+    let (version, attach) = (VERSION, Attach::New);
+    assert_eq!(declared(Bare { version, attach }), Capabilities::default());
+
+    // From before kinds had versions.
+    let earlier = declared(Declaring {
+        version,
+        attach,
+        capabilities: Earlier {
+            elements: vec!["panel"],
+        },
+        added: true,
+    });
+    assert!(earlier.draws("panel", 1) && !earlier.draws("panel", 2));
+
+    let later = declared(Declaring {
+        version,
+        attach,
+        capabilities: Later {
+            versions: BTreeMap::from([("split", 2)]),
+            added: vec![1],
+        },
+        added: true,
+    });
+    assert!(later.elements.is_empty());
+    assert!(later.draws("split", 1) && later.draws("split", 2));
+    assert!(!later.draws("split", 3) && !later.draws("panel", 1));
+}
+
+/// A node may leave out what it has none of, and a peer of a later version may add
+/// to it. What it adds to the kinds of element or value cannot be read, so it must
+/// send those only to a client that declared them.
+#[test]
+fn nodes_of_a_later_version_are_read_as_far_as_they_are_known() {
+    #[derive(serde::Serialize)]
+    enum Later<T> {
+        Node(T),
+        Surface(u32),
+    }
+    #[derive(serde::Serialize)]
+    struct Bare {
+        kind: &'static str,
+        version: u32,
+        added: bool,
+    }
+    #[derive(serde::Serialize)]
+    struct Valued {
+        kind: &'static str,
+        version: u32,
+        attributes: BTreeMap<&'static str, LaterValue>,
+    }
+    #[derive(serde::Serialize)]
+    enum LaterValue {
+        Real(f64),
+    }
+    let bytes = encode(&Later::Node(Bare {
+        kind: "box",
+        version: 1,
+        added: true,
+    }))
+    .unwrap();
+    assert_eq!(decode::<Element>(&bytes).unwrap(), node(Vec::new()));
+
+    let value = encode(&Later::Node(Valued {
+        kind: "box",
+        version: 2,
+        attributes: BTreeMap::from([("size", LaterValue::Real(0.5))]),
+    }))
+    .unwrap();
+    let element = encode(&Later::<Bare>::Surface(1)).unwrap();
+    for unknown in [value, element] {
+        assert!(matches!(
+            decode::<Element>(&unknown),
+            Err(FrameError::Unreadable(_))
+        ));
+    }
+}
+
+/// A window from before one was marked as having the focus.
+#[test]
+fn a_window_need_not_say_that_it_has_the_focus() {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Unmarked {
+        buffer: u64,
+        name: String,
+        modified: bool,
+        revision: u64,
+        first_line: u64,
+        line_count: u64,
+        lines: Vec<Line>,
+        cursor: Position,
+        selections: Vec<Selected>,
+    }
+    let bytes = encode(&Unmarked {
+        buffer: 1,
+        name: "f".into(),
+        modified: false,
+        revision: 0,
+        first_line: 0,
+        line_count: 1,
+        lines: Vec::new(),
+        cursor: Position::default(),
+        selections: Vec::new(),
+    })
+    .unwrap();
+    assert!(!decode::<TextWindow>(&bytes).unwrap().focused);
+}
+
+/// The decoder allows 63 arrays and maps one inside another. In a view, `depth`
+/// nodes with `lists` lists in the innermost take `2 * depth + 1 + lists`.
+#[test]
+fn the_deepest_tree_a_server_sends_can_be_read() {
+    let message = |depth: usize, lists: usize| {
+        let mut value = Value::Bool(true);
+        for _ in 0..lists {
+            value = Value::List(vec![value]);
+        }
+        let mut element = Element::Node(Node {
+            kind: "box".into(),
+            version: 1,
+            attributes: BTreeMap::from([("value".into(), value)]),
+            children: Vec::new(),
+        });
+        for _ in 1..depth {
+            element = node(vec![element]);
+        }
+        ServerMessage::View(Box::new(viewing(element)))
+    };
+    let read = |message: &ServerMessage| decode::<ServerMessage>(&encode(message).unwrap());
+
+    let deepest = message(MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH);
+    assert_eq!(read(&deepest).unwrap(), deepest);
+    // A window at the bottom takes less than a node with the deepest value.
+    let mut window = messages()
+        .into_iter()
+        .find_map(|message| match message {
+            ServerMessage::View(view) => view.root.focused_window().cloned(),
+            _ => None,
+        })
+        .map(Element::Window)
+        .unwrap();
+    for _ in 1..MAX_ELEMENT_DEPTH {
+        window = node(vec![window]);
+    }
+    let with_window = ServerMessage::View(Box::new(viewing(window)));
+    assert_eq!(read(&with_window).unwrap(), with_window);
+
+    // Where the decoder stops.
+    assert!(read(&message(27, 8)).is_ok());
+    assert!(read(&message(27, 9)).is_err());
+    assert!(read(&message(28, 6)).is_ok());
+    assert!(read(&message(28, 7)).is_err());
+    const { assert!(2 * MAX_ELEMENT_DEPTH + 1 + MAX_VALUE_DEPTH <= 63) };
 }
 
 #[test]

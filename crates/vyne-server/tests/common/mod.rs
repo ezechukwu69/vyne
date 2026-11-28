@@ -178,8 +178,8 @@ impl TestClient {
     }
 
     pub fn window(&self) -> &TextWindow {
-        let Element::Window(window) = &self.view.as_ref().expect("a view").root;
-        window
+        let root = &self.view.as_ref().expect("a view").root;
+        root.focused_window().expect("a window")
     }
 
     /// The lines shown, joined.

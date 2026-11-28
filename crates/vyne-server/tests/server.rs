@@ -702,6 +702,34 @@ fn greeting(version: u32, attach: Attach) -> Vec<u8> {
     )
 }
 
+/// `capabilities` were added with a default, so a greeting may do without them.
+#[test]
+fn a_greeting_without_capabilities_is_served() {
+    #[derive(serde::Serialize)]
+    struct Frame {
+        seq: u64,
+        request: Bare,
+    }
+    #[derive(serde::Serialize)]
+    enum Bare {
+        Hello { version: u32, attach: Attach },
+    }
+    let server = server();
+    let mut stream = stream(&server);
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
+    let request = Bare::Hello {
+        version: VERSION,
+        attach: Attach::New,
+    };
+    write_frame(&mut stream, &Frame { seq: 1, request }).unwrap();
+    let mut next = || decode::<ServerMessage>(&read_frame(&mut stream).unwrap().unwrap()).unwrap();
+    assert!(matches!(next(), ServerMessage::Welcome { session: 1, .. }));
+    let ServerMessage::View(view) = next() else {
+        panic!("no view");
+    };
+    assert!(matches!(&view.root, Element::Window(window) if window.focused));
+}
+
 #[test]
 fn connections_that_do_not_greet_properly_are_refused() {
     let server = server();

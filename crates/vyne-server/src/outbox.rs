@@ -124,6 +124,7 @@ mod tests {
             lines: Vec::new(),
             cursor: Position::default(),
             selections: Vec::new(),
+            focused: true,
         };
         ServerMessage::View(Box::new(View {
             seen,
