@@ -9,16 +9,19 @@ that reason.
 ## Decision
 
 Use Steel (`steel-core` 0.8.3) with the `sync` feature, **one engine shared by all
-Scheme threads**, and **two patches to its garbage collector**:
+Scheme threads**, and **four patches to its threading**:
 
 | Patch (in `spikes/steel/`) | Without it |
 |---|---|
 | `steel-core-0.8.3-gc-count.patch` | With two or more Scheme threads and a large heap, the allocator panics |
 | `steel-core-0.8.3-redefine-gc.patch` | With two or more Scheme threads, redefining a global frees live data held by other threads |
+| `steel-core-0.8.3-interrupt.patch` (added in M1) | Interrupting a script can hang its thread for good, or let it run during another thread's collection ([details](../features/scheme-runtime.md#interrupts)) |
+| `steel-parser-0.8.3-interner.patch` (added in M1) | Two threads parsing the same new number literal at once can panic |
 
-Vyne will carry a patched copy of `steel-core` until upstream has equivalent fixes. M2
-sets that up (a `vendor/` copy selected with `[patch.crates-io]`) when `vyne-script` is
-created. Neither bug has been reported upstream yet.
+Vyne carries patched copies of `steel-core` and `steel-parser` until upstream has
+equivalent fixes: since M1, in `vendor/`, selected with `[patch.crates-io]`
+([notes](../features/scheme-runtime.md)). None of the bugs has been reported upstream
+yet.
 
 ## Rules for the host
 
@@ -32,9 +35,10 @@ Each rule answers a failure seen in the spike.
    coordination: its collections overwrote 1,764 of 2,000 values of the original.
 4. Start background threads from Scheme (`spawn-native-thread`) and send them closures
    through Scheme channels. This is the safe route to another thread.
-5. To stop a runaway interactive command, call `interrupt()` repeatedly until it
-   returns, then `resume()`. The collector can overwrite a single interrupt. Use
-   `thread-interrupt` for a background thread.
+5. To stop a runaway interactive command, call `interrupt()`, and
+   `clear_interrupt()` once it has returned. This needs the third patch: without it,
+   M0 had to repeat the interrupt, and M1 found that even then the thread could hang.
+   Use `thread-interrupt` for a background thread.
 6. Catch panics around engine calls and replace background threads that die. A type
    error about a self-referencing value panicked inside Steel's printer.
 7. Host functions must be short or cancellable: native code cannot be interrupted.
@@ -57,8 +61,10 @@ control):
 - **Controls:** the unpatched build panicked. With only the first patch, the soak was
   clean for 60 s without redefinition and damaged a value at the 14th collection with
   it.
-- **Interrupt:** a looping background thread stopped within 1 ms with
-  `thread-interrupt`. A looping interactive script stopped beside an allocating thread.
+- **Interrupt** (before the third patch)**:** a looping background thread stopped within
+  1 ms with `thread-interrupt`. A looping interactive script stopped beside an
+  allocating thread, though not reliably: see M1's
+  [notes](../features/scheme-runtime.md#interrupts).
 - **Values kept by Rust:** with 200 closures held only in a Rust list, the process
   crashed with a stack overflow; the same closures rooted came through 40 collections
   undamaged.
@@ -107,8 +113,8 @@ by treating redefinition as assignment or by resolving commands by name.
 
 ## Open risks
 
-1. **There may be more bugs.** Two were found in this part of Steel within a day of
-   testing. Passing soaks lower the risk but do not remove it. Keep the soak in
+1. **There may be more bugs.** Four threading bugs have been found in Steel in a short
+   time. Passing soaks lower the risk but do not remove it. Keep the soak in
    `vyne-script`'s tests and run it after every Steel change.
 2. **Pauses can break the latency budget.** The 99th percentile is far below 16 ms, but
    single pauses reached 1.3 s under synthetic cyclic garbage. Measure real command

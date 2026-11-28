@@ -24,4 +24,6 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
           rustup default "$RUST_TOOLCHAIN"
+      - name: Check that the vendored Steel is upstream plus Vyne's patches
+        run: ./scripts/vendor-steel.sh --check
       - run: ./scripts/check.sh

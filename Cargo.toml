@@ -1,7 +1,8 @@
 [workspace]
 members = ["crates/*"]
 # Spikes are standalone packages: some need conflicting dependency versions.
-exclude = ["spikes"]
+# `vendor` holds patched copies of dependencies, which are not Vyne's to lint or test.
+exclude = ["spikes", "vendor"]
 resolver = "3"
 
 [workspace.package]
@@ -9,6 +10,16 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
+
+[patch.crates-io]
+# With fixes that upstream lacks: docs/decisions/0001-scheme-runtime.md.
+# scripts/vendor-steel.sh recreates and verifies the copies.
+steel-core = { path = "vendor/steel-core" }
+steel-parser = { path = "vendor/steel-parser" }
+
+# Unoptimised, Scheme is too slow to test.
+[profile.dev.package.steel-core]
+opt-level = 2
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,143 @@
+--- a/src/steel_vm/interrupt.rs
++++ b/src/steel_vm/interrupt.rs
+@@ -83,7 +83,7 @@
+ 
+         self.done.send(()).unwrap();
+ 
+-        handler.controller.resume();
++        handler.controller.clear_interrupt();
+         handler
+             .running
+             .store(false, std::sync::atomic::Ordering::Relaxed);
+--- a/src/steel_vm/vm/threads.rs
++++ b/src/steel_vm/vm/threads.rs
+@@ -138,6 +138,7 @@
+ #[steel_derive::function(name = "thread-resume")]
+ pub(crate) fn thread_resume(handle: &SteelVal) -> Result<SteelVal> {
+     let handle = ThreadHandle::as_mut_ref(handle)?;
++    handle.thread_state_manager.clear_interrupt();
+     handle.thread_state_manager.resume();
+     handle.thread.unpark();
+     Ok(SteelVal::Void)
+--- a/src/steel_vm/vm.rs
++++ b/src/steel_vm/vm.rs
+@@ -316,7 +316,6 @@
+ pub enum ThreadState {
+     #[default]
+     Running,
+-    Interrupted,
+     Suspended,
+     PausedAtSafepoint,
+ }
+@@ -463,6 +462,9 @@
+ pub struct ThreadStateController {
+     paused: Arc<AtomicBool>,
+     state: Arc<AtomicCell<ThreadState>>,
++    // Kept apart from the pause state, which belongs to the collector: an
++    // interrupt must neither end a pause nor be ended by one.
++    interrupted: Arc<AtomicBool>,
+ }
+ 
+ impl ThreadStateController {
+@@ -484,11 +486,17 @@
+         self.state.store(ThreadState::Running)
+     }
+ 
++    /// Makes the thread raise an error at its next instruction, and at every one
++    /// after that until [`Self::clear_interrupt`] is called.
+     pub fn interrupt(&self) {
+-        self.paused
++        self.interrupted
+             .store(true, std::sync::atomic::Ordering::Relaxed);
+-        self.state.store(ThreadState::Interrupted)
+     }
++
++    pub fn clear_interrupt(&self) {
++        self.interrupted
++            .store(false, std::sync::atomic::Ordering::Relaxed);
++    }
+ }
+ 
+ #[derive(Clone)]
+@@ -525,6 +533,7 @@
+             state: ThreadStateController {
+                 paused: Arc::new(AtomicBool::new(false)),
+                 state: Arc::new(AtomicCell::new(ThreadState::Running)),
++                interrupted: Arc::new(AtomicBool::new(false)),
+             },
+             ctx: Arc::new(AtomicCell::new(None)),
+             spawned_via_make_thread: false,
+@@ -871,10 +880,6 @@
+                 .paused
+                 .load(std::sync::atomic::Ordering::Relaxed)
+             {
+-                if let ThreadState::Interrupted = self.synchronizer.state.state.load() {
+-                    break;
+-                }
+-
+                 // Only park the thread if we actually have the ability to unpark it
+                 if !self.synchronizer.spawned_via_make_thread {
+                     std::thread::park();
+@@ -911,10 +916,6 @@
+                 .paused
+                 .load(std::sync::atomic::Ordering::Relaxed)
+             {
+-                if let ThreadState::Interrupted = self.synchronizer.state.state.load() {
+-                    break;
+-                }
+-
+                 // Only park the thread if we actually have the ability to unpark it
+                 if !self.synchronizer.spawned_via_make_thread {
+                     std::thread::park();
+@@ -1790,18 +1791,26 @@
+ 
+     #[inline(always)]
+     pub fn safepoint_or_interrupt(&mut self) -> Result<()> {
+-        // Check if we need to be paused?
+-        if self
++        let paused = self
+             .thread
+             .synchronizer
+             .state
+             .paused
+-            .load(std::sync::atomic::Ordering::Relaxed)
+-        {
++            .load(std::sync::atomic::Ordering::Relaxed);
++        let interrupted = self
++            .thread
++            .synchronizer
++            .state
++            .interrupted
++            .load(std::sync::atomic::Ordering::Relaxed);
++
++        // Check if we need to be paused, or to stop?
++        if !paused && !interrupted {
++            return Ok(());
++        }
++
++        if paused {
+             match self.thread.synchronizer.state.state.load() {
+-                ThreadState::Interrupted => {
+-                    stop!(Generic => format!("Thread: {:?} - Interrupted by user", std::thread::current().id()); self.current_span());
+-                }
+                 ThreadState::Suspended => {
+                     self.park_thread_while_paused();
+                 }
+@@ -1815,6 +1824,17 @@
+                 }
+                 ThreadState::Running => {}
+             }
++        }
++
++        // Read again: the interrupt may have arrived during a pause.
++        if self
++            .thread
++            .synchronizer
++            .state
++            .interrupted
++            .load(std::sync::atomic::Ordering::Relaxed)
++        {
++            stop!(Generic => format!("Thread: {:?} - Interrupted by user", std::thread::current().id()); self.current_span());
+         }
+ 
+         Ok(())

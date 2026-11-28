@@ -5,7 +5,7 @@ the code and output behind them.
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-scheme-runtime.md) | One shared Steel engine for all threads, with two collector patches | Accepted with risks to review |
+| [0001](0001-scheme-runtime.md) | One shared Steel engine for all threads, with four threading patches | Accepted with risks to review |
 | [0002](0002-gpui.md) | Official GPUI from Zed's `main` branch | Accepted (chosen by the project owner) |
 | [0003](0003-text-rope.md) | `ropey` 2 behind a Vyne text module | Accepted |
 | [0004](0004-wire-protocol.md) | Length-prefixed MessagePack over an owner-only Unix socket | Accepted |
@@ -53,6 +53,7 @@ Build with `spikes/gpui/run.sh` first.
 ## Not yet demonstrated
 
 - The two manual checks above.
-- CI runs only `scripts/check.sh` for the main workspace, on macOS and Linux. It does
-  not build or run the spikes.
-- The Steel patches have only been through short soaks on one machine.
+- CI runs `scripts/check.sh` for the main workspace and checks the vendored Steel
+  copy, on macOS and Linux. It does not build or run the spikes.
+- The Steel patches have only been through short soaks and tests on one machine,
+  and CI's runners.

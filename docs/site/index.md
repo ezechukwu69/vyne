@@ -7,6 +7,7 @@ development and not yet usable.
 
 - [Editing](editing.md): files, selections, undo and redo
 - [Commands and keys](keys.md): what the built-in commands do
+- [Scheme](scheme.md): how Vyne will be scripted
 
 ## Scheme function reference
 

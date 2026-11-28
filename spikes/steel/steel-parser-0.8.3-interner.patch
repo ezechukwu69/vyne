@@ -1,0 +1,12 @@
+--- a/src/tokens.rs
++++ b/src/tokens.rs
+@@ -133,8 +133,8 @@
+         }
+ 
+         let value = self.key.fetch_add(1, core::sync::atomic::Ordering::Acquire);
+-        self.keys.insert(n.clone(), value);
+         self.values.insert(value, n.clone());
++        self.keys.insert(n.clone(), value);
+         InternedNumber(value)
+     }
+ }
