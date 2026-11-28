@@ -37,12 +37,35 @@ for yours to end.
 ## Keys
 
 ```scheme
+(bind-key "C-c u" undo)
 (bind-key "C-c s" "shout")
 ```
 
 Keys are written as in [Emacs](keys.md). Binding a sequence again replaces it. A
 sequence cannot also be the start of a longer one. `bind-key-in` binds keys that apply only
 somewhere: `"minibuffer"` is the keys of a prompt.
+
+A command is given as itself or as its name in quotes. Each of [Vyne's own
+commands](keys.md) is a value under its name, so `undo` above is the undo command. The
+exception is `newline`, which Scheme already uses for its own procedure: write
+`"newline"`. For a command of yours, keep what `define-command` returns:
+
+```scheme
+(define greet-all
+  (define-command "greet-all" "editing" "Greet everybody." "(greet-all cx)"
+    (lambda (cx) (message! cx "Hello, all"))))
+
+(bind-key "C-c g" greet-all)
+```
+
+A name works even before the command is defined. Either way the key runs whichever
+command has that name when you press it, so defining the command again changes what the
+key does. A command's value only names it and cannot be called: to run a command from
+another, use `(run-command! cx "undo")`. A procedure that you gave `define-command` is not
+the command, so `bind-key` refuses it.
+
+Functions whose names begin with `%` are Vyne's own parts. They are listed in the
+[reference](reference/internal.md) and may change.
 
 ## Asking
 

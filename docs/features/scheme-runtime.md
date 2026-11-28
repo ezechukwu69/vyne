@@ -20,8 +20,9 @@ runs it.
 | The Rust helpers and their documentation | `src/helpers.rs` |
 | Scheme loaded into every engine | `src/prelude.scm` |
 | Vyne's commands and keys | `src/commands.scm` |
+| Documentation of the `%` functions | `src/internal.scm` |
 | Documentation records and reference pages | `src/documentation.rs` |
-| Command tests, and the reference check | `tests/commands.rs`, `tests/built_ins.rs`, `tests/reference.rs` |
+| Command tests, and the reference check | `tests/commands.rs`, `tests/built_ins.rs`, `tests/bindings.rs`, `tests/reference.rs` |
 | Host rule and patch tests | `crates/vyne-script/tests/host.rs` |
 | Heap soak | `crates/vyne-script/tests/soak.rs` |
 
@@ -73,6 +74,14 @@ What a server must keep to:
   travels with its definition to the core's registry. Definitions
   are reported before the outcome of the call that made them, so that a key waiting for
   that call can run them. A definition made by a command that then fails stays.
+- **A command as a value** is the structure `%command`, which holds only the name.
+  `bind-key` and `bind-key-in` turn it into the name, so the core's bindings stay
+  strings and a key follows a command that is defined again. `define-command` and
+  `define-helper-command` return one. `name_commands` in `runtime.rs` defines one under
+  the name of each of Vyne's own commands, after its Scheme has loaded, skipping names
+  Scheme already has: only `newline`. A procedure is never looked up to find its
+  command, since Steel treats some distinct procedures as the same and the core's own
+  commands have none. A value cannot be called, and `run-command!` takes only a name.
 - **The context** (`cx`) is an opaque value holding the call. Helpers read the
   snapshot and gather edits, a selection, messages and actions. It is closed when the
   command returns, so one kept in a variable is useless afterwards.
@@ -101,7 +110,11 @@ VYNE_BLESS=1 cargo test -p vyne-script --test reference
 `every_documented_example_runs` runs each example inside a command, with `cx` bound,
 against a small buffer. A helper must return quickly, since it cannot be interrupted.
 A function written in Scheme documents itself with `%document!`, as `define-command`
-does in the prelude.
+does in the prelude. Those whose names begin with `%` are documented together in
+`internal.scm`, under the category `internal`, whether written in Scheme or registered
+in Rust. `every_function_vyne_defines_is_documented` finds them by reading the Scheme
+sources and the `register_fn` calls in `runtime.rs` and `style.rs`; a function registered
+from another file must be added to its list.
 
 ## Rules from decision 0001
 

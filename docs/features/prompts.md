@@ -109,7 +109,7 @@ The core carries out what the command asked once the command has returned, in th
 | The candidate chosen is no longer among those matching | A message names it. `accept-candidate!` is dropped, so that nothing else is answered with; `accept-input!` goes ahead |
 | The candidate chosen has moved | It is selected where it is. It is known by what it answers, so a file of the same name in another directory is another. Candidates that answer alike are told apart by their place among all of them |
 | Accepting without choosing | The input as the command left it is matched. If the command changed it, the first match is selected; otherwise the selection is the user's |
-| The command saw no candidates, because the directory was still being listed, and the listing arrived before it ended | `accept-candidate!` takes the first, as `RET` pressed then would |
+| The command saw no candidates, because the directory was still being listed, and the listing arrived before it ended | `accept-candidate!` takes the first, as `RET` pressed then would. The owner decided on 2026-11-28 that it should |
 | `prompt!` and an accept | `There is already a prompt`, as without the accept, which goes ahead |
 | `save!` | The input has no file, which is said; the accept goes ahead |
 | An accept refused, or one that goes into a directory | The prompt stays, and `run-command!` runs in it |

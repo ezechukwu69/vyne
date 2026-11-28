@@ -40,7 +40,7 @@ helpers! {
     Context::buffer_names => "buffer-names", "buffers", "cx",
         "Return the names of the open buffers, oldest first.",
         "(message! cx (car (buffer-names cx)))";
-    Context::show_buffer => "%show-buffer!", "buffers", "cx name",
+    Context::show_buffer => "%show-buffer!", "internal", "cx name",
         "Show the buffer of a name in the window, without asking the display function: see display-buffer. It happens after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.",
         "(%show-buffer! cx \"*scratch*\")";
     Context::buffer_id => "buffer-id", "buffers", "cx name",
@@ -124,7 +124,7 @@ helpers! {
     Context::discard_recovery => "discard-recovery!", "files", "cx",
         "Remove the text an earlier run kept for the buffer's file.",
         "(discard-recovery! cx)";
-    Context::prompt => "%prompt!", "prompts", "cx label command candidates",
+    Context::prompt => "%prompt!", "internal", "cx label command candidates",
         "Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.",
         "(%prompt! cx \"Colour: \" \"pick-colour\" (list (list \"red\")))";
     Context::prompt_text => "prompt-text!", "prompts", "cx label command initial",
@@ -152,7 +152,7 @@ helpers! {
         "Select a candidate of the prompt the command was run in, by its index in the list prompt-candidates gives, after the command's edits and its other requests. The candidate chosen is selected even if it has moved, as the edits may have it do; if it is no longer among those matching, the command says so and a following accept-candidate! does nothing. If a command asks twice, the last one counts. An index that is not in the list is an error, as is running outside a prompt.",
         "(if (prompt-selected cx) (select-candidate! cx 0) #f)";
     Context::accept_candidate => "accept-candidate!", "prompts", "cx",
-        "Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.",
+        "Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the first of it is taken, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.",
         "(if (prompt-candidates cx) (accept-candidate! cx) #f)";
     Context::accept_input => "accept-input!", "prompts", "cx",
         "Answer the prompt the command was run in with its input as it is, whatever is selected, as minibuffer-accept-input does, after the command's edits and its other requests. A prompt that requires one of its candidates says No match unless the input is one. Of this and accept-candidate!, the last asked counts. Running outside a prompt is an error.",
@@ -160,7 +160,7 @@ helpers! {
     Context::command_data => "command-data", "prompts", "cx",
         "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer, or the path in the way, for a command that write-file! runs. Otherwise the list is empty.",
         "(command-data cx)";
-    Context::keep_with_prompt => "%prompt-keep!", "prompts", "cx data",
+    Context::keep_with_prompt => "%prompt-keep!", "internal", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
         "(%prompt-keep! cx (list \"notes.txt\"))";
     Context::open_file => "open-file!", "files", "cx path",

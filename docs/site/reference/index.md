@@ -6,6 +6,7 @@
 - [commands](commands.md)
 - [editing](editing.md)
 - [files](files.md)
+- [internal](internal.md)
 - [keys](keys.md)
 - [killing](killing.md)
 - [messages](messages.md)

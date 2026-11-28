@@ -304,36 +304,59 @@ fn after_a_panic_the_engine_is_new_and_still_works() {
     assert_eq!(s.heard(), ["back"]);
 }
 
-/// What Vyne's own Scheme defines without a `%` is there for users to call, so help
-/// has to describe it.
+/// What Vyne defines or registers is there to be called, whether its name begins with
+/// `%` or not, so help has to describe it.
 #[test]
-fn every_public_function_written_in_scheme_is_documented() {
-    let s = Server::new();
+fn every_function_vyne_defines_is_documented() {
+    let mut s = Server::new();
     let documented = s.scripts.documentation();
-    let sources = [
+    let scheme = [
         include_str!("../src/prelude.scm"),
         include_str!("../src/theme.scm"),
         include_str!("../src/commands.scm"),
+        include_str!("../src/internal.scm"),
     ];
-    let mut public = 0;
-    for line in sources.iter().flat_map(|source| source.lines()) {
-        let forms = ["(define ", "(define-syntax "];
-        let Some(rest) = forms.iter().find_map(|form| line.strip_prefix(form)) else {
-            continue;
-        };
-        let name = rest.trim_start_matches('(').split([' ', ')']).next();
-        let name = name.expect("a split gives at least one part");
-        if name.starts_with('%') {
+    let mut names = Vec::new();
+    for line in scheme.iter().flat_map(|source| source.lines()) {
+        if let Some(rest) = line.strip_prefix("(struct ") {
+            // The constructor, the test of the kind, and a reader for each field.
+            let mut parts = rest.split([' ', '(', ')']).filter(|part| !part.is_empty());
+            let name = parts.next().expect("a structure has a name");
+            names.extend([name.to_owned(), format!("{name}?")]);
+            names.extend(parts.map(|field| format!("{name}-{field}")));
             continue;
         }
-        public += 1;
-        let found = documented.iter().any(|function| function.name == name);
-        assert!(
-            found,
-            "{name} has no %document!, and no % to make it private"
-        );
+        let forms = ["(define ", "(define-syntax "];
+        if let Some(rest) = forms.iter().find_map(|form| line.strip_prefix(form)) {
+            let name = rest.trim_start_matches('(').split([' ', ')']).next();
+            names.push(name.expect("a split gives at least one part").to_owned());
+        }
     }
-    assert!(public > 10, "only {public} definitions were found");
+    // The helpers are registered together with their documentation; these are not.
+    let rust = [
+        include_str!("../src/runtime.rs"),
+        include_str!("../src/style.rs"),
+    ];
+    for source in rust {
+        for call in source.split("register_fn(").skip(1) {
+            let name = call.trim_start().strip_prefix('"');
+            let name = name.expect("a function is registered under a name written out");
+            names.push(name.split('"').next().expect("a closing quote").to_owned());
+        }
+    }
+    let mut functions = 0;
+    for name in names {
+        // A value that cannot be called needs no help.
+        let value = format!("(unless (function? {name}) (error \"a value\"))");
+        if let Err(error) = s.eval(&value) {
+            assert!(error.contains("a value"), "{name}: {error}");
+            continue;
+        }
+        functions += 1;
+        let found = documented.iter().any(|function| function.name == name);
+        assert!(found, "{name} has no documentation");
+    }
+    assert!(functions > 55, "only {functions} functions were found");
 }
 
 /// Every example in help runs, in a command, against some text.

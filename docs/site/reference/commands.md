@@ -36,7 +36,7 @@ Example:
 (define-command name category description example procedure)
 ```
 
-Define a command, or replace the one of its name, built-in commands included. The procedure is called with the command's context. A missing name, category, description or example is an error.
+Define a command, or replace the one of its name, built-in commands included, and return the command, which bind-key takes. The procedure is called with the command's context. A missing name, category, description or example is an error.
 
 Example:
 
@@ -51,7 +51,7 @@ Example:
 (define-helper-command name helper category description example interactive)
 ```
 
-Declare a command that runs a Rust helper of the core, which does not wait for Scheme. A missing name, category, description or example is an error; a helper the core does not have is reported by the core.
+Declare a command that runs a Rust helper of the core, which does not wait for Scheme, and return the command, which bind-key takes. A missing name, category, description or example is an error; a helper the core does not have is reported by the core.
 
 Example:
 

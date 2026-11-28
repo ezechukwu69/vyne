@@ -18,10 +18,11 @@ use crate::style;
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 4] = [
     include_str!("prelude.scm"),
     include_str!("theme.scm"),
     include_str!("commands.scm"),
+    include_str!("internal.scm"),
 ];
 
 /// What the Scheme code has declared. Only plain data: Rust keeps no Scheme values.
@@ -283,7 +284,26 @@ fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> E
     for source in SOURCES {
         engine.run(source).expect("Vyne's own Scheme loads");
     }
+    name_commands(&mut engine, declared);
     engine
+}
+
+/// Gives each of Vyne's own commands as a value under its name, for keys to be bound
+/// to, unless Scheme already has something of that name.
+fn name_commands(engine: &mut Engine, declared: &Mutex<Declared>) {
+    let names: Vec<String> = lock(declared)
+        .commands
+        .iter()
+        .map(|command| command.name.clone())
+        .collect();
+    let definitions: String = names
+        .iter()
+        .filter(|name| engine.extract_value(name).is_err())
+        .map(|name| format!("(define {name} (%command \"{name}\"))\n"))
+        .collect();
+    engine
+        .run(definitions)
+        .expect("a command's name can name its value");
 }
 
 /// Keeps a command for the core, unless part of its documentation is missing.

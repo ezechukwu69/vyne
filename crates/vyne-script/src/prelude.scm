@@ -7,42 +7,57 @@
 (%document! "define-command"
             "commands"
             "name category description example procedure"
-            "Define a command, or replace the one of its name, built-in commands included. The procedure is called with the command's context. A missing name, category, description or example is an error."
+            "Define a command, or replace the one of its name, built-in commands included, and return the command, which bind-key takes. The procedure is called with the command's context. A missing name, category, description or example is an error."
             "(define-command \"shout\" \"editing\" \"Add an exclamation mark.\" \"(shout cx)\"\n  (lambda (cx) (replace! cx (buffer-size cx) (buffer-size cx) \"!\")))")
+
+;; A command as a value, which bind-key takes beside a command's name. It holds only
+;; the name, so a key runs whatever command has the name when it is pressed. Each of
+;; Vyne's own commands is one under its name, such as undo (see runtime.rs), except
+;; newline, which is Scheme's own procedure.
+(struct %command (name))
+
+(define (%name-of command)
+  (cond [(string? command) command]
+        [(%command? command) (%command-name command)]
+        [else
+         (error "a key needs a command, such as undo, or a command's name in quotes, as for \"newline\" (Scheme's own newline is not the command), not"
+                command)]))
 
 (define (define-command name category description example procedure)
   (if (function? procedure)
       (begin
         (%declare-command! name category description example)
-        (set! %commands (hash-insert %commands name procedure)))
+        (set! %commands (hash-insert %commands name procedure))
+        (%command name))
       (error "define-command needs a procedure for" name)))
 
 (%document! "define-helper-command"
             "commands"
             "name helper category description example interactive"
-            "Declare a command that runs a Rust helper of the core, which does not wait for Scheme. A missing name, category, description or example is an error; a helper the core does not have is reported by the core."
+            "Declare a command that runs a Rust helper of the core, which does not wait for Scheme, and return the command, which bind-key takes. A missing name, category, description or example is an error; a helper the core does not have is reported by the core."
             "(define-helper-command \"forward-too\" \"forward-char\" \"movement\"\n  \"Move every cursor forward one character.\" \"a C-b M-x forward-too\" #t)")
 
 (define (define-helper-command name helper category description example interactive)
-  (%declare-helper-command! name helper category description example interactive))
+  (%declare-helper-command! name helper category description example interactive)
+  (%command name))
 
 (%document! "bind-key"
             "keys"
             "keys command"
-            "Bind a key sequence, written as in Emacs, to a command, replacing what the same sequence ran. A sequence that cannot be read is an error; one that overlaps a longer or shorter binding is reported by the core."
-            "(bind-key \"C-c u\" \"undo\")")
+            "Bind a key sequence, written as in Emacs, to a command, replacing what the same sequence ran. The command is given as itself or as its name in quotes. Each of Vyne's own commands is a value under its name, such as undo, except newline, which is Scheme's procedure: write \"newline\". For a command of your own, give what define-command returned, or the name. A name may be of a command not yet defined. The key runs whichever command has that name when it is pressed, so defining the command again changes what the key does. A sequence that cannot be read, or a command that is neither of these, is an error; a sequence that overlaps a longer or shorter binding is reported by the core."
+            "(bind-key \"C-c u\" undo)")
 
 (define (bind-key keys command)
-  (%bind-key! keys command))
+  (%bind-key! keys (%name-of command)))
 
 (%document! "bind-key-in"
             "keys"
             "keymap keys command"
-            "Bind a key sequence in a keymap other than the global one. The keys of the \"minibuffer\" keymap apply while a prompt is open, before the global ones."
-            "(bind-key-in \"minibuffer\" \"C-j\" \"minibuffer-accept\")")
+            "Bind a key sequence in a keymap other than the global one, to a command given as bind-key takes it. The keys of the \"minibuffer\" keymap apply while a prompt is open, before the global ones."
+            "(bind-key-in \"minibuffer\" \"C-j\" minibuffer-accept)")
 
 (define (bind-key-in keymap keys command)
-  (%bind-key-in! keymap keys command))
+  (%bind-key-in! keymap keys (%name-of command)))
 
 (%document! "prompt!"
             "prompts"

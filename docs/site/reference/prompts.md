@@ -2,41 +2,13 @@
 
 # Scheme functions: prompts
 
-## `%prompt!`
-
-```scheme
-(%prompt! cx label command candidates)
-```
-
-Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.
-
-Example:
-
-```scheme
-(%prompt! cx "Colour: " "pick-colour" (list (list "red")))
-```
-
-## `%prompt-keep!`
-
-```scheme
-(%prompt-keep! cx data)
-```
-
-Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.
-
-Example:
-
-```scheme
-(%prompt-keep! cx (list "notes.txt"))
-```
-
 ## `accept-candidate!`
 
 ```scheme
 (accept-candidate! cx)
 ```
 
-Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.
+Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the first of it is taken, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.
 
 Example:
 

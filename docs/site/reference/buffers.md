@@ -2,20 +2,6 @@
 
 # Scheme functions: buffers
 
-## `%show-buffer!`
-
-```scheme
-(%show-buffer! cx name)
-```
-
-Show the buffer of a name in the window, without asking the display function: see display-buffer. It happens after the command's edits and its other requests. If a command asks twice, the last one counts. A name no buffer had when the command began is an error.
-
-Example:
-
-```scheme
-(%show-buffer! cx "*scratch*")
-```
-
 ## `buffer-file`
 
 ```scheme

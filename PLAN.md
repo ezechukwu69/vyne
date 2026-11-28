@@ -362,14 +362,12 @@ of it, and the view's [tree of elements](docs/features/protocol.md#elements).
       behave is in Rust, as
       [decision 0009](docs/decisions/0009-features-in-scheme.md#consequences) records and
       the owner accepted on 2026-11-28)
-- [x] Each function Scheme is meant to call, written in Rust or Scheme, which is one
-      whose name does not begin with `%`, has a description, a category and an example
-      usage; the Scheme function reference is generated from
+- [x] Each function Vyne gives Scheme, written in Rust or Scheme, has a description, a
+      category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (the
-      [reference](docs/site/reference/index.md) for M1's functions; tests also fail for a
-      missing part and for a public function written in Scheme without documentation;
-      names beginning with `%` are internal, can still be called, and some have no
-      documentation)
+      [reference](docs/site/reference/index.md) for M1's functions, with those whose
+      names begin with `%` under [internal](docs/site/reference/internal.md); tests also
+      fail for a missing part and for a function Vyne defines without documentation)
 - [x] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)
@@ -445,14 +443,18 @@ changes, a restart, `C-x M-r` and saving restored them.
 
 None of this is an item of any milestone yet.
 
+Decided by the owner on 2026-11-28, after accepting M1, and done:
+
+- `bind-key` also takes a command itself, as in `(bind-key "C-/" undo)`, besides its
+  name ([how](docs/site/scheme.md#keys)). `newline` goes by name, being Scheme's own
+  procedure too.
+- The internal functions, whose names begin with `%`, are documented too.
+- `accept-candidate!` may take a candidate its command never saw, when a directory
+  listing arrives while the command runs ([prompts](docs/features/prompts.md)), as it
+  already did.
+
 Not decided by the owner:
 
-- Whether `bind-key` should also take a command itself, as in
-  `(bind-key "C-/" undo)`, instead of only its name.
-- Whether the internal functions, whose names begin with `%`, should be documented too.
-- Whether `accept-candidate!` may take a candidate its command never saw, when a
-  directory listing arrives while the command runs
-  ([prompts](docs/features/prompts.md)).
 - Whether to report the bugs found in Steel
   ([decision 0001](docs/decisions/0001-scheme-runtime.md)) and in
   `unicode-segmentation` ([notes](docs/features/killing.md)) to those projects.
