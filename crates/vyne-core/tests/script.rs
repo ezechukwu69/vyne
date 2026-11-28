@@ -11,6 +11,7 @@ fn definition(name: &str) -> Definition {
         name: name.to_owned(),
         description: "A command of a test.".to_owned(),
         category: "test".to_owned(),
+        example: "(example cx)".to_owned(),
         interactive: true,
     }
 }

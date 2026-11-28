@@ -38,10 +38,11 @@ command changes is one undo step; a run of typing is the exception that joins se
 
 ## Commands
 
-A command has a unique name, a description, a category, whether users are offered it
-(`interactive`) and what runs it: a Rust function or a script. Registering without a
-description or category fails. A Rust function runs inside `handle`, so it must not
-block.
+A command has a unique name, a description, a category, an example of its use, whether
+users are offered it (`interactive`) and what runs it: a Rust function or a script.
+Registering without a description, category or example fails. A Rust function runs
+inside `handle`, so it must not block. A built-in command's example is a key sequence
+that shows it at work, which a test presses; a script's is Scheme.
 
 To add a built-in command, add a row to `BUILT_IN` in `commands.rs` and to
 [the user page](../site/keys.md). A test fails if they differ.
@@ -61,8 +62,10 @@ a Rust command never waits for a script.
 | `C-g` while waiting | The session stops waiting at once: `Effect::InterruptScript`, the queue is dropped, and the outcome will be ignored |
 | The session ends | `Effect::InterruptScript` |
 
-Other sessions never wait. `C-g` does not need the script to cooperate, so it works
-even if the script cannot be interrupted.
+The core never holds back another session's input, but one thread runs all scripts, so
+other sessions' script commands wait their turn behind a slow one. `C-g` does not
+need the script to cooperate, so it frees its session even if the script cannot be
+interrupted.
 
 A `ScriptOutcome` holds changes and a selection for the snapshot it was given,
 messages, and actions (save, undo, redo, disconnect). It names no author, view or

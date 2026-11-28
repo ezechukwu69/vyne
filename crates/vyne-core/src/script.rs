@@ -70,5 +70,7 @@ pub struct Definition {
     pub name: String,
     pub description: String,
     pub category: String,
+    /// Scheme that uses it, for help.
+    pub example: String,
     pub interactive: bool,
 }

@@ -53,9 +53,15 @@ The core asks for a command with an effect and takes the outcome as an event
 | `interrupt` | `Effect::InterruptScript` | Nothing more than the call's `ScriptDone` |
 | `evaluate` | Loading code | `Event::Define`, and calls its own callback |
 
-The report callback runs on the script thread, so it should only queue the event for
-whoever owns the `Editor`. `run`, `interrupt` and `evaluate` take `&mut self`: carry out
-the core's effects in order from one place.
+What a server must keep to:
+
+- The report callback runs on the script thread. It must only queue the event for
+  whoever owns the `Editor`, and never block: use an unbounded queue.
+- Every source of events (clients, file workers, these reports) must feed one ordered
+  queue. `Define` is reported before `ScriptDone`, and a waiting key relies on that
+  order, which separate channels could reverse.
+- `run`, `interrupt` and `evaluate` take `&mut self`: carry out the core's effects in
+  order from one place.
 
 - **Commands** are kept in Scheme, in the hash table `%commands`. `define-command`
   records the documentation first, so a refused definition changes nothing. Definitions
@@ -193,6 +199,10 @@ after two tests were extended.
 - One thread runs all commands. A command that does not end delays every session's
   script commands until its own user presses `C-g`. Nothing times it out.
 - Nothing loads a user's code yet: only `evaluate` does.
+- After a panic, a built-in command that Scheme had replaced stays replaced in the core
+  but missing from the new engine. If it was `self-insert-command`, typing fails until
+  a restart. Loading user code (M2, or sooner) must rerun it for a new engine, or the
+  runtime must report what was lost so that the core restores the built-ins.
 - The documentation rule holds for helpers in the list and for commands. A function
   made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.

@@ -38,6 +38,8 @@ pub struct Command {
     pub description: String,
     /// The group it is documented under.
     pub category: String,
+    /// How it is used, shown with the description in help.
+    pub example: String,
     /// Whether it is offered to users, as with Emacs `(interactive)`.
     pub interactive: bool,
     pub run: Run,
@@ -47,7 +49,7 @@ pub struct Command {
 pub enum RegisterError {
     /// Another command has this name.
     Duplicate(String),
-    /// A name, description or category is missing.
+    /// A name, description, category or example is missing.
     Undocumented(String),
 }
 
@@ -58,7 +60,7 @@ impl fmt::Display for RegisterError {
             Self::Undocumented(name) => {
                 write!(
                     f,
-                    "command {name:?} needs a name, a description and a category"
+                    "command {name:?} needs a name, a description, a category and an example"
                 )
             }
         }
@@ -86,19 +88,26 @@ impl Registry {
             name,
             description,
             category,
+            example,
             interactive,
         } = definition;
         self.replace(Command {
             name,
             description,
             category,
+            example,
             interactive,
             run: Run::Script,
         })
     }
 
     fn replace(&mut self, command: Command) -> Result<(), RegisterError> {
-        let fields = [&command.name, &command.description, &command.category];
+        let fields = [
+            &command.name,
+            &command.description,
+            &command.category,
+            &command.example,
+        ];
         if fields.iter().any(|field| field.trim().is_empty()) {
             return Err(RegisterError::Undocumented(command.name));
         }

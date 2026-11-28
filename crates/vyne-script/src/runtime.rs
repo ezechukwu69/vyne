@@ -197,13 +197,14 @@ fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> E
                     category: category.clone(),
                     arguments: "cx".to_owned(),
                     description: description.clone(),
-                    example,
+                    example: example.clone(),
                 },
             )?;
             declared.commands.push(Definition {
                 name,
                 description,
                 category,
+                example,
                 interactive: true,
             });
             Ok::<(), String>(())

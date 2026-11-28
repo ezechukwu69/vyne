@@ -11,12 +11,24 @@ use crate::keymap::Keymap;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
 
-/// Name, category, description, code and keys of each built-in command.
-const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
+/// Name, category, description, example, code and keys.
+type BuiltIn = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    CommandFn,
+    &'static [&'static str],
+);
+
+/// Each built-in command.
+/// The example is a key sequence that shows the command at work.
+const BUILT_IN: [BuiltIn; 17] = [
     (
         SELF_INSERT,
         "editing",
         "Insert the typed text at every cursor, replacing selections.",
+        "a",
         self_insert,
         &[],
     ),
@@ -24,6 +36,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "newline",
         "editing",
         "Break the line at every cursor.",
+        "a RET b",
         newline,
         &["RET"],
     ),
@@ -31,6 +44,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "delete-backward-char",
         "editing",
         "Delete the character before every cursor, or the selections.",
+        "a b DEL",
         delete_backward,
         &["DEL"],
     ),
@@ -38,6 +52,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "delete-char",
         "editing",
         "Delete the character after every cursor, or the selections.",
+        "a b C-b C-d",
         delete_forward,
         &["C-d", "<delete>"],
     ),
@@ -45,6 +60,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "undo",
         "editing",
         "Undo your latest change in this buffer.",
+        "a C-/",
         undo,
         &["C-/", "C-_", "C-x u"],
     ),
@@ -52,6 +68,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "undo-redo",
         "editing",
         "Redo the change you last undid in this buffer.",
+        "a C-/ C-M-_",
         redo,
         &["C-M-_"],
     ),
@@ -59,6 +76,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "forward-char",
         "movement",
         "Move every cursor forward one character.",
+        "a C-b C-f",
         forward_char,
         &["C-f", "<right>"],
     ),
@@ -66,6 +84,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "backward-char",
         "movement",
         "Move every cursor back one character.",
+        "a b C-b",
         backward_char,
         &["C-b", "<left>"],
     ),
@@ -73,6 +92,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "next-line",
         "movement",
         "Move every cursor down one line.",
+        "a RET b M-< C-n",
         next_line,
         &["C-n", "<down>"],
     ),
@@ -80,6 +100,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "previous-line",
         "movement",
         "Move every cursor up one line.",
+        "a RET b C-p",
         previous_line,
         &["C-p", "<up>"],
     ),
@@ -87,6 +108,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "move-beginning-of-line",
         "movement",
         "Move every cursor to the start of its line.",
+        "a b C-a",
         line_start,
         &["C-a", "<home>"],
     ),
@@ -94,6 +116,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "move-end-of-line",
         "movement",
         "Move every cursor to the end of its line.",
+        "a b C-a C-e",
         line_end,
         &["C-e", "<end>"],
     ),
@@ -101,6 +124,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "beginning-of-buffer",
         "movement",
         "Move to the start of the buffer.",
+        "a b M-<",
         buffer_start,
         &["M-<"],
     ),
@@ -108,6 +132,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "end-of-buffer",
         "movement",
         "Move to the end of the buffer.",
+        "a M-< M->",
         buffer_end,
         &["M->"],
     ),
@@ -115,6 +140,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "save-buffer",
         "files",
         "Save the buffer to its file.",
+        "a C-x C-s",
         editor::save,
         &["C-x C-s"],
     ),
@@ -122,6 +148,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "keyboard-quit",
         "session",
         "Cancel: drop extra cursors and selections.",
+        "C-g",
         quit,
         &["C-g"],
     ),
@@ -129,6 +156,7 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
         "save-buffers-kill-client",
         "session",
         "Disconnect this client. The server keeps running.",
+        "C-x C-c",
         leave,
         &["C-x C-c"],
     ),
@@ -136,11 +164,12 @@ const BUILT_IN: [(&str, &str, &str, CommandFn, &[&str]); 17] = [
 
 pub(crate) fn registry() -> Registry {
     let mut registry = Registry::default();
-    for (name, category, description, run, _) in BUILT_IN {
+    for (name, category, description, example, run, _) in BUILT_IN {
         let command = Command {
             name: name.to_owned(),
             description: description.to_owned(),
             category: category.to_owned(),
+            example: example.to_owned(),
             // Typing runs this one; picking it from a list would insert nothing.
             interactive: name != SELF_INSERT,
             run: Run::Rust(run),
@@ -152,7 +181,7 @@ pub(crate) fn registry() -> Registry {
 
 pub(crate) fn emacs_keymap() -> Keymap {
     let mut keymap = Keymap::default();
-    for (name, _, _, _, keys) in BUILT_IN {
+    for (name, _, _, _, _, keys) in BUILT_IN {
         for keys in keys {
             keymap
                 .bind(keys, name)

@@ -462,6 +462,31 @@ fn every_command_is_documented_and_every_key_runs_one() {
     }
 }
 
+/// The example in help is a key sequence that shows the command doing something.
+#[test]
+fn every_built_in_example_runs_its_command_without_complaint() {
+    for command in Editor::new().registry().iter() {
+        let mut e = editor(&[1]);
+        open(&mut e, A, "/example", "");
+        let keys = Key::sequence(&command.example).unwrap();
+        let runs_it = e.keymap().bindings().any(|(bound, name)| {
+            name == command.name && keys.windows(bound.len()).any(|part| part == bound)
+        });
+        assert!(
+            runs_it || command.name == SELF_INSERT,
+            "{}: {}",
+            command.name,
+            command.example
+        );
+        let effects = press(&mut e, A, &command.example);
+        let complaints: Vec<_> = messages(&effects)
+            .into_iter()
+            .filter(|(_, text)| text != "Quit")
+            .collect();
+        assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
+    }
+}
+
 /// The user page lists every command with its keys.
 #[test]
 fn the_documented_keys_are_the_bound_ones() {
@@ -499,6 +524,7 @@ fn commands_can_be_added() {
         name: "shout".into(),
         description: "Add an exclamation mark.".into(),
         category: "test".into(),
+        example: "M-x shout".into(),
         interactive: true,
         run: Run::Rust(shout),
     };
@@ -507,13 +533,14 @@ fn commands_can_be_added() {
         e.registry_mut().register(command.clone()),
         Err(RegisterError::Duplicate("shout".into()))
     );
-    for field in 0..3 {
+    for field in 0..4 {
         let mut missing = command.clone();
         missing.name = "other".into();
         *[
             &mut missing.name,
             &mut missing.description,
             &mut missing.category,
+            &mut missing.example,
         ][field] = " ".into();
         assert!(matches!(
             e.registry_mut().register(missing),
@@ -545,6 +572,7 @@ fn one_command_is_one_undo_step() {
         name: "wrap".into(),
         description: "Put the buffer in parentheses.".into(),
         category: "test".into(),
+        example: "M-x wrap".into(),
         interactive: true,
         run: Run::Rust(wrap),
     };
