@@ -7,7 +7,8 @@ later phase.** Font and entire-UI configuration were added to INSTRUCTIONS.md on
 a rope for text storage like Zed's, documentation for every feature, a command
 menu of interactive functions, project search and replace, a design scheme, status
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
-display, a message area, `C-h` help and plugin-built UI without a webview.
+display, a message area, `C-h` help, plugin-built UI without a webview and theming
+with import of Neovim, Zed and Emacs themes.
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -538,6 +539,18 @@ terminal client, and a bad configuration can leave the editor unusable.
       scaling at runtime, listing installed fonts
 - [ ] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists)
+- [ ] User themes: write or change a theme in Scheme, build on another theme,
+      override single faces, and preview and switch themes live from the completion
+      interface
+- [ ] Theme import from Zed, Neovim and Emacs: each becomes an ordinary Vyne theme
+      file the user can edit, with a published mapping to Vyne's faces (including
+      syntax and terminal colours) and a report of what could not be carried over
+- [ ] Zed themes are JSON and are read directly. Neovim colour schemes (Lua or
+      Vimscript) and Emacs themes (Emacs Lisp) are programs (proposed approach: run
+      them in the user's own Neovim or Emacs, outside Vyne, and read the resulting
+      colours; ask first, because this runs third-party code)
+- [ ] Imported themes keep their author and licence notices; Vyne ships one only if
+      its licence allows it
 - [ ] Text area: cursor shape, colour and blink; line numbers and gutter;
       current-line highlight; wrapping; indent guides; whitespace; scrolling
 - [ ] Frame and widgets: mode line and header line contents and layout, minibuffer
@@ -557,7 +570,8 @@ come from the [design scheme](docs/design/design-scheme.md).
 **Done when:** every setting can be changed from the init file or at runtime without
 a restart; GUI and terminal clients attached to one server each apply what they
 support and say what they ignore; a broken theme or a missing font falls back to
-defaults.
+defaults; a theme from each of Zed, Neovim and Emacs imports, applies and reports
+what it dropped.
 
 ### M15 — Linting and formatting
 
@@ -738,6 +752,7 @@ delay typing.
 | Font configuration (added) | M14; groundwork in M1 |
 | Configuration of the entire UI (added) | M14; groundwork in M1 |
 | Plugin-built UI without a webview (added) | M20; groundwork in M1 |
+| Theming, with Neovim, Zed and Emacs theme import (added) | M14; groundwork in M1 |
 | Linting (added) | M5 diagnostics, M15 |
 | Formatting (added) | M5 LSP formatting, M15 |
 | Debugging (added) | M16 |
