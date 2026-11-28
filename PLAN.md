@@ -11,7 +11,8 @@ display, a message area, `C-h` help, plugin-built UI without a webview, theming
 with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
 forge integration with code review, the rule that features and modes are written
 in Scheme over a Rust core, an embedded terminal, editing files on other machines
-over SSH, and rules in Scheme for where particular buffers open. The owner has also
+over SSH, rules in Scheme for where particular buffers open, and example usage for
+every function, shown in help, with help previewed from the lists. The owner has also
 provided a design for the look and feel (section 1.10).
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
@@ -39,8 +40,9 @@ page per category at `docs/site/reference/<category>.md`. Each entry gives the n
 arguments, return value, what it does, errors, which thread may call it, and an
 example. A function is added to the reference in the same change that adds it. From M1,
 generate these pages from the documentation attached to each registered function, so
-they cannot drift from the code, and fail CI when a function has no description or
-category.
+they cannot drift from the code, and fail CI when a function has no description,
+category or example, or when its example no longer runs. The same documentation,
+examples included, is what the editor's help shows.
 
 Web pages are plain Markdown with relative links and an index at `docs/site/index.md`,
 so GitHub Pages can publish them later. Choosing a site generator and publishing are
@@ -326,8 +328,9 @@ Scheme runtime. Keep features minimal.
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
-- [ ] Each function Scheme can call has a description and a category; the Scheme
-      function reference is generated from them, and CI checks that it is current
+- [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
+      category and an example usage; the Scheme function reference is generated from
+      them, and CI checks that it is current and that the examples run
 - [ ] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in decision 0009
 - [ ] Core thread, worker pool, cancellation
@@ -396,6 +399,12 @@ dispatch path rather than bypass the registry.
       in Rust or Scheme and whether interactive or not: describe function, key,
       variable or setting, mode and symbol at point; search by name and description
       (apropos); list the keybindings in effect; jump to a definition's source
+- [ ] Help for a function shows its example usage. The form that declares a documented
+      function, for the editor's own code, users and plugins, requires one; a function
+      made with a plain `define` has none, and help says so
+- [ ] Help is previewable: in the command menu and the `C-h` lists, the highlighted
+      entry's help, with its example, is shown beside the list while moving through
+      it, without opening a help buffer or losing the place in the list
 - [ ] Help opens in a help buffer with links between entries and back and forward
 - [ ] Eldoc-like documentation at the cursor: signature and description of the Scheme
       function being typed, shown in the message area, with the full text in a
@@ -411,7 +420,8 @@ dispatch path rather than bypass the registry.
 - [ ] API version number
 
 **Done when:** every function can be found and described from `C-h`, and one without a
-description fails CI; the command menu lists exactly the functions marked interactive,
+description or without an example that runs fails CI; moving through a help list
+previews each entry's help; the command menu lists exactly the functions marked interactive,
 including ones defined or redefined at runtime, in the GUI and (from M13) the
 terminal; a menu with switches, options and actions can be defined entirely in
 Scheme; a rule in the init file changes where a buffer opens, whichever command shows
@@ -967,6 +977,7 @@ typing.
 | Eldoc-like documentation buffer (added) | M2, M5 |
 | Message area and messages buffer (added) | M1, M2 |
 | Help under `C-h` for every function (added) | M2 |
+| Example usage for every function in help, with preview (added) | Examples from M1; help and preview in M2 |
 | Project search and replace with editable results (added) | M17 |
 | Visual design scheme (added) | [Design scheme](docs/design/design-scheme.md); M14, M18 |
 | Status line and tab line (added) | M18 |

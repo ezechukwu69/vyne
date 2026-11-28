@@ -28,8 +28,9 @@ commands run is a design to be proven in M1. Supersedes the parts of
   show Scheme misses the performance budget, or as a key-press helper (below). Record
   each such exception here, with numbers once measured. A Rust helper for a hot path
   stays a named function that users can replace.
-- Every function Scheme can call, written in either language, has a description and a
-  category, and appears in the generated function reference.
+- Every function Scheme can call, written in either language, has a description, a
+  category and an example usage, and appears in the generated function reference and
+  in help.
 
 ## Key presses
 

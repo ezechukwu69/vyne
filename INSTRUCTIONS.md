@@ -40,6 +40,7 @@ with a client-server approach with multi threading support
 - [ ] Imenu for code symbols, shown in the Vertico-like command menu
 - [ ] Eldoc-like documentation buffer and a message area
 - [ ] `C-h` help to inspect all functions the editor has
+- [ ] Every function made in Scheme has an example usage that help shows, and help is previewable from its menu
 - [ ] Status line and tab line
 - [ ] Workspaces
 - [ ] Rules for where specific buffers open, configured in Scheme
