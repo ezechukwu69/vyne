@@ -1,10 +1,33 @@
-use std::process::Command;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Starts a program with its input and output piped here.
+///
+/// One at a time: macOS cannot make a pipe that is closed to other programs from the
+/// start, so one started meanwhile by another test could be given it, pass it on to
+/// a server and keep it open for as long as that runs.
+fn spawn(command: &mut Command) -> Child {
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _one = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to run the vyne binary")
+}
 
 fn vyne(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_vyne"))
-        .args(args)
-        .output()
-        .expect("failed to run the vyne binary")
+    spawn(Command::new(env!("CARGO_BIN_EXE_vyne")).args(args))
+        .wait_with_output()
+        .unwrap()
 }
 
 #[test]
@@ -22,4 +45,186 @@ fn unknown_arguments_fail_with_usage() {
     let output = vyne(&["--nope"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("usage:"));
+}
+
+/// Generous, so that a slow machine does not fail a test.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The lines of a program's output as they come, so that waiting for one can end.
+fn lines(output: impl Read + Send + 'static) -> Receiver<String> {
+    let (send, lines) = mpsc::channel();
+    thread::spawn(move || {
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        while output.read_line(&mut line).is_ok_and(|read| read > 0) {
+            if send.send(std::mem::take(&mut line)).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+/// A directory of a test's own. The server in it is stopped before it goes.
+struct Directory(PathBuf);
+
+impl Directory {
+    fn new(name: &str) -> Self {
+        let name = format!("vyne-c-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(fs::canonicalize(path).unwrap())
+    }
+
+    fn socket(&self) -> String {
+        self.0.join("run/s.sock").to_str().unwrap().to_owned()
+    }
+
+    /// Starts `vyne attach` in this directory.
+    fn follow(&self, args: &[&str]) -> Child {
+        spawn(
+            Command::new(env!("CARGO_BIN_EXE_vyne"))
+                .args(["attach", "--socket", "run/s.sock"])
+                .args(args)
+                .current_dir(&self.0),
+        )
+    }
+
+    /// Runs `vyne attach` with `input`, and returns what it prints.
+    #[track_caller]
+    fn attach(&self, args: &[&str], input: &str) -> String {
+        let mut child = self.follow(args);
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[track_caller]
+    fn stop(&self, force: bool) -> Output {
+        let socket = self.socket();
+        let mut args = vec!["stop", "--socket", &socket];
+        args.extend(force.then_some("--force"));
+        vyne(&args)
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        // Whatever the test came to, no server outlives it.
+        self.stop(true);
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
+    let d = Directory::new("session");
+    fs::write(d.0.join("notes"), "world\n").unwrap();
+    let first = d.attach(&["notes"], "text hello \nshow\n");
+    assert!(first.starts_with("session 1\n"), "{first}");
+    assert!(
+        first.contains("notes (modified)  line 1 of 2, column 6\n| hello world\n"),
+        "{first}"
+    );
+    assert!(
+        first.ends_with("detached; attach again with --session 1\n"),
+        "{first}"
+    );
+    // The server it started goes on, with the session as it was left.
+    assert!(UnixStream::connect(d.socket()).is_ok());
+    // No second server takes its place.
+    let second = vyne(&["server", "--socket", &d.socket()]);
+    assert_eq!(second.status.code(), Some(3), "{second:?}");
+    assert!(String::from_utf8_lossy(&second.stderr).contains("already listening"));
+    let refused = d.stop(false);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        why.contains("unsaved changes in notes") && why.contains("--force"),
+        "{why}"
+    );
+    assert_eq!(fs::read_to_string(d.0.join("notes")).unwrap(), "world\n");
+
+    let mut child = d.follow(&["--session", "1"]);
+    let mut stdin = child.stdin.take().unwrap();
+    let news = lines(child.stdout.take().unwrap());
+    stdin.write_all(b"show\nkey C-x C-s\n").unwrap();
+    // News arrives without more input.
+    let mut again = String::new();
+    while !again.contains("message: Wrote ") {
+        let line = news.recv_timeout(PATIENCE);
+        again.push_str(&line.unwrap_or_else(|error| panic!("{error}: {again}")));
+    }
+    assert!(again.contains("| hello world\n"), "{again}");
+    stdin.write_all(b"nonsense\nend\n").unwrap();
+    // The session over, it exits without waiting for the end of the input.
+    loop {
+        match news.recv_timeout(PATIENCE) {
+            Ok(line) => again.push_str(&line),
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(error) => panic!("{error}: {again}"),
+        }
+    }
+    assert!(child.wait().unwrap().success());
+    drop(stdin);
+    assert!(again.contains("error: not understood: nonsense"), "{again}");
+    assert!(again.ends_with("session ended\n"), "{again}");
+    assert_eq!(
+        fs::read_to_string(d.0.join("notes")).unwrap(),
+        "hello world\n"
+    );
+
+    let stopped = d.stop(false);
+    assert!(stopped.status.success(), "{stopped:?}");
+    // Its socket goes as it exits.
+    let gone = Instant::now();
+    while Path::new(&d.socket()).exists() {
+        assert!(gone.elapsed() < Duration::from_secs(30));
+        thread::sleep(Duration::from_millis(10));
+    }
+    let none = d.stop(false);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("no server at"));
+}
+
+#[test]
+fn clients_that_start_at_once_share_one_server() {
+    let d = Directory::new("race");
+    let mut sessions: Vec<String> = thread::scope(|scope| {
+        let clients: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| d.attach(&[], "end\n")))
+            .collect();
+        clients
+            .into_iter()
+            .map(|client| client.join().unwrap().lines().next().unwrap().to_owned())
+            .collect()
+    });
+    sessions.sort();
+    assert_eq!(
+        sessions,
+        ["session 1", "session 2", "session 3", "session 4"]
+    );
+}
+
+#[test]
+fn a_server_that_cannot_start_is_reported() {
+    let d = Directory::new("cannot");
+    // Something other than a directory is where the socket's directory goes.
+    fs::write(d.0.join("run"), "").unwrap();
+    let output = vyne(&["attach", "--socket", &d.socket()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(why.contains("cannot connect"), "{why}");
+
+    // A server that is started and exits at once is not waited for.
+    let socket = d.0.join("no/such/s.sock");
+    let started = Instant::now();
+    let output = vyne(&["attach", "--socket", socket.to_str().unwrap()]);
+    assert!(started.elapsed() < PATIENCE / 2);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(why.contains("no server answered"), "{why}");
 }

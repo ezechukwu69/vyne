@@ -1,13 +1,13 @@
 # State, sessions, keys and commands
 
-`crates/vyne-core`, added in M1. Nothing runs it yet: there is no server or client.
+`crates/vyne-core`, added in M1. The [server](server.md) runs it.
 
 ## The one rule
 
 `Editor::handle(event) -> effects` is how the state changes. It does no IO, starts no
 threads, reads no clock and keeps nothing in statics, so the same events always give the
-same state. The server (M1) is to own the `Editor` on its single writer thread, feed it
-events and carry out effects on workers.
+same state. The [server](server.md) owns the `Editor` on its single writer thread, feeds it
+events and carries out effects on workers.
 
 A new editor has no commands or keys: `Event::Define` and `Event::Bind` give it them.
 `registry_mut` and `keymap_mut` also change it, for commands written in Rust and for
@@ -96,8 +96,8 @@ buffer: the core takes those from the call, so a script cannot act as someone el
 - Actions follow the changes and act on the buffer the command was given, even if the
   window has since turned to another.
 - A ticket is never reused, and an outcome nobody waits for is ignored.
-- The queue has no size limit. The server should bound what a client can send while
-  its session waits.
+- The queue has no size limit here. The server bounds what a client can send while its
+  session waits.
 - A script command does not join or keep a run of vertical movement: the next
   `next-line` starts from the cursor's column.
 
@@ -129,7 +129,8 @@ stamp, or no file if there was none; if it finds otherwise it reports
 there.
 
 Whoever carries out the effects must give each read the file's canonical path, decode
-with `decode`, write with `encode` and check the expectation.
+with `decode`, write with `encode` and check the expectation; the server does
+([files](server.md#files)). `Editor::opening` names the file a session is waiting to see.
 
 ## Known gaps
 
@@ -138,14 +139,14 @@ with `decode`, write with `encode` and check the expectation.
 - A write whose outcome never arrives leaves its buffer unable to save again. Every
   `ReadFile` and `WriteFile` must be answered.
 - Buffers cannot be closed and sessions have no way to switch buffers yet.
-- `Event::Edit` trusts its sender: any author or view can be named. The server must
-  check what a client or agent may claim.
+- `Event::Edit` trusts its sender: any author or view can be named. Clients of the
+  server cannot send it; whatever lets agents send it must check what they claim.
 - A script that never answers leaves its session waiting until the user presses
   `C-g`. Nothing times it out.
 - No window splits, minibuffer, search or message history yet. Long lines are not
-  scrolled sideways here; see the server's view.
+  scrolled sideways: the server sends the part around the cursor.
 - Effects report buffers added and text changed, but not selections that moved or
-  whether a buffer is modified. The server will have to read those from the editor.
+  whether a buffer is modified. The server builds views from the editor's state instead.
 
 ## Testing
 

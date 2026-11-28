@@ -1,0 +1,680 @@
+//! The core thread, which alone holds the editor, and the connections to it.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use vyne_core::{
+    Editor, Effect, Event, Expect, FileFormat, Key, Loaded, LoadedFile, RequestId, SessionId,
+    Snapshot, WriteError, decode, encode,
+};
+use vyne_protocol::{
+    Attach, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION, View,
+    read_frame, write_frame,
+};
+use vyne_script::Runtime;
+
+use crate::files::{Cancel, FileStore, LocalFiles};
+use crate::outbox::Outbox;
+use crate::pool::Pool;
+use crate::view::view;
+
+/// Whom every connection acts for. The socket lets in only the server's owner.
+const OWNER: u64 = 1;
+/// How many requests of one client may be waiting for the core before the server
+/// stops reading from it.
+const UNTAKEN: usize = 256;
+/// How much a session can send while it waits for a command.
+const HELD: usize = 10_000;
+/// How many events the core takes before it sends views again.
+const BATCH: usize = 64;
+/// The longest line for the message area, in bytes.
+const MESSAGE: usize = 64 * 1024;
+/// How much of what a client sent is repeated in saying what was wrong with it.
+const ECHOED: usize = 80;
+/// How long a client may take to accept a message before it is given up on.
+const SENDING: Duration = Duration::from_secs(10);
+
+/// How a server is to run.
+pub struct Options {
+    pub files: Arc<dyn FileStore>,
+    /// Threads that read files, and threads that write them, so that slow reads
+    /// never hold up saving.
+    pub readers: usize,
+    pub writers: usize,
+    /// Scheme to evaluate before any client is served.
+    pub scheme: Option<String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            files: Arc::new(LocalFiles),
+            readers: 4,
+            writers: 2,
+            scheme: None,
+        }
+    }
+}
+
+type ConnectionId = u64;
+
+/// What the core thread is told.
+enum Input {
+    /// From the script runtime and the workers.
+    Event(Event),
+    Connected(ConnectionId, Connection),
+    Request {
+        connection: ConnectionId,
+        /// Or why the frame could not be read, and its number if that could.
+        frame: Result<ClientFrame, (Option<u64>, String)>,
+    },
+    /// What a connection sent cannot be followed any further.
+    Broken(ConnectionId, String),
+    /// Nothing more will come from a connection.
+    Gone(ConnectionId),
+    Stop,
+}
+
+/// Holds a client's reading thread back while the core has enough of its requests.
+#[derive(Default)]
+struct Gate {
+    /// Requests not yet taken, and whether the connection is over.
+    state: Mutex<(usize, bool)>,
+    changed: Condvar,
+}
+
+impl Gate {
+    /// Waits for room for one more request. `false` once the connection is over.
+    fn enter(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self
+            .changed
+            .wait_while(state, |(waiting, over)| *waiting >= UNTAKEN && !*over)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.0 += 1;
+        !state.1
+    }
+
+    fn leave(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.0 = state.0.saturating_sub(1);
+        self.changed.notify_all();
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
+        self.changed.notify_all();
+    }
+}
+
+/// Makes connections to a running server.
+#[derive(Clone)]
+pub struct Connector {
+    inputs: Sender<Input>,
+    next: Arc<AtomicU64>,
+}
+
+impl Connector {
+    /// Serves a client at the other end of a stream.
+    pub fn connect(&self, stream: UnixStream) -> io::Result<()> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let outbox = Arc::<Outbox>::default();
+        let gate = Arc::<Gate>::default();
+        let mut writer = stream.try_clone()?;
+        writer.set_write_timeout(Some(SENDING))?;
+        let connection = Connection::new(Arc::clone(&outbox), Arc::clone(&gate));
+        // Before anything it sends can arrive.
+        if self.inputs.send(Input::Connected(id, connection)).is_err() {
+            return Err(io::Error::other("the server has stopped"));
+        }
+        let sending = Arc::clone(&outbox);
+        thread::Builder::new()
+            .name("vyne-to-client".to_owned())
+            .spawn(move || {
+                while let Some(message) = sending.next() {
+                    if write_frame(&mut writer, &message).is_err() {
+                        sending.abandon();
+                    }
+                }
+                // This also ends the reading thread.
+                let _ = writer.shutdown(Shutdown::Both);
+                sending.done();
+            })?;
+        let inputs = self.inputs.clone();
+        let mut reader = stream;
+        thread::Builder::new()
+            .name("vyne-from-client".to_owned())
+            .spawn(move || {
+                receive(id, &mut reader, &gate, &inputs);
+                let _ = inputs.send(Input::Gone(id));
+            })?;
+        Ok(())
+    }
+}
+
+/// Passes a client's requests to the core until the connection ends.
+fn receive(id: ConnectionId, reader: &mut UnixStream, gate: &Gate, inputs: &Sender<Input>) {
+    /// The part of a frame that says which request could not be read.
+    #[derive(serde::Deserialize)]
+    struct Number {
+        seq: u64,
+    }
+    loop {
+        let frame = match read_frame(reader) {
+            Ok(Some(bytes)) => vyne_protocol::decode::<ClientFrame>(&bytes).map_err(|error| {
+                let seq = vyne_protocol::decode::<Number>(&bytes).ok();
+                (seq.map(|number| number.seq), error.to_string())
+            }),
+            // What follows an over-long frame cannot be found.
+            Err(error @ FrameError::TooLong(_)) => {
+                let _ = inputs.send(Input::Broken(id, error.to_string()));
+                return;
+            }
+            Ok(None) | Err(_) => return,
+        };
+        if !gate.enter() {
+            return;
+        }
+        let request = Input::Request {
+            connection: id,
+            frame,
+        };
+        if inputs.send(request).is_err() {
+            return;
+        }
+    }
+}
+
+struct Connection {
+    outbox: Arc<Outbox>,
+    gate: Arc<Gate>,
+    /// `None` until greeted, and 0 for a control connection.
+    session: Option<u64>,
+    seen: u64,
+    shown: Option<View>,
+}
+
+impl Connection {
+    fn new(outbox: Arc<Outbox>, gate: Arc<Gate>) -> Self {
+        Self {
+            outbox,
+            gate,
+            session: None,
+            seen: 0,
+            shown: None,
+        }
+    }
+}
+
+/// A server that is running.
+pub struct Server {
+    connector: Connector,
+    core: Option<JoinHandle<()>>,
+}
+
+impl Server {
+    /// Starts the editor, with its commands defined and ready to be connected to.
+    pub fn start(options: Options) -> io::Result<Self> {
+        let (inputs, receiver) = mpsc::channel();
+        let report = inputs.clone();
+        let mut runtime = Runtime::spawn(move |event| {
+            let _ = report.send(Input::Event(event));
+        })?;
+        if let Some(code) = options.scheme {
+            let (done, evaluated) = mpsc::channel();
+            runtime.evaluate(code, move |result| {
+                let _ = done.send(result);
+            });
+            evaluated
+                .recv()
+                .map_err(io::Error::other)?
+                .map_err(io::Error::other)?;
+        }
+        let core = Core {
+            editor: Editor::new(),
+            runtime,
+            files: options.files,
+            readers: Pool::new("read", options.readers)?,
+            writers: Pool::new("write", options.writers)?,
+            reads: BTreeMap::new(),
+            connections: BTreeMap::new(),
+            inputs: inputs.clone(),
+            sessions: 0,
+            stopping: false,
+        };
+        let core = thread::Builder::new()
+            .name("vyne-core".to_owned())
+            .spawn(move || core.run(&receiver))?;
+        Ok(Self {
+            connector: Connector {
+                inputs,
+                next: Arc::new(AtomicU64::new(1)),
+            },
+            core: Some(core),
+        })
+    }
+
+    pub fn connector(&self) -> Connector {
+        self.connector.clone()
+    }
+
+    pub fn connect(&self, stream: UnixStream) -> io::Result<()> {
+        self.connector.connect(stream)
+    }
+
+    /// Waits until a client stops the server, once files being written are written.
+    pub fn wait(mut self) -> io::Result<()> {
+        self.join()
+    }
+
+    /// Stops the server, whatever is unsaved.
+    pub fn stop(mut self) -> io::Result<()> {
+        let _ = self.connector.inputs.send(Input::Stop);
+        self.join()
+    }
+
+    fn join(&mut self) -> io::Result<()> {
+        match self.core.take().map(JoinHandle::join) {
+            Some(Err(_)) => Err(io::Error::other("the core thread failed")),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.core.is_some() {
+            let _ = self.connector.inputs.send(Input::Stop);
+            let _ = self.join();
+        }
+    }
+}
+
+struct Core {
+    editor: Editor,
+    runtime: Runtime,
+    files: Arc<dyn FileStore>,
+    readers: Pool,
+    writers: Pool,
+    /// The reads under way.
+    reads: BTreeMap<RequestId, Cancel>,
+    connections: BTreeMap<ConnectionId, Connection>,
+    /// For workers to report to.
+    inputs: Sender<Input>,
+    /// How many sessions there have been.
+    sessions: u64,
+    stopping: bool,
+}
+
+impl Core {
+    fn run(mut self, inputs: &Receiver<Input>) {
+        while !self.stopping {
+            let Ok(first) = inputs.recv() else { break };
+            self.take(first);
+            for _ in 1..BATCH {
+                if self.stopping {
+                    break;
+                }
+                let Ok(next) = inputs.try_recv() else { break };
+                self.take(next);
+            }
+            if !self.stopping {
+                self.show();
+            }
+        }
+        self.finish();
+    }
+
+    fn take(&mut self, input: Input) {
+        match input {
+            Input::Event(event) => {
+                if let Event::FileRead { request, .. } = &event {
+                    self.reads.remove(request);
+                }
+                self.handle(event);
+            }
+            Input::Connected(id, connection) => {
+                self.connections.insert(id, connection);
+            }
+            Input::Request { connection, frame } => {
+                let Some(found) = self.connections.get(&connection) else {
+                    return;
+                };
+                found.gate.leave();
+                match frame {
+                    Ok(frame) => self.request(connection, frame),
+                    Err((seq, text)) => self.refuse(connection, seq, text),
+                }
+            }
+            Input::Broken(id, why) => self.close(id, Some(CloseReason::Refused(why))),
+            Input::Gone(id) => self.close(id, None),
+            Input::Stop => self.stopping = true,
+        }
+    }
+
+    /// Answers a request that cannot be carried out. One that comes in place of a
+    /// greeting ends the connection.
+    fn refuse(&mut self, id: ConnectionId, seq: Option<u64>, text: String) {
+        let Some(connection) = self.connections.get_mut(&id) else {
+            return;
+        };
+        if connection.session.is_none() {
+            self.close(id, Some(CloseReason::Refused(text)));
+            return;
+        }
+        connection.seen = connection.seen.max(seq.unwrap_or(0));
+        connection.outbox.push(ServerMessage::Error { seq, text });
+    }
+
+    fn request(&mut self, id: ConnectionId, frame: ClientFrame) {
+        let ClientFrame { seq, request } = frame;
+        let Some(connection) = self.connections.get_mut(&id) else {
+            return;
+        };
+        let Some(session) = connection.session else {
+            match request {
+                Request::Hello(hello) if hello.version == VERSION => {
+                    connection.seen = seq;
+                    self.greet(id, hello.attach);
+                }
+                Request::Hello(hello) => {
+                    let why = format!("the server speaks version {VERSION}, not {}", hello.version);
+                    self.close(id, Some(CloseReason::Refused(why)));
+                }
+                _ => {
+                    let why = "the first request must be a greeting".to_owned();
+                    self.close(id, Some(CloseReason::Refused(why)));
+                }
+            }
+            return;
+        };
+        connection.seen = connection.seen.max(seq);
+        match request {
+            Request::Hello(_) => self.refuse(id, Some(seq), "already greeted".to_owned()),
+            Request::Detach => self.close(id, Some(CloseReason::Detached)),
+            Request::Shutdown { force } => self.shut_down(id, seq, force),
+            _ if session == 0 => {
+                let text = "a control connection has no session".to_owned();
+                self.refuse(id, Some(seq), text);
+            }
+            Request::End => {
+                self.close(id, Some(CloseReason::Ended));
+                self.handle(Event::SessionEnded {
+                    session: SessionId(session),
+                });
+            }
+            Request::Resize { rows } => self.handle(Event::Viewport {
+                session: SessionId(session),
+                rows: rows as usize,
+            }),
+            Request::Scroll { lines } => self.handle(Event::Scroll {
+                session: SessionId(session),
+                lines,
+            }),
+            input => match self.input(SessionId(session), input) {
+                Ok(event) => self.handle(event),
+                Err(text) => self.refuse(id, Some(seq), text),
+            },
+        }
+    }
+
+    /// The event for something a session's user did.
+    fn input(&self, session: SessionId, request: Request) -> Result<Event, String> {
+        let held = self
+            .editor
+            .session(session)
+            .map_or(0, |state| state.waiting());
+        // C-g is how to get out, so it always gets in.
+        if held >= HELD && !matches!(&request, Request::Key { key } if key == "C-g") {
+            return Err("too much is waiting for the command; C-g gives up on it".to_owned());
+        }
+        match request {
+            Request::Key { key } => match Key::sequence(&key).as_deref() {
+                Ok([key]) => Ok(Event::Key { session, key: *key }),
+                _ => {
+                    let shown = &key[..key.floor_char_boundary(ECHOED)];
+                    Err(format!("not a key: {shown:?}"))
+                }
+            },
+            Request::Text { text } => Ok(Event::Text { session, text }),
+            Request::Command { name } => Ok(Event::Invoke {
+                session,
+                command: name,
+            }),
+            Request::Open { path } => {
+                let path = PathBuf::from(path);
+                if !path.is_absolute() {
+                    return Err("the path must be absolute".to_owned());
+                }
+                Ok(Event::OpenFile { session, path })
+            }
+            other => Err(format!("{other:?} is not input")),
+        }
+    }
+
+    fn greet(&mut self, id: ConnectionId, attach: Attach) {
+        let session = match attach {
+            Attach::Control => 0,
+            Attach::New => {
+                self.sessions += 1;
+                self.handle(Event::SessionStarted {
+                    session: SessionId(self.sessions),
+                    user: OWNER,
+                });
+                self.sessions
+            }
+            Attach::Session(session) => {
+                if self.editor.session(SessionId(session)).is_none() {
+                    let why = format!("there is no session {session}");
+                    self.close(id, Some(CloseReason::Refused(why)));
+                    return;
+                }
+                if let Some(other) = self.connection_of(session) {
+                    self.close(other, Some(CloseReason::Replaced));
+                }
+                session
+            }
+        };
+        let Some(connection) = self.connections.get_mut(&id) else {
+            return;
+        };
+        connection.session = Some(session);
+        connection.outbox.push(ServerMessage::Welcome {
+            version: VERSION,
+            session,
+        });
+    }
+
+    fn connection_of(&self, session: u64) -> Option<ConnectionId> {
+        self.connections
+            .iter()
+            .find(|(_, connection)| connection.session == Some(session))
+            .map(|(&id, _)| id)
+    }
+
+    fn shut_down(&mut self, id: ConnectionId, seq: u64, force: bool) {
+        let unsaved: Vec<&str> = self
+            .editor
+            .buffers()
+            .filter(|(_, open)| open.path().is_some() && open.buffer().is_modified())
+            .map(|(_, open)| open.name())
+            .collect();
+        if unsaved.is_empty() || force {
+            self.stopping = true;
+        } else {
+            let text = format!(
+                "unsaved changes in {}; stopping must be forced to lose them",
+                unsaved.join(", ")
+            );
+            self.refuse(id, Some(seq), text);
+        }
+    }
+
+    /// Ends a connection, saying why if it can still be told. Its session remains.
+    fn close(&mut self, id: ConnectionId, reason: Option<CloseReason>) {
+        if let Some(connection) = self.connections.remove(&id) {
+            connection.gate.close();
+            match reason {
+                Some(reason) => connection.outbox.close(reason),
+                None => connection.outbox.finish(),
+            }
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        for effect in self.editor.handle(event) {
+            self.carry_out(effect);
+        }
+    }
+
+    fn carry_out(&mut self, effect: Effect) {
+        match effect {
+            Effect::ReadFile { request, path } => self.read(request, path),
+            Effect::CancelRead { request } => {
+                if let Some(cancel) = self.reads.remove(&request) {
+                    cancel.cancel();
+                }
+            }
+            Effect::WriteFile {
+                request,
+                path,
+                snapshot,
+                format,
+                expect,
+            } => self.write(request, path, snapshot, format, expect),
+            Effect::Message { session, mut text } => {
+                if let Some(id) = self.connection_of(session.0) {
+                    text.truncate(text.floor_char_boundary(MESSAGE));
+                    self.connections[&id]
+                        .outbox
+                        .push(ServerMessage::Message { text });
+                }
+            }
+            Effect::Disconnect { session } => {
+                if let Some(id) = self.connection_of(session.0) {
+                    self.close(id, Some(CloseReason::Detached));
+                }
+            }
+            Effect::RunScript(call) => self.runtime.run(*call),
+            Effect::InterruptScript { ticket } => self.runtime.interrupt(ticket),
+            // Views are taken from the editor's state.
+            Effect::Opened { .. } | Effect::Changed { .. } => {}
+            Effect::EditRejected { buffer, error } => {
+                eprintln!("vyne: an edit of buffer {} was refused: {error}", buffer.0);
+            }
+            Effect::NotDefined { error } => eprintln!("vyne: {error}"),
+            Effect::NotBound { error } => eprintln!("vyne: {error}"),
+        }
+    }
+
+    fn read(&mut self, request: RequestId, path: PathBuf) {
+        let cancel = Cancel::default();
+        self.reads.insert(request, cancel.clone());
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.readers.submit(move || {
+            if cancel.is_cancelled() {
+                return;
+            }
+            // Every read wanted is answered, even one that fails badly.
+            let result = guarded(|| load(&*files, &path, &cancel))
+                .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
+            let _ = inputs.send(Input::Event(Event::FileRead { request, result }));
+        });
+    }
+
+    fn write(
+        &mut self,
+        request: RequestId,
+        path: PathBuf,
+        snapshot: Snapshot,
+        format: FileFormat,
+        expect: Expect,
+    ) {
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.writers.submit(move || {
+            let result = guarded(|| {
+                let mut bytes = Vec::with_capacity(snapshot.text.len());
+                encode(&snapshot.text, format, &mut bytes)
+                    .map_err(|error| WriteError::Failed(error.to_string()))?;
+                files.write(&path, &bytes, expect)
+            })
+            .unwrap_or_else(|| {
+                let why = "writing it failed unexpectedly".to_owned();
+                Err(WriteError::Failed(why))
+            });
+            let _ = inputs.send(Input::Event(Event::FileWritten { request, result }));
+        });
+    }
+
+    /// Sends each client its view, if it is not what the client has.
+    fn show(&mut self) {
+        for connection in self.connections.values_mut() {
+            let Some(session) = connection.session else {
+                continue;
+            };
+            let now = view(&self.editor, SessionId(session), connection.seen);
+            if let Some(now) = now
+                && connection.shown.as_ref() != Some(&now)
+            {
+                connection
+                    .outbox
+                    .push(ServerMessage::View(Box::new(now.clone())));
+                connection.shown = Some(now);
+            }
+        }
+    }
+
+    fn finish(mut self) {
+        // Ending the sessions interrupts their scripts and gives up their reads.
+        for session in 1..=self.sessions {
+            self.handle(Event::SessionEnded {
+                session: SessionId(session),
+            });
+        }
+        let Self {
+            writers,
+            connections,
+            ..
+        } = self;
+        // Files being written are finished, so that none is left half done.
+        writers.finish();
+        for connection in connections.values() {
+            connection.gate.close();
+            connection.outbox.close(CloseReason::Stopping);
+        }
+        for connection in connections.values() {
+            connection.outbox.wait_until_done(Duration::from_secs(1));
+        }
+    }
+}
+
+/// What `job` returns, or `None` if it panicked.
+fn guarded<T>(job: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
+}
+
+fn load(files: &dyn FileStore, path: &std::path::Path, cancel: &Cancel) -> Result<Loaded, String> {
+    let (path, contents) = files.read(path, cancel)?;
+    let file = match contents {
+        None => None,
+        Some(bytes) => {
+            let (text, format) = decode(&bytes).map_err(|error| error.to_string())?;
+            Some(LoadedFile {
+                text,
+                format,
+                stamp: vyne_core::FileStamp::of(&bytes),
+            })
+        }
+    };
+    Ok(Loaded { path, file })
+}

@@ -1,0 +1,195 @@
+//! A server and clients of it for tests, over streams within the process.
+
+// Each test program uses a different part of this.
+#![allow(dead_code)]
+
+use std::fs;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use vyne_protocol::*;
+use vyne_server::{Options, Server};
+
+/// Generous, so that a slow machine does not fail a test.
+pub const LIMIT: Duration = Duration::from_secs(30);
+
+/// A directory of a test's own, removed afterwards.
+pub struct Directory(pub PathBuf);
+
+impl Directory {
+    pub fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("vyne-t-{}-{count}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        // The temporary directory may itself be reached through a link.
+        Self(fs::canonicalize(path).unwrap())
+    }
+
+    pub fn file(&self, name: &str, contents: &str) -> String {
+        let path = self.0.join(name);
+        fs::write(&path, contents).unwrap();
+        self.path(name)
+    }
+
+    pub fn path(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn server() -> Server {
+    Server::start(Options::default()).unwrap()
+}
+
+pub fn stream(server: &Server) -> UnixStream {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    server.connect(theirs).unwrap();
+    ours
+}
+
+/// A client that keeps the latest of what it was told.
+pub struct TestClient {
+    pub client: Client,
+    pub view: Option<View>,
+    /// Messages and errors not yet looked at.
+    pub said: Vec<String>,
+    pub closed: Option<CloseReason>,
+    sent: u64,
+}
+
+impl TestClient {
+    pub fn attach(server: &Server, attach: Attach) -> Result<Self, ClientError> {
+        let client = Client::greet(stream(server), attach, Capabilities::default())?;
+        let mut client = Self {
+            client,
+            view: None,
+            said: Vec::new(),
+            closed: None,
+            // The greeting was the first.
+            sent: 1,
+        };
+        if attach != Attach::Control {
+            client.settle();
+        }
+        Ok(client)
+    }
+
+    pub fn new(server: &Server) -> Self {
+        Self::attach(server, Attach::New).unwrap()
+    }
+
+    pub fn send(&mut self, request: Request) {
+        self.sent = self.client.send(request).unwrap();
+    }
+
+    fn receive(&mut self, patience: Duration) -> bool {
+        match self.client.receive(patience) {
+            Ok(ServerMessage::View(view)) => self.view = Some(*view),
+            Ok(ServerMessage::Message { text }) => self.said.push(text),
+            Ok(ServerMessage::Error { text, .. }) => self.said.push(format!("error: {text}")),
+            Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
+            Ok(other) => panic!("{other:?}"),
+            Err(ClientError::TimedOut) => return false,
+            Err(error) => panic!("{error}"),
+        }
+        true
+    }
+
+    /// Takes messages until `done` says so.
+    #[track_caller]
+    pub fn until(&mut self, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        while !done(self) {
+            let patience = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                self.receive(patience),
+                "gave up waiting; view {:?}, said {:?}",
+                self.view,
+                self.said
+            );
+        }
+    }
+
+    /// Waits until the server has taken everything sent and no command is running.
+    #[track_caller]
+    pub fn settle(&mut self) {
+        let sent = self.sent;
+        self.until(|client| {
+            let view = client.view.as_ref();
+            view.is_some_and(|view| view.seen >= sent && view.running.is_none())
+        });
+    }
+
+    /// Waits for a message that contains `text`, and forgets those before it.
+    #[track_caller]
+    pub fn hear(&mut self, text: &str) {
+        self.until(|client| client.said.iter().any(|said| said.contains(text)));
+        let at = self
+            .said
+            .iter()
+            .position(|said| said.contains(text))
+            .unwrap();
+        self.said.drain(..=at);
+    }
+
+    #[track_caller]
+    pub fn ends(&mut self) -> CloseReason {
+        self.until(|client| client.closed.is_some());
+        self.closed.clone().unwrap()
+    }
+
+    /// Presses a sequence such as `C-x C-s`.
+    pub fn press(&mut self, keys: &str) {
+        for key in keys.split_whitespace() {
+            self.send(Request::Key {
+                key: key.to_owned(),
+            });
+        }
+    }
+
+    #[track_caller]
+    pub fn run(&mut self, keys: &str) {
+        self.press(keys);
+        self.settle();
+    }
+
+    pub fn open(&mut self, path: &str) {
+        self.send(Request::Open {
+            path: path.to_owned(),
+        });
+    }
+
+    /// Opens a file and waits until the window shows it.
+    #[track_caller]
+    pub fn show(&mut self, path: &str) {
+        self.open(path);
+        let name = path.rsplit('/').next().unwrap().to_owned();
+        self.settle();
+        self.until(|client| client.window().name == name);
+    }
+
+    pub fn window(&self) -> &TextWindow {
+        let Element::Window(window) = &self.view.as_ref().expect("a view").root;
+        window
+    }
+
+    /// The lines shown, joined.
+    pub fn text(&self) -> String {
+        let lines: Vec<&str> = self
+            .window()
+            .lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect();
+        lines.join("\n")
+    }
+}

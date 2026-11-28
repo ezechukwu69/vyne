@@ -9,5 +9,9 @@ publish.workspace = true
 name = "vyne"
 path = "src/main.rs"
 
+[dependencies]
+vyne-protocol = { path = "../vyne-protocol" }
+vyne-server = { path = "../vyne-server" }
+
 [lints]
 workspace = true

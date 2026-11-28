@@ -55,8 +55,8 @@ server.
 
 The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so the
 following. This is built and tested in the [core](../features/state-machine.md#script-commands)
-and the [runtime](../features/scheme-runtime.md#running-commands); no server runs it
-yet.
+and the [runtime](../features/scheme-runtime.md#running-commands), and run by the
+[server](../features/server.md).
 
 1. A key resolves to a command name in the core. Unless a helper runs it (above), the
    core asks the script host to run it, handing over a snapshot of what it works on.

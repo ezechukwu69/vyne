@@ -1,7 +1,7 @@
 # Commands and keys
 
-**Vyne cannot be used yet:** no client exists to press these keys in. This page lists
-what the editor already does with them.
+**Vyne has no window yet.** These keys can be pressed through the
+[command-line client](running.md).
 
 The commands and keys are declared in Scheme. Typing, moving and deleting run directly
 in the editor's core so that those keys stay quick; the other commands are written in
@@ -63,6 +63,6 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 
 ## Files
 
-- Saving does not yet check whether the file has changed on disk since it was opened:
-  **such changes would be overwritten.**
+- Saving refuses to overwrite a file that another program has changed since it was
+  opened or last saved. `C-x M-s` overwrites it anyway.
 - There is no autosave or crash recovery yet.

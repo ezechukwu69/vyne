@@ -431,6 +431,14 @@ impl Editor {
         self.sessions.get(&id)
     }
 
+    /// The file being read to be shown in a session's window.
+    pub fn opening(&self, session: SessionId) -> Option<&Path> {
+        self.reads
+            .values()
+            .find(|read| read.waiting.contains(&session))
+            .map(|read| read.path.as_path())
+    }
+
     pub fn buffer(&self, id: BufferId) -> Option<&OpenBuffer> {
         self.buffers.get(&id)
     }

@@ -1,0 +1,17 @@
+[package]
+name = "vyne-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# To learn the user's number without unsafe code.
+rustix = { version = "1.1", features = ["process"] }
+serde = { version = "1.0.228", features = ["derive"] }
+vyne-core = { path = "../vyne-core" }
+vyne-protocol = { path = "../vyne-protocol" }
+vyne-script = { path = "../vyne-script" }
+
+[lints]
+workspace = true

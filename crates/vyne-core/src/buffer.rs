@@ -33,6 +33,13 @@ impl Default for Limits {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(u64);
 
+impl Version {
+    /// How many changes came before it.
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// A window or other place that has its own selection in a buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ViewId(pub u64);

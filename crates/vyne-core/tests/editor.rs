@@ -3,7 +3,7 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use common::*;
 use vyne_core::*;
@@ -293,6 +293,35 @@ fn only_the_latest_file_asked_for_takes_the_window() {
         "{after:?}"
     );
     assert!(e.handle(missing(request, "/gone")).is_empty());
+}
+
+#[test]
+fn a_session_knows_which_file_it_is_waiting_for() {
+    let mut e = editor(&[1, 2]);
+    assert_eq!(e.opening(A), None);
+    let ask = |e: &mut Editor, session, path: &str| {
+        e.handle(Event::OpenFile {
+            session,
+            path: path.into(),
+        })
+    };
+    let first = ask(&mut e, A, "/one");
+    ask(&mut e, A, "/two");
+    assert_eq!(e.opening(A), Some(Path::new("/two")));
+    assert_eq!(e.opening(B), None);
+    ask(&mut e, B, "/two");
+    assert_eq!(e.opening(B), Some(Path::new("/two")));
+    press(&mut e, B, "C-g");
+    assert_eq!(e.opening(B), None);
+    // A read replaced by a later one changes nothing when it ends.
+    let [Effect::ReadFile { request, .. }] = first[..] else {
+        panic!("{first:?}");
+    };
+    e.handle(Event::FileRead {
+        request,
+        result: Err("gone".to_owned()),
+    });
+    assert_eq!(e.opening(A), Some(Path::new("/two")));
 }
 
 #[test]

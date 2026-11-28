@@ -1,9 +1,8 @@
 # Editing
 
-**Vyne cannot be used to edit files yet.** This page describes how editing will behave,
-as already built and tested in the editor's core. Keybindings, commands and
-configuration will be added with the parts that provide them. No Scheme functions exist
-yet.
+**Vyne has no window yet.** Editing can be tried through the
+[command-line client](running.md). This page describes how it behaves; see also
+[commands and keys](keys.md) and [Scheme](scheme.md).
 
 ## Files
 

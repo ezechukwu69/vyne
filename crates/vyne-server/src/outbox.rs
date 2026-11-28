@@ -1,0 +1,177 @@
+//! What waits to be sent to one client, so that the core never waits for a client.
+
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use vyne_protocol::{CloseReason, ServerMessage};
+
+/// How many messages besides the view wait for a client that is not reading. Older
+/// ones are dropped.
+const WAITING: usize = 1000;
+
+#[derive(Default)]
+struct State {
+    queue: VecDeque<ServerMessage>,
+    /// No more will be added.
+    closed: bool,
+    /// Everything has been sent, or never will be.
+    done: bool,
+}
+
+#[derive(Default)]
+pub struct Outbox {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+impl Outbox {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn push(&self, message: ServerMessage) {
+        let mut state = self.lock();
+        if state.closed {
+            return;
+        }
+        let is_view = |message: &ServerMessage| matches!(message, ServerMessage::View(_));
+        if is_view(&message) {
+            // An older view says nothing the new one does not.
+            state.queue.retain(|waiting| !is_view(waiting));
+        } else if state.queue.iter().filter(|m| !is_view(m)).count() >= WAITING
+            && let Some(oldest) = state.queue.iter().position(|m| !is_view(m))
+        {
+            state.queue.remove(oldest);
+        }
+        state.queue.push_back(message);
+        self.changed.notify_all();
+    }
+
+    /// Adds the last message.
+    pub fn close(&self, reason: CloseReason) {
+        let mut state = self.lock();
+        if !state.closed {
+            state.queue.push_back(ServerMessage::Closed { reason });
+            state.closed = true;
+            self.changed.notify_all();
+        }
+    }
+
+    /// Adds nothing more, for a client that has said all it will. What waits is
+    /// still sent, if it will take it.
+    pub fn finish(&self) {
+        self.lock().closed = true;
+        self.changed.notify_all();
+    }
+
+    /// Drops what waits, for a connection that nothing can be sent on.
+    pub fn abandon(&self) {
+        let mut state = self.lock();
+        state.queue.clear();
+        state.closed = true;
+        self.changed.notify_all();
+    }
+
+    /// The next message to send, once there is one. `None` after the last.
+    pub fn next(&self) -> Option<ServerMessage> {
+        let mut state = self.lock();
+        while state.queue.is_empty() && !state.closed {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        state.queue.pop_front()
+    }
+
+    /// Says that sending is over.
+    pub fn done(&self) {
+        self.lock().done = true;
+        self.changed.notify_all();
+    }
+
+    /// Waits a while for sending to be over.
+    pub fn wait_until_done(&self, patience: Duration) {
+        let state = self.lock();
+        let _ = self
+            .changed
+            .wait_timeout_while(state, patience, |state| !state.done);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(message: &ServerMessage) -> String {
+        match message {
+            ServerMessage::Message { text } => text.clone(),
+            ServerMessage::View(view) => format!("view {}", view.seen),
+            other => format!("{other:?}"),
+        }
+    }
+
+    fn view(seen: u64) -> ServerMessage {
+        use vyne_protocol::{Element, Position, TextWindow, View};
+        let window = TextWindow {
+            buffer: 0,
+            name: String::new(),
+            modified: false,
+            revision: 0,
+            first_line: 0,
+            line_count: 1,
+            lines: Vec::new(),
+            cursor: Position::default(),
+            selections: Vec::new(),
+        };
+        ServerMessage::View(Box::new(View {
+            seen,
+            root: Element::Window(window),
+            running: None,
+            keys: String::new(),
+            opening: None,
+        }))
+    }
+
+    fn drain(outbox: &Outbox) -> Vec<String> {
+        outbox.close(CloseReason::Ended);
+        std::iter::from_fn(|| outbox.next())
+            .map(|message| text(&message))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_view_replaces_the_one_waiting_and_follows_what_came_before_it() {
+        let outbox = Outbox::default();
+        let say = |text: &str| ServerMessage::Message { text: text.into() };
+        outbox.push(view(1));
+        outbox.push(say("a"));
+        outbox.push(view(2));
+        outbox.push(say("b"));
+        outbox.push(view(3));
+        assert_eq!(
+            drain(&outbox),
+            ["a", "b", "view 3", "Closed { reason: Ended }"]
+        );
+        // Nothing is added after the last.
+        outbox.push(say("late"));
+        outbox.close(CloseReason::Replaced);
+        assert!(outbox.next().is_none());
+    }
+
+    #[test]
+    fn the_oldest_messages_give_way_to_new_ones() {
+        let outbox = Outbox::default();
+        outbox.push(view(1));
+        for number in 0..WAITING + 3 {
+            let text = number.to_string();
+            outbox.push(ServerMessage::Message { text });
+        }
+        let sent = drain(&outbox);
+        assert_eq!(sent.len(), WAITING + 2);
+        assert_eq!(sent[0], "view 1");
+        assert_eq!(sent[1], "3");
+        assert_eq!(sent[WAITING], (WAITING + 2).to_string());
+    }
+}

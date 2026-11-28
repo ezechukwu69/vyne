@@ -1,6 +1,6 @@
 # Text, changes, buffers and undo
 
-`crates/vyne-core`, added in M1. Nothing uses it yet: there is no server or client.
+`crates/vyne-core`, added in M1. The [server](server.md) runs the editor built on it.
 It does no IO, starts no threads and knows nothing about rendering, so it can be tested
 alone. The thread that owns a `Buffer` is meant to be the single writer
 ([plan](../../PLAN.md), section 1.3).

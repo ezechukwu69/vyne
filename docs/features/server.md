@@ -1,0 +1,115 @@
+# The server
+
+`crates/vyne-server`, added in M1. It owns the editor and serves clients, so that they can
+come and go while buffers and sessions stay. `vyne server` runs it
+([using it](../site/running.md)).
+
+## Threads
+
+| Thread | Count | Does | May block on |
+|---|---|---|---|
+| `vyne-core` | 1 | Owns the `Editor`; turns requests into events, carries out effects, builds views | Only its input queue |
+| Script thread | 1 | Runs Scheme (`vyne-script`) | Scripts |
+| Readers | 4 | Read and decode files | The file system |
+| Writers | 2 | Encode and write files | The file system |
+| From and to each client | 2 each | Read frames; send what waits | The client |
+| Listener | 1 | Accepts connections | The socket |
+
+The core thread does no IO and runs no Scheme. Everything reaches it through one queue, so
+the editor needs no locks. It takes up to 64 inputs before it sends the views that
+changed, so a burst of keys does not build a view for each.
+
+## Parts
+
+| File | Holds |
+|---|---|
+| `server.rs` | The core thread, connections, requests and effects |
+| `view.rs` | The view of a session, from the editor's state |
+| `outbox.rs` | What waits to be sent to one client |
+| `files.rs` | Reading and saving, behind the `FileStore` trait |
+| `pool.rs` | Worker threads |
+| `socket.rs` | The Unix socket |
+
+## Clients that misbehave
+
+| Problem | What happens |
+|---|---|
+| Does not read | Its writer blocks, not the core. A newer view replaces the one waiting, and old messages are dropped past 1,000. A write blocked for 10 s ends the connection |
+| Sends faster than the core takes | Past 256 requests waiting, the server stops reading from it |
+| Sends while its session waits for a command | Past 10,000 inputs held, more are refused. `C-g` always gets in |
+| Sends what cannot be decoded | An error; in place of a greeting, the connection is closed |
+| Sends an over-long frame | The connection is closed, since what follows cannot be found |
+
+A session is held by one connection at a time. A second one takes it over, and the first
+is told it was `Replaced`.
+
+## Files
+
+Effects are matched exhaustively, and every read and write is answered, even if the work
+panics: a write left unanswered would stop its buffer from ever saving again.
+
+- A file is known by its canonical path, with links followed, also when it does not exist.
+- Only regular files are opened. Reading goes in 1 MiB pieces and stops when cancelled.
+- Saving checks the file against the stamp taken when it was read or last written. A file
+  changed since is left alone, and the user is told.
+- Saving writes a new file beside the old one, syncs it and renames it over the old one,
+  keeping its permissions, so a crash leaves one of the two whole.
+- A file with other hard links, or owned by someone else, is written in place, which keeps
+  the links and the owner but is not atomic.
+- Read-only files are not written.
+
+`FileStore` is a trait so that tests can stall, fail or panic on demand, and so that
+remote files (plan, M23) have somewhere to go.
+
+## Stopping
+
+`vyne stop` is refused while a buffer with a file has unsaved changes, unless forced. The
+server then ends the sessions, finishes the writes under way, tells each client it is
+stopping and removes its socket. A signal such as `C-c` in its terminal ends it at once,
+with unsaved changes lost.
+
+## The socket
+
+`VYNE_SOCKET`, or `vyne/server.sock` under `XDG_RUNTIME_DIR`, or
+`vyne-<user id>/server.sock` under the temporary directory.
+
+- The directory must be a real directory of the user's own that nobody else can enter. The
+  server makes it with mode 0700, and both the server and `vyne`'s client check it, so that
+  nobody else can pose as the server. The socket has mode 0600.
+- A lock file beside the socket is held while a server runs. A server claims it before
+  loading anything, so one that loses a race to start exits at once, with status 3. With
+  the lock held, a socket left behind is stale and is removed.
+
+## Limits
+
+- Everyone who connects acts as one user: there are no separate identities or permissions,
+  and the socket's directory is the only protection. Peer credentials are not checked.
+- A session lasts until it is ended or the server stops. Nothing expires one, and there is
+  no way to list them.
+- A message for a session that no client is attached to is dropped.
+- There is no limit on the number of connections.
+- Reads that never return, as on a dead network file system, keep their thread. Four of
+  them stop further files from opening; editing and saving go on.
+- Saving checks and then renames, so a change made by another program between the two is
+  overwritten.
+- Saving by rename loses extended attributes and access control lists.
+- Paths must be UTF-8.
+- Nothing is autosaved: if the server dies, unsaved changes are lost.
+- Key-press latency has not been measured.
+- Linux is tested by CI only.
+
+## Adding to it
+
+- A new effect in the core fails to compile in `Core::carry_out` until it is handled. Work
+  that can block goes to a pool, behind `guarded`, and always reports back.
+- A new request goes in `message.rs` and `Core::request`. Check everything a client sends:
+  it is untrusted, though it is the owner's.
+- Test through a client over `UnixStream::pair`, as in `tests/common`.
+
+## Testing
+
+`tests/server.rs` drives the server as clients do: clients editing one file at once from
+their own threads (eight seeds), leaving and returning, takeover, stalled and panicking
+reads and writes, a script that never ends, hostile and random bytes, a client that does
+not read, stopping, and the socket's permissions. `tests/files.rs` covers saving on real
+temporary files. `crates/vyne-cli/tests/cli.rs` runs the `vyne` binary.

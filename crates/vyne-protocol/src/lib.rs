@@ -1,0 +1,19 @@
+//! What clients and the Vyne server say to each other, and how it is sent. See
+//! `docs/features/protocol.md`.
+//!
+//! It depends on nothing else of Vyne's: a client can ask only for what these
+//! messages express, whatever the editor can do inside.
+
+mod client;
+mod frame;
+mod message;
+
+pub use client::{Client, ClientError};
+pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
+pub use message::{
+    Attach, Capabilities, ClientFrame, CloseReason, Element, Hello, Line, Position, Request,
+    Selected, ServerMessage, TextWindow, View,
+};
+
+/// The version of the protocol. A server serves only clients of its version.
+pub const VERSION: u32 = 1;

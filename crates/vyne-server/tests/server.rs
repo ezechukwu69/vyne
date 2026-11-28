@@ -1,0 +1,791 @@
+//! The server as its clients see it.
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::*;
+use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_protocol::*;
+use vyne_server::*;
+
+#[test]
+fn typing_shows_in_the_view() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    assert_eq!(a.client.session(), 1);
+    assert_eq!(a.window().name, "*scratch*");
+    a.run("h i RET y o u C-a C-f");
+    assert_eq!(a.text(), "hi\nyou");
+    assert_eq!(a.window().cursor, Position { line: 1, column: 1 });
+    assert_eq!(
+        a.window().selections,
+        [Selected {
+            anchor: Position { line: 1, column: 1 },
+            head: Position { line: 1, column: 1 },
+            primary: true,
+        }]
+    );
+    assert!(a.window().modified);
+    // An unfinished sequence is shown, and an unbound one reported.
+    a.run("C-x");
+    assert_eq!(a.view.as_ref().unwrap().keys, "C-x");
+    a.run("C-t");
+    a.hear("C-x C-t is undefined");
+    a.send(Request::Text { text: "é".into() });
+    a.send(Request::Command {
+        name: "undo".into(),
+    });
+    a.settle();
+    assert_eq!(a.text(), "hi\nyou");
+}
+
+#[test]
+fn two_clients_of_one_file_stay_consistent() {
+    let d = Directory::new();
+    let path = d.file("shared", "start\n");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    let mut b = TestClient::new(&server);
+    assert_ne!(a.client.session(), b.client.session());
+    a.show(&path);
+    b.show(&path);
+    assert_eq!(a.window().buffer, b.window().buffer);
+    a.run("M-> a");
+    b.run("b");
+    b.until(|b| b.text() == "bstart\na");
+    a.until(|a| a.text() == "bstart\na");
+    assert_eq!(a.window().revision, b.window().revision);
+    // Each keeps its own cursor.
+    assert_eq!(a.window().cursor, Position { line: 1, column: 1 });
+    assert_eq!(b.window().cursor, Position { line: 0, column: 1 });
+
+    a.run("C-x C-s");
+    a.hear("Wrote");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "bstart\na");
+    b.until(|b| !b.window().modified);
+}
+
+/// A small xorshift generator, so that failures can be repeated from their seed.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % bound as u64) as usize
+    }
+}
+
+/// Three clients editing one file at once, from their own threads, reconnecting
+/// now and then: all see the same text in the end, and it is what is saved.
+#[test]
+fn clients_editing_at_once_end_up_with_the_same_text() {
+    let keys = [
+        "a", "b", "é", "RET", "DEL", "C-d", "C-f", "C-b", "C-n", "C-p", "C-a", "C-e", "M-<", "M->",
+        "C-/", "C-/", "C-M-_", "C-g",
+    ];
+    let d = Directory::new();
+    let server = Arc::new(server());
+    for seed in 1..=8 {
+        let path = d.file(&format!("f{seed}"), "one\ntwo\nthree\n");
+        let mut clients: Vec<TestClient> = (0..3)
+            .map(|_| {
+                let mut client = TestClient::new(&server);
+                client.send(Request::Resize { rows: 1000 });
+                client.show(&path);
+                client
+            })
+            .collect();
+        let workers: Vec<_> = clients
+            .drain(..)
+            .enumerate()
+            .map(|(number, mut client)| {
+                let server = Arc::clone(&server);
+                thread::spawn(move || {
+                    let mut rng = Rng::new(seed * 10 + number as u64);
+                    for _ in 0..150 {
+                        if rng.below(40) == 0 {
+                            let session = client.client.session();
+                            client.settle();
+                            drop(client);
+                            client = TestClient::attach(&server, Attach::Session(session)).unwrap();
+                        }
+                        client.press(keys[rng.below(keys.len())]);
+                    }
+                    client.settle();
+                    client
+                })
+            })
+            .collect();
+        let mut clients: Vec<TestClient> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+        // With all of them done, one more round of each shows the same state.
+        for client in &mut clients {
+            client.send(Request::Resize { rows: 999 });
+            client.send(Request::Scroll { lines: i64::MIN });
+            client.settle();
+        }
+        let text = clients[0].text();
+        for client in &mut clients {
+            assert_eq!(client.text(), text, "seed {seed}");
+        }
+        let revision = clients[0].window().revision;
+        assert!(clients.iter().all(|c| c.window().revision == revision));
+        assert!(
+            clients.iter().all(|c| c.window().line_count < 999),
+            "seed {seed}"
+        );
+        clients[0].run("C-x C-s");
+        clients[0].until(|c| !c.window().modified);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text, "seed {seed}");
+        for mut client in clients {
+            client.send(Request::End);
+            assert_eq!(client.ends(), CloseReason::Ended);
+        }
+    }
+}
+
+#[test]
+fn a_client_can_leave_and_come_back() {
+    let d = Directory::new();
+    let lines: String = (0..100).map(|n| format!("{n}\n")).collect();
+    let path = d.file("f", &lines);
+    let server = server();
+    let mut a = TestClient::new(&server);
+    let session = a.client.session();
+    a.send(Request::Resize { rows: 5 });
+    a.show(&path);
+    a.run("M-> x C-x");
+    a.send(Request::Scroll { lines: -2 });
+    a.settle();
+    let left = a.view.clone().unwrap();
+    // Asked to, cut off, and disconnected by a command.
+    a.send(Request::Detach);
+    assert_eq!(a.ends(), CloseReason::Detached);
+    let back = |server| TestClient::attach(server, Attach::Session(session)).unwrap();
+    let mut a = back(&server);
+    let mut now = a.view.clone().unwrap();
+    now.seen = left.seen;
+    assert_eq!(now, left);
+    drop(a);
+    a = back(&server);
+    assert_eq!(a.view.as_ref().unwrap().keys, "C-x");
+    a.press("C-c");
+    assert_eq!(a.ends(), CloseReason::Detached);
+    a = back(&server);
+    a.run("y");
+    assert!(a.text().ends_with("xy"), "{}", a.text());
+
+    // A second client takes the session over.
+    let mut second = back(&server);
+    assert_eq!(a.ends(), CloseReason::Replaced);
+    second.run("z");
+    assert!(second.text().ends_with("xyz"));
+
+    // Once ended there is nothing to come back to.
+    second.send(Request::End);
+    assert_eq!(second.ends(), CloseReason::Ended);
+    let refused = TestClient::attach(&server, Attach::Session(session));
+    assert!(matches!(
+        refused,
+        Err(ClientError::Refused(CloseReason::Refused(why))) if why.contains("no session")
+    ));
+}
+
+#[test]
+fn a_file_changed_elsewhere_is_not_overwritten_unasked() {
+    let d = Directory::new();
+    let path = d.file("f", "mine\r\n");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("a C-x C-s");
+    a.hear("Wrote");
+    assert_eq!(fs::read(&path).unwrap(), b"amine\r\n");
+    fs::write(&path, "theirs").unwrap();
+    a.run("b C-x C-s");
+    a.hear("changed on disk");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+    assert!(a.window().modified);
+    a.run("C-x M-s");
+    a.hear("Wrote");
+    assert_eq!(fs::read(&path).unwrap(), b"abmine\r\n");
+}
+
+/// Files whose reading or writing waits to be let go, or fails badly.
+#[derive(Default)]
+struct Awkward {
+    /// How many reads of `/unwanted` have started, and how many have then been told
+    /// that nobody wants them.
+    started: AtomicUsize,
+    given_up: AtomicUsize,
+    /// Whether to go on, and how many waits have ended.
+    gate: Mutex<(bool, usize)>,
+    changed: Condvar,
+}
+
+impl Awkward {
+    fn wait(&self) {
+        let open = self.gate.lock().unwrap();
+        let mut open = self
+            .changed
+            .wait_timeout_while(open, LIMIT, |(open, _)| !*open)
+            .unwrap()
+            .0;
+        open.1 += 1;
+        self.changed.notify_all();
+    }
+
+    fn release(&self) {
+        self.gate.lock().unwrap().0 = true;
+        self.changed.notify_all();
+    }
+
+    fn passed(&self) -> usize {
+        self.gate.lock().unwrap().1
+    }
+}
+
+impl FileStore for Awkward {
+    fn read(&self, path: &Path, cancel: &Cancel) -> Result<(PathBuf, Option<Vec<u8>>), String> {
+        match path.to_str().unwrap() {
+            "/stalls" => {
+                self.wait();
+                // Told that it is not wanted, a read says what it likes.
+                assert!(cancel.is_cancelled() || self.gate.lock().unwrap().0);
+                Ok((path.into(), Some(b"slow".to_vec())))
+            }
+            "/unwanted" => {
+                self.started.fetch_add(1, Ordering::SeqCst);
+                let deadline = Instant::now() + LIMIT;
+                while !cancel.is_cancelled() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                if cancel.is_cancelled() {
+                    self.given_up.fetch_add(1, Ordering::SeqCst);
+                }
+                Err("given up".to_owned())
+            }
+            "/panics" => panic!("a test panics"),
+            "/binary" => Ok((path.into(), Some(vec![0xff, 0xfe]))),
+            _ => Ok((path.into(), Some(b"text".to_vec()))),
+        }
+    }
+
+    fn write(
+        &self,
+        path: &Path,
+        contents: &[u8],
+        _expect: Expect,
+    ) -> Result<FileStamp, WriteError> {
+        match path.to_str().unwrap() {
+            "/panics-writing" => panic!("a test panics"),
+            _ => {
+                self.wait();
+                Ok(FileStamp::of(contents))
+            }
+        }
+    }
+}
+
+fn with(files: &Arc<Awkward>, scheme: &str) -> Server {
+    Server::start(Options {
+        files: Arc::clone(files) as Arc<dyn FileStore>,
+        readers: 2,
+        scheme: Some(scheme.to_owned()),
+        ..Options::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_stalled_read_holds_up_nobody_and_can_be_given_up() {
+    let files = Arc::<Awkward>::default();
+    let server = with(&files, "");
+    let mut a = TestClient::new(&server);
+    let mut b = TestClient::new(&server);
+    a.open("/stalls");
+    a.run("m e a n w h i l e");
+    assert_eq!(a.text(), "meanwhile");
+    assert_eq!(a.view.as_ref().unwrap().opening.as_deref(), Some("/stalls"));
+    // Another read goes on beside it.
+    b.show("/quick");
+    b.run("x");
+    assert_eq!(b.text(), "xtext");
+    a.run("C-g");
+    a.hear("Quit");
+    assert_eq!(a.view.as_ref().unwrap().opening, None);
+    files.release();
+    // The file given up on never appears, even once its read ends.
+    while files.passed() < 1 {
+        thread::sleep(Duration::from_millis(5));
+    }
+    a.show("/after");
+    assert_eq!(a.window().buffer, b.window().buffer + 1);
+    a.show("/stalls");
+    assert_eq!(a.text(), "slow");
+}
+
+#[test]
+fn a_read_nobody_wants_is_told_to_stop() {
+    let files = Arc::<Awkward>::default();
+    let server = with(&files, "");
+    let mut a = TestClient::new(&server);
+    let until = |count: &AtomicUsize, expected| {
+        let deadline = Instant::now() + LIMIT;
+        while count.load(Ordering::SeqCst) < expected {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // Quitting, and ending the session, each give a read up.
+    a.open("/unwanted");
+    until(&files.started, 1);
+    a.run("C-g");
+    until(&files.given_up, 1);
+    let mut b = TestClient::new(&server);
+    b.open("/unwanted");
+    until(&files.started, 2);
+    b.send(Request::End);
+    assert_eq!(b.ends(), CloseReason::Ended);
+    until(&files.given_up, 2);
+}
+
+#[test]
+fn a_refused_request_counts_as_taken() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    // Else a client would wait for ever to hear that it had been dealt with.
+    a.send(Request::Key {
+        key: "no key".into(),
+    });
+    a.settle();
+    a.hear("error: not a key");
+
+    // A request that could not even be read, if its number could.
+    #[derive(serde::Serialize)]
+    struct Unknown {
+        seq: u64,
+        request: &'static str,
+    }
+    let mut stream = stream(&server);
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
+    stream.write_all(&greeting(VERSION, Attach::New)).unwrap();
+    write_frame(
+        &mut stream,
+        &Unknown {
+            seq: 9,
+            request: "Dance",
+        },
+    )
+    .unwrap();
+    loop {
+        let bytes = read_frame(&mut stream).unwrap().unwrap();
+        if matches!(decode(&bytes).unwrap(), ServerMessage::View(view) if view.seen == 9) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_command_that_never_ends_holds_up_only_its_own_session() {
+    let files = Arc::<Awkward>::default();
+    let code = r#"(define-command "spin" "test" "Never end." "(spin cx)"
+                    (lambda (cx) (let loop () (loop))))
+                  (bind-key "C-t" "spin")"#;
+    let server = with(&files, code);
+    let mut a = TestClient::new(&server);
+    let mut b = TestClient::new(&server);
+    a.press("a C-t b");
+    a.until(|a| a.view.as_ref().unwrap().running.as_deref() == Some("spin"));
+    b.run("o t h e r");
+    // The cursor at the start stayed before what the other session typed there.
+    assert_eq!(b.text(), "othera");
+    a.run("C-g");
+    a.hear("Quit");
+    // What was typed while waiting is dropped, and the script thread is free.
+    a.press("C-x C-c");
+    assert_eq!(a.ends(), CloseReason::Detached);
+}
+
+#[test]
+fn what_a_session_sends_while_waiting_is_bounded() {
+    let files = Arc::<Awkward>::default();
+    let code = r#"(define-command "spin" "test" "Never end." "(spin cx)"
+                    (lambda (cx) (let loop () (loop))))
+                  (bind-key "C-t" "spin")"#;
+    let server = with(&files, code);
+    let mut a = TestClient::new(&server);
+    a.press("C-t");
+    for _ in 0..10_005 {
+        a.press("a");
+    }
+    a.hear("C-g gives up");
+    a.run("C-g b");
+    assert_eq!(a.text(), "b");
+}
+
+#[test]
+fn work_that_panics_is_reported_and_the_server_goes_on() {
+    let files = Arc::<Awkward>::default();
+    files.release();
+    let server = with(&files, "");
+    let mut a = TestClient::new(&server);
+    a.open("/panics");
+    a.hear("cannot open /panics: reading it failed unexpectedly");
+    a.open("/binary");
+    a.hear("cannot open /binary: not valid UTF-8");
+    a.show("/panics-writing");
+    a.run("a C-x C-s");
+    a.hear("cannot write /panics-writing: writing it failed unexpectedly");
+    // Both of the pool's threads still work.
+    for number in 0..6 {
+        a.show(&format!("/f{number}"));
+        a.run("a C-x C-s");
+        a.hear("Wrote");
+    }
+}
+
+#[test]
+fn stopping_waits_for_writes_and_refuses_to_lose_changes() {
+    let files = Arc::<Awkward>::default();
+    let server = with(&files, "");
+    let mut a = TestClient::new(&server);
+    a.run("s c r a t c h");
+    a.show("/f");
+    a.run("a");
+    let mut control = TestClient::attach(&server, Attach::Control).unwrap();
+    assert_eq!(control.client.session(), 0);
+    control.send(Request::Shutdown { force: false });
+    control.hear("unsaved changes in f;");
+    control.send(Request::Text { text: "x".into() });
+    control.hear("no session");
+
+    // The write is under way when the server is told to stop.
+    a.run("C-x C-s");
+    control.send(Request::Shutdown { force: true });
+    let waiting = thread::spawn(move || {
+        server.wait().unwrap();
+        Instant::now()
+    });
+    thread::sleep(Duration::from_millis(200));
+    assert!(!waiting.is_finished(), "stopped with a file half written");
+    let released = Instant::now();
+    files.release();
+    assert!(waiting.join().unwrap() >= released);
+    assert_eq!(files.passed(), 1);
+    assert_eq!(a.ends(), CloseReason::Stopping);
+    assert_eq!(control.ends(), CloseReason::Stopping);
+}
+
+#[test]
+fn nothing_but_buffers_with_files_keeps_the_server_from_stopping() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.run("a");
+    a.send(Request::Shutdown { force: false });
+    assert_eq!(a.ends(), CloseReason::Stopping);
+    server.wait().unwrap();
+}
+
+/// A connection spoken to in raw bytes. Returns what the server sends until it
+/// closes.
+fn raw(server: &Server, frames: &[Vec<u8>]) -> Vec<ServerMessage> {
+    let mut stream = stream(server);
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
+    for frame in frames {
+        // The server may already have closed.
+        if stream.write_all(frame).is_err() {
+            break;
+        }
+    }
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let mut messages = Vec::new();
+    while let Ok(Some(bytes)) = read_frame(&mut stream) {
+        messages.push(decode(&bytes).unwrap());
+    }
+    messages
+}
+
+fn framed(seq: u64, request: Request) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_frame(&mut bytes, &ClientFrame { seq, request }).unwrap();
+    bytes
+}
+
+fn greeting(version: u32, attach: Attach) -> Vec<u8> {
+    framed(
+        1,
+        Request::Hello(Hello {
+            version,
+            attach,
+            capabilities: Capabilities::default(),
+        }),
+    )
+}
+
+#[test]
+fn connections_that_do_not_greet_properly_are_refused() {
+    let server = server();
+    let refused = |frames: &[Vec<u8>], why: &str| {
+        let messages = raw(&server, frames);
+        let [
+            ServerMessage::Closed {
+                reason: CloseReason::Refused(said),
+            },
+        ] = &messages[..]
+        else {
+            panic!("{why}: {messages:?}");
+        };
+        assert!(said.contains(why), "{said}");
+    };
+    refused(&[framed(1, Request::Detach)], "greeting");
+    refused(&[greeting(VERSION + 1, Attach::New)], "speaks version");
+    refused(&[greeting(VERSION, Attach::Session(9))], "no session 9");
+    refused(&[vec![3, 0, 0, 0, 0xc1, 0xc1, 0xc1]], "unreadable");
+    refused(&[vec![0xff; 4]], "too long");
+    assert!(raw(&server, &[vec![9, 0]]).is_empty());
+    // None of them made a session.
+    assert_eq!(TestClient::new(&server).client.session(), 1);
+}
+
+/// Whatever one client sends, others are not disturbed and the server goes on.
+#[test]
+fn a_hostile_client_cannot_harm_the_others() {
+    let d = Directory::new();
+    let path = d.file("f", "safe");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let before = a.view.clone().unwrap();
+
+    let hostile = vec![
+        framed(2, greeting_again()),
+        framed(3, Request::Key { key: "".into() }),
+        framed(
+            4,
+            Request::Key {
+                key: "C-x C-s".into(),
+            },
+        ),
+        framed(
+            5,
+            Request::Key {
+                key: "C-".repeat(100_000),
+            },
+        ),
+        framed(
+            6,
+            Request::Open {
+                path: "relative".into(),
+            },
+        ),
+        framed(7, Request::Open { path: "/\0".into() }),
+        framed(
+            8,
+            Request::Command {
+                name: "no".repeat(100_000),
+            },
+        ),
+        framed(9, Request::Resize { rows: u32::MAX }),
+        framed(10, Request::Scroll { lines: i64::MIN }),
+        framed(11, Request::Resize { rows: 0 }),
+        framed(
+            0,
+            Request::Text {
+                text: "t\r\n".repeat(100_000),
+            },
+        ),
+        vec![2, 0, 0, 0, 0xc1, 0xc1],
+        framed(12, Request::Key { key: "z".into() }),
+        vec![0xff; 4],
+        framed(13, Request::Shutdown { force: true }),
+    ];
+    let mut frames = vec![greeting(VERSION, Attach::New)];
+    frames.extend(hostile);
+    let messages = raw(&server, &frames);
+    assert!(matches!(
+        messages[0],
+        ServerMessage::Welcome { session: 2, .. }
+    ));
+    let errors: Vec<(Option<u64>, &str)> = messages
+        .iter()
+        .filter_map(|message| match message {
+            ServerMessage::Error { seq, text } => Some((*seq, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    let numbers: Vec<Option<u64>> = errors.iter().map(|&(seq, _)| seq).collect();
+    assert_eq!(
+        numbers,
+        [Some(2), Some(3), Some(4), Some(5), Some(6), None],
+        "{errors:?}"
+    );
+    assert!(errors.iter().all(|(_, text)| text.len() < 200));
+    // The over-long frame ends the connection, before the order to stop.
+    assert!(
+        matches!(
+            messages.last(),
+            Some(ServerMessage::Closed { reason: CloseReason::Refused(why) })
+                if why.contains("too long")
+        ),
+        "{:?}",
+        messages.last()
+    );
+
+    // Random bytes, framed and not.
+    for seed in 1..=300 {
+        let mut rng = Rng::new(seed);
+        let mut bytes: Vec<u8> = (0..rng.below(200)).map(|_| rng.below(256) as u8).collect();
+        if rng.below(2) == 0 {
+            let mut frame = (bytes.len() as u32).to_le_bytes().to_vec();
+            frame.append(&mut bytes);
+            bytes = frame;
+        }
+        raw(&server, &[greeting(VERSION, Attach::New), bytes]);
+    }
+
+    a.send(Request::Resize { rows: 24 });
+    a.settle();
+    let now = a.view.clone().unwrap();
+    assert_eq!(now.root, before.root);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "safe");
+    assert!(a.said.is_empty(), "{:?}", a.said);
+}
+
+fn greeting_again() -> Request {
+    Request::Hello(Hello {
+        version: VERSION,
+        attach: Attach::Session(1),
+        capabilities: Capabilities::default(),
+    })
+}
+
+#[test]
+fn a_client_that_stops_reading_holds_up_nobody() {
+    let server = server();
+    let mut stuck = stream(&server);
+    stuck.write_all(&greeting(VERSION, Attach::New)).unwrap();
+    let wide = framed(
+        2,
+        Request::Text {
+            text: "w".repeat(100_000),
+        },
+    );
+    stuck.write_all(&wide).unwrap();
+    // Many views, none of them read.
+    for seq in 3..3000 {
+        let key = if seq % 2 == 0 { "C-b" } else { "C-f" };
+        let request = Request::Key { key: key.into() };
+        stuck.write_all(&framed(seq, request)).unwrap();
+    }
+    let started = Instant::now();
+    let mut a = TestClient::new(&server);
+    a.run("a b c");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // When it reads at last, it gets the state as it is now, not every step.
+    stuck.set_read_timeout(Some(LIMIT)).unwrap();
+    let mut views = 0;
+    loop {
+        let bytes = read_frame(&mut stuck).unwrap().unwrap();
+        if let ServerMessage::View(view) = decode(&bytes).unwrap() {
+            views += 1;
+            if view.seen == 2999 {
+                break;
+            }
+        }
+    }
+    assert!(views < 1000, "{views}");
+}
+
+#[test]
+fn long_lines_are_sent_in_part_around_the_cursor() {
+    let d = Directory::new();
+    let long = "é".repeat(100_000);
+    let path = d.file("f", &format!("{long}\n{long}"));
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let lines = &a.window().lines;
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|l| l.start == 0 && l.cut));
+    assert_eq!(lines[0].text.len(), LINE_BYTES);
+    a.run("C-e");
+    let lines = &a.window().lines;
+    let end = 200_000;
+    assert_eq!(a.window().cursor.column, end);
+    assert!(!lines[0].cut);
+    assert!(lines[0].start < end && end - lines[0].start <= LINE_BYTES as u64);
+    assert_eq!(lines[0].start + lines[0].text.len() as u64, end);
+    assert_eq!(lines[1].start, 0);
+}
+
+#[test]
+fn the_socket_is_the_owners_alone() {
+    let d = Directory::new();
+    let socket = d.0.join("run/server.sock");
+    let server = server();
+    let listening = listen(&socket, server.connector()).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(socket.parent().unwrap()), 0o700);
+    assert_eq!(mode(&socket), 0o600);
+    let connect = || {
+        let stream = vyne_server::connect(&socket)?;
+        Ok::<_, std::io::Error>(Client::greet(stream, Attach::New, Capabilities::default()))
+    };
+    // A client does not talk to a server where others could have put one.
+    let exposed = socket.parent().unwrap();
+    fs::set_permissions(exposed, fs::Permissions::from_mode(0o755)).unwrap();
+    let refused = connect().map(|_| ()).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    fs::set_permissions(exposed, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(connect().unwrap().unwrap().session(), 1);
+    // A second server leaves the first alone.
+    let second = Server::start(Options::default()).unwrap();
+    let taken = listen(&socket, second.connector()).map(|_| ()).unwrap_err();
+    assert!(taken.to_string().contains("already listening"), "{taken}");
+    assert!(connect().unwrap().is_ok());
+    drop(listening);
+    assert!(!socket.exists());
+    assert!(connect().is_err());
+    // A socket left by a server that died is taken over.
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    assert!(socket.exists());
+    let listening = listen(&socket, second.connector()).unwrap();
+    assert!(connect().unwrap().is_ok());
+    drop(listening);
+
+    // Anything else in its place is left alone.
+    fs::write(&socket, "keep").unwrap();
+    assert!(listen(&socket, second.connector()).is_err());
+    assert_eq!(fs::read_to_string(&socket).unwrap(), "keep");
+
+    // A directory others can enter, and a link to a directory, are refused.
+    let open = d.0.join("open");
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(listen(&open.join("s.sock"), second.connector()).is_err());
+    std::os::unix::fs::symlink(socket.parent().unwrap(), d.0.join("link")).unwrap();
+    assert!(listen(&d.0.join("link/s.sock"), second.connector()).is_err());
+}
+
+#[test]
+fn scheme_that_does_not_load_stops_the_start() {
+    let result = Server::start(Options {
+        scheme: Some("(".to_owned()),
+        ..Options::default()
+    });
+    assert!(result.is_err());
+}

@@ -305,44 +305,52 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
-- [ ] Buffers with ropes, versions, transactions, multiple selections, undo
-      (built and tested in `vyne-core`, with undo per author; no server or client
-      uses it yet: [notes](docs/features/text-model.md))
+- [x] Buffers with ropes, versions, transactions, multiple selections, undo per
+      author (the server runs them; no command adds a second cursor yet:
+      [notes](docs/features/text-model.md))
 - [x] Text module over `ropey` 2: undo stores edits, and the file's line ending
       style is preserved
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
-      ([decision 0002](docs/decisions/0002-gpui.md))
-- [ ] State machine, command registry, explicit command context (built and tested in
-      `vyne-core` with commands in Rust; no server runs it yet:
-      [notes](docs/features/state-machine.md))
+      ([decision 0002](docs/decisions/0002-gpui.md)) (partly: by line; a position
+      within a line is not yet kept)
+- [x] State machine, command registry, explicit command context
+      ([notes](docs/features/state-machine.md))
 - [x] Scheme runtime in `vyne-script`: carry the patched Steel crates, follow the
       host rules of [decision 0001](docs/decisions/0001-scheme-runtime.md) and run its
-      heap soak as a test ([notes](docs/features/scheme-runtime.md); the editor does
-      not use the runtime yet)
-- [ ] Commands run in Scheme on a script thread, as in
+      heap soak as a test ([notes](docs/features/scheme-runtime.md))
+- [x] Commands run in Scheme on a script thread, as in
       [decision 0009](docs/decisions/0009-features-in-scheme.md): later keys wait,
-      `C-g` interrupts, and a script cannot choose its author (built and tested between
-      `vyne-core` and `vyne-script`; no server runs it yet)
-- [ ] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
-      the command (built and tested; no server runs it yet)
+      `C-g` interrupts, and a script cannot choose its author
+- [x] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
+      the command
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
-      selections, prompts, search, files and interface elements
+      selections, prompts, search, files and interface elements (partly: reading and
+      changing the text and selections, messages, undo, saving and disconnecting;
+      nothing for windows, prompts, search, other buffers or interface elements)
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
-      (the commands and keys there are so far; no modes or theme yet)
+      (partly: the commands and keys there are so far; no modes or theme yet)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (in place for
-      the [functions there are so far](docs/site/reference/index.md))
+      the [functions there are so far](docs/site/reference/index.md); stays open while
+      M1 adds more)
 - [ ] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in decision 0009
-- [ ] Core thread, worker pool, cancellation
-- [ ] Server, protocol, CLI attach, headless test client
-- [ ] Renderer-neutral view and input messages, with client capability declaration
+- [x] Core thread, worker pool, cancellation
+      ([notes](docs/features/server.md))
+- [x] Server, protocol, CLI attach, headless test client
+      ([server](docs/features/server.md), [protocol](docs/features/protocol.md),
+      [using it](docs/site/running.md))
+- [x] Renderer-neutral view and input messages, with client capability declaration
+      (a client declares them; the server does not act on them while there is only one
+      kind of element)
 - [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
-      hard-coded in a client (groundwork for M14)
+      hard-coded in a client (groundwork for M14) (partly: views carry no fonts,
+      colours or sizes; there are no faces or settings yet)
 - [ ] The view protocol has room for a versioned, extensible tree of UI elements,
-      with clients declaring which kinds they support (groundwork for M20)
+      with clients declaring which kinds they support (groundwork for M20) (partly: a
+      versioned protocol with a root element; it cannot yet hold a tree)
 - [ ] GPUI client that draws text windows, cursors and interface elements; window
       splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
       (section 1.10)
@@ -350,7 +358,8 @@ Scheme runtime. Keep features minimal.
       so that the display rules of M2 apply to all of them
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start
-- [ ] Open, edit, save; basic Emacs keys
+- [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
+      client, where a file is opened by an `open` line; `C-x C-f` needs the minibuffer)
 - [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
@@ -364,6 +373,11 @@ Multiple selections come now because Helix editing depends on them.
 **Done when:** Vyne can edit its own source; two clients attached to one server stay
 consistent; a client can disconnect and reattach without losing state; randomized
 concurrent-edit tests pass; the latency budget holds with a stalled worker.
+
+So far, tested through the server: clients of one file stay consistent, including
+random edits by three at once; a client reattaches with its state; other sessions go
+on while a read stalls or a command never ends. Latency is not yet measured, and
+editing Vyne's own source has not been tried.
 
 ### M2 — Scheme, modes and keymaps
 

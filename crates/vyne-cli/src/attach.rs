@@ -1,0 +1,384 @@
+//! `vyne attach`: a client with no window, which does what lines of input say and
+//! prints what it is told. A terminal interface comes later (plan, M13).
+
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vyne_protocol::{
+    Attach, Capabilities, Client, ClientError, CloseReason, Element, Request, ServerMessage, View,
+};
+
+use crate::TAKEN;
+
+const HELP: &str = "\
+key KEYS      Press keys written as in Emacs, such as: key C-x C-s
+text TEXT     Enter text
+run NAME      Run a command
+open PATH     Show a file
+resize ROWS   Set how many lines the window shows
+scroll LINES  Scroll down, or up if negative
+show          Print the window
+detach        Disconnect and keep the session (as does the end of input)
+end           End the session
+help          Print this";
+
+/// How long a server just started has to listen.
+const STARTING: Duration = Duration::from_secs(30);
+/// How long to wait for the effect of a line before reading the next, which may be
+/// the `key C-g` that is needed to get one.
+const EFFECT: Duration = Duration::from_secs(2);
+/// How often to look for news while waiting for input.
+const IDLE: Duration = Duration::from_millis(50);
+
+/// What a line of input asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    Send(Vec<Request>),
+    Show,
+    Help,
+}
+
+fn read(line: &str, directory: &Path) -> Result<Line, String> {
+    let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let one = |request| Ok(Line::Send(vec![request]));
+    let number = |text: &str| format!("not a number: {text}");
+    match (verb, rest) {
+        ("key", keys) if !keys.trim().is_empty() => Ok(Line::Send(
+            keys.split_whitespace()
+                .map(|key| Request::Key {
+                    key: key.to_owned(),
+                })
+                .collect(),
+        )),
+        ("text", text) if !text.is_empty() => one(Request::Text {
+            text: text.to_owned(),
+        }),
+        ("run", name) if !name.trim().is_empty() => one(Request::Command {
+            name: name.trim().to_owned(),
+        }),
+        ("open", path) if !path.is_empty() => one(open(&directory.join(path))?),
+        ("resize", rows) => one(Request::Resize {
+            rows: rows.trim().parse().map_err(|_| number(rows))?,
+        }),
+        ("scroll", lines) => one(Request::Scroll {
+            lines: lines.trim().parse().map_err(|_| number(lines))?,
+        }),
+        ("show", "") => Ok(Line::Show),
+        ("help", "") => Ok(Line::Help),
+        ("detach", "") => one(Request::Detach),
+        ("end", "") => one(Request::End),
+        _ => Err(format!("not understood: {line} (try help)")),
+    }
+}
+
+fn open(path: &Path) -> Result<Request, String> {
+    let path = path
+        .to_str()
+        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+    Ok(Request::Open {
+        path: path.to_owned(),
+    })
+}
+
+/// The window, as text.
+fn window(view: &View) -> String {
+    let Element::Window(window) = &view.root;
+    let modified = if window.modified { " (modified)" } else { "" };
+    let mut shown = format!(
+        "{}{modified}  line {} of {}, column {}",
+        window.name,
+        window.cursor.line + 1,
+        window.line_count,
+        window.cursor.column,
+    );
+    for line in &window.lines {
+        let before = if line.start > 0 { "…" } else { "" };
+        let after = if line.cut { "…" } else { "" };
+        shown.push_str(&format!("\n| {before}{}{after}", printable(&line.text)));
+    }
+    if let Some(path) = &view.opening {
+        shown.push_str(&format!("\nopening {}", printable(path)));
+    }
+    if let Some(command) = &view.running {
+        shown.push_str(&format!("\nwaiting for {command}"));
+    }
+    if !view.keys.is_empty() {
+        shown.push_str(&format!("\n{}-", view.keys));
+    }
+    shown
+}
+
+/// Text that cannot command the terminal it is printed on.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\t' {
+                char::REPLACEMENT_CHARACTER
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Connects to the server at `socket`, starting one if none is there.
+fn connect(socket: &Path) -> Result<UnixStream, String> {
+    let failed = |what: &str, error: io::Error| format!("{what}: {error}");
+    match vyne_server::connect(socket) {
+        Ok(stream) => return Ok(stream),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(error) => return Err(failed("cannot connect", error)),
+    }
+    // The server says what goes wrong here, once nobody sees its terminal. Its
+    // directory does not exist the first time, and the server must make it.
+    let log = socket.with_extension("log");
+    let log_file = socket
+        .parent()
+        .filter(|directory| directory.is_dir())
+        .and_then(|_| {
+            let mut options = OpenOptions::new();
+            options.create(true).append(true).mode(0o600);
+            options.open(&log).ok()
+        });
+    let mut server = std::env::current_exe()
+        .and_then(|vyne| {
+            Command::new(vyne)
+                .arg("server")
+                .arg("--socket")
+                .arg(socket)
+                .current_dir("/")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(log_file.map_or_else(Stdio::null, Stdio::from))
+                // So that interrupting this program leaves the server running.
+                .process_group(0)
+                .spawn()
+        })
+        .map_err(|e| failed("cannot start a server", e))?;
+    let deadline = Instant::now() + STARTING;
+    loop {
+        // Seen before connecting, so that no server is missed that this one made
+        // way for.
+        let gave_up = matches!(
+            server.try_wait(),
+            Ok(Some(status)) if status.code() != Some(TAKEN.into())
+        );
+        if let Ok(stream) = vyne_server::connect(socket) {
+            return Ok(stream);
+        }
+        if gave_up || Instant::now() > deadline {
+            let _ = server.kill();
+            return Err(format!(
+                "no server answered at {}; see {} or run `vyne server`",
+                socket.display(),
+                log.display()
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The lines of standard input, read by a thread so that waiting for them does not
+/// hold up what the server says.
+fn input() -> Result<mpsc::Receiver<io::Result<String>>, String> {
+    let (send, lines) = mpsc::sync_channel(0);
+    thread::Builder::new()
+        .name("vyne-input".to_owned())
+        .spawn(move || {
+            for line in io::stdin().lock().lines() {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(lines)
+}
+
+struct Attached {
+    client: Client,
+    view: Option<View>,
+    closed: Option<CloseReason>,
+    sent: u64,
+}
+
+impl Attached {
+    /// Takes messages until what was sent has had its effect, the connection has
+    /// closed or the patience is spent, printing what is said.
+    fn settle(&mut self, patience: Duration, out: &mut impl Write) -> Result<(), String> {
+        let deadline = Instant::now() + patience;
+        while self.closed.is_none() {
+            let settled = self.view.as_ref().is_some_and(|view| {
+                view.seen >= self.sent && view.running.is_none() && view.opening.is_none()
+            });
+            let left = if settled {
+                // Whatever else has arrived already.
+                Duration::ZERO
+            } else {
+                deadline.saturating_duration_since(Instant::now())
+            };
+            let said = |out: &mut dyn Write, text: String| {
+                writeln!(out, "{text}").map_err(|error| error.to_string())
+            };
+            match self.client.receive(left) {
+                Ok(ServerMessage::View(view)) => self.view = Some(*view),
+                Ok(ServerMessage::Message { text }) => {
+                    said(out, format!("message: {}", printable(&text)))?;
+                }
+                Ok(ServerMessage::Error { text, .. }) => {
+                    said(out, format!("error: {}", printable(&text)))?;
+                }
+                Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
+                Ok(ServerMessage::Welcome { .. }) => {}
+                Err(ClientError::TimedOut) => break,
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, request: Request) -> Result<(), String> {
+        self.sent = self
+            .client
+            .send(request)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+}
+
+pub fn attach(socket: &Path, session: Option<u64>, file: Option<PathBuf>) -> Result<(), String> {
+    let directory = std::env::current_dir().map_err(|error| error.to_string())?;
+    let file = file.map(|file| open(&directory.join(file))).transpose()?;
+    let attach = session.map_or(Attach::New, Attach::Session);
+    let client = Client::greet(connect(socket)?, attach, Capabilities::default())
+        .map_err(|error| error.to_string())?;
+    let mut out = io::stdout().lock();
+    let say = |out: &mut dyn Write, text: &str| {
+        writeln!(out, "{text}").map_err(|error| error.to_string())
+    };
+    say(&mut out, &format!("session {}", client.session()))?;
+    let mut attached = Attached {
+        client,
+        view: None,
+        closed: None,
+        sent: 1,
+    };
+    attached.settle(EFFECT, &mut out)?;
+    if let Some(open) = file {
+        attached.send(open)?;
+        attached.settle(EFFECT, &mut out)?;
+    }
+    let lines = input()?;
+    while attached.closed.is_none() {
+        let line = match lines.recv_timeout(IDLE) {
+            Ok(line) => line.map_err(|error| error.to_string())?,
+            Err(RecvTimeoutError::Timeout) => {
+                // What happens meanwhile is said at once.
+                attached.settle(Duration::ZERO, &mut out)?;
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        if line.is_empty() {
+            continue;
+        }
+        match read(&line, &directory) {
+            Ok(Line::Send(requests)) => {
+                for request in requests {
+                    attached.send(request)?;
+                }
+                attached.settle(EFFECT, &mut out)?;
+            }
+            Ok(Line::Show) => {
+                // A file may have arrived since the last line.
+                attached.settle(EFFECT, &mut out)?;
+                if let Some(view) = &attached.view {
+                    say(&mut out, &window(view))?;
+                }
+            }
+            Ok(Line::Help) => say(&mut out, HELP)?,
+            Err(error) => say(&mut out, &format!("error: {error}"))?,
+        }
+    }
+    if attached.closed.is_none() {
+        attached.send(Request::Detach)?;
+        // Nothing but the connection closing settles this.
+        attached.sent = u64::MAX;
+        attached.settle(STARTING, &mut out)?;
+    }
+    let how = match attached.closed {
+        Some(CloseReason::Detached) => format!(
+            "detached; attach again with --session {}",
+            attached.client.session()
+        ),
+        Some(CloseReason::Ended) => "session ended".to_owned(),
+        Some(CloseReason::Replaced) => "another client took the session".to_owned(),
+        Some(CloseReason::Stopping) => "the server is stopping".to_owned(),
+        Some(CloseReason::Refused(why)) => return Err(format!("disconnected: {why}")),
+        None => return Ok(()),
+    };
+    say(&mut out, &how)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_of_input_become_requests() {
+        let directory = Path::new("/here");
+        let sent = |line| match read(line, directory) {
+            Ok(Line::Send(requests)) => requests,
+            other => panic!("{line}: {other:?}"),
+        };
+        let key = |key: &str| Request::Key { key: key.into() };
+        assert_eq!(sent("key C-x  C-s"), [key("C-x"), key("C-s")]);
+        let text = |text: &str| Request::Text { text: text.into() };
+        assert_eq!(sent("text  two  words "), [text(" two  words ")]);
+        let run = |name: &str| Request::Command { name: name.into() };
+        assert_eq!(sent("run undo "), [run("undo")]);
+        let open = |path: &str| Request::Open { path: path.into() };
+        assert_eq!(sent("open a b"), [open("/here/a b")]);
+        assert_eq!(sent("open /there"), [open("/there")]);
+        assert_eq!(sent("resize 5"), [Request::Resize { rows: 5 }]);
+        assert_eq!(sent("scroll -5"), [Request::Scroll { lines: -5 }]);
+        assert_eq!(sent("detach"), [Request::Detach]);
+        assert_eq!(sent("end"), [Request::End]);
+        assert_eq!(read("show", directory), Ok(Line::Show));
+        assert_eq!(read("help", directory), Ok(Line::Help));
+        for wrong in [
+            "key",
+            "key  ",
+            "text",
+            "run",
+            "open",
+            "resize x",
+            "resize -1",
+            "scroll",
+            "show me",
+            "quit",
+        ] {
+            assert!(read(wrong, directory).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn control_characters_are_not_printed() {
+        assert_eq!(
+            printable("a\u{1b}[2J\tb\u{9b}\r"),
+            "a\u{fffd}[2J\tb\u{fffd}\u{fffd}"
+        );
+    }
+}

@@ -5,8 +5,8 @@ Maintainer notes for `crates/vyne-script`. The choice of Steel and its risks are
 [decision 0009](../decisions/0009-features-in-scheme.md).
 
 **State:** the crate runs commands written in Scheme for the editor's core, with a first
-set of Rust helpers, and declares Vyne's own commands and keys. **No program uses it
-yet:** there is no server.
+set of Rust helpers, and declares Vyne's own commands and keys. The [server](server.md)
+runs it.
 
 ## Parts
 
