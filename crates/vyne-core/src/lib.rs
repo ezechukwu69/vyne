@@ -22,6 +22,7 @@ pub use buffer::{
 };
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
+pub use commands::helper_names;
 pub use editor::{
     BufferId, Context, Editor, Effect, Event, OpenBuffer, RequestId, SELF_INSERT, Session,
     SessionId, Window,
@@ -30,6 +31,6 @@ pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
-pub use script::{Action, Definition, ScriptCall, ScriptOutcome, Ticket};
+pub use script::{Action, Binding, Definition, Runs, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
 pub use text::Text;

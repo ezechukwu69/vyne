@@ -325,10 +325,11 @@ Scheme runtime. Keep features minimal.
       `C-g` interrupts, and a script cannot choose its author (built and tested between
       `vyne-core` and `vyne-script`; no server runs it yet)
 - [ ] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
-      the command
+      the command (built and tested; no server runs it yet)
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
+      (the commands and keys there are so far; no modes or theme yet)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (in place for

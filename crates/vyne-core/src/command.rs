@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
+use crate::commands;
 use crate::editor::Context;
-use crate::script::Definition;
+use crate::script::{Definition, Runs};
 
 /// Why a command did nothing, in words for the message area.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,11 +52,14 @@ pub enum RegisterError {
     Duplicate(String),
     /// A name, description, category or example is missing.
     Undocumented(String),
+    /// A definition names a Rust helper that does not exist.
+    NoHelper(String),
 }
 
 impl fmt::Display for RegisterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoHelper(name) => write!(f, "there is no helper named {name:?}"),
             Self::Duplicate(name) => write!(f, "command {name:?} already exists"),
             Self::Undocumented(name) => {
                 write!(
@@ -82,7 +86,7 @@ impl Registry {
         self.replace(command)
     }
 
-    /// Adds a script's command, in place of any other with its name.
+    /// Adds a command a script declares, in place of any other with its name.
     pub fn define(&mut self, definition: Definition) -> Result<(), RegisterError> {
         let Definition {
             name,
@@ -90,14 +94,22 @@ impl Registry {
             category,
             example,
             interactive,
+            runs,
         } = definition;
+        let run = match runs {
+            Runs::Script => Run::Script,
+            Runs::Helper(helper) => match commands::helper(&helper) {
+                Some(run) => Run::Rust(run),
+                None => return Err(RegisterError::NoHelper(helper)),
+            },
+        };
         self.replace(Command {
             name,
             description,
             category,
             example,
             interactive,
-            run: Run::Script,
+            run,
         })
     }
 

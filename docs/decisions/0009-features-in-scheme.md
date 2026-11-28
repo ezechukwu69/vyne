@@ -56,7 +56,7 @@ server.
 The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so the
 following. This is built and tested in the [core](../features/state-machine.md#script-commands)
 and the [runtime](../features/scheme-runtime.md#running-commands); no server runs it
-yet, and the built-in commands are still Rust.
+yet.
 
 1. A key resolves to a command name in the core. Unless a helper runs it (above), the
    core asks the script host to run it, handing over a snapshot of what it works on.
@@ -79,7 +79,11 @@ yet, and the built-in commands are still Rust.
 
 - The Scheme runtime moves from M2 to the start of M1, with the patched `steel-core`
   that decision 0001 requires.
-- The built-in commands written in Rust are to be rewritten in Scheme.
+- Vyne's commands and keys are declared in Scheme (`commands.scm`). Twelve, those of
+  typing, moving and deleting, run Rust helpers: the key-press exception above. With
+  them stays the column that vertical movement aims for, which a script command cannot
+  set. Undo, redo, save, quit and disconnect are written in Scheme and so can be
+  delayed as any Scheme command can. The latency of both kinds is not yet measured.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it. Key-press latency must be measured, both through helpers and through

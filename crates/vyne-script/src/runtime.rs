@@ -8,20 +8,24 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use steel::rvals::IntoSteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{Definition, Event, ScriptCall, Ticket};
+use vyne_core::{Binding, Definition, Event, Key, Runs, ScriptCall, Ticket};
 
 use crate::context::Context;
 use crate::documentation::Documentation;
 use crate::helpers;
 use crate::host::{JobError, JobId, ScriptThread};
 
-const PRELUDE: &str = include_str!("prelude.scm");
+/// What every engine loads, in order: what Scheme defines things with, then Vyne's
+/// own commands and keys.
+const SOURCES: [&str; 2] = [include_str!("prelude.scm"), include_str!("commands.scm")];
 
 /// What the Scheme code has declared. Only plain data: Rust keeps no Scheme values.
 #[derive(Default)]
 struct Declared {
     /// Commands the core has not been told of.
     commands: Vec<Definition>,
+    /// Keys the core has not been told of.
+    bindings: Vec<Binding>,
     /// Every function documented from Scheme, by name.
     functions: BTreeMap<String, Documentation>,
 }
@@ -36,7 +40,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 type Report = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// The script side of the editor. It reports to the core with events: the commands
-/// scripts define, then the outcome of each call.
+/// scripts define and the keys they bind, then the outcome of each call.
 pub struct Runtime {
     thread: ScriptThread,
     /// The job of each call not yet reported.
@@ -53,7 +57,7 @@ impl Runtime {
     }
 
     /// As [`Runtime::spawn`], with more helpers: `extend` is given each new engine
-    /// before the prelude is loaded.
+    /// before any Scheme is loaded.
     pub fn spawn_with(
         mut extend: impl FnMut(&mut Engine) + Send + 'static,
         report: impl Fn(Event) + Send + Sync + 'static,
@@ -67,7 +71,7 @@ impl Runtime {
             declared,
             report: Arc::new(report),
         };
-        // This also tells the core of any commands the prelude has.
+        // This also tells the core of the built-in commands and keys.
         let (ready, started) = mpsc::channel();
         runtime.evaluate(String::new(), move |result| {
             let _ = ready.send(result);
@@ -152,14 +156,24 @@ impl Runtime {
     }
 }
 
+/// Tells the core of commands and keys declared since it was last told.
 fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
-    let definitions = std::mem::take(&mut lock(declared).commands);
+    let (definitions, bindings) = {
+        let mut declared = lock(declared);
+        (
+            std::mem::take(&mut declared.commands),
+            std::mem::take(&mut declared.bindings),
+        )
+    };
     if !definitions.is_empty() {
         report(Event::Define { definitions });
     }
+    if !bindings.is_empty() {
+        report(Event::Bind { bindings });
+    }
 }
 
-/// A new engine. Whatever an earlier one declared went with it.
+/// A new engine. Whatever an earlier one declared and had not reported went with it.
 fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> Engine {
     *lock(declared) = Declared::default();
     let mut engine = Engine::new();
@@ -189,31 +203,70 @@ fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> E
     engine.register_fn(
         "%declare-command!",
         move |name: String, category: String, description: String, example: String| {
-            let mut declared = lock(&theirs);
-            document(
-                &mut declared,
-                Documentation {
-                    name: name.clone(),
-                    category: category.clone(),
-                    arguments: "cx".to_owned(),
-                    description: description.clone(),
-                    example: example.clone(),
+            declare(
+                &mut lock(&theirs),
+                Definition {
+                    name,
+                    description,
+                    category,
+                    example,
+                    interactive: true,
+                    runs: Runs::Script,
                 },
-            )?;
-            declared.commands.push(Definition {
-                name,
-                description,
-                category,
-                example,
-                interactive: true,
-            });
-            Ok::<(), String>(())
+            )
         },
     );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-helper-command!",
+        move |name: String,
+              helper: String,
+              category: String,
+              description: String,
+              example: String,
+              interactive: bool| {
+            declare(
+                &mut lock(&theirs),
+                Definition {
+                    name,
+                    description,
+                    category,
+                    example,
+                    interactive,
+                    runs: Runs::Helper(helper),
+                },
+            )
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%bind-key!", move |keys: String, command: String| {
+        Key::sequence(&keys).map_err(|error| error.to_string())?;
+        lock(&theirs).bindings.push(Binding { keys, command });
+        Ok::<(), String>(())
+    });
 
     extend(&mut engine);
-    engine.run(PRELUDE).expect("the prelude loads");
+    for source in SOURCES {
+        engine.run(source).expect("Vyne's own Scheme loads");
+    }
     engine
+}
+
+/// Keeps a command for the core, unless part of its documentation is missing.
+fn declare(declared: &mut Declared, command: Definition) -> Result<(), String> {
+    let missing = [
+        ("name", &command.name),
+        ("category", &command.category),
+        ("description", &command.description),
+        ("example", &command.example),
+    ]
+    .into_iter()
+    .find(|(_, text)| text.trim().is_empty());
+    if let Some((part, _)) = missing {
+        return Err(format!("{:?} needs a {part}", command.name));
+    }
+    declared.commands.push(command);
+    Ok(())
 }
 
 fn document(declared: &mut Declared, function: Documentation) -> Result<(), String> {

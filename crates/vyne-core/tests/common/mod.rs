@@ -10,9 +10,64 @@ use vyne_core::*;
 pub const A: SessionId = SessionId(1);
 pub const B: SessionId = SessionId(2);
 
+/// The keys the tests press. Vyne's own are bound in Scheme, which the core does not
+/// have; `vyne-script` tests those.
+const KEYS: [(&str, &str); 25] = [
+    ("RET", "newline"),
+    ("DEL", "delete-backward-char"),
+    ("C-d", "delete-char"),
+    ("<delete>", "delete-char"),
+    ("C-/", "undo"),
+    ("C-_", "undo"),
+    ("C-x u", "undo"),
+    ("C-M-_", "undo-redo"),
+    ("C-f", "forward-char"),
+    ("<right>", "forward-char"),
+    ("C-b", "backward-char"),
+    ("<left>", "backward-char"),
+    ("C-n", "next-line"),
+    ("<down>", "next-line"),
+    ("C-p", "previous-line"),
+    ("<up>", "previous-line"),
+    ("C-a", "move-beginning-of-line"),
+    ("<home>", "move-beginning-of-line"),
+    ("C-e", "move-end-of-line"),
+    ("<end>", "move-end-of-line"),
+    ("M-<", "beginning-of-buffer"),
+    ("M->", "end-of-buffer"),
+    ("C-x C-s", "save-buffer"),
+    ("C-g", "keyboard-quit"),
+    ("C-x C-c", "save-buffers-kill-client"),
+];
+
+/// An editor with every command the core can run itself, under Emacs keys.
+pub fn fresh() -> Editor {
+    let mut editor = Editor::new();
+    let definitions = helper_names()
+        .map(|name| Definition {
+            name: name.to_owned(),
+            description: "A command of the tests.".to_owned(),
+            category: "test".to_owned(),
+            example: "C-g".to_owned(),
+            interactive: name != SELF_INSERT,
+            runs: Runs::Helper(name.to_owned()),
+        })
+        .collect();
+    let bindings = KEYS
+        .iter()
+        .map(|&(keys, command)| Binding {
+            keys: keys.to_owned(),
+            command: command.to_owned(),
+        })
+        .collect();
+    assert!(editor.handle(Event::Define { definitions }).is_empty());
+    assert!(editor.handle(Event::Bind { bindings }).is_empty());
+    editor
+}
+
 /// An editor with one session per given user, numbered from one.
 pub fn editor(users: &[u64]) -> Editor {
-    let mut editor = Editor::new();
+    let mut editor = fresh();
     for (index, &user) in users.iter().enumerate() {
         let session = SessionId(index as u64 + 1);
         let effects = editor.handle(Event::SessionStarted { session, user });

@@ -1,0 +1,300 @@
+//! Vyne's own commands and keys, as `commands.scm` declares them.
+
+mod common;
+
+use common::*;
+use vyne_core::*;
+use vyne_script::steel::steel_vm::register_fn::RegisterFn;
+
+/// The commands that must not wait for Scheme: those of keys pressed while writing.
+const KEY_PRESS: [&str; 12] = [
+    "self-insert-command",
+    "newline",
+    "delete-backward-char",
+    "delete-char",
+    "forward-char",
+    "backward-char",
+    "next-line",
+    "previous-line",
+    "move-beginning-of-line",
+    "move-end-of-line",
+    "beginning-of-buffer",
+    "end-of-buffer",
+];
+
+#[test]
+fn every_command_is_documented_and_every_key_runs_one() {
+    let s = Server::new();
+    let registry = s.editor.registry();
+    for command in registry.iter() {
+        assert!(command.description.ends_with('.'), "{}", command.name);
+        assert_eq!(command.interactive, command.name != SELF_INSERT);
+        let rust = matches!(command.run, Run::Rust(_));
+        assert_eq!(
+            rust,
+            KEY_PRESS.contains(&command.name.as_str()),
+            "{}",
+            command.name
+        );
+    }
+    // Every helper the core has is declared, or replaced by Scheme.
+    for helper in helper_names() {
+        assert!(registry.get(helper).is_some(), "{helper}");
+    }
+    for (keys, command) in s.editor.keymap().bindings() {
+        assert!(registry.get(command).is_some(), "{keys:?} runs {command}");
+    }
+}
+
+/// The user page lists every command with its keys.
+#[test]
+fn the_documented_keys_are_the_bound_ones() {
+    let page = include_str!("../../../docs/site/keys.md");
+    let s = Server::new();
+    for command in s.editor.registry().iter() {
+        let mut keys: Vec<String> = s
+            .editor
+            .keymap()
+            .bindings()
+            .filter(|&(_, bound)| bound == command.name)
+            .map(|(keys, _)| {
+                let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
+                format!("`{}`", keys.join(" "))
+            })
+            .collect();
+        keys.sort();
+        let row = format!(
+            "| `{}` | {} | {} |",
+            command.name,
+            keys.join(", "),
+            command.description
+        );
+        assert!(page.contains(&row), "docs/site/keys.md lacks:\n{row}");
+    }
+}
+
+/// The example in help is a key sequence that shows the command doing something.
+#[test]
+fn every_built_in_example_runs_its_command_without_complaint() {
+    let commands: Vec<Command> = Server::new().editor.registry().iter().cloned().collect();
+    for command in commands {
+        let mut s = Server::new();
+        s.open(A, "/example", "");
+        let keys = Key::sequence(&command.example).unwrap();
+        let runs_it = s.editor.keymap().bindings().any(|(bound, name)| {
+            name == command.name && keys.windows(bound.len()).any(|part| part == bound)
+        });
+        assert!(
+            runs_it || command.name == SELF_INSERT,
+            "{}: {}",
+            command.name,
+            command.example
+        );
+        for key in keys {
+            s.send(Event::Key { session: A, key });
+            s.settle();
+        }
+        let complaints: Vec<String> = s.heard().into_iter().filter(|t| t != "Quit").collect();
+        assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
+    }
+}
+
+/// An editor whose commands are all the core's own helpers, under the same keys.
+fn in_rust(scheme: &Editor) -> Editor {
+    let mut editor = Editor::new();
+    let definitions = scheme
+        .registry()
+        .iter()
+        .map(|command| Definition {
+            name: command.name.clone(),
+            description: command.description.clone(),
+            category: command.category.clone(),
+            example: command.example.clone(),
+            interactive: command.interactive,
+            runs: Runs::Helper(command.name.clone()),
+        })
+        .collect();
+    let bindings = scheme
+        .keymap()
+        .bindings()
+        .map(|(keys, command)| {
+            let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
+            Binding {
+                keys: keys.join(" "),
+                command: command.to_owned(),
+            }
+        })
+        .collect();
+    assert!(editor.handle(Event::Define { definitions }).is_empty());
+    assert!(editor.handle(Event::Bind { bindings }).is_empty());
+    for session in [A, B] {
+        let user = session.0;
+        editor.handle(Event::SessionStarted { session, user });
+    }
+    editor
+}
+
+/// What a user of session A can see after an event, apart from the script's part.
+fn seen(editor: &Editor, effects: &[Effect]) -> String {
+    let window = editor.session(A).unwrap().window();
+    let buffer = editor.buffer(window.buffer).unwrap().buffer();
+    let outward: Vec<String> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Message { session, text } => Some(format!("{session:?} {text}")),
+            Effect::WriteFile { snapshot, .. } => Some(format!("write {:?}", snapshot.text)),
+            Effect::Disconnect { session } => Some(format!("leave {session:?}")),
+            _ => None,
+        })
+        .collect();
+    format!(
+        "{:?} {:?} {} {outward:?}",
+        buffer.text(),
+        buffer.selection(window.view),
+        buffer.is_modified()
+    )
+}
+
+/// A small xorshift generator, so that failures can be repeated from their seed.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % bound as u64) as usize
+    }
+}
+
+/// The commands written in Scheme do what the core's own do.
+#[test]
+fn scheme_commands_match_the_rust_ones() {
+    let keys = [
+        "C-/", "C-/", "C-_", "C-x u", "C-M-_", "C-M-_", "C-x C-s", "C-g", "C-g", "C-x C-c", "a",
+        "b", "é", "RET", "DEL", "C-b", "C-f", "C-p", "C-a",
+    ];
+    let mut s = Server::new();
+    let (mut compared, mut ran) = (0, 0);
+    for seed in 1..=60_u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        // One server, since starting an engine takes a while; a new editor each time.
+        let template = std::mem::replace(&mut s.editor, Editor::new());
+        let mut rust = in_rust(&template);
+        s.editor = in_rust(&template);
+        let definitions = template
+            .registry()
+            .iter()
+            .filter(|command| matches!(command.run, Run::Script))
+            .map(|command| Definition {
+                name: command.name.clone(),
+                description: command.description.clone(),
+                category: command.category.clone(),
+                example: command.example.clone(),
+                interactive: command.interactive,
+                runs: Runs::Script,
+            })
+            .collect();
+        s.editor.handle(Event::Define { definitions });
+        let path = format!("/file-{seed}");
+        if rng.below(2) == 0 {
+            for editor in [&mut rust, &mut s.editor] {
+                open(editor, A, &path, "one\ntwo\n");
+                open(editor, B, &path, "one\ntwo\n");
+            }
+        }
+        for step in 0..120 {
+            let context = format!("seed {seed} step {step}");
+            let events = match rng.below(12) {
+                // The other user types, which can be in the way of an undo.
+                0 => vec![Event::Text {
+                    session: B,
+                    text: "z".to_owned(),
+                }],
+                // Several cursors and selections.
+                1 => vec![selections(&rust, &mut rng)],
+                _ => Key::sequence(keys[rng.below(keys.len())])
+                    .unwrap()
+                    .into_iter()
+                    .map(|key| Event::Key { session: A, key })
+                    .collect(),
+            };
+            for event in events {
+                let expected = rust.handle(event.clone());
+                let mut effects = s.editor.handle(event);
+                if let Some(Effect::RunScript(call)) = effects.first() {
+                    s.scripts.run((**call).clone());
+                    let report = s.reports.recv_timeout(LIMIT).expect("a script answers");
+                    effects = s.editor.handle(report);
+                    ran += 1;
+                }
+                answer_writes(&mut rust, &expected);
+                answer_writes(&mut s.editor, &effects);
+                assert_eq!(
+                    seen(&s.editor, &effects),
+                    seen(&rust, &expected),
+                    "{context}"
+                );
+                compared += 1;
+            }
+        }
+        s.editor = template;
+    }
+    assert!(compared > 5000 && ran > 2000, "{compared} {ran}");
+}
+
+fn answer_writes(editor: &mut Editor, effects: &[Effect]) {
+    for effect in effects {
+        if let Effect::WriteFile { request, .. } = effect {
+            editor.handle(Event::FileWritten {
+                request: *request,
+                result: Ok(()),
+            });
+        }
+    }
+}
+
+fn selections(editor: &Editor, rng: &mut Rng) -> Event {
+    let window = editor.session(A).unwrap().window();
+    let buffer = editor.buffer(window.buffer).unwrap().buffer();
+    let len = buffer.text().len();
+    let count = 1 + rng.below(3);
+    let ranges = (0..count)
+        .map(|_| {
+            let a = buffer.text().floor_char_boundary(rng.below(len + 1));
+            let b = buffer.text().floor_char_boundary(rng.below(len + 1));
+            SelectionRange::new(a, b)
+        })
+        .collect();
+    let transaction = Transaction {
+        view: Some(window.view),
+        selection: Selection::new(ranges, rng.below(count)),
+        ..Transaction::new(buffer.version(), ChangeSet::default(), Origin::user(0))
+    };
+    Event::Edit {
+        buffer: window.buffer,
+        transaction,
+    }
+}
+
+/// A user's replacement for a built-in command is lost with the engine, and the
+/// built-in one comes back.
+#[test]
+fn a_new_engine_restores_the_built_in_commands() {
+    let mut s = Server::with(|engine| {
+        engine.register_fn("explode!", || -> usize { panic!("a test panics") });
+    });
+    s.command(SELF_INSERT, "C-c r", "(message! cx \"mine\")");
+    s.command("boom", "C-t", "(explode!)");
+    s.run("a");
+    assert_eq!(s.heard(), ["mine"]);
+    s.run("C-t");
+    s.heard();
+    // The first key after finds the command gone; the core is then told.
+    s.run("b");
+    let heard = s.heard();
+    assert!(heard[0].contains("no longer has the command"), "{heard:?}");
+    s.run("c");
+    assert_eq!(s.text(), "c");
+    assert!(s.heard().is_empty());
+}

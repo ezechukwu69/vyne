@@ -448,69 +448,57 @@ fn leaving_and_ending_sessions() {
 }
 
 #[test]
-fn every_command_is_documented_and_every_key_runs_one() {
-    let e = Editor::new();
-    for command in e.registry().iter() {
-        assert!(command.description.ends_with('.'), "{}", command.name);
-        assert_eq!(command.interactive, command.name != SELF_INSERT);
-    }
-    for (keys, command) in e.keymap().bindings() {
-        assert!(
-            e.registry().get(command).is_some(),
-            "{keys:?} runs {command}"
-        );
-    }
+fn definitions_and_bindings_that_do_not_work_are_refused() {
+    let mut e = editor(&[1]);
+    let definition = Definition {
+        name: "fly".into(),
+        description: "Fly.".into(),
+        category: "test".into(),
+        example: "C-c f".into(),
+        interactive: true,
+        runs: Runs::Helper("flight".into()),
+    };
+    let effects = e.handle(Event::Define {
+        definitions: vec![definition],
+    });
+    let [Effect::NotDefined { ref error }] = effects[..] else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(*error, RegisterError::NoHelper("flight".into()));
+    assert!(e.registry().get("fly").is_none());
+
+    // The first binding stands, and so do those after the refused one.
+    let binding = |keys: &str, command: &str| Binding {
+        keys: keys.into(),
+        command: command.into(),
+    };
+    let effects = e.handle(Event::Bind {
+        bindings: vec![
+            binding("C-c a", "newline"),
+            binding("C-c a b", "newline"),
+            binding("C-c", "newline"),
+            binding("nonsense-", "newline"),
+            binding("C-c c", "newline"),
+        ],
+    });
+    assert_eq!(effects.len(), 3, "{effects:?}");
+    assert!(effects.iter().all(|e| matches!(e, Effect::NotBound { .. })));
+    typed(&mut e, A, "x");
+    press(&mut e, A, "C-c a C-c c");
+    assert_eq!(text(&e, A), "x\n\n");
 }
 
-/// The example in help is a key sequence that shows the command doing something.
+/// A key may run a command nobody has defined, which says so.
 #[test]
-fn every_built_in_example_runs_its_command_without_complaint() {
-    for command in Editor::new().registry().iter() {
-        let mut e = editor(&[1]);
-        open(&mut e, A, "/example", "");
-        let keys = Key::sequence(&command.example).unwrap();
-        let runs_it = e.keymap().bindings().any(|(bound, name)| {
-            name == command.name && keys.windows(bound.len()).any(|part| part == bound)
-        });
-        assert!(
-            runs_it || command.name == SELF_INSERT,
-            "{}: {}",
-            command.name,
-            command.example
-        );
-        let effects = press(&mut e, A, &command.example);
-        let complaints: Vec<_> = messages(&effects)
-            .into_iter()
-            .filter(|(_, text)| text != "Quit")
-            .collect();
-        assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
-    }
-}
-
-/// The user page lists every command with its keys.
-#[test]
-fn the_documented_keys_are_the_bound_ones() {
-    let page = include_str!("../../../docs/site/keys.md");
-    let e = Editor::new();
-    for command in e.registry().iter() {
-        let mut keys: Vec<String> = e
-            .keymap()
-            .bindings()
-            .filter(|&(_, bound)| bound == command.name)
-            .map(|(keys, _)| {
-                let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
-                format!("`{}`", keys.join(" "))
-            })
-            .collect();
-        keys.sort();
-        let row = format!(
-            "| `{}` | {} | {} |",
-            command.name,
-            keys.join(", "),
-            command.description
-        );
-        assert!(page.contains(&row), "docs/site/keys.md lacks:\n{row}");
-    }
+fn a_key_bound_to_no_command_says_so() {
+    let mut e = editor(&[1]);
+    e.handle(Event::Bind {
+        bindings: vec![Binding {
+            keys: "C-t".into(),
+            command: "later".into(),
+        }],
+    });
+    assert!(said(&press(&mut e, A, "C-t"), A, "no command named later"));
 }
 
 #[test]
@@ -782,7 +770,7 @@ fn random_events_keep_the_state_sound() {
     let (mut writes_done, mut reads_done, mut matched, mut changes_seen) = (0, 0, 0, 0);
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
-        let mut e = Editor::new();
+        let mut e = fresh();
         let mut log = Vec::new();
         let mut effects_log = String::new();
         let mut disk: BTreeMap<PathBuf, String> = BTreeMap::new();
@@ -948,7 +936,7 @@ fn random_events_keep_the_state_sound() {
                 }
             }
         }
-        let mut replay = Editor::new();
+        let mut replay = fresh();
         let replayed: String = log
             .into_iter()
             .map(|event| format!("{:?}\n", replay.handle(event)))

@@ -1,142 +1,12 @@
 //! Commands written in Scheme, run for the core as a server would.
 
+mod common;
+
 use std::sync::mpsc;
-use std::time::Duration;
 
+use common::*;
 use vyne_core::*;
-use vyne_script::Runtime;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
-
-/// Generous, so that a slow machine fails only when something is stuck.
-const LIMIT: Duration = Duration::from_secs(60);
-
-const A: SessionId = SessionId(1);
-const B: SessionId = SessionId(2);
-
-/// The editor and its scripts, wired as a server wires them.
-struct Server {
-    editor: Editor,
-    scripts: Runtime,
-    reports: mpsc::Receiver<Event>,
-    /// Lines for the message areas not yet looked at.
-    said: Vec<(SessionId, String)>,
-}
-
-impl Server {
-    fn new() -> Self {
-        Self::with(|_| {})
-    }
-
-    fn with(
-        extend: impl FnMut(&mut vyne_script::steel::steel_vm::engine::Engine) + Send + 'static,
-    ) -> Self {
-        let (sender, reports) = mpsc::channel();
-        let scripts = Runtime::spawn_with(extend, move |event| {
-            let _ = sender.send(event);
-        })
-        .unwrap();
-        let mut server = Self {
-            editor: Editor::new(),
-            scripts,
-            reports,
-            said: Vec::new(),
-        };
-        for session in [A, B] {
-            server.send(Event::SessionStarted {
-                session,
-                user: session.0,
-            });
-        }
-        server
-    }
-
-    /// Gives the core an event and carries out what it asks.
-    fn send(&mut self, event: Event) {
-        for effect in self.editor.handle(event) {
-            match effect {
-                Effect::RunScript(call) => self.scripts.run(*call),
-                Effect::InterruptScript { ticket } => self.scripts.interrupt(ticket),
-                Effect::Message { session, text } => self.said.push((session, text)),
-                Effect::NotDefined { error } => panic!("{error}"),
-                _ => {}
-            }
-        }
-    }
-
-    /// Takes reports until no session waits for a script.
-    fn settle(&mut self) {
-        while [A, B].into_iter().any(|session| self.waiting(session)) {
-            let report = self.reports.recv_timeout(LIMIT).expect("a script answers");
-            self.send(report);
-        }
-    }
-
-    fn waiting(&self, session: SessionId) -> bool {
-        let state = self.editor.session(session);
-        state.is_some_and(|state| state.running_command().is_some())
-    }
-
-    /// Evaluates code, and passes on the commands it defines.
-    fn eval(&mut self, code: &str) -> Result<(), String> {
-        let (sender, done) = mpsc::channel();
-        self.scripts.evaluate(code.to_owned(), move |result| {
-            sender.send(result).unwrap();
-        });
-        let result = done.recv_timeout(LIMIT).expect("the code ends");
-        while let Ok(report) = self.reports.try_recv() {
-            self.send(report);
-        }
-        result
-    }
-
-    /// Defines a command with this body.
-    fn define(&mut self, name: &str, body: &str) {
-        self.eval(&format!(
-            "(define-command \"{name}\" \"test\" \"A command of a test.\" \"({name} cx)\"
-               (lambda (cx) {body}))"
-        ))
-        .unwrap();
-    }
-
-    /// Defines a command with this body, and binds it to a key.
-    fn command(&mut self, name: &str, key: &str, body: &str) {
-        self.define(name, body);
-        self.editor.keymap_mut().bind(key, name).unwrap();
-    }
-
-    fn press(&mut self, session: SessionId, keys: &str) {
-        for key in Key::sequence(keys).unwrap() {
-            self.send(Event::Key { session, key });
-        }
-    }
-
-    fn enter(&mut self, session: SessionId, text: &str) {
-        let text = text.to_owned();
-        self.send(Event::Text { session, text });
-    }
-
-    fn run(&mut self, keys: &str) {
-        self.press(A, keys);
-        self.settle();
-    }
-
-    fn text(&self) -> String {
-        let window = self.editor.session(A).unwrap().window();
-        let open = self.editor.buffer(window.buffer).unwrap();
-        open.buffer().text().to_string()
-    }
-
-    fn selection(&self) -> Vec<(usize, usize)> {
-        let window = self.editor.session(A).unwrap().window();
-        let buffer = self.editor.buffer(window.buffer).unwrap().buffer();
-        let ranges = buffer.selection(window.view).unwrap().ranges().iter();
-        ranges.map(|r| (r.anchor, r.head)).collect()
-    }
-
-    fn heard(&mut self) -> Vec<String> {
-        self.said.drain(..).map(|(_, text)| text).collect()
-    }
-}
 
 #[test]
 fn a_scheme_command_edits_selects_and_speaks() {
@@ -155,7 +25,7 @@ fn a_scheme_command_edits_selects_and_speaks() {
     assert_eq!(s.text(), "(ab)");
     assert_eq!(s.selection(), [(1, 3)]);
     assert_eq!(s.heard(), ["wrapped *scratch*"]);
-    s.press(A, "C-/");
+    s.run("C-/");
     assert_eq!(s.text(), "ab");
 }
 
@@ -355,6 +225,9 @@ fn definitions_without_documentation_are_refused() {
     assert!(s.editor.registry().get("n").is_none());
     assert!(s.scripts.documentation().iter().all(|f| f.name != "n"));
 
+    let error = s.eval("(bind-key \"nonsense-\" \"undo\")").unwrap_err();
+    assert!(error.contains("nonsense-"), "{error}");
+
     // A refused definition leaves the command there was.
     s.command("kept", "C-t", "(message! cx \"old\")");
     s.eval(
@@ -412,6 +285,8 @@ fn after_a_panic_the_engine_is_new_and_still_works() {
     let mut s = Server::with(|engine| {
         engine.register_fn("explode!", || -> usize { panic!("a test panics") });
     });
+    s.eval("(%document! \"mine\" \"test\" \"\" \"A function of a test.\" \"(mine)\")")
+        .unwrap();
     s.command("boom", "C-t", "(explode!)");
     s.command("hello", "C-o", "(message! cx \"hello\")");
     s.run("C-t");
@@ -423,7 +298,7 @@ fn after_a_panic_the_engine_is_new_and_still_works() {
     let heard = s.heard();
     assert!(heard[0].contains("no longer has the command"), "{heard:?}");
     // Help does not describe what went with the old engine.
-    assert!(s.scripts.documentation().iter().all(|f| f.name != "boom"));
+    assert!(s.scripts.documentation().iter().all(|f| f.name != "mine"));
     s.command("later", "C-v", "(message! cx \"back\")");
     s.run("C-v");
     assert_eq!(s.heard(), ["back"]);

@@ -64,13 +64,30 @@ pub enum Action {
     Disconnect,
 }
 
-/// A command written in a script, as the core lists it.
+/// A command as a script declares it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
     pub name: String,
     pub description: String,
     pub category: String,
-    /// Scheme that uses it, for help.
+    /// Its use, shown in help: a key sequence or Scheme.
     pub example: String,
     pub interactive: bool,
+    pub runs: Runs,
+}
+
+/// What a declared command runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Runs {
+    /// The script's own code, which the core asks for.
+    Script,
+    /// The Rust helper of this name, which the core runs without waiting.
+    Helper(String),
+}
+
+/// Keys a script binds to a command, such as `C-x C-s`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub keys: String,
+    pub command: String,
 }

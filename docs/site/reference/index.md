@@ -6,6 +6,7 @@
 - [commands](commands.md)
 - [editing](editing.md)
 - [files](files.md)
+- [keys](keys.md)
 - [messages](messages.md)
 - [selections](selections.md)
 - [session](session.md)

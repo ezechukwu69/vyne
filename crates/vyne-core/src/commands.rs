@@ -1,194 +1,48 @@
-//! The built-in commands and their Emacs keys.
+//! The commands written in Rust, which Scheme declares and binds to keys.
 
 use std::ops::Range;
 
 use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
-use crate::command::{Command, CommandError, CommandFn, Registry, Run};
+use crate::command::{CommandError, CommandFn};
 use crate::editor::{self, Context, Effect, SELF_INSERT};
 use crate::history::Author;
-use crate::keymap::Keymap;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
 
-/// Name, category, description, example, code and keys.
-type BuiltIn = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    CommandFn,
-    &'static [&'static str],
-);
-
-/// Each built-in command.
-/// The example is a key sequence that shows the command at work.
-const BUILT_IN: [BuiltIn; 17] = [
-    (
-        SELF_INSERT,
-        "editing",
-        "Insert the typed text at every cursor, replacing selections.",
-        "a",
-        self_insert,
-        &[],
-    ),
-    (
-        "newline",
-        "editing",
-        "Break the line at every cursor.",
-        "a RET b",
-        newline,
-        &["RET"],
-    ),
-    (
-        "delete-backward-char",
-        "editing",
-        "Delete the character before every cursor, or the selections.",
-        "a b DEL",
-        delete_backward,
-        &["DEL"],
-    ),
-    (
-        "delete-char",
-        "editing",
-        "Delete the character after every cursor, or the selections.",
-        "a b C-b C-d",
-        delete_forward,
-        &["C-d", "<delete>"],
-    ),
-    (
-        "undo",
-        "editing",
-        "Undo your latest change in this buffer.",
-        "a C-/",
-        undo,
-        &["C-/", "C-_", "C-x u"],
-    ),
-    (
-        "undo-redo",
-        "editing",
-        "Redo the change you last undid in this buffer.",
-        "a C-/ C-M-_",
-        redo,
-        &["C-M-_"],
-    ),
-    (
-        "forward-char",
-        "movement",
-        "Move every cursor forward one character.",
-        "a C-b C-f",
-        forward_char,
-        &["C-f", "<right>"],
-    ),
-    (
-        "backward-char",
-        "movement",
-        "Move every cursor back one character.",
-        "a b C-b",
-        backward_char,
-        &["C-b", "<left>"],
-    ),
-    (
-        "next-line",
-        "movement",
-        "Move every cursor down one line.",
-        "a RET b M-< C-n",
-        next_line,
-        &["C-n", "<down>"],
-    ),
-    (
-        "previous-line",
-        "movement",
-        "Move every cursor up one line.",
-        "a RET b C-p",
-        previous_line,
-        &["C-p", "<up>"],
-    ),
-    (
-        "move-beginning-of-line",
-        "movement",
-        "Move every cursor to the start of its line.",
-        "a b C-a",
-        line_start,
-        &["C-a", "<home>"],
-    ),
-    (
-        "move-end-of-line",
-        "movement",
-        "Move every cursor to the end of its line.",
-        "a b C-a C-e",
-        line_end,
-        &["C-e", "<end>"],
-    ),
-    (
-        "beginning-of-buffer",
-        "movement",
-        "Move to the start of the buffer.",
-        "a b M-<",
-        buffer_start,
-        &["M-<"],
-    ),
-    (
-        "end-of-buffer",
-        "movement",
-        "Move to the end of the buffer.",
-        "a M-< M->",
-        buffer_end,
-        &["M->"],
-    ),
-    (
-        "save-buffer",
-        "files",
-        "Save the buffer to its file.",
-        "a C-x C-s",
-        editor::save,
-        &["C-x C-s"],
-    ),
-    (
-        "keyboard-quit",
-        "session",
-        "Cancel: drop extra cursors and selections.",
-        "C-g",
-        quit,
-        &["C-g"],
-    ),
-    (
-        "save-buffers-kill-client",
-        "session",
-        "Disconnect this client. The server keeps running.",
-        "C-x C-c",
-        leave,
-        &["C-x C-c"],
-    ),
+/// The commands Rust can run itself, by the name scripts ask for them with. Which
+/// commands exist, what they are called and the keys that run them are decided in
+/// Scheme (`vyne-script`'s `commands.scm`).
+const HELPERS: [(&str, CommandFn); 17] = [
+    (SELF_INSERT, self_insert),
+    ("newline", newline),
+    ("delete-backward-char", delete_backward),
+    ("delete-char", delete_forward),
+    ("undo", undo),
+    ("undo-redo", redo),
+    ("forward-char", forward_char),
+    ("backward-char", backward_char),
+    ("next-line", next_line),
+    ("previous-line", previous_line),
+    ("move-beginning-of-line", line_start),
+    ("move-end-of-line", line_end),
+    ("beginning-of-buffer", buffer_start),
+    ("end-of-buffer", buffer_end),
+    ("save-buffer", editor::save),
+    ("keyboard-quit", quit),
+    ("save-buffers-kill-client", leave),
 ];
 
-pub(crate) fn registry() -> Registry {
-    let mut registry = Registry::default();
-    for (name, category, description, example, run, _) in BUILT_IN {
-        let command = Command {
-            name: name.to_owned(),
-            description: description.to_owned(),
-            category: category.to_owned(),
-            example: example.to_owned(),
-            // Typing runs this one; picking it from a list would insert nothing.
-            interactive: name != SELF_INSERT,
-            run: Run::Rust(run),
-        };
-        registry.register(command).expect("built-in names differ");
-    }
-    registry
+/// The helper of this name.
+pub(crate) fn helper(name: &str) -> Option<CommandFn> {
+    HELPERS
+        .iter()
+        .find_map(|&(helper, run)| (helper == name).then_some(run))
 }
 
-pub(crate) fn emacs_keymap() -> Keymap {
-    let mut keymap = Keymap::default();
-    for (name, _, _, _, _, keys) in BUILT_IN {
-        for keys in keys {
-            keymap
-                .bind(keys, name)
-                .expect("built-in keys do not overlap");
-        }
-    }
-    keymap
+/// The names of the commands the core can run itself.
+pub fn helper_names() -> impl Iterator<Item = &'static str> {
+    HELPERS.iter().map(|&(name, _)| name)
 }
 
 /// Replaces each range with `text` as one change, leaving a cursor after each.

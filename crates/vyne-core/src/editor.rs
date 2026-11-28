@@ -14,8 +14,8 @@ use crate::commands;
 use crate::format::{FileFormat, LineEnding};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
-use crate::keymap::{Keymap, Lookup};
-use crate::script::{Action, Definition, ScriptCall, ScriptOutcome, Ticket};
+use crate::keymap::{BindError, Keymap, Lookup};
+use crate::script::{Action, Binding, Definition, ScriptCall, ScriptOutcome, Ticket};
 use crate::selection::Selection;
 use crate::text::Text;
 
@@ -83,9 +83,13 @@ pub enum Event {
         buffer: BufferId,
         transaction: Transaction,
     },
-    /// A script has these commands, which replace any others of their names.
+    /// A script declares these commands, which replace any others of their names.
     Define {
         definitions: Vec<Definition>,
+    },
+    /// A script binds these keys, replacing what the same sequences ran.
+    Bind {
+        bindings: Vec<Binding>,
     },
     /// The outcome of [`Effect::RunScript`]. An error is words for the message area.
     ScriptDone {
@@ -127,6 +131,8 @@ pub enum Effect {
     InterruptScript { ticket: Ticket },
     /// A definition in an [`Event::Define`] was refused.
     NotDefined { error: RegisterError },
+    /// A binding in an [`Event::Bind`] was refused.
+    NotBound { error: BindError },
 }
 
 /// A buffer together with what it is called and where it is stored.
@@ -351,11 +357,12 @@ impl Default for Editor {
 }
 
 impl Editor {
-    /// An editor with the built-in commands and Emacs keys, and an empty buffer.
+    /// An editor with an empty buffer, and no commands or keys until it is told of
+    /// them.
     pub fn new() -> Self {
         let mut editor = Self {
-            registry: commands::registry(),
-            keymap: commands::emacs_keymap(),
+            registry: Registry::default(),
+            keymap: Keymap::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
             reads: BTreeMap::new(),
@@ -442,6 +449,13 @@ impl Editor {
                 for definition in definitions {
                     if let Err(error) = self.registry.define(definition) {
                         effects.push(Effect::NotDefined { error });
+                    }
+                }
+            }
+            Event::Bind { bindings } => {
+                for Binding { keys, command } in bindings {
+                    if let Err(error) = self.keymap.bind(&keys, command) {
+                        effects.push(Effect::NotBound { error });
                     }
                 }
             }

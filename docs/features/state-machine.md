@@ -9,7 +9,9 @@ threads, reads no clock and keeps nothing in statics, so the same events always 
 same state. The server (M1) is to own the `Editor` on its single writer thread, feed it
 events and carry out effects on workers.
 
-`registry_mut` and `keymap_mut` also change it, for setting up commands and keys.
+A new editor has no commands or keys: `Event::Define` and `Event::Bind` give it them.
+`registry_mut` and `keymap_mut` also change it, for commands written in Rust and for
+tests.
 
 ## Modules
 
@@ -18,7 +20,7 @@ events and carry out effects on workers.
 | `editor.rs` | `Editor`, `Event`, `Effect`, sessions, windows, open buffers, `Context`, file reads and writes, the input state machine |
 | `command.rs` | `Command` and `Registry` |
 | `script.rs` | What goes to a script command and what comes back |
-| `commands.rs` | The built-in commands and Emacs keys, in one table |
+| `commands.rs` | The Rust helpers that commands can run |
 | `key.rs` | `Key` and its Emacs notation |
 | `keymap.rs` | Key sequences to command names |
 
@@ -44,15 +46,23 @@ Registering without a description, category or example fails. A Rust function ru
 inside `handle`, so it must not block. A built-in command's example is a key sequence
 that shows it at work, which a test presses; a script's is Scheme.
 
-To add a built-in command, add a row to `BUILT_IN` in `commands.rs` and to
-[the user page](../site/keys.md). A test fails if they differ.
+Which commands Vyne has, their names, documentation and keys are declared in Scheme,
+in [`commands.scm`](../../crates/vyne-script/src/commands.scm). Some run a helper from
+`commands.rs`; the core finds it by the name in the definition and refuses a definition
+naming none (`Effect::NotDefined`). To add a helper, add it to `HELPERS`; to add a
+command, declare it in Scheme and add it to [the user page](../site/keys.md). A test
+fails if they differ.
+
+The core's tests cannot run Scheme, so `tests/common` declares a command for each helper
+under the same keys. `self-insert-command`, `keyboard-quit`'s key and the typing undo
+group are the places where the core knows a name or key itself.
 
 ## Script commands
 
 The core thread never runs Scheme ([decision 0009](../decisions/0009-features-in-scheme.md)),
-and the core has no dependency on it. `Event::Define` adds script commands, each in
-place of any command with its name, so a built-in one can be replaced. A key bound to
-a Rust command never waits for a script.
+and the core has no dependency on it. A definition replaces any command with its name,
+so Scheme can swap a helper for its own code and back. A key bound to a Rust command
+never waits for a script.
 
 | Step | What happens |
 |---|---|

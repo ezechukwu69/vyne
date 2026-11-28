@@ -31,6 +31,21 @@ Example:
   (lambda (cx) (replace! cx (buffer-size cx) (buffer-size cx) "!")))
 ```
 
+## `define-helper-command`
+
+```scheme
+(define-helper-command name helper category description example interactive)
+```
+
+Declare a command that runs a Rust helper of the core, which does not wait for Scheme. A missing name, category, description or example is an error; a helper the core does not have is reported by the core.
+
+Example:
+
+```scheme
+(define-helper-command "forward-too" "forward-char" "movement"
+  "Move every cursor forward one character." "a C-b M-x forward-too" #t)
+```
+
 ## `typed-text`
 
 ```scheme

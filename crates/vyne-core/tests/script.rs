@@ -13,6 +13,7 @@ fn definition(name: &str) -> Definition {
         category: "test".to_owned(),
         example: "(example cx)".to_owned(),
         interactive: true,
+        runs: Runs::Script,
     }
 }
 
@@ -488,7 +489,7 @@ fn random_scripts_keep_the_state_sound() {
     for seed in 1..=300 {
         let mut rng = Rng::new(seed);
         let start = || {
-            let mut e = Editor::new();
+            let mut e = fresh();
             scripted(&mut e, &SCRIPTS);
             e
         };

@@ -34,6 +34,15 @@ While your command runs, your later keys wait for it. `C-g` gives up on it and d
 the keys that were waiting. Other people keep typing, though their Scheme commands wait
 for yours to end.
 
+## Keys
+
+```scheme
+(bind-key "C-c s" "shout")
+```
+
+Keys are written as in [Emacs](keys.md). Binding a sequence again replaces it. A
+sequence cannot also be the start of a longer one.
+
 ## Key presses
 
 Pressing keys is kept fast on a best-effort basis: common editing keys can run directly

@@ -5,8 +5,8 @@ Maintainer notes for `crates/vyne-script`. The choice of Steel and its risks are
 [decision 0009](../decisions/0009-features-in-scheme.md).
 
 **State:** the crate runs commands written in Scheme for the editor's core, with a first
-set of Rust helpers. **No program uses it yet:** there is no server, and the built-in
-commands are still Rust.
+set of Rust helpers, and declares Vyne's own commands and keys. **No program uses it
+yet:** there is no server.
 
 ## Parts
 
@@ -19,8 +19,9 @@ commands are still Rust.
 | What a running command is given | `src/context.rs` |
 | The Rust helpers and their documentation | `src/helpers.rs` |
 | Scheme loaded into every engine | `src/prelude.scm` |
+| Vyne's commands and keys | `src/commands.scm` |
 | Documentation records and reference pages | `src/documentation.rs` |
-| Command tests, and the reference check | `tests/commands.rs`, `tests/reference.rs` |
+| Command tests, and the reference check | `tests/commands.rs`, `tests/built_ins.rs`, `tests/reference.rs` |
 | Host rule and patch tests | `crates/vyne-script/tests/host.rs` |
 | Heap soak | `crates/vyne-script/tests/soak.rs` |
 
@@ -49,9 +50,12 @@ The core asks for a command with an effect and takes the outcome as an event
 
 | Call | For | Reports |
 |---|---|---|
-| `run` | `Effect::RunScript` | `Event::Define` for any new definitions, then `Event::ScriptDone` |
+| `run` | `Effect::RunScript` | `Event::Define` and `Event::Bind` for what was newly declared, then `Event::ScriptDone` |
 | `interrupt` | `Effect::InterruptScript` | Nothing more than the call's `ScriptDone` |
-| `evaluate` | Loading code | `Event::Define`, and calls its own callback |
+| `evaluate` | Loading code | `Event::Define`, `Event::Bind`, then calls its own callback |
+
+`spawn` returns once the engine is ready, having reported Vyne's own commands and keys.
+A server must give those to its `Editor` before it takes any client.
 
 What a server must keep to:
 
@@ -63,8 +67,10 @@ What a server must keep to:
 - `run`, `interrupt` and `evaluate` take `&mut self`: carry out the core's effects in
   order from one place.
 
-- **Commands** are kept in Scheme, in the hash table `%commands`. `define-command`
-  records the documentation first, so a refused definition changes nothing. Definitions
+- **Commands** written in Scheme are kept there, in the hash table `%commands`.
+  `define-command` declares to the core first, so a refused definition changes nothing.
+  `define-helper-command` and `bind-key` only declare; a command's documentation
+  travels with its definition to the core's registry. Definitions
   are reported before the outcome of the call that made them, so that a key waiting for
   that call can run them. A definition made by a command that then fails stays.
 - **The context** (`cx`) is an opaque value holding the call. Helpers read the
@@ -76,8 +82,10 @@ What a server must keep to:
   and the fit of the selection are checked when the command returns.
 - **Errors** of any kind, including interrupts and panics, become a message starting
   with the command's name, and none of the command's edits happen.
-- **After a panic** the setup builds a new engine and loads the prelude. Commands
+- **After a panic** the setup builds a new engine and loads Vyne's own Scheme. Commands
   defined since the start are gone: the core still lists them, and running one says so.
+  The next command's report declares the built-in commands and keys again, which
+  restores any that had been replaced or rebound.
 - Rust keeps no Scheme values, only strings and the core's types.
 
 ### Adding a helper
@@ -184,6 +192,13 @@ never ends, a panic, and every documented example. Of 19 bugs planted across the
 runtime, context, prelude and documentation, it caught 17 as first written and all 19
 after two tests were extended.
 
+`tests/built_ins.rs` checks the declared commands: documentation, which of them are
+Rust, the keys page, each example, recovery from a panic, and that the commands written
+in Scheme do exactly what the core's helpers of the same names do over random keys and
+selections. Of 16 bugs planted in `commands.scm` and the declaring code, 14 were caught
+as first written. One survivor was code with no effect, since removed, and the other is
+now tested.
+
 ## Known gaps
 
 - Steel's own code produces five compiler warnings in the build.
@@ -199,10 +214,9 @@ after two tests were extended.
 - One thread runs all commands. A command that does not end delays every session's
   script commands until its own user presses `C-g`. Nothing times it out.
 - Nothing loads a user's code yet: only `evaluate` does.
-- After a panic, a built-in command that Scheme had replaced stays replaced in the core
-  but missing from the new engine. If it was `self-insert-command`, typing fails until
-  a restart. Loading user code (M2, or sooner) must rerun it for a new engine, or the
-  runtime must report what was lost so that the core restores the built-ins.
+- After a panic, a built-in command that Scheme had replaced is restored only when the
+  next command reports, so one key can be lost to the missing replacement. Loading user
+  code (M2, or sooner) must rerun it for a new engine.
 - The documentation rule holds for helpers in the list and for commands. A function
   made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.

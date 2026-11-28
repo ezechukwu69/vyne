@@ -1,7 +1,12 @@
 # Commands and keys
 
 **Vyne cannot be used yet:** no client exists to press these keys in. This page lists
-what the editor's core already does with them. No Scheme functions exist yet.
+what the editor already does with them.
+
+The commands and keys are declared in Scheme. Typing, moving and deleting run directly
+in the editor's core so that those keys stay quick; the other commands are written in
+Scheme. Either kind can be replaced, and keys rebound, in Scheme
+([how](scheme.md)), once there is somewhere to put your code.
 
 Keys are written as in Emacs: `C-` is Control, `M-` is Meta (Alt or Option), `RET` is
 Return and `DEL` is Backspace. A space separates keys pressed one after another.
