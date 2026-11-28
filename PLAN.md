@@ -312,9 +312,9 @@ Scheme runtime. Keep features minimal.
 command-line client. The graphical client, window splits and the system clipboard moved to
 [M24](#m24--graphical-client), modes to M2 and interface elements to M20.
 
-**Current state (2026-11-28):** all 22 items done as worded below, some with limits
-noted in brackets, on branch `m1-editor`, not yet
-merged into `main`. Latest features: [Scheme functions that read and answer a
+**Current state (2026-11-28):** complete, accepted by the owner and merged into `main`.
+All 22 items are done as worded below, some with limits noted in brackets. Latest
+features: [Scheme functions that read and answer a
 prompt](docs/features/prompts.md), [going to a
 line](docs/features/goto-line.md), [writing to another
 file](docs/features/write-file.md), [killing and saving
