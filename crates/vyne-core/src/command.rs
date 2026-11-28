@@ -1,0 +1,86 @@
+//! Named commands: everything a user can do.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt;
+
+use crate::editor::Context;
+
+/// Why a command did nothing, in words for the message area.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandError(pub String);
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Error for CommandError {}
+
+/// The code of a command. It runs on the core thread, so it must not block.
+pub type CommandFn = fn(&mut Context<'_>) -> Result<(), CommandError>;
+
+#[derive(Clone, Debug)]
+pub struct Command {
+    pub name: String,
+    /// One sentence saying what it does.
+    pub description: String,
+    /// The group it is documented under.
+    pub category: String,
+    /// Whether it is offered to users, as with Emacs `(interactive)`.
+    pub interactive: bool,
+    pub run: CommandFn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegisterError {
+    /// Another command has this name.
+    Duplicate(String),
+    /// A name, description or category is missing.
+    Undocumented(String),
+}
+
+impl fmt::Display for RegisterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Duplicate(name) => write!(f, "command {name:?} already exists"),
+            Self::Undocumented(name) => {
+                write!(
+                    f,
+                    "command {name:?} needs a name, a description and a category"
+                )
+            }
+        }
+    }
+}
+
+impl Error for RegisterError {}
+
+#[derive(Clone, Debug, Default)]
+pub struct Registry {
+    commands: BTreeMap<String, Command>,
+}
+
+impl Registry {
+    pub fn register(&mut self, command: Command) -> Result<(), RegisterError> {
+        let fields = [&command.name, &command.description, &command.category];
+        if fields.iter().any(|field| field.trim().is_empty()) {
+            return Err(RegisterError::Undocumented(command.name));
+        }
+        if self.commands.contains_key(&command.name) {
+            return Err(RegisterError::Duplicate(command.name));
+        }
+        self.commands.insert(command.name.clone(), command);
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Command> {
+        self.commands.get(name)
+    }
+
+    /// Every command, by name.
+    pub fn iter(&self) -> impl Iterator<Item = &Command> {
+        self.commands.values()
+    }
+}

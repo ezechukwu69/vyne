@@ -1,12 +1,18 @@
-//! The editor's core: text, changes, selections, buffers and undo.
+//! The editor's core: text, buffers and undo, and the state that events change:
+//! sessions, windows, keys and commands.
 //!
-//! It does no IO, starts no threads and knows nothing about clients or rendering.
-//! See `docs/features/text-model.md`.
+//! It does no IO, starts no threads and knows nothing about how clients draw. See
+//! `docs/features/text-model.md` and `docs/features/state-machine.md`.
 
 mod buffer;
 mod change;
+mod command;
+mod commands;
+mod editor;
 mod format;
 mod history;
+mod key;
+mod keymap;
 mod selection;
 mod text;
 
@@ -14,7 +20,14 @@ pub use buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
+pub use command::{Command, CommandError, CommandFn, RegisterError, Registry};
+pub use editor::{
+    BufferId, Context, Editor, Effect, Event, OpenBuffer, RequestId, SELF_INSERT, Session,
+    SessionId, Window,
+};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use history::Author;
+pub use key::{Key, KeyCode, KeyParseError};
+pub use keymap::{BindError, Keymap, Lookup};
 pub use selection::{Selection, SelectionRange};
 pub use text::Text;

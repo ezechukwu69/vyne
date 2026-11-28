@@ -52,8 +52,8 @@ A headless server owns all editor state. Clients render it and send input.
 
 | Crate | Responsibility |
 |---|---|
-| `vyne-core` | Buffers, selections, undo, windows, modes, keymaps, state machine |
-| `vyne-script` | Scheme runtime, command registry, host API |
+| `vyne-core` | Buffers, selections, undo, windows, modes, keymaps, state machine, command registry ([0008](docs/decisions/0008-command-registry.md)) |
+| `vyne-script` | Scheme runtime, host API |
 | `vyne-protocol` | Message types, framing, protocol version |
 | `vyne-server` | Sessions, scheduler, workers, socket listener |
 | `vyne-gui` | GPUI client |
@@ -263,7 +263,9 @@ concurrent edits are easy to get subtly wrong. Keep features minimal.
       ([decision 0003](docs/decisions/0003-text-rope.md))
 - [ ] Scroll text by line and offset, not by pixel position
       ([decision 0002](docs/decisions/0002-gpui.md))
-- [ ] State machine, command registry (Rust only for now), explicit command context
+- [x] State machine, command registry (Rust only for now), explicit command context
+      (in `vyne-core`; no server runs it yet:
+      [notes](docs/features/state-machine.md))
 - [ ] Core thread, worker pool, cancellation
 - [ ] Server, protocol, CLI attach, headless test client
 - [ ] Renderer-neutral view and input messages, with client capability declaration

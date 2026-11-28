@@ -6,6 +6,7 @@ development and not yet usable.
 ## Guides
 
 - [Editing](editing.md): files, selections, undo and redo
+- [Commands and keys](keys.md): what the built-in commands do
 
 ## Scheme function reference
 

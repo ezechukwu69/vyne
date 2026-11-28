@@ -103,8 +103,8 @@ this yet. If it matters later, keep fragments in a tree.
   redoing copies it again. History limits count changes, not bytes. Check this against
   the plan's 100 MB file goal before relying on it.
 - In a CRLF buffer, text inserted with CRLF in it would be written as CR CR LF.
-  Whatever inserts outside text (paste, process output) must convert it first. No such
-  caller exists yet.
+  Typed and pasted text is converted by the [editor](state-machine.md); a transaction
+  sent from elsewhere is not.
 - Latency is not measured in CI.
 
 ## Testing

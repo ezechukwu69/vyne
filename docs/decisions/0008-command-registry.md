@@ -1,0 +1,25 @@
+# 0008: The command registry lives in the core
+
+Date: 2026-11-28. Status: accepted for M1; revisit when Scheme arrives in M2.
+
+[PLAN.md](../../PLAN.md) first placed the command registry in a `vyne-script` crate.
+
+## Decision
+
+The registry, key bindings and built-in commands are in `vyne-core`. `vyne-script` will
+hold the Scheme runtime and host API, and register Scheme commands into the core's
+registry.
+
+## Why
+
+M1 commands are Rust functions over editor state, run by the core's event handler. A
+registry in another crate would need the core to call out to it, or the crate would have
+to take over the event handler. Neither buys anything before Scheme exists.
+
+## Consequences
+
+- The core has no dependency on Steel.
+- A command is a plain function pointer, run on the core thread. M2 needs a second kind
+  that is carried out on a script thread, since the core must not run Scheme
+  (section 1.3 of the plan).
+- The GUI, command line and agents reach the same registry through events.
