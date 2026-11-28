@@ -9,8 +9,9 @@ menu of interactive functions, project search and replace, a design scheme, stat
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
 display, a message area, `C-h` help, plugin-built UI without a webview, theming
 with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
-forge integration with code review, and the rule that features and modes are written
-in Scheme over a Rust core.
+forge integration with code review, the rule that features and modes are written
+in Scheme over a Rust core, an embedded terminal, and editing files on other machines
+over SSH. The owner has also provided a design for the look and feel (section 1.10).
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -150,8 +151,8 @@ features such as Git (M9) define their menus through the same Scheme API.
 
 [Decision 0001](docs/decisions/0001-scheme-runtime.md): Steel (`steel-core` 0.8.3) with
 `sync`, **one engine shared by all Scheme threads**, as the owner requires shared
-definitions. It needs two garbage collector patches, which Vyne carries until upstream
-fixes them. The record lists the rules the host must follow and the open risks: further
+definitions. It needs four patches, which Vyne carries until upstream fixes the
+bugs. The record lists the rules the host must follow and the open risks: further
 heap bugs, long worst-case pauses, and redefinition not reaching earlier callers.
 
 Keep editor state in Rust. If heap corruption appears again, fall back to using the
@@ -203,6 +204,8 @@ out the interface**, calling helpers written in Rust.
 
 - Commands, modes, key bindings, prompts, search, messages, status and tab lines,
   panels, menus and the default theme are Scheme.
+- Key presses are best effort: common keys may be bound straight to Rust helpers that
+  the core runs without waiting for Scheme, until Scheme replaces them.
 - Rust holds text and editor state, runs workers and IO, draws, and offers helpers that
   do one general job, such as searching or listing files.
 - This applies to every milestone. Where a feature below names Rust behaviour, it means
@@ -210,16 +213,28 @@ out the interface**, calling helpers written in Rust.
 - An exception needs a reason that was measured or a thing Scheme cannot do, recorded
   in the decision.
 
+### 1.10 Look and feel — Decided
+
+The owner's design is the reference for every part of the interface. Its colours, sizes
+and layout are recorded in the [design scheme](docs/design/design-scheme.md). Build
+each screen the design shows as it shows it. For a screen it does not show (for
+example the embedded terminal or remote connections), use the same faces and layout and
+show the owner before calling it done. Layout and colours are Scheme and theme data
+(section 1.9), not constants in a client.
+
 ## 2. Performance budget
 
 Proposed targets, measured in CI from M1 and adjusted after M0:
 
 - Key press to paint: under 16 ms at the 99th percentile.
 - The same budget holds while a worker is deliberately stalled. From M2 it also
-  holds at the 99th percentile while a background script runs. **The worst case is not
-  guaranteed:** key presses run Scheme from M1, a garbage collection pauses every
-  Scheme thread, and synthetic cyclic garbage caused pauses of up to 1.3 s
-  ([decision 0001](docs/decisions/0001-scheme-runtime.md)).
+  holds at the 99th percentile while a background script runs.
+- **Key presses are best effort** (required by the project owner): the budget is a
+  target that is measured and reported, **with no guaranteed worst case.** A key that
+  runs Scheme can be delayed by a garbage collection, which pauses every Scheme thread;
+  synthetic cyclic garbage caused pauses of up to 1.3 s
+  ([decision 0001](docs/decisions/0001-scheme-runtime.md)). Keys bound to Rust helpers
+  need not wait ([decision 0009](docs/decisions/0009-features-in-scheme.md)).
 - A 100 MB file opens without blocking input.
 
 ## 3. Milestones
@@ -248,13 +263,16 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M19 | Projects | M | M2, M3 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
 | M21 | Forges and code review | XL | M9 |
+| M22 | Embedded terminal | L | M2, M7 |
+| M23 | Remote files over SSH | XL | M2, M3, M7 |
 
 Numbers give the suggested order, except for milestones added later: M14 should
 follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
 M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
 M2, the M3, M4, M7 and M14 tracks can run in parallel. The panels of M9 and M16 should
 be built from M20's elements; one that comes first moves its panels onto them later.
-M21 follows M9, and uses its diff views.
+M21 follows M9, and uses its diff views. M22 can start once M7 is done, and M23 once
+M3 and M7 are.
 
 ### M0 — Spikes and foundations
 
@@ -295,19 +313,22 @@ Scheme runtime. Keep features minimal.
 - [ ] State machine, command registry, explicit command context (built and tested in
       `vyne-core` with commands in Rust; no server runs it yet:
       [notes](docs/features/state-machine.md))
-- [ ] Scheme runtime in `vyne-script`: carry the patched `steel-core`, follow the
+- [x] Scheme runtime in `vyne-script`: carry the patched Steel crates, follow the
       host rules of [decision 0001](docs/decisions/0001-scheme-runtime.md) and run its
-      heap soak as a test
+      heap soak as a test ([notes](docs/features/scheme-runtime.md); the editor does
+      not use the runtime yet)
 - [ ] Commands run in Scheme on a script thread, as in
       [decision 0009](docs/decisions/0009-features-in-scheme.md): later keys wait,
       `C-g` interrupts, and a script cannot choose its author
+- [ ] Keys bound to Rust helpers run without waiting for Scheme, until Scheme replaces
+      the command
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
 - [ ] Each function Scheme can call has a description and a category; the Scheme
       function reference is generated from them, and CI checks that it is current
-- [ ] Key-press latency measured through Scheme, including beside a background thread
-      creating garbage, with any Rust exception recorded with its numbers
+- [ ] Key-press latency measured through helpers and through Scheme, including beside
+      a background thread creating garbage, and recorded in decision 0009
 - [ ] Core thread, worker pool, cancellation
 - [ ] Server, protocol, CLI attach, headless test client
 - [ ] Renderer-neutral view and input messages, with client capability declaration
@@ -316,7 +337,8 @@ Scheme runtime. Keep features minimal.
 - [ ] The view protocol has room for a versioned, extensible tree of UI elements,
       with clients declaring which kinds they support (groundwork for M20)
 - [ ] GPUI client that draws text windows, cursors and interface elements; window
-      splits, mode line and minibuffer are laid out by Scheme
+      splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
+      (section 1.10)
 - [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
       for opening files and switching buffers from the start
 - [ ] Open, edit, save; basic Emacs keys
@@ -822,6 +844,78 @@ comment, review or merge is seen by others at once.
 suggestion, updated and merged without leaving Vyne; cached topics can be read without
 a network; a slow or unreachable forge never delays typing.
 
+### M22 — Embedded terminal
+
+**Goal:** run shells and full-screen programs in a Vyne window, as Emacs `vterm` does.
+
+**Plan, to be confirmed by a spike:** use Ghostty's terminal emulation library,
+`libghostty-vt` (MIT, released as `vt-1.0.2`, with Rust bindings
+[libghostty-rs](https://github.com/uzaaft/libghostty-rs), MIT or Apache-2.0). Vyne
+owns the process and its pseudoterminal (from M7) and does the drawing. Rex, the other
+option named, is not a basis: it is proprietary beta software, and we found no terms
+for embedding or redistributing it and no promise that its interface will stay. It can
+be an optional integration with a Rex the user has installed.
+
+**Risk:** the bindings need a Zig toolchain (0.17 according to their notes) and by
+default download Ghostty's source during the build, against Vyne's pinned, locked
+builds; the library is C code behind `unsafe`, which the workspace forbids outside a
+crate that opts in; the bindings are young. A program's output is untrusted.
+
+- [ ] Spike: build `libghostty-vt` from pinned sources with no network access on macOS
+      and Linux; record the licences, toolchain, binding crate and `unsafe` boundary in
+      a decision
+- [ ] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,
+      with batching and backpressure; screen changes reach clients as view updates
+- [ ] Terminal buffers: open, split, resize, scrollback, copy and paste, and ending
+      the process
+- [ ] Terminal mode in Scheme: keys go to the program without waiting for Scheme, one
+      escape key reaches editor commands, and a copy mode moves like a buffer
+- [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
+      programs ask for
+- [ ] A program in the terminal cannot run editor commands or read the clipboard
+      without permission
+- [ ] The terminal client (M13) shows terminal windows
+- [ ] Optional: list and attach to the sessions of an installed Rex
+- [ ] Interface designed from the design scheme and shown to the owner first, as the
+      design has no terminal screen
+
+**Done when:** full-screen programs such as a pager or another editor work; a command
+with heavy output does not delay typing; a client that reattaches sees the same
+terminal.
+
+### M23 — Remote files over SSH
+
+**Goal:** open, edit and save files on other machines by name, such as
+`/ssh:user@host:/path`, covering what Emacs TRAMP does.
+
+**Plan:** the Vyne server stays on the user's machine. Rust helpers run the system's
+OpenSSH and read and write over it, so that nothing has to be installed on the other
+machine. Opening and saving go through one Rust file interface from M1, so that remote
+names can be added without changing their callers.
+
+**Risk:** a slow or dead connection can stall whatever waits on it; a broken save can
+destroy a file; credentials must not leak; some features expect a local filesystem.
+
+- [ ] Remote file names, parsed in one place and accepted wherever a file name is:
+      opening, saving, completion, recent files and the directory editor
+- [ ] Connect with the system's OpenSSH, so the user's configuration, keys, agent and
+      jump hosts apply; share one connection per host; ask for passwords and unknown
+      host keys in the minibuffer; store no passwords and never weaken host key checks
+- [ ] All remote work runs on workers with timeouts and cancellation
+- [ ] Safe saving: replace atomically, keep permissions and ownership, notice changes
+      made on the other machine, and keep the buffer when the connection drops
+- [ ] Directory editor (M3) on remote directories
+- [ ] From a remote buffer, processes and compilation (M7), search (M17), version
+      control (M9) and the terminal (M22) run on that machine
+- [ ] Other methods, such as `sudo` and containers, can be added by Scheme packages
+- [ ] Autosave copies of remote files stay private on the local machine
+- [ ] Names and contents from the other machine are untrusted: they cannot run
+      anything locally
+
+**Done when:** a file behind a jump host can be edited and saved; losing the network
+during a save damages no file and loses no text; an unreachable host never delays
+typing.
+
 ## 4. Requirement coverage
 
 | Requirement (INSTRUCTIONS.md) | Milestone |
@@ -869,6 +963,9 @@ a network; a slow or unreachable forge never delays typing.
 | Documentation pages, architecture notes and function reference (added) | Every milestone |
 | Multithreaded by default (added) | Section 1.3; M0 onward |
 | Terminal UI, later phase (added) | M13; protocol groundwork in M1 |
+| Embedded terminal using Ghostty or Rex (added) | M22 |
+| Editing files over SSH, as TRAMP does (added) | M23 |
+| UI built from the owner's design (added) | Section 1.10; every milestone with an interface |
 
 ## 5. Main risks
 
@@ -884,8 +981,11 @@ a network; a slow or unreachable forge never delays typing.
 | Embedded browser platform limits | Scheduled late, early feasibility check |
 | Packages and agents run untrusted actions | Permissions for agents, pinned versions and safe start mode for packages |
 | Forge actions are public and hard to take back | Nothing sent unasked, drafts kept, secrets only in the keychain |
+| The terminal library brings a second toolchain and C code | Spike with pinned, offline builds; keep `unsafe` in one crate |
+| A dropped connection damages a remote file | Atomic replace, keep the buffer, test with a failing transport |
 
 ## 6. Not in scope
 
-Not requested: remote or networked servers, collaborative editing between users,
+Not requested: a Vyne server reached over the network (editing remote files over SSH is
+M23), collaborative editing between users,
 Emacs Lisp compatibility.

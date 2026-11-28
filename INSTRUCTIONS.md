@@ -22,6 +22,8 @@ with a client-server approach with multi threading support
 - [ ] Forge integration like Magit Forge, and code review: pulling, issues, pull requests, comments, code suggestions and so on
 - [ ] Transient menus, like Emacs transient, as a built-in user interface
 - [ ] Add embedded browser support, image viewing support
+- [ ] A built-in terminal, using Ghostty's terminal library or Rex
+- [ ] Editing files on other machines over SSH, like Emacs TRAMP
 - [ ] Org mode features
 - [ ] external commands and AI agents being able to run commands on the server
 - [ ] Font configuration
@@ -41,7 +43,8 @@ with a client-server approach with multi threading support
 - [ ] Status line and tab line
 - [ ] Workspaces
 - [ ] Project management, similar to `project.el`
-- [ ] A design scheme for the editor ([proposal](docs/design/design-scheme.md))
+- [ ] A design scheme for the editor, following the design provided for its look and feel
+      ([values](docs/design/design-scheme.md))
 - [ ] Scheme definitions are shared: what one thread defines or changes, the others see
 - [ ] Text stored in a rope, similar to the Zed editor
 - [x] Open source under the AGPL, version 3 or later, a licence GitHub recognises

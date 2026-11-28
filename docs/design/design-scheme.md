@@ -1,8 +1,29 @@
 # Vyne design scheme
 
-Status: proposal, 2026-11-28. Nothing here is implemented. M14 makes every value
-configurable, M18 builds the status line, tab line and workspaces, and M2 builds the
-command menu.
+Status: agreed direction, 2026-11-28. Nothing here is implemented. The project owner's
+design, a set of screens titled "Vyne — initial editor look", is the reference
+([plan, section 1.10](../../PLAN.md)). It is kept privately by the owner; this page
+records its values so that the repository is enough to build from. When the two differ,
+the design is right and this page needs updating.
+
+M14 makes every value configurable, M18 builds the status line, tab line and
+workspaces, and M2 builds the command menu.
+
+## Screens in the design
+
+| Screens | Milestone |
+|---|---|
+| Editing, in both themes; first launch with no configuration | M1 |
+| `M-x` command menu | M2 |
+| Git status and staging, log and diff, commit, branches, worktrees, commit and push menus | M9 |
+| Merge editor, rebase, cherry-pick, conflicts, leftover markers, use as `git mergetool`, Jujutsu | M9 |
+| Forge setup and sign-in, topics, review and suggestions, notifications, offline and failure states | M21 |
+
+The design has no screen for the workspace bar, the embedded terminal (M22) or remote
+files (M23). Design those from the faces and sizes below and show the owner first.
+
+On first launch the window shows the `*scratch*` buffer in Scheme mode, and the message
+area says: `C-x C-c disconnects this client. The server keeps running.`
 
 ## Principles
 
@@ -86,11 +107,24 @@ category.
 | Interface font | The editor font |
 | Size | 14 px |
 | Line height | 20 px, always a whole number |
-| Spacing unit | 4 px: tab padding 8 × 4, status line height 24, menu rows 22 |
+| Spacing unit | 4 px |
 | Borders | 1 px; corners 6 px on popups only |
 | Cursor | Block in normal state, bar in insert state |
 
-No font is bundled, so there is no font licence to carry.
+No font is bundled, so there is no font licence to carry. Ligatures are off.
+
+| Element | Size and shape |
+|---|---|
+| Tab line | 28 high; tabs padded 4 top, 8 sides, 2 bottom; the active tab has a 2 px `accent` underline |
+| Text line | 20 high |
+| Gutter, left to right | Marks, 2 characters (an added line shows a 4 px bar); line number, 4 characters, right-aligned, in `subtle`; 2 characters of space |
+| Status line | 24 high on `surface`; 8 padding at the sides; 16 between segments |
+| Message area | 20 high on `bg`, with a 1 px `border` line above it |
+| Command menu rows | 22 high |
+| Foldable sections (Git, review) | `▾` open and `▸` closed before the heading |
+
+A transient menu shows its title and `C-g leave    ? help for an entry`, then a group
+of arguments (key, `[x] on` or `[ ] off`, name) and groups of actions (key and name).
 
 ## Colours
 
@@ -122,6 +156,12 @@ appearance by default.
 | `comment` | `#8a96a5` | `#5c6571` | Syntax: comments |
 | `diff-added` | `#1f3527` | `#dcefdc` | Added lines background |
 | `diff-removed` | `#3d2429` | `#f8dedc` | Removed lines background |
+| `diff-added-word` | `#2a4d35` | `#a6d7a9` | Changed words in added lines, also underlined |
+| `diff-removed-word` | `#683540` | `#f0b8b4` | Changed words in removed lines, also underlined |
+| `merge-ours` | `#1d2b3c` | `#e6f0fc` | Our side of a conflict |
+| `merge-base` | `#2a2e34` | `#eae8e1` | The common ancestor |
+| `merge-theirs` | `#3a2f4a` | `#e8daf5` | Their side of a conflict |
+| `mention` | `#ff9ecb` | `#94135f` | A person named in a topic or comment, bold |
 
 ### Contrast
 
@@ -133,6 +173,8 @@ should enforce the required ratios.
 | Text, syntax, accent and status colours on `bg`, `current-line`, `surface` and `raised` | 4.5 | 4.62 | 5.04 |
 | Main text on `selection` | 4.5 | 7.09 | 11.79 |
 | The same colours on `selection` and diff backgrounds | 3.0 | 3.23 | 4.63 |
+| The same colours on the diff word and merge backgrounds | 3.0 | 3.16 | 3.44 |
+| `mention` on `bg`, `current-line`, `surface` and `raised` | 4.5 | 7.27 | 7.12 |
 | `subtle` and `cursor` on `bg` | 3.0 | 4.03 | 3.88 |
 
 ## Motion

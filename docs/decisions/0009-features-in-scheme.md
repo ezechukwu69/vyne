@@ -24,18 +24,38 @@ commands run is a design to be proven in M1. Supersedes the parts of
 
 - A new feature starts in Scheme. When it needs something Rust must do, add a helper that
   does one general job, and keep the decisions in Scheme.
-- A feature or part of one stays in Rust only if Scheme cannot do it, or if measurements
-  show Scheme misses the performance budget. Record each such exception here with its
-  numbers. A Rust helper for a hot path stays a named function that users can replace.
+- A feature or part of one stays in Rust only if Scheme cannot do it, if measurements
+  show Scheme misses the performance budget, or as a key-press helper (below). Record
+  each such exception here, with numbers once measured. A Rust helper for a hot path
+  stays a named function that users can replace.
 - Every function Scheme can call, written in either language, has a description and a
   category, and appears in the generated function reference.
+
+## Key presses
+
+Required by the project owner: **"use best effort for key press"**, given in answer to
+the question of Scheme's memory pauses delaying typing. Vyne reads this as: do what can
+be done to keep key presses fast, and promise no worst case. The design is to be proven:
+
+- A key may be bound to a Rust helper, such as inserting text, moving or deleting. The
+  core runs it itself, without waiting for Scheme, unless Scheme has replaced that
+  command or attached a step that must finish before the next key.
+- Steps that may arrive late, such as highlighting or completion popups, do not hold up
+  keys. A step that changes the text where the user types cannot be late.
+- Scheme describes the layout of status lines and panels; Rust fills in values that
+  change with typing, so showing a typed character need not call Scheme.
+- A key typed while a Scheme command is running waits, so that keys stay in order.
+
+This does not protect against everything: a mode that must run on every key brings the
+delay back for its buffers, and a crash inside the Scheme runtime would still end the
+server.
 
 ## How commands run (to be proven)
 
 The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so:
 
-1. A key resolves to a command name in the core. The core asks the script host to run
-   it, handing over a snapshot of what it works on.
+1. A key resolves to a command name in the core. Unless a helper runs it (above), the
+   core asks the script host to run it, handing over a snapshot of what it works on.
 2. Scheme reads the snapshot and calls helpers, which build a list of changes. The
    outcome returns to the core as an event, tagged with the buffer version it was made
    against, and is rebased or rejected like any transaction.
@@ -55,7 +75,8 @@ The core thread must never run Scheme ([plan](../../PLAN.md), section 1.3), so:
 - The Scheme runtime moves from M2 to the start of M1, with the patched `steel-core`
   that decision 0001 requires.
 - The built-in commands written in Rust are to be rewritten in Scheme.
-- Typing waits for Scheme, so a garbage collection delays it. Decision 0001 measured
-  pauses up to 1.3 s under synthetic cyclic garbage. Key-press latency must be measured
-  before M1's key handling counts as done.
+- Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
+  pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
+  without it. Key-press latency must be measured, both through helpers and through
+  Scheme, before M1's key handling counts as done.
 - The bugs and risks of Steel recorded in 0001 now affect basic editing.
