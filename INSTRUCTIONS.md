@@ -19,6 +19,7 @@ with a client-server approach with multi threading support
 - [ ] Have an option for evil, emacs, helix keybinds
 - [ ] Git and JJ support, with staging, worktrees, branching, checkout, committing etc. Similar to magit with pretty diffs support
 - [ ] Merge editor as part of the Git feature, for resolving conflicts
+- [ ] Forge integration like Magit Forge, and code review: pulling, issues, pull requests, comments, code suggestions and so on
 - [ ] Transient menus, like Emacs transient, as a built-in user interface
 - [ ] Add embedded browser support, image viewing support
 - [ ] Org mode features

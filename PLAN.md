@@ -8,7 +8,8 @@ a rope for text storage like Zed's, documentation for every feature, a command
 menu of interactive functions, project search and replace, a design scheme, status
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
 display, a message area, `C-h` help, plugin-built UI without a webview, theming
-with import of Neovim, Zed and Emacs themes, a merge editor and transient menus.
+with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
+forge integration with code review.
 
 Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
 M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
@@ -229,12 +230,14 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M18 | Status line, tab line and workspaces | L | M2, M19 |
 | M19 | Projects | M | M2, M3 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
+| M21 | Forges and code review | XL | M9 |
 
 Numbers give the suggested order, except for milestones added later: M14 should
 follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
 M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
 M2, the M3, M4, M7 and M14 tracks can run in parallel. The panels of M9 and M16 should
 be built from M20's elements; one that comes first moves its panels onto them later.
+M21 follows M9, and uses its diff views.
 
 ### M0 — Spikes and foundations
 
@@ -754,6 +757,43 @@ gutter marks that work in the GUI and in the terminal client (from M13); everyth
 it can be operated from the keyboard; a plugin that stalls or floods updates does not
 delay typing.
 
+### M21 — Forges and code review
+
+**Goal:** work with issues and pull requests and review code without leaving Vyne,
+covering what Magit Forge and Forge-based review tools do in Emacs.
+
+**Risk:** each forge's API differs and changes, and a mistake here is public: a wrong
+comment, review or merge is seen by others at once.
+
+- [ ] One forge interface, with GitHub first, then GitLab; others (Forgejo, Gitea)
+      can be added from packages
+- [ ] Sign in with a token or the forge's own command-line tool; store secrets in the
+      system keychain, never in settings, buffers or logs
+- [ ] Pull repositories' issues, pull requests, comments and notifications into a
+      local store, readable offline, updated incrementally on workers with rate limits
+      respected
+- [ ] Lists with filters and search, and topics shown in buffers and from the Git
+      status buffer, driven by transient menus
+- [ ] Issues: create, edit, comment, label, assign, close and reopen
+- [ ] Pull requests: create, check out, update, see checks, request reviewers, merge
+      and close
+- [ ] Code review in the diff view: comment on lines and ranges, reply to and resolve
+      threads, keep a pending review and submit it as comment, approval or request for
+      changes, and mark files as viewed
+- [ ] Code suggestions: write one by editing the proposed code, and apply suggestions
+      from others as commits, one or several at once
+- [ ] Review comments stay attached to the right lines as the code changes, and
+      outdated ones are marked
+- [ ] Drafts survive restarts; a failed submission keeps the text
+- [ ] Nothing is sent to a forge without the user asking; agents (M10) need permission
+      to do so
+- [ ] Text from a forge is treated as untrusted: it cannot run commands or fetch
+      remote content on its own
+
+**Done when:** a pull request for this repository can be created, reviewed with a
+suggestion, updated and merged without leaving Vyne; cached topics can be read without
+a network; a slow or unreachable forge never delays typing.
+
 ## 4. Requirement coverage
 
 | Requirement (INSTRUCTIONS.md) | Milestone |
@@ -772,6 +812,7 @@ delay typing.
 | Evil, Emacs, Helix keybindings | M1 (basic Emacs), M6 |
 | Git and JJ | M9 |
 | Merge editor (added) | M9 |
+| Forge integration and code review (added) | M21 |
 | Transient menus as a built-in interface (added) | M2; used by M9 |
 | Embedded browser and image viewing | M12 |
 | Org mode features | M11 |
@@ -812,6 +853,7 @@ delay typing.
 | Scope (Git/JJ, Org) swamps the editor | Phase them; core usability comes first |
 | Embedded browser platform limits | Scheduled late, early feasibility check |
 | Packages and agents run untrusted actions | Permissions for agents, pinned versions and safe start mode for packages |
+| Forge actions are public and hard to take back | Nothing sent unasked, drafts kept, secrets only in the keychain |
 
 ## 6. Not in scope
 
