@@ -1,0 +1,16 @@
+--- a/src/steel_vm/engine.rs
++++ b/src/steel_vm/engine.rs
+@@ -1943,6 +1943,13 @@
+     }
+ 
+     fn gc_shadowed_roots(&mut self) {
++        // The recycler marks the heap from global values only, so with Scheme
++        // threads it frees data that only a thread's stack still holds. Keep the
++        // shadowed global slots instead: redefinitions then cost memory.
++        if cfg!(feature = "sync") {
++            return;
++        }
++
+         // Unfortunately, we have to invoke a whole GC algorithm here
+         // for shadowed rooted values
+         let guard = self.virtual_machine.compiler.write();

@@ -1,0 +1,15 @@
+[package]
+name = "ropey-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The 1.x default also treats U+2028 and friends as line breaks, which LSP does
+# not. `cr_lines` alone counts LF, CR and CRLF.
+ropey1 = { package = "ropey", version = "=1.6.1", default-features = false, features = ["cr_lines", "simd"] }
+ropey2 = { package = "ropey", version = "=2.0.0-beta.1", features = ["metric_lines_lf", "metric_utf16", "metric_chars"] }
+# Zed's own rope, at the commit the GPUI spike pins. GPL-3.0-or-later.
+zed_rope = { package = "rope", git = "https://github.com/zed-industries/zed", branch = "main" }
+
+[workspace]

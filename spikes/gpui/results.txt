@@ -1,0 +1,28 @@
+# Apple M2, macOS 26.6.2, rustc 1.100.0 (0ef1bc386 2026-11-09)
+zed?branch=main#11e4141daab052916566e2f617f128b15b5b7d1c
+## Text view and IME
+  ok   compose: content="にほん" marked=0+3
+  ok   candidate window position: x=413 y=808 w=39 h=21
+  ok   commit: content="日本" caret=2 (UTF-16)
+  ok   surrogate pair: content="日本🦀" caret=4 (UTF-16)
+IME entry points: 0 failures
+window content size: 900x701
+draw after jumping within 1000000 lines (32 rows visible): n=1000 p50=955.83µs p99=2.21ms max=7.94ms
+jumps that missed the requested row: 47 of 1000, by at most 1 rows, lowest at row 808421
+frame intervals while scrolling: n=600 p50=16.67ms p99=19.25ms max=33.11ms; over 25 ms: 2
+## Browser
+  ok   page loads and runs JavaScript: vyne 700x601
+  ok   page follows the split's size: vyne 700x601 then vyne 600x601 after the sidebar grew by 100
+  ok   mouse input reaches the exposed page: true
+  ok   the GPUI panel takes mouse input over the page: reaches page=false
+  ok   mouse input outside the split stays in GPUI: reaches page=false
+  ok   page is hidden when its element is not painted: true
+  ok   dropping the handle detaches the page: detached=true
+browser checks: 0 failures
+## Rendered frame
+  ok   compose: content="にほん" marked=0+3
+  ok   candidate window position: x=413 y=808 w=39 h=21
+  ok   commit: content="日本" caret=2 (UTF-16)
+  ok   surrogate pair: content="日本🦀" caret=4 (UTF-16)
+IME entry points: 0 failures
+window rendered to target/spikes/gpui-window.png (1800x1402)

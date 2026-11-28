@@ -1,0 +1,31 @@
+# Apple M2, Darwin 25.6.0, rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)
+## Encode and decode (mean of repeated runs)
+key            Json       68 bytes  encode   140.0ns  decode   159.0ns
+key            MessagePack       38 bytes  encode   180.0ns  decode   132.0ns
+key            Postcard        7 bytes  encode    28.0ns  decode    34.0ns
+view 60 lines  Json     9010 bytes  encode     8.9µs  decode    20.9µs
+view 60 lines  MessagePack     7007 bytes  encode     7.0µs  decode    12.9µs
+view 60 lines  Postcard     4318 bytes  encode     3.0µs  decode     8.1µs
+text 1 MB      Json  1036043 bytes  encode   807.3µs  decode     1.2ms
+text 1 MB      MessagePack   952034 bytes  encode    13.4µs  decode   259.1µs
+text 1 MB      Postcard   952006 bytes  encode    13.4µs  decode   264.1µs
+## Round trip over the socket: key in, 60-line view out
+Json back to back p50=  51.6µs p99=  64.5µs p99.9=  91.2µs max=   2.3ms
+Json 5 ms apart   p50= 205.5µs p99=   1.6ms p99.9=   8.0ms max=  40.6ms
+MessagePack back to back p50=  32.0µs p99=  69.6µs p99.9= 150.3µs max= 895.2µs
+MessagePack 5 ms apart   p50= 182.9µs p99= 792.0µs p99.9=   1.5ms max=   2.8ms
+Postcard back to back p50=  20.2µs p99=  48.6µs p99.9= 126.1µs max= 336.2µs
+Postcard 5 ms apart   p50= 135.8µs p99= 812.4µs p99.9=   1.8ms max=   8.6ms
+## Compatibility between versions
+Json old reads added field: correct  new reads missing field: correct  old reads known variant: correct  old reads unknown variant: rejected
+MessagePack old reads added field: correct  new reads missing field: correct  old reads known variant: correct  old reads unknown variant: rejected
+Postcard old reads added field: FAILS    new reads missing field: FAILS    old reads known variant: correct  old reads unknown variant: rejected
+## Transport checks
+directory mode 700, socket mode 600
+the per-user temporary directory path is 49 bytes
+a client that stops reading blocks the writer after 8192 bytes
+4 GB length prefix: frame too large
+socket path of 90 bytes: binds
+socket path of 103 bytes: binds
+socket path of 104 bytes: path must be shorter than SUN_LEN
+socket path of 200 bytes: path must be shorter than SUN_LEN

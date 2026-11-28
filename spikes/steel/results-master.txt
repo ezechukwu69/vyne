@@ -1,0 +1,25 @@
+# https://github.com/mattwparas/steel at b4c8eb61d75926527ef56a15d61ef09cc7a1bbc2
+## clone-heap
+A corrupt boxes before B GC : 0 of 2000
+collections run by B        : 6
+A corrupt boxes after B GC  : 1764 of 2000
+## clone-native
+native registered in A, in B: calling it ...
+
+thread 'main' (78128764) panicked at ~/.cargo/git/checkouts/steel-fc58a6faf56ea4aa/b4c8eb6/crates/steel-core/src/env.rs:188:24:
+index out of bounds: the len is 2103 but the index is 2103
+## shared-alloc 10000
+
+thread '<unnamed>' (78128787) panicked at ~/.cargo/git/checkouts/steel-fc58a6faf56ea4aa/b4c8eb6/crates/steel-core/src/values/closed.rs:1200:22:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' (78128774) panicked at ~/.cargo/git/checkouts/steel-fc58a6faf56ea4aa/b4c8eb6/crates/steel-core/src/values/closed.rs:1200:22:
+called `Option::unwrap()` on a `None` value
+## shared-alloc 100000
+
+thread 'main' (78128792) panicked at ~/.cargo/git/checkouts/steel-fc58a6faf56ea4aa/b4c8eb6/crates/steel-core/src/values/closed.rs:1200:22:
+called `Option::unwrap()` on a `None` value
+## idle-main plain
+idle main, enter_safepoint=false : background STALLED after 10.005054375s, gcs=1
+## moved-engine moved
+engine moved across threads : no result (timed out waiting on channel) within 20 s

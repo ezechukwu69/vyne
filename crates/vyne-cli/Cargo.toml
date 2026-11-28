@@ -1,0 +1,13 @@
+[package]
+name = "vyne-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vyne"
+path = "src/main.rs"
+
+[lints]
+workspace = true

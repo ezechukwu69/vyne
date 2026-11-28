@@ -1,0 +1,91 @@
+# Apple M2, Darwin 25.6.0, rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)
+# steel-core 0.8.3 with both patches, feature sync
+## Definitions shared between Scheme threads
+  ok   defined after the thread started, read there         got from-interactive
+  ok   defined by the background thread, read here          got from-background
+  ok   set! here, read there                                got 2
+  ok   set! there, read here                                got 3
+  ok   box changed there, read here                         got new
+  ok   redefined function, new lookup there                 got second
+  FAIL redefined function, caller defined earlier, here     got first
+  FAIL redefined function, caller defined earlier, there    got first
+  ok   set! of a function, caller defined earlier, there    got second
+## Crash reproduction, 10 runs per heap size
+shared-alloc live=0: 0 of 10 runs crashed or hung
+shared-alloc live=1000: 0 of 10 runs crashed or hung
+shared-alloc live=10000: 0 of 10 runs crashed or hung
+shared-alloc live=100000: 0 of 10 runs crashed or hung
+shared-alloc live=1000000: 0 of 10 runs crashed or hung
+## Soak: data reachable only from each thread's stack is verified
+shared-soak 120 s with 0 background threads, redefining=true: rounds=15191 (interactive 15191) gcs=98 corrupt=0 panics=0
+shared-soak 120 s with 1 background threads, redefining=true: rounds=22358 (interactive 10652) gcs=146 corrupt=0 panics=0
+shared-soak 120 s with 3 background threads, redefining=true: rounds=17888 (interactive 4457) gcs=116 corrupt=0 panics=0
+shared-soak 120 s with 3 background threads, redefining=true: rounds=18608 (interactive 4406) gcs=118 corrupt=0 panics=0
+shared-soak 120 s with 3 background threads, redefining=true: rounds=18332 (interactive 4359) gcs=118 corrupt=0 panics=0
+## Scheme values kept by Rust
+
+thread 'main' (78578273) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+./check-patched.sh: line 34:  4756 Abort trap: 6           perl -e 'alarm shift; exec @ARGV' 600 "$bin" "$@" 2>&1
+host-held bare : exit status 134 (101 = panic, 142 = killed after 600 s)
+closures held by Rust, rooted: rounds=151361 collections=40 damaged=0 of 200
+## Runs that crashed before (command = 20 allocations)
+shared live=0                      n=20000  p50=     6.0µs p99=     8.5µs p99.9=    30.1µs max=     6.8ms >16ms=0     gcs=5
+shared define live=0               n=2000   p50=   128.0µs p99=   238.8µs p99.9=     3.4ms max=    13.0ms >16ms=0     gcs=6
+shared live=10000                  n=20000  p50=     6.2µs p99=    20.8µs p99.9=    39.9µs max=     6.5ms >16ms=0     gcs=4
+shared define live=10000           n=2000   p50=   345.4µs p99=     1.3ms p99.9=    15.3ms max=    31.5ms >16ms=2     gcs=6
+shared live=100000                 n=20000  p50=     6.3µs p99=    25.9µs p99.9=    99.4µs max=    18.6ms >16ms=1     gcs=1
+shared define live=100000          n=2000   p50=   148.0µs p99=   716.5µs p99.9=    12.4ms max=    25.3ms >16ms=2     gcs=2
+shared live=1000000                n=20000  p50=     6.2µs p99=    37.8µs p99.9=   202.4µs max=    89.7ms >16ms=1     gcs=0
+shared define live=1000000         n=2000   p50=   217.0µs p99=     2.5ms p99.9=    15.9ms max=   119.0ms >16ms=2     gcs=1
+## Interactive command beside an allocating background thread
+bg cyclic live=10000               n=301718 p50=     6.5µs p99=    31.7µs p99.9=   121.3µs max=   158.9ms >16ms=4     gcs=12
+  ran for 2.8s
+  peak memory: 395 MB
+bg acyclic live=10000              n=2000000 p50=     6.2µs p99=    14.2µs p99.9=    59.5µs max=     5.8ms >16ms=0     gcs=0
+  ran for 13.3s
+  peak memory: 53 MB
+bg cyclic live=100000              n=838489 p50=     5.8µs p99=    15.0µs p99.9=    42.1µs max=   235.2ms >16ms=8     gcs=12
+  ran for 6.2s
+  peak memory: 1150 MB
+bg acyclic live=100000             n=2000000 p50=     6.0µs p99=    11.4µs p99.9=    93.4µs max=    10.0ms >16ms=0     gcs=0
+  ran for 13.0s
+  peak memory: 61 MB
+bg cyclic live=1000000             n=2000000 p50=     6.1µs p99=    21.8µs p99.9=   111.4µs max=      1.3s >16ms=9     gcs=7
+  ran for 18.6s
+  peak memory: 1945 MB
+bg acyclic live=1000000            n=2000000 p50=     6.1µs p99=    10.6µs p99.9=    54.5µs max=    10.0ms >16ms=0     gcs=0
+  ran for 13.5s
+  peak memory: 166 MB
+## Host rules
+idle main, enter_safepoint=false : background STALLED after 10.005563375s, gcs=1
+idle main, enter_safepoint=true  : background finished after 276.003333ms, gcs=7
+engine on creating thread   : completed, gcs=7
+engine moved across threads : no result (timed out waiting on channel) within 20 s
+## Interrupt
+tail loop beside GC thread     stopped 10.044208ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => not checked
+background thread, (thread-interrupt t): joined after 698.292µs => error: Error: Generic: Error: Generic: Thread: ThreadId(3) - Interrupted by user; (+ 1 2) =>  3
+## Errors about awkward values
+type error on a background thread, long value: process survived => error: Error: Generic: Error: TypeMismatch: + expects a number, found:
+type error on a background thread, nested value: process survived => error: Error: Generic: Error: TypeMismatch: + expects a number, found:
+
+thread '<unnamed>' (78583076) panicked at ~/development/rust/vyne/target/spikes-steel-patched/patched-src/src/rvals/cycles.rs:72:53:
+called `Option::unwrap()` on a `None` value
+type error on a background thread, cyclic value: process survived => error: Error: Generic: thread panicked!
+  INVALID: a thread panicked during this experiment
+error-display cyclic : exit status 101 (101 = panic, 142 = killed after 600 s)
+## Cost of keeping shadowed definitions
+20000 redefinitions of one function: 3.4s
+  peak memory: 50 MB
+(without the patches)
+20000 redefinitions of one function: 3.4s
+  peak memory: 44 MB
+## Control: without the patches
+
+thread '<unnamed>' (78583425) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+
+## Control: first patch only
+shared-soak 60 s with 3 background threads, redefining=false: rounds=9499 (interactive 2283) gcs=68 corrupt=0 panics=0
+shared-soak with 3 background threads, redefining=true: CORRUPT mutable vector after 460 rounds, 14 collections
+shared-soak 60 3 redefine : exit status 1 (101 = panic, 142 = killed after 600 s)

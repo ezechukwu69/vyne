@@ -1,0 +1,50 @@
+# Vyne
+
+Vyne is a emacs based text editor written in [GPUI](https://gpui.rs/)
+
+# Project plan
+
+Implementing a text editor with buffers and windows, directory editor similar to dired
+The primary interface between the user and the editor is a vertical completion interface similar to Emacs Vertico.
+The editor should be configurable in scheme, every action within the editor should be a lisp function using the state machine approach,
+with a client-server approach with multi threading support
+
+# List of features
+
+- [ ] LSP, with default configs for known programming languages with option to ship extra options
+- [ ] TreeSitter
+- [ ] package manager, which pulls for source control
+- [ ] compilation mode
+- [ ] minor and major modes with keybinding attachment on those modes
+- [ ] Have an option for evil, emacs, helix keybinds
+- [ ] Git and JJ support, with staging, worktrees, branching, checkout, committing etc. Similar to magit with pretty diffs support
+- [ ] Add embedded browser support, image viewing support
+- [ ] Org mode features
+- [ ] external commands and AI agents being able to run commands on the server
+- [ ] Font configuration
+- [ ] Configuration of the entire UI
+- [ ] Linting
+- [ ] Formatting
+- [ ] Debugging
+- [ ] Command menu, similar to Vertico and Marginalia, that lists every callable function marked as interactive (like Emacs `(interactive)`)
+- [ ] Project search and replace, similar to `consult-grep`, with export to an editable results buffer like Emacs grep edit mode
+- [ ] Incremental search in a buffer with `C-s` and `C-r`
+- [ ] Imenu for code symbols, shown in the Vertico-like command menu
+- [ ] Eldoc-like documentation buffer and a message area
+- [ ] `C-h` help to inspect all functions the editor has
+- [ ] Status line and tab line
+- [ ] Workspaces
+- [ ] Project management, similar to `project.el`
+- [ ] A design scheme for the editor ([proposal](docs/design/design-scheme.md))
+- [ ] Scheme definitions are shared: what one thread defines or changes, the others see
+- [ ] Text stored in a rope, similar to the Zed editor
+- [x] Licensed under the GPL, free for anyone to use
+
+# Documentation
+
+Every added feature comes with:
+
+- A documentation web page for users, written so it can be hosted on GitHub Pages later
+- A reference entry for each Lisp (Scheme) function saying what it does, grouped by
+  category (LSP, UI, fonts and so on)
+- A Markdown file explaining its architecture and how to maintain it, for collaborators

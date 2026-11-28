@@ -1,0 +1,129 @@
+# Apple M2, Darwin 25.6.0, rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)
+## 1. Send
+Engine: Send + Sync         : holds (this binary compiled)
+## 2. Clone
+define in B, read in A      : error: Error: Generic: free identifier: only-in-b
+set! in B, A sees           : 1
+set-box! in B, A sees       : changed-by-b
+A corrupt boxes before B GC : 0 of 2000
+collections run by B        : 6
+A corrupt boxes after B GC  : 1764 of 2000
+native registered in A, in B: calling it ...
+
+thread 'main' (78135987) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/env.rs:188:24:
+index out of bounds: the len is 2003 but the index is 2003
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+clone-native : exit status 101 (101 = panic, 142 = killed after 300 s)
+## Engine cost
+Engine::new() #0            : 124.370167ms
+Engine::clone() #0          : 531.209µs
+Engine::new() #1            : 85.351375ms
+Engine::clone() #1          : 331.916µs
+Engine::new() #2            : 80.862625ms
+Engine::clone() #2          : 371.667µs
+## 3. Blocking natives, shared engine
+allocate beside none               n=1587   p50=   846.0µs p99=     2.1ms p99.9=    14.6ms max=    57.9ms >16ms=2     gcs=9
+  define while background blocked : 201.542µs
+allocate beside registered         n=1613   p50=   836.3µs p99=     1.8ms p99.9=    13.4ms max=    56.2ms >16ms=2     gcs=9
+  define while background blocked : 255µs
+allocate beside builtin-sleep      n=1515   p50=   857.8µs p99=     3.2ms p99.9=    19.6ms max=    58.5ms >16ms=3     gcs=9
+  define while background blocked : 210.375µs
+allocate beside channel-recv       n=1584   p50=   857.5µs p99=     1.7ms p99.9=    13.8ms max=    54.5ms >16ms=2     gcs=9
+  define while background blocked : 1.2405ms
+allocate beside scheme-loop        n=1548   p50=   873.2µs p99=     1.6ms p99.9=    13.7ms max=    52.3ms >16ms=2     gcs=9
+  define while background blocked : 262.625µs
+idle main, enter_safepoint=false : background STALLED after 10.001761375s, gcs=1
+idle main, enter_safepoint=true  : background finished after 288.25275ms, gcs=7
+engine on creating thread   : completed, gcs=7
+engine moved across threads : no result (timed out waiting on channel) within 20 s
+## Shared engine: crash frequency, 10 runs per heap size
+shared-alloc live=0: 0 of 10 runs crashed or hung
+shared-alloc live=1000: 0 of 10 runs crashed or hung
+shared-alloc live=10000: 10 of 10 runs crashed or hung
+shared-alloc live=100000: 10 of 10 runs crashed or hung
+## 4. Pauses (command = 20 allocations and 20 primitive calls)
+alone live=0                       n=20000  p50=     3.3µs p99=     5.3µs p99.9=    38.8µs max=     3.8ms >16ms=0     gcs=5
+shared live=0                      n=20000  p50=     6.0µs p99=     9.5µs p99.9=    35.5µs max=     7.1ms >16ms=0     gcs=5
+isolated live=0                    n=20000  p50=     3.2µs p99=     4.4µs p99.9=     8.6µs max=     3.9ms >16ms=0     gcs=10
+shared define live=0               n=2000   p50=   141.9µs p99=   450.3µs p99.9=     3.8ms max=    13.1ms >16ms=0     gcs=6
+alone live=10000                   n=20000  p50=     3.0µs p99=     4.3µs p99.9=    15.0µs max=     6.4ms >16ms=0     gcs=4
+
+thread 'main' (78138049) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+pauses shared 10000 : exit status 101 (101 = panic, 142 = killed after 300 s)
+isolated live=10000                n=20000  p50=     3.2µs p99=     4.4µs p99.9=    10.8µs max=     5.5ms >16ms=0     gcs=8
+
+thread '<unnamed>' (78138092) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+shared define live=10000           n=2000   p50=   136.5µs p99=   272.0µs p99.9=   767.2µs max=     1.3ms >16ms=0     gcs=1
+  INVALID: a thread panicked during this experiment
+pauses define 10000 : exit status 101 (101 = panic, 142 = killed after 300 s)
+alone live=100000                  n=20000  p50=     3.2µs p99=     4.7µs p99.9=    11.2µs max=    26.0ms >16ms=1     gcs=2
+
+thread '<unnamed>' (78138124) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (78138113) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+pauses shared 100000 : exit status 101 (101 = panic, 142 = killed after 300 s)
+isolated live=100000               n=20000  p50=     3.2µs p99=     5.2µs p99.9=    17.9µs max=    30.9ms >16ms=2     gcs=4
+
+thread '<unnamed>' (78138168) panicked at ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/steel-core-0.8.3/src/values/closed.rs:1188:22:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+shared define live=100000          n=2000   p50=   138.9µs p99=   503.9µs p99.9=     2.0ms max=     8.2ms >16ms=0     gcs=0
+  INVALID: a thread panicked during this experiment
+pauses define 100000 : exit status 101 (101 = panic, 142 = killed after 300 s)
+alone live=1000000                 n=20000  p50=     3.0µs p99=     4.5µs p99.9=     6.3µs max=    22.8µs >16ms=0     gcs=0
+shared live=1000000                n=20000  p50=     6.1µs p99=    12.0µs p99.9=    34.3µs max=   104.7ms >16ms=1     gcs=0
+isolated live=1000000              n=20000  p50=     3.2µs p99=     4.8µs p99.9=    22.3µs max=    65.2µs >16ms=0     gcs=0
+shared define live=1000000         n=2000   p50=   129.3µs p99=   668.7µs p99.9=     3.2ms max=   106.0ms >16ms=1     gcs=0
+tail loop beside GC thread     stopped 3.274583ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => not checked
+## GC pause size, one engine (command = 200 allocations)
+cyclic live=0                      n=436066 p50=    29.0µs p99=    40.6µs p99.9=    95.7µs max=   308.3ms >16ms=15    gcs=40
+  collection attempts=41 ; calls that marked, in order: [665µs, 596µs, 937µs, 2ms, 4ms, 14ms, 15ms, 43ms, 65ms, 138ms, 1ms, 1ms, 2ms, 5ms, 6ms, 13ms, 24ms, 45ms, 128ms, 308ms, 2ms, 2ms, 3ms, 5ms, 8ms, 13ms, 25ms, 53ms, 76ms, 284ms, 2ms, 2ms, 3ms, 5ms, 8ms, 15ms, 29ms, 51ms, 90ms, 269ms]
+  peak memory: 780 MB
+acyclic live=0                     n=1000000 p50=    29.2µs p99=    40.4µs p99.9=    87.2µs max=     7.3ms >16ms=0     gcs=0
+  collection attempts=847457 ; calls that marked, in order: []
+  peak memory: 36 MB
+cyclic live=10000                  n=580012 p50=    29.2µs p99=    44.7µs p99.9=   130.9µs max=   526.7ms >16ms=19    gcs=40
+  collection attempts=40 ; calls that marked, in order: [865µs, 2ms, 3ms, 5ms, 8ms, 16ms, 37ms, 75ms, 145ms, 15ms, 6ms, 6ms, 7ms, 14ms, 22ms, 40ms, 77ms, 187ms, 394ms, 7ms, 8ms, 12ms, 10ms, 14ms, 23ms, 41ms, 79ms, 140ms, 527ms, 7ms, 13ms, 12ms, 12ms, 21ms, 31ms, 41ms, 89ms, 130ms, 407ms, 12ms]
+  peak memory: 1175 MB
+acyclic live=10000                 n=1000000 p50=    28.8µs p99=    71.8µs p99.9=   107.0µs max=    20.6ms >16ms=1     gcs=0
+  collection attempts=13740 ; calls that marked, in order: []
+  peak memory: 39 MB
+cyclic live=100000                 n=1000000 p50=    31.5µs p99=   105.7µs p99.9=     1.0ms max=      3.2s >16ms=18    gcs=15
+  collection attempts=15 ; calls that marked, in order: [15ms, 31ms, 32ms, 52ms, 118ms, 177ms, 34ms, 45ms, 63ms, 80ms, 106ms, 217ms, 310ms, 993ms, 3s]
+  peak memory: 2069 MB
+acyclic live=100000                n=1000000 p50=    28.6µs p99=    71.6µs p99.9=   365.7µs max=     5.5ms >16ms=0     gcs=0
+  collection attempts=2072 ; calls that marked, in order: []
+  peak memory: 56 MB
+cyclic live=1000000                n=1000000 p50=    31.5µs p99=    99.4µs p99.9=   998.7µs max=      4.9s >16ms=14    gcs=9
+  collection attempts=9 ; calls that marked, in order: [155ms, 243ms, 385ms, 224ms, 332ms, 497ms, 930ms, 2s, 5s]
+  peak memory: 2138 MB
+acyclic live=1000000               n=1000000 p50=    28.6µs p99=    40.5µs p99.9=   432.5µs max=    16.5ms >16ms=1     gcs=0
+  collection attempts=349 ; calls that marked, in order: []
+  peak memory: 180 MB
+## Isolated engines under load
+isolated-stress 30 s, 4 engines: rounds=[563, 377, 369, 563] gcs=68 corrupt=0 panics=0
+## 5. Interrupt
+tail loop                      stopped 5.026583ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+allocating loop                stopped 1.542834ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+loop that catches errors       stopped 5.03075ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+inside 3 s native              stopped 2.80553725s after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+interrupt resend=false : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    13.3µs p99=    85.0ms p99.9=    85.0ms max=    85.0ms >16ms=1     gcs=19
+interrupt resend=false : 2 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=18     p50=    13.5µs p99=   281.0ms p99.9=   281.0ms max=   281.0ms >16ms=1     gcs=38
+interrupt resend=false : 1 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=19     p50=    12.2µs p99=   288.2ms p99.9=   288.2ms max=   288.2ms >16ms=2     gcs=29
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    12.7µs p99=   147.7ms p99.9=   147.7ms max=   147.7ms >16ms=3     gcs=19
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    13.5µs p99=   188.8ms p99.9=   188.8ms max=   188.8ms >16ms=3     gcs=19
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    12.7µs p99=    81.5ms p99.9=    81.5ms max=    81.5ms >16ms=3     gcs=19
+with_interrupted(true)         : ignored (still running after 3 s)

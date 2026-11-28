@@ -1,0 +1,36 @@
+[package]
+name = "gpui-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Official GPUI, from the latest commit of Zed's main branch. Cargo.lock records
+# the commit; `cargo update` moves it forward.
+gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", branch = "main", # `runtime_shaders` compiles Metal shaders at launch, so building does not need
+# Xcode's separately downloaded Metal Toolchain.
+features = ["font-kit", "runtime_shaders"] }
+
+[features]
+# Renders the window to a PNG, which GPUI only offers to tests.
+capture = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = { version = "0.3", features = ["NSRange", "NSString"] }
+raw-window-handle = "0.6"
+
+[dependencies.image]
+version = "0.25"
+optional = true
+default-features = false
+features = ["png"]
+
+[profile.release]
+debug = false
+# Stripping fails on a minimal toolchain, which lacks rust-objcopy's libraries.
+strip = "none"
+
+[workspace]

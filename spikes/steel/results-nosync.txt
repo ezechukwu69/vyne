@@ -1,0 +1,71 @@
+# Apple M2, Darwin 25.6.0, rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)
+## 1. Send (the assertion must fail to compile)
+error[E0277]: `Rc<RefCell<std::collections::HashMap<SteelVal, usize, rustc_hash::FxBuildHasher>>>` cannot be sent between threads safely
+    |                   ^^^^^^ `Rc<RefCell<std::collections::HashMap<SteelVal, usize, rustc_hash::FxBuildHasher>>>` cannot be sent between threads safely
+    = help: within `Engine`, the trait `Send` is not implemented for `Rc<RefCell<std::collections::HashMap<SteelVal, usize, rustc_hash::FxBuildHasher>>>`
+## Threads from Scheme
+(spawn-native-thread ...)   : error: Error: Generic: the feature needed for spawn-native-thread is not enabled.
+## 5. The interrupt cargo feature
+tail loop                      stopped 5.031542ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+with_interrupted(true)         : ignored (still running after 3 s)
+## Engine cost
+Engine::new() #0            : 135.604333ms
+Engine::clone() #0          : 458.125µs
+Engine::new() #1            : 82.560041ms
+Engine::clone() #1          : 313.584µs
+Engine::new() #2            : 83.4505ms
+Engine::clone() #2          : 323.125µs
+## 4. Pauses (command = 20 allocations and 20 primitive calls)
+alone live=0                       n=20000  p50=     2.4µs p99=     3.6µs p99.9=     7.7µs max=     3.5ms >16ms=0     gcs=4
+isolated live=0                    n=20000  p50=     2.5µs p99=     3.5µs p99.9=    14.9µs max=     3.9ms >16ms=0     gcs=8
+alone live=10000                   n=20000  p50=     2.4µs p99=     3.5µs p99.9=    17.5µs max=     3.0ms >16ms=0     gcs=4
+isolated live=10000                n=20000  p50=     2.5µs p99=     3.6µs p99.9=     6.1µs max=     3.7ms >16ms=0     gcs=8
+alone live=100000                  n=20000  p50=     2.4µs p99=     3.5µs p99.9=     7.1µs max=     6.9ms >16ms=0     gcs=2
+isolated live=100000               n=20000  p50=     2.5µs p99=     4.0µs p99.9=     7.3µs max=    12.4ms >16ms=0     gcs=4
+alone live=1000000                 n=20000  p50=     2.4µs p99=     3.8µs p99.9=     8.5µs max=     3.1ms >16ms=0     gcs=0
+isolated live=1000000              n=20000  p50=     2.5µs p99=     3.8µs p99.9=     6.3µs max=    33.8µs >16ms=0     gcs=0
+## GC pause size, one engine (command = 200 allocations)
+cyclic live=0                      n=497703 p50=    23.1µs p99=    31.8µs p99.9=    71.9µs max=   259.3ms >16ms=16    gcs=40
+  collection attempts=41 ; calls that marked, in order: [438µs, 763µs, 1ms, 3ms, 6ms, 11ms, 23ms, 59ms, 116ms, 254ms, 473µs, 783µs, 1ms, 3ms, 7ms, 13ms, 23ms, 59ms, 84ms, 259ms, 511µs, 1ms, 1ms, 3ms, 6ms, 12ms, 24ms, 49ms, 91ms, 221ms, 395µs, 575µs, 1ms, 2ms, 6ms, 10ms, 21ms, 43ms, 94ms, 222ms]
+  peak memory: 845 MB
+acyclic live=0                     n=1000000 p50=    19.9µs p99=    42.6µs p99.9=    61.7µs max=     7.1ms >16ms=0     gcs=0
+  collection attempts=8226 ; calls that marked, in order: []
+  peak memory: 49 MB
+cyclic live=10000                  n=641480 p50=    23.1µs p99=    36.7µs p99.9=   112.8µs max=   516.3ms >16ms=18    gcs=40
+  collection attempts=41 ; calls that marked, in order: [644µs, 861µs, 2ms, 3ms, 6ms, 12ms, 27ms, 54ms, 118ms, 408ms, 747µs, 1ms, 2ms, 4ms, 9ms, 30ms, 44ms, 67ms, 176ms, 345ms, 658µs, 1ms, 2ms, 4ms, 8ms, 16ms, 31ms, 66ms, 107ms, 516ms, 588µs, 1ms, 2ms, 4ms, 8ms, 14ms, 28ms, 55ms, 103ms, 333ms]
+  peak memory: 1099 MB
+acyclic live=10000                 n=1000000 p50=    19.5µs p99=    39.4µs p99.9=    56.7µs max=     4.3ms >16ms=0     gcs=0
+  collection attempts=13973 ; calls that marked, in order: []
+  peak memory: 56 MB
+cyclic live=100000                 n=1000000 p50=    24.8µs p99=    84.6µs p99.9=   810.5µs max=      2.5s >16ms=10    gcs=16
+  collection attempts=16 ; calls that marked, in order: [4ms, 7ms, 13ms, 36ms, 49ms, 143ms, 255ms, 4ms, 7ms, 13ms, 24ms, 54ms, 86ms, 252ms, 505ms, 3s]
+  peak memory: 2375 MB
+acyclic live=100000                n=1000000 p50=    19.7µs p99=    37.5µs p99.9=   201.5µs max=    55.8ms >16ms=1     gcs=0
+  collection attempts=2115 ; calls that marked, in order: []
+  peak memory: 72 MB
+cyclic live=1000000                n=1000000 p50=    24.2µs p99=    59.8µs p99.9=   597.0µs max=      3.3s >16ms=15    gcs=10
+  collection attempts=10 ; calls that marked, in order: [47ms, 67ms, 117ms, 264ms, 41ms, 64ms, 128ms, 283ms, 640ms, 3s]
+  peak memory: 3040 MB
+acyclic live=1000000               n=1000000 p50=    19.7µs p99=    34.1µs p99.9=   263.5µs max=    41.8ms >16ms=3     gcs=0
+  collection attempts=359 ; calls that marked, in order: []
+  peak memory: 191 MB
+## Isolated engines under load
+isolated-stress 30 s, 4 engines: rounds=[661, 668, 662, 667] gcs=68 corrupt=0 panics=0
+## 5. Interrupt
+tail loop                      stopped 2.637083ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+allocating loop                stopped 5.025416ms after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+loop that catches errors       stopped 54.709µs after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+inside 3 s native              stopped 2.805379375s after interrupt; error: Error: Generic: Thread: ThreadId(2) - Interrupted by user; (+ 1 2) after resume => 3
+interrupt resend=false : 2 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=18     p50=    13.8µs p99=    22.2ms p99.9=    22.2ms max=    22.2ms >16ms=1     gcs=39
+interrupt resend=false : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    12.0µs p99=   169.2ms p99.9=   169.2ms max=   169.2ms >16ms=1     gcs=18
+interrupt resend=false : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    13.0µs p99=   114.6ms p99.9=   114.6ms max=   114.6ms >16ms=1     gcs=18
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    13.8µs p99=   149.8ms p99.9=   149.8ms max=   149.8ms >16ms=1     gcs=18
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    12.5µs p99=   148.9ms p99.9=   148.9ms max=   148.9ms >16ms=1     gcs=18
+interrupt resend=true  : 0 of 20 single interrupts lost (still running after 5 s)
+  time to stop                     n=20     p50=    11.8µs p99=   137.8ms p99.9=   137.8ms max=   137.8ms >16ms=1     gcs=18
+with_interrupted(true)         : ignored (still running after 3 s)

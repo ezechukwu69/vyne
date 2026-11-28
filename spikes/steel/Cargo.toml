@@ -1,0 +1,21 @@
+[package]
+name = "steel-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["sync"]
+sync = ["steel-core/sync"]
+interrupt = ["steel-core/interrupt"]
+# Applies the `Send` assertion without `sync`, to show that it then fails.
+assert-send = []
+
+[dependencies]
+steel-core = "=0.8.3"
+log = "0.4"
+
+[profile.release]
+debug = false
+
+[workspace]

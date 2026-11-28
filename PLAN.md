@@ -1,0 +1,719 @@
+# Vyne project plan
+
+Source of requirements: [INSTRUCTIONS.md](INSTRUCTIONS.md), plus two added requirements:
+**Vyne is multithreaded by default, unlike Emacs**, and **a terminal UI follows in a
+later phase.** Font and entire-UI configuration were added to INSTRUCTIONS.md on
+2026-11-28, followed by linting, formatting and debugging, shared Scheme definitions,
+a rope for text storage like Zed's, documentation for every feature, a command
+menu of interactive functions, project search and replace, a design scheme, status
+line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
+display, a message area and `C-h` help.
+
+Starting point (2026-11-28): an empty Cargo crate (edition 2024, no dependencies).
+M0 decisions are recorded in [docs/decisions](docs/decisions/README.md).
+
+Vyne is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). Check that new
+dependencies have compatible licences.
+
+Assumptions to correct if wrong: macOS is the first platform, Linux second, Windows
+later. Sizes are relative (S, M, L, XL), not time estimates.
+
+## Documentation for every feature
+
+A feature is done only when both of these exist, in the same change as its code:
+
+| What | Where | For | Covers |
+|---|---|---|---|
+| Documentation web page | `docs/site/<feature>.md` | Users | What it does, how to use and configure it, keybindings, limits |
+| Architecture and maintenance note | `docs/features/<feature>.md` | Collaborators | How it works and why, the crates and types involved, threading, how to test and change it, known risks |
+
+The web pages include a **Scheme function reference**: every function Vyne exposes to
+Scheme, grouped by category (for example buffers, windows, UI, fonts, LSP, Git), one
+page per category at `docs/site/reference/<category>.md`. Each entry gives the name,
+arguments, return value, what it does, errors, which thread may call it, and an
+example. A function is added to the reference in the same change that adds it. From M2,
+generate these pages from the documentation attached to each registered function, so
+they cannot drift from the code, and fail CI when a function has no description or
+category.
+
+Web pages are plain Markdown with relative links and an index at `docs/site/index.md`,
+so GitHub Pages can publish them later. Choosing a site generator and publishing are
+separate, later steps. Decisions that cut across features stay in `docs/decisions/`.
+This applies to every milestone below, in addition to its own "Done when".
+
+## 1. Architecture
+
+**Decided** items are the basis of this plan. **Spike** items are settled in M0.
+
+### 1.1 Processes and crates — Decided
+
+A headless server owns all editor state. Clients render it and send input.
+
+| Crate | Responsibility |
+|---|---|
+| `vyne-core` | Buffers, selections, undo, windows, modes, keymaps, state machine |
+| `vyne-script` | Scheme runtime, command registry, host API |
+| `vyne-protocol` | Message types, framing, protocol version |
+| `vyne-server` | Sessions, scheduler, workers, socket listener |
+| `vyne-gui` | GPUI client |
+| `vyne-tui` | Terminal client, added in M13 |
+| `vyne-cli` | Starts or attaches to a server, runs commands |
+
+Later subsystems (LSP, syntax, VCS and so on) get their own crates when they start.
+
+- Transport is a local Unix socket, accessible only to its owner. No network listener.
+- The protocol is versioned from the first message.
+- The GUI, the CLI and external agents all call the same command registry.
+- The view protocol must be able to describe more than monospace text (images,
+  diffs, embedded surfaces), even though M1 only sends text.
+- Core and protocol stay independent of the renderer, so the later terminal client
+  needs no redesign: no GPUI types, no layout fixed in pixels, and key events that
+  both kinds of client can produce. Each client declares what it can display.
+
+### 1.2 State machine — Decided
+
+```
+(state, event) -> (new state, effects)
+```
+
+- Every user-visible action is a named command. From M2 on, commands are Scheme
+  functions that call Rust primitives.
+- The core does no blocking work. Effects (file IO, processes, LSP, parsing, git)
+  go to workers, which send results back as events.
+- Input handling is itself a state machine: key sequences, prefix keys and modal
+  states are explicit states that can be tested without a window.
+
+### 1.3 Threading model — Decided in outline
+
+| Execution context | Does | Must never |
+|---|---|---|
+| GUI main thread | Input, layout, paint | Wait on the server or run Scheme |
+| Core thread (single writer) | Applies transactions and state transitions | Do IO or run Scheme |
+| Interactive Scheme thread | Runs key-bound commands in order | Run long jobs |
+| Background Scheme thread(s) | Hooks, async commands, packages | Hold up the interactive thread |
+| Worker pool and IO runtime | IO, parsing, LSP, git, processes, search | Mutate state directly |
+
+Rules:
+
+1. Workers and scripts read **immutable snapshots**. Rope clones make these cheap.
+2. All changes are **transactions** sent to the core, tagged with the buffer version
+   they were computed against. A stale transaction is rebased or rejected, never
+   applied blindly.
+3. No lock is held while Scheme code runs. Threads communicate through channels.
+4. There is no global "current buffer". Each command receives an explicit context
+   (session, window, buffer), so two commands can run at once.
+5. Keys from one client are processed in order, including keymap changes made by
+   the previous command.
+6. Every long-running task is cancellable and reports progress.
+7. Selections live in the core and are adjusted when edits arrive from elsewhere.
+8. Undo history records who made each change (user, command, agent).
+
+Rules 2 and 4 to 8 are expensive to retrofit. Their core support belongs in M1.
+
+All Scheme threads share one engine, so definitions are common to them, and a garbage
+collection pauses all of them ([decision 0001](docs/decisions/0001-scheme-runtime.md)).
+
+### 1.4 Interaction model — Decided
+
+The primary way the editor and the user communicate is one **vertical completion
+interface at the bottom of the frame, in the style of Emacs Vertico**.
+
+- Commands, files, buffers, projects, workspaces, symbols, search results, help,
+  settings, packages, version control choices and questions from commands all use it.
+- Every use gets the same behaviour: live filtering, a vertical list with a match
+  count, annotations, preview, history, keyboard selection, acting on an entry or on
+  free input, and exporting the results to a buffer.
+- There are no modal dialogs. Short feedback goes to the message area, and longer
+  output to a buffer.
+- Features supply candidates, annotations, preview and actions through one Scheme
+  API; they do not build their own pickers.
+- Candidates are produced off the interactive path and can be cancelled.
+- The server holds the state of a prompt, so the terminal client behaves the same.
+  Several prompts, from different commands, are queued or nested explicitly.
+- Prompts raised by background tasks and agents never take focus without the user
+  asking; they are announced in the message area.
+
+M1 builds the basic minibuffer, and M2 the full interface and its API.
+
+### 1.5 Scheme runtime — Decided in M0
+
+[Decision 0001](docs/decisions/0001-scheme-runtime.md): Steel (`steel-core` 0.8.3) with
+`sync`, **one engine shared by all Scheme threads**, as the owner requires shared
+definitions. It needs two garbage collector patches, which Vyne carries until upstream
+fixes them. The record lists the rules the host must follow and the open risks: further
+heap bugs, long worst-case pauses, and redefinition not reaching earlier callers.
+
+Keep editor state in Rust. If heap corruption appears again, fall back to using the
+shared engine from a single Scheme thread, and tell the owner, because Scheme would no
+longer run concurrently.
+
+### 1.6 GPUI dependency — Decided in M0
+
+[Decision 0002](docs/decisions/0002-gpui.md): official GPUI from the `main` branch of
+<https://github.com/zed-industries/zed>, with the commit recorded in `Cargo.lock`. It
+needs Rust 1.100 or newer. `gpui-component` and `gpui-wry` build on a third-party
+package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types inside
+`vyne-gui`.
+
+### 1.7 Other choices — to confirm when first needed
+
+| Need | Starting choice |
+|---|---|
+| Text storage | Zed's `rope` crate ([0003](docs/decisions/0003-text-rope.md)) |
+| Syntax | `tree-sitter` |
+| LSP types | `lsp-types` |
+| Git and JJ | Call the `git` and `jj` binaries, so user config and hooks apply |
+| Wire format | Length-prefixed MessagePack with field names ([0004](docs/decisions/0004-wire-protocol.md)) |
+
+## 2. Performance budget
+
+Proposed targets, measured in CI from M1 and adjusted after M0:
+
+- Key press to paint: under 16 ms at the 99th percentile.
+- The same budget holds while a worker is deliberately stalled. From M2 it also
+  holds at the 99th percentile while a background script runs. **The worst case is not
+  guaranteed:** a garbage collection pauses every Scheme thread, and synthetic cyclic
+  garbage caused pauses of up to 1.3 s
+  ([decision 0001](docs/decisions/0001-scheme-runtime.md)).
+- A 100 MB file opens without blocking input.
+
+## 3. Milestones
+
+| # | Milestone | Size | Depends on |
+|---|---|---|---|
+| M0 | Spikes and foundations | M | — |
+| M1 | Concurrent core and first editor | XL | M0 |
+| M2 | Scheme, modes and keymaps | L | M1 |
+| M3 | Directory editor | M | M2 |
+| M4 | Tree-sitter | M | M2 |
+| M5 | LSP | L | M2, M4, M19 |
+| M6 | Evil and Helix keybindings | L | M2, M4 |
+| M7 | Processes and compilation mode | M | M2 |
+| M8 | Package manager | M | M2, M7 |
+| M9 | Git and JJ | XL | M4, M7 |
+| M10 | External commands and AI agents | L | M2, M7 |
+| M11 | Org features | XL | M4, M6, M7 |
+| M12 | Images and embedded browser | L | M2 |
+| M13 | Terminal UI | L | M2 |
+| M14 | Fonts and UI configuration | L | M2 |
+| M15 | Linting and formatting | M | M2, M5, M7 |
+| M16 | Debugging | XL | M2, M7 |
+| M17 | Project search and replace | L | M2, M7, M19 |
+| M18 | Status line, tab line and workspaces | L | M2, M19 |
+| M19 | Projects | M | M2, M3 |
+
+Numbers give the suggested order, except for milestones added later: M14 should
+follow M2 directly, M19 should follow M3 and come before M5, M18 should follow M19,
+M15 should follow M5, M16 can start once M7 is done, and M17 needs M7 and M19. After
+M2, the M3, M4, M7 and M14 tracks can run in parallel.
+
+### M0 — Spikes and foundations
+
+**Goal:** settle the choices that everything else is built on.
+
+**Risk:** a spike fails and no candidate fits, which delays M1.
+
+- [ ] Cargo workspace, formatting, lints, tests and CI (written and passing locally;
+      CI has not run on GitHub)
+- [x] Steel spike (section 1.5) and written decision
+- [x] GPUI spike: window, large scrolling text view, IME input (input methods exercised
+      through code; a manual check with a real one is outstanding)
+- [x] Choose the GPUI source (section 1.6), including whether `gpui-component` and
+      `gpui-wry` releases can be used together given their exact pins
+- [x] Choose the text rope (Zed's `rope`)
+- [x] Protocol spike: round-trip latency over a local socket, wire format chosen
+- [x] Short browser feasibility check, so M12 does not force a late GPUI change
+- [x] Decision records in `docs/decisions/`
+
+**Done when:** each spike has a written decision backed by running code, and CI passes.
+
+### M1 — Concurrent core and first editor
+
+**Goal:** a usable client-server editor that is concurrent from the first version.
+
+**Risk:** the largest milestone; transaction rebasing, selections and undo under
+concurrent edits are easy to get subtly wrong. Keep features minimal.
+
+- [ ] Buffers with ropes, versions, transactions, multiple selections, undo
+- [ ] Text module over Zed's rope: undo stores edits, a transaction is applied in one
+      pass, large transactions do not hold up typing, and line endings are normalised
+      on load and restored on save
+      ([decision 0003](docs/decisions/0003-text-rope.md))
+- [ ] Scroll text by line and offset, not by pixel position
+      ([decision 0002](docs/decisions/0002-gpui.md))
+- [ ] State machine, command registry (Rust only for now), explicit command context
+- [ ] Core thread, worker pool, cancellation
+- [ ] Server, protocol, CLI attach, headless test client
+- [ ] Renderer-neutral view and input messages, with client capability declaration
+- [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
+      hard-coded in a client (groundwork for M14)
+- [ ] GPUI client: text view, cursor, window splits, mode line, minibuffer
+- [ ] Minibuffer with a vertical candidate list (section 1.4), used for opening files
+      and switching buffers from the start
+- [ ] Open, edit, save; basic Emacs keys
+- [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
+      update and highlight while typing, repeat and wrap, match count, previous search
+      strings, cancel back to the starting point, case folding until a capital is
+      typed, regular expression variant
+- [ ] Message area below the windows for short feedback and errors, which never takes
+      focus, and a messages buffer that keeps their history
+- [ ] Autosave and crash recovery
+
+Multiple selections come now because Helix editing depends on them.
+
+**Done when:** Vyne can edit its own source; two clients attached to one server stay
+consistent; a client can disconnect and reattach without losing state; randomized
+concurrent-edit tests pass; the latency budget holds with a stalled worker.
+
+### M2 — Scheme, modes and keymaps
+
+**Goal:** make the editor programmable, with every action a Scheme command.
+
+**Risk:** calling through Scheme may be too slow for primitive edits such as
+inserting a character. Measure it here; if it misses the budget, optimize the
+dispatch path rather than bypass the registry.
+
+- [ ] Carry the patched `steel-core`, follow the host rules of
+      [decision 0001](docs/decisions/0001-scheme-runtime.md), and run its heap soak
+      as a test
+- [ ] Measure garbage collection pauses with realistic commands before the API grows
+- [ ] Redefining a function takes effect for existing callers
+- [ ] Host API for buffers, windows, selections, minibuffer and tasks
+- [ ] All M1 commands redefined in Scheme over Rust primitives
+- [ ] Init file, live evaluation, error reporting that does not kill the server
+- [ ] Async tasks and cancellation from Scheme
+- [ ] Major and minor modes, hooks, layered keymaps
+- [ ] Interactive marking, like Emacs `(interactive)`: a function declares that users
+      can call it and how to read each argument (buffer, file, number, choice and so
+      on). Unmarked functions stay callable from Scheme but are not offered to users
+- [ ] The completion interface of section 1.4 as a Scheme API: candidate sources,
+      annotations, preview, actions, history, matching styles and export
+- [ ] Command menu in the style of Vertico: every interactive function in a vertical,
+      filterable list, with history and recent commands first, prompting for arguments
+- [ ] Annotations in the style of Marginalia beside each entry: keybinding, category
+      and the first line of its description; other completion lists (files, buffers,
+      settings) can supply their own annotations
+- [ ] Help under `C-h`, able to inspect every function the editor has, whether written
+      in Rust or Scheme and whether interactive or not: describe function, key,
+      variable or setting, mode and symbol at point; search by name and description
+      (apropos); list the keybindings in effect; jump to a definition's source
+- [ ] Help opens in a help buffer with links between entries and back and forward
+- [ ] Eldoc-like documentation at the cursor: signature and description of the Scheme
+      function being typed, shown in the message area, with the full text in a
+      documentation buffer on request; sources are pluggable
+- [ ] Message and documentation display callable from Scheme
+- [ ] API version number
+- [ ] Each registered function carries a description and category; the Scheme
+      function reference is generated from them, and CI checks that it is current
+
+**Done when:** every function can be found and described from `C-h`, and one without a
+description fails CI; the command menu lists exactly the functions marked interactive,
+including ones defined or redefined at runtime, in the GUI and (from M13) the
+terminal; every key-bound action resolves to a Scheme command; a mode with its
+own keymap can be written without Rust changes; a script in an infinite loop can be
+interrupted, and while a background script runs, typing meets the budget of section 2
+at the 99th percentile.
+
+### M3 — Directory editor
+
+**Goal:** manage files from inside the editor, as in dired.
+
+**Risk:** applying edited file names can destroy data, for example with swaps,
+collisions or a directory that changed on disk since it was listed.
+
+- [ ] Dired-style major mode: navigate, mark, copy, move, delete, rename
+- [ ] Edit file names as text and apply the changes after a preview
+- [ ] Async listing and file operations, filesystem watching
+
+**Done when:** a very large directory lists without blocking input; destructive
+operations ask for confirmation; partial failures are reported per file.
+
+### M4 — Tree-sitter
+
+**Goal:** structural understanding of code without blocking typing.
+
+**Risk:** grammars are native code that must be built and loaded, and their quality
+and versions vary.
+
+- [ ] Incremental parsing on workers, against snapshots
+- [ ] Highlighting, indentation, folding, structural selection
+- [ ] Grammar configuration in Scheme
+- [ ] Imenu: list the code symbols of the buffer (functions, types, headings and so
+      on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
+      preview while moving through entries, and jump on selection; symbol queries per
+      language are configurable
+
+**Done when:** typing in a large file never waits for a parse, and highlights from
+old versions are discarded or adjusted.
+
+### M5 — LSP
+
+**Goal:** language intelligence that works with little setup.
+
+**Risk:** servers differ in behaviour, and keeping document versions and position
+encodings in step with concurrent edits is error-prone.
+
+- [ ] Client with process supervision and restart
+- [ ] Default configs for common languages, overridable and extendable in Scheme
+- [ ] Diagnostics, completion, hover, go to definition, references, rename,
+      formatting, code actions
+- [ ] Several servers per buffer
+- [ ] Imenu uses the language server's symbols when available and falls back to
+      tree-sitter; the same menu searches symbols across the project
+- [ ] Eldoc source from hover and signature help: one line in the message area and
+      full text in the documentation buffer, updated after a short idle delay,
+      discarding replies for an old cursor position
+
+**Done when:** rust-analyzer and at least two other servers work from default
+configs; a hung server does not affect editing; edits computed from stale versions
+are rejected.
+
+### M6 — Evil and Helix keybindings
+
+**Goal:** let users choose Emacs, Evil or Helix editing.
+
+**Risk:** Evil and Helix have large behaviour surfaces and opposite selection
+models. Publish the supported subset.
+
+- [ ] Selectable presets: Emacs, Evil, Helix
+- [ ] Evil: states, operators, motions, text objects, registers, macros
+- [ ] Helix: selection-first editing, multiple cursors, tree-sitter selections
+- [ ] Mode-specific bindings for each preset
+
+**Done when:** presets switch at runtime and each passes a scripted editing suite.
+Later modes ship bindings for all three presets. Emacs bindings grow in every
+milestone.
+
+### M7 — Processes and compilation mode
+
+**Goal:** run external programs and navigate their errors.
+
+**Risk:** fast output can flood the core thread, so it needs batching and
+backpressure.
+
+- [ ] Process API in Scheme: spawn, stream, signal, kill
+- [ ] Compilation mode: streamed output, ANSI colors, error parsing, jump to source,
+      recompile
+
+**Done when:** a command producing heavy output stays responsive and can be killed
+along with its child processes.
+
+### M8 — Package manager
+
+**Goal:** share and reproducibly install extensions from source control.
+
+**Risk:** packages run arbitrary code, and publishing them freezes the Scheme API
+earlier than is comfortable.
+
+- [ ] Fetch packages from source control; manifest and lockfile pinned to commits
+- [ ] Install, update, remove, rollback
+- [ ] Dependency resolution, load order, API version compatibility check
+- [ ] Clear warning that packages run arbitrary code
+
+**Done when:** a lockfile reproduces the same setup on a clean machine, and a broken
+package can be disabled from a safe start mode.
+
+### M9 — Git and JJ
+
+**Goal:** Magit-like version control with readable diffs.
+
+**Risk:** very large scope; parsing command output can break across tool versions,
+and partial staging can corrupt the index if patches are wrong.
+
+- [ ] Shared VCS interface that still exposes what differs between the two
+- [ ] Status buffer, log, diff views with syntax and word-level highlighting
+- [ ] Git: stage and unstage by file, hunk and line
+- [ ] JJ: describe, new, split, squash
+- [ ] Commit, branch or bookmark, checkout, worktrees or workspaces
+- [ ] Push, pull, fetch, rebase, conflict resolution
+
+Suggested order: Git status, diff, stage and commit; then the rest of Git; then JJ.
+
+**Done when:** a normal day of work on this repository needs no external VCS tool,
+and large diffs load without blocking input.
+
+### M10 — External commands and AI agents
+
+**Goal:** let outside programs and agents drive the server safely.
+
+**Risk:** running commands or Scheme amounts to shell access. Permissions limit
+cooperating clients; they are not a sandbox against other processes run by the same
+operating system user.
+
+- [ ] Documented command API over the protocol, with discovery and typed arguments
+- [ ] `vyne-cli` evaluation and command invocation for outside callers
+- [ ] Per-client permissions: read, edit, run processes, evaluate Scheme
+- [ ] Authentication, audit log, rate limits
+- [ ] Agent edits are attributed, reviewable and undoable as a unit
+- [ ] Optional MCP adapter
+
+Until M10 the socket supports only Vyne's own clients. From M10, outside callers
+default to read-only.
+
+**Done when:** an external process can edit a buffer while the user types in it,
+without lost edits, and cannot exceed its granted permissions through the API.
+
+### M11 — Org features
+
+**Goal:** the most used parts of Org mode, delivered in phases.
+
+**Risk:** full Org compatibility is very large. Treat each phase as its own release,
+and list the supported syntax explicitly.
+
+- [ ] Phase 1: outlines, folding, links, TODO states, tags
+- [ ] Phase 2: tables, timestamps, agenda
+- [ ] Phase 3: code blocks and execution, export, capture
+
+**Done when:** each phase round-trips its sample files without altering unrelated text.
+
+### M12 — Images and embedded browser
+
+**Goal:** view images and web pages inside editor windows.
+
+**Risk:** official GPUI embeds native views on macOS only, so Linux and Windows need
+another approach ([decision 0005](docs/decisions/0005-embedded-browser.md)). The editor
+must also keep the keys it needs while the web view has focus.
+
+- [ ] Image viewing (lower risk, ship first; can be pulled forward)
+- [ ] Embedded browser
+
+The webview lives in the GUI client; the server only tracks its logical state.
+
+**Done when:** images display in a window; the browser works on macOS inside a
+window split with its platform limits documented.
+
+### M13 — Terminal UI
+
+**Goal:** use Vyne from a terminal, attached to the same server as the GUI.
+
+**Risk:** terminals differ in key reporting, colors and graphics support, so some
+bindings and rich views will not work everywhere.
+
+- [ ] `vyne-tui` client: text view, cursor, window splits, mode line, minibuffer
+- [ ] Keyboard, mouse, paste and resize handling
+- [ ] Color depth detection and theme fallbacks
+- [ ] Text rendering or clear fallbacks for diffs, images and the browser
+- [ ] Documented key alternatives where a terminal cannot report a binding
+
+**Done when:** Vyne can edit its own source from a terminal; a GUI and a terminal
+client attached to one server stay consistent; unsupported views say so instead of
+failing. Running it over SSH on the server's machine uses the same local socket.
+
+### M14 — Fonts and UI configuration
+
+**Goal:** configure fonts and every visible part of the editor from Scheme, with
+changes applying live.
+
+**Risk:** a large settings surface is hard to keep consistent between the GUI and the
+terminal client, and a bad configuration can leave the editor unusable.
+
+- [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
+      features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
+      scaling at runtime, listing installed fonts
+- [ ] Themes: named faces and colours, light and dark, following the system
+      appearance, themes shareable as packages (once M8 exists)
+- [ ] Text area: cursor shape, colour and blink; line numbers and gutter;
+      current-line highlight; wrapping; indent guides; whitespace; scrolling
+- [ ] Frame and widgets: mode line and header line contents and layout, minibuffer
+      and command palette placement, completion popups, tabs, split dividers,
+      scrollbars, spacing and padding, showing or hiding each element
+- [ ] Application window: title bar, decorations, opacity, background, initial size
+- [ ] Defaults, then global, major mode, minor mode and buffer overrides; each
+      setting is typed and documented
+- [ ] Invalid settings are reported and ignored; a safe start mode skips user
+      configuration
+- [ ] A documented terminal behaviour for each setting (a terminal chooses its own
+      font)
+
+The server owns the settings and each client applies the ones it supports. Defaults
+come from the [design scheme](docs/design/design-scheme.md).
+
+**Done when:** every setting can be changed from the init file or at runtime without
+a restart; GUI and terminal clients attached to one server each apply what they
+support and say what they ignore; a broken theme or a missing font falls back to
+defaults.
+
+### M15 — Linting and formatting
+
+**Goal:** check and format code with a language server or external tools, with
+working defaults per language.
+
+**Risk:** a formatter can rewrite a buffer the user is still editing, and running
+tools configured by a project can execute that project's code.
+
+- [ ] Formatter and linter registry in Scheme, with default configs for common
+      languages, overridable and extendable
+- [ ] Format a buffer or selection, on demand or on save, using LSP or an external
+      tool, with several tools chained in order
+- [ ] Apply results as minimal edits that keep selections and undo as one step;
+      reject or rebase results computed from an old version
+- [ ] Run linters on workers on save, on idle or on demand
+- [ ] One diagnostics list for LSP and linters, showing each source, with
+      navigation and quick fixes where the tool offers them
+- [ ] Respect project configuration files, including EditorConfig
+- [ ] Ask before running tools from a project the user has not trusted
+
+**Done when:** Rust and at least two other languages lint and format from default
+configs; a slow or hung tool never blocks typing or saving; a result from an old
+version never overwrites newer edits.
+
+### M16 — Debugging
+
+**Goal:** debug programs inside the editor through the Debug Adapter Protocol.
+
+**Risk:** adapters differ in behaviour, the interface is large, breakpoints must
+follow edits, and launching a program runs code.
+
+- [ ] Debug Adapter Protocol client with adapter supervision
+- [ ] Default adapter configs for common languages, extendable in Scheme, and
+      per-project launch configurations
+- [ ] Launch, attach, restart and stop, optionally building first through
+      compilation mode
+- [ ] Line, conditional, log and exception breakpoints that follow edits and are
+      saved with the project
+- [ ] Continue, pause, step over, into and out
+- [ ] Threads, call stack, variables, watches, debug console and program output
+- [ ] Debug sessions live in the server and survive a client reconnecting
+- [ ] Keybindings for all three presets, and defined terminal behaviour
+
+**Done when:** a Rust program and one in another language can be debugged from
+launch to exit; a hung adapter does not affect editing; reconnecting a client
+restores the session view.
+
+### M17 — Project search and replace
+
+**Goal:** search a whole project with live results, and edit the matches in one buffer
+to change the files, as with `consult-grep`, export and grep edit mode in Emacs.
+
+**Risk:** writing edited results back can corrupt files, especially if they changed
+after the search, are open with unsaved edits, or a replacement touches many of them.
+
+- [ ] Live search in the command menu (M2): results update as you type, run on
+      workers and are cancelled when the input changes
+- [ ] Regular expressions and literal text, case options, file filters; ignore files
+      are respected; unsaved buffer contents are searched
+- [ ] Preview of the selected match, jump to it, next and previous match
+- [ ] Export the results to a persistent results buffer that can be refreshed
+- [ ] Edit mode for that buffer: edit matched lines directly, including with multiple
+      selections; show pending changes
+- [ ] Search and replace across the results, confirming each, by file or all at once
+- [ ] Preview, then apply or discard; apply as versioned transactions with one undo
+      for the whole operation; report and skip lines that changed since the search
+- [ ] Keybindings for all three presets, and terminal behaviour
+
+Whether to call the `rg` program or use its libraries is decided when the milestone
+starts.
+
+**Done when:** a search of a large repository stays responsive while typing; edits made
+in the results buffer reach exactly the intended lines; a file changed after the
+search is never overwritten; the whole replacement can be undone.
+
+### M18 — Status line, tab line and workspaces
+
+**Goal:** see the state of each window at a glance, switch buffers from tabs, and keep
+separate sets of windows and buffers for separate tasks.
+
+**Risk:** a slow status segment delays every frame, and workspace state shared between
+several clients can surprise the user.
+
+Appearance follows the [design scheme](docs/design/design-scheme.md).
+
+- [ ] Status line per window, made of Scheme segments with a side and a priority;
+      defaults for editing state, buffer, position, mode, diagnostics, version
+      control, language server and task progress
+- [ ] Segments update from events and cached values, never by doing work while painting
+- [ ] Tab line per window: open, close, reorder, move to another window, modified
+      mark, distinct names, preview tabs, overflow scrolling
+- [ ] Workspaces: create, rename, switch, close and reorder; each keeps its window
+      layout, buffer list and working directory; move a buffer between workspaces
+- [ ] A workspace per project (M19) on demand, and a workspace bar
+- [ ] Save and restore workspaces across server restarts, tolerating missing files
+- [ ] Each client chooses its workspace; define what two clients on one workspace see
+- [ ] Commands marked interactive, keybindings for all three presets, and terminal
+      behaviour
+
+**Done when:** switching workspaces restores layout and buffers in both clients (the
+terminal client from M13); workspaces survive a restart; a slow segment does not delay
+typing.
+
+### M19 — Projects
+
+**Goal:** work with a project as a unit, covering what `project.el` does in Emacs.
+
+**Risk:** detecting the wrong root misleads search, language servers and builds, and
+project-local configuration can run untrusted code.
+
+- [ ] Project detection from version control roots and marker files, with nested
+      projects and manual overrides
+- [ ] Known-projects list: add, switch, forget
+- [ ] Find file, find directory and switch buffer within the project, respecting
+      ignore files, indexed on workers
+- [ ] Project commands: open the root in the directory editor, shell, run command,
+      compile (M7), search and replace (M17), version control status (M9), kill all
+      project buffers
+- [ ] One project API used by language servers, formatters, debugging and the status line
+- [ ] Project-local settings, with a trust prompt before running anything from them
+- [ ] Extensible detection and command list from Scheme
+
+**Done when:** opening any file in a repository finds the right root; finding a file in
+a large project stays responsive; nothing from an untrusted project runs without
+consent.
+
+## 4. Requirement coverage
+
+| Requirement (INSTRUCTIONS.md) | Milestone |
+|---|---|
+| Emacs-based text editor in GPUI | M1, M2 |
+| Buffers and windows | M1 |
+| Directory editor like dired | M3 |
+| Configurable in Scheme | M2 |
+| Every action a Lisp function, state machine | M1, M2 |
+| Client-server | M1 |
+| LSP with default and extra config | M5 |
+| Tree-sitter | M4 |
+| Package manager from source control | M8 |
+| Compilation mode | M7 |
+| Major and minor modes with keybindings | M2 |
+| Evil, Emacs, Helix keybindings | M1 (basic Emacs), M6 |
+| Git and JJ | M9 |
+| Embedded browser and image viewing | M12 |
+| Org mode features | M11 |
+| External commands and AI agents on the server | M10 |
+| Font configuration (added) | M14; groundwork in M1 |
+| Configuration of the entire UI (added) | M14; groundwork in M1 |
+| Linting (added) | M5 diagnostics, M15 |
+| Formatting (added) | M5 LSP formatting, M15 |
+| Debugging (added) | M16 |
+| Command menu of interactive functions (added) | M2 |
+| Incremental search with `C-s` and `C-r` (added) | M1; preset bindings in M6 |
+| Imenu symbols in the command menu (added) | M4, M5 |
+| Eldoc-like documentation buffer (added) | M2, M5 |
+| Message area and messages buffer (added) | M1, M2 |
+| Help under `C-h` for every function (added) | M2 |
+| Project search and replace with editable results (added) | M17 |
+| Visual design scheme (added) | [Design scheme](docs/design/design-scheme.md); M14, M18 |
+| Status line and tab line (added) | M18 |
+| Workspaces (added) | M18 |
+| Projects, as in `project.el` (added) | M19 |
+| Shared Scheme definitions (added) | M0 decision, M2 |
+| Rope text storage like Zed's (added) | M0 decision, M1 |
+| Documentation pages, architecture notes and function reference (added) | Every milestone |
+| Multithreaded by default (added) | Section 1.3; M0 onward |
+| Terminal UI, later phase (added) | M13; protocol groundwork in M1 |
+
+## 5. Main risks
+
+| Risk | Response |
+|---|---|
+| Scheme runtime pauses or stalls undermine multithreading | M0 spike with a fallback before any API is written |
+| GPUI is pre-1.0 and taken from a moving branch | Move the locked commit deliberately, isolate in `vyne-gui` |
+| Steel's multithreaded collector has more bugs | Heap soak in tests; fall back to one Scheme thread |
+| Concurrent edits corrupt or surprise | Single writer, versioned transactions, randomized tests |
+| Scope (Git/JJ, Org) swamps the editor | Phase them; core usability comes first |
+| Embedded browser platform limits | Scheduled late, early feasibility check |
+| Packages and agents run untrusted actions | Permissions for agents, pinned versions and safe start mode for packages |
+
+## 6. Not in scope
+
+Not requested: remote or networked servers, collaborative editing between users,
+Emacs Lisp compatibility.

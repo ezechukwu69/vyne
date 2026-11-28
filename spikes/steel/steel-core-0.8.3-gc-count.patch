@@ -1,0 +1,20 @@
+--- a/src/values/closed.rs
++++ b/src/values/closed.rs
+@@ -2100,8 +2100,16 @@
+         // and do them that way?
+         log::debug!(target: "gc", "Stack size: {}", context.queue.len());
+ 
++        // `enumerate_stacks` marks what other threads' stacks reach in `context`
++        // itself, so its counts must be added to the workers'. Without them the free
++        // lists believe there are more free slots than there are. The workers read
++        // the queue without draining it, so clear it for the next collection.
+         #[cfg(feature = "sync")]
+-        let count = MARKER.mark(context.queue);
++        let count = {
++            let marked = MARKER.mark(context.queue);
++            context.queue.clear();
++            marked + context.stats
++        };
+ 
+         #[cfg(not(feature = "sync"))]
+         let count = {

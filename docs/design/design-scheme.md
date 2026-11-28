@@ -1,0 +1,165 @@
+# Vyne design scheme
+
+Status: proposal, 2026-11-28. Nothing here is implemented. M14 makes every value
+configurable, M18 builds the status line, tab line and workspaces, and M2 builds the
+command menu.
+
+## Principles
+
+1. **Text first.** Chrome is quiet and flat; the buffer has the most contrast.
+2. **Keyboard first.** Everything is reachable without a pointer, and focus is always
+   visible.
+3. **One interface for asking and choosing.** The command menu at the bottom serves
+   every question, search and selection, in the style of Vertico. No modal dialogs.
+4. **One model, two clients.** Every element is described by faces and layout that the
+   GUI and the terminal can both draw.
+5. **Colour is never the only signal.** Diagnostics, changes and modes also have a
+   symbol or a word.
+6. **Nothing hard-coded.** Clients read named faces and settings.
+
+## Layout
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│ ❬1 vyne❭  2 dotfiles  3 notes                      workspace bar   │
+├──────────────────────────────────┬─────────────────────────────────┤
+│ main.rs ●  lib.rs  Cargo.toml    │ PLAN.md           tab line      │
+│  12 │ fn main() {                │  1 │ # Vyne project plan        │
+│  13 │     run();█                │  2 │                            │
+│  14 │ }                          │  3 │ Source of requirements     │
+│ NORMAL  vyne/src/main.rs ●   ⎇ … │ PLAN.md        status line      │
+├──────────────────────────────────┴─────────────────────────────────┤
+│ M-x ope▌                                            3/128          │
+│ ▸ open-file          C-x C-f   file     Open a file in this window │
+│   open-project       C-x p p   project  Switch to a project        │
+│   open-recent                  file     Open a recent file         │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+| Region | Scope | Notes |
+|---|---|---|
+| Workspace bar | Session | Hidden when there is one workspace |
+| Tab line | Window | Buffers belonging to that window; scrolls when full |
+| Text area | Window | Gutter: line numbers, diagnostics, version control marks |
+| Status line | Window | Unfocused windows use `muted` text on `surface` |
+| Minibuffer and command menu | Frame | At the bottom; grows upward, up to 10 entries |
+| Popups | Near the cursor | Completion and documentation, on `raised` with a `border` |
+
+## Status line
+
+Segments are Scheme functions placed on the left or right. Each has a priority; when
+space runs out, the lowest priority is shortened and then dropped.
+
+| Side | Segment | Priority | Example |
+|---|---|---|---|
+| Left | Editing state (Evil, Helix) | 1 | `NORMAL` |
+| Left | Buffer name and modified mark | 1 | `src/main.rs ●` |
+| Left | Project | 4 | `vyne` |
+| Left | Branch or change | 5 | `⎇ main` |
+| Right | Cursor position and selections | 2 | `13:10  2 sel` |
+| Right | Diagnostics | 3 | `✖ 1  ▲ 2` |
+| Right | Major mode | 6 | `Rust` |
+| Right | Language server and task progress | 7 | `rust-analyzer ⟳` |
+| Right | Encoding and line ending | 8 | `UTF-8 LF` |
+
+Editing states use a word plus a colour: normal `accent`, insert `info`, visual
+`keyword`, other `muted`.
+
+## Tab line
+
+Each tab shows the buffer name, a `●` when modified, and the shortest path needed to
+tell equal names apart. The active tab uses `bg` with an `accent` underline; others use
+`muted` on `surface`. Preview tabs are italic until edited.
+
+## Command menu
+
+One entry per line: name, keybinding, category, then the first line of the
+description, in aligned columns. Matched characters use `accent`; the selected entry
+uses `selection` and a `▸` mark. Narrow windows drop the description first, then the
+category.
+
+## Type and spacing
+
+| Setting | Default |
+|---|---|
+| Editor font | The platform's monospace font (Menlo on macOS), with user fallbacks |
+| Interface font | The editor font |
+| Size | 14 px |
+| Line height | 20 px, always a whole number |
+| Spacing unit | 4 px: tab padding 8 × 4, status line height 24, menu rows 22 |
+| Borders | 1 px; corners 6 px on popups only |
+| Cursor | Block in normal state, bar in insert state |
+
+No font is bundled, so there is no font licence to carry.
+
+## Colours
+
+Two themes ship: **Vyne Night** (dark) and **Vyne Day** (light), following the system
+appearance by default.
+
+| Face | Night | Day | Used for |
+|---|---|---|---|
+| `bg` | `#16191d` | `#fbfaf7` | Editor background |
+| `surface` | `#1f242a` | `#efede6` | Status line, tab line, workspace bar |
+| `raised` | `#272d35` | `#ffffff` | Command menu, popups, completion |
+| `current-line` | `#1e2328` | `#f3f1ea` | Line holding the cursor |
+| `selection` | `#2f4a3a` | `#d3ead7` | Selected text |
+| `border` | `#333a43` | `#d6d2c7` | Split and popup borders |
+| `text` | `#d6dde4` | `#23272e` | Main text, variables |
+| `muted` | `#9aa5b1` | `#4f5863` | Secondary text, annotations, operators |
+| `subtle` | `#6e7a88` | `#767f8b` | Line numbers, inactive hints (not for essential text) |
+| `accent` | `#7fc78a` | `#246b3c` | Focus, active tab, matched characters |
+| `cursor` | `#a8e6a3` | `#1f6e3a` | Cursor |
+| `error` | `#f27983` | `#b3261e` | Errors |
+| `warning` | `#e5c07b` | `#7f5200` | Warnings, unsaved changes |
+| `info` | `#6cb6ff` | `#1a5aa8` | Information |
+| `success` | `#7fc78a` | `#246b3c` | Success, additions |
+| `keyword` | `#c99cf0` | `#74389f` | Syntax: keywords |
+| `function` | `#6cb6ff` | `#1a5aa8` | Syntax: functions |
+| `type` | `#5fd0c5` | `#0c6660` | Syntax: types |
+| `string` | `#c3d982` | `#48650f` | Syntax: strings |
+| `number` | `#f0a875` | `#97460a` | Syntax: numbers and constants |
+| `comment` | `#8a96a5` | `#5c6571` | Syntax: comments |
+| `diff-added` | `#1f3527` | `#dcefdc` | Added lines background |
+| `diff-removed` | `#3d2429` | `#f8dedc` | Removed lines background |
+
+### Contrast
+
+Lowest WCAG contrast ratio in each group, computed from the values above. A theme test
+should enforce the required ratios.
+
+| Pairs | Required | Night | Day |
+|---|---|---|---|
+| Text, syntax, accent and status colours on `bg`, `current-line`, `surface` and `raised` | 4.5 | 4.62 | 5.04 |
+| Main text on `selection` | 4.5 | 7.09 | 11.79 |
+| The same colours on `selection` and diff backgrounds | 3.0 | 3.23 | 4.63 |
+| `subtle` and `cursor` on `bg` | 3.0 | 4.03 | 3.88 |
+
+## Motion
+
+None by default, apart from an optional cursor blink. Anything added later must be
+possible to turn off and must not delay input.
+
+## Terminal client
+
+Uses 24-bit colour where available and the nearest 256-colour values otherwise. The
+user's terminal chooses the font. Borders use box-drawing characters, the cursor shape
+uses terminal escapes where supported, and italic or underline fall back to colour plus
+the existing symbol.
+
+## Theming from Scheme
+
+Illustrative only. The real interface is designed in M14.
+
+```scheme
+(define-theme 'vyne-night
+  #:appearance 'dark
+  (face 'bg           #:background "#16191d")
+  (face 'text         #:foreground "#d6dde4")
+  (face 'keyword      #:foreground "#c99cf0" #:weight 'bold))
+```
+
+## Open questions
+
+- Should the workspace bar and the tab line merge when a workspace has one window?
+- Are icons wanted? They need an icon font or bundled images, and a terminal fallback.
