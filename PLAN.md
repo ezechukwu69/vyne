@@ -312,7 +312,8 @@ Scheme runtime. Keep features minimal.
 command-line client. The graphical client, window splits and the system clipboard moved to
 [M24](#m24--graphical-client), modes to M2 and interface elements to M20.
 
-**Current state (2026-11-28):** all 22 items done, on branch `m1-editor`, not yet
+**Current state (2026-11-28):** all 22 items done as worded below, some with limits
+noted in brackets, on branch `m1-editor`, not yet
 merged into `main`. Latest features: [Scheme functions that read and answer a
 prompt](docs/features/prompts.md), [going to a
 line](docs/features/goto-line.md), [writing to another
@@ -356,12 +357,14 @@ of it, and the view's [tree of elements](docs/features/protocol.md#elements).
       behave is in Rust, as
       [decision 0009](docs/decisions/0009-features-in-scheme.md#consequences) records and
       the owner accepted on 2026-11-28)
-- [x] Each function Scheme can call, written in Rust or Scheme, has a description, a
-      category and an example usage; the Scheme function reference is generated from
+- [x] Each function Scheme is meant to call, written in Rust or Scheme, which is one
+      whose name does not begin with `%`, has a description, a category and an example
+      usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (the
       [reference](docs/site/reference/index.md) for M1's functions; tests also fail for a
       missing part and for a public function written in Scheme without documentation;
-      names beginning with `%` are internal, can be reached, and are not all documented)
+      names beginning with `%` are internal, can still be called, and some have no
+      documentation)
 - [x] Key-press latency measured through helpers and through Scheme, including beside
       a background thread creating garbage, and recorded in
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)
