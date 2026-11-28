@@ -53,6 +53,12 @@ impl Text {
         self.rope.chunks()
     }
 
+    /// The chunk that holds the byte at `offset`, which is at most [`Text::len`],
+    /// and where it starts.
+    pub(crate) fn chunk_at(&self, offset: usize) -> (&str, usize) {
+        self.rope.chunk(offset)
+    }
+
     /// Number of lines. Empty text has one, and so does the empty line after a
     /// final LF.
     pub fn line_count(&self) -> usize {

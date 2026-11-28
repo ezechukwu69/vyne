@@ -9,6 +9,20 @@ publish.workspace = true
 # Pinned: see docs/decisions/0003-text-rope.md. `LineType::LF_CR`, which LSP will
 # need, comes from the default features.
 ropey = { version = "=2.0.0-beta.1", features = ["metric_lines_lf", "metric_utf16"] }
+# For searching. `unicode-case` folds non-ASCII letters, `unicode-perl` gives
+# Unicode `\w` and `\b`, and `unicode-gencat` gives `\p{L}`. `perf-dfa` is the lazy
+# DFA, `perf-literal` the fast scan for literals, and `perf-backtrack` helps with
+# `\b` over short non-ASCII lines, which the DFA cannot do. The script, age, segment
+# and bool tables are left out.
+regex = { version = "1.13", default-features = false, features = [
+    "std",
+    "perf-backtrack",
+    "perf-dfa",
+    "perf-literal",
+    "unicode-case",
+    "unicode-gencat",
+    "unicode-perl",
+] }
 unicode-segmentation = "1.13"
 
 [lints]

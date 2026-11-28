@@ -16,6 +16,7 @@ mod key;
 mod keymap;
 mod kill;
 mod prompt;
+mod scan;
 mod script;
 mod selection;
 mod style;
@@ -38,6 +39,10 @@ pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
 pub use prompt::{CANDIDATES, Candidate, Candidates, MINIBUFFER, Prompt, PromptRequest};
+pub use scan::{
+    Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,
+    Syntax, Tally, count, scan,
+};
 pub use script::{Action, Binding, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};

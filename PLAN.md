@@ -386,7 +386,8 @@ editing keys. Designed, not started: the mode line.
 - [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
-      typed, regular expression variant (not started; designed)
+      typed, regular expression variant (partly: the core can [scan and count a
+      buffer](crates/vyne-core/src/scan.rs); nothing runs it yet)
 - [x] Message area below the windows for short feedback and errors, which never takes
       focus, and a messages buffer that keeps their history (in the core and the view,
       and shown by the command-line client; drawing it in the graphical client comes with
