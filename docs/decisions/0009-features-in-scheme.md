@@ -105,6 +105,8 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   machine acts on every key typed in a search. The commands are declared and bound in
   Scheme, which cannot yet change how a search behaves. The matching itself runs off the
   editor's thread; its latency has not been measured on its own.
+- The owner accepted these exceptions for M1 on 2026-11-28: a command declared and bound
+  in Scheme counts as written in Scheme when its behaviour is one of them.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it.

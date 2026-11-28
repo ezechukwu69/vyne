@@ -312,7 +312,7 @@ Scheme runtime. Keep features minimal.
 command-line client. The graphical client, window splits and the system clipboard moved to
 [M24](#m24--graphical-client), modes to M2 and interface elements to M20.
 
-**Current state (2026-11-28):** 19 of 22 items done, on branch `m1-editor`, not yet
+**Current state (2026-11-28):** 20 of 22 items done, on branch `m1-editor`, not yet
 merged into `main`. Latest features: [going to a
 line](docs/features/goto-line.md), [writing to another
 file](docs/features/write-file.md), [killing and saving
@@ -323,7 +323,7 @@ keys](docs/features/case-and-order.md), [themes and settings](docs/features/styl
 Scheme, a replaceable Scheme function for [showing
 buffers](docs/site/scheme.md#showing-buffers), a window's place kept as a line and a part
 of it, and the view's [tree of elements](docs/features/protocol.md#elements). Open: the
-three items below without a tick.
+two items below without a tick.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -350,9 +350,12 @@ three items below without a tick.
       incremental search (Scheme cannot yet search text itself or read other buffers,
       which no M1 feature does: M2; functions for windows: M24; for interface elements:
       M20)
-- [ ] Every M1 command and key binding, and the default theme, written in Scheme (modes:
-      M2) (partly: every command and key is declared in Scheme and both default themes are
-      Scheme; how incremental search and the prompt's commands behave is in Rust)
+- [x] Every M1 command and key binding, and the default theme, written in Scheme (modes:
+      M2) (every command and key is declared in Scheme and both default themes are
+      Scheme; how typing, moving, deleting, the prompt's commands and incremental search
+      behave is in Rust, as
+      [decision 0009](docs/decisions/0009-features-in-scheme.md#consequences) records and
+      the owner accepted on 2026-11-28)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (in place for
@@ -386,11 +389,11 @@ three items below without a tick.
       shows after its buffer is killed and the buffer `write-file` asks about, because
       running Scheme when a read ends would make one session wait on another's script:
       M2)
-- [ ] Minibuffer with a vertical candidate list (section 1.4), written in Scheme, used
-      for opening files and switching buffers from the start (partly:
+- [ ] Minibuffer with a vertical candidate list (section 1.4), used for opening files
+      and switching buffers from the start, with its commands and keys in Scheme, which
+      Scheme can read, select in and accept (matching: M2; drawing: M24) (partly:
       [it works](docs/features/prompts.md) for `C-x C-f`, `C-x b` and `M-x` in the
-      command-line client, with the commands and keys in Scheme; matching and selecting
-      are in Rust and the client draws the list, so Scheme cannot yet change either)
+      command-line client; Scheme cannot yet read or select in a prompt)
 - [x] Open, edit, save; basic Emacs keys (all through the command-line client, with the
       mark, its ring and the region, kill and yank, movement by word and page, [numeric
       arguments and recentring](docs/features/arguments.md), transposing, [case
@@ -423,8 +426,9 @@ So far, tested through the server: clients of one file stay consistent, includin
 random edits by three at once; a client reattaches with its state; other sessions go
 on while a read stalls or a command never ends. With a read and a command stalled,
 helper keys took 0.31 ms at the 99th percentile, painting excluded and on one
-machine; CI does not measure latency yet. Editing Vyne's own source has not been
-tried.
+machine; CI does not measure latency yet. Vyne's own source has been edited once through
+the command-line client, in a scratch copy: lines added to two files of the core, one of
+2,700 lines, saved, and the core's tests passed afterwards.
 
 ### M2 — Scheme, modes and keymaps
 
@@ -458,7 +462,8 @@ dispatch path rather than bypass the registry.
       can call it and how to read each argument (buffer, file, number, choice and so
       on). Unmarked functions stay callable from Scheme but are not offered to users
 - [ ] The completion interface of section 1.4 as a Scheme API: candidate sources,
-      annotations, preview, actions, history, matching styles and export
+      annotations, preview, actions, history, matching styles (M1's prompt matches in
+      Rust) and export
 - [ ] Command menu in the style of Vertico: every interactive function in a vertical,
       filterable list, with history and recent commands first, prompting for arguments
 - [ ] Annotations in the style of Marginalia beside each entry: keybinding, category
