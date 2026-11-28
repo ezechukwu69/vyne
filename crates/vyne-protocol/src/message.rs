@@ -184,6 +184,36 @@ pub struct View {
     /// The question the session is being asked, shown below the windows. While there is
     /// one, input goes to it.
     pub prompt: Option<Prompt>,
+    /// The search the session is making in the focused window, shown below the windows.
+    /// While there is one, typed text goes to it. What it finds is in the window's
+    /// `highlights`.
+    #[serde(default)]
+    pub search: Option<Search>,
+}
+
+/// An incremental search.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Search {
+    pub query: String,
+    pub forward: bool,
+    /// Whether the query is a regular expression.
+    pub regex: bool,
+    /// Whether letters match their other case.
+    pub folds: bool,
+    /// Whether it has gone past an end of the text and started over.
+    pub wrapped: bool,
+    /// Whether nothing more was found.
+    pub failing: bool,
+    /// Whether it is still looking.
+    pub pending: bool,
+    /// Why the query cannot be searched for, if it cannot.
+    pub error: Option<String>,
+    /// The number, from one, of the current match among all of them, once known.
+    pub number: Option<u64>,
+    /// How many matches there are, once they have been counted.
+    pub total: Option<u64>,
+    /// Whether there are more than `total`.
+    pub more: bool,
 }
 
 /// A question and what has been entered in answer, with a page of the candidates.
@@ -294,6 +324,19 @@ pub struct TextWindow {
     /// high, if there is one. A client that cannot show part of a line ignores it.
     #[serde(default)]
     pub offset: u16,
+    /// Stretches of text to show in a face, such as the matches of a search, that
+    /// reach into `lines`, in order and not overlapping.
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
+}
+
+/// A stretch of a buffer to show in a face.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Highlight {
+    pub start: Position,
+    pub end: Position,
+    /// The name of a face of the theme.
+    pub face: String,
 }
 
 /// A line of text without its line break, or a part of a very long one.

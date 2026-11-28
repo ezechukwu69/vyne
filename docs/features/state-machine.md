@@ -22,6 +22,7 @@ tests.
 | `command.rs` | `Command` and `Registry` |
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
+| `search.rs`, `isearch.rs`, `scan.rs` | [Incremental search](search.md): its state and jobs, what the editor does for it, and the scanner |
 | `key.rs` | `Key` and its Emacs notation |
 | `keymap.rs` | Key sequences to command names |
 
@@ -116,6 +117,13 @@ A session may hold one [prompt](prompts.md). While it does, `run` works on the p
 input instead of the window's buffer, and `finish_script` applies an outcome to whichever
 the command was given.
 
+## Searching
+
+A session may be in an [incremental search](search.md), which takes its typed text and its
+`isearch` keys. Finding is done outside `handle`, as `Effect::Search` answered by
+`Event::Searched`; until a find is answered, the session's input waits as it does for a
+script.
+
 ## Messages
 
 Every `Effect::Message` is also kept in two places, both plain state in the core:
@@ -183,7 +191,7 @@ with `AutoSave` and `AutoSaved`.
   server cannot send it; whatever lets agents send it must check what they claim.
 - A script that never answers leaves its session waiting until the user presses
   `C-g`. Nothing times it out.
-- No window splits or search yet. Long lines are not scrolled sideways: the server sends
+- No window splits yet. Long lines are not scrolled sideways: the server sends
   the part around the cursor.
 - Effects report buffers added and text changed, but not selections that moved or
   whether a buffer is modified. The server builds views from the editor's state instead.

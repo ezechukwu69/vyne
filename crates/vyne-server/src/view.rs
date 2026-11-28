@@ -1,10 +1,15 @@
 //! What a session's client is to show, taken from the editor's state, and what of it
 //! a client can be sent.
 
-use vyne_core::{DARK_THEME, Editor, LIGHT_THEME, SessionId, Setting, Text};
+use std::ops::{Range, RangeInclusive};
+
+use vyne_core::{
+    DARK_THEME, Editor, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, SearchStatus, SessionId, Setting,
+    Text,
+};
 use vyne_protocol::{
-    Candidate, Capabilities, Element, Face, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Position,
-    Prompt, Selected, Style, TextWindow, Theme, Value, View,
+    Candidate, Capabilities, Element, Face, Highlight, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH,
+    Position, Prompt, Search, Selected, Style, TextWindow, Theme, Value, View,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -107,6 +112,17 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         })
         .collect();
 
+    let search = editor.search(session);
+    let highlights = search
+        .iter()
+        .flat_map(|search| matches(search, &shown))
+        .map(|(found, face)| Highlight {
+            start: at(found.start),
+            end: at(found.end),
+            face: face.to_owned(),
+        })
+        .collect();
+
     let keys: Vec<String> = state
         .pending_keys()
         .iter()
@@ -126,6 +142,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
             selections,
             focused: true,
             offset,
+            highlights,
         }),
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
@@ -136,7 +153,50 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         opening: editor
             .opening(session)
             .map(|path| path.display().to_string()),
+        search: search.as_ref().map(search_view),
     })
+}
+
+/// A search's matches that reach into what is shown, in order, each with its face.
+/// The current one takes the place of any it overlaps.
+fn matches(
+    search: &SearchStatus,
+    shown: &RangeInclusive<usize>,
+) -> Vec<(Range<usize>, &'static str)> {
+    let reaches = |found: &Range<usize>| found.start <= *shown.end() && found.end >= *shown.start();
+    // Marks are in order and do not overlap, so their ends are in order too.
+    let from = search.marked.partition_point(|m| m.end < *shown.start());
+    let current = search.current.as_ref();
+    let apart =
+        |found: &Range<usize>| current.is_none_or(|c| found.end <= c.start || found.start >= c.end);
+    let mut matches: Vec<_> = search.marked[from..]
+        .iter()
+        .take_while(|found| found.start <= *shown.end())
+        .filter(|found| apart(found) && current != Some(*found))
+        .map(|found| (found.clone(), MATCH_FACE))
+        .collect();
+    if let Some(current) = current.filter(|current| reaches(current)) {
+        let place = matches.partition_point(|(found, _)| found.start < current.start);
+        matches.insert(place, (current.clone(), SEARCH_FACE));
+    }
+    matches
+}
+
+fn search_view(search: &SearchStatus) -> Search {
+    let cut = |text: &str| text[..text.floor_char_boundary(LINE_BYTES)].to_owned();
+    Search {
+        query: cut(search.query),
+        forward: search.forward,
+        regex: search.regex,
+        folds: search.folds,
+        wrapped: search.wrapped,
+        failing: search.failing,
+        pending: search.pending,
+        error: search.error.map(cut),
+        number: search.number.map(|number| number as u64),
+        total: search.total.map(|total| total as u64),
+        more: search.more,
+    }
 }
 
 /// What of a tree of elements can be sent to a client that declared `capabilities`:
@@ -284,6 +344,7 @@ mod tests {
             selections: Vec::new(),
             focused,
             offset: 0,
+            highlights: Vec::new(),
         })
     }
 
@@ -427,6 +488,7 @@ mod tests {
             message: None,
             opening: None,
             prompt: None,
+            search: None,
         }));
         let bytes = encode(&message).unwrap();
         assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);

@@ -5,6 +5,10 @@ as lines of text. It is useful for trying and testing the editor, not for daily 
 copies of anything you edit with it. Unsaved changes to files are kept for
 [recovery](editing.md#recovery).
 
+The server describes what to show as a tree of parts, and sends a client only the kinds it
+says it can draw. So far there is just the text window, which the command-line client draws
+as lines of text.
+
 ## Building
 
 ```sh
@@ -28,7 +32,7 @@ command per line:
 | `text Hello` | Enters text |
 | `run undo` | Runs a command by name |
 | `open other.txt` | Shows another file |
-| `show` | Prints the window, and any [prompt](prompts.md) below it |
+| `show` | Prints the window, and any [prompt](prompts.md) or [search](search.md) below it |
 | `resize 40`, `scroll -10` | Sets the window's height; scrolls. `scroll 0 32768` starts the window halfway down its first line, which this client says but cannot draw |
 | `detach` | Leaves, keeping the session. So does the end of input |
 | `end` | Ends the session |

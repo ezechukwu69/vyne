@@ -63,6 +63,18 @@ impl Server {
                 Effect::RunScript(call) => self.scripts.run(*call),
                 Effect::InterruptScript { ticket } => self.scripts.interrupt(ticket),
                 Effect::Message { session, text } => self.said.push((session, text)),
+                // Searching is done here and now.
+                Effect::Search(job) => {
+                    let (session, request) = (job.session, job.request);
+                    if let Some(report) = job.run(|| false) {
+                        self.send(Event::Searched {
+                            session,
+                            request,
+                            report,
+                        });
+                    }
+                }
+                Effect::CancelSearch { .. } => {}
                 Effect::NotDefined { error } => panic!("{error}"),
                 Effect::NotBound { error } => panic!("{error}"),
                 other => self.asked.push(other),

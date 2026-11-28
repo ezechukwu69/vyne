@@ -64,15 +64,21 @@ loses nothing.
 | `opening` | The file being read to be shown |
 | `keys` | The keys of a sequence not yet complete |
 | `prompt` | The [prompt](prompts.md#the-view) the session is asked, with a page of candidates |
+| `search` | The [search](search.md) under way in the focused window: its query and what it has come to |
 
 A client knows that what it sent has taken effect when `seen` has reached its number,
-neither `running` nor `opening` is set and no prompt is `loading`. A command that saves a
-file may still be writing: its message follows.
+neither `running` nor `opening` is set, no prompt is `loading` and no search is `pending`.
+A search's `total` may follow later, as may the message of a command that saves a file,
+which may still be writing.
 
 A `TextWindow` carries only the lines the window shows, never the whole buffer. Positions
 are a line and a byte offset in it. A line longer than the server's limit is sent in part:
 `start` says where the part begins and `cut` that more follows. Views name elements and
 state, not fonts, colours or pixels, so a terminal client can draw them too.
+
+`highlights` lists stretches to show in a named [face](style.md#faces), in order and not
+overlapping, that reach into the lines sent. So far these are a search's matches. A client
+that does not draw them loses nothing else.
 
 A scroll position is `first_line` and `offset`, the part of that line scrolled past in
 65,536ths of its height, never a number of pixels

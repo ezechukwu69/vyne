@@ -1,6 +1,7 @@
 //! The core thread, which alone holds the editor, and the connections to it.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -12,8 +13,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Editor, Effect, Event, Expect, FileFormat, Key, Loaded, LoadedFile, RequestId, SessionId,
-    Snapshot, WriteError, decode, encode,
+    Editor, Effect, Event, Expect, FileFormat, Key, Loaded, LoadedFile, RequestId, SearchJob,
+    SearchReport, SessionId, Snapshot, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION,
@@ -88,6 +89,22 @@ enum Input {
     /// Nothing more will come from a connection.
     Gone(ConnectionId),
     Stop,
+}
+
+/// A session's threads for searching, so that a slow search holds up no one else's,
+/// and counting matches does not hold up finding them.
+struct Searchers {
+    finding: Pool,
+    counting: Pool,
+}
+
+impl Searchers {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            finding: Pool::new("search", 1)?,
+            counting: Pool::new("count", 1)?,
+        })
+    }
 }
 
 /// Holds a client's reading thread back while the core has enough of its requests.
@@ -322,6 +339,10 @@ struct Core {
     every: Option<Duration>,
     /// The reads under way.
     reads: BTreeMap<RequestId, Cancel>,
+    /// The threads of each session that has searched.
+    searchers: BTreeMap<SessionId, Searchers>,
+    /// The searching under way.
+    searches: BTreeMap<RequestId, Cancel>,
     connections: BTreeMap<ConnectionId, Connection>,
     /// For workers to report to.
     inputs: Sender<Input>,
@@ -347,6 +368,8 @@ impl Core {
                 .recovery
                 .map(|recovery| Arc::new(Copies::new(recovery.directory))),
             reads: BTreeMap::new(),
+            searchers: BTreeMap::new(),
+            searches: BTreeMap::new(),
             connections: BTreeMap::new(),
             inputs,
             sessions: 0,
@@ -397,6 +420,9 @@ impl Core {
                     &event
                 {
                     self.reads.remove(request);
+                }
+                if let Event::Searched { request, .. } = &event {
+                    self.searches.remove(request);
                 }
                 self.handle(event);
             }
@@ -601,8 +627,16 @@ impl Core {
     }
 
     fn handle(&mut self, event: Event) {
+        let ended = match event {
+            Event::SessionEnded { session } => Some(session),
+            _ => None,
+        };
         for effect in self.editor.handle(event) {
             self.carry_out(effect);
+        }
+        // Its threads go once they have nothing left to do. They are not waited for.
+        if let Some(session) = ended {
+            self.searchers.remove(&session);
         }
     }
 
@@ -610,6 +644,12 @@ impl Core {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
             Effect::ListDirectory { request, path } => self.list(request, path),
+            Effect::Search(job) => self.search(*job),
+            Effect::CancelSearch { request } => {
+                if let Some(cancel) = self.searches.remove(&request) {
+                    cancel.cancel();
+                }
+            }
             Effect::CancelRead { request } => {
                 if let Some(cancel) = self.reads.remove(&request) {
                     cancel.cancel();
@@ -725,6 +765,50 @@ impl Core {
                 Err(WriteError::Failed(why))
             });
             let _ = inputs.send(Input::Event(Event::FileWritten { request, result }));
+        });
+    }
+
+    /// Gives a search's job to its session's thread for it.
+    fn search(&mut self, job: SearchJob) {
+        let (session, request) = (job.session, job.request);
+        let searchers = match self.searchers.entry(session) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(vacant) => match Searchers::new() {
+                Ok(searchers) => vacant.insert(searchers),
+                Err(error) => {
+                    // Said through the queue, since the editor is handling an event.
+                    let why = format!("cannot start searching: {error}");
+                    let report = SearchReport::Invalid(why);
+                    let _ = self.inputs.send(Input::Event(Event::Searched {
+                        session,
+                        request,
+                        report,
+                    }));
+                    return;
+                }
+            },
+        };
+        let pool = if job.is_count() {
+            &searchers.counting
+        } else {
+            &searchers.finding
+        };
+        let cancel = Cancel::default();
+        self.searches.insert(request, cancel.clone());
+        let inputs = self.inputs.clone();
+        pool.submit(move || {
+            // Every job wanted is answered, even one that fails badly.
+            let report = guarded(|| job.run(|| cancel.is_cancelled())).unwrap_or_else(|| {
+                let why = "searching failed unexpectedly".to_owned();
+                Some(SearchReport::Invalid(why))
+            });
+            if let Some(report) = report {
+                let _ = inputs.send(Input::Event(Event::Searched {
+                    session,
+                    request,
+                    report,
+                }));
+            }
         });
     }
 

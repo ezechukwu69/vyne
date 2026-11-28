@@ -101,6 +101,10 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
 - Also in Rust: deciding when to keep [recovery copies](../features/recovery.md) of unsaved
   text, which must go on when Scheme is stuck or has failed. The commands that use them are
   in Scheme.
+- Also in Rust, for the same reason: [incremental search](../features/search.md). Its state
+  machine acts on every key typed in a search. The commands are declared and bound in
+  Scheme, which cannot yet change how a search behaves. The matching itself runs off the
+  editor's thread; its latency has not been measured on its own.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
   without it.
@@ -164,3 +168,9 @@ for 60 s on that build and four on the one before, in turn, at a load average be
 7. Medians (1.39–1.67 ms) and 99th percentiles (4.1–5.1 ms) matched. Both builds had keys
 over 16 ms: 9 of about 76,000 before, with the longest 25 ms, and 18 of about 77,000 after,
 with the longest 78 ms. Whether that difference comes from the change is not known.
+
+After incremental search was added (2026-11-28), six 15 s runs of the quiet scenario on
+that build alternated with six on the one before, at a load average between 2 and 4.
+Medians (0.66–0.88 ms, helper and Scheme keys) overlapped; of about 39,000 keys to each,
+none took over 16 ms on the new build and 3 did on the old. These keys type text: how long
+a search itself takes to answer has not been measured.

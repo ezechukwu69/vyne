@@ -7,13 +7,14 @@ use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, CommandFn};
 use crate::editor::{self, Context, Effect, SELF_INSERT, Then};
 use crate::history::Author;
+use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
 
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 28] = [
+const HELPERS: [(&str, CommandFn); 38] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -42,7 +43,74 @@ const HELPERS: [(&str, CommandFn); 28] = [
     ("minibuffer-next-candidate", next_candidate),
     ("minibuffer-previous-candidate", previous_candidate),
     ("minibuffer-insert-candidate", insert_candidate),
+    ("isearch-forward", search_forward),
+    ("isearch-backward", search_backward),
+    ("isearch-forward-regexp", search_forward_regexp),
+    ("isearch-backward-regexp", search_backward_regexp),
+    ("isearch-delete-char", search_delete),
+    ("isearch-exit", search_exit),
+    ("isearch-toggle-regexp", search_toggle_regexp),
+    ("isearch-toggle-case-fold", search_toggle_case),
+    ("isearch-ring-retreat", search_earlier),
+    ("isearch-ring-advance", search_later),
 ];
+
+/// Whether a helper acts on a search under way.
+pub(crate) fn searches(helper: &str) -> bool {
+    helper.starts_with("isearch-")
+}
+
+fn search(context: &mut Context<'_>, op: SearchOp) -> Result<(), CommandError> {
+    if context.prompting {
+        return Err(CommandError("Cannot search in a prompt".to_owned()));
+    }
+    context.then = Some(Then::Search(op));
+    Ok(())
+}
+
+fn go(context: &mut Context<'_>, forward: bool, regex: bool) -> Result<(), CommandError> {
+    search(context, SearchOp::Go { forward, regex })
+}
+
+fn search_forward(context: &mut Context<'_>) -> Result<(), CommandError> {
+    go(context, true, false)
+}
+
+fn search_backward(context: &mut Context<'_>) -> Result<(), CommandError> {
+    go(context, false, false)
+}
+
+fn search_forward_regexp(context: &mut Context<'_>) -> Result<(), CommandError> {
+    go(context, true, true)
+}
+
+fn search_backward_regexp(context: &mut Context<'_>) -> Result<(), CommandError> {
+    go(context, false, true)
+}
+
+fn search_delete(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::Delete)
+}
+
+fn search_exit(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::Exit)
+}
+
+fn search_toggle_regexp(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::ToggleRegex)
+}
+
+fn search_toggle_case(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::ToggleCase)
+}
+
+fn search_earlier(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::Recall(true))
+}
+
+fn search_later(context: &mut Context<'_>) -> Result<(), CommandError> {
+    search(context, SearchOp::Recall(false))
+}
 
 /// The helper of this name.
 pub(crate) fn helper(name: &str) -> Option<CommandFn> {

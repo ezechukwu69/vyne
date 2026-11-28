@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 22] = [
+const KEY_PRESS: [&str; 32] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -30,6 +30,16 @@ const KEY_PRESS: [&str; 22] = [
     "scroll-up-command",
     "scroll-down-command",
     "insert-tab",
+    "isearch-forward",
+    "isearch-backward",
+    "isearch-forward-regexp",
+    "isearch-backward-regexp",
+    "isearch-delete-char",
+    "isearch-exit",
+    "isearch-toggle-regexp",
+    "isearch-toggle-case-fold",
+    "isearch-ring-retreat",
+    "isearch-ring-advance",
 ];
 
 #[test]
@@ -38,8 +48,9 @@ fn every_command_is_documented_and_every_key_runs_one() {
     let registry = s.editor.registry();
     for command in registry.iter() {
         assert!(command.description.ends_with('.'), "{}", command.name);
-        // Typing, and the keys of a prompt, are no use picked from a list.
-        let offered = command.name != SELF_INSERT && command.category != "prompts";
+        // Typing, and the keys of a prompt or a search, are no use picked from a list.
+        let kept = ["prompts", "isearch"].contains(&command.category.as_str());
+        let offered = command.name != SELF_INSERT && !kept;
         assert_eq!(command.interactive, offered, "{}", command.name);
         let rust = matches!(command.run, Run::Rust(_));
         assert_eq!(
@@ -85,6 +96,8 @@ fn the_documented_keys_are_the_bound_ones() {
             })
             .collect();
         keys.sort();
+        // A key bound both everywhere and in a keymap is listed once.
+        keys.dedup();
         let row = format!(
             "| `{}` | {} | {} |",
             command.name,

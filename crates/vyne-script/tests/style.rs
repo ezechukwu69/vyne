@@ -6,7 +6,11 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::Server;
-use vyne_core::{DARK_THEME, Face, LIGHT_THEME, Setting, Theme};
+use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting, Theme};
+
+/// The faces Vyne has that the design does not, each with the design's face whose
+/// colour it takes.
+const ADDED: [(&str, &str); 2] = [(SEARCH_FACE, "merge-theirs"), (MATCH_FACE, "merge-ours")];
 
 const DESIGN: &str = include_str!("../../../docs/design/design-scheme.md");
 
@@ -59,6 +63,8 @@ fn the_themes_are_the_colours_of_the_design() {
         "merge-ours",
         "merge-base",
         "merge-theirs",
+        SEARCH_FACE,
+        MATCH_FACE,
     ];
     for (setting, column, name, dark) in [
         (DARK_THEME, 0, "vyne-night", true),
@@ -74,6 +80,7 @@ fn the_themes_are_the_colours_of_the_design() {
         let theirs: BTreeMap<&str, u32> = design
             .iter()
             .map(|(&name, colours)| (name, colours[column]))
+            .chain(ADDED.map(|(name, like)| (name, design[like][column])))
             .collect();
         assert_eq!(ours, theirs, "{name}");
         for (face_name, face) in &theme.faces {
@@ -81,8 +88,9 @@ fn the_themes_are_the_colours_of_the_design() {
             let is_behind = behind.contains(&face_name);
             assert_eq!(face.background.is_some(), is_behind, "{face_name}");
             assert_eq!(face.bold, face_name == "mention", "{face_name}");
-            let changed_words = face_name.ends_with("-word");
-            assert_eq!(face.underline, changed_words, "{face_name}");
+            // What colour alone must not be all that tells.
+            let underlined = face_name.ends_with("-word") || face_name == SEARCH_FACE;
+            assert_eq!(face.underline, underlined, "{face_name}");
             assert!(!face.italic, "{face_name}");
         }
     }
@@ -124,6 +132,8 @@ fn the_themes_have_the_contrast_the_design_requires() {
         "merge-ours",
         "merge-base",
         "merge-theirs",
+        SEARCH_FACE,
+        MATCH_FACE,
     ];
     let groups: [Group; 6] = [
         (&written, &plain, 4.5, [4.62, 5.04]),

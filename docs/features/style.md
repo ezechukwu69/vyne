@@ -44,8 +44,16 @@ again, which undoes a user's changes, as it forgets their commands.
 ## Faces
 
 A face is a foreground, a background, and bold, italic and underline, each optional: what
-a face leaves out is that of the text beneath it. The names are the design's. No view
-names a face yet: a client applies them to what it draws as follows.
+a face leaves out is that of the text beneath it. The names are the design's, with two Vyne
+adds for [searching](search.md), which the design has no colours for:
+
+| Face | For | Colour |
+|---|---|---|
+| `isearch` | The current match | The design's `merge-theirs`, underlined |
+| `lazy-highlight` | The other matches near it | The design's `merge-ours` |
+
+These two are the project owner's to accept or change. A view names them in a window's
+`highlights`. The other faces a client applies to what it draws as follows.
 
 | Drawn | Faces |
 |---|---|
@@ -55,7 +63,9 @@ names a face yet: a client applies them to what it draws as follows.
 | The message area | `text` on `bg`, under a line of `border` |
 
 `tests/style.rs` in `vyne-script` holds the themes to the design: every colour equal to
-its table, and every contrast the design requires, with the lowest it computed.
+its table, the two added faces equal to the colours above, and every contrast the design
+requires, with the lowest it computed. A face the core names in a view must be in both
+themes, which the same test holds.
 
 ## Settings
 

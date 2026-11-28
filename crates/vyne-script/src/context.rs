@@ -291,6 +291,10 @@ impl Context {
         self.with(|_| Ok(text.len()))
     }
 
+    pub(crate) fn capitalized(self, text: String) -> Result<String, String> {
+        self.with(|_| Ok(capitalize(&text)))
+    }
+
     pub(crate) fn message(self, text: String) -> Result<(), String> {
         self.with(|run| {
             run.messages.push(text);
@@ -407,6 +411,63 @@ impl Context {
 
     pub(crate) fn disconnect(self) -> Result<(), String> {
         self.act(Action::Disconnect)
+    }
+}
+
+fn capitalize(text: &str) -> String {
+    let Some(first) = text.chars().next() else {
+        return String::new();
+    };
+    // The whole is lowered, as whether a sigma ends a word depends on what is
+    // before it. Then the first character's part of that is replaced.
+    let lower = text.to_lowercase();
+    let skip: usize = first.to_lowercase().map(char::len_utf8).sum();
+    let mut capitalized = String::with_capacity(lower.len());
+    push_titlecase(&mut capitalized, first);
+    capitalized.push_str(&lower[skip..]);
+    capitalized
+}
+
+/// Appends a character in title case, which the standard library cannot yet give
+/// (rust-lang/rust#153892). It is the upper case except for the characters here.
+fn push_titlecase(to: &mut String, c: char) {
+    const IOTA: char = '\u{399}';
+    const IOTA_BELOW: char = '\u{345}';
+    let one = match c {
+        // The letters written as two, such as the one for "dz".
+        '\u{1c4}'..='\u{1c6}' => Some('\u{1c5}'),
+        '\u{1c7}'..='\u{1c9}' => Some('\u{1c8}'),
+        '\u{1ca}'..='\u{1cc}' => Some('\u{1cb}'),
+        '\u{1f1}'..='\u{1f3}' => Some('\u{1f2}'),
+        // Georgian has upper case letters, but words are not begun with them.
+        '\u{10d0}'..='\u{10fa}' | '\u{10fd}'..='\u{10ff}' => Some(c),
+        // Greek letters with an iota below, which have title case forms.
+        '\u{1f80}'..='\u{1faf}' => char::from_u32(u32::from(c) | 8),
+        '\u{1fb3}' | '\u{1fbc}' => Some('\u{1fbc}'),
+        '\u{1fc3}' | '\u{1fcc}' => Some('\u{1fcc}'),
+        '\u{1ff3}' | '\u{1ffc}' => Some('\u{1ffc}'),
+        _ => None,
+    };
+    if let Some(title) = one {
+        to.push(title);
+        return;
+    }
+    // Where the upper case is several characters, as "SS" is of a sharp s, only
+    // the first stays upper case.
+    let mut upper = c.to_uppercase();
+    let Some(first) = upper.next() else {
+        return;
+    };
+    to.push(first);
+    for next in upper {
+        if next == IOTA && ('\u{1f00}'..='\u{1fff}').contains(&c) {
+            to.push(IOTA_BELOW);
+        } else if first.is_uppercase() {
+            to.extend(next.to_lowercase());
+        } else {
+            // What begins it has no case, as in the n after an apostrophe.
+            to.push(next);
+        }
     }
 }
 

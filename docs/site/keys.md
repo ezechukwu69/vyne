@@ -23,6 +23,34 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `undo-redo` | `C-M-_` | Redo the change you last undid in this buffer. |
 | `insert-tab` | `TAB` | Insert a tab at every cursor. |
 
+## Reordering and changing case
+
+| Command | Keys | What it does |
+|---|---|---|
+| `transpose-chars` | `C-t` | Swap the characters around every cursor and move past them; at a line's end, the two before. |
+| `transpose-words` | `M-t` | Swap the words around every cursor, keeping what is between them, and move past both. |
+| `upcase-word` | `M-u` | Make the text from every cursor to the end of the word after it upper case, and move there. |
+| `downcase-word` | `M-l` | Make the text from every cursor to the end of the word after it lower case, and move there. |
+| `capitalize-word` | `M-c` | Capitalize the text from every cursor to the end of the word after it, and move there. |
+| `upcase-region` | `C-x C-u` | Make the region upper case. |
+| `downcase-region` | `C-x C-l` | Make the region lower case. |
+
+- `C-t` pressed again carries a character further on. At the end of a line it swaps the
+  two before the cursor; at the start of one, the line break and the first character.
+- `M-t` swaps the word before the cursor, or around it, with the next one. If no word
+  comes before the cursor, blanks and punctuation at the start of the buffer count as part
+  of the first word.
+- `M-u`, `M-l` and `M-c` change case from the cursor, which may be inside a word, to the
+  end of that word or of the next one.
+- `C-x C-u` and `C-x C-l` change the case of the [region](killing.md). They do not ask
+  first, as Emacs does.
+- Case follows Unicode and no particular language, so I and i are a pair in Turkish text
+  too. A change of case may change the length of the text, as when ß becomes SS.
+- Words are runs of letters and digits, of one script or several.
+- With several cursors each acts for itself. Where two would change the same text, the
+  first does and they become one cursor.
+- There are no repeat counts or negative arguments yet.
+
 ## Selecting, killing and yanking
 
 [Killing and yanking](killing.md) explains how these work together.
@@ -92,6 +120,29 @@ before the ones above:
 | `minibuffer-next-candidate` | `<down>`, `C-n` | Select the next candidate. |
 | `minibuffer-previous-candidate` | `<up>`, `C-p` | Select the previous candidate. |
 | `minibuffer-insert-candidate` | `TAB` | Make the input the selected candidate. |
+
+## Searching
+
+[Searching](search.md) explains how a search behaves.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `isearch-forward` | `C-s` | Search forward for what is typed, or go on to the next match. |
+| `isearch-backward` | `C-r` | Search backward for what is typed, or go on to the match before. |
+| `isearch-forward-regexp` | `C-M-s` | Search forward for the regular expression typed, or go on to the next match. |
+| `isearch-backward-regexp` | `C-M-r` | Search backward for the regular expression typed, or go on to the match before. |
+
+These keys also apply during a search. Typed text is added to what is searched for, and
+any other key ends the search and does what it always does.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `isearch-delete-char` | `DEL` | Take back the latest change to the search: a character, or a move to a match. |
+| `isearch-exit` | `RET` | End the search where it is, marking where it began. |
+| `isearch-toggle-regexp` | `M-r` | Switch between searching for the string as it is and as a regular expression. |
+| `isearch-toggle-case-fold` | `M-c` | Switch between letters matching their other case and only their own. |
+| `isearch-ring-retreat` | `M-p` | Search for the string searched for before this one. |
+| `isearch-ring-advance` | `M-n` | Search for the string searched for after this one. |
 
 ## Session
 

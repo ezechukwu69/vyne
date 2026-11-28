@@ -67,6 +67,11 @@ fn messages() -> Vec<ServerMessage> {
         }],
         focused: true,
         offset: u16::MAX,
+        highlights: vec![Highlight {
+            start: at(4, 5),
+            end: at(4, 6),
+            face: "isearch".into(),
+        }],
     };
     let reasons = [
         CloseReason::Detached,
@@ -116,6 +121,19 @@ fn messages() -> Vec<ServerMessage> {
                 selected: Some(0),
                 matches: 1,
                 loading: false,
+            }),
+            search: Some(Search {
+                query: "é".into(),
+                forward: false,
+                regex: true,
+                folds: true,
+                wrapped: true,
+                failing: true,
+                pending: true,
+                error: Some("no".into()),
+                number: Some(1),
+                total: Some(u64::MAX),
+                more: true,
             }),
         })),
         ServerMessage::View(Box::new(viewing(Element::Node(Node {
@@ -218,6 +236,7 @@ fn viewing(root: Element) -> View {
         message: None,
         opening: None,
         prompt: None,
+        search: None,
     }
 }
 
@@ -372,6 +391,33 @@ fn a_window_need_not_say_that_it_has_the_focus() {
     assert!(!window.focused);
     // Nor, from before that, how far into its first line it starts.
     assert_eq!(window.offset, 0);
+    assert_eq!(window.highlights, []);
+}
+
+/// A view from before searches were told.
+#[test]
+fn a_view_need_not_say_what_is_searched_for() {
+    #[derive(serde::Serialize)]
+    struct Before {
+        seen: u64,
+        root: Element,
+        running: Option<String>,
+        keys: String,
+        message: Option<String>,
+        opening: Option<String>,
+        prompt: Option<Prompt>,
+    }
+    let bytes = encode(&Before {
+        seen: 1,
+        root: node(Vec::new()),
+        running: None,
+        keys: String::new(),
+        message: None,
+        opening: None,
+        prompt: None,
+    })
+    .unwrap();
+    assert_eq!(decode::<View>(&bytes).unwrap(), viewing(node(Vec::new())));
 }
 
 /// A request to scroll from before it could end partway into a line.

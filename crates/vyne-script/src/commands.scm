@@ -443,6 +443,169 @@
          (yanked! cx next))])))
 (bind-key "M-y" "yank-pop")
 
+;; Changing the order and the case of text. Each cursor acts for itself; where two
+;; would change the same text, the first does and they become one.
+
+;; Where the character after a position ends. A carriage return before a line break,
+;; which only a file that mixes line endings has, is a character of its own here.
+(define (%character-end cx at)
+  (define next (next-grapheme cx at))
+  (define end (line-end cx (line-at cx at)))
+  (if (and (< at end) (< end next)) end next))
+
+;; The two characters to swap: those either side of the cursor, or at the end of a
+;; line the two before it. At the start of the buffer there are not two, and the
+;; answer is where the cursor goes instead, which is there.
+(define (%characters cx at)
+  (define at-end? (= at (line-end cx (line-at cx at))))
+  (define middle (if at-end? (previous-grapheme cx at) at))
+  (if (= middle 0)
+      0
+      (list (previous-grapheme cx middle) middle middle (%character-end cx middle))))
+
+;; The two words to swap: the one before the cursor, or around it, and the one after
+;; that. As in Emacs, the first starts at the start of the buffer if no word comes
+;; before. Without two words, the answer is where the cursor stays.
+(define (%words cx at)
+  (let* ([first (previous-word cx at)]
+         [first-end (next-word cx first)]
+         [second-end (next-word cx first-end)]
+         [second (previous-word cx second-end)])
+    (if (< second first-end)
+        at
+        (list first first-end second second-end))))
+
+;; Swaps at each cursor the two ranges that pieces finds there, as a list of the
+;; start and end of each, and puts the cursor after the second. That place is the
+;; same before and after, since only what lies before it changes places.
+(define (%transpose cx pieces complaint)
+  (define (put start end from to)
+    (replace! cx start end (buffer-substring cx from to)))
+  ;; Done is the end of the text that earlier cursors swap.
+  (define (walk heads done places swapped? failed?)
+    (if (null? heads)
+        (begin
+          (%select-at cx (reverse places))
+          (if (and failed? (not swapped?)) (message! cx complaint) #f))
+        (let* ([at (car heads)]
+               [found (if (< at done) #f (pieces cx at))])
+          (cond
+            [(number? found)
+             (walk (cdr heads) done (cons found places) swapped? #t)]
+            [(and found (>= (car found) done))
+             (let ([start (list-ref found 0)]
+                   [middle (list-ref found 1)]
+                   [other (list-ref found 2)]
+                   [end (list-ref found 3)])
+               (put start middle other end)
+               (put other end start middle)
+               (walk (cdr heads) end (cons end places) #t failed?))]
+            [else
+             (walk (cdr heads) done (cons done places) swapped? failed?)]))))
+  (walk (%heads cx) 0 '() #f #f))
+
+(define-command "transpose-chars" "editing"
+  "Swap the characters around every cursor and move past them; at a line's end, the two before."
+  "a b C-t"
+  (lambda (cx) (%transpose cx %characters "Beginning of buffer")))
+(bind-key "C-t" "transpose-chars")
+
+(define-command "transpose-words" "editing"
+  "Swap the words around every cursor, keeping what is between them, and move past both."
+  "a SPC b M-b M-t"
+  (lambda (cx) (%transpose cx %words "Don't have two things to transpose")))
+(bind-key "M-t" "transpose-words")
+
+(define (%upcase cx text)
+  (string-upcase text))
+
+(define (%downcase cx text)
+  (string-downcase text))
+
+;; Changes the case from each cursor to the end of the word after it, and moves the
+;; cursor there.
+(define (%recase-words cx recase)
+  ;; Done is the end of the last word changed, and after is where that is now. Moved
+  ;; is how far the changes so far have moved the text that follows them.
+  (define (walk heads done after moved places)
+    (cond
+      [(null? heads) (%select-at cx (reverse places))]
+      [(< (car heads) done)
+       (walk (cdr heads) done after moved (cons after places))]
+      [else
+       (let* ([at (car heads)]
+              [end (next-word cx at)]
+              ;; What comes before the word has no case, and is left alone.
+              [start (max at (previous-word cx end))]
+              [old (buffer-substring cx start end)]
+              [new (recase cx old)]
+              [grown (- (text-size cx new) (- end start))]
+              [there (+ end moved grown)])
+         (if (equal? old new) #f (replace! cx start end new))
+         (walk (cdr heads) end there (+ moved grown) (cons there places)))]))
+  (set-mark-active! cx #f)
+  (walk (%heads cx) 0 0 0 '()))
+
+(define-command "upcase-word" "editing"
+  "Make the text from every cursor to the end of the word after it upper case, and move there."
+  "a C-a M-u"
+  (lambda (cx) (%recase-words cx %upcase)))
+(bind-key "M-u" "upcase-word")
+
+(define-command "downcase-word" "editing"
+  "Make the text from every cursor to the end of the word after it lower case, and move there."
+  "A C-a M-l"
+  (lambda (cx) (%recase-words cx %downcase)))
+(bind-key "M-l" "downcase-word")
+
+(define-command "capitalize-word" "editing"
+  "Capitalize the text from every cursor to the end of the word after it, and move there."
+  "a C-a M-c"
+  (lambda (cx) (%recase-words cx capitalized)))
+(bind-key "M-c" "capitalize-word")
+
+;; Where a position is once ranges have changed case. The changes are in order, each
+;; a start, an end and how many bytes longer the range becomes.
+(define (%after-recasing cx recase changes at)
+  (define (walk rest moved)
+    (cond
+      [(or (null? rest) (<= at (car (car rest)))) (+ at moved)]
+      [(< at (cadr (car rest)))
+       ;; Inside a range: after as much of its new text as was before.
+       (let ([start (car (car rest))])
+         (+ start moved
+            (text-size cx (recase cx (buffer-substring cx start at)))))]
+      [else (walk (cdr rest) (+ moved (list-ref (car rest) 2)))]))
+  (walk changes 0))
+
+(define (%recase-region cx recase)
+  (define region (%region cx))
+  (define (change range)
+    (let* ([start (car range)]
+           [end (cadr range)]
+           [old (buffer-substring cx start end)]
+           [new (recase cx old)])
+      (if (equal? old new) #f (replace! cx start end new))
+      (list start end (- (text-size cx new) (- end start)))))
+  (if region
+      (let ([changes (map change (%merged region))])
+        (%select-at cx (map (lambda (at) (%after-recasing cx recase changes at))
+                            (%heads cx)))
+        (set-mark-active! cx #f))
+      (%no-region cx)))
+
+(define-command "upcase-region" "editing"
+  "Make the region upper case."
+  "a C-x h C-x C-u"
+  (lambda (cx) (%recase-region cx %upcase)))
+(bind-key "C-x C-u" "upcase-region")
+
+(define-command "downcase-region" "editing"
+  "Make the region lower case."
+  "A C-x h C-x C-l"
+  (lambda (cx) (%recase-region cx %downcase)))
+(bind-key "C-x C-l" "downcase-region")
+
 ;; Moving by words and by windows, and inserting a tab, run directly in the core.
 (built-in "forward-word" "movement"
   "Move every cursor to the end of the word after it." "a C-a M-f")
@@ -489,3 +652,63 @@
   "C-x C-c"
   (lambda (cx) (disconnect! cx)))
 (bind-key "C-x C-c" "save-buffers-kill-client")
+
+;; Searching the buffer as the string is typed. These run Rust helpers: the search is
+;; the core's, which has it done on another thread (docs/features/search.md).
+(built-in "isearch-forward" "search"
+  "Search forward for what is typed, or go on to the next match."
+  "a SPC a M-< C-s a C-s RET")
+(bind-key "C-s" "isearch-forward")
+(bind-key-in "isearch" "C-s" "isearch-forward")
+
+(built-in "isearch-backward" "search"
+  "Search backward for what is typed, or go on to the match before."
+  "a SPC a C-r a RET")
+(bind-key "C-r" "isearch-backward")
+(bind-key-in "isearch" "C-r" "isearch-backward")
+
+(built-in "isearch-forward-regexp" "search"
+  "Search forward for the regular expression typed, or go on to the next match."
+  "a 1 M-< C-M-s [ 0 - 9 ] RET")
+(bind-key "C-M-s" "isearch-forward-regexp")
+(bind-key-in "isearch" "C-M-s" "isearch-forward-regexp")
+
+(built-in "isearch-backward-regexp" "search"
+  "Search backward for the regular expression typed, or go on to the match before."
+  "a 1 C-M-r a . RET")
+(bind-key "C-M-r" "isearch-backward-regexp")
+(bind-key-in "isearch" "C-M-r" "isearch-backward-regexp")
+
+;; The keys that apply during a search. Other keys end it and do what they always do.
+(define (in-search name description example)
+  (define-helper-command name name "isearch" description example #f))
+
+(in-search "isearch-delete-char"
+  "Take back the latest change to the search: a character, or a move to a match."
+  "a b M-< C-s a x DEL RET")
+(bind-key-in "isearch" "DEL" "isearch-delete-char")
+
+(in-search "isearch-exit"
+  "End the search where it is, marking where it began."
+  "a M-< C-s a RET")
+(bind-key-in "isearch" "RET" "isearch-exit")
+
+(in-search "isearch-toggle-regexp"
+  "Switch between searching for the string as it is and as a regular expression."
+  "a b M-< C-s a . M-r RET")
+(bind-key-in "isearch" "M-r" "isearch-toggle-regexp")
+
+(in-search "isearch-toggle-case-fold"
+  "Switch between letters matching their other case and only their own."
+  "A M-< C-s a M-c RET")
+(bind-key-in "isearch" "M-c" "isearch-toggle-case-fold")
+
+(in-search "isearch-ring-retreat"
+  "Search for the string searched for before this one."
+  "a M-< C-s a RET M-< C-s M-p RET")
+(bind-key-in "isearch" "M-p" "isearch-ring-retreat")
+
+(in-search "isearch-ring-advance"
+  "Search for the string searched for after this one."
+  "a SPC b M-< C-s a RET C-s b RET M-< C-s M-p M-p M-n RET")
+(bind-key-in "isearch" "M-n" "isearch-ring-advance")

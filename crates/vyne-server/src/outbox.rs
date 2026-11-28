@@ -139,6 +139,7 @@ mod tests {
             selections: Vec::new(),
             focused: true,
             offset: 0,
+            highlights: Vec::new(),
         };
         ServerMessage::View(Box::new(View {
             seen,
@@ -148,6 +149,7 @@ mod tests {
             message: None,
             opening: None,
             prompt: None,
+            search: None,
         }))
     }
 

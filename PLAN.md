@@ -306,14 +306,14 @@ with its features written in Scheme (section 1.9).
 concurrent edits are easy to get subtly wrong, and every key press depends on the
 Scheme runtime. Keep features minimal.
 
-**Current state (2026-11-28):** 14 of 23 items done, on branch `m1-editor`, not yet
-merged into `main`. Latest features: the [mark, kill and yank, word and page
-keys](docs/features/killing.md), the view's [tree of
-elements](docs/features/protocol.md#elements) cut to what each client declares, a window's
-place kept as a line and a part of it, and a replaceable Scheme function for [showing
-buffers](docs/site/scheme.md#showing-buffers), and [themes and
-settings](docs/features/style.md) in Scheme. Being built: incremental search and more
-editing keys. Designed, not started: the mode line.
+**Current state (2026-11-28):** 16 of 23 items done, on branch `m1-editor`, not yet
+merged into `main`. Latest features: [incremental search](docs/features/search.md), which
+runs off the editor's thread, [transposing and case
+keys](docs/features/case-and-order.md), [themes and settings](docs/features/style.md) in
+Scheme, a replaceable Scheme function for [showing
+buffers](docs/site/scheme.md#showing-buffers), a window's place kept as a line and a part
+of it, and the view's [tree of elements](docs/features/protocol.md#elements). Being built:
+the remaining basic keys. Designed, not started: the mode line.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -337,8 +337,9 @@ editing keys. Designed, not started: the mode line.
 - [ ] Host API of Rust helpers for what M1's features need: buffers, windows,
       selections, prompts, search, files and interface elements (partly: reading and
       changing the text, selections and marks, the kill ring, messages, undo, saving,
-      disconnecting, prompts, opening files, switching buffers and running commands;
-      nothing for windows, search, the text of other buffers or interface elements)
+      disconnecting, prompts, opening files, switching buffers and running commands, and
+      Rust commands for incremental search; Scheme cannot yet search text itself, and
+      there is nothing for windows, the text of other buffers or interface elements)
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
       (partly: the commands and keys there are so far and both default themes; no modes)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
@@ -357,11 +358,13 @@ editing keys. Designed, not started: the mode line.
 - [x] Renderer-neutral view and input messages, with client capability declaration
       ([protocol](docs/features/protocol.md); the server sends a client only the
       elements it declared)
-- [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
-      hard-coded in a client (groundwork for M14) (partly:
-      [themes and settings](docs/features/style.md) are defined in Scheme and sent to
-      clients that declare they draw with them, and views carry no fonts, colours or
-      sizes; no view names a face yet, and no client draws with them)
+- [x] Views refer to named faces and settings, with no fonts, colours or UI sizes
+      hard-coded in a client (groundwork for M14)
+      ([themes and settings](docs/features/style.md) are defined in Scheme and sent to
+      clients that declare they draw with them; views carry no fonts, colours or sizes,
+      and name a face for search matches, the rest going by [what is
+      drawn](docs/features/style.md#faces); no client draws with a style yet, so this
+      is untested against one that does)
 - [x] The view protocol has room for a versioned, extensible tree of UI elements,
       with clients declaring which kinds they support (groundwork for M20) (nothing
       makes any element but one text window yet, so trees are tested on ones built by
@@ -380,14 +383,17 @@ editing keys. Designed, not started: the mode line.
       command-line client, with the commands and keys in Scheme; matching and selecting
       are in Rust and the client draws the list, so Scheme cannot yet change either)
 - [ ] Open, edit, save; basic Emacs keys (partly: all of it through the command-line
-      client, with the mark and region, kill and yank, movement by word and page, and
-      `TAB`; still no `C-u` or mark ring, `C-t`, `M-t`, case commands, `C-l`, going to a
-      line, `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
-- [ ] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
+      client, with the mark and region, kill and yank, movement by word and page,
+      transposing, [case changes](docs/features/case-and-order.md) and `TAB`; still no
+      `C-u` or mark ring, `C-l`, going to a line (it needs a prompt that takes free
+      text, which the core lacks), `C-x C-w`, `C-x k`, `C-x s` or system clipboard)
+- [x] Incremental search in the buffer with `C-s` forward and `C-r` backward: matches
       update and highlight while typing, repeat and wrap, match count, previous search
       strings, cancel back to the starting point, case folding until a capital is
-      typed, regular expression variant (partly: the core can [scan and count a
-      buffer](crates/vyne-core/src/scan.rs); nothing runs it yet)
+      typed, regular expression variant ([how](docs/features/search.md): the view says
+      which stretches to highlight and the command-line client prints their places, so
+      nothing colours them until the graphical client does; the search's behaviour is in
+      Rust, not Scheme)
 - [x] Message area below the windows for short feedback and errors, which never takes
       focus, and a messages buffer that keeps their history (in the core and the view,
       and shown by the command-line client; drawing it in the graphical client comes with

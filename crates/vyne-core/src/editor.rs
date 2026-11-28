@@ -23,6 +23,7 @@ use crate::prompt::{
     CANDIDATES, Candidate, Candidates, Listing, MINIBUFFER, Prompt, PromptRequest,
 };
 use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
+use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::Selection;
 use crate::style::{Style, StyleChange};
 use crate::text::Text;
@@ -141,6 +142,12 @@ pub enum Event {
     Restyle {
         changes: Vec<StyleChange>,
     },
+    /// What the work of an [`Effect::Search`] came to.
+    Searched {
+        session: SessionId,
+        request: RequestId,
+        report: SearchReport,
+    },
     /// The outcome of [`Effect::RunScript`]. An error is words for the message area.
     ScriptDone {
         ticket: Ticket,
@@ -191,6 +198,11 @@ pub enum Effect {
     EditRejected { buffer: BufferId, error: ApplyError },
     /// The themes or settings are different: see [`Editor::style`].
     Restyled,
+    /// Run this job off the editor's thread and send what it comes to as
+    /// [`Event::Searched`]. It may take seconds: see [`SearchJob::is_count`].
+    Search(Box<SearchJob>),
+    /// Nobody wants that job's outcome any more. It will be ignored.
+    CancelSearch { request: RequestId },
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
@@ -263,7 +275,7 @@ pub struct Window {
     pub rows: usize,
     /// How far into its first line the window starts, for each buffer where that is
     /// not at the top of it. See [`Editor::scroll_offset`].
-    offsets: BTreeMap<BufferId, u16>,
+    pub(crate) offsets: BTreeMap<BufferId, u16>,
     /// The columns that moving between lines aims for, while that goes on.
     pub(crate) goal: Option<Vec<usize>>,
     /// A view whose cursors are the places marked in the buffer. The buffer knows it
@@ -274,7 +286,7 @@ pub struct Window {
 }
 
 #[derive(Clone, Copy)]
-struct Typing {
+pub(crate) struct Typing {
     group: u64,
     buffer: BufferId,
     count: usize,
@@ -292,7 +304,7 @@ struct Running {
 }
 
 /// Input that arrived while a script ran.
-enum Input {
+pub(crate) enum Input {
     Key(Key),
     Text(String),
     Invoke(String),
@@ -301,13 +313,18 @@ enum Input {
 
 pub struct Session {
     user: u64,
-    window: Window,
+    pub(crate) window: Window,
     /// The keys of a sequence not yet complete.
-    pending: Vec<Key>,
-    typing: Option<Typing>,
+    pub(crate) pending: Vec<Key>,
+    pub(crate) typing: Option<Typing>,
     running: Option<Running>,
-    /// What waits for `running` to finish, in order. Empty without it.
-    waiting: VecDeque<Input>,
+    /// What waits for `running`, or for a search that is looking, in order. Empty
+    /// without either.
+    pub(crate) waiting: VecDeque<Input>,
+    /// The incremental search under way.
+    pub(crate) search: Option<Box<Search>>,
+    /// The strings searched for, latest last.
+    pub(crate) searches: Vec<String>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
@@ -315,7 +332,7 @@ pub struct Session {
     /// The text it has killed.
     kills: KillRing,
     /// What its last command did, if it matters to the next.
-    last: Option<Previous>,
+    pub(crate) last: Option<Previous>,
 }
 
 impl Session {
@@ -341,9 +358,15 @@ impl Session {
         self.echo.as_deref()
     }
 
-    /// How many inputs wait for the script command under way.
+    /// How many inputs wait for the script command or the search under way.
     pub fn waiting(&self) -> usize {
         self.waiting.len()
+    }
+
+    /// Whether input has to wait.
+    fn blocked(&self) -> bool {
+        let looking = self.search.as_ref().is_some_and(|s| s.pending.is_some());
+        self.running.is_some() || looking
     }
 
     /// The script command under way, which the session's input waits for.
@@ -369,9 +392,9 @@ pub struct Context<'a> {
     /// Changes with the same group are undone together.
     group: u64,
     /// Whether the command runs in a prompt's input.
-    prompting: bool,
+    pub(crate) prompting: bool,
     /// What the editor is to do for the command once it has run.
-    then: Option<Then>,
+    pub(crate) then: Option<Then>,
     /// The columns the command before this one was aiming for.
     pub(crate) previous_goal: Option<Vec<usize>>,
     pub(crate) writes: &'a mut BTreeMap<RequestId, Write>,
@@ -513,6 +536,8 @@ pub(crate) enum Then {
     Select(isize),
     /// Make the input the selected candidate.
     Insert,
+    /// Carry out a search command, which needs the whole editor too.
+    Search(SearchOp),
 }
 
 /// A write under way.
@@ -536,8 +561,8 @@ pub struct Editor {
     /// The keymaps by name, which apply only where their names say.
     keymaps: BTreeMap<String, Keymap>,
     style: Style,
-    buffers: BTreeMap<BufferId, OpenBuffer>,
-    sessions: BTreeMap<SessionId, Session>,
+    pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
+    pub(crate) sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
     writes: BTreeMap<RequestId, Write>,
     scratch: BufferId,
@@ -545,8 +570,8 @@ pub struct Editor {
     /// How many of the effects being gathered have had their messages recorded.
     recorded: usize,
     next_buffer: u64,
-    next_view: u64,
-    next_request: u64,
+    pub(crate) next_view: u64,
+    pub(crate) next_request: u64,
     next_group: u64,
     next_ticket: u64,
 }
@@ -664,6 +689,7 @@ impl Editor {
         self.recorded = 0;
         self.dispatch(event, &mut effects);
         self.refresh_prompts(&mut effects);
+        self.settle_searches(&mut effects);
         self.record_messages(&mut effects);
         effects
     }
@@ -693,6 +719,14 @@ impl Editor {
                             session,
                             text: "Quit".to_owned(),
                         });
+                        return;
+                    }
+                    // Nor to get out of a search, which may be taking long.
+                    if let Some(state) = self.sessions.get_mut(&session)
+                        && state.search.is_some()
+                    {
+                        state.echo = None;
+                        self.quit_search(session, effects);
                         return;
                     }
                 }
@@ -755,6 +789,11 @@ impl Editor {
                     }
                 }
             }
+            Event::Searched {
+                session,
+                request,
+                report,
+            } => self.searched(session, request, report, effects),
             Event::Restyle { changes } => {
                 let mut restyled = false;
                 for change in changes {
@@ -873,12 +912,28 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        if state.running.is_some() {
+        if state.blocked() {
             state.waiting.push_back(input);
             return;
         }
         // What was said is over once the user goes on.
         state.echo = None;
+        // A search takes typed text, and ends for anything else that is not its own.
+        if state.search.is_some() {
+            match &input {
+                Input::Key(_) => {}
+                Input::Text(text) => {
+                    state.pending.clear();
+                    self.search_for(session, text, effects);
+                    return;
+                }
+                Input::Invoke(command) if self.registry.searching(command) => {}
+                Input::Invoke(_) | Input::OpenFile(_) => self.finish_search(session, effects),
+            }
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         match input {
             Input::Key(key) => self.key(session, key, effects),
             Input::Text(text) => {
@@ -945,13 +1000,36 @@ impl Editor {
             Ok(outcome) => self.finish_script(session, running, outcome, effects),
             Err(text) => effects.push(Effect::Message { session, text }),
         }
-        // Take up what waited, until another script has to be waited for.
+        self.take_waiting(session, effects);
+    }
+
+    /// Takes up what waited, until something has to be waited for again.
+    pub(crate) fn take_waiting(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
         while let Some(state) = self.sessions.get_mut(&session)
-            && state.running.is_none()
+            && !state.blocked()
             && let Some(input) = state.waiting.pop_front()
         {
             self.input(session, input, effects);
         }
+    }
+
+    /// Ends the searches of windows that have turned to other buffers, and brings the
+    /// rest up to date with their text.
+    fn settle_searches(&mut self, effects: &mut Vec<Effect>) {
+        let left: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| {
+                let search = state.search.as_ref();
+                search.is_some_and(|search| search.buffer != state.window.buffer)
+            })
+            .map(|(&session, _)| session)
+            .collect();
+        for session in left {
+            self.end_search(session, effects);
+            self.take_waiting(session, effects);
+        }
+        self.refresh_searches(effects);
     }
 
     /// Makes a script's changes, as the session's user, and does what it asked.
@@ -1195,6 +1273,8 @@ impl Editor {
                 typing: None,
                 running: None,
                 waiting: VecDeque::new(),
+                search: None,
+                searches: Vec::new(),
                 echo: None,
                 prompt: None,
                 kills: KillRing::default(),
@@ -1205,6 +1285,7 @@ impl Editor {
 
     fn end(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
         self.close_prompt(session, effects);
+        self.end_search(session, effects);
         let Some(state) = self.sessions.remove(&session) else {
             return;
         };
@@ -1377,6 +1458,10 @@ impl Editor {
 
     /// Does what a command asked of the session's prompt.
     fn act_on_prompt(&mut self, session: SessionId, then: Then, effects: &mut Vec<Effect>) {
+        if let Then::Search(op) = then {
+            self.search_command(session, op, effects);
+            return;
+        }
         // The same event may have changed the input since it was last matched.
         self.refresh_prompts(effects);
         let Some(state) = self.sessions.get_mut(&session) else {
@@ -1395,6 +1480,7 @@ impl Editor {
             Some(format!("{directory}{text}"))
         });
         match then {
+            Then::Search(_) => unreachable!("taken above"),
             Then::Select(by) => {
                 if count > 0 {
                     // At most a few thousand, so neither conversion can fail.
@@ -1448,7 +1534,7 @@ impl Editor {
     }
 
     /// Moves what a window shows as little as brings the cursor wholly into view.
-    fn follow(&mut self, session: SessionId) {
+    pub(crate) fn follow(&mut self, session: SessionId) {
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
         };
@@ -1523,6 +1609,42 @@ impl Editor {
             state.pending.clear();
         }
         state.pending.push(key);
+        if state.search.is_some() {
+            let within = self.keymaps.get(SEARCH_KEYS);
+            match within.map_or(Lookup::Unbound, |map| map.lookup(&state.pending)) {
+                Lookup::Prefix => return,
+                Lookup::Command(command) => {
+                    let command = command.to_owned();
+                    state.pending.clear();
+                    // A command bound there that is not a search's ends it first.
+                    if !self.registry.searching(&command) {
+                        self.finish_search(session, effects);
+                    }
+                    self.run(session, &command, Asked::Nothing, effects);
+                    return;
+                }
+                Lookup::Unbound => {
+                    // A character no key of its own is bound to is searched for.
+                    let alone = state.pending.len() == 1;
+                    let free = matches!(self.keymap.lookup(&state.pending), Lookup::Unbound);
+                    if let Some(c) = key.typed()
+                        && alone
+                        && free
+                    {
+                        state.pending.clear();
+                        let mut buffer = [0; 4];
+                        let text = c.encode_utf8(&mut buffer);
+                        self.search_for(session, text, effects);
+                        return;
+                    }
+                    // Any other key ends the search and does what it always does.
+                    self.finish_search(session, effects);
+                }
+            }
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         let above = state.prompt.as_ref().and(self.keymaps.get(MINIBUFFER));
         let found = match above.map(|map| map.lookup(&state.pending)) {
             Some(Lookup::Unbound) | None => self.keymap.lookup(&state.pending),

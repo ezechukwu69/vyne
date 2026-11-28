@@ -167,7 +167,7 @@ impl Matcher {
 }
 
 /// Whether the query has a capital letter that stands for itself.
-fn has_capital(query: &str, syntax: Syntax) -> bool {
+pub(crate) fn has_capital(query: &str, syntax: Syntax) -> bool {
     if syntax == Syntax::Literal {
         return query.chars().any(char::is_uppercase);
     }

@@ -13,8 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vyne_protocol::{
-    Attach, Capabilities, Client, ClientError, CloseReason, Element, Request, ServerMessage,
-    TextWindow, View,
+    Attach, Capabilities, Client, ClientError, CloseReason, Element, Highlight, Request, Search,
+    ServerMessage, TextWindow, View,
 };
 
 use crate::TAKEN;
@@ -139,6 +139,63 @@ fn element(element: &Element) -> String {
     }
 }
 
+/// The most of a search's matches whose places are printed.
+const PLACES: usize = 10;
+
+/// A search as text: what it has come to, and where in the lines shown it has found,
+/// the current match marked with `*`.
+fn search(search: &Search, highlights: &[Highlight]) -> String {
+    let mut shown = String::new();
+    for (so, word) in [
+        (search.failing, "Failing "),
+        (search.wrapped, "Wrapped "),
+        (search.regex, "Regexp "),
+    ] {
+        if so {
+            shown.push_str(word);
+        }
+    }
+    let backward = if search.forward { "" } else { " backward" };
+    shown.push_str(&format!("I-search{backward}: {}", printable(&search.query)));
+    if let Some(error) = &search.error {
+        shown.push_str(&format!("  [{}]", printable(error)));
+    }
+    if let Some(total) = search.total {
+        let more = if search.more { "+" } else { "" };
+        let number = search
+            .number
+            .map_or_else(|| "-".to_owned(), |number| number.to_string());
+        shown.push_str(&format!("  [{number}/{total}{more}]"));
+    }
+    if !search.folds {
+        shown.push_str("  [exact case]");
+    }
+    if search.pending {
+        shown.push_str("  [looking]");
+    }
+    if !highlights.is_empty() {
+        shown.push_str("\nmatches at");
+        let current = highlights.iter().position(|h| h.face == "isearch");
+        // Those around the current one, if not all.
+        let first = current.map_or(0, |at| at.saturating_sub(PLACES / 2));
+        for found in highlights.iter().skip(first).take(PLACES) {
+            let mark = if found.face == "isearch" { "*" } else { "" };
+            let (start, end) = (found.start, found.end);
+            shown.push_str(&format!(
+                " {}:{}-{}:{}{mark}",
+                start.line + 1,
+                start.column,
+                end.line + 1,
+                end.column
+            ));
+        }
+        if highlights.len() > PLACES {
+            shown.push_str(&format!(" of {}", highlights.len()));
+        }
+    }
+    shown
+}
+
 /// The view, as text.
 fn screen(view: &View) -> String {
     let mut shown = element(&view.root);
@@ -174,6 +231,11 @@ fn screen(view: &View) -> String {
                 shown.push_str(&format!("  -- {}", printable(&candidate.note)));
             }
         }
+    }
+    if let Some(found) = &view.search {
+        let window = view.root.focused_window();
+        let highlights = window.map_or(&[][..], |window| &window.highlights);
+        shown.push_str(&format!("\n{}", search(found, highlights)));
     }
     // The message area, below the windows.
     if let Some(message) = &view.message {
@@ -273,6 +335,13 @@ fn input() -> Result<mpsc::Receiver<io::Result<String>>, String> {
     Ok(lines)
 }
 
+/// Whether a search has nothing more to come: it has looked, and counted if there
+/// is anything to count.
+fn finished(search: &Search) -> bool {
+    let counts = !search.query.is_empty() && search.error.is_none();
+    !search.pending && (!counts || search.total.is_some())
+}
+
 struct Attached {
     client: Client,
     view: Option<View>,
@@ -291,6 +360,7 @@ impl Attached {
                     && view.running.is_none()
                     && view.opening.is_none()
                     && view.prompt.as_ref().is_none_or(|prompt| !prompt.loading)
+                    && view.search.as_ref().is_none_or(finished)
             });
             let left = if settled {
                 // Whatever else has arrived already.
@@ -478,6 +548,7 @@ mod tests {
                 selections: Vec::new(),
                 focused: false,
                 offset: 0,
+                highlights: Vec::new(),
             })
         };
         let node = |kind: &str, children| {
@@ -499,6 +570,68 @@ mod tests {
              (cannot draw: bad\u{fffd})\n\
              b  line 1 of 1, column 0\n| in b"
         );
+    }
+
+    #[test]
+    fn a_search_says_what_it_has_come_to_and_where_it_found() {
+        use vyne_protocol::Position;
+        let mut looking = Search {
+            query: "a\u{1b}".into(),
+            forward: true,
+            regex: false,
+            folds: true,
+            wrapped: false,
+            failing: false,
+            pending: true,
+            error: None,
+            number: None,
+            total: None,
+            more: false,
+        };
+        assert_eq!(search(&looking, &[]), "I-search: a\u{fffd}  [looking]");
+        assert!(!finished(&looking));
+        looking.pending = false;
+        // It has still to count.
+        assert!(!finished(&looking));
+        looking.error = Some("unclosed group".into());
+        assert!(finished(&looking));
+
+        let at = |line, column| Position { line, column };
+        let found = |line, face: &str| Highlight {
+            start: at(line, 1),
+            end: at(line, 3),
+            face: face.into(),
+        };
+        let done = Search {
+            query: "ab".into(),
+            forward: false,
+            regex: true,
+            folds: false,
+            wrapped: true,
+            failing: true,
+            pending: false,
+            error: None,
+            number: Some(2),
+            total: Some(9),
+            more: true,
+        };
+        assert!(finished(&done));
+        let mut highlights: Vec<Highlight> =
+            (0..30).map(|line| found(line, "lazy-highlight")).collect();
+        highlights[20] = found(20, "isearch");
+        let shown = search(&done, &highlights);
+        let (line, places) = shown.split_once('\n').unwrap();
+        assert_eq!(
+            line,
+            "Failing Wrapped Regexp I-search backward: ab  [2/9+]  [exact case]"
+        );
+        // The current one is among those printed.
+        assert!(
+            places.starts_with("matches at 16:1-16:3 17:1-17:3"),
+            "{places}"
+        );
+        assert!(places.contains(" 21:1-21:3* "), "{places}");
+        assert!(places.ends_with(" 25:1-25:3 of 30"), "{places}");
     }
 
     #[test]

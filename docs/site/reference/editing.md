@@ -2,6 +2,20 @@
 
 # Scheme functions: editing
 
+## `capitalized`
+
+```scheme
+(capitalized cx text)
+```
+
+Return a string with its first character in title case and the rest in lower case.
+
+Example:
+
+```scheme
+(capitalized cx "vYNE")
+```
+
 ## `redo!`
 
 ```scheme

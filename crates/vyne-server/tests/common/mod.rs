@@ -132,14 +132,25 @@ impl TestClient {
         }
     }
 
-    /// Waits until the server has taken everything sent and no command is running.
+    /// Waits until the server has taken everything sent, no command is running and
+    /// no search is looking.
     #[track_caller]
     pub fn settle(&mut self) {
         let sent = self.sent;
         self.until(|client| {
             let view = client.view.as_ref();
-            view.is_some_and(|view| view.seen >= sent && view.running.is_none())
+            view.is_some_and(|view| {
+                let looking = view.search.as_ref().is_some_and(|search| search.pending);
+                view.seen >= sent && view.running.is_none() && !looking
+            })
         });
+    }
+
+    /// Waits until the server has taken everything sent, whatever is still going on.
+    #[track_caller]
+    pub fn taken(&mut self) {
+        let sent = self.sent;
+        self.until(|client| client.view.as_ref().is_some_and(|view| view.seen >= sent));
     }
 
     /// Waits for a message that contains `text`, and forgets those before it.

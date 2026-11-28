@@ -13,6 +13,7 @@ come and go while buffers and sessions stay. `vyne server` runs it
 | Readers | 4 | Read and decode files | The file system |
 | Writers | 2 | Encode and write files | The file system |
 | Copier | 1 | Keeps [recovery copies](recovery.md), in order, apart from the writers | The file system |
+| Search and count | 2 for each session that has searched | Find, mark and count matches of a [search](search.md) | A slow regular expression |
 | From and to each client | 2 each | Read frames; send what waits | The client |
 | Listener | 1 | Accepts connections | The socket |
 
@@ -113,6 +114,7 @@ copies of the last round.
 - Key-press latency is [measured](../decisions/0009-features-in-scheme.md#latency) without
   painting, on one machine, and not in CI.
 - Linux is tested by CI only.
+- A session's two search threads last as long as it does, attached or not.
 
 ## Adding to it
 

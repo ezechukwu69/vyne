@@ -127,17 +127,39 @@ impl Drop for Directory {
 }
 
 #[test]
+fn a_search_is_printed_with_where_it_found() {
+    let d = Directory::new("search");
+    fs::write(d.0.join("notes"), "one two\nTwo\n").unwrap();
+    let shown = d.attach(
+        &["notes"],
+        "key C-s\ntext two\nshow\nkey C-s\nshow\nkey RET\nshow\n",
+    );
+    assert!(
+        shown.contains("I-search: two  [1/2]\nmatches at 1:4-1:7* 2:0-2:3\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("I-search: two  [2/2]\nmatches at 1:4-1:7 2:0-2:3*\n"),
+        "{shown}"
+    );
+    // Accepted, nothing is searched for and the cursor stays.
+    let last = shown.rsplit_once("notes  line ").unwrap().1;
+    assert!(last.starts_with("2 of 3, column 3\n"), "{shown}");
+    assert!(!last.contains("I-search"), "{shown}");
+}
+
+#[test]
 fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
     let d = Directory::new("session");
     fs::write(d.0.join("notes"), "world\n").unwrap();
-    let first = d.attach(&["notes"], "text hello \nkey C-t\nshow\n");
+    let first = d.attach(&["notes"], "text hello \nkey C-z\nshow\n");
     assert!(first.starts_with("session 1\n"), "{first}");
     assert!(
         first.contains("notes (modified)  line 1 of 2, column 6\n| hello world\n"),
         "{first}"
     );
     // The message area, below the window.
-    assert!(first.contains("| \nC-t is undefined\n"), "{first}");
+    assert!(first.contains("| \nC-z is undefined\n"), "{first}");
     assert!(
         first.ends_with("detached; attach again with --session 1\n"),
         "{first}"

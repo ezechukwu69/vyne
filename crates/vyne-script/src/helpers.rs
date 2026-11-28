@@ -163,6 +163,9 @@ helpers! {
     Context::yanked => "yanked!", "killing", "cx back",
         "Say that the command yanked the kill so many before the latest.",
         "(yanked! cx 0)";
+    Context::capitalized => "capitalized", "editing", "cx text",
+        "Return a string with its first character in title case and the rest in lower case.",
+        "(capitalized cx \"vYNE\")";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

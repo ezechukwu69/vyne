@@ -55,6 +55,9 @@
 ;; How many candidates of a prompt are shown at a time.
 (define-setting "candidate-rows" 10)
 
+;; The last two faces of each theme are not in the design: the current match of a
+;; search and the others near it, in colours the design has for merges.
+
 ;; A face by its foreground or background, with any attributes.
 (define (%fore name colour . attributes)
   (append (list name "foreground" colour) attributes))
@@ -91,7 +94,9 @@
         (%back "merge-ours" "#1d2b3c")
         (%back "merge-base" "#2a2e34")
         (%back "merge-theirs" "#3a2f4a")
-        (%fore "mention" "#ff9ecb" "bold")))
+        (%fore "mention" "#ff9ecb" "bold")
+        (%back "isearch" "#3a2f4a" "underline")
+        (%back "lazy-highlight" "#1d2b3c")))
 
 (define-theme "vyne-day" "light"
   (list (%back "bg" "#fbfaf7")
@@ -122,4 +127,6 @@
         (%back "merge-ours" "#e6f0fc")
         (%back "merge-base" "#eae8e1")
         (%back "merge-theirs" "#e8daf5")
-        (%fore "mention" "#94135f" "bold")))
+        (%fore "mention" "#94135f" "bold")
+        (%back "isearch" "#e8daf5" "underline")
+        (%back "lazy-highlight" "#e6f0fc")))

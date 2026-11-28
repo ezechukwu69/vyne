@@ -1,6 +1,6 @@
 //! Named commands: everything a user can do.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
@@ -76,6 +76,8 @@ impl Error for RegisterError {}
 #[derive(Clone, Debug, Default)]
 pub struct Registry {
     commands: BTreeMap<String, Command>,
+    /// The commands that act on a search under way rather than ending it.
+    searching: BTreeSet<String>,
 }
 
 impl Registry {
@@ -96,21 +98,31 @@ impl Registry {
             interactive,
             runs,
         } = definition;
-        let run = match runs {
+        let run = match &runs {
             Runs::Script => Run::Script,
-            Runs::Helper(helper) => match commands::helper(&helper) {
+            Runs::Helper(helper) => match commands::helper(helper) {
                 Some(run) => Run::Rust(run),
-                None => return Err(RegisterError::NoHelper(helper)),
+                None => return Err(RegisterError::NoHelper(helper.clone())),
             },
         };
+        let searching = matches!(&runs, Runs::Helper(helper) if commands::searches(helper));
         self.replace(Command {
-            name,
+            name: name.clone(),
             description,
             category,
             example,
             interactive,
             run,
-        })
+        })?;
+        if searching {
+            self.searching.insert(name);
+        }
+        Ok(())
+    }
+
+    /// Whether running the command leaves a search under way.
+    pub(crate) fn searching(&self, name: &str) -> bool {
+        self.searching.contains(name)
     }
 
     fn replace(&mut self, command: Command) -> Result<(), RegisterError> {
@@ -123,6 +135,7 @@ impl Registry {
         if fields.iter().any(|field| field.trim().is_empty()) {
             return Err(RegisterError::Undocumented(command.name));
         }
+        self.searching.remove(&command.name);
         self.commands.insert(command.name.clone(), command);
         Ok(())
     }

@@ -12,12 +12,14 @@ mod editor;
 mod file;
 mod format;
 mod history;
+mod isearch;
 mod key;
 mod keymap;
 mod kill;
 mod prompt;
 mod scan;
 mod script;
+mod search;
 mod selection;
 mod style;
 mod text;
@@ -44,6 +46,9 @@ pub use scan::{
     Syntax, Tally, count, scan,
 };
 pub use script::{Action, Binding, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket};
+pub use search::{
+    MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
+};
 pub use selection::{Selection, SelectionRange};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use text::Text;

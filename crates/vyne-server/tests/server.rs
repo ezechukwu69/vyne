@@ -209,6 +209,88 @@ fn a_window_that_starts_partway_into_a_line_is_sent_one_more() {
     assert_eq!(at(7, 1), (8, 1, "8,".to_owned()));
 }
 
+fn search_of(client: &TestClient) -> Option<&Search> {
+    client.view.as_ref()?.search.as_ref()
+}
+
+#[test]
+fn a_search_is_shown_with_what_it_finds() {
+    let d = Directory::new();
+    let path = d.file("f", "one two\nTwo three\nfour two\n");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("C-s t w o");
+    let counted = |a: &TestClient| search_of(a).is_some_and(|search| search.total == Some(3));
+    a.until(counted);
+    let found = |line: u64, column: u64, face: &str| Highlight {
+        start: Position { line, column },
+        end: Position {
+            line,
+            column: column + 3,
+        },
+        face: face.to_owned(),
+    };
+    assert_eq!(
+        a.window().highlights,
+        [
+            found(0, 4, "isearch"),
+            found(1, 0, "lazy-highlight"),
+            found(2, 5, "lazy-highlight"),
+        ]
+    );
+    let search = search_of(&a).unwrap();
+    assert_eq!((search.query.as_str(), search.number), ("two", Some(1)));
+    assert!(search.forward && search.folds && !search.regex && !search.failing);
+    a.run("C-s C-s");
+    a.until(|a| search_of(a).unwrap().number == Some(3));
+    assert_eq!(a.window().highlights[2], found(2, 5, "isearch"));
+
+    // Only what reaches into the lines shown is sent.
+    a.run("C-g");
+    a.send(Request::Resize { rows: 1 });
+    a.run("M-< C-s t w o");
+    a.until(counted);
+    assert_eq!(a.window().highlights, [found(0, 4, "isearch")]);
+    a.run("RET");
+    assert_eq!(search_of(&a), None);
+    assert_eq!(a.window().highlights, []);
+}
+
+#[test]
+fn a_slow_search_holds_up_only_its_own_session() {
+    let d = Directory::new();
+    let path = d.file("f", "");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    let mut b = TestClient::new(&server);
+    // A buffer of its own, or what it types would have the other search start again.
+    b.show(&path);
+    a.run("C-M-s");
+    // This takes long to compile, longer still in a build for testing.
+    a.send(Request::Text {
+        text: "[b[^a]]".repeat(120),
+    });
+    a.until(|a| search_of(a).is_some_and(|search| search.pending));
+    b.run("o t h e r C-a C-s h");
+    assert_eq!(b.window().highlights.len(), 1);
+    b.run("RET");
+    // A view of A's from now on still has it looking.
+    a.send(Request::Resize { rows: 3 });
+    a.taken();
+    assert!(search_of(&a).unwrap().pending, "too quick to show anything");
+    // Giving up waits for nothing.
+    a.run("C-g");
+    assert_eq!(search_of(&a).unwrap().query, "");
+    a.send(Request::End);
+    assert_eq!(a.ends(), CloseReason::Ended);
+    b.run("C-e !");
+    // Nor does stopping.
+    let stopping = Instant::now();
+    server.stop().unwrap();
+    assert!(stopping.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn a_client_can_leave_and_come_back() {
     let d = Directory::new();
