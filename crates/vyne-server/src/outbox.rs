@@ -36,11 +36,24 @@ impl Outbox {
             return;
         }
         let is_view = |message: &ServerMessage| matches!(message, ServerMessage::View(_));
+        let is_style = |message: &ServerMessage| matches!(message, ServerMessage::Style(_));
+        if is_style(&message)
+            && let Some(waiting) = state.queue.iter_mut().find(|waiting| is_style(waiting))
+        {
+            // It takes the older one's place, ahead of whatever came to need it.
+            *waiting = message;
+            self.changed.notify_all();
+            return;
+        }
+        // A view or a style is the latest word on what it covers, and is never dropped
+        // for want of room.
+        let kept = |message: &ServerMessage| is_view(message) || is_style(message);
         if is_view(&message) {
             // An older view says nothing the new one does not.
             state.queue.retain(|waiting| !is_view(waiting));
-        } else if state.queue.iter().filter(|m| !is_view(m)).count() >= WAITING
-            && let Some(oldest) = state.queue.iter().position(|m| !is_view(m))
+        } else if !is_style(&message)
+            && state.queue.iter().filter(|m| !kept(m)).count() >= WAITING
+            && let Some(oldest) = state.queue.iter().position(|m| !kept(m))
         {
             state.queue.remove(oldest);
         }
@@ -136,6 +149,32 @@ mod tests {
             opening: None,
             prompt: None,
         }))
+    }
+
+    fn style(size: i64) -> ServerMessage {
+        let mut style = vyne_protocol::Style::default();
+        let value = vyne_protocol::Value::Integer(size);
+        style.settings.insert("font-size".into(), value);
+        ServerMessage::Style(Box::new(style))
+    }
+
+    #[test]
+    fn only_the_latest_style_waits_where_the_first_did_and_is_never_dropped() {
+        let outbox = Outbox::default();
+        outbox.push(style(1));
+        outbox.push(view(1));
+        outbox.push(style(2));
+        for number in 0..WAITING + 2 {
+            let text = number.to_string();
+            outbox.push(ServerMessage::Message { text });
+        }
+        outbox.push(style(3));
+        outbox.finish();
+        assert_eq!(outbox.next(), Some(style(3)));
+        assert_eq!(outbox.next(), Some(view(1)));
+        let rest = drain(&outbox);
+        assert_eq!(rest.len(), WAITING);
+        assert_eq!(rest[0], "2");
     }
 
     fn drain(outbox: &Outbox) -> Vec<String> {

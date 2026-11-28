@@ -32,6 +32,10 @@ another. The one-entry map that names an enum variant, such as `Node`, is not co
 4. `Closed` is the last message, and says why: `Detached`, `Replaced`, `Ended`,
    `Stopping` or `Refused`.
 
+A client that declared `style` is also sent `Style`, between the welcome and the first
+view and again after each change: the themes for a light and a dark appearance and every
+setting, the whole of them each time ([themes and settings](style.md)).
+
 | Request | Meaning |
 |---|---|
 | `Key` | One key, written as in Emacs, such as `C-x` |
@@ -94,10 +98,11 @@ version says what a node's attributes and children mean. No kind of node is defi
 |---|---|
 | `elements` | Kinds the client can draw, besides windows. One named only here is drawn at version 1 |
 | `versions` | The highest version the client can draw of each kind named in it. This declares the kind, with or without `elements` |
+| `style` | Whether the client draws with [themes and settings](style.md), and so is sent `Style` |
 
 `versions` is a field of its own, with a default, so that a greeting that has only
 `elements` is still read ([decision 0004](../decisions/0004-wire-protocol.md)).
-`vyne attach` declares neither: it draws only text windows. Given a node all the same, it
+`vyne attach` declares none of these: it draws only text windows, as plain text. Given a node all the same, it
 names the kind and shows what is inside.
 
 ### What a client is sent

@@ -16,6 +16,7 @@ fn requests() -> Vec<Request> {
             capabilities: Capabilities {
                 elements: vec!["panel".to_owned()],
                 versions: BTreeMap::from([("split".to_owned(), u32::MAX)]),
+                style: true,
             },
         })
     };
@@ -74,7 +75,24 @@ fn messages() -> Vec<ServerMessage> {
         CloseReason::Stopping,
         CloseReason::Refused("no".into()),
     ];
+    let face = Face {
+        foreground: Some(0xff_ffff),
+        background: Some(0),
+        bold: true,
+        italic: true,
+        underline: true,
+    };
+    let theme = Theme {
+        name: "mine".into(),
+        faces: BTreeMap::from([("text".into(), face), ("bg".into(), Face::default())]),
+    };
+    let style = Style {
+        light: Some(theme.clone()),
+        dark: None,
+        settings: BTreeMap::from([("font-size".into(), Value::Integer(14))]),
+    };
     let mut messages = vec![
+        ServerMessage::Style(Box::new(style)),
         ServerMessage::Welcome {
             version: VERSION,
             session: 2,
@@ -350,7 +368,27 @@ fn a_window_need_not_say_that_it_has_the_focus() {
         selections: Vec::new(),
     })
     .unwrap();
-    assert!(!decode::<TextWindow>(&bytes).unwrap().focused);
+    let window = decode::<TextWindow>(&bytes).unwrap();
+    assert!(!window.focused);
+    // Nor, from before that, how far into its first line it starts.
+    assert_eq!(window.offset, 0);
+}
+
+/// A request to scroll from before it could end partway into a line.
+#[test]
+fn a_request_to_scroll_need_not_say_an_offset() {
+    #[derive(serde::Serialize)]
+    enum Whole {
+        Scroll { lines: i64 },
+    }
+    let bytes = encode(&Whole::Scroll { lines: -3 }).unwrap();
+    assert_eq!(
+        decode::<Request>(&bytes).unwrap(),
+        Request::Scroll {
+            lines: -3,
+            offset: 0
+        }
+    );
 }
 
 /// The decoder allows 63 arrays and maps one inside another. In a view, `depth`

@@ -12,3 +12,4 @@
 - [prompts](prompts.md)
 - [selections](selections.md)
 - [session](session.md)
+- [style](style.md)

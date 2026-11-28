@@ -1,10 +1,10 @@
 //! What a session's client is to show, taken from the editor's state, and what of it
 //! a client can be sent.
 
-use vyne_core::{Editor, SessionId, Text};
+use vyne_core::{DARK_THEME, Editor, LIGHT_THEME, SessionId, Setting, Text};
 use vyne_protocol::{
-    Candidate, Capabilities, Element, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Position, Prompt,
-    Selected, TextWindow, Value, View,
+    Candidate, Capabilities, Element, Face, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Position,
+    Prompt, Selected, Style, TextWindow, Theme, Value, View,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -12,8 +12,62 @@ use vyne_protocol::{
 pub const LINE_BYTES: usize = 4096;
 /// The most selections sent.
 pub const SELECTIONS: usize = 10_000;
-/// How many of a prompt's candidates are sent at a time.
+/// How many of a prompt's candidates are sent at a time, unless the setting
+/// [`PAGE_SETTING`] says otherwise.
 pub const PAGE: usize = 10;
+/// The setting for how many of a prompt's candidates are shown at a time.
+pub const PAGE_SETTING: &str = "candidate-rows";
+/// The most candidates sent at a time, whatever the setting says.
+pub const PAGE_MOST: usize = 100;
+
+/// How many candidates a page of a prompt holds.
+fn page(editor: &Editor) -> usize {
+    match editor.style().setting(PAGE_SETTING) {
+        Some(&Setting::Integer(rows)) => {
+            usize::try_from(rows.max(1)).map_or(PAGE_MOST, |rows| rows.min(PAGE_MOST))
+        }
+        _ => PAGE,
+    }
+}
+
+/// The themes and settings in force, as a client is told of them.
+pub fn style(editor: &Editor) -> Style {
+    let style = editor.style();
+    let theme = |setting| {
+        style.chosen(setting).map(|theme| Theme {
+            name: theme.name.clone(),
+            faces: theme
+                .faces
+                .iter()
+                .map(|(name, face)| {
+                    let face = Face {
+                        foreground: face.foreground,
+                        background: face.background,
+                        bold: face.bold,
+                        italic: face.italic,
+                        underline: face.underline,
+                    };
+                    (name.clone(), face)
+                })
+                .collect(),
+        })
+    };
+    Style {
+        light: theme(LIGHT_THEME),
+        dark: theme(DARK_THEME),
+        settings: style
+            .settings()
+            .map(|(name, value)| {
+                let value = match value {
+                    Setting::Bool(value) => Value::Bool(*value),
+                    Setting::Integer(value) => Value::Integer(*value),
+                    Setting::Text(value) => Value::Text(value.clone()),
+                };
+                (name.to_owned(), value)
+            })
+            .collect(),
+    }
+}
 
 /// `seen` is the number of the last request taken from the client.
 pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
@@ -76,7 +130,9 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
         message: state.echo().map(str::to_owned),
-        prompt: state.prompt().map(prompt_view),
+        prompt: state
+            .prompt()
+            .map(|prompt| prompt_view(prompt, page(editor))),
         opening: editor
             .opening(session)
             .map(|path| path.display().to_string()),
@@ -157,7 +213,7 @@ fn prune(element: Element, capabilities: &Capabilities, depth: usize) -> Option<
 }
 
 /// A prompt, with the page of candidates that holds the selected one.
-fn prompt_view(prompt: &vyne_core::Prompt) -> Prompt {
+fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
     let cut = |text: &str| text[..text.floor_char_boundary(LINE_BYTES)].to_owned();
     let input = prompt.input();
     // Of a very long input, the part ending where the cursor is.
@@ -165,14 +221,14 @@ fn prompt_view(prompt: &vyne_core::Prompt) -> Prompt {
     let start = input.ceil_char_boundary(cursor.saturating_sub(LINE_BYTES / 2));
     let first = prompt
         .selected()
-        .map_or(0, |selected| selected / PAGE * PAGE);
+        .map_or(0, |selected| selected / page * page);
     Prompt {
         label: cut(prompt.label()),
         input: cut(&input[start..]),
         cursor: (cursor - start) as u64,
         candidates: prompt
             .candidates_from(first)
-            .take(PAGE)
+            .take(page)
             .map(|candidate| Candidate {
                 text: cut(&candidate.text),
                 note: cut(&candidate.note),
@@ -247,6 +303,7 @@ mod tests {
                 .iter()
                 .map(|&(kind, version)| (kind.to_owned(), version))
                 .collect(),
+            style: false,
         }
     }
 
@@ -283,6 +340,7 @@ mod tests {
         let mut can = Capabilities {
             elements: vec!["label".to_owned()],
             versions: BTreeMap::new(),
+            style: false,
         };
         assert!(can.draws("label", 1));
         assert!(!can.draws("label", 2));

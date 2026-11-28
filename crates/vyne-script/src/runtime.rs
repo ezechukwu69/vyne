@@ -1,27 +1,38 @@
 //! Vyne's Scheme: an engine with the helpers and the prelude, on its own thread,
 //! running the commands the core asks for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 
 use steel::rvals::IntoSteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{Binding, Definition, Event, Key, Runs, ScriptCall, Ticket};
+use vyne_core::{Binding, Definition, Event, Key, Runs, ScriptCall, Setting, StyleChange, Ticket};
 
 use crate::context::Context;
 use crate::documentation::Documentation;
 use crate::helpers;
 use crate::host::{JobError, JobId, ScriptThread};
+use crate::style;
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
-/// own commands and keys.
-const SOURCES: [&str; 2] = [include_str!("prelude.scm"), include_str!("commands.scm")];
+/// own themes and settings, then its commands and keys.
+const SOURCES: [&str; 3] = [
+    include_str!("prelude.scm"),
+    include_str!("theme.scm"),
+    include_str!("commands.scm"),
+];
 
 /// What the Scheme code has declared. Only plain data: Rust keeps no Scheme values.
 #[derive(Default)]
-struct Declared {
+pub(crate) struct Declared {
+    /// Changes to themes and settings the core has not been told of.
+    pub(crate) styles: Vec<StyleChange>,
+    /// The names of the themes there are.
+    pub(crate) themes: BTreeSet<String>,
+    /// The settings there are, with their values.
+    pub(crate) settings: BTreeMap<String, Setting>,
     /// Commands the core has not been told of.
     commands: Vec<Definition>,
     /// Keys the core has not been told of.
@@ -30,9 +41,9 @@ struct Declared {
     functions: BTreeMap<String, Documentation>,
 }
 
-type Shared<T> = Arc<Mutex<T>>;
+pub(crate) type Shared<T> = Arc<Mutex<T>>;
 
-fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     // Nothing is left half changed by a panic: each change is one insertion.
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -156,15 +167,20 @@ impl Runtime {
     }
 }
 
-/// Tells the core of commands and keys declared since it was last told.
+/// Tells the core of what was declared since it was last told: commands, keys, and
+/// changes to themes and settings.
 fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
-    let (definitions, bindings) = {
+    let (definitions, bindings, changes) = {
         let mut declared = lock(declared);
         (
             std::mem::take(&mut declared.commands),
             std::mem::take(&mut declared.bindings),
+            std::mem::take(&mut declared.styles),
         )
     };
+    if !changes.is_empty() {
+        report(Event::Restyle { changes });
+    }
     if !definitions.is_empty() {
         report(Event::Define { definitions });
     }
@@ -178,6 +194,7 @@ fn engine(declared: &Shared<Declared>, extend: &mut dyn FnMut(&mut Engine)) -> E
     *lock(declared) = Declared::default();
     let mut engine = Engine::new();
     helpers::register(&mut engine);
+    style::register(&mut engine, declared);
 
     let theirs = Arc::clone(declared);
     engine.register_fn(

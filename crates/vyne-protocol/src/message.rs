@@ -77,6 +77,10 @@ pub struct Capabilities {
     /// here declares it, whether or not `elements` names it too.
     #[serde(default)]
     pub versions: BTreeMap<String, u32>,
+    /// Whether the client draws with themes and settings. Only such a client is sent
+    /// [`ServerMessage::Style`].
+    #[serde(default)]
+    pub style: bool,
 }
 
 impl Capabilities {
@@ -89,6 +93,45 @@ impl Capabilities {
     }
 }
 
+/// The themes and settings in force.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Style {
+    /// The theme chosen for a light appearance, if there is one.
+    #[serde(default)]
+    pub light: Option<Theme>,
+    /// The theme chosen for a dark appearance, if there is one.
+    #[serde(default)]
+    pub dark: Option<Theme>,
+    /// Settings by name, such as `font-size`.
+    #[serde(default)]
+    pub settings: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Theme {
+    pub name: String,
+    /// Faces by name, such as `selection`.
+    #[serde(default)]
+    pub faces: BTreeMap<String, Face>,
+}
+
+/// How text in one face looks. What is absent is that of the text beneath.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Face {
+    /// `0xRRGGBB`.
+    #[serde(default)]
+    pub foreground: Option<u32>,
+    /// `0xRRGGBB`.
+    #[serde(default)]
+    pub background: Option<u32>,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub italic: bool,
+    #[serde(default)]
+    pub underline: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServerMessage {
     /// The answer to a `Hello` that was accepted. `session` is 0 for a control
@@ -99,6 +142,9 @@ pub enum ServerMessage {
     View(Box<View>),
     /// A line for the message area.
     Message { text: String },
+    /// What to draw with, for a client that declared [`Capabilities::style`]: sent
+    /// after the welcome and again whenever it changes, each replacing the last.
+    Style(Box<Style>),
     /// A request that could not be carried out. The connection goes on.
     Error { seq: Option<u64>, text: String },
     /// The last message of a connection.

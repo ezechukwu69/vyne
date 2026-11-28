@@ -25,7 +25,7 @@ use crate::files::{Cancel, FileStore, LocalFiles};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::recovery::{Copies, Recovery};
-use crate::view::{fit, view};
+use crate::view::{fit, style, view};
 
 /// Whom every connection acts for. The socket lets in only the server's owner.
 const OWNER: u64 = 1;
@@ -552,6 +552,11 @@ impl Core {
             version: VERSION,
             session,
         });
+        // A control connection draws nothing.
+        if session != 0 && connection.capabilities.style {
+            let style = Box::new(style(&self.editor));
+            connection.outbox.push(ServerMessage::Style(style));
+        }
     }
 
     fn connection_of(&self, session: u64) -> Option<ConnectionId> {
@@ -637,6 +642,16 @@ impl Core {
                     self.connections[&id]
                         .outbox
                         .push(ServerMessage::Message { text });
+                }
+            }
+            Effect::Restyled => {
+                let style = style(&self.editor);
+                for connection in self.connections.values() {
+                    let drawing = connection.session.is_some_and(|session| session != 0);
+                    if drawing && connection.capabilities.style {
+                        let style = Box::new(style.clone());
+                        connection.outbox.push(ServerMessage::Style(style));
+                    }
                 }
             }
             Effect::Disconnect { session } => {

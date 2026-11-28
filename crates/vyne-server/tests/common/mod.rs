@@ -60,6 +60,8 @@ pub fn stream(server: &Server) -> UnixStream {
 pub struct TestClient {
     pub client: Client,
     pub view: Option<View>,
+    /// The latest style, sent only to a client that declared it draws with one.
+    pub style: Option<Style>,
     /// Messages and errors not yet looked at.
     pub said: Vec<String>,
     pub closed: Option<CloseReason>,
@@ -68,10 +70,20 @@ pub struct TestClient {
 
 impl TestClient {
     pub fn attach(server: &Server, attach: Attach) -> Result<Self, ClientError> {
-        let client = Client::greet(stream(server), attach, Capabilities::default())?;
+        Self::declaring(server, attach, Capabilities::default())
+    }
+
+    /// Attaches, declaring what the client can draw.
+    pub fn declaring(
+        server: &Server,
+        attach: Attach,
+        capabilities: Capabilities,
+    ) -> Result<Self, ClientError> {
+        let client = Client::greet(stream(server), attach, capabilities)?;
         let mut client = Self {
             client,
             view: None,
+            style: None,
             said: Vec::new(),
             closed: None,
             // The greeting was the first.
@@ -95,6 +107,7 @@ impl TestClient {
         match self.client.receive(patience) {
             Ok(ServerMessage::View(view)) => self.view = Some(*view),
             Ok(ServerMessage::Message { text }) => self.said.push(text),
+            Ok(ServerMessage::Style(style)) => self.style = Some(*style),
             Ok(ServerMessage::Error { text, .. }) => self.said.push(format!("error: {text}")),
             Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
             Ok(other) => panic!("{other:?}"),

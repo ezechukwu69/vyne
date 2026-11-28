@@ -11,9 +11,9 @@ mod message;
 pub use client::{Client, ClientError};
 pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
 pub use message::{
-    Attach, Candidate, Capabilities, ClientFrame, CloseReason, Element, Hello, Line,
+    Attach, Candidate, Capabilities, ClientFrame, CloseReason, Element, Face, Hello, Line,
     MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Node, Position, Prompt, Request, Selected, ServerMessage,
-    TextWindow, Value, View,
+    Style, TextWindow, Theme, Value, View,
 };
 
 /// The version of the protocol. A server serves only clients of its version.

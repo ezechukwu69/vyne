@@ -310,7 +310,9 @@ impl Attached {
                     said(out, format!("error: {}", printable(&text)))?;
                 }
                 Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
-                Ok(ServerMessage::Welcome { .. }) => {}
+                // Sent to a client that declares it draws with a style, which this
+                // one does not.
+                Ok(ServerMessage::Welcome { .. } | ServerMessage::Style(_)) => {}
                 Err(ClientError::TimedOut) => break,
                 Err(error) => return Err(error.to_string()),
             }

@@ -732,6 +732,130 @@ fn greeting(version: u32, attach: Attach) -> Vec<u8> {
     )
 }
 
+fn drawing() -> Capabilities {
+    Capabilities {
+        style: true,
+        ..Capabilities::default()
+    }
+}
+
+#[test]
+fn a_client_that_draws_is_told_the_style_before_the_first_view() {
+    let server = server();
+    let mut stream = stream(&server);
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
+    let hello = Hello {
+        version: VERSION,
+        attach: Attach::New,
+        capabilities: drawing(),
+    };
+    write_frame(
+        &mut stream,
+        &ClientFrame {
+            seq: 1,
+            request: Request::Hello(hello),
+        },
+    )
+    .unwrap();
+    let mut next = || decode::<ServerMessage>(&read_frame(&mut stream).unwrap().unwrap()).unwrap();
+    assert!(matches!(next(), ServerMessage::Welcome { .. }));
+    let ServerMessage::Style(style) = next() else {
+        panic!("no style");
+    };
+    assert!(matches!(next(), ServerMessage::View(_)));
+    let (light, dark) = (style.light.unwrap(), style.dark.unwrap());
+    assert_eq!((&*light.name, &*dark.name), ("vyne-day", "vyne-night"));
+    assert_eq!(dark.faces["bg"].background, Some(0x16191d));
+    assert_eq!(light.faces["text"].foreground, Some(0x23272e));
+    assert!(dark.faces["mention"].bold);
+    assert!(dark.faces["diff-added-word"].underline);
+    assert_eq!(style.settings["font-size"], Value::Integer(14));
+    assert_eq!(style.settings["ligatures"], Value::Bool(false));
+    assert_eq!(style.settings["font-family"], Value::Text(String::new()));
+}
+
+#[test]
+fn a_change_of_style_reaches_the_clients_that_draw_with_it() {
+    let files = Arc::<Awkward>::default();
+    let code = r##"(define-command "restyle" "test" "Change the style." "(restyle cx)"
+                    (lambda (cx)
+                      (define-theme "black" "dark" (list (list "bg" "background" "#000000")))
+                      (set-setting! "theme-dark" "black")
+                      (set-setting! "theme-light" "no-such-theme")
+                      (set-setting! "font-size" 20)))"##;
+    let server = with(&files, code);
+    let mut draws = TestClient::declaring(&server, Attach::New, drawing()).unwrap();
+    // Neither of these is to be sent a style.
+    let mut plain = TestClient::new(&server);
+    let mut control = TestClient::declaring(&server, Attach::Control, drawing()).unwrap();
+    draws.until(|client| client.style.is_some());
+
+    plain.send(Request::Command {
+        name: "restyle".into(),
+    });
+    plain.settle();
+    draws.until(|client| {
+        let style = client.style.as_ref().unwrap();
+        style.settings["font-size"] == Value::Integer(20)
+    });
+    let style = draws.style.clone().unwrap();
+    assert_eq!(style.dark.unwrap().name, "black");
+    // A setting naming no theme leaves the client without one.
+    assert_eq!(style.light, None);
+    assert_eq!(plain.style, None);
+    // It has its refusal after anything sent to it before.
+    control.send(Request::Resize { rows: 1 });
+    control.hear("a control connection has no session");
+    assert_eq!(control.style, None);
+
+    // Changing nothing sends nothing, and a client that comes later is told what
+    // holds now.
+    draws.style = None;
+    draws.send(Request::Command {
+        name: "restyle".into(),
+    });
+    draws.run("C-f");
+    assert_eq!(draws.style, None);
+    let session = draws.client.session();
+    drop(draws);
+    let mut back = TestClient::declaring(&server, Attach::Session(session), drawing()).unwrap();
+    back.until(|client| client.style.is_some());
+    assert_eq!(
+        back.style.unwrap().settings["font-size"],
+        Value::Integer(20)
+    );
+}
+
+#[test]
+fn a_setting_says_how_many_candidates_a_page_holds() {
+    let files = Arc::<Awkward>::default();
+    let code = r#"(define-command "rows" "test" "Set the candidate rows." "(rows cx)"
+                    (lambda (cx)
+                      (set-setting! "candidate-rows" (string->number (prompt-answer cx)))))
+                  (define-command "ask" "test" "Choose a number." "(ask cx)"
+                    (lambda (cx)
+                      (prompt! cx "Rows: " "rows"
+                               (map number->string (range 0 250)))))
+                  (bind-key "C-t" "ask")"#;
+    let server = with(&files, code);
+    let mut a = TestClient::new(&server);
+    let page = |a: &mut TestClient| {
+        let prompt = a.view.as_ref().unwrap().prompt.as_ref().unwrap();
+        (prompt.first, prompt.candidates.len())
+    };
+    a.run("C-t");
+    assert_eq!(page(&mut a), (0, PAGE));
+    // The candidate chosen is the number of rows from then on.
+    a.run("3 RET");
+    a.run("C-t C-n C-n C-n C-n");
+    assert_eq!(page(&mut a), (3, 3));
+    // At least one is shown, and not more than the most.
+    a.run("C-g C-t 0 RET C-t C-n");
+    assert_eq!(page(&mut a), (1, 1));
+    a.run("C-g C-t 2 0 0 RET C-t");
+    assert_eq!(page(&mut a), (0, PAGE_MOST));
+}
+
 /// `capabilities` were added with a default, so a greeting may do without them.
 #[test]
 fn a_greeting_without_capabilities_is_served() {

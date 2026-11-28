@@ -1,6 +1,8 @@
 # Vyne design scheme
 
-Status: agreed direction, 2026-11-28. Nothing here is implemented. The project owner's
+Status: agreed direction, 2026-11-28. The colours and the sizes of text, borders, rows
+and the status line are in Vyne's [themes and settings](../features/style.md); no client
+draws with them yet. The project owner's
 design, a set of screens titled "Vyne — initial editor look", is the reference
 ([plan, section 1.10](../../PLAN.md)). It is kept privately by the owner; this page
 records its values so that the repository is enough to build from. When the two differ,

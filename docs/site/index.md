@@ -11,6 +11,7 @@ development and not yet usable.
 - [Prompts](prompts.md): running commands and finding buffers and files
 - [Killing and yanking](killing.md): selecting, moving text, words and pages
 - [Scheme](scheme.md): how commands are written
+- [Themes and settings](themes.md): colours, fonts and sizes
 
 ## Scheme function reference
 

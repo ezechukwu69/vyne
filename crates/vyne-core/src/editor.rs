@@ -24,6 +24,7 @@ use crate::prompt::{
 };
 use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
 use crate::selection::Selection;
+use crate::style::{Style, StyleChange};
 use crate::text::Text;
 
 /// One client's connection to the editor, which may outlive any one link to it.
@@ -136,6 +137,10 @@ pub enum Event {
     Bind {
         bindings: Vec<Binding>,
     },
+    /// A script changes the themes or settings clients draw with.
+    Restyle {
+        changes: Vec<StyleChange>,
+    },
     /// The outcome of [`Effect::RunScript`]. An error is words for the message area.
     ScriptDone {
         ticket: Ticket,
@@ -184,6 +189,8 @@ pub enum Effect {
     Message { session: SessionId, text: String },
     /// An [`Event::Edit`] changed nothing.
     EditRejected { buffer: BufferId, error: ApplyError },
+    /// The themes or settings are different: see [`Editor::style`].
+    Restyled,
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
@@ -528,6 +535,7 @@ pub struct Editor {
     keymap: Keymap,
     /// The keymaps by name, which apply only where their names say.
     keymaps: BTreeMap<String, Keymap>,
+    style: Style,
     buffers: BTreeMap<BufferId, OpenBuffer>,
     sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
@@ -557,6 +565,7 @@ impl Editor {
             registry: Registry::default(),
             keymap: Keymap::default(),
             keymaps: BTreeMap::new(),
+            style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
             reads: BTreeMap::new(),
@@ -626,6 +635,11 @@ impl Editor {
 
     pub fn buffers(&self) -> impl Iterator<Item = (BufferId, &OpenBuffer)> {
         self.buffers.iter().map(|(&id, buffer)| (id, buffer))
+    }
+
+    /// The themes and settings clients are to draw with.
+    pub fn style(&self) -> &Style {
+        &self.style
     }
 
     /// The first line a session's window shows, counted from zero.
@@ -739,6 +753,15 @@ impl Editor {
                     if let Err(error) = self.registry.define(definition) {
                         effects.push(Effect::NotDefined { error });
                     }
+                }
+            }
+            Event::Restyle { changes } => {
+                let mut restyled = false;
+                for change in changes {
+                    restyled |= self.style.apply(change);
+                }
+                if restyled {
+                    effects.push(Effect::Restyled);
                 }
             }
             Event::Bind { bindings } => {

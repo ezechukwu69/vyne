@@ -85,6 +85,10 @@ use it, so replacing its procedure changes where all of them put it:
 
 A file you open does not go through it yet. See [buffers](reference/buffers.md).
 
+## Themes
+
+Colours, fonts and sizes are [themes and settings](themes.md), defined in Scheme.
+
 ## Key presses
 
 Pressing keys is kept fast on a best-effort basis: common editing keys can run directly

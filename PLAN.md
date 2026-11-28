@@ -311,8 +311,9 @@ merged into `main`. Latest features: the [mark, kill and yank, word and page
 keys](docs/features/killing.md), the view's [tree of
 elements](docs/features/protocol.md#elements) cut to what each client declares, a window's
 place kept as a line and a part of it, and a replaceable Scheme function for [showing
-buffers](docs/site/scheme.md#showing-buffers). Being built: incremental search. Designed,
-not started: faces, the theme and the mode line.
+buffers](docs/site/scheme.md#showing-buffers), and [themes and
+settings](docs/features/style.md) in Scheme. Being built: incremental search and more
+editing keys. Designed, not started: the mode line.
 
 - [x] Buffers with ropes, versions, transactions, multiple selections, undo per
       author (the server runs them; no command adds a second cursor yet:
@@ -339,7 +340,7 @@ not started: faces, the theme and the mode line.
       disconnecting, prompts, opening files, switching buffers and running commands;
       nothing for windows, search, the text of other buffers or interface elements)
 - [ ] Every M1 command, key binding and mode, and the default theme, written in Scheme
-      (partly: the commands and keys there are so far; no modes or theme yet)
+      (partly: the commands and keys there are so far and both default themes; no modes)
 - [ ] Each function Scheme can call, written in Rust or Scheme, has a description, a
       category and an example usage; the Scheme function reference is generated from
       them, and CI checks that it is current and that the examples run (in place for
@@ -357,8 +358,10 @@ not started: faces, the theme and the mode line.
       ([protocol](docs/features/protocol.md); the server sends a client only the
       elements it declared)
 - [ ] Views refer to named faces and settings, with no fonts, colours or UI sizes
-      hard-coded in a client (groundwork for M14) (partly: views carry no fonts,
-      colours or sizes; there are no faces or settings yet)
+      hard-coded in a client (groundwork for M14) (partly:
+      [themes and settings](docs/features/style.md) are defined in Scheme and sent to
+      clients that declare they draw with them, and views carry no fonts, colours or
+      sizes; no view names a face yet, and no client draws with them)
 - [x] The view protocol has room for a versioned, extensible tree of UI elements,
       with clients declaring which kinds they support (groundwork for M20) (nothing
       makes any element but one text window yet, so trees are tested on ones built by

@@ -598,6 +598,34 @@ fn a_window_can_start_partway_into_a_line() {
 }
 
 #[test]
+fn the_world_is_told_of_a_style_only_when_it_changes() {
+    let mut e = editor(&[1]);
+    assert_eq!(e.style(), &Style::default());
+    let size = |value| StyleChange::Setting {
+        name: "font-size".into(),
+        value: Setting::Integer(value),
+    };
+    let theme = |dark| {
+        StyleChange::Theme(Theme {
+            name: "t".into(),
+            dark,
+            faces: Default::default(),
+        })
+    };
+    let mut restyle = |changes| e.handle(Event::Restyle { changes }).len();
+    assert_eq!(restyle(vec![]), 0);
+    assert_eq!(restyle(vec![size(1), theme(true)]), 1);
+    assert_eq!(restyle(vec![size(1), theme(true)]), 0);
+    // One change among several is enough.
+    assert_eq!(restyle(vec![size(2), theme(true)]), 1);
+    assert_eq!(restyle(vec![size(2), theme(false)]), 1);
+    let style = e.style();
+    assert_eq!(style.setting("font-size"), Some(&Setting::Integer(2)));
+    assert!(!style.theme("t").unwrap().dark);
+    assert_eq!(style.chosen(DARK_THEME), None);
+}
+
+#[test]
 fn missing_and_unreadable_files() {
     let mut e = editor(&[1]);
     let path = PathBuf::from("/new");

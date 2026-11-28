@@ -18,6 +18,7 @@ mod kill;
 mod prompt;
 mod script;
 mod selection;
+mod style;
 mod text;
 
 pub use buffer::{
@@ -39,4 +40,5 @@ pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
 pub use prompt::{CANDIDATES, Candidate, Candidates, MINIBUFFER, Prompt, PromptRequest};
 pub use script::{Action, Binding, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket};
 pub use selection::{Selection, SelectionRange};
+pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use text::Text;

@@ -8,6 +8,7 @@ mod documentation;
 mod helpers;
 mod host;
 mod runtime;
+mod style;
 
 pub use documentation::{Documentation, reference};
 pub use host::{JobError, JobId, ScriptThread};
