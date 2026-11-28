@@ -237,7 +237,8 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
   runs Scheme can be delayed by a garbage collection, which pauses every Scheme thread;
   synthetic cyclic garbage caused pauses of up to 1.3 s
   ([decision 0001](docs/decisions/0001-scheme-runtime.md)). Keys bound to Rust helpers
-  need not wait ([decision 0009](docs/decisions/0009-features-in-scheme.md)).
+  need not wait for Scheme, though they were measured up to 92 ms late beside cyclic
+  garbage ([decision 0009](docs/decisions/0009-features-in-scheme.md#latency)).
 - A 100 MB file opens without blocking input.
 
 ## 3. Milestones
@@ -335,8 +336,9 @@ Scheme runtime. Keep features minimal.
       them, and CI checks that it is current and that the examples run (in place for
       the [functions there are so far](docs/site/reference/index.md); stays open while
       M1 adds more)
-- [ ] Key-press latency measured through helpers and through Scheme, including beside
-      a background thread creating garbage, and recorded in decision 0009
+- [x] Key-press latency measured through helpers and through Scheme, including beside
+      a background thread creating garbage, and recorded in
+      [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)
 - [x] Core thread, worker pool, cancellation
       ([notes](docs/features/server.md))
 - [x] Server, protocol, CLI attach, headless test client
@@ -376,8 +378,10 @@ concurrent-edit tests pass; the latency budget holds with a stalled worker.
 
 So far, tested through the server: clients of one file stay consistent, including
 random edits by three at once; a client reattaches with its state; other sessions go
-on while a read stalls or a command never ends. Latency is not yet measured, and
-editing Vyne's own source has not been tried.
+on while a read stalls or a command never ends. With a read and a command stalled,
+helper keys took 0.31 ms at the 99th percentile, painting excluded and on one
+machine; CI does not measure latency yet. Editing Vyne's own source has not been
+tried.
 
 ### M2 — Scheme, modes and keymaps
 

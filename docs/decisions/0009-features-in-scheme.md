@@ -83,11 +83,63 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   typing, moving and deleting, run Rust helpers: the key-press exception above. With
   them stays the column that vertical movement aims for, which a script command cannot
   set. Undo, redo, save, quit and disconnect are written in Scheme and so can be
-  delayed as any Scheme command can. The latency of both kinds is not yet measured.
+  delayed as any Scheme command can. Latency of both kinds is [measured below](#latency).
 - Also in Rust, for the same reason: keeping the cursor in view, which follows every
   command.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
   pauses up to 1.3 s under synthetic cyclic garbage, and at most 10 ms in the same test
-  without it. Key-press latency must be measured, both through helpers and through
-  Scheme, before M1's key handling counts as done.
+  without it.
 - The bugs and risks of Steel recorded in 0001 now affect basic editing.
+
+## Latency
+
+Measured on 2026-11-28 at the server of commit `648d0b9`, on one Apple M2 laptop with
+16 GB running macOS 26.6, in a release build. The machine was in other use, with a load
+average between 3.5 and 10. Nothing has been measured on Linux.
+
+```sh
+cargo run --release -p vyne-server --example latency -- <scenario> 60
+```
+
+The time is from a client sending a key to its receiving the view that shows the result,
+over a pair of connected Unix sockets, in a 10,000-line file with a 50-line window, one
+key at a time and 1 ms apart. It leaves out painting, since nothing paints yet. The client
+runs in the server's process. The Scheme key does the work of typing a letter in a command
+of its own.
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| quiet | Rust helper | 9,660 | 1.49 ms | 4.21 ms | 11.70 ms | 15.96 ms | 0 |
+| quiet | Scheme | 9,660 | 1.60 ms | 4.60 ms | 11.97 ms | 19.91 ms | 1 |
+| quiet, again | Rust helper | 9,360 | 1.59 ms | 4.71 ms | 11.50 ms | 18.18 ms | 1 |
+| quiet, again | Scheme | 9,360 | 1.71 ms | 4.86 ms | 11.94 ms | 15.15 ms | 0 |
+| stalled | Rust helper | 36,690 | 0.21 ms | 0.31 ms | 2.03 ms | 3.38 ms | 0 |
+| acyclic | Rust helper | 17,370 | 0.25 ms | 0.42 ms | 2.11 ms | 3.28 ms | 0 |
+| acyclic | Scheme | 17,370 | 0.27 ms | 0.49 ms | 2.15 ms | 5.15 ms | 0 |
+| cyclic | Rust helper | 17,100 | 0.25 ms | 1.14 ms | 3.73 ms | 82.69 ms | 3 |
+| cyclic | Scheme | 17,100 | 0.27 ms | 1.39 ms | 4.51 ms | 115.59 ms | 1 |
+| cyclic, again | Rust helper | 17,100 | 0.25 ms | 1.03 ms | 3.55 ms | 91.57 ms | 4 |
+| cyclic, again | Scheme | 17,100 | 0.27 ms | 1.46 ms | 4.44 ms | 134.01 ms | 3 |
+
+- **quiet:** nothing else runs in the server.
+- **stalled:** one session waits for a read that never ends, and another for a command
+  that never ends. Only helper keys can be measured, since a Scheme key would wait behind
+  that command for ever.
+- **acyclic**, **cyclic:** a second Scheme thread makes garbage of that kind without
+  pause, beside 100,000 live values.
+
+What they show:
+
+- The 99th percentile was within the 16 ms budget everywhere, leaving 11 ms or more for
+  painting.
+- Cyclic garbage caused rare long delays, up to 134 ms, and the process grew to 3.3 GB.
+- **Helper keys were delayed too, up to 92 ms.** They do not wait for Scheme, so something
+  else in the process slows them during those collections. Memory allocation, memory
+  pressure and the processor being busy are candidates; none has been tested, nor whether
+  a client in its own process sees the same.
+- At the median a Scheme key cost between 0.02 and 0.12 ms more than a helper key.
+- The quiet server answered more slowly than the busy ones. Waking idle threads and
+  processor cores is the likely reason, but it has not been tested.
+- A script command that never ends delays every other session's Scheme keys for as long
+  as it runs. This is not in the table and remains to be solved before M2's background
+  scripts.

@@ -95,7 +95,8 @@ with unsaved changes lost.
 - Saving by rename loses extended attributes and access control lists.
 - Paths must be UTF-8.
 - Nothing is autosaved: if the server dies, unsaved changes are lost.
-- Key-press latency has not been measured.
+- Key-press latency is [measured](../decisions/0009-features-in-scheme.md#latency) without
+  painting, on one machine, and not in CI.
 - Linux is tested by CI only.
 
 ## Adding to it

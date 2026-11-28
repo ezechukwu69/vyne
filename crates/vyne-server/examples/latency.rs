@@ -1,0 +1,193 @@
+//! Measures key-press latency: from a client sending a key to it receiving the view
+//! that shows the result, with the server in the same process. Painting is not
+//! included, as nothing paints yet.
+//!
+//!     cargo run --release -p vyne-server --example latency -- <scenario> [seconds]
+//!
+//! The scenarios are `quiet`, `acyclic` and `cyclic` (a second Scheme thread making
+//! that kind of garbage beside 100,000 live values) and `stalled` (a file read that
+//! never ends, and another session's command that never ends). Results are recorded in
+//! `docs/decisions/0009-features-in-scheme.md`.
+
+use std::error::Error;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vyne_core::{Expect, FileStamp, WriteError};
+use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, View};
+use vyne_server::{Cancel, FileStore, Options, Server};
+
+/// The time between one key's view arriving and the next key.
+const PACE: Duration = Duration::from_millis(1);
+const PATIENCE: Duration = Duration::from_secs(60);
+const BUDGET: Duration = Duration::from_millis(16);
+
+/// The same work as typing a letter, done by a command written in Scheme.
+const COMMANDS: &str = r#"
+(define-command "type-in-scheme" "measuring" "Insert a letter." "(type-in-scheme cx)"
+  (lambda (cx)
+    (define head (list-ref (list-ref (selections cx) (primary-selection cx)) 1))
+    (replace! cx head head "s")
+    (select! cx (list (list (+ head 1) (+ head 1))) 0)))
+(bind-key "C-t" "type-in-scheme")
+(define-command "spin" "measuring" "Never end." "(spin cx)"
+  (lambda (cx) (let loop () (loop))))
+(bind-key "C-o" "spin")
+"#;
+
+const LIVE: &str = r#"
+(define (make-live n acc) (if (= n 0) acc (make-live (- n 1) (cons (box n) acc))))
+(define live (make-live 100000 '()))
+"#;
+
+const CYCLIC: &str = r#"
+(define (churn n)
+  (when (> n 0)
+    (let ([b (box n)]) (set-box! b b))
+    (churn (- n 1))))
+(define (background) (churn 10000) (background))
+(define worker (spawn-native-thread background))
+"#;
+
+const ACYCLIC: &str = r#"
+(define (churn n)
+  (when (> n 0)
+    (let ([b (box n)]) (unbox b))
+    (churn (- n 1))))
+(define (background) (churn 10000) (background))
+(define worker (spawn-native-thread background))
+"#;
+
+/// A file of ten thousand lines, and one that never arrives.
+struct Files;
+
+impl FileStore for Files {
+    fn read(&self, path: &Path, cancel: &Cancel) -> Result<(PathBuf, Option<Vec<u8>>), String> {
+        if path == Path::new("/never") {
+            while !cancel.is_cancelled() {
+                thread::sleep(PACE);
+            }
+        }
+        let line = "A line of ordinary length, such as source code has.\n";
+        Ok((path.into(), Some(line.repeat(10_000).into_bytes())))
+    }
+
+    fn write(&self, _: &Path, contents: &[u8], _: Expect) -> Result<FileStamp, WriteError> {
+        Ok(FileStamp::of(contents))
+    }
+}
+
+struct Typist {
+    client: Client,
+}
+
+impl Typist {
+    fn new(server: &Server) -> Result<Self, Box<dyn Error>> {
+        let (ours, theirs) = UnixStream::pair()?;
+        server.connect(theirs)?;
+        let client = Client::greet(ours, Attach::New, Capabilities::default())?;
+        Ok(Self { client })
+    }
+
+    /// Sends a request and waits for the view that `done` accepts.
+    fn send(
+        &mut self,
+        request: Request,
+        done: impl Fn(&View) -> bool,
+    ) -> Result<Duration, Box<dyn Error>> {
+        let started = Instant::now();
+        let seq = self.client.send(request)?;
+        loop {
+            match self.client.receive(PATIENCE)? {
+                ServerMessage::View(view) if view.seen >= seq && done(&view) => {
+                    return Ok(started.elapsed());
+                }
+                ServerMessage::View(_) => {}
+                other => return Err(format!("{other:?}").into()),
+            }
+        }
+    }
+
+    fn press(&mut self, key: &str) -> Result<Duration, Box<dyn Error>> {
+        let key = Request::Key { key: key.into() };
+        self.send(key, |view| view.running.is_none())
+    }
+}
+
+fn report(scenario: &str, path: &str, mut times: Vec<Duration>) {
+    times.sort_unstable();
+    let at = |share: f64| times[((times.len() - 1) as f64 * share).round() as usize];
+    let late = times.iter().filter(|&&time| time > BUDGET).count();
+    println!(
+        "| {scenario} | {path} | {} | {:.2?} | {:.2?} | {:.2?} | {:.2?} | {late} |",
+        times.len(),
+        at(0.5),
+        at(0.99),
+        at(0.999),
+        at(1.0),
+    );
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args().skip(1);
+    let scenario = args.next().ok_or("name a scenario")?;
+    let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
+    let background = match scenario.as_str() {
+        "quiet" | "stalled" => "",
+        "cyclic" => CYCLIC,
+        "acyclic" => ACYCLIC,
+        _ => return Err("scenarios: quiet, acyclic, cyclic, stalled".into()),
+    };
+    let server = Server::start(Options {
+        files: Arc::new(Files),
+        scheme: Some(format!("{COMMANDS}{LIVE}{background}")),
+        ..Options::default()
+    })?;
+    let mut typist = Typist::new(&server)?;
+    typist.send(Request::Resize { rows: 50 }, |_| true)?;
+    let open = Request::Open {
+        path: "/source".into(),
+    };
+    typist.send(open, |view| view.opening.is_none())?;
+
+    let stalled = scenario == "stalled";
+    // Held until the end, so that what they wait for stays under way.
+    let mut others = Vec::new();
+    if stalled {
+        let mut reader = Typist::new(&server)?;
+        let never = Request::Open {
+            path: "/never".into(),
+        };
+        reader.send(never, |view| view.opening.is_some())?;
+        let mut spinner = Typist::new(&server)?;
+        let spin = Request::Key { key: "C-o".into() };
+        spinner.send(spin, |view| view.running.is_some())?;
+        others = vec![reader, spinner];
+    }
+
+    let (mut helper, mut scheme) = (Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        for _ in 0..30 {
+            helper.push(typist.press("h")?);
+            thread::sleep(PACE);
+            // Behind a command that never ends, Scheme keys would wait for ever.
+            if !stalled {
+                scheme.push(typist.press("C-t")?);
+                thread::sleep(PACE);
+            }
+        }
+        // Lines stay of ordinary length.
+        typist.press("RET")?;
+    }
+    report(&scenario, "Rust helper", helper);
+    if !stalled {
+        report(&scenario, "Scheme", scheme);
+    }
+    drop(others);
+    // A second Scheme thread never ends by itself.
+    std::process::exit(0);
+}

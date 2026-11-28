@@ -220,4 +220,5 @@ now tested.
 - The documentation rule holds for helpers in the list and for commands. A function
   made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.
-- No latency has been measured through this host.
+- Latency through this host has been
+  [measured](../decisions/0009-features-in-scheme.md#latency) on one machine only.
