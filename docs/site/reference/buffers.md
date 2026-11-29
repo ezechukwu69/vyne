@@ -212,6 +212,20 @@ Example:
 (display-buffer-function)
 ```
 
+## `inhibit-read-only!`
+
+```scheme
+(inhibit-read-only! cx)
+```
+
+Let this command's edits change a buffer the user cannot type in, such as a directory listing. \*messages\* and prompts excepted.
+
+Example:
+
+```scheme
+(inhibit-read-only! cx)
+```
+
 ## `kill-buffer!`
 
 ```scheme
@@ -336,6 +350,48 @@ Example:
 
 ```scheme
 (previous-word cx (buffer-size cx))
+```
+
+## `refresh-buffer-text!`
+
+```scheme
+(refresh-buffer-text! cx name text)
+```
+
+As set-buffer-text!, keeping each cursor on its line.
+
+Example:
+
+```scheme
+(refresh-buffer-text! cx "*list*" "one\ntwo")
+```
+
+## `refresh-buffer-text-at!`
+
+```scheme
+(refresh-buffer-text-at! cx name text line)
+```
+
+As set-buffer-text!, putting every cursor in the buffer at the start of a line, counted from zero, or of the last one if there are fewer.
+
+Example:
+
+```scheme
+(refresh-buffer-text-at! cx "*list*" "one\ntwo" 1)
+```
+
+## `set-buffer-read-only!`
+
+```scheme
+(set-buffer-read-only! cx on)
+```
+
+Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. \*messages\* and prompts cannot be changed so.
+
+Example:
+
+```scheme
+(set-buffer-read-only! cx #f)
 ```
 
 ## `set-buffer-text!`

@@ -143,12 +143,12 @@ fn the_themes_have_the_contrast_the_design_requires() {
         MATCH_FACE,
     ];
     let groups: [Group; 6] = [
-        (&written, &plain, 4.5, [4.62, 5.04]),
-        (&["text"], &["selection"], 4.5, [7.09, 11.79]),
-        (&written, &marked, 3.0, [3.23, 4.63]),
-        (&written, &strong, 3.0, [3.16, 3.44]),
-        (&["mention"], &plain, 4.5, [7.27, 7.12]),
-        (&["subtle", "cursor"], &["bg"], 3.0, [4.03, 3.88]),
+        (&written, &plain, 4.5, [5.02, 5.36]),
+        (&["text"], &["selection"], 4.5, [9.11, 13.40]),
+        (&written, &marked, 3.0, [3.47, 4.92]),
+        (&written, &strong, 3.0, [3.09, 3.64]),
+        (&["mention"], &plain, 4.5, [8.57, 7.20]),
+        (&["subtle", "cursor"], &["bg"], 3.0, [4.26, 4.20]),
     ];
     let mut wrong = Vec::new();
     for (column, setting) in [DARK_THEME, LIGHT_THEME].into_iter().enumerate() {
@@ -176,13 +176,13 @@ fn the_settings_are_the_sizes_of_the_design() {
     let setting = |name: &str| server.editor.style().setting(name).cloned();
     for (name, value) in [
         ("font-size", 14),
-        ("line-height", 20),
+        ("line-height", 22),
         ("spacing", 4),
         ("border-width", 1),
-        ("popup-radius", 6),
-        ("status-line-height", 24),
-        ("message-area-height", 20),
-        ("menu-row-height", 22),
+        ("popup-radius", 10),
+        ("status-line-height", 32),
+        ("message-area-height", 30),
+        ("menu-row-height", 28),
         ("candidate-rows", 10),
     ] {
         assert_eq!(setting(name), Some(Setting::Integer(value)), "{name}");
@@ -229,8 +229,8 @@ fn a_script_can_define_themes_and_change_settings() {
     s.command(
         "tell",
         "C-t",
-        r#"(message! cx (string-append (setting "theme-light") " "
-                                     (number->string (setting "font-size"))))"#,
+        r#"(message! cx (string-append (symbol->string (setting 'theme-light)) " "
+                                     (number->string (setting 'font-size))))"#,
     );
     s.run("C-t");
     assert_eq!(s.heard(), ["mine 18"]);
@@ -239,6 +239,35 @@ fn a_script_can_define_themes_and_change_settings() {
     s.eval(r#"(define-theme "mine" "dark" (list))"#).unwrap();
     let theme = chosen(&s, LIGHT_THEME);
     assert!(theme.dark && theme.faces.is_empty());
+}
+
+#[test]
+fn a_theme_can_be_built_on_another_and_tried_before_it_is_chosen() {
+    let mut s = Server::new();
+    s.eval("(derive-theme 'deep 'vyne-night (list (list 'bg 'background \"#000000\")))")
+        .unwrap();
+    s.eval("(derive-theme 'x 'nowhere (list))").unwrap_err();
+    let night = chosen(&s, DARK_THEME);
+    s.run("M-x");
+    s.enter(A, "load-theme");
+    s.run("RET");
+    s.enter(A, "deep");
+    // What is selected is drawn with, in either appearance, until the prompt closes.
+    let tried = chosen(&s, LIGHT_THEME);
+    assert_eq!((tried.name.as_str(), tried.dark), ("deep", true));
+    assert_eq!(colour(&tried.faces["bg"]), 0);
+    assert_eq!(tried.faces["text"], night.faces["text"]);
+    assert_eq!(tried.faces.len(), night.faces.len());
+    s.run("C-g");
+    assert_eq!(chosen(&s, DARK_THEME), night);
+    assert_eq!(chosen(&s, LIGHT_THEME).name, "vyne-day");
+    s.run("M-x");
+    s.enter(A, "load-theme");
+    s.run("RET");
+    s.enter(A, "deep");
+    s.run("RET");
+    assert_eq!(chosen(&s, DARK_THEME).name, "deep");
+    assert_eq!(chosen(&s, LIGHT_THEME).name, "deep");
 }
 
 #[test]
@@ -289,6 +318,14 @@ fn wrong_themes_and_settings_are_refused() {
         (
             r#"(define-setting "list" (list 1))"#.to_owned(),
             "takes true or false, a whole",
+        ),
+        (
+            r#"(set-setting! "cursor-shape" 'beam)"#.to_owned(),
+            "takes one of block, bar, underline",
+        ),
+        (
+            r#"(set-setting! "font-size" 200)"#.to_owned(),
+            "font-size takes 6 to 96, not 200",
         ),
         (format!(r#"(define-setting "{long}" 1)"#), "needs a name"),
         (
@@ -519,4 +556,80 @@ fn a_setting_can_differ_by_mode_and_buffer() {
         assert!(error.contains(why), "{code}: {error}");
     }
     assert_eq!(own(&s), both);
+}
+
+#[test]
+fn a_setting_of_a_script_s_own_can_differ_by_buffer() {
+    let mut s = Server::new();
+    s.eval("(define-setting 'indent 4) (set-setting-for! (list 'buffer \"*scratch*\") 'indent 2)")
+        .unwrap();
+    s.command(
+        "tell",
+        "C-t",
+        "(message! cx (number->string (buffer-setting cx 'indent)))",
+    );
+    s.run("C-t");
+    assert_eq!(s.heard(), ["2"]);
+    s.eval("(unset-setting-for! (list 'buffer \"*scratch*\") 'indent)")
+        .unwrap();
+    s.run("C-t");
+    assert_eq!(s.heard(), ["4"]);
+}
+
+#[test]
+fn the_guide_s_font_lock_procedure_finds_the_large_numbers() {
+    let page = include_str!("../../../docs/site/font-lock.md");
+    let from = page.find("(define (large-numbers line)").unwrap();
+    let example = &page[from..from + page[from..].find("```").unwrap()];
+    let mut s = Server::new();
+    s.eval(example).unwrap();
+    s.eval(
+        "(unless (equal? (large-numbers \"a 5 150 b 2000\") (list (list 4 7) (list 10 14)))
+           (error (large-numbers \"a 5 150 b 2000\")))",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_zed_theme_becomes_code_that_defines_it() {
+    // A name and an author that would leave a comment or a string, if let.
+    let file = r##"{
+        "name": "Fam", "author": "A\n(error \"out\")", "license": "MIT",
+        "themes": [{"name": "Dark \") (error 1) ;", "appearance": "dark", "style": {
+            "editor.background": "#000000ff", "text": "#fefefe",
+            "border": "#ff000080", "surface.background": null,
+            "elevated_surface.background": "red", "tab.active_background": "#111111",
+            "players": [{"cursor": "#123456ff"}],
+            "syntax": {"keyword": {"color": "#abcdef", "font_style": "italic",
+                                   "font_weight": 700},
+                       "hint": {"color": "#222222"}}
+        }}]
+    }"##;
+    let mut s = Server::new();
+    s.open(A, "/theme.json", file);
+    s.run("M-x i m p o r t - z e d - t h e m e RET");
+    assert_eq!(s.heard(), Vec::<String>::new());
+    let window = s.editor.session(A).unwrap().window();
+    let shown = s.editor.buffer(window.buffer).unwrap();
+    assert_eq!(shown.name(), "*zed-theme*");
+    let written = shown.buffer().text().to_string();
+    for part in [
+        ";; Author: A (error \"out\")",
+        ";; Licence: MIT",
+        "(derive-theme 'dark-error-1 'vyne-night",
+        "(list 'bg 'background \"#000000\")",
+        "(list 'text 'foreground \"#fefefe\")",
+        // Half of red over black.
+        "(list 'border 'foreground \"#800000\")",
+        "(list 'cursor 'background \"#123456\")",
+        "(list 'keyword 'foreground \"#abcdef\" 'italic 'weight \"700\")",
+        "tab.active_background",
+        "syntax.hint",
+    ] {
+        assert!(written.contains(part), "{part}\n{written}");
+    }
+    assert!(!written.contains("'surface "), "{written}");
+    s.eval(&written).unwrap();
+    s.eval("(unless (member \"dark-error-1\" (theme-names)) (error \"not there\"))")
+        .unwrap();
 }

@@ -42,7 +42,7 @@ none does not offer them.
 `define-menu` makes the menu and the command of its name that opens it:
 
 ```scheme
-(define-menu "greet-menu" "Greet" "Choose a greeting."
+(define-menu 'greet-menu "Greet" "Choose a greeting."
   (list
     (list "How"
           (menu-switch "- l" "Loudly" "loud")
@@ -50,7 +50,7 @@ none does not offer them.
           (menu-action "g" "Greet"
                        (lambda (cx arguments)
                          (message! cx (string-join arguments " ")))))))
-(bind-key "C-c g" "greet-menu")
+(bind-key "C-c g" 'greet-menu)
 ```
 
 An action is given a command's context and the arguments set, in the order the menu lists
@@ -64,9 +64,9 @@ Defining a menu again replaces it. To add to a menu that
 exists, such as a built-in one:
 
 ```scheme
-(add-menu-entry! "help-menu" "Describe"
+(add-menu-entry! 'help-menu "Describe"
   (menu-action "g" "The greeting menu"
-               (lambda (cx arguments) (run-command! cx "greet-menu"))))
+               (lambda (cx arguments) (run-command! cx 'greet-menu))))
 ```
 
 See the [function reference](reference/menus.md).
@@ -79,4 +79,3 @@ See the [function reference](reference/menus.md).
   remembers, only what is set in the menu it is in.
 - An option's value is typed; it cannot be chosen from a list.
 - Defining menus has no way to remove an entry, other than defining the menu again.
-- Tried through simulated keys and the command-line client, not on a physical keyboard.

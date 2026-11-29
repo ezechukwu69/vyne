@@ -83,7 +83,7 @@ Say what to show at the cursor in buffers of a major mode while a call of one of
 Example:
 
 ```scheme
-(documentation-source! "toml-mode" (list (list "version" "version: the release, as text")))
+(documentation-source! 'toml-mode (list (list "version" "version: the release, as text")))
 ```
 
 ## `function-documentation`

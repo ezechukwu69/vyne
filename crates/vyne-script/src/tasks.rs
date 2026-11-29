@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{Candidate, Event, RequestId, SessionId};
+use vyne_core::{Candidate, Event, RequestId, SessionId, Ticket};
 
-use crate::context::candidates;
+use crate::context::{Context, candidates};
 use crate::runtime::{Report, lock};
 
 /// The most threads that run tasks: the most the heap soak covers.
@@ -29,6 +30,20 @@ enum Purpose {
     },
     /// It finds a prompt's candidates.
     Candidates(RequestId),
+    /// It asks a procedure about text for the core: a font lock rule's about lines, or
+    /// a matching style's about candidates.
+    Matching {
+        request: RequestId,
+        /// When a worker took it.
+        taken: Option<Instant>,
+    },
+    /// It runs a hook that follows typing, with a command's context of its own.
+    Hook {
+        ticket: Ticket,
+        context: Context,
+        /// When a worker took it.
+        taken: Option<Instant>,
+    },
 }
 
 struct Task {
@@ -42,7 +57,7 @@ impl Task {
     fn listed(&self) -> Option<&str> {
         match &self.purpose {
             Purpose::Command { name, .. } => Some(name),
-            Purpose::Candidates(_) => None,
+            Purpose::Candidates(_) | Purpose::Matching { .. } | Purpose::Hook { .. } => None,
         }
     }
 }
@@ -101,6 +116,76 @@ impl Tasks {
         }))
     }
 
+    /// A task to run a hook in a context, whose end is reported for the ticket.
+    pub(crate) fn new_hook(&self, ticket: Ticket, context: Context) -> u64 {
+        lock(&self.state).add(Purpose::Hook {
+            ticket,
+            context,
+            taken: None,
+        })
+    }
+
+    /// A task to ask a procedure about text for the core.
+    pub(crate) fn new_matching(&self, request: RequestId) -> u64 {
+        lock(&self.state).add(Purpose::Matching {
+            request,
+            taken: None,
+        })
+    }
+
+    /// Whether anything with a time limit, a hook or a font lock rule's procedure, is
+    /// waiting or running.
+    pub(crate) fn hooks_running(&self) -> bool {
+        let state = lock(&self.state);
+        let mut tasks = state.tasks.values();
+        tasks.any(|task| {
+            matches!(
+                task.purpose,
+                Purpose::Hook { .. } | Purpose::Matching { .. }
+            )
+        })
+    }
+
+    /// Drops the hooks that have run longer than a limit, reports each as failed and
+    /// gives the workers that were running them, which are to end.
+    pub(crate) fn overrun(&self, limit: Duration) -> Vec<u64> {
+        let late: Vec<u64> = {
+            let state = lock(&self.state);
+            let late = state.tasks.iter().filter(|(_, task)| {
+                matches!(
+                    task.purpose,
+                    Purpose::Hook { taken: Some(at), .. }
+                    | Purpose::Matching { taken: Some(at), .. }
+                        if at.elapsed() >= limit
+                )
+            });
+            late.map(|(&id, _)| id).collect()
+        };
+        let mut workers = Vec::new();
+        for id in late {
+            // It may have ended since.
+            let task = {
+                let mut state = lock(&self.state);
+                let task = state.tasks.remove(&id);
+                if let Some(worker) = task.as_ref().and_then(|task| task.worker) {
+                    state.workers.remove(&worker);
+                    workers.push(worker);
+                    self.changed.notify_all();
+                }
+                task
+            };
+            if let Some(task) = task {
+                self.tell(task, Err(format!("ran longer than {limit:?}")));
+            }
+        }
+        workers
+    }
+
+    /// Reports a hook that could not be started.
+    pub(crate) fn failed(&self, id: u64, why: String) {
+        self.finished(id, Err(why));
+    }
+
     /// Queues a task, whose procedure Scheme has now put where a worker finds it.
     fn ready(&self, id: u64) {
         let mut state = lock(&self.state);
@@ -126,6 +211,11 @@ impl Tasks {
             if let Some(id) = state.queue.pop_front() {
                 let task = state.tasks.get_mut(&id).expect("what is queued is a task");
                 task.worker = Some(worker);
+                if let Purpose::Hook { taken, .. } | Purpose::Matching { taken, .. } =
+                    &mut task.purpose
+                {
+                    *taken = Some(Instant::now());
+                }
                 return Some(id);
             }
             state = self
@@ -174,6 +264,15 @@ impl Tasks {
                 request,
                 result: result.map(|_| Vec::new()),
             },
+            Purpose::Matching { request, .. } => Event::Matched { request, result },
+            Purpose::Hook {
+                ticket, context, ..
+            } => {
+                // Closed whether it succeeded or not.
+                let outcome = context.close();
+                let result = result.and(outcome);
+                Event::ScriptDone { ticket, result }
+            }
         });
     }
 

@@ -42,6 +42,8 @@ impl Model {
             // The message area draws what the view says it shows, which a client
             // that attaches later is told too. The welcome came before.
             ServerMessage::Message { .. } | ServerMessage::Welcome { .. } => {}
+            // For the frontend, which has taken them before.
+            ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. } => {}
         }
     }
 

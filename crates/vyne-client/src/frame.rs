@@ -156,6 +156,8 @@ impl TextArea<'_> {
         let cursor = self.window.cursor.line;
         let number = match self.numbers {
             LineNumbers::Off => return String::new(),
+            // A line is numbered at its first row only.
+            _ if row.continues => return " ".repeat(self.digits),
             LineNumbers::Relative if row.number != cursor => row.number.abs_diff(cursor),
             LineNumbers::Relative | LineNumbers::Absolute => row.number + 1,
         };
@@ -380,7 +382,8 @@ impl Frontend {
         let view = model.view.as_ref();
         let asked = view.and_then(|view| view.prompt.as_ref());
         // The sizes are the same in either appearance.
-        let which_key = Palette::new(&model.style, false).metrics().which_key;
+        let metrics = Palette::new(&model.style, false).metrics();
+        let which_key = metrics.which_key;
         let hints = view
             .filter(|_| self.hinting() && asked.is_none() && which_key.is_some())
             .map(|view| &view.hints[..])
@@ -398,8 +401,10 @@ impl Frontend {
             status::message_area(view, model.error.as_deref(), composing)
         });
         words.extend(notices);
-        // A prompt with nothing to say beneath it reaches the bottom of the window.
-        let messages = (asked.is_none() || !words.is_empty()).then_some(words);
+        // A prompt below the windows with nothing to say beneath it reaches the bottom
+        // of the window.
+        let reaches = asked.is_some() && !metrics.prompt_on_top;
+        let messages = (!reaches || !words.is_empty()).then_some(words);
         Frame {
             panes: view.and_then(|view| self.panes(&view.root)),
             float: view.and_then(|view| self.float(&view.root)),
@@ -467,6 +472,8 @@ mod tests {
             };
             [8, 9, 12].map(|number| {
                 area.number(&Row {
+                    continues: false,
+                    blanks: Vec::new(),
                     number,
                     text: String::new(),
                     marks: Vec::new(),

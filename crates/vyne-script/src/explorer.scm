@@ -1,0 +1,664 @@
+;; The directory explorer: a folder shown as a tree in a panel at the side, whose
+;; folders open and close in place. Listing and changing files is done by the
+;; functions of directories.rs, in tasks; the questions and reports are dired.scm's.
+;; See docs/features/dired.md.
+
+(define %explorer-name "*explorer*")
+
+(define-major-mode "explorer-mode" "Explorer"
+  "Show this buffer as the directory explorer."
+  (list %explorer-name))
+
+(display-rule! 'explorer (list 'name %explorer-name) (list 'panel-left) 25 #t)
+(set-setting-for! (list 'mode 'explorer-mode) 'line-numbers 'off)
+;; So that the file being followed shows while the keyboard is elsewhere.
+(set-setting-for! (list 'mode 'explorer-mode) 'cursorline-unfocused #t)
+
+;; The folder at the top, ending in / as all folders here do, or #f before the
+;; explorer is first shown. Every session shares the one explorer.
+(define %explorer-root #f)
+(define %explorer-open (hash))
+;; By folder: the number of its listing, or 0, its entries, why there is none, and
+;; the names version control ignores.
+(define %explorer-listed (hash))
+;; By folder, those being listed, and whether to list once more after that.
+(define %explorer-listing (hash))
+;; For each line, a list of a path and a kind, or #f; and the text they were drawn as.
+(define %explorer-rows (list))
+(define %explorer-text "")
+(define %explorer-filter "")
+(define %explorer-hidden #f)
+(define %explorer-ignored #f)
+(define %explorer-yanked #f)
+;; A file the cursor goes to once the folders it is in are listed.
+(define %explorer-follow #f)
+
+;;; Paths.
+
+;; The folder a path with no / at its end is in.
+(define (%explorer-parent path)
+  (define parts (split-many path "/"))
+  (string-append (string-join (take parts (- (length parts) 1)) "/") "/"))
+
+(define (%explorer-bare folder)
+  (substring folder 0 (- (string-length folder) 1)))
+
+(define (%explorer-base path)
+  (car (reverse (split-many path "/"))))
+
+(define (%explorer-folder-path path)
+  (if (ends-with? path "/") path (string-append path "/")))
+
+;; The folders between the root and a path under it.
+(define (%explorer-above root path)
+  (let loop ([folder (%explorer-parent path)] [found (list)])
+    (if (or (equal? folder root) (not (starts-with? folder root)))
+        found
+        (loop (%explorer-parent (%explorer-bare folder)) (cons folder found)))))
+
+;;; Drawing. A line is a list of its text and its row.
+
+(define (%explorer-folder? entry)
+  (equal? (list-ref entry 1) "directory"))
+
+(define (%explorer-shows? entry ignored)
+  (and (or %explorer-hidden (not (starts-with? (car entry) ".")))
+       (or %explorer-ignored (not (hash-contains? ignored (car entry))))))
+
+(define (%explorer-matches? name)
+  (string-contains? (string-downcase name) (string-downcase %explorer-filter)))
+
+(define (%explorer-filtering?)
+  (not (equal? %explorer-filter "")))
+
+;; The lines of what is in a folder.
+(define (%explorer-lines folder indent)
+  (define listed (hash-try-get %explorer-listed folder))
+  (cond
+    [(not listed) (list (list (string-append indent "  Listing...") #f))]
+    [(not (equal? (list-ref listed 2) ""))
+     (list (list (string-append indent "  Not listed: " (%dired-shown (list-ref listed 2))) #f))]
+    [else
+     (define shown
+       (filter (lambda (entry) (%explorer-shows? entry (list-ref listed 3)))
+               (list-ref listed 1)))
+     (define sorted
+       (append (filter %explorer-folder? shown)
+               (filter (lambda (entry) (not (%explorer-folder? entry))) shown)))
+     (%dired-flat
+      (map (lambda (entry) (%explorer-entry-lines folder entry indent)) sorted))]))
+
+;; An entry's line and those under it. Filtered, one is kept if its name matches or
+;; something shown under it does.
+(define (%explorer-entry-lines folder entry indent)
+  (define folder? (%explorer-folder? entry))
+  (define path (string-append folder (car entry)))
+  (define inside-name (string-append path "/"))
+  (define open (and folder? (hash-contains? %explorer-open inside-name)))
+  (define inside
+    (if open (%explorer-lines inside-name (string-append indent "  ")) (list)))
+  (define kept (if (%explorer-filtering?) (filter cadr inside) inside))
+  (define link (list-ref entry 6))
+  (define line
+    (list (string-append indent
+                         (cond [open "▾ "] [folder? "▸ "] [else "  "])
+                         (list-ref entry 7)
+                         (if folder? "/" "")
+                         (if (equal? link "") "" (string-append " -> " link)))
+          (list path (list-ref entry 1))))
+  (if (or (not (%explorer-filtering?))
+          (%explorer-matches? (car entry))
+          (not (null? kept)))
+      (cons line kept)
+      (list)))
+
+;; The folder's own name and what changes the tree come first, and the folder it is in
+;; last, since a panel is too narrow for most whole paths.
+(define (%explorer-header)
+  (define bare (and (not (equal? %explorer-root "/")) (%explorer-bare %explorer-root)))
+  (%dired-shown
+   (string-append
+    "  " (if bare (%explorer-base bare) "") "/"
+    (if (%explorer-filtering?) (string-append "  filter: " %explorer-filter) "")
+    (if %explorer-hidden "  (hidden shown)" "")
+    (if %explorer-ignored "  (ignored shown)" "")
+    (if bare (string-append "  " (%explorer-parent bare)) ""))))
+
+(define (%explorer-line-of rows path)
+  (let loop ([rest rows] [line 0])
+    (cond [(null? rest) #f]
+          [(and (car rest) (equal? (car (car rest)) path)) line]
+          [else (loop (cdr rest) (+ line 1))])))
+
+;; The folders shown as open under the root.
+(define (%explorer-folders)
+  (filter (lambda (folder) (starts-with? folder %explorer-root))
+          (hash-keys->list %explorer-open)))
+
+;; Draws the tree. The cursor goes to the file being followed once it is shown, else
+;; to a path or a line number given in `at`, else it stays on its line.
+(define (%explorer-render! cx at)
+  (define lines
+    (cons (list (%explorer-header) #f) (%explorer-lines %explorer-root "")))
+  (define rows (map cadr lines))
+  (define text (string-join (map car lines) "\n"))
+  (define followed (and %explorer-follow (%explorer-line-of rows %explorer-follow)))
+  ;; With nothing more on its way, what is not shown will not be.
+  (when (or followed (null? (hash-keys->list %explorer-listing)))
+    (set! %explorer-follow #f))
+  (define line
+    (or followed (if (string? at) (%explorer-line-of rows at) at)))
+  (set! %explorer-rows rows)
+  (set! %explorer-text text)
+  (if line
+      (refresh-buffer-text-at! cx %explorer-name text line)
+      (refresh-buffer-text! cx %explorer-name text))
+  (watch-directories! cx %explorer-name (%explorer-folders)))
+
+;;; Listing.
+
+;; Run in a task: for each folder its name, the number of a new listing of it or an
+;; empty string, why there is none, and the ignored names with / between them, which
+;; no name holds.
+(define (%explorer-read folders)
+  (%dired-flat
+   (map (lambda (folder)
+          (with-handler
+           (lambda (failure) (list folder "" (to-string failure) ""))
+           (let ([number (car (list-directory folder))])
+             (list folder (number->string number) ""
+                   (string-join (ignored-entries number) "/")))))
+        folders)))
+
+(define (%explorer-list! cx folders)
+  (for-each (lambda (folder)
+              (set! %explorer-listing (hash-insert %explorer-listing folder #f)))
+            folders)
+  (start-task! cx "list-directory" "explorer-revert"
+               (lambda () (cons "listed" (%explorer-read folders)))))
+
+;; Names to look up.
+(define (%explorer-set names)
+  (let loop ([rest names] [found (hash)])
+    (if (null? rest)
+        found
+        (loop (cdr rest) (hash-insert found (car rest) #t)))))
+
+;; Takes a listing, and returns whether it could: a later listing of the folder, as
+;; dired makes, replaces it before it is read here.
+(define (%explorer-keep! folder number why ignored)
+  (define new (if (equal? number "") 0 (string->number number)))
+  (define old (hash-try-get %explorer-listed folder))
+  (define entries
+    (if (equal? new 0) (list) (with-handler (lambda (failure) #f) (listing-entries new))))
+  (cond
+    [(not entries) #f]
+    [else
+     (unless (and old (> new 0) (< new (car old)))
+       (set! %explorer-listed
+             (hash-insert %explorer-listed folder
+                          (list new entries why (%explorer-set (split-many ignored "/"))))))
+     #t]))
+
+;; Listings have arrived, as %explorer-read gave them.
+(define (%explorer-listed! cx found)
+  (define again (list))
+  (for-each (lambda (one)
+              (define folder (car one))
+              (define changed (hash-try-get %explorer-listing folder))
+              (set! %explorer-listing (hash-remove %explorer-listing folder))
+              (when (or (not (%explorer-keep! folder (cadr one) (list-ref one 2) (list-ref one 3)))
+                        changed)
+                (set! again (cons folder again))))
+            found)
+  (unless (null? again) (%explorer-list! cx again))
+  ;; One that has been killed stays killed.
+  (when (member %explorer-name (buffer-names cx))
+    (%explorer-render! cx #f)))
+
+(define (%explorer-open! folder)
+  (set! %explorer-open (hash-insert %explorer-open folder #t)))
+
+(define (%explorer-close! folder)
+  (set! %explorer-open (hash-remove %explorer-open folder)))
+
+;; Shows the explorer with a folder at the top, on a file's line if one under it is
+;; given.
+(define (%explorer-show! cx root file)
+  (set! %explorer-root (%explorer-folder-path root))
+  (define under (and file (starts-with? file %explorer-root) file))
+  (define opened
+    (cons %explorer-root (if under (%explorer-above %explorer-root under) (list))))
+  (set! %explorer-follow under)
+  (for-each %explorer-open! opened)
+  ;; Added here rather than at the start, so that until the explorer is used nothing
+  ;; runs each time a buffer is switched.
+  (add-hook! "buffer-switched-hook" "explorer-follow" %explorer-follow!)
+  (%explorer-list! cx opened)
+  (%explorer-render! cx #f)
+  (display-buffer cx %explorer-name))
+
+;;; The line a command is about.
+
+(define (%explorer-here? cx)
+  (cond
+    [(not (equal? (buffer-name cx) %explorer-name))
+     (message! cx "Not the explorer")
+     #f]
+    ;; Lines that are not those last drawn could name other files.
+    [(not (equal? (buffer-substring cx 0 (buffer-size cx)) %explorer-text))
+     (message! cx "The explorer has changed: g draws it again")
+     #f]
+    [else #t]))
+
+(define (%explorer-row-at cx)
+  (define line (%dired-line-here cx))
+  (and (< line (length %explorer-rows)) (list-ref %explorer-rows line)))
+
+;; The row of the cursor's line, or #f after saying why there is none.
+(define (%explorer-row cx)
+  (and (%explorer-here? cx)
+       (or (%explorer-row-at cx)
+           (begin (message! cx "No file on this line") #f))))
+
+;; The folder at the cursor, or the one its file is in, or the root on the first line.
+(define (%explorer-target cx)
+  (and (%explorer-here? cx)
+       (let ([row (%explorer-row-at cx)])
+         (cond
+           [(not row) %explorer-root]
+           [(equal? (cadr row) "directory") (string-append (car row) "/")]
+           [else (%explorer-parent (car row))]))))
+
+(set! %explorer-directory
+      (lambda (cx)
+        (and %explorer-root
+             (equal? (buffer-name cx) %explorer-name)
+             (%explorer-target cx))))
+
+;; Draws again, with the cursor on the path it was on.
+(define (%explorer-redraw! cx)
+  (define row (%explorer-row-at cx))
+  (%explorer-render! cx (and row (car row))))
+
+;;; Commands that move and open.
+
+(define-command "explorer" "files"
+  "Show a folder as a tree in a panel at the side, with the file you are on in it."
+  "C-x C-j q"
+  (lambda (cx)
+    (define file
+      (and (not (equal? (buffer-name cx) %explorer-name)) (buffer-path cx)))
+    (define keep
+      (and %explorer-root (or (not file) (starts-with? file %explorer-root))))
+    (%explorer-show! cx (if keep %explorer-root (default-directory cx)) file)))
+(bind-key "C-x C-j" "explorer")
+
+(define-command "find-directory" "files"
+  "Show a directory, as a listing or in the explorer, as the setting directory-view says. Vyne runs it when a directory is opened; a command of this name of your own takes its place."
+  "M-x f i n d - d i r e c t o r y RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define listing (%dired-wanted? cx))
+    (cond
+      [(null? data) (open-file! cx (default-directory cx))]
+      [(and (not listing) (member (setting 'directory-view) (list 'explorer "explorer")))
+       (%explorer-show! cx (car data) #f)]
+      [else (unless (null? (cdr data)) (use-other-window! cx))
+            (%dired-show! cx (car data))])))
+
+(define-command "explorer-open" "files"
+  "Open the file on this line in the main window, or open or close the folder."
+  "C-x C-j RET q"
+  (lambda (cx)
+    (define row (%explorer-row cx))
+    (when row
+      (cond
+        [(equal? (cadr row) "directory")
+         (let ([folder (string-append (car row) "/")])
+           (cond
+             [(hash-contains? %explorer-open folder) (%explorer-close! folder)]
+             [else (%explorer-open! folder)
+                   (%explorer-list! cx (list folder))])
+           (%explorer-render! cx #f))]
+        ;; Reading a pipe or a socket would never end.
+        [(equal? (cadr row) "other") (message! cx "Not a file Vyne can open")]
+        [else (use-other-window! cx)
+              ;; A link may lead to a directory, which is then shown as is usual.
+              (%dired-wanted? cx)
+              (open-file! cx (car row))]))))
+
+(define-command "explorer-close-folder" "files"
+  "Close the folder on this line, or else the one this line is in."
+  "C-x C-j h q"
+  (lambda (cx)
+    (define row (%explorer-row cx))
+    (when row
+      (let ([own (string-append (car row) "/")]
+            [parent (%explorer-parent (car row))])
+        (cond
+          [(and (equal? (cadr row) "directory") (hash-contains? %explorer-open own))
+           (%explorer-close! own)
+           (%explorer-render! cx #f)]
+          [(equal? parent %explorer-root) (message! cx "In the top folder: ^ goes up")]
+          [else (%explorer-close! parent)
+                (%explorer-render! cx (%explorer-bare parent))])))))
+
+(define-command "explorer-up" "files"
+  "Show the folder above the one at the top."
+  "C-x C-j ^ q"
+  (lambda (cx)
+    (when (%explorer-here? cx)
+      (if (equal? %explorer-root "/")
+          (message! cx "Already at the top")
+          (let ([old (%explorer-bare %explorer-root)])
+            (%explorer-show! cx (%explorer-parent old) old))))))
+
+(define-command "explorer-set-root" "files"
+  "Put the folder on this line, or the one its file is in, at the top."
+  "C-x C-j . q"
+  (lambda (cx)
+    (define folder (%explorer-target cx))
+    (when folder (%explorer-show! cx folder #f))))
+
+(define-command "explorer-collapse-all" "files"
+  "Close every folder in the explorer."
+  "C-x C-j Z q"
+  (lambda (cx)
+    (when (%explorer-here? cx)
+      (set! %explorer-open (hash %explorer-root #t))
+      (%explorer-render! cx 0))))
+
+(define-command "explorer-toggle-hidden" "files"
+  "Show the files whose names begin with a dot, or hide them again."
+  "C-x C-j H q"
+  (lambda (cx)
+    (when (%explorer-here? cx)
+      (set! %explorer-hidden (not %explorer-hidden))
+      (%explorer-redraw! cx))))
+
+(define-command "explorer-toggle-ignored" "files"
+  "Show the files that .gitignore files leave out, or hide them again."
+  "C-x C-j I q"
+  (lambda (cx)
+    (when (%explorer-here? cx)
+      (set! %explorer-ignored (not %explorer-ignored))
+      (%explorer-redraw! cx))))
+
+;;; Filtering: each key typed is handed to explorer-filter until one ends it.
+
+(define (%explorer-read-filter! cx)
+  (message! cx (string-append "Filter: " %explorer-filter))
+  (read-key-sequence! cx "explorer-filter"))
+
+(define (%explorer-filter! cx filter-text)
+  (set! %explorer-filter filter-text)
+  (define lines (%explorer-lines %explorer-root ""))
+  (define first
+    (let loop ([rest lines] [line 1])
+      (cond [(null? rest) 0]
+            [(and (cadr (car rest))
+                  (%explorer-matches? (%explorer-base (car (cadr (car rest))))))
+             line]
+            [else (loop (cdr rest) (+ line 1))])))
+  (%explorer-render! cx first)
+  (%explorer-read-filter! cx))
+
+(define (%explorer-typed! cx keys command)
+  (define size (string-length %explorer-filter))
+  (cond
+    [(equal? keys "SPC") (%explorer-filter! cx (string-append %explorer-filter " "))]
+    [(equal? (string-length keys) 1)
+     (%explorer-filter! cx (string-append %explorer-filter keys))]
+    [(and (equal? keys "DEL") (> size 0))
+     (%explorer-filter! cx (substring %explorer-filter 0 (- size 1)))]
+    [(member keys (list "RET" "DEL"))
+     (message! cx (if (equal? size 0) "Filter off" "Filter kept: / changes it"))]
+    ;; Any other key ends the typing and does what it always does.
+    [(not (equal? command "")) (run-command! cx command)]
+    [else (message! cx (string-append keys " is undefined"))]))
+
+(define-command "explorer-filter" "files"
+  "Show only the names that hold what you type, in the folders that are open. RET keeps the filter, and DEL takes a character back."
+  "C-x C-j / RET q"
+  (lambda (cx)
+    (define told (command-data cx))
+    (cond
+      [(not (equal? (buffer-name cx) %explorer-name)) (message! cx "Not the explorer")]
+      [(null? told) (%explorer-read-filter! cx)]
+      [else (%explorer-typed! cx (car told) (cadr told))])))
+
+;;; Changing files.
+
+;; Run in a task: makes the changes, to the listing of a number, or with a folder in
+;; its place to a listing of it made for them.
+(define (%explorer-applied done listing changes)
+  (define outcomes
+    (with-handler
+     (lambda (failure)
+       (map (lambda (change) (list (cadr change) (to-string failure))) changes))
+     (apply-file-changes
+      (if (string? listing) (car (list-directory listing)) listing)
+      changes)))
+  (define refused
+    (or (not (equal? (length outcomes) (length changes)))
+        (member "" (map car outcomes))))
+  (append (list (if refused "refused" "changed") done) (%dired-flat outcomes)))
+
+(define (%explorer-apply! cx done listing changes)
+  (start-task! cx "file changes" "explorer-revert"
+               (lambda () (%explorer-applied done listing changes))))
+
+(define (%explorer-changed! cx data)
+  (define done (cadr data))
+  (define outcomes (%dired-cut (drop data 2) 2))
+  (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))
+  (cond
+    [(equal? (car data) "refused") (%dired-refused! cx outcomes)]
+    [(null? failed)
+     (%dired-put-away! cx)
+     (message! cx (string-append (%dired-count outcomes) " " done))]
+    [else
+     (%dired-report! cx (string-append "Not " done ":")
+                     (map (lambda (outcome)
+                            (string-append (car outcome) ": " (cadr outcome)))
+                          failed))
+     (message! cx (string-append "Not " done "; see *file changes*"))])
+  ;; The listing changed from is used up.
+  (when %explorer-root (%explorer-list! cx (%explorer-folders))))
+
+;; What a command about the file on this line keeps: its folder's listing, its name
+;; and its folder, as strings; or #f after saying why there is none.
+(define (%explorer-subject cx)
+  (define row (%explorer-row cx))
+  (and
+   row
+   (let* ([folder (%explorer-parent (car row))]
+          [listed (hash-try-get %explorer-listed folder)])
+     (cond
+       [(or (not listed) (equal? (car listed) 0) (hash-contains? %explorer-listing folder))
+        (message! cx "The folder is being read again: try once more")
+        #f]
+       [else
+        (list (number->string (car listed)) (%explorer-base (car row)) folder
+              (cadr row))]))))
+
+(define (%explorer-change! cx done number change)
+  (define changes (list change))
+  (when (%dired-sound? cx number changes)
+    (%explorer-apply! cx done number changes)))
+
+(define-command "explorer-add" "files"
+  "Make an empty file, or a folder if the name ends in /, in the folder at the cursor. Nothing is written over."
+  "C-x C-j a C-g q"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [answer (%explorer-apply! cx "created" (car (command-data cx))
+                                (list (list "create" answer "")))]
+      [else
+       (define folder (%explorer-target cx))
+       (when folder
+         (prompt-text! cx "Add (end with / for a folder): " "explorer-add" "")
+         (%prompt-keep! cx (list folder)))])))
+
+(define-command "explorer-rename" "files"
+  "Give the file or folder on this line another name. Nothing is written over."
+  "C-x C-j r C-g q"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [answer
+       (define data (command-data cx))
+       (define name (list-ref data 1))
+       (define folder (list-ref data 2))
+       (cond
+         [(equal? answer name) (message! cx "Nothing renamed")]
+         [(or (member answer (list "" "." "..")) (string-contains? answer "/"))
+          (message! cx "That cannot be a name: m moves a file")]
+         [else
+          (%explorer-change! cx "renamed" (string->number (car data))
+                             (list "move" name (string-append folder answer)))])]
+      [else
+       (define subject (%explorer-subject cx))
+       (when subject
+         (prompt-text! cx "Rename to: " "explorer-rename" (cadr subject))
+         (%prompt-keep! cx subject))])))
+
+(define (%explorer-transfer! cx command operation verb done)
+  (define answer (prompt-answer cx))
+  (cond
+    [answer
+     (define data (command-data cx))
+     (define name (list-ref data 1))
+     (define to (if (ends-with? answer "/") (string-append answer name) answer))
+     (%explorer-change! cx done (string->number (car data)) (list operation name to))]
+    [else
+     (define subject (%explorer-subject cx))
+     (when subject
+       (prompt-file! cx (string-append verb " " (%dired-shown (cadr subject)) " to: ")
+                     command (list-ref subject 2))
+       (%prompt-keep! cx subject))]))
+
+(define-command "explorer-copy" "files"
+  "Copy the file or folder on this line. Nothing is written over."
+  "C-x C-j c C-g q"
+  (lambda (cx) (%explorer-transfer! cx "explorer-copy" "copy" "Copy" "copied")))
+
+(define-command "explorer-move" "files"
+  "Move the file or folder on this line. Nothing is written over."
+  "C-x C-j m C-g q"
+  (lambda (cx) (%explorer-transfer! cx "explorer-move" "move" "Move" "moved")))
+
+(define-command "explorer-delete" "files"
+  "Delete the file or folder on this line, after asking. A folder goes with everything in it."
+  "C-x C-j d C-g q"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [(equal? answer "yes")
+       (define data (command-data cx))
+       (%explorer-change! cx "deleted" (string->number (car data))
+                          (list "delete" (cadr data) ""))]
+      [answer (%dired-put-away! cx)
+              (message! cx "Nothing deleted")]
+      [else
+       (define subject (%explorer-subject cx))
+       (when subject
+         (let* ([name (cadr subject)]
+                [whole (if (equal? (list-ref subject 3) "directory")
+                           (string-append name "/ and everything in it")
+                           name)])
+           (when (%dired-sound? cx (string->number (car subject))
+                                (list (list "delete" name "")))
+             (%dired-report! cx "To be deleted for good:" (list whole))
+             (%dired-confirm! cx (string-append "Delete " (%dired-shown whole) "? ")
+                              "explorer-delete" subject))))])))
+
+(define-command "explorer-copy-path" "files"
+  "Copy the full path on this line, to be yanked as text or pasted with P."
+  "C-x C-j y q"
+  (lambda (cx)
+    (define row (%explorer-row cx))
+    (when row
+      (copy! cx (list (car row)))
+      (set! %explorer-yanked (car row))
+      (message! cx (string-append "Copied " (%dired-shown (car row)))))))
+
+(define-command "explorer-paste" "files"
+  "Copy the file or folder whose path was last copied with y into the folder at the cursor. Nothing is written over."
+  "C-x C-j P q"
+  (lambda (cx)
+    (define folder (%explorer-target cx))
+    (cond
+      [(not folder) #f]
+      [(not %explorer-yanked) (message! cx "Nothing to paste: y copies a path")]
+      [else
+       (define name (%explorer-base %explorer-yanked))
+       (%explorer-apply! cx "pasted" (%explorer-parent %explorer-yanked)
+                         (list (list "copy" name (string-append folder name))))])))
+
+(define-command "explorer-revert" "files"
+  "Read the folders that are open in the explorer again."
+  "C-x C-j g q"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(null? data)
+       (cond
+         [(not (and %explorer-root (equal? (buffer-name cx) %explorer-name)))
+          (message! cx "Not the explorer")]
+         [else (%explorer-list! cx (%explorer-folders))
+               (%explorer-redraw! cx)])]
+      [(equal? (car data) "listed") (%explorer-listed! cx (%dired-cut (cdr data) 4))]
+      [else (%explorer-changed! cx data)])))
+
+;;; What changes the explorer by itself.
+
+(define (%explorer-on-change! cx)
+  (define data (hook-data cx))
+  (when (and %explorer-root (equal? (car data) %explorer-name))
+    (let ([folder (%explorer-folder-path (cadr data))])
+      (if (hash-contains? %explorer-listing folder)
+          (set! %explorer-listing (hash-insert %explorer-listing folder #t))
+          (%explorer-list! cx (list folder))))))
+(add-hook! "directory-changed-hook" "explorer" %explorer-on-change!)
+
+;; Opens the way to the file you have come to, while the explorer is on screen.
+(define (%explorer-follow! cx)
+  (define file (and (setting 'explorer-follow) %explorer-root (buffer-path cx)))
+  (when (and file
+             (starts-with? file %explorer-root)
+             (member %explorer-name
+                     (map (lambda (window) (window-buffer cx window)) (window-ids cx))))
+    (let* ([above (%explorer-above %explorer-root file)]
+           [missing (filter (lambda (folder) (not (hash-contains? %explorer-listed folder)))
+                            above)])
+      (for-each %explorer-open! above)
+      (set! %explorer-follow file)
+      (unless (null? missing) (%explorer-list! cx missing))
+      (%explorer-render! cx #f))))
+
+(bind-key-in "explorer-mode" "n" "next-line")
+(bind-key-in "explorer-mode" "j" "next-line")
+(bind-key-in "explorer-mode" "p" "previous-line")
+(bind-key-in "explorer-mode" "k" "previous-line")
+(bind-key-in "explorer-mode" "RET" "explorer-open")
+(bind-key-in "explorer-mode" "l" "explorer-open")
+(bind-key-in "explorer-mode" "h" "explorer-close-folder")
+(bind-key-in "explorer-mode" "^" "explorer-up")
+(bind-key-in "explorer-mode" "DEL" "explorer-up")
+(bind-key-in "explorer-mode" "." "explorer-set-root")
+(bind-key-in "explorer-mode" "Z" "explorer-collapse-all")
+(bind-key-in "explorer-mode" "H" "explorer-toggle-hidden")
+(bind-key-in "explorer-mode" "I" "explorer-toggle-ignored")
+(bind-key-in "explorer-mode" "/" "explorer-filter")
+(bind-key-in "explorer-mode" "a" "explorer-add")
+(bind-key-in "explorer-mode" "r" "explorer-rename")
+(bind-key-in "explorer-mode" "c" "explorer-copy")
+(bind-key-in "explorer-mode" "m" "explorer-move")
+(bind-key-in "explorer-mode" "d" "explorer-delete")
+(bind-key-in "explorer-mode" "y" "explorer-copy-path")
+(bind-key-in "explorer-mode" "P" "explorer-paste")
+(bind-key-in "explorer-mode" "g" "explorer-revert")
+(bind-key-in "explorer-mode" "q" "quit-window")

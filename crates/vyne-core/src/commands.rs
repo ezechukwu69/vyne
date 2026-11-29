@@ -13,6 +13,7 @@ use crate::prompt;
 use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
+use crate::wrap::Rows;
 
 /// This file's text, which help shows to those who ask where a command is defined.
 pub const SOURCE: &str = include_str!("commands.rs");
@@ -20,7 +21,7 @@ pub const SOURCE: &str = include_str!("commands.rs");
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 41] = [
+const HELPERS: [(&str, CommandFn); 42] = [
     (SELF_INSERT, self_insert),
     ("newline", newline),
     ("delete-backward-char", delete_backward),
@@ -49,6 +50,7 @@ const HELPERS: [(&str, CommandFn); 41] = [
     ("minibuffer-next-candidate", next_candidate),
     ("minibuffer-previous-candidate", previous_candidate),
     ("minibuffer-insert-candidate", insert_candidate),
+    ("minibuffer-backward-delete", prompt_delete_backward),
     ("isearch-forward", search_forward),
     ("isearch-backward", search_backward),
     ("isearch-forward-regexp", search_forward_regexp),
@@ -327,6 +329,28 @@ fn delete_backward(context: &mut Context<'_>) -> Result<(), CommandError> {
     delete(context, false)
 }
 
+/// In a file prompt, right after a directory's `/`, removes that directory's name;
+/// anywhere else, deletes as [`delete_backward`] does.
+fn prompt_delete_backward(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let selection = context.selection();
+    let single = match selection.ranges() {
+        [range] if range.is_cursor() => Some(range.head),
+        _ => None,
+    };
+    if let Some(end) = single.filter(|_| context.files && context.argument.is_none()) {
+        let before = context.buffer().text().slice(0..end);
+        let before = before.expect("a cursor is on a character boundary");
+        if let Some(directory) = before.strip_suffix('/') {
+            let start = directory.rfind('/').map_or(0, |slash| slash + 1);
+            // The root, and a `/` typed to start again from it, go one at a time.
+            if start < directory.len() {
+                return replace(context, std::iter::once(start..end).collect(), 0, "");
+            }
+        }
+    }
+    delete_backward(context)
+}
+
 fn delete_forward(context: &mut Context<'_>) -> Result<(), CommandError> {
     delete(context, true)
 }
@@ -539,6 +563,9 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
         }
         None => (down, rows.saturating_sub(2).max(1)),
     };
+    if let Some(columns) = context.wrap {
+        return page_rows(context, columns, down, step);
+    }
     let first = context.first_line();
     let text = context.buffer().text();
     let last = text.line_count() - 1;
@@ -559,9 +586,14 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
         return Err(CommandError(edge.to_owned()));
     }
     let at = text.line_range(to).start;
-    // Where the primary cursor has to go to be in view.
+    // Where the primary cursor has to go to be in view, clear of the margin, so that
+    // the window is not pulled back to it. The ends of the text need none.
     let line = text.line_of(selection.primary().head);
-    let target = line.clamp(to, (to + rows - 1).min(last));
+    let margin = context.margin.min(rows.saturating_sub(1) / 2);
+    let lowest = if to == 0 { 0 } else { to + margin };
+    let end = to + rows - 1;
+    let highest = if end >= last { last } else { end - margin };
+    let target = line.clamp(lowest.min(highest), highest);
     context.scroll_to(at)?;
     if target == line {
         return Ok(());
@@ -572,6 +604,81 @@ fn page(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
         let line = (text.line_of(head) + down_by).saturating_sub(up_by);
         let line = line.min(text.line_count() - 1);
         at_column(text, line, column(text, head))
+    })?;
+    Ok(())
+}
+
+/// [`page`] in a window that wraps lines, where it is rows that are counted.
+fn page_rows(
+    context: &mut Context<'_>,
+    columns: usize,
+    down: bool,
+    step: usize,
+) -> Result<(), CommandError> {
+    let rows = context.window.rows.max(1);
+    let margin = context.margin.min(rows.saturating_sub(1) / 2);
+    let whole = context.argument.is_none();
+    let head = context.selection().primary().head;
+    let top = context.top();
+    let text = context.buffer().text();
+    let wrapped = Rows { text, columns };
+    let top = wrapped.start(top);
+    let to = if !down {
+        wrapped.back(top, step)
+    } else if whole && wrapped.forward(top, rows).1 < rows {
+        top
+    } else {
+        wrapped.forward(top, step).0
+    };
+    if to == top {
+        let edge = if down {
+            "End of buffer"
+        } else {
+            "Beginning of buffer"
+        };
+        return Err(CommandError(edge.to_owned()));
+    }
+    // The rows the cursor may be on, clear of the margin except at the ends.
+    let lowest = if to == 0 {
+        0
+    } else {
+        wrapped.forward(to, margin).0
+    };
+    let (end, shown) = wrapped.forward(to, rows - 1);
+    let ends = shown < rows - 1 || wrapped.forward(end, 1).1 == 0;
+    let highest = if ends { end } else { wrapped.back(end, margin) };
+    let line = wrapped.start(head);
+    let target = line.clamp(lowest.min(highest), highest);
+    // How many rows apart they are, which every cursor moves by.
+    let mut apart = 0;
+    let mut at = line.min(target);
+    while at < line.max(target) {
+        at = wrapped.forward(at, 1).0;
+        apart += 1;
+    }
+    context.scroll_to(to)?;
+    if target == line {
+        return Ok(());
+    }
+    move_each(context, |text, head, _| {
+        let wrapped = Rows { text, columns };
+        let row = wrapped.start(head);
+        let across = text.boundaries_after(row).take_while(|&next| next <= head);
+        let across = across.count();
+        let row = if target > line {
+            wrapped.forward(row, apart).0
+        } else {
+            wrapped.back(row, apart)
+        };
+        // As far along the row it comes to, which ends before the next begins.
+        let next = wrapped.forward(row, 1);
+        let last = text.line_range(text.line_of(row)).end;
+        let most = |at: usize| at <= last && (next.1 == 0 || at < next.0);
+        text.boundaries_after(row)
+            .take(across)
+            .take_while(|&at| most(at))
+            .last()
+            .unwrap_or(row)
     })?;
     Ok(())
 }

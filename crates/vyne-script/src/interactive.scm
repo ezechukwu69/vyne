@@ -53,7 +53,7 @@
   (define kind (%reader-kind reader))
   (define label (%reader-label reader))
   (cond
-    [(equal? kind "file") (prompt-file! cx label name (buffer-directory cx))]
+    [(equal? kind "file") (prompt-file! cx label name (default-directory cx))]
     [(equal? kind "buffer")
      (prompt! cx label name
               (map (lambda (buffer) (%buffer-annotated cx buffer)) (buffer-names cx)))]
@@ -86,9 +86,10 @@
             "commands"
             "name category description example readers procedure"
             "Declare a command that users can run, which asks for each of its arguments and then calls the procedure with a command's context and their values, and return the command, which bind-key takes. Each reader says how one argument is read: read-text, read-number, read-choice, read-buffer or read-file. A function not declared so, or with define-command, can be called from Scheme and is not offered to users."
-            "(define-interactive \"greet\" \"user\" \"Greet someone a few times.\"\n  \"M-x greet RET Ada RET 2 RET\"\n  (list (read-text \"Name: \") (read-number \"Times: \"))\n  (lambda (cx name times)\n    (message! cx (string-append \"Hello, \" name \" x\" (to-string times)))))")
+            "(define-interactive 'greet 'user \"Greet someone a few times.\"\n  \"M-x greet RET Ada RET 2 RET\"\n  (list (read-text \"Name: \") (read-number \"Times: \"))\n  (lambda (cx name times)\n    (message! cx (string-append \"Hello, \" name \" x\" (to-string times)))))")
 
-(define (define-interactive name category description example readers procedure)
+(define (define-interactive given category description example readers procedure)
+  (define name (%name given))
   (unless (function? procedure)
     (error "define-interactive needs a procedure for" name))
   (for-each (lambda (reader)

@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
 use vyne_core::{
-    DARK_THEME, Divide, Editor, LIGHT_THEME, Layout, MATCH_FACE, SEARCH_FACE, SearchStatus,
-    Session, SessionId, Setting, Text, Window,
+    DARK_THEME, Divide, Editor, LIGHT_THEME, LOCAL_NAMES, Layout, MATCH_FACE, Rows, SEARCH_FACE,
+    SearchStatus, Session, SessionId, Setting, Text, WRAPPED_BYTES, Window,
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, DIVIDE, Element, FLOAT, Face, Highlight, KeyHint, Line,
@@ -111,13 +111,23 @@ impl Share {
     }
 }
 
+/// The lines in sight that rules of font lock which are procedures have yet to be
+/// asked about, by the rules' names.
+pub type Wanted = BTreeMap<String, Vec<String>>;
+
 /// A session's windows as they are laid out, from this part of the layout down.
-fn tree(editor: &Editor, session: SessionId, layout: &Layout, share: Share) -> Option<Element> {
+fn tree(
+    editor: &Editor,
+    session: SessionId,
+    layout: &Layout,
+    share: Share,
+    wanted: &mut Wanted,
+) -> Option<Element> {
     Some(match layout {
         Layout::Window(id) => {
             let state = editor.session(session)?;
             let window = state.windows().find(|window| window.id == *id)?;
-            Element::Window(text_window(editor, session, window, share)?)
+            Element::Window(text_window(editor, session, window, share, wanted)?)
         }
         Layout::Split {
             divide,
@@ -137,8 +147,8 @@ fn tree(editor: &Editor, session: SessionId, layout: &Layout, share: Share) -> O
                     (SHARE.to_owned(), Value::Integer(i64::from(*second_share))),
                 ]),
                 children: vec![
-                    tree(editor, session, first, share)?,
-                    tree(editor, session, second, share)?,
+                    tree(editor, session, first, share, wanted)?,
+                    tree(editor, session, second, share, wanted)?,
                 ],
             })
         }
@@ -151,6 +161,7 @@ fn text_window(
     session: SessionId,
     window: &Window,
     share: Share,
+    wanted: &mut Wanted,
 ) -> Option<TextWindow> {
     let focused = editor.session(session)?.window().id == window.id;
     let open = editor.buffer(window.buffer)?;
@@ -163,9 +174,21 @@ fn text_window(
     // A window that starts partway into a line reaches into one more.
     let last = (first + window.rows + usize::from(offset > 0)).min(text.line_count());
 
-    let lines: Vec<Line> = (first..last)
-        .map(|line| part(text, line, head, share.line_bytes))
-        .collect();
+    // A window that wraps its lines is filled with rows of them instead.
+    let (lines, whole) = match editor.wrapping(window) {
+        Some(columns) => {
+            let rows = Rows { text, columns };
+            let top = rows.start(editor.top_of(window)?);
+            let most = window.rows + usize::from(offset > 0);
+            let (lines, whole) = wrapped(rows, top, most, head, share.line_bytes);
+            (lines, Some(whole))
+        }
+        None => {
+            let lines = (first..last).map(|line| part(text, line, head, share.line_bytes));
+            (lines.collect::<Vec<Line>>(), None)
+        }
+    };
+    let last = whole.as_ref().map_or(last, |whole| first + whole.len());
     let shown = text.line_range(first).start..=text.line_range(last - 1).end;
     let at = |offset: usize| {
         let line = text.line_of(offset);
@@ -212,7 +235,7 @@ fn text_window(
     let font_lock = editor
         .locks_of(open)
         .flat_map(|lock| {
-            let lines = (first..).zip(&lines);
+            let lines = (first..).zip(whole.as_deref().unwrap_or(&lines));
             lines.map(move |(number, line)| (lock, number, line))
         })
         .take_while(|(_, _, line)| {
@@ -225,11 +248,22 @@ fn text_window(
                 line: number as u64,
                 column: line.start + column as u64,
             };
-            lock.found(&line.text).map(move |found| Highlight {
-                start: at(found.start),
-                end: at(found.end),
-                face: lock.face.clone(),
-            })
+            let said = lock.asks().then(|| {
+                let said = editor.font_lock_said(&lock.name, &line.text);
+                if said.is_none() {
+                    let lines = wanted.entry(lock.name.clone()).or_default();
+                    lines.push(line.text.clone());
+                }
+                said.unwrap_or_default()
+            });
+            let said = said.unwrap_or_default().iter().cloned();
+            lock.found(&line.text)
+                .chain(said)
+                .map(move |found| Highlight {
+                    start: at(found.start),
+                    end: at(found.end),
+                    face: lock.face.clone(),
+                })
         })
         .take(share.locked)
         .collect();
@@ -253,6 +287,8 @@ fn text_window(
         settings: editor
             .local_settings(open)
             .into_iter()
+            // Clients draw with none of a script's own.
+            .filter(|(name, _)| LOCAL_NAMES.contains(name))
             .map(|(name, value)| (name.to_owned(), setting(value)))
             .collect(),
         modes: open
@@ -266,12 +302,15 @@ fn text_window(
     })
 }
 
-/// `seen` is the number of the last request taken from the client.
-pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
+/// `seen` is the number of the last request taken from the client. What procedures of
+/// font lock are wanted for is added to `wanted`.
+pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted) -> Option<View> {
     let state = editor.session(session)?;
-    let mut root = tree(editor, session, &state.layout(), Share::of(state))?;
+    let share = Share::of(state);
+    let mut root = tree(editor, session, &state.layout(), share, wanted)?;
     if let Some((window, size)) = state.floating() {
-        let over = tree(editor, session, &Layout::Window(window), Share::of(state))?;
+        let layout = Layout::Window(window);
+        let over = tree(editor, session, &layout, share, wanted)?;
         let share = Value::Integer(i64::from(size));
         root = Element::Node(Node {
             kind: FLOAT.to_owned(),
@@ -512,7 +551,46 @@ fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
         start: (start - range.start) as u64,
         text: text.slice(start..end).expect("within the line"),
         cut: end < range.end,
+        continues: false,
     }
+}
+
+/// The rows of a window that wraps its lines, from the one at `top`, and the part of
+/// each line they are of, which is what rules of font lock are matched against.
+fn wrapped(
+    rows: Rows<'_>,
+    top: usize,
+    most: usize,
+    head: usize,
+    line_bytes: usize,
+) -> (Vec<Line>, Vec<Line>) {
+    let text = rows.text;
+    let (mut shown, mut whole) = (Vec::new(), Vec::new());
+    let mut line = text.line_of(top);
+    while shown.len() < most && line < text.line_count() {
+        let range = text.line_range(line);
+        let starts = rows.of(line);
+        // A line too long to be parted is shown as it is where none are wrapped.
+        if range.len() > WRAPPED_BYTES {
+            shown.push(part(text, line, head, line_bytes));
+        } else {
+            let ends = starts.iter().skip(1).copied().chain([range.end]);
+            let found = starts.iter().zip(ends).enumerate();
+            let found = found
+                .filter(|&(_, (_, end))| end > top || end == range.end)
+                .take(most - shown.len())
+                .map(|(index, (&start, end))| Line {
+                    start: (start - range.start) as u64,
+                    text: text.slice(start..end).expect("a row of the line"),
+                    cut: false,
+                    continues: index > 0,
+                });
+            shown.extend(found);
+        }
+        whole.push(part(text, line, head, line_bytes));
+        line += 1;
+    }
+    (shown, whole)
 }
 
 #[cfg(test)]
@@ -562,6 +640,7 @@ mod tests {
                 .map(|&(kind, version)| (kind.to_owned(), version))
                 .collect(),
             style: false,
+            clipboard: false,
         }
     }
 
@@ -599,6 +678,7 @@ mod tests {
             elements: vec!["label".to_owned()],
             versions: BTreeMap::new(),
             style: false,
+            clipboard: false,
         };
         assert!(can.draws("label", 1));
         assert!(!can.draws("label", 2));

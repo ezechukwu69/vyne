@@ -3,6 +3,7 @@
 // Each test program uses a different part of this.
 #![allow(dead_code)]
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -65,6 +66,18 @@ impl Server {
         for effect in self.editor.handle(event) {
             match effect {
                 Effect::RunScript(call) => self.scripts.run(*call),
+                Effect::RunBeside(call) => self.scripts.run_beside(*call),
+                Effect::MatchLines {
+                    request,
+                    name,
+                    lines,
+                } => self.scripts.match_lines(request, name, lines),
+                Effect::MatchStyle {
+                    request,
+                    name,
+                    query,
+                    candidates,
+                } => self.scripts.match_style(request, name, query, candidates),
                 Effect::InterruptScript { ticket } => self.scripts.interrupt(ticket),
                 Effect::Message { session, text } => self.said.push((session, text)),
                 // Searching is done here and now.
@@ -98,6 +111,13 @@ impl Server {
                 other => self.asked.push(other),
             }
         }
+    }
+
+    /// Takes one report, waiting for it, which a run beside typing sends in its own
+    /// time.
+    pub fn next_report(&mut self) {
+        let report = self.reports.recv_timeout(LIMIT).expect("a script answers");
+        self.send(report);
     }
 
     /// Takes reports until no session waits for a script.
@@ -184,6 +204,58 @@ impl Server {
     }
 }
 
+/// A directory with files that each hold their first name, removed afterwards.
+pub struct Directory(pub PathBuf);
+
+impl Directory {
+    pub fn with(test: &str, files: &[&str]) -> Self {
+        let name = format!("vyne-{}-{test}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        let directory = Self(fs::canonicalize(path).unwrap());
+        for file in files {
+            let path = directory.0.join(file);
+            fs::create_dir_all(path.parent().expect("it is inside")).unwrap();
+            fs::write(path, file).unwrap();
+        }
+        directory
+    }
+
+    /// The names there are, each with what it holds.
+    pub fn holds(&self) -> Vec<String> {
+        let mut found: Vec<String> = fs::read_dir(&self.0)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let held = fs::read_to_string(entry.path()).unwrap_or_default();
+                format!("{}={held}", entry.file_name().display())
+            })
+            .collect();
+        found.sort();
+        found
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Takes what tasks report until this is so.
+pub fn until(s: &mut Server, done: impl Fn(&Server) -> bool) {
+    s.settle();
+    while !done(s) {
+        s.next_report();
+        s.settle();
+    }
+}
+
+pub fn said(s: &mut Server, wanted: &str) {
+    let heard = s.heard();
+    assert!(heard.iter().any(|line| line.contains(wanted)), "{heard:?}");
+}
+
 /// Opens a file for a session, answering the read, if one is needed, with
 /// `contents`.
 pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
@@ -202,9 +274,14 @@ pub fn open_with(
         session,
         path: path.into(),
     });
-    let request = match effects[..] {
+    // A search under way may ask for more of itself at the same time.
+    let asked: Vec<&Effect> = effects
+        .iter()
+        .filter(|effect| !matches!(effect, Effect::Search(_)))
+        .collect();
+    let request = match asked[..] {
         [] => return,
-        [Effect::ReadFile { request, .. }] => request,
+        [&Effect::ReadFile { request, .. }] => request,
         _ => panic!("{effects:?}"),
     };
     let (text, format) = decode(contents.as_bytes()).unwrap();

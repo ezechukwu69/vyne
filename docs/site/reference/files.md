@@ -2,6 +2,20 @@
 
 # Scheme functions: files
 
+## `apply-file-changes`
+
+```scheme
+(apply-file-changes number changes)
+```
+
+Make changes to the files of a listing, as check-file-changes describes them, and return a list of each name and what went wrong with it, empty if nothing did. Deleting is for good, and removes a directory with everything in it. Nothing is written over. Only the latest listing of a directory can be applied, and only once; no changes do nothing. It changes the disk: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(apply-file-changes (car (list-directory "/")) (list))
+```
+
 ## `buffer-directory`
 
 ```scheme
@@ -16,6 +30,34 @@ Example:
 (buffer-directory cx)
 ```
 
+## `check-file-changes`
+
+```scheme
+(check-file-changes number changes)
+```
+
+Return what stands in the way of changes to the files of a listing, as lists of a name, empty for the changes as a whole, and what is wrong. Each change is a list of move, copy, delete or create, a name, and the full path to move or copy to, which is empty for the other two. The name is in the listing, or for create is that of an empty file to make in the directory, or of a directory if it ends in /. Changes of one kind only can be made together. Nothing is changed.
+
+Example:
+
+```scheme
+(check-file-changes (car (list-directory "/")) (list (list "delete" "no-such-name" "")))
+```
+
+## `default-directory`
+
+```scheme
+(default-directory cx)
+```
+
+Return the directory file names are asked in, ending with /: the one a directory listing shows, the one at the cursor in the explorer, and otherwise that of the buffer's file, as buffer-directory says.
+
+Example:
+
+```scheme
+(default-directory cx)
+```
+
 ## `discard-recovery!`
 
 ```scheme
@@ -28,6 +70,62 @@ Example:
 
 ```scheme
 (discard-recovery! cx)
+```
+
+## `ignored-entries`
+
+```scheme
+(ignored-entries number)
+```
+
+Return the names of a listing that the .gitignore files from the top of its repository down to it leave out, or none outside a repository. git's global excludes and .git/info/exclude are not read.
+
+Example:
+
+```scheme
+(ignored-entries (car (list-directory "/")))
+```
+
+## `list-directory`
+
+```scheme
+(list-directory path)
+```
+
+Return a new listing of the directory at a full path, as a list of its number and of how many names it leaves out because they are not UTF-8. It reads the disk: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(list-directory "/")
+```
+
+## `listing-entries`
+
+```scheme
+(listing-entries number)
+```
+
+Return the entries of a listing, by name, each as a list of: the name; file, directory, link or other; the mode as ls writes it; the size in bytes; the size said; how long ago it changed; where a link leads, or an empty string; and the name as one line can show it.
+
+Example:
+
+```scheme
+(listing-entries (car (list-directory "/")))
+```
+
+## `listing-entry`
+
+```scheme
+(listing-entry number index)
+```
+
+Return the entry of a listing at an index counted from zero, as listing-entries gives it, or #f if there is none there.
+
+Example:
+
+```scheme
+(listing-entry (car (list-directory "/")) 0)
 ```
 
 ## `open-file!`
@@ -112,6 +210,20 @@ Example:
 
 ```scheme
 (begin (open-file! cx "/etc/hosts") (show-at-line! cx 2))
+```
+
+## `watch-directories!`
+
+```scheme
+(watch-directories! cx name paths)
+```
+
+Watch the directories at these full paths for the buffer of a name, in place of those it watched; none stops watching. When a file is added to one, removed from it or renamed, directory-changed-hook runs while a window shows the buffer, or when one next does, and hook-data gives the buffer's name and the directory. Changes to what is in a file are not told. The buffer must be there once the command's text has been set.
+
+Example:
+
+```scheme
+(begin (set-buffer-text! cx "*list*" "") (watch-directories! cx "*list*" (list "/")))
 ```
 
 ## `write-file!`

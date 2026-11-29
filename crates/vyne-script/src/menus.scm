@@ -66,18 +66,19 @@
             "menus"
             "keys description name"
             "Return a menu entry that goes to the menu of a name. DEL there comes back."
-            "(menu-submenu \"h\" \"Help\" \"help-menu\")")
+            "(menu-submenu \"h\" \"Help\" 'help-menu)")
 
 (define (menu-submenu keys description name)
-  (%make-entry "submenu" keys description name))
+  (%make-entry "submenu" keys description (%name name)))
 
 (%document! "define-menu"
             "menus"
             "name title description groups"
             "Define a menu, or replace the one of its name, with the command of its name that opens it, which is returned. Each group is a list of a heading and then its entries, made with menu-switch, menu-option, menu-action and menu-submenu. In every menu ? shows what the next key chosen is, DEL goes back from a submenu, and C-g leaves."
-            "(define-menu \"greet-menu\" \"Greet\" \"Choose a greeting.\"\n  (list (list \"How\"\n              (menu-switch \"- l\" \"Loudly\" \"loud\")\n              (menu-action \"g\" \"Greet\"\n                (lambda (cx arguments)\n                  (message! cx (if (null? arguments) \"hello\" \"HELLO\")))))))")
+            "(define-menu 'greet-menu \"Greet\" \"Choose a greeting.\"\n  (list (list \"How\"\n              (menu-switch \"- l\" \"Loudly\" \"loud\")\n              (menu-action \"g\" \"Greet\"\n                (lambda (cx arguments)\n                  (message! cx (if (null? arguments) \"hello\" \"HELLO\")))))))")
 
-(define (define-menu name title description groups)
+(define (define-menu given title description groups)
+  (define name (%name given))
   (%check-groups groups)
   (set! %menus (hash-insert %menus name (list title groups)))
   (define-command name "menus" description (%typed-command name)
@@ -87,9 +88,10 @@
             "menus"
             "name heading entry"
             "Add an entry to the menu of a name, under a heading, which is added if the menu has none of it. An entry of the same keys there is replaced. A menu there is none of is an error."
-            "(add-menu-entry! \"help-menu\" \"Find\"\n  (menu-action \"u\" \"Undo\" (lambda (cx arguments) (undo! cx))))")
+            "(add-menu-entry! 'help-menu \"Find\"\n  (menu-action \"u\" \"Undo\" (lambda (cx arguments) (undo! cx))))")
 
-(define (add-menu-entry! name heading entry)
+(define (add-menu-entry! given heading entry)
+  (define name (%name given))
   (define menu (hash-try-get %menus name))
   (if menu
       (let* ([others (lambda (entries)

@@ -2,6 +2,20 @@
 
 # Scheme functions: windows
 
+## `current-window`
+
+```scheme
+(current-window cx)
+```
+
+Return the number of the window that had the keyboard when the command began.
+
+Example:
+
+```scheme
+(current-window cx)
+```
+
 ## `delete-other-windows!`
 
 ```scheme
@@ -41,7 +55,7 @@ Declare where buffers are shown, in place of the rule of the same name, or befor
 Example:
 
 ```scheme
-(display-rule! "help-below" (list "name" "*help*") (list "split-below") 30 #f)
+(display-rule! 'help-below (list 'name "*help*") (list 'split-below) 30 #f)
 ```
 
 ## `last-command-recentered`
@@ -125,7 +139,35 @@ Remove the display rule of a name. If there is none, nothing happens.
 Example:
 
 ```scheme
-(remove-display-rule! "help-below")
+(remove-display-rule! 'help-below)
+```
+
+## `resize-window!`
+
+```scheme
+(resize-window! cx side amount)
+```
+
+Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: "below" counts lines of height, and "right" percent of the width the two share. Panels and popups cannot be resized, and each part keeps some room.
+
+Example:
+
+```scheme
+(begin (split-window! cx "below") (resize-window! cx "below" 3))
+```
+
+## `select-window!`
+
+```scheme
+(select-window! cx window)
+```
+
+Give the keyboard to the window of a number after the command ends. If there is no such window by then, there is a message.
+
+Example:
+
+```scheme
+(select-window! cx (car (window-ids cx)))
 ```
 
 ## `show-cursor-at!`
@@ -182,6 +224,48 @@ Example:
 
 ```scheme
 (begin (use-other-window! cx) (display-buffer cx "*messages*"))
+```
+
+## `window-buffer`
+
+```scheme
+(window-buffer cx window)
+```
+
+Return the name of the buffer a window showed when the command began, or #f if there is no window of that number.
+
+Example:
+
+```scheme
+(window-buffer cx (current-window cx))
+```
+
+## `window-height`
+
+```scheme
+(window-height cx window)
+```
+
+Return the lines of text a window showed when the command began, or #f if there is no window of that number.
+
+Example:
+
+```scheme
+(window-height cx (current-window cx))
+```
+
+## `window-ids`
+
+```scheme
+(window-ids cx)
+```
+
+Return the numbers of the windows as the command began, left to right and top to bottom, then a floating popup.
+
+Example:
+
+```scheme
+(length (window-ids cx))
 ```
 
 ## `window-lines`

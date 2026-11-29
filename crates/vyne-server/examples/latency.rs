@@ -6,8 +6,9 @@
 //!
 //! The scenarios are `quiet`, `acyclic` and `cyclic` (a second Scheme thread making
 //! that kind of garbage beside 100,000 live values), `tasks` (three tasks making cyclic
-//! garbage beside the same values) and `stalled` (a file read that never ends, and
-//! another session's command that never ends). Results are recorded in
+//! garbage beside the same values), `hooks` (hooks that follow typing, each making the
+//! same garbage and saying so) and `stalled` (a file read that never ends, and another
+//! session's command that never ends). Results are recorded in
 //! `docs/decisions/0009-features-in-scheme.md`.
 //!
 //! The scenario `commands` instead times Vyne's own heavier commands, run one after
@@ -79,6 +80,17 @@ const TASKS: &str = r#"
 (bind-key "C-j" "start-garbage")
 "#;
 
+/// Hooks that run beside the typing, each saying that it ran.
+const HOOKS: &str = r#"
+(define (churn n)
+  (when (> n 0)
+    (let ([b (box n)]) (set-box! b b))
+    (churn (- n 1))))
+(define (follow cx) (churn 10000) (message! cx "ran"))
+(add-hook! 'text-changed-hook 'measure follow)
+(add-hook! 'cursor-moved-hook 'measure follow)
+"#;
+
 /// A file of ten thousand lines, and one that never arrives.
 struct Files;
 
@@ -104,6 +116,8 @@ impl FileStore for Files {
 
 struct Typist {
     client: Client,
+    /// Messages received, which tell how often a hook ran.
+    said: usize,
 }
 
 impl Typist {
@@ -111,7 +125,7 @@ impl Typist {
         let (ours, theirs) = UnixStream::pair()?;
         server.connect(theirs)?;
         let client = Client::greet(ours, Attach::New, Capabilities::default())?;
-        Ok(Self { client })
+        Ok(Self { client, said: 0 })
     }
 
     /// Sends a request and waits for the view that `done` accepts.
@@ -128,7 +142,8 @@ impl Typist {
                     return Ok(started.elapsed());
                 }
                 // Quitting a prompt says so.
-                ServerMessage::View(_) | ServerMessage::Message { .. } => {}
+                ServerMessage::View(_) => {}
+                ServerMessage::Message { .. } => self.said += 1,
                 other => return Err(format!("{other:?}").into()),
             }
         }
@@ -193,7 +208,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
         "tasks" => TASKS,
-        _ => return Err("scenarios: quiet, acyclic, cyclic, tasks, stalled, commands".into()),
+        "hooks" => HOOKS,
+        _ => {
+            return Err(
+                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands".into(),
+            );
+        }
     };
     let server = Server::start(Options {
         files: Arc::new(Files),
@@ -246,6 +266,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         // Lines stay of ordinary length.
         typist.press("RET")?;
+    }
+    if scenario == "hooks" {
+        println!("hooks said {} times that they ran", typist.said);
     }
     report(&scenario, "Rust helper", helper);
     if !stalled {

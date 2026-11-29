@@ -1,0 +1,467 @@
+# What version 1 of Vyne's Scheme interface keeps. Names are only added.
+# See docs/decisions/0012-api-stability.md.
+command apropos
+command apropos-command
+command backward-char
+command backward-kill-word
+command backward-word
+command beginning-of-buffer
+command capitalize-word
+command delete-backward-char
+command delete-char
+command delete-other-windows
+command delete-window
+command describe-bindings
+command describe-call
+command describe-command
+command describe-function
+command describe-key
+command describe-mode
+command describe-symbol-at-point
+command describe-variable
+command digit-argument
+command dired
+command dired-do-copy
+command dired-do-delete
+command dired-do-flagged-delete
+command dired-do-rename
+command dired-find-file
+command dired-find-file-other-window
+command dired-flag-file-deletion
+command dired-mark
+command dired-mode
+command dired-next-line
+command dired-other-window
+command dired-previous-line
+command dired-revert
+command dired-toggle-marks
+command dired-unmark
+command dired-unmark-all-marks
+command dired-unmark-backward
+command dired-up-directory
+command discard-recovery-data
+command downcase-region
+command downcase-word
+command end-of-buffer
+command enlarge-window
+command enlarge-window-horizontally
+command eval-buffer
+command eval-expression
+command eval-region
+command exchange-point-and-mark
+command execute-extended-command
+command explorer
+command explorer-add
+command explorer-close-folder
+command explorer-collapse-all
+command explorer-copy
+command explorer-copy-path
+command explorer-delete
+command explorer-filter
+command explorer-mode
+command explorer-move
+command explorer-open
+command explorer-paste
+command explorer-rename
+command explorer-revert
+command explorer-set-root
+command explorer-toggle-hidden
+command explorer-toggle-ignored
+command explorer-up
+command find-directory
+command find-file
+command find-file-other-window
+command forget-history
+command forward-char
+command forward-word
+command fundamental-mode
+command goto-line
+command help-back
+command help-follow
+command help-forward
+command help-menu
+command help-mode
+command help-open-source
+command help-quit
+command help-source
+command history-order-mode
+command import-zed-theme
+command insert-tab
+command isearch-backward
+command isearch-backward-regexp
+command isearch-delete-char
+command isearch-exit
+command isearch-forward
+command isearch-forward-regexp
+command isearch-ring-advance
+command isearch-ring-retreat
+command isearch-toggle-case-fold
+command isearch-toggle-regexp
+command keyboard-quit
+command kill-buffer
+command kill-line
+command kill-region
+command kill-ring-save
+command kill-word
+command load-theme
+command mark-whole-buffer
+command minibuffer-accept
+command minibuffer-accept-input
+command minibuffer-backward-delete
+command minibuffer-cycle-matching
+command minibuffer-export
+command minibuffer-insert-candidate
+command minibuffer-next-answer
+command minibuffer-next-candidate
+command minibuffer-previous-answer
+command minibuffer-previous-candidate
+command minibuffer-toggle-history-order
+command move-beginning-of-line
+command move-end-of-line
+command negative-argument
+command newline
+command next-buffer
+command next-line
+command next-popup
+command other-window
+command previous-buffer
+command previous-line
+command quit-window
+command recenter-top-bottom
+command recover-this-file
+command rust-mode
+command save-buffer
+command save-buffer-anyway
+command save-buffers-kill-client
+command save-some-buffers
+command scheme-mode
+command scroll-down-command
+command scroll-up-command
+command self-insert-command
+command set-mark-command
+command shrink-window-horizontally
+command split-window-below
+command split-window-right
+command switch-to-buffer
+command switch-to-buffer-other-window
+command text-mode
+command text-scale-decrease
+command text-scale-increase
+command text-scale-reset
+command toggle-popup
+command transpose-chars
+command transpose-words
+command undo
+command undo-redo
+command universal-argument
+command upcase-region
+command upcase-word
+command view-echo-area-messages
+command wdired-abort-changes
+command wdired-change-to-wdired-mode
+command wdired-finish-edit
+command wdired-mode
+command write-file
+command yank
+command yank-pop
+face accent
+face bg
+face border
+face comment
+face current-line
+face cursor
+face diff-added
+face diff-added-word
+face diff-removed
+face diff-removed-word
+face error
+face function
+face info
+face isearch
+face key
+face keyword
+face lazy-highlight
+face link
+face mention
+face menu
+face menu-selected
+face merge-base
+face merge-ours
+face merge-theirs
+face muted
+face number
+face prompt
+face raised
+face selection
+face string
+face subtle
+face success
+face surface
+face text
+face type
+face warning
+function (accept-candidate! cx)
+function (accept-input! cx)
+function (add-hook! hook name procedure)
+function (add-menu-entry! name heading entry)
+function (apply-file-changes number changes)
+function (bind-key keys command)
+function (bind-key-in keymap keys command)
+function (buffer-directory cx)
+function (buffer-file cx id)
+function (buffer-id cx name)
+function (buffer-modified? cx id)
+function (buffer-name cx)
+function (buffer-name-of cx id)
+function (buffer-names cx)
+function (buffer-path cx)
+function (buffer-setting cx name)
+function (buffer-size cx)
+function (buffer-size-of cx id)
+function (buffer-substring cx start end)
+function (buffer-substring-of cx id start end)
+function (buffer-version cx id)
+function (called-name cx)
+function (cancel-task! cx id)
+function (capitalized cx text)
+function (changed-lines before after)
+function (check-file-changes number changes)
+function (close-prompt! cx)
+function (command-category cx name)
+function (command-data cx)
+function (command-documentation cx name)
+function (command-keys cx name)
+function (command-list cx)
+function (command-name cx)
+function (command-names cx)
+function (command-reads-clipboard! name)
+function (copy! cx pieces)
+function (current-window cx)
+function (default-directory cx)
+function (define-command name category description example procedure)
+function (define-documented (name . arguments) category description example body ...)
+function (define-face name . attributes)
+function (define-helper-command name helper category description example interactive)
+function (define-interactive name category description example readers procedure)
+function (define-major-mode name title description files)
+function (define-matching-style name procedure)
+function (define-menu name title description groups)
+function (define-minor-mode name title description)
+function (define-setting name value)
+function (define-theme name appearance faces)
+function (definition-place name)
+function (definition-source name)
+function (delete-other-windows! cx)
+function (delete-window! cx)
+function (derive-theme name base faces)
+function (discard-buffer! cx id version)
+function (discard-recovery! cx)
+function (disconnect! cx)
+function (display-buffer cx name)
+function (display-buffer-function)
+function (display-rule! name match places size focus)
+function (document-setting! name description)
+function (documentation-source! mode entries)
+function (evaluate! cx code)
+function (file-mode! pattern mode)
+function (font-lock! name where pattern face . group)
+function (function-documentation name)
+function (function-names)
+function (history-order cx)
+function (hook-data cx)
+function (ignored-entries number)
+function (inhibit-read-only! cx)
+function (key-bindings cx)
+function (keymap-bindings cx name)
+function (kill! cx pieces join)
+function (kill-buffer! cx id)
+function (kill-ring-length cx)
+function (kill-ring-ref cx back)
+function (last-command-killed? cx)
+function (last-command-recentered cx)
+function (last-command-yanked cx)
+function (line-at cx position)
+function (line-count cx)
+function (line-end cx line)
+function (line-start cx line)
+function (list-directory path)
+function (listing-entries number)
+function (listing-entry number index)
+function (major-mode cx)
+function (mark cx)
+function (mark-active? cx)
+function (matching-style cx)
+function (menu-action keys description procedure)
+function (menu-option keys description argument)
+function (menu-submenu keys description name)
+function (menu-switch keys description argument)
+function (message! cx text)
+function (minor-modes cx)
+function (next-grapheme cx position)
+function (next-popup! cx)
+function (next-word cx position)
+function (open-file! cx path)
+function (other-window! cx count)
+function (plain-prefix-argument? cx)
+function (pop-mark! cx)
+function (prefix-argument cx)
+function (preview-themes! cx)
+function (previous-grapheme cx position)
+function (previous-word cx position)
+function (primary-selection cx)
+function (prompt! cx label command candidates)
+function (prompt-answer cx)
+function (prompt-candidates cx)
+function (prompt-command cx)
+function (prompt-file! cx label command initial)
+function (prompt-for-file? cx)
+function (prompt-selected cx)
+function (prompt-text! cx label command initial)
+function (prompt-with-data! cx label command candidates data)
+function (push-mark! cx positions)
+function (quit-window! cx)
+function (read-buffer label)
+function (read-choice label choices)
+function (read-file label)
+function (read-key-sequence! cx command)
+function (read-number label)
+function (read-text label)
+function (recentered! cx step)
+function (recover! cx)
+function (redo! cx)
+function (refresh-buffer-text! cx name text)
+function (refresh-buffer-text-at! cx name text line)
+function (remove-display-rule! name)
+function (remove-font-lock! name)
+function (remove-hook! hook name)
+function (replace! cx start end text)
+function (resize-window! cx side amount)
+function (run-command! cx name)
+function (run-hooks! cx hook)
+function (running-tasks)
+function (save! cx)
+function (save-anyway! cx)
+function (save-buffer-by-id! cx id)
+function (search-regexp cx id pattern from)
+function (search-text cx id text from)
+function (select! cx selections primary)
+function (select-candidate! cx index)
+function (select-window! cx window)
+function (selections cx)
+function (set-buffer-read-only! cx on)
+function (set-buffer-text! cx name text)
+function (set-display-buffer-function! procedure)
+function (set-face! name . attributes)
+function (set-history-order! cx on)
+function (set-major-mode! cx name)
+function (set-mark! cx positions)
+function (set-mark-active! cx active)
+function (set-matching-style! cx name)
+function (set-minor-mode! cx name on)
+function (set-setting! name value)
+function (set-setting-for! where name value)
+function (setting name)
+function (setting-documentation name)
+function (setting-names)
+function (show-at-line! cx line)
+function (show-cursor-at! cx line)
+function (show-documentation! cx text)
+function (show-previous-buffer! cx)
+function (split-window! cx side)
+function (start-task! cx name command procedure)
+function (text-size cx text)
+function (theme-names)
+function (toggle-minor-mode! cx name)
+function (toggle-popup! cx)
+function (typed-text cx)
+function (undo! cx)
+function (unset-setting-for! where name)
+function (use-other-window! cx)
+function (vyne-api-version)
+function (vyne-source file)
+function (watch-directories! cx name paths)
+function (window-buffer cx window)
+function (window-height cx window)
+function (window-ids cx)
+function (window-lines cx)
+function (write-file! cx path command)
+function (write-file-anyway! cx path)
+function (yanked! cx back)
+hook <mode>-exit-hook
+hook <mode>-hook
+hook before-save-hook
+hook buffer-killed-hook
+hook buffer-switched-hook
+hook cursor-moved-hook
+hook directory-changed-hook
+hook file-opened-hook
+hook file-saved-hook
+hook idle-hook
+hook isearch-exit-hook
+hook isearch-hook
+hook minibuffer-exit-hook
+hook minibuffer-hook
+hook post-command-hook
+hook session-started-hook
+hook text-changed-hook
+hook universal-argument-exit-hook
+hook universal-argument-hook
+mode dired-mode major
+mode explorer-mode major
+mode fundamental-mode major
+mode help-mode major
+mode isearch input
+mode minibuffer input
+mode rust-mode major
+mode scheme-mode major
+mode text-mode major
+mode universal-argument input
+mode wdired-mode major
+setting border-width integer
+setting candidate-rows integer
+setting clipboard boolean
+setting cursor-blink boolean
+setting cursor-shape string
+setting cursorline string
+setting cursorline-unfocused boolean
+setting directory-view string
+setting documentation-at-cursor boolean
+setting explorer-follow boolean
+setting font-fallbacks string
+setting font-family string
+setting font-features string
+setting font-size integer
+setting font-style string
+setting font-weight integer
+setting history-order boolean
+setting indent-guides integer
+setting interface-font-family string
+setting interface-font-size integer
+setting keep-server-running boolean
+setting ligatures boolean
+setting line-height integer
+setting line-numbers string
+setting matching-style string
+setting menu-row-height integer
+setting message-area-height integer
+setting popup-radius integer
+setting prompt-position string
+setting save-history boolean
+setting scroll-margin integer
+setting scrollbar boolean
+setting show-whitespace boolean
+setting spacing integer
+setting status-line-height integer
+setting text-rendering string
+setting text-scale integer
+setting theme-dark string
+setting theme-light string
+setting title-bar boolean
+setting which-key boolean
+setting which-key-delay integer
+setting window-blur boolean
+setting window-height integer
+setting window-opacity integer
+setting window-padding integer
+setting window-width integer
+setting wrap boolean

@@ -82,6 +82,21 @@ pub enum WindowAction {
     TogglePopup,
     /// Bring up the popup after the one that is up.
     CyclePopup,
+    /// Move the focus to the window of this number.
+    Select(WindowId),
+    /// Give the window with the focus more room, or less if negative, from the
+    /// nearest part beside it that way: lines below, and a percent to the right.
+    Resize(Divide, i64),
+}
+
+/// What a script is told of one of the windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowState {
+    pub id: WindowId,
+    pub buffer: BufferId,
+    /// The lines of text it shows.
+    pub rows: usize,
+    pub focused: bool,
 }
 
 /// How a session's room is divided among its windows.
@@ -171,6 +186,66 @@ impl Layout {
         let heir = rest.windows().first().copied();
         *self = rest;
         heir
+    }
+
+    /// The lines these windows take up, going by what each shows.
+    fn lines(&self, rows: &impl Fn(WindowId) -> usize) -> usize {
+        match self {
+            Layout::Window(id) => rows(*id),
+            Layout::Split {
+                divide,
+                first,
+                second,
+                ..
+            } => match divide {
+                Divide::Right => first.lines(rows),
+                Divide::Below => first.lines(rows) + STATUS + second.lines(rows),
+            },
+        }
+    }
+
+    /// Moves the nearest division that runs the way `wanted` says and has the window
+    /// on one side, so that the window's side gets `by` more. Returns whether there
+    /// is such a division.
+    fn resize(
+        &mut self,
+        id: WindowId,
+        wanted: Divide,
+        by: i64,
+        rows: &impl Fn(WindowId) -> usize,
+    ) -> bool {
+        let lines = self.lines(rows);
+        let Layout::Split {
+            divide,
+            share,
+            first,
+            second,
+        } = self
+        else {
+            return false;
+        };
+        let in_second = second.windows().contains(&id);
+        let child = if in_second { &mut *second } else { &mut *first };
+        if child.resize(id, wanted, by, rows) {
+            return true;
+        }
+        if *divide != wanted || !child.windows().contains(&id) {
+            return false;
+        }
+        // What the second part gains is what the first loses.
+        let by = if in_second { by } else { by.saturating_neg() };
+        *share = match wanted {
+            Divide::Right => i64::from(*share).saturating_add(by).clamp(5, 95) as u8,
+            Divide::Below => {
+                let shared = lines.saturating_sub(STATUS).max(1);
+                let least = LEAST.min(shared / 2) as i64;
+                let below = second.lines(rows) as i64;
+                let below = below.saturating_add(by).clamp(least, shared as i64 - least);
+                // The least percent that comes to that many lines.
+                (below as usize * 100).div_ceil(shared).min(100) as u8
+            }
+        };
+        true
     }
 
     /// Says how many lines of text each window shows, of `rows` in all. A window
@@ -338,6 +413,8 @@ impl Editor {
             }
             WindowAction::TogglePopup => self.toggle_popup(session),
             WindowAction::CyclePopup => self.cycle_popup(session),
+            WindowAction::Select(id) => self.select_window(session, id),
+            WindowAction::Resize(divide, by) => self.resize_window(session, divide, by),
             WindowAction::Delete => self.delete_window(session),
             WindowAction::DeleteOthers => self.delete_other_windows(session),
             WindowAction::Other(steps) => {
@@ -485,6 +562,7 @@ impl Editor {
             mark: ViewId(self.next_view + 3),
             buffer: old.buffer,
             rows: old.rows,
+            columns: old.columns,
             offsets: old.offsets.clone(),
             goal: None,
             mark_active: false,
@@ -652,6 +730,63 @@ impl Editor {
         self.leave_for(session, order[there as usize]);
     }
 
+    fn select_window(&mut self, session: SessionId, id: WindowId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        if !state.order().contains(&id) {
+            return Err("There is no such window");
+        }
+        self.leave_for(session, id);
+        Ok(())
+    }
+
+    fn resize_window(
+        &mut self,
+        session: SessionId,
+        divide: Divide,
+        by: i64,
+    ) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        let id = state.window.id;
+        if state.is_aside(id) {
+            return Err("A panel or popup cannot be resized");
+        }
+        let shares: Vec<(WindowId, usize)> = state
+            .windows()
+            .map(|window| (window.id, window.rows))
+            .collect();
+        let rows = |id| {
+            let found = shares.iter().find(|share| share.0 == id);
+            found.map_or(1, |share| share.1)
+        };
+        if !state.layout.resize(id, divide, by, &rows) {
+            return Err("No window beside this one to take room from");
+        }
+        self.arrange(session);
+        Ok(())
+    }
+
+    /// What a script is told of a session's windows, in the order the focus goes
+    /// round them.
+    pub(super) fn window_states(&self, session: SessionId) -> Vec<WindowState> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Vec::new();
+        };
+        let found = |id| state.windows().find(|window| window.id == id);
+        let order = state.order().into_iter().filter_map(found);
+        order
+            .map(|window| WindowState {
+                id: window.id,
+                buffer: window.buffer,
+                rows: window.rows,
+                focused: window.id == state.window.id,
+            })
+            .collect()
+    }
+
     /// Gives a window the focus as the user chose it, which ends the keys typed of a
     /// sequence and anything else begun in the window left.
     pub(super) fn focus_window(&mut self, session: SessionId, id: WindowId) {
@@ -751,6 +886,33 @@ mod tests {
         let mut layout = window(1);
         layout.split(WindowId(1), Divide::Below, 99, WindowId(2));
         assert_eq!(shares(&layout, 21), [2, 18]);
+    }
+
+    #[test]
+    fn resizing_moves_the_nearest_division_and_stops_at_the_least() {
+        let mut layout = window(1);
+        layout.split(WindowId(1), Divide::Below, HALF, WindowId(2));
+        let rows = |layout: &Layout, total| {
+            let mut found = BTreeMap::new();
+            layout.arrange(total, &mut |id, rows| {
+                found.insert(id, rows);
+            });
+            found
+        };
+        for (id, by, expected) in [
+            (1, 3, [23, 16]),
+            (2, 1, [22, 17]),
+            (1, -100, [2, 37]),
+            (1, 100, [37, 2]),
+        ] {
+            let shown = rows(&layout, 40);
+            assert!(layout.resize(WindowId(id), Divide::Below, by, &|id| shown[&id]));
+            assert_eq!(
+                rows(&layout, 40).into_values().collect::<Vec<_>>(),
+                expected
+            );
+        }
+        assert!(!layout.resize(WindowId(1), Divide::Right, 1, &|_| 1));
     }
 
     #[test]

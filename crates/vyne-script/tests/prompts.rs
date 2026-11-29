@@ -103,7 +103,7 @@ fn a_command_in_a_prompt_reads_its_candidates_and_the_selection() {
     assert_eq!(s.heard(), ["(() #false)"]);
     list(&mut s);
     s.run("C-j");
-    assert_eq!(s.heard(), [r#"(("/d/same" "/d/sub/") 0)"#]);
+    assert_eq!(s.heard(), [r#"(("/d/same" "/d/sub/") #false)"#]);
     // The buffer has the other session's own view of things.
     s.press(B, "C-j");
     s.settle();
@@ -267,7 +267,7 @@ fn the_user_pages_example_does_what_it_says() {
     // The others are tried in guides.rs.
     let example = examples
         .iter()
-        .find(|code| code.contains("\"minibuffer-insert-candidate\""))
+        .find(|code| code.contains("'minibuffer-insert-candidate"))
         .expect("the page has it");
     let mut s = server();
     s.eval(example).unwrap();
@@ -309,14 +309,17 @@ fn the_user_pages_example_does_what_it_says() {
     assert_eq!(s.editor.session(A).unwrap().prompt().unwrap().cursor(), 5);
 }
 
-/// The five keys of a prompt, written in Scheme.
+/// The six keys of a prompt, written in Scheme.
 const IN_SCHEME: &str = r#"
 (define (again name procedure)
   (define-command name "prompts" "A key of a prompt, in Scheme." "C-g" procedure))
 (define (step cx by)
   (define at (prompt-selected cx))
-  (if at
-      (select-candidate! cx (modulo (+ at by) (length (prompt-candidates cx))))
+  (define count (length (prompt-candidates cx)))
+  ;; With none selected, down begins at the first and up at the last.
+  (define from (or at (if (> by 0) -1 0)))
+  (if (> count 0)
+      (select-candidate! cx (modulo (+ from by) count))
       #f))
 (again "minibuffer-accept" (lambda (cx) (accept-candidate! cx)))
 (again "minibuffer-accept-input" (lambda (cx) (accept-input! cx)))
@@ -324,13 +327,31 @@ const IN_SCHEME: &str = r#"
 (again "minibuffer-previous-candidate" (lambda (cx) (step cx -1)))
 (again "minibuffer-insert-candidate"
   (lambda (cx)
-    (define at (prompt-selected cx))
+    (define at (or (prompt-selected cx)
+                   (if (null? (prompt-candidates cx)) #f 0)))
     (if at
         (let* ([chosen (list-ref (prompt-candidates cx) at)]
                [end (text-size cx chosen)])
           (replace! cx 0 (buffer-size cx) chosen)
           (select! cx (list (list end end)) 0))
         (message! cx "No match"))))
+(again "minibuffer-backward-delete"
+  (lambda (cx)
+    (define end (list-ref (car (selections cx)) 1))
+    (define before (buffer-substring cx 0 end))
+    ;; The name before a / that ends the text before the cursor.
+    (define parts (split-many before "/"))
+    (define name
+      (if (and (prompt-for-file? cx) (ends-with? before "/"))
+          (list-ref parts (- (length parts) 2))
+          ""))
+    (cond
+      [(equal? end 0) (message! cx "Beginning of buffer")]
+      [else
+       (define last (substring before (- (string-length before) 1) (string-length before)))
+       (define width
+         (if (equal? name "") (text-size cx last) (+ 1 (text-size cx name))))
+       (replace! cx (- end width) end "")])))
 "#;
 
 #[test]
@@ -538,11 +559,11 @@ fn a_prompt_matches_in_the_style_set_chosen_or_cycled_to() {
     s.run("C-c p d o");
     assert!(flex(&s).contains("of []"), "{}", flex(&s));
     s.run("C-g");
-    // A setting that names no style matches by words.
-    s.eval(r#"(set-setting! "matching-style" "nearly")"#)
-        .unwrap();
-    s.run("C-t d o");
-    assert!(flex(&s).contains(r#"of ["undo", "redo"]"#), "{}", flex(&s));
+    // A setting that names no style is refused and changes nothing.
+    let error = s.eval(r#"(set-setting! "matching-style" "nearly")"#);
+    assert!(error.unwrap_err().contains("takes one of words, prefix"));
+    s.run("C-t u d");
+    assert!(flex(&s).contains(r#"of ["undo"]"#), "{}", flex(&s));
 }
 
 #[test]
@@ -786,4 +807,84 @@ fn what_an_earlier_run_kept_is_recalled_and_can_be_forgotten() {
     assert_eq!(offered(&s), ["undo", "redo", "save"]);
     s.run("C-g C-r M-p");
     assert_eq!(input(&s, A), "t");
+}
+
+#[test]
+fn a_directory_in_a_file_prompt_is_taken_as_it_is() {
+    let mut s = server();
+    let open = |s: &mut Server| {
+        s.run("C-g C-o");
+        list(s);
+        s.heard();
+    };
+    // Nothing is selected, so accepting takes the directory.
+    open(&mut s);
+    assert_eq!(selected(&s, A), None);
+    s.run("RET");
+    assert_eq!(s.heard(), ["got /d/"]);
+    // The list is moved into from either end, and TAB completes with the first.
+    open(&mut s);
+    s.run("C-n");
+    assert_eq!(selected(&s, A), Some(0));
+    open(&mut s);
+    s.run("C-p");
+    assert_eq!(selected(&s, A), Some(1));
+    open(&mut s);
+    s.run("TAB");
+    assert_eq!(input(&s, A), "/d/same");
+    // A name typed selects what matches; having gone into it, RET takes it.
+    open(&mut s);
+    s.run("s u RET");
+    assert_eq!(input(&s, A), "/d/sub/");
+    list(&mut s);
+    assert_eq!(selected(&s, A), None);
+    s.run("RET");
+    assert_eq!(s.heard(), ["got /d/sub/"]);
+}
+
+#[test]
+fn backspace_after_a_slash_removes_the_directory_before_it() {
+    let mut s = server();
+    s.run("C-o");
+    s.enter(A, "sub/déjà");
+    let typed = |s: &mut Server, keys: &str| {
+        s.run(keys);
+        input(s, A)
+    };
+    // A name being typed is corrected a character at a time.
+    assert_eq!(typed(&mut s, "DEL"), "/d/sub/déj");
+    assert_eq!(typed(&mut s, "DEL DEL DEL"), "/d/sub/");
+    assert_eq!(typed(&mut s, "DEL"), "/d/");
+    assert_eq!(typed(&mut s, "DEL"), "/");
+    assert_eq!(typed(&mut s, "DEL"), "");
+    // A prompt for something else is not for files.
+    s.run("C-g C-r");
+    s.enter(A, "/x/");
+    assert_eq!(typed(&mut s, "DEL"), "t/x");
+}
+
+#[test]
+fn a_matching_style_that_fails_gives_way_to_words() {
+    let mut s = Server::new();
+    s.eval(
+        "(define-matching-style 'wrong (lambda (typed candidates) (list \"nothing\")))
+         (set-setting! 'matching-style 'wrong)",
+    )
+    .unwrap();
+    s.run("M-x s a v e");
+    while s.editor.session(A).unwrap().prompt().unwrap().is_loading() {
+        s.next_report();
+    }
+    let said = s.heard();
+    assert!(
+        said.iter()
+            .any(|said| said.starts_with("matching style wrong failed: it offered nothing")),
+        "{said:?}"
+    );
+    let prompt = s.editor.session(A).unwrap().prompt().unwrap();
+    assert!(prompt.matches() > 0);
+    // Not a name of Vyne's, and not one nobody defined.
+    let taken = s.eval("(define-matching-style 'words (lambda (typed candidates) candidates))");
+    assert!(taken.is_err());
+    assert!(s.eval("(set-setting! 'matching-style 'nearly)").is_err());
 }

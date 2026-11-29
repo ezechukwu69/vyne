@@ -27,7 +27,7 @@ Bind a key sequence in a keymap other than the global one, to a command given as
 Example:
 
 ```scheme
-(bind-key-in "minibuffer" "C-j" minibuffer-accept)
+(bind-key-in 'minibuffer "C-j" minibuffer-accept)
 ```
 
 ## `read-key-sequence!`

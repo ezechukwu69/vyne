@@ -199,6 +199,12 @@ impl Editor {
         locks.filter(|lock| lock.buffers.holds(open))
     }
 
+    /// What the procedure of a rule of font lock has said of a line, in bytes of it,
+    /// or `None` if it is still to be asked: see [`Event::MatchLines`](super::Event).
+    pub fn font_lock_said(&self, name: &str, line: &str) -> Option<&[std::ops::Range<usize>]> {
+        self.locks.said(name, line)
+    }
+
     /// Whether a window may be given a buffer to fill it, as when the one it showed
     /// is killed: not one that a rule only ever shows elsewhere.
     pub(super) fn may_fill(&self, id: BufferId) -> bool {

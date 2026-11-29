@@ -30,6 +30,20 @@ Example:
 (%add-font-lock! "todo" "any" "" "TODO" "prompt" 0)
 ```
 
+## `%add-font-lock-procedure!`
+
+```scheme
+(%add-font-lock-procedure! name kind value face)
+```
+
+Give the core a rule of font lock whose text a procedure picks out: see font-lock!.
+
+Example:
+
+```scheme
+(%add-font-lock-procedure! "todo" "any" "" "prompt")
+```
+
 ## `%after-recasing`
 
 ```scheme
@@ -214,6 +228,20 @@ Example:
 (%backward? cx)
 ```
 
+## `%beside-data`
+
+```scheme
+(%beside-data cx)
+```
+
+Return what a hook run beside typing is about, or #f outside one.
+
+Example:
+
+```scheme
+(%beside-data cx)
+```
+
 ## `%bind-key!`
 
 ```scheme
@@ -296,6 +324,20 @@ Example:
 
 ```scheme
 (%buffer-modes-page cx)
+```
+
+## `%buffer-setting`
+
+```scheme
+(%buffer-setting cx name)
+```
+
+Return a setting's value in the command's buffer: see buffer-setting.
+
+Example:
+
+```scheme
+(%buffer-setting cx "font-size")
 ```
 
 ## `%built-in`
@@ -539,6 +581,34 @@ Example:
 (%declare-hook! "file-opened-hook")
 ```
 
+## `%declare-input-mode!`
+
+```scheme
+(%declare-input-mode! name title description)
+```
+
+Give the core one of its input modes: see %define-input-mode.
+
+Example:
+
+```scheme
+(%declare-input-mode! "isearch" "Isearch" "Search as you type.")
+```
+
+## `%declare-matching-style!`
+
+```scheme
+(%declare-matching-style! name)
+```
+
+Say that scripts have a matching style of a name, so that settings may take it.
+
+Example:
+
+```scheme
+(%declare-matching-style! "ending")
+```
+
 ## `%declare-mode!`
 
 ```scheme
@@ -567,6 +637,20 @@ Example:
 (%declare-mode-files! "*.conf" "text-mode")
 ```
 
+## `%declare-pasting!`
+
+```scheme
+(%declare-pasting! command)
+```
+
+Tell the core that a command reads the clipboard: see command-reads-clipboard!.
+
+Example:
+
+```scheme
+(%declare-pasting! "yank")
+```
+
 ## `%default-values`
 
 ```scheme
@@ -593,6 +677,20 @@ Example:
 
 ```scheme
 (%define-face! "todo" (list "bold"))
+```
+
+## `%define-input-mode`
+
+```scheme
+(%define-input-mode name title description)
+```
+
+Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch or universal-argument. No other name is taken.
+
+Example:
+
+```scheme
+(%define-input-mode "isearch" "Isearch" "Search as you type.")
 ```
 
 ## `%define-mode`
@@ -665,6 +763,48 @@ Example:
 (%describe-name cx "undo")
 ```
 
+## `%dired-put-away!`
+
+```scheme
+(%dired-put-away! cx)
+```
+
+Close \*file changes\*, once what it listed is done with.
+
+Example:
+
+```scheme
+(%dired-put-away! cx)
+```
+
+## `%dired-want!`
+
+```scheme
+(%dired-want! cx)
+```
+
+Have the directory this session opens next shown as a listing, whatever the setting directory-view says.
+
+Example:
+
+```scheme
+(%dired-want! cx)
+```
+
+## `%dired-wanted?`
+
+```scheme
+(%dired-wanted? cx)
+```
+
+Return whether %dired-want! was called for this session, and forget that it was.
+
+Example:
+
+```scheme
+(%dired-wanted? cx)
+```
+
 ## `%display`
 
 ```scheme
@@ -733,6 +873,34 @@ Example:
 
 ```scheme
 (%entry-help (car (%entries-of "help-menu")))
+```
+
+## `%explorer-directory`
+
+```scheme
+(%explorer-directory cx)
+```
+
+Return the folder at the cursor of the explorer, or #f in any other buffer.
+
+Example:
+
+```scheme
+(%explorer-directory cx)
+```
+
+## `%explorer-set`
+
+```scheme
+(%explorer-set names)
+```
+
+Return a hash holding each of the names.
+
+Example:
+
+```scheme
+(%explorer-set (list "a"))
 ```
 
 ## `%file-to-write`
@@ -861,6 +1029,20 @@ Example:
 (%forget-history! cx)
 ```
 
+## `%forget-listing`
+
+```scheme
+(%forget-listing number)
+```
+
+Let go of a listing of a directory that will not be used. A number that is none does nothing.
+
+Example:
+
+```scheme
+(%forget-listing 0)
+```
+
 ## `%function-page`
 
 ```scheme
@@ -957,6 +1139,20 @@ Example:
 
 ```scheme
 (%history-name "help-menu")
+```
+
+## `%hook-beside!`
+
+```scheme
+(%hook-beside! id hook cx)
+```
+
+Run what is added to a hook that follows typing, as the task of a number.
+
+Example:
+
+```scheme
+(%hook-beside! 1 "idle-hook" cx)
 ```
 
 ## `%hooked`
@@ -1145,6 +1341,20 @@ Example:
 (%kill-words cx 1)
 ```
 
+## `%leave-explorer!`
+
+```scheme
+(%leave-explorer! cx)
+```
+
+Move to another window if the buffer is the explorer.
+
+Example:
+
+```scheme
+(%leave-explorer! cx)
+```
+
 ## `%lines`
 
 ```scheme
@@ -1201,6 +1411,34 @@ Example:
 (%local-value (list "mode" "help-mode"))
 ```
 
+## `%lock-match!`
+
+```scheme
+(%lock-match! id name lines)
+```
+
+Start the task of a number, which asks the procedure of a rule of font lock about some lines.
+
+Example:
+
+```scheme
+(function? %lock-match!)
+```
+
+## `%lock-procedures`
+
+```scheme
+(%lock-procedures)
+```
+
+The procedures of the font lock rules that have one, by the rules' names.
+
+Example:
+
+```scheme
+(hash-keys->list %lock-procedures)
+```
+
 ## `%make-entry`
 
 ```scheme
@@ -1241,6 +1479,34 @@ Example:
 
 ```scheme
 (%matching-rules cx "*scratch*")
+```
+
+## `%matching-style-names`
+
+```scheme
+(%matching-style-names)
+```
+
+The names of the matching styles scripts define, in the order first defined.
+
+Example:
+
+```scheme
+(length %matching-style-names)
+```
+
+## `%matching-styles`
+
+```scheme
+(%matching-styles)
+```
+
+The procedures of the matching styles scripts define, by name.
+
+Example:
+
+```scheme
+(hash-keys->list %matching-styles)
 ```
 
 ## `%mentions?`
@@ -1353,6 +1619,20 @@ Example:
 
 ```scheme
 (%mode-lines cx "text-mode")
+```
+
+## `%name`
+
+```scheme
+(%name name)
+```
+
+Return a name given as a symbol or a string as a string.
+
+Example:
+
+```scheme
+(%name 'line-numbers)
 ```
 
 ## `%name-at-point`
@@ -1837,12 +2117,12 @@ Example:
 (%run-hooks hooks context)
 ```
 
-Run each of these hooks with a command's context. The core asks for this when hooks are due.
+Run each of these hooks, each a list of its name and then what it is about, with a command's context. The core asks for this when hooks are due.
 
 Example:
 
 ```scheme
-(%run-hooks (list "file-opened-hook") cx)
+(%run-hooks (list (list "buffer-killed-hook" "notes.txt" "")) cx)
 ```
 
 ## `%runs`
@@ -1997,6 +2277,21 @@ Example:
 
 ```scheme
 (%set-local-setting! "mode" "help-mode" "line-numbers" "off")
+```
+
+## `%set-matching-style!`
+
+```scheme
+(%set-matching-style! cx name own)
+```
+
+Match a prompt's input in the way named: see set-matching-style!. Own says that a script defined a style of the name.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Colour: " "pick-colour" (list "red"))
+       (%set-matching-style! cx "flex" #f))
 ```
 
 ## `%set-setting!`
@@ -2179,6 +2474,34 @@ Example:
 
 ```scheme
 (hash-keys->list %sources)
+```
+
+## `%stretches`
+
+```scheme
+(%stretches found)
+```
+
+Write the stretches a font lock procedure gave for a line as a string of numbers.
+
+Example:
+
+```scheme
+(%stretches (list (list 0 4) (list 6 9)))
+```
+
+## `%style-match!`
+
+```scheme
+(%style-match! id name query candidates)
+```
+
+Start the task of a number, which asks a matching style which candidates a query matches.
+
+Example:
+
+```scheme
+(function? %style-match!)
 ```
 
 ## `%task-cancel!`
@@ -2375,6 +2698,20 @@ Example:
 
 ```scheme
 (%task-run 0 (lambda () "done"))
+```
+
+## `%task-start!`
+
+```scheme
+(%task-start! id work)
+```
+
+Start the task of a number that has been added, to run a procedure.
+
+Example:
+
+```scheme
+(function? %task-start!)
 ```
 
 ## `%task-stop!`
@@ -2627,4 +2964,200 @@ Example:
 
 ```scheme
 (%written "bar")
+```
+
+## `%zed-colour`
+
+```scheme
+(%zed-colour text)
+```
+
+Return the red, green, blue and opacity of a colour written #rrggbb or #rrggbbaa, or #f.
+
+Example:
+
+```scheme
+(%zed-colour "#ff000080")
+```
+
+## `%zed-face`
+
+```scheme
+(%zed-face style background face)
+```
+
+Return the line of code for a face imported from a theme of Zed's, or #f.
+
+Example:
+
+```scheme
+(%zed-face (hash) "#000000" (car %zed-faces))
+```
+
+## `%zed-faces`
+
+```scheme
+(%zed-faces)
+```
+
+Which of Zed's colours each face takes when a theme is imported.
+
+Example:
+
+```scheme
+(length %zed-faces)
+```
+
+## `%zed-get`
+
+```scheme
+(%zed-get object name)
+```
+
+Return the value under a name in an object read from JSON, or #f if there is none or it is null.
+
+Example:
+
+```scheme
+(%zed-get (string->jsexpr "{}") "name")
+```
+
+## `%zed-hex-digits`
+
+```scheme
+(%zed-hex-digits text)
+```
+
+Return the number each character stands for in base 16, or #f for one that stands for none.
+
+Example:
+
+```scheme
+(%zed-hex-digits "1f")
+```
+
+## `%zed-import`
+
+```scheme
+(%zed-import text)
+```
+
+Return the Scheme that defines the themes of a Zed theme file.
+
+Example:
+
+```scheme
+(%zed-import "{\"themes\": [{\"name\": \"A\", \"style\": {}}]}")
+```
+
+## `%zed-line`
+
+```scheme
+(%zed-line text)
+```
+
+Write a text so that it fits in one line of a comment.
+
+Example:
+
+```scheme
+(%zed-line "a\nb")
+```
+
+## `%zed-listed`
+
+```scheme
+(%zed-listed names)
+```
+
+Write names as comment lines.
+
+Example:
+
+```scheme
+(%zed-listed (list "border.focused"))
+```
+
+## `%zed-lookup`
+
+```scheme
+(%zed-lookup style name)
+```
+
+Return what a theme of Zed's says under a name of %zed-faces, and the syntax entry it came from.
+
+Example:
+
+```scheme
+(%zed-lookup (hash) "syntax.keyword")
+```
+
+## `%zed-name`
+
+```scheme
+(%zed-name text)
+```
+
+Write a theme's name from its letters and digits, with dashes between the words.
+
+Example:
+
+```scheme
+(%zed-name "One Dark")
+```
+
+## `%zed-over`
+
+```scheme
+(%zed-over text under)
+```
+
+Return a colour mixed with the one under it as far as it is not opaque, or #f if it is none or cannot be seen.
+
+Example:
+
+```scheme
+(%zed-over "#ffffff80" "#000000")
+```
+
+## `%zed-theme`
+
+```scheme
+(%zed-theme theme)
+```
+
+Write one theme of a Zed theme file as lines of Scheme.
+
+Example:
+
+```scheme
+(%zed-theme (string->jsexpr "{\"name\": \"A\", \"style\": {}}"))
+```
+
+## `%zed-two-digits`
+
+```scheme
+(%zed-two-digits number)
+```
+
+Write a number below 256 as two digits of base 16.
+
+Example:
+
+```scheme
+(%zed-two-digits 7)
+```
+
+## `%zed-unused`
+
+```scheme
+(%zed-unused style)
+```
+
+Return the names in a theme of Zed's style that no face takes.
+
+Example:
+
+```scheme
+(%zed-unused (hash))
 ```

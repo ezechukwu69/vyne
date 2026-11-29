@@ -38,6 +38,11 @@ A script asks with `Action::Window`, done after its edits and before anything it
 `use-other-window!` followed by `display-buffer` shows the buffer in another window:
 see [display rules](display-rules.md#showing).
 
+A script is told of the windows as they were when its command began
+(`ScriptCall::windows`). Resizing changes the share of the nearest division that runs the
+way asked and has the window on one side; the lines a part has are summed from what its
+windows show, so the server needs to know nothing more of the room.
+
 ## On the wire
 
 Several windows are a tree of [`split` nodes](protocol.md#elements) with two children
@@ -54,10 +59,26 @@ selections.
 height of its lines and status lines, one line of text each, and the last part what is
 left, so that the sizes agree with the server's. Only the focused window takes text input.
 
+## Wrapping
+
+The server wraps ([decision 0017](../decisions/0017-wrapping.md)). The graphical client
+says how many columns each window has room for (`Request::Columns`), leaving one for a
+cursor after a full row. `vyne-core/src/wrap.rs` parts a line into rows, and a window's
+anchor then marks the start of a row instead of a line, so following the cursor, paging,
+recentring and scrolling count rows from it. A view sends rows as `Line`s, those after a
+line's first marked `continues`; font lock is still matched against whole lines.
+
+Rows are worked out again for each key and view, for the lines in sight only, and
+nothing is kept. In a release build on one Mac on 2026-11-29, parting a line once took
+0.15 ms at 10 KB and 1.3 ms at 90 KB; a key parts the cursor's line several times, so a
+line near the 100,000-byte limit adds several milliseconds to each. Keys as a whole were
+not timed with wrapping on.
+
 ## Limits
 
-- No resizing, balancing or minimum widths. The server knows no widths.
-- No window numbers in Scheme, or restoring a layout.
+- No balancing or minimum widths. The server is told a width only for wrapping, and
+  windows' widths change by percent.
+- No restoring a layout.
 - A prompt covers lines of the lowest windows without the server being told.
 - A file asked for that is read slowly is shown in whichever window has the focus then.
 
@@ -66,6 +87,7 @@ left, so that the sizes agree with the server's. Only the focused window takes t
 | Test | Checks |
 |---|---|
 | `vyne-core/src/editor/windows.rs` | How lines are shared, and the tree |
+| `vyne-core/src/wrap.rs` | Where rows end, and counting them across lines |
 | `vyne-server/tests/windows.rs` | Splits, focus, scrolling, killing a shown buffer, the one-window fallback and sixteen wide windows through a server |
 | `vyne-script/tests/windows.rs` | Windows stay sound under random commands, resizes, clicks and kills; each returns to its own earlier buffer; moving back |
 | `vyne-script/tests/guides.rs` | The command in the user guide |

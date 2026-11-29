@@ -7,9 +7,9 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use vyne_core::{CANDIDATES, DirEntry, Expect, FileStamp, WriteError};
+use vyne_core::{CANDIDATES, DirEntry, Expect, FileStamp, WriteError, age_text, size_text};
 
 /// How much of a file is read between looks at whether it is still wanted.
 const CHUNK: u64 = 1024 * 1024;
@@ -42,54 +42,37 @@ pub trait FileStore: Send + Sync {
     /// not UTF-8 are left out. A long listing gives up once cancelled.
     fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String>;
 
+    /// The one name of the directory at an absolute path, if there is a directory
+    /// there, which opening it shows rather than reads.
+    fn directory(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    /// What tells whether files have been added to a directory, removed from it or
+    /// renamed, which is the same until they are. None if it cannot be looked at.
+    fn directory_stamp(&self, _path: &Path) -> Option<DirectoryStamp> {
+        None
+    }
+
     /// Puts `contents` in the file, if it holds what is expected. Returns the stamp
     /// of what it holds then.
     fn write(&self, path: &Path, contents: &[u8], expect: Expect) -> Result<FileStamp, WriteError>;
 }
 
+/// A directory's device, number and time of its last change of entries.
+pub type DirectoryStamp = (u64, u64, i64, i64);
+
 /// What a list shows beside a file: its size, unless it is a directory, and how long
 /// ago it was changed.
 fn note(about: &fs::Metadata) -> String {
-    let size = (!about.is_dir()).then(|| size(about.len()));
+    let size = (!about.is_dir()).then(|| size_text(about.len()));
     // A time ahead of the clock counts as now.
     let age = about.modified().ok().map(|changed| {
         let since = SystemTime::now().duration_since(changed);
-        age(since.unwrap_or_default())
+        age_text(since.unwrap_or_default())
     });
     let parts: Vec<String> = size.into_iter().chain(age).collect();
     parts.join(", ")
-}
-
-/// A size in the largest unit it fills, in steps of 1,000.
-fn size(bytes: u64) -> String {
-    if bytes < 1_000 {
-        return format!("{bytes} B");
-    }
-    let mut tenths = bytes / 100;
-    for unit in ["kB", "MB", "GB"] {
-        if tenths < 10_000 {
-            return format!("{}.{} {unit}", tenths / 10, tenths % 10);
-        }
-        tenths /= 1_000;
-    }
-    format!("{}.{} TB", tenths / 10, tenths % 10)
-}
-
-fn age(since: Duration) -> String {
-    const MINUTE: u64 = 60;
-    const HOUR: u64 = 60 * MINUTE;
-    const DAY: u64 = 24 * HOUR;
-    let seconds = since.as_secs();
-    let (count, unit) = match seconds {
-        0..MINUTE => return "just now".to_owned(),
-        MINUTE..HOUR => (seconds / MINUTE, "minute"),
-        HOUR..DAY => (seconds / HOUR, "hour"),
-        _ if seconds < 60 * DAY => (seconds / DAY, "day"),
-        _ if seconds < 730 * DAY => (seconds / (30 * DAY), "month"),
-        _ => (seconds / (365 * DAY), "year"),
-    };
-    let s = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{s} ago")
 }
 
 /// The files of the machine the server runs on.
@@ -102,6 +85,16 @@ impl FileStore for LocalFiles {
         let path = canonical(path).map_err(text)?;
         let contents = contents(&path, cancel).map_err(text)?;
         Ok((path, contents))
+    }
+
+    fn directory(&self, path: &Path) -> Option<PathBuf> {
+        let is_one = fs::metadata(path).is_ok_and(|about| about.is_dir());
+        is_one.then(|| canonical(path).ok()).flatten()
+    }
+
+    fn directory_stamp(&self, path: &Path) -> Option<DirectoryStamp> {
+        let about = fs::metadata(path).ok()?;
+        Some((about.dev(), about.ino(), about.mtime(), about.mtime_nsec()))
     }
 
     fn list(&self, path: &Path, cancel: &Cancel) -> Result<Vec<DirEntry>, String> {
@@ -273,37 +266,4 @@ fn temporary(name: &str) -> OsString {
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let short = &name[..name.floor_char_boundary(100)];
     format!(".{short}.vyne-{}-{count}", std::process::id()).into()
-}
-
-#[cfg(test)]
-mod notes {
-    use super::*;
-
-    #[test]
-    fn sizes_and_ages_are_said_in_the_largest_unit_they_fill() {
-        let sizes = [
-            (0, "0 B"),
-            (999, "999 B"),
-            (1_000, "1.0 kB"),
-            (999_999, "999.9 kB"),
-            (1_000_000, "1.0 MB"),
-            (2_500_000_000, "2.5 GB"),
-            (3_000_000_000_000, "3.0 TB"),
-        ];
-        for (bytes, said) in sizes {
-            assert_eq!(size(bytes), said);
-        }
-        let ages = [
-            (59, "just now"),
-            (60, "1 minute ago"),
-            (7_200, "2 hours ago"),
-            (86_400, "1 day ago"),
-            (59 * 86_400, "59 days ago"),
-            (60 * 86_400, "2 months ago"),
-            (730 * 86_400, "2 years ago"),
-        ];
-        for (seconds, said) in ages {
-            assert_eq!(age(Duration::from_secs(seconds)), said);
-        }
-    }
 }

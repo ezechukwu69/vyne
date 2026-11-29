@@ -32,6 +32,11 @@ commands run is a design to be proven in M1. Supersedes the parts of
   category and an example usage, and appears in the generated function reference and
   in help.
 
+The project owner added on 2026-11-29: a feature that could be a package is written in
+Scheme first. Where it is critical, for speed or for the safety of the user's data, Rust
+holds the logic underneath and offers it as functions, which Scheme puts together into
+the feature.
+
 ## Key presses
 
 Required by the project owner: **"use best effort for key press"**, given in answer to
@@ -105,6 +110,8 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   machine acts on every key typed in a search. The commands are declared and bound in
   Scheme, which cannot yet change how a search behaves. The matching itself runs off the
   editor's thread; its latency has not been measured on its own.
+- Also in Rust, for the safety of the user's files: listing directories and changing
+  them for the [directory editor](0014-directory-editor.md). Its commands are in Scheme.
 - The owner accepted these exceptions for M1 on 2026-11-28: a command declared and bound
   in Scheme counts as written in Scheme when its behaviour is one of them.
 - Keys that run Scheme can be delayed by a garbage collection. Decision 0001 measured
@@ -217,3 +224,21 @@ that build alternated with six on the one before, at a load average between 2 an
 Medians (0.66–0.88 ms, helper and Scheme keys) overlapped; of about 39,000 keys to each,
 none took over 16 ms on the new build and 3 did on the old. These keys type text: how long
 a search itself takes to answer has not been measured.
+
+On 2026-11-29, once there were tasks and hooks that follow typing, `quiet`, `tasks` (three
+tasks making cyclic garbage) and `hooks` (`text-changed-hook` and `cursor-moved-hook`, each
+run making the same garbage; 7,490 runs) were run once each for 15 s, in turn, at a load
+average between 12 and 24 on 8 cores:
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| quiet | Rust helper | 3,270 | 0.71 ms | 2.53 ms | 9.82 ms | 12.15 ms | 0 |
+| quiet | Scheme | 3,270 | 1.12 ms | 3.93 ms | 9.39 ms | 15.19 ms | 0 |
+| tasks | Rust helper | 4,620 | 0.15 ms | 0.33 ms | 1.51 ms | 4.44 ms | 0 |
+| tasks | Scheme | 4,620 | 0.25 ms | 1.96 ms | 60.06 ms | 548.60 ms | 10 |
+| hooks | Rust helper | 4,650 | 0.15 ms | 0.36 ms | 1.59 ms | 3.47 ms | 0 |
+| hooks | Scheme | 4,650 | 0.23 ms | 2.14 ms | 60.31 ms | 514.14 ms | 11 |
+
+The 99th percentile stayed within the budget. About 1 Scheme key in 450 did not, and the
+longest waited over half a second: longer than beside the second thread above. Why has not
+been tested.

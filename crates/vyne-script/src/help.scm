@@ -265,10 +265,15 @@
                   bindings))))
 
 (define (%mode-lines cx name)
+  ;; An input mode has no command of its name to describe or to lead to.
   (define about (command-documentation cx name))
+  (define mode (hash-try-get %modes name))
   (string-append
-    "  " (%link name) "\n"
-    (%indented (%indented (%indented (%filled (if about (list-ref about 0) ""))))) "\n\n"
+    "  " (if about (%link name) name) "\n"
+    (%indented (%indented (%indented (%filled (cond [about (list-ref about 0)]
+                                                   [mode (list-ref mode 0)]
+                                                   [else ""])))))
+    "\n\n"
     (%mode-keys cx name)))
 
 (define (%buffer-modes-page cx)
@@ -289,8 +294,10 @@
   (define mode (hash-try-get %modes name))
   (if mode
       (string-append
-        name " is a " (if (list-ref mode 1) "major" "minor")
-        " mode. RET on a name describes it.\n\n"
+        name (if (equal? (list-ref mode 1) "input") " is an " " is a ") (list-ref mode 1)
+        (if (equal? (list-ref mode 1) "input")
+            " mode: Vyne puts your keys in it for a while.\n\n"
+            " mode. RET on a name describes it.\n\n")
         (%mode-lines cx name))
       (string-append "No mode is named " name ".\n")))
 
@@ -330,6 +337,7 @@
   (cond [(string? value) (string-append "\"" value "\"")]
         [(equal? value #t) "#t"]
         [(equal? value #f) "#f"]
+        [(symbol? value) (string-append "'" (symbol->string value))]
         [else (to-string value)]))
 
 (define (%about-setting name)

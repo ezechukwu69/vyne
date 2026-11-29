@@ -1510,7 +1510,10 @@ fn random_events_keep_the_state_sound() {
                     if let Some(prompt) = state.prompt() {
                         prompted += 1;
                         let matches = prompt.matches();
-                        assert_eq!(prompt.selected().is_some(), matches > 0, "{context}");
+                        // A directory in a file prompt may have nothing selected.
+                        let directory = prompt.input().ends_with('/');
+                        let some = prompt.selected().is_some();
+                        assert!(some == (matches > 0) || (directory && !some), "{context}");
                         assert!(prompt.selected().is_none_or(|at| at < matches), "{context}");
                         assert_eq!(prompt.candidates_from(0).count(), matches, "{context}");
                         assert!(prompt.cursor() <= prompt.input().len(), "{context}");

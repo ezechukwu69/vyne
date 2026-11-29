@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Div, Entity, Font, MouseButton, MouseDownEvent, Pixels, SharedString, StyledText,
-    div, prelude::*, px, relative, rgb, svg,
+    div, prelude::*, px, relative, rgb, rgba, svg,
 };
 use vyne_client::icons::Icon;
 use vyne_client::look::{Metrics, Palette};
@@ -17,7 +17,7 @@ use vyne_client::menu::Grid;
 use vyne_client::status::Words;
 use vyne_client::{
     CandidateRow, Event, Float, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel,
-    Renderer, Space, StatusLine, layout,
+    Renderer, Space, StatusLine, layout, status,
 };
 use vyne_protocol::Menu;
 
@@ -34,6 +34,9 @@ struct Edges {
 
 /// The part of the width a floating window takes.
 const FLOAT_WIDTH: f32 = 0.8;
+
+/// How wide a scrollbar's mark is.
+const SCROLLBAR: f32 = 4.;
 
 const TOP_AND_BOTTOM: Edges = Edges {
     top: true,
@@ -59,7 +62,8 @@ pub(super) struct Drawing<'a> {
 /// How many lines of text a window of a height has room for.
 pub(super) fn rows_that_fit(metrics: &Metrics, height: Pixels) -> u32 {
     let below = metrics.status_line + metrics.message_area + metrics.border;
-    let around = TITLE + metrics.padding + below;
+    let title = if metrics.title_bar { TITLE } else { 0. };
+    let around = title + metrics.padding + below;
     let room = height.as_f32() - around;
     (room / metrics.line_height).floor().max(1.) as u32
 }
@@ -71,6 +75,8 @@ pub(super) struct Painter<'a> {
     pub editor: Entity<Editor>,
     /// The fonts asked for that are not installed.
     pub missing: Vec<String>,
+    /// The themes asked for that there are none of.
+    pub themes: Vec<String>,
 }
 
 impl Renderer for Painter<'_> {
@@ -100,11 +106,15 @@ impl Renderer for Painter<'_> {
     }
 
     fn notices(&self) -> Vec<Words> {
-        let missing = self.missing.iter().map(|family| Words {
-            text: format!("No font named “{family}”"),
+        let fonts = self.missing.iter();
+        let fonts = fonts.map(|family| format!("No font named “{family}”"));
+        let themes = self.themes.iter();
+        let themes = themes.map(|name| format!("No theme named “{name}”"));
+        let words = fonts.chain(themes).map(|text| Words {
+            text,
             face: "warning",
         });
-        missing.collect()
+        words.collect()
     }
 
     fn draw(&mut self, _: &Frontend, frame: Frame<'_>) -> Div {
@@ -121,16 +131,25 @@ impl Renderer for Painter<'_> {
             let panes = frame.panes.as_ref();
             panes.map(|panes| panes.focused().status.name)
         });
+        let alpha = (metrics.opacity * 255.).round() as u32;
+        let prompt = frame
+            .prompt
+            .map(|prompt| drawing.prompt(prompt, &self.editor));
+        let (above, below) = match metrics.prompt_on_top {
+            true => (prompt, None),
+            false => (None, prompt),
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(palette.base()))
+            .bg(rgba(palette.base() << 8 | alpha))
             .text_color(rgb(palette.text()))
             .font(font.clone())
             .text_size(px(metrics.interface_size))
             .line_height(px((metrics.interface_size * 1.4).round()))
-            .child(drawing.title_bar(name))
+            .children(metrics.title_bar.then(|| drawing.title_bar(name)))
+            .children(above)
             .child(
                 div()
                     .flex_1()
@@ -142,11 +161,7 @@ impl Renderer for Painter<'_> {
                     .children(frame.panes.map(|panes| self.panes(panes, TOP_AND_BOTTOM)))
                     .children(frame.float.map(|float| self.float(float))),
             )
-            .children(
-                frame
-                    .prompt
-                    .map(|prompt| drawing.prompt(prompt, &self.editor)),
-            )
+            .children(below)
             .children(frame.menu.map(|menu| drawing.menu(menu)))
             .children(frame.hints.map(|hints| drawing.hints(hints)))
             .children(frame.messages.map(|words| drawing.message_area(words)))
@@ -274,6 +289,17 @@ impl Painter<'_> {
         } else {
             metrics.line_height
         };
+        let window = pane.text.window;
+        let mark = status::scrollbar(window.first_line, window.rows, window.line_count);
+        let mark = mark.filter(|_| metrics.scrollbar).map(|(start, long)| {
+            div()
+                .absolute()
+                .right_0()
+                .top(relative(start))
+                .h(relative(long))
+                .w(px(SCROLLBAR))
+                .bg(rgb(self.drawing.palette.foreground("subtle")))
+        });
         let (clicked, scrolled) = (self.editor.clone(), self.editor.clone());
         div()
             .flex_1()
@@ -296,9 +322,11 @@ impl Painter<'_> {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
+                    .relative()
                     .when(edges.top, |text| text.pt(px(metrics.padding)))
                     // It asks the client for the text itself, once it knows its size.
-                    .child(TextArea(self.editor.clone(), id)),
+                    .child(TextArea(self.editor.clone(), id))
+                    .children(mark),
             )
             .child(self.drawing.status_line(pane.status, high))
             .into_any_element()
@@ -470,6 +498,10 @@ impl Drawing<'_> {
             None => rows.into_any_element(),
         };
         self.panel()
+            // Above the windows, it is set off from them below.
+            .when(self.metrics.prompt_on_top, |panel| {
+                panel.border_t(px(0.)).border_b(px(self.metrics.border))
+            })
             .child(
                 self.row()
                     .child(

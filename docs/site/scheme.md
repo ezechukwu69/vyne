@@ -1,16 +1,36 @@
 # Scheme
 
-**Vyne cannot be used yet, so there is nowhere to put your own code.** This page shows
-how commands are written in the part that exists.
+Put your code in your [init file](configuration.md#the-init-file), or [run it while Vyne
+runs](live.md). The interface it uses is [version 1, which stays the
+same](stability.md). This page shows how commands are written.
 
 Vyne is to be written largely in Scheme: commands, modes, key bindings and the layout of
 the interface, on a core written in Rust. You will be able to read and replace them. The
 core handles text, drawing and the work Scheme asks it to do.
 
+## Names and symbols
+
+What Vyne knows by name — settings, faces, themes, commands, modes, hooks, menus and
+rules — can be given as a symbol, `'line-numbers`, or as a string, `"line-numbers"`.
+Symbols are what these pages use.
+
+```scheme
+(set-setting! 'line-numbers 'relative)
+(bind-key "C-c u" 'undo)
+(set-face! 'current-line 'background "#202830")
+```
+
+A setting that holds one of a few words, such as `cursor-shape`, `line-numbers`,
+`matching-style` or `theme-dark`, is read back as a symbol, so compare it with one:
+`(equal? (setting 'line-numbers) 'relative)`. A setting of your own does the same if you
+define it with a symbol. Other text, such as `font-family`, stays a string, and so do keys,
+patterns, colours and messages. Functions that return a name, such as `major-mode`, return
+a string.
+
 ## A command
 
 ```scheme
-(define-command "shout" "editing" "Add an exclamation mark." "(shout cx)"
+(define-command 'shout 'editing "Add an exclamation mark." "(shout cx)"
   (lambda (cx)
     (replace! cx (buffer-size cx) (buffer-size cx) "!")
     (message! cx (string-append "Shouted in " (buffer-name cx)))))
@@ -38,7 +58,7 @@ for yours to end.
 
 ```scheme
 (bind-key "C-c u" undo)
-(bind-key "C-c s" "shout")
+(bind-key "C-c s" 'shout)
 ```
 
 Keys are written as in [Emacs](keys.md). Binding a sequence again replaces it. A
@@ -52,7 +72,7 @@ exception is `newline`, which Scheme already uses for its own procedure: write
 
 ```scheme
 (define greet-all
-  (define-command "greet-all" "editing" "Greet everybody." "(greet-all cx)"
+  (define-command 'greet-all 'editing "Greet everybody." "(greet-all cx)"
     (lambda (cx) (message! cx "Hello, all"))))
 
 (bind-key "C-c g" greet-all)
@@ -61,7 +81,7 @@ exception is `newline`, which Scheme already uses for its own procedure: write
 A name works even before the command is defined. Either way the key runs whichever
 command has that name when you press it, so defining the command again changes what the
 key does. A command's value only names it and cannot be called: to run a command from
-another, use `(run-command! cx "undo")`. A procedure that you gave `define-command` is not
+another, use `(run-command! cx 'undo)`. A procedure that you gave `define-command` is not
 the command, so `bind-key` refuses it.
 
 Functions whose names begin with `%` are Vyne's own parts. They are listed in the
@@ -72,7 +92,7 @@ Functions whose names begin with `%` are Vyne's own parts. They are listed in th
 A command that needs an answer asks, and is run again with it:
 
 ```scheme
-(define-command "greet" "editing" "Greet somebody chosen from a list." "(greet cx)"
+(define-command 'greet 'editing "Greet somebody chosen from a list." "(greet cx)"
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (if chosen
@@ -89,7 +109,7 @@ Running the command asks for one argument after another, then calls the procedur
 command's context and the values:
 
 ```scheme
-(define-interactive "greet" "user" "Greet someone a few times."
+(define-interactive 'greet 'user "Greet someone a few times."
   "M-x greet RET Ada RET 2 RET"
   (list (read-text "Name: ")
         (read-number "Times: "))
@@ -160,7 +180,7 @@ that fails leaves the old one.
 
 ```scheme
 (define (greeting) "Hello")
-(define-command "greet" "user" "Say hello." "(greet cx)"
+(define-command 'greet 'user "Say hello." "(greet cx)"
   (lambda (cx) (message! cx (greeting))))
 (define (greeting) "Good day")   ; greet now says this
 ```

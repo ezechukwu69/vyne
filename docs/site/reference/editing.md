@@ -16,6 +16,20 @@ Example:
 (capitalized cx "vYNE")
 ```
 
+## `changed-lines`
+
+```scheme
+(changed-lines before after)
+```
+
+Return the lines that differ between two texts with as many lines, as lists of the line's number from zero, the old line and the new, all strings. Texts with different numbers of lines are an error.
+
+Example:
+
+```scheme
+(changed-lines "one\ntwo" "one\n2")
+```
+
 ## `redo!`
 
 ```scheme

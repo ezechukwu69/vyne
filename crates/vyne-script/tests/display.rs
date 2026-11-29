@@ -167,6 +167,7 @@ fn where_a_rule_cannot_be_followed_the_next_place_or_this_window_serves() {
         session: A,
         splits: false,
         floats: false,
+        clipboard: false,
     });
     rule(&mut s, HELP_BELOW);
     s.run("C-h b");
@@ -291,7 +292,8 @@ fn a_rule_that_makes_no_sense_is_refused() {
     ] {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
-    assert_eq!(s.editor.display_rules().iter().count(), 1);
+    // Only Vyne's own three.
+    assert_eq!(s.editor.display_rules().iter().count(), 3);
 }
 
 /// A server of this many lines whose *help* is kept in a panel at an edge.
@@ -546,6 +548,7 @@ fn a_client_that_floats_nothing_has_the_popup_at_the_bottom() {
         session: A,
         splits: true,
         floats: false,
+        clipboard: false,
     });
     s.run("C-h b");
     assert_eq!(names(&s), ["*scratch*", "*help*"]);

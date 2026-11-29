@@ -4,7 +4,7 @@
 //! the outside world is returned as an [`Effect`], and its outcome comes back as
 //! another event. The same events therefore always give the same state.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,13 +24,15 @@ use crate::history::Author;
 use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
 use crate::kill::{Join, KillRing};
+use crate::local::SCROLL_MARGIN_SETTING;
 use crate::local::{LocalChange, Locals};
 use crate::modes::{
-    BEFORE_SAVE_HOOK, BufferModes, FILE_OPENED_HOOK, FILE_SAVED_HOOK, ModeChange, Modes, mode_hook,
+    BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DueHook, FILE_OPENED_HOOK,
+    FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK, exit_hook, mode_hook,
 };
 use crate::prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, Listing, MATCHING_SETTING,
-    MINIBUFFER, Matching, Prompt, PromptRequest, Source, Usual,
+    MINIBUFFER, MatchStyle, Prompt, PromptRequest, Source, Usual,
 };
 use crate::script::{
     Action, Binding, Definition, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
@@ -39,20 +41,25 @@ use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
 use crate::style::{Setting, Style, StyleChange};
 use crate::text::Text;
+use crate::wrap::{Rows, WRAP_SETTING};
 
 /// Closing buffers, and saving one a command was not run in.
 mod answers;
+mod beside;
 mod buffers;
+mod clipboard;
 mod display;
 mod popups;
 mod visit;
 mod windows;
 
+pub use clipboard::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
+
 pub use answers::{Answered, SAVE_HISTORY_SETTING};
 use display::Showing;
 pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules};
 pub use popups::PopupPlace;
-pub use windows::{Divide, Edge, Layout, WINDOWS, WindowAction, WindowId};
+pub use windows::{Divide, Edge, Layout, WINDOWS, WindowAction, WindowId, WindowState};
 
 /// One client's connection to the editor, which may outlive any one link to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,6 +75,9 @@ pub struct RequestId(pub u64);
 /// The command that typing runs.
 pub const SELF_INSERT: &str = "self-insert-command";
 
+/// The command that opening a directory runs.
+pub const FIND_DIRECTORY: &str = "find-directory";
+
 /// How many insertions by typing one undo reverses at most, as in Emacs.
 const TYPING_GROUP: usize = 20;
 
@@ -75,6 +85,9 @@ const TYPING_GROUP: usize = 20;
 const DEFAULT_ROWS: usize = 24;
 /// The most a client can say a window shows.
 const MAX_ROWS: usize = 1000;
+
+/// The most columns a window is taken to have.
+const MAX_COLUMNS: usize = 10_000;
 
 /// The buffer that keeps what the message area has said.
 pub const MESSAGES: &str = "*messages*";
@@ -84,6 +97,10 @@ pub const MESSAGE_LINES: usize = 1000;
 pub const MESSAGE_BYTES: usize = 16 * 1024;
 /// What a call to run hooks is called.
 const RUN_HOOKS: &str = "run-hooks";
+
+/// The most runs of hooks with nothing from the user between them, after which they
+/// are taken to be setting one another off for ever.
+const HOOK_CHAIN: u8 = 16;
 /// What chooses the selected candidate of a prompt.
 const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
 
@@ -128,6 +145,11 @@ pub enum Event {
         request: RequestId,
         result: Result<FileStamp, WriteError>,
     },
+    /// What [`Effect::ReadFile`] asked for is a directory, under this, its one name.
+    DirectoryFound {
+        request: RequestId,
+        path: PathBuf,
+    },
     /// The outcome of [`Effect::FindFile`].
     FileFound {
         request: RequestId,
@@ -146,6 +168,13 @@ pub enum Event {
     /// Time to keep copies of what is not saved. The core reads no clock, so whoever
     /// runs it says when.
     AutoSave,
+    /// Nothing has come from any user for a while. As with `AutoSave`, whoever runs
+    /// the core says when.
+    Paused,
+    /// A directory of [`Editor::watched`] is not as it was.
+    DirectoryChanged {
+        path: PathBuf,
+    },
     /// The outcome of [`Effect::LoadHistory`].
     HistoryLoaded {
         result: Result<Answered, String>,
@@ -168,6 +197,12 @@ pub enum Event {
     Viewport {
         session: SessionId,
         rows: usize,
+    },
+    /// One of a session's windows has room for this many columns of text.
+    Columns {
+        session: SessionId,
+        window: WindowId,
+        columns: usize,
     },
     /// Shows the text this many lines further down, or up if negative, leaving the
     /// cursor where it is.
@@ -208,6 +243,18 @@ pub enum Event {
         splits: bool,
         /// Whether it draws a window floating over the others.
         floats: bool,
+        /// Whether it reaches a clipboard.
+        clipboard: bool,
+    },
+    /// A script says which commands read the clipboard before they run.
+    DeclarePasting {
+        commands: Vec<String>,
+    },
+    /// What the session's client found on the clipboard, or why it could not.
+    ClipboardRead {
+        session: SessionId,
+        request: RequestId,
+        text: Result<String, String>,
     },
     /// A script declares rules for where buffers are shown.
     DeclareRules {
@@ -216,6 +263,17 @@ pub enum Event {
     /// A script declares or removes rules of [font lock](crate::Lock).
     DeclareLocks {
         changes: Vec<LockChange>,
+    },
+    /// A view wants to know what a font lock rule's procedure says of some lines.
+    MatchLines {
+        name: String,
+        lines: Vec<String>,
+    },
+    /// The outcome of [`Effect::MatchLines`], for each line the characters where its
+    /// stretches start and end, or of [`Effect::MatchStyle`], the texts it found.
+    Matched {
+        request: RequestId,
+        result: Result<Vec<String>, String>,
     },
     /// A script says how settings differ in some buffers.
     DeclareLocals {
@@ -269,6 +327,9 @@ pub enum Event {
 pub enum Effect {
     /// Read and decode a file, then send [`Event::FileRead`].
     ReadFile { request: RequestId, path: PathBuf },
+    /// [`Editor::watched`] has changed: send [`Event::DirectoryChanged`] for those
+    /// that change from now on.
+    Watch,
     /// Encode and write a file, then send [`Event::FileWritten`].
     WriteFile {
         request: RequestId,
@@ -336,6 +397,14 @@ pub enum Effect {
     /// A buffer was killed. Nothing more is said of it, and its number is not used
     /// again.
     Closed { buffer: BufferId },
+    /// Put this on the clipboard of the session's client.
+    SetClipboard { session: SessionId, text: String },
+    /// Ask the session's client what its clipboard holds, and report it with
+    /// [`Event::ClipboardRead`], or why it is not to be had.
+    ReadClipboard {
+        session: SessionId,
+        request: RequestId,
+    },
     /// Show text in a session's message area.
     Message { session: SessionId, text: String },
     /// An [`Event::Edit`] changed nothing.
@@ -352,6 +421,24 @@ pub enum Effect {
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
     /// order asked for.
     RunScript(Box<ScriptCall>),
+    /// Run a script's hooks beside everything else, waiting for no command, then
+    /// send [`Event::ScriptDone`].
+    RunBeside(Box<ScriptCall>),
+    /// Ask a script's matching style which of these texts a prompt's input matches,
+    /// beside everything else, then send [`Event::Matched`].
+    MatchStyle {
+        request: RequestId,
+        name: String,
+        query: String,
+        candidates: Vec<String>,
+    },
+    /// Ask the procedure of a font lock rule about these lines, beside everything
+    /// else, then send [`Event::Matched`].
+    MatchLines {
+        request: RequestId,
+        name: String,
+        lines: Vec<String>,
+    },
     /// Stop that script if it has not finished; its outcome is no longer wanted.
     InterruptScript { ticket: Ticket },
     /// A definition in an [`Event::Define`] was refused.
@@ -387,8 +474,14 @@ pub struct OpenBuffer {
     chose_major: bool,
     /// Hooks to run when a window next shows the buffer.
     due: Vec<String>,
+    /// The version the hook for changes to the text last saw, once one is added.
+    seen: Option<Version>,
     /// The stretches of a text the editor wrote that lead somewhere, in order.
     links: Vec<Range<usize>>,
+    /// The directories whose changes the buffer's hook is told of.
+    watched: Vec<PathBuf>,
+    /// Those that have changed, and no session has been told of yet.
+    changed: BTreeSet<PathBuf>,
 }
 
 /// What this run's recovery copy of a buffer holds.
@@ -444,6 +537,19 @@ impl OpenBuffer {
         self.due.push(hook);
     }
 
+    /// Notes that a mode has been turned on in the buffer.
+    fn came_into(&mut self, mode: &str) {
+        self.owe(mode_hook(mode));
+    }
+
+    /// Notes that a mode has been turned off in the buffer.
+    fn left_mode(&mut self, mode: &str) {
+        // What was to run on coming in is too late.
+        let enter = mode_hook(mode);
+        self.due.retain(|due| *due != enter);
+        self.owe(exit_hook(mode));
+    }
+
     /// Whether this buffer visits the file and has its copy to replace or remove, and
     /// would not lose track of it by moving on, as it would while another file it left
     /// still has a copy to be removed.
@@ -466,6 +572,8 @@ pub struct Window {
     pub(crate) anchor: ViewId,
     /// How many lines of text the window shows.
     pub rows: usize,
+    /// How many columns of text its client says fit in it, or 0 if it has not said.
+    pub columns: usize,
     /// How far into its first line the window starts, for each buffer where that is
     /// not at the top of it. See [`Editor::scroll_offset`].
     pub(crate) offsets: BTreeMap<BufferId, u16>,
@@ -617,6 +725,27 @@ pub struct Session {
     invoked: Option<Key>,
     /// The universal argument typed for the next command.
     argument: Option<Argument>,
+    /// Which of [`INPUT_MODES`] the session was in when last looked at.
+    inputs: [bool; INPUT_MODES.len()],
+    /// The hooks of input modes come into, which run while the session is in them.
+    entered: Vec<String>,
+    /// The session's other hooks, such as those of input modes left, which run once
+    /// the session is out of prompts and searches.
+    later: Vec<DueHook>,
+    /// The buffer the window with the keyboard showed when last looked at.
+    shown_buffer: BufferId,
+    /// How many runs of hooks there have been with nothing from the user between them.
+    hook_runs: u8,
+    /// The buffer and cursor the hook for movement last saw, once one is added.
+    cursor_seen: Option<(BufferId, usize)>,
+    /// Whether the user has done something since the last pause.
+    typed: bool,
+    /// Whether the session's client reaches a clipboard.
+    clipboard: bool,
+    /// The command that waits to hear what the clipboard holds.
+    pasting: Option<clipboard::Pasting>,
+    /// Whether what it holds has just been taken in for the command about to run.
+    pasted: bool,
     pub(crate) typing: Option<Typing>,
     running: Option<Running>,
     /// The path being looked at before the buffer is written there.
@@ -683,7 +812,8 @@ impl Session {
     /// Whether input has to wait.
     fn blocked(&self) -> bool {
         let looking = self.search.as_ref().is_some_and(|s| s.pending.is_some());
-        self.running.is_some() || self.finding.is_some() || looking
+        let waiting = self.running.is_some() || self.finding.is_some();
+        waiting || self.pasting.is_some() || looking
     }
 
     /// The command under way, which the session's input waits for: a script's, or one
@@ -691,8 +821,35 @@ impl Session {
     pub fn running_command(&self) -> Option<&str> {
         let running = self.running.as_ref().map(|running| &running.command);
         let finding = self.finding.as_ref().map(|finding| &finding.command);
-        running.or(finding).map(String::as_str)
+        let pasting = self.pasting.as_ref().map(|pasting| &pasting.command);
+        running.or(finding).or(pasting).map(String::as_str)
     }
+}
+
+/// How many lines a window of so many rows showing a buffer keeps above and below the
+/// cursor: what [`SCROLL_MARGIN_SETTING`] says, up to half the window, as more would
+/// ask the cursor to be in two places.
+fn scroll_margin(locals: &Locals, style: &Style, open: &OpenBuffer, rows: usize) -> usize {
+    let own = locals.of(open).get(SCROLL_MARGIN_SETTING).copied();
+    let lines = match own.or_else(|| style.setting(SCROLL_MARGIN_SETTING)) {
+        Some(&Setting::Integer(lines)) => usize::try_from(lines).unwrap_or(0),
+        _ => 0,
+    };
+    lines.min(rows.saturating_sub(1) / 2)
+}
+
+/// The columns lines are wrapped at in a window so many columns wide showing a
+/// buffer: none if [`WRAP_SETTING`] does not ask for it or the width is not known.
+fn wrap_columns(
+    locals: &Locals,
+    style: &Style,
+    open: &OpenBuffer,
+    columns: usize,
+) -> Option<usize> {
+    let own = locals.of(open).get(WRAP_SETTING).copied();
+    let asked = own.or_else(|| style.setting(WRAP_SETTING));
+    let asked = matches!(asked, Some(&Setting::Bool(true)));
+    (asked && columns > 0).then_some(columns)
 }
 
 /// What a command works on. Nothing about "the current buffer" is global.
@@ -716,6 +873,12 @@ pub struct Context<'a> {
     group: u64,
     /// Whether the command runs in a prompt's input.
     pub(crate) prompting: bool,
+    /// How many lines the window keeps above and below the cursor.
+    pub(crate) margin: usize,
+    /// How many columns the window wraps lines at, if it does.
+    pub(crate) wrap: Option<usize>,
+    /// Whether the prompt asks for a file.
+    pub(crate) files: bool,
     /// In a file prompt, what `~` stands for, if that is known.
     pub(crate) home: Option<&'a str>,
     /// What the editor is to do for the command once it has run.
@@ -816,6 +979,13 @@ impl Context<'_> {
         self.open.buffer.text().line_of(anchor.primary().head)
     }
 
+    /// The offset at which the window starts.
+    pub(crate) fn top(&self) -> usize {
+        let anchor = self.open.buffer.selection(self.window.anchor);
+        let anchor = anchor.expect("a window's views are attached to its buffer");
+        anchor.primary().head
+    }
+
     /// Makes the line holding `at` the first the window shows, from its top.
     pub(crate) fn scroll_to(&mut self, at: usize) -> Result<(), CommandError> {
         self.window.offsets.remove(&self.buffer_id);
@@ -878,7 +1048,7 @@ enum Asked<'a> {
     /// Code to evaluate in the command's place.
     Evaluate(&'a str),
     /// Hooks to run, which no command names.
-    Hooks(&'a [String]),
+    Hooks(&'a [DueHook]),
     /// What a task came to, for the command that is to have it. Nobody is at the
     /// keyboard for it, so it must not take it.
     Task(&'a [String]),
@@ -979,6 +1149,12 @@ pub struct Editor {
     rules: display::Rules,
     locks: Locks,
     locals: Locals,
+    /// The commands that read the clipboard before they run.
+    pasting: BTreeSet<String>,
+    /// The runs of the hooks that follow typing, and how many of each hook's runs in
+    /// a row have failed.
+    beside: BTreeMap<(&'static str, SessionId), beside::Beside>,
+    failures: BTreeMap<&'static str, u8>,
     style: Style,
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
@@ -1025,6 +1201,9 @@ impl Editor {
             rules: display::Rules::default(),
             locks: Locks::default(),
             locals: Locals::default(),
+            pasting: BTreeSet::new(),
+            beside: BTreeMap::new(),
+            failures: BTreeMap::new(),
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -1121,7 +1300,11 @@ impl Editor {
     /// something, searches or has a menu open, or if [`HINT_SETTING`] is off.
     pub fn hint(&self, session: SessionId) -> Option<(&str, &str)> {
         let state = self.sessions.get(&session)?;
-        let off = self.style.setting(HINT_SETTING) == Some(&Setting::Bool(false));
+        let shown = self.sessions.get(&session);
+        let shown = shown.and_then(|state| self.buffers.get(&state.window.buffer));
+        let own = shown.and_then(|open| self.locals.of(open).get(HINT_SETTING).copied());
+        let value = own.or_else(|| self.style.setting(HINT_SETTING));
+        let off = value == Some(&Setting::Bool(false));
         if off || state.prompt.is_some() || state.search.is_some() || state.menu.is_some() {
             return None;
         }
@@ -1150,6 +1333,19 @@ impl Editor {
         let buffer = &self.buffers.get(&window.buffer)?.buffer;
         let anchor = buffer.selection(window.anchor)?.primary().head;
         Some(buffer.text().line_of(anchor))
+    }
+
+    /// The offset in the text at which one of a session's windows starts: where its
+    /// first line begins, or a later row of that line if lines are wrapped.
+    pub fn top_of(&self, window: &Window) -> Option<usize> {
+        let buffer = &self.buffers.get(&window.buffer)?.buffer;
+        Some(buffer.selection(window.anchor)?.primary().head)
+    }
+
+    /// How many columns a window wraps its lines at, if it does.
+    pub fn wrapping(&self, window: &Window) -> Option<usize> {
+        let open = self.buffers.get(&window.buffer)?;
+        wrap_columns(&self.locals, &self.style, open, window.columns)
     }
 
     /// How far into the first line shown a session's window starts, in 65,536ths of a
@@ -1197,13 +1393,25 @@ impl Editor {
         self.want_history(&mut effects);
         self.refresh_prompts(&mut effects);
         self.settle_searches(&mut effects);
+        self.settle_preview(&mut effects);
         let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
         for session in sessions {
+            self.settle_watches(session);
             self.settle_hooks(session, &mut effects);
             self.settle_tasks(session, &mut effects);
+            self.settle_beside(session, &mut effects);
         }
         self.record_messages(&mut effects);
         effects
+    }
+
+    /// Draws with the theme a prompt is on, for as long as it is.
+    fn settle_preview(&mut self, effects: &mut Vec<Effect>) {
+        let mut prompts = self.sessions.values().filter_map(Session::prompt);
+        let tried = prompts.find_map(|prompt| prompt.themes.then(|| prompt.chosen())?);
+        if self.style.preview(tried) {
+            effects.push(Effect::Restyled);
+        }
     }
 
     fn dispatch(&mut self, event: Event, effects: &mut Vec<Effect>) {
@@ -1230,7 +1438,10 @@ impl Editor {
                         state.argument = None;
                     }
                     self.cancel_reads(session, effects);
-                    if self.quit_script(session, effects) || self.quit_finding(session, effects) {
+                    let quit = self.quit_script(session, effects)
+                        || self.quit_finding(session, effects)
+                        || self.quit_pasting(session, effects);
+                    if quit {
                         return;
                     }
                     // Nor does it run a command to get out of a prompt.
@@ -1279,6 +1490,8 @@ impl Editor {
                     self.keep_copy(buffer, effects);
                 }
             }
+            Event::Paused => self.paused(),
+            Event::DirectoryChanged { path } => self.directory_changed(&path),
             Event::AutoSaved { request, result } => self.auto_saved(request, result, effects),
             Event::HistoryLoaded { result } => self.history_loaded(result, effects),
             Event::DefaultsLoaded { result } => self.defaults_loaded(result, effects),
@@ -1288,6 +1501,9 @@ impl Editor {
                     effects.push(Effect::Message { session, text });
                 }
             }
+            Event::DirectoryFound { request, path } => {
+                self.directory_found(request, &path, effects);
+            }
             Event::FileFound { request, result } => self.file_found(request, result, effects),
             Event::DirectoryListed { request, result } => {
                 self.directory_listed(request, result, effects);
@@ -1296,6 +1512,22 @@ impl Editor {
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.height = rows.clamp(1, MAX_ROWS);
                     self.arrange(session);
+                }
+            }
+            Event::Columns {
+                session,
+                window,
+                columns,
+            } => {
+                let columns = columns.min(MAX_COLUMNS);
+                let state = self.sessions.get_mut(&session);
+                let found =
+                    state.and_then(|state| state.windows_mut().find(|found| found.id == window));
+                if let Some(found) = found
+                    && found.columns != columns
+                {
+                    found.columns = columns;
+                    self.in_window(session, window, |editor| editor.follow(session));
                 }
             }
             Event::Scroll {
@@ -1345,12 +1577,20 @@ impl Editor {
                     self.hints.declare(hint);
                 }
             }
+            Event::DeclarePasting { commands } => self.pasting.extend(commands),
+            Event::ClipboardRead {
+                session,
+                request,
+                text,
+            } => self.clipboard_read(session, request, text, effects),
             Event::Drawing {
                 session,
                 splits,
                 floats,
+                clipboard,
             } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
+                    state.clipboard = clipboard;
                     state.one_window = !splits;
                     state.floats = floats;
                     if !floats && state.floating().is_some() {
@@ -1385,6 +1625,33 @@ impl Editor {
             Event::DeclareLocks { changes } => {
                 for change in changes {
                     self.locks.apply(change);
+                }
+            }
+            Event::MatchLines { name, lines } => {
+                let request = RequestId(self.next_request + 1);
+                if let Some(lines) = self.locks.ask(&name, lines, request) {
+                    self.next_request = request.0;
+                    effects.push(Effect::MatchLines {
+                        request,
+                        name,
+                        lines,
+                    });
+                }
+            }
+            Event::Matched { request, result } => {
+                let mut prompts = self.sessions.values();
+                let styled = prompts.any(|state| {
+                    let prompt = state.prompt.as_ref();
+                    prompt.is_some_and(|prompt| prompt.asked_style(request))
+                });
+                if styled {
+                    self.style_matched(request, result, effects);
+                } else if let Some((name, why)) = self.locks.answered(request, result) {
+                    let text = format!("removed the font lock rule {name}: {why}");
+                    for &session in self.sessions.keys() {
+                        let text = text.clone();
+                        effects.push(Effect::Message { session, text });
+                    }
                 }
             }
             Event::DeclareLocals { changes } => {
@@ -1554,6 +1821,11 @@ impl Editor {
         if !kept {
             state.echo = None;
         }
+        // The user, not the editor or a script, is doing something.
+        if !matches!(input, Input::Next(..) | Input::Evaluate(..)) {
+            state.hook_runs = 0;
+            state.typed = true;
+        }
         // A search takes typed text, and ends for anything else that is not its own.
         if state.search.is_some() {
             match &input {
@@ -1671,6 +1943,9 @@ impl Editor {
         result: Result<ScriptOutcome, String>,
         effects: &mut Vec<Effect>,
     ) {
+        if self.beside_done(ticket, &result, effects) {
+            return;
+        }
         let found = self.sessions.iter_mut().find(|(_, state)| {
             state
                 .running
@@ -1685,11 +1960,16 @@ impl Editor {
         // What hooks have the editor do runs none before saving, or it might go
         // round without end.
         self.in_hooks = running.from_hooks || running.command == RUN_HOOKS;
+        // Neither hooks nor what tasks bring back are commands the user gave.
+        let asked = (!self.in_hooks && !running.background).then(|| running.command.clone());
         match result {
             Ok(outcome) => self.finish_script(session, running, outcome, effects),
             Err(text) => effects.push(Effect::Message { session, text }),
         }
         self.in_hooks = false;
+        if let Some(command) = asked {
+            self.note_command(session, &command);
+        }
         // Whether or not they succeeded: what failed has changed nothing.
         if let Some((buffer, overwrite)) = save {
             self.save_buffer(session, buffer, overwrite, effects);
@@ -1714,7 +1994,7 @@ impl Editor {
             self.save_buffer(session, buffer, overwrite, effects);
             return;
         }
-        let hooks = [BEFORE_SAVE_HOOK.to_owned()];
+        let hooks = [DueHook::plain(BEFORE_SAVE_HOOK)];
         self.run(session, RUN_HOOKS, Asked::Hooks(&hooks), effects);
         let state = self.sessions.get_mut(&session);
         match state.and_then(|state| state.running.as_mut()) {
@@ -1785,6 +2065,7 @@ impl Editor {
             .get_mut(&session)
             .expect("the session was found by its script");
         // The command ran in the prompt's input, or in a buffer.
+        let log = self.messages;
         let (open, window) = match &mut state.prompt {
             Some(prompt) if prompt.window.buffer == buffer_id => {
                 (&mut prompt.open, &mut prompt.window)
@@ -1812,8 +2093,10 @@ impl Editor {
             push_mark,
             messages,
             actions,
+            edit_read_only,
         } = outcome;
-        if open.read_only && !changes.is_empty() {
+        let allowed = edit_read_only && !prompting && buffer_id != log;
+        if open.read_only && !allowed && !changes.is_empty() {
             effects.push(Effect::Message {
                 session,
                 text: format!("{command} did nothing: {}", ApplyError::ReadOnly),
@@ -1846,6 +2129,10 @@ impl Editor {
             };
             match open.buffer.apply(transaction) {
                 Ok(applied) => {
+                    // What the user may not type in is never left to be saved.
+                    if open.read_only && changed {
+                        open.buffer.mark_saved(&open.buffer.snapshot());
+                    }
                     // The window may have turned to another buffer, where selecting
                     // is its own affair.
                     if changed && window.buffer == buffer_id {
@@ -1886,6 +2173,7 @@ impl Editor {
         let mut evaluate = None;
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
+        let mut watches = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
         let mut matched = Vec::new();
@@ -1893,7 +2181,10 @@ impl Editor {
         let mut target = None;
         let (mut choice, mut ending) = (None, None);
         let (mut matching_style, mut history_order) = (None, None);
+        let mut preview_themes = false;
         let mut forget = false;
+        // Whether text has been killed or copied, for the clipboard to have.
+        let mut copied = false;
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
         // Whether the buffer is to be saved after what runs before saving.
         let mut save_later = None;
@@ -1921,8 +2212,27 @@ impl Editor {
                     kept = data;
                     continue;
                 }
-                Action::SetText { name, text, links } => {
-                    texts.push((name, text, links));
+                Action::SetText {
+                    name,
+                    text,
+                    links,
+                    keep_lines,
+                    line,
+                } => {
+                    texts.push((name, text, links, keep_lines, line));
+                    continue;
+                }
+                Action::Watch { name, paths } => {
+                    watches.push((name, paths));
+                    continue;
+                }
+                Action::SetReadOnly(on) => {
+                    if prompting || buffer_id == log {
+                        let text = format!("{command} cannot change that for this buffer");
+                        effects.push(Effect::Message { session, text });
+                    } else {
+                        open.read_only = on;
+                    }
                     continue;
                 }
                 Action::ShowPrevious => {
@@ -1951,9 +2261,12 @@ impl Editor {
                         false => self.modes.set_major(&mut open.modes, &mode),
                     };
                     match set {
-                        Ok(hook) => {
+                        Ok(left) => {
                             open.chose_major = true;
-                            open.owe(hook);
+                            if let Some(left) = left {
+                                open.left_mode(&left);
+                            }
+                            open.came_into(&mode);
                         }
                         Err(text) => effects.push(Effect::Message { session, text }),
                     }
@@ -1965,7 +2278,8 @@ impl Editor {
                         false => self.modes.set_minor(&mut open.modes, &name, on),
                     };
                     match set {
-                        Ok(Some(hook)) => open.owe(hook),
+                        Ok(Some(true)) => open.came_into(&name),
+                        Ok(Some(false)) => open.left_mode(&name),
                         Ok(None) => {}
                         Err(text) => effects.push(Effect::Message { session, text }),
                     }
@@ -2004,11 +2318,13 @@ impl Editor {
                     if pieces.iter().any(|piece| !piece.is_empty()) {
                         state.last = Some(Previous::Kill);
                     }
+                    copied |= !running_in_background;
                     state.kills.push(pieces, join);
                     continue;
                 }
                 Action::Copy(pieces) => {
                     state.last.take_if(|last| *last == Previous::Kill);
+                    copied |= !running_in_background && pieces.iter().any(|p| !p.is_empty());
                     state.kills.push(pieces, Join::New);
                     continue;
                 }
@@ -2044,6 +2360,10 @@ impl Editor {
                     history_order = Some(recent);
                     continue;
                 }
+                Action::PreviewThemes => {
+                    preview_themes = true;
+                    continue;
+                }
                 Action::ForgetHistory => {
                     forget = true;
                     continue;
@@ -2058,7 +2378,11 @@ impl Editor {
                 }
                 action => action,
             };
+            let margin = scroll_margin(&self.locals, &self.style, open, window.rows);
+            let wrap = wrap_columns(&self.locals, &self.style, open, window.columns);
             let mut context = Context {
+                margin,
+                wrap,
                 session,
                 author: Author::User(state.user),
                 command: &command,
@@ -2068,6 +2392,7 @@ impl Editor {
                 window: &mut *window,
                 group,
                 prompting,
+                files: false,
                 home: None,
                 then: None,
                 before_save: self.modes.is_hooked(BEFORE_SAVE_HOOK) && !self.in_hooks,
@@ -2104,6 +2429,8 @@ impl Editor {
                 | Action::ReadKey(_)
                 | Action::Menu(_)
                 | Action::SetMajorMode(_)
+                | Action::SetReadOnly(_)
+                | Action::Watch { .. }
                 | Action::SetMinorMode { .. }
                 | Action::WriteTo { .. }
                 | Action::Kill { .. }
@@ -2119,6 +2446,7 @@ impl Editor {
                 | Action::ClosePrompt
                 | Action::SetMatching(_)
                 | Action::SetHistoryOrder(_)
+                | Action::PreviewThemes
                 | Action::ForgetHistory
                 | Action::Remember { .. }
                 | Action::SaveDefaults { .. } => unreachable!("taken above"),
@@ -2157,6 +2485,9 @@ impl Editor {
                 _ => unreachable!("only these are kept for here"),
             }
         }
+        if copied {
+            self.offer_clipboard(session, effects);
+        }
         // The writes begun for hooks run none once done.
         if command == RUN_HOOKS {
             for (request, write) in &mut self.writes {
@@ -2174,8 +2505,14 @@ impl Editor {
             state.menu = menu;
             state.pending.clear();
         }
-        for (name, text, links) in texts {
-            if let Err(text) = self.set_text(&name, &text, links, effects) {
+        for (name, text, links, keep_lines, line) in texts {
+            if let Err(text) = self.set_text(&name, &text, links, keep_lines, line, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        // After the texts, which may be what make the buffers.
+        for (name, paths) in watches {
+            if let Err(text) = self.watch(&name, paths, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }
@@ -2227,13 +2564,14 @@ impl Editor {
             }
         }
         // For the prompt the command asks, or else the one it runs in.
-        if matching_style.is_some() || history_order.is_some() {
+        if matching_style.is_some() || history_order.is_some() || preview_themes {
             let state = self.sessions.get_mut(&session);
             let prompt = state.and_then(|state| state.prompt.as_mut());
             match prompt.filter(|_| prompting && asked.is_none()) {
                 Some(prompt) => {
-                    prompt.chosen_style = matching_style.or(prompt.chosen_style);
+                    prompt.chosen_style = matching_style.clone().or(prompt.chosen_style.take());
                     prompt.chosen_recent = history_order.or(prompt.chosen_recent);
+                    prompt.themes |= preview_themes;
                     prompt.filtered = None;
                 }
                 None if asked.is_some() => {}
@@ -2249,8 +2587,9 @@ impl Editor {
                     let state = self.sessions.get_mut(&session);
                     if let Some(prompt) = state.and_then(|state| state.prompt.as_mut()) {
                         prompt.data = kept;
-                        prompt.chosen_style = matching_style;
+                        prompt.chosen_style = matching_style.clone();
                         prompt.chosen_recent = history_order;
+                        prompt.themes = preview_themes;
                     }
                 }
                 Err(text) => effects.push(Effect::Message { session, text }),
@@ -2356,6 +2695,7 @@ impl Editor {
             mark: ViewId(self.next_view + 3),
             buffer: self.scratch,
             rows: DEFAULT_ROWS,
+            columns: 0,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
@@ -2389,6 +2729,16 @@ impl Editor {
                 pending: Vec::new(),
                 invoked: None,
                 argument: None,
+                inputs: Default::default(),
+                entered: Vec::new(),
+                later: Vec::new(),
+                shown_buffer: self.scratch,
+                hook_runs: 0,
+                cursor_seen: None,
+                typed: false,
+                clipboard: false,
+                pasting: None,
+                pasted: false,
                 typing: None,
                 running: None,
                 finding: None,
@@ -2403,6 +2753,7 @@ impl Editor {
                 last: None,
             },
         );
+        self.owe_session(session, DueHook::plain(SESSION_STARTED_HOOK));
     }
 
     fn end(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
@@ -2411,6 +2762,8 @@ impl Editor {
         let Some(state) = self.sessions.remove(&session) else {
             return;
         };
+        // A run still going reports to nobody.
+        self.beside.retain(|key, _| key.1 != session);
         if let Some(running) = state.running {
             effects.push(Effect::InterruptScript {
                 ticket: running.ticket,
@@ -2454,6 +2807,7 @@ impl Editor {
             mark: ViewId(self.next_view + 3),
             buffer: BufferId(self.next_buffer),
             rows: 1,
+            columns: 0,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
@@ -2504,7 +2858,10 @@ impl Editor {
                 modes: BufferModes::default(),
                 chose_major: false,
                 due: Vec::new(),
+                seen: None,
                 links: Vec::new(),
+                watched: Vec::new(),
+                changed: BTreeSet::new(),
             },
             window,
             files,
@@ -2514,12 +2871,14 @@ impl Editor {
             source,
             candidates: candidates.into(),
             matching: Vec::new(),
-            selected: 0,
+            selected: Some(0),
             filtered: None,
             chosen_style: None,
             chosen_recent: None,
+            themes: false,
             recent: false,
-            style: Matching::default(),
+            style: MatchStyle::default(),
+            styled: None,
         });
         Ok(())
     }
@@ -2595,7 +2954,24 @@ impl Editor {
                     });
                 }
             }
-            prompt.filter(usual, self.answers.of(&prompt.command));
+            prompt.filter(&usual, self.answers.of(&prompt.command));
+        }
+        // A matching style of a script's is asked once there is something to match,
+        // and again when it has answered for an input that has changed since.
+        for state in self.sessions.values_mut() {
+            let Some(prompt) = &mut state.prompt else {
+                continue;
+            };
+            let request = RequestId(self.next_request + 1);
+            if let Some((name, query, candidates)) = prompt.style_question(request) {
+                self.next_request = request.0;
+                effects.push(Effect::MatchStyle {
+                    request,
+                    name,
+                    query,
+                    candidates,
+                });
+            }
         }
     }
 
@@ -2617,9 +2993,8 @@ impl Editor {
             return;
         };
         // A candidate the user moved to stays selected, if it is still offered.
-        let moved = (prompt.selected > 0)
-            .then(|| prompt.snapshot().choice(prompt.selected))
-            .flatten();
+        let moved = prompt.selected.filter(|&at| at > 0);
+        let moved = moved.and_then(|at| prompt.snapshot().choice(at));
         let source = prompt.source.as_mut().expect("it was found by it");
         source.asked = None;
         source.answered = Some(version);
@@ -2630,7 +3005,34 @@ impl Editor {
         });
         candidates.truncate(CANDIDATES);
         prompt.candidates = candidates.into();
-        prompt.filter(usual, self.answers.of(&prompt.command));
+        prompt.filter(&usual, self.answers.of(&prompt.command));
+        if let Some(choice) = moved {
+            prompt.select(&choice);
+        }
+    }
+
+    /// Takes in what a matching style of a script's found for a prompt.
+    fn style_matched(
+        &mut self,
+        request: RequestId,
+        result: Result<Vec<String>, String>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let usual = self.usual();
+        let found = self.sessions.iter_mut().find_map(|(&session, state)| {
+            let prompt = state.prompt.as_mut()?;
+            prompt.asked_style(request).then_some((session, prompt))
+        });
+        let Some((session, prompt)) = found else {
+            return;
+        };
+        // A candidate the user moved to stays selected, if it is still offered.
+        let moved = prompt.selected.filter(|&at| at > 0);
+        let moved = moved.and_then(|at| prompt.snapshot().choice(at));
+        if let Err(text) = prompt.style_answered(result) {
+            effects.push(Effect::Message { session, text });
+        }
+        prompt.filter(&usual, self.answers.of(&prompt.command));
         if let Some(choice) = moved {
             prompt.select(&choice);
         }
@@ -2639,7 +3041,7 @@ impl Editor {
     /// How prompts match and order unless a command says otherwise.
     fn usual(&self) -> Usual {
         let matching = match self.style.setting(MATCHING_SETTING) {
-            Some(Setting::Text(name)) => Matching::named(name),
+            Some(Setting::Text(name)) => Some(MatchStyle::named(name)),
             _ => None,
         };
         let recent = self.style.setting(HISTORY_ORDER_SETTING);
@@ -2687,7 +3089,7 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
         }
-        prompt.filter(usual, self.answers.of(&prompt.command));
+        prompt.filter(&usual, self.answers.of(&prompt.command));
     }
 
     /// Does what a command asked of the session's prompt.
@@ -2720,11 +3122,15 @@ impl Editor {
             Then::Select(by) => {
                 if count > 0 {
                     // At most a few thousand, so neither conversion can fail.
-                    let at = prompt.selected.cast_signed() + by;
-                    prompt.selected = at.rem_euclid(count.cast_signed()).cast_unsigned();
+                    // With none selected, down begins at the first and up at the
+                    // last.
+                    let from = prompt.selected.map(usize::cast_signed);
+                    let at = from.unwrap_or(if by > 0 { -1 } else { 0 }) + by;
+                    prompt.selected = Some(at.rem_euclid(count.cast_signed()).cast_unsigned());
                 }
             }
-            Then::Insert => match chosen {
+            // With none selected, the first is what completes the input.
+            Then::Insert => match chosen.or_else(|| prompt.first()) {
                 Some(chosen) => set_input(prompt, &chosen, user, by),
                 None => effects.push(no_match(session)),
             },
@@ -2782,7 +3188,8 @@ impl Editor {
         });
     }
 
-    /// Moves what a window shows as little as brings the cursor wholly into view.
+    /// Moves what a window shows as little as brings the cursor wholly into view, with
+    /// the lines [`SCROLL_MARGIN_SETTING`] asks for around it, as far as the text goes.
     pub(crate) fn follow(&mut self, session: SessionId) {
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
@@ -2790,18 +3197,45 @@ impl Editor {
         let Some(first) = self.first_line(session) else {
             return;
         };
-        let buffer = &self.buffers[&window.buffer].buffer;
+        let rows = window.rows;
+        let open = &self.buffers[&window.buffer];
+        let margin = scroll_margin(&self.locals, &self.style, open, rows);
+        let buffer = &open.buffer;
         let head = buffer
             .selection(window.view)
             .expect("a window's view is attached to its buffer")
             .primary()
             .head;
+        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
+            let text = buffer.text();
+            let wrapped = Rows { text, columns };
+            let top = buffer
+                .selection(window.anchor)
+                .expect("a window's view is attached to its buffer");
+            let top = wrapped.start(top.primary().head);
+            let cursor = wrapped.start(head);
+            // The same bounds as for whole lines below, in rows.
+            let below = wrapped.forward(cursor, margin).1;
+            let lowest = wrapped.back(cursor, rows.saturating_sub(1 + below));
+            let highest = wrapped.back(cursor, margin);
+            // On the first row too, which may be partly out of view.
+            if top > highest || (top == cursor && window.offset() > 0) {
+                self.show_at(session, highest);
+            } else if top < lowest {
+                self.show_at(session, lowest);
+            }
+            return;
+        }
         let line = buffer.text().line_of(head);
-        if line <= first {
-            // On the first line too, which may be partly out of view.
-            self.show_from(session, line);
-        } else if line >= first + window.rows {
-            self.show_from(session, line + 1 - window.rows);
+        let last = buffer.text().line_count() - 1;
+        // On the first line too, which may be partly out of view.
+        if line <= first || line < first + margin {
+            self.show_from(session, line.saturating_sub(margin));
+        } else {
+            let top = ((line + margin).min(last) + 1).saturating_sub(rows);
+            if top > first {
+                self.show_from(session, top);
+            }
         }
     }
 
@@ -2817,8 +3251,15 @@ impl Editor {
             .expect("a window's view is attached to its buffer")
             .primary()
             .head;
-        let line = buffer.text().line_of(head);
         let row = row.min(window.rows.saturating_sub(1));
+        let open = &self.buffers[&window.buffer];
+        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
+            let text = buffer.text();
+            let top = Rows { text, columns }.back(head, row);
+            self.show_at(session, top);
+            return;
+        }
+        let line = buffer.text().line_of(head);
         self.show_from(session, line.saturating_sub(row));
     }
 
@@ -2828,9 +3269,35 @@ impl Editor {
         let Some(first) = self.first_line(session) else {
             return;
         };
-        let id = self.sessions[&session].window.buffer;
-        let last = self.buffers[&id].buffer.text().line_count() - 1;
+        let window = &self.sessions[&session].window;
+        let id = window.buffer;
+        let open = &self.buffers[&id];
         let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
+        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
+            // Where lines are wrapped, it is rows that are moved by.
+            let text = open.buffer.text();
+            let wrapped = Rows { text, columns };
+            let top = self.top_of(window).expect("a window shows an open buffer");
+            let top = wrapped.start(top);
+            let (to, whole) = if lines < 0 {
+                let to = wrapped.back(top, by);
+                // As far back as asked, unless that many rows are not there.
+                let (reached, gone) = wrapped.forward(0, by);
+                (to, to > 0 || (gone == by && reached <= top))
+            } else {
+                let (to, gone) = wrapped.forward(top, by);
+                (to, gone == by)
+            };
+            self.show_at(session, to);
+            if whole
+                && offset > 0
+                && let Some(state) = self.sessions.get_mut(&session)
+            {
+                state.window.offsets.insert(id, offset);
+            }
+            return;
+        }
+        let last = open.buffer.text().line_count() - 1;
         let line = if lines < 0 {
             first.checked_sub(by)
         } else {
@@ -2848,6 +3315,16 @@ impl Editor {
 
     /// Makes `line` the first a session's window shows, from its top.
     fn show_from(&mut self, session: SessionId, line: usize) {
+        let Some(state) = self.sessions.get(&session) else {
+            return;
+        };
+        let buffer = &self.buffers[&state.window.buffer].buffer;
+        let start = buffer.text().line_range(line).start;
+        self.show_at(session, start);
+    }
+
+    /// Makes the row that begins at `start` the first a session's window shows.
+    fn show_at(&mut self, session: SessionId, start: usize) {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -2858,10 +3335,9 @@ impl Editor {
             .get_mut(&window.buffer)
             .expect("a window shows an open buffer")
             .buffer;
-        let start = buffer.text().line_range(line).start;
         buffer
             .set_selection(window.anchor, buffer.version(), Selection::cursor(start))
-            .expect("a line starts within the current text");
+            .expect("a row starts within the current text");
     }
 
     /// The input state machine: keys gather until they name a command, type a
@@ -3024,6 +3500,9 @@ impl Editor {
     }
 
     fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
+        if self.wait_for_clipboard(session, name, &asked, effects) {
+            return;
+        }
         let (input, answer, data) = match asked {
             Asked::Nothing | Asked::Evaluate(_) | Asked::Hooks(_) => (None, None, &[][..]),
             Asked::Typed(text) => (Some(text), None, &[][..]),
@@ -3047,10 +3526,10 @@ impl Editor {
                 self.registry.get(name).map(|command| &command.run),
                 Some(Run::Script)
             );
-        let states = if script {
-            self.buffer_states()
+        let (states, windows) = if script {
+            (self.buffer_states(), self.window_states(session))
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let called = script.then(|| self.hint(session)).flatten();
         let mut called = called.map(|(name, _)| name.to_owned());
@@ -3188,11 +3667,17 @@ impl Editor {
                     prompt: candidates,
                     argument,
                     rows: window.rows,
+                    windows,
+                    locals: owned(self.locals.of(open)),
                 })));
                 return;
             }
         };
+        let margin = scroll_margin(&self.locals, &self.style, open, window.rows);
+        let wrap = wrap_columns(&self.locals, &self.style, open, window.columns);
         let mut context = Context {
+            margin,
+            wrap,
             session,
             author: Author::User(state.user),
             command: name,
@@ -3202,6 +3687,7 @@ impl Editor {
             window,
             group,
             prompting,
+            files,
             home,
             then: None,
             before_save: self.modes.is_hooked(BEFORE_SAVE_HOOK) && !self.in_hooks,
@@ -3226,6 +3712,9 @@ impl Editor {
             return;
         }
         self.follow(session);
+        if !self.in_hooks {
+            self.note_command(session, name);
+        }
         if let Some(Then::Save { overwrite }) = then {
             self.save_after_hooks(session, buffer_id, overwrite, effects);
             return;
@@ -3281,6 +3770,30 @@ impl Editor {
     fn forget_waiting(&mut self, session: SessionId) {
         for read in self.reads.values_mut() {
             read.waiting.retain(|&waiting| waiting != session);
+        }
+    }
+
+    /// Has [`FIND_DIRECTORY`] show a directory to whoever asked to open it, with its
+    /// path and, if it was asked for elsewhere than in the window with the focus,
+    /// the word "other".
+    fn directory_found(&mut self, request: RequestId, path: &Path, effects: &mut Vec<Effect>) {
+        let Some(read) = self.reads.remove(&request) else {
+            return;
+        };
+        for session in read.waiting {
+            let Some(state) = self.sessions.get_mut(&session) else {
+                continue;
+            };
+            state.line = None;
+            let elsewhere = std::mem::take(&mut state.elsewhere);
+            let Some(path) = path.to_str() else {
+                let text = format!("cannot open {}: its name is not text", path.display());
+                effects.push(Effect::Message { session, text });
+                continue;
+            };
+            let mut told = vec![path.to_owned()];
+            told.extend(elsewhere.then(|| "other".to_owned()));
+            self.run(session, FIND_DIRECTORY, Asked::About(&told), effects);
         }
     }
 
@@ -3678,7 +4191,10 @@ impl Editor {
                 modes: BufferModes::default(),
                 chose_major: false,
                 due: Vec::new(),
+                seen: None,
                 links: Vec::new(),
+                watched: Vec::new(),
+                changed: BTreeSet::new(),
             },
         );
         self.choose_mode(id);
@@ -3691,6 +4207,8 @@ impl Editor {
         name: &str,
         text: &str,
         links: Vec<Range<usize>>,
+        keep_lines: bool,
+        to: Option<usize>,
         effects: &mut Vec<Effect>,
     ) -> Result<(), String> {
         let found = self.buffers.iter().find(|(_, open)| open.name == name);
@@ -3714,6 +4232,23 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just found");
         let buffer = &mut open.buffer;
         let text = as_stored(text, buffer.format());
+        let views = self
+            .sessions
+            .values()
+            .flat_map(Session::windows)
+            .flat_map(|window| [(window.view, to), (window.anchor, None)]);
+        // The line each view goes to: a cursor to one given, and otherwise a cursor
+        // or the top of a window to its own, or the first.
+        let lines: Vec<(ViewId, usize)> = views
+            .filter_map(|(view, to)| {
+                let head = buffer.selection(view)?.primary().head;
+                let line = to.unwrap_or_else(|| match keep_lines {
+                    true => buffer.text().line_of(head),
+                    false => 0,
+                });
+                Some((view, line))
+            })
+            .collect();
         let changes = ChangeSet::replace(0..buffer.text().len(), text).expect("the whole text");
         let origin = Origin::from(Author::Task("help".to_owned()));
         let transaction = Transaction::new(buffer.version(), changes, origin);
@@ -3724,19 +4259,14 @@ impl Editor {
         buffer.mark_saved(&buffer.snapshot());
         open.links = links;
         let buffer = &mut open.buffer;
-        // Whoever looks at it starts at the top.
+        // Whoever looks at it starts at the top, or on the line they were on.
         let version = buffer.version();
-        let views = self
-            .sessions
-            .values()
-            .flat_map(Session::windows)
-            .flat_map(|window| [window.view, window.anchor]);
-        for view in views {
-            if buffer.selection(view).is_some() {
-                buffer
-                    .set_selection(view, version, Selection::cursor(0))
-                    .expect("the start is within the text");
-            }
+        for (view, line) in lines {
+            let line = line.min(buffer.text().line_count().saturating_sub(1));
+            let at = buffer.text().line_range(line).start;
+            buffer
+                .set_selection(view, version, Selection::cursor(at))
+                .expect("the start of a line is within the text");
         }
         let mut showing = Vec::new();
         for (&session, state) in &self.sessions {
@@ -3775,8 +4305,11 @@ impl Editor {
         };
         let wanted = self.modes.for_name(&name).map(str::to_owned);
         if wanted != open.modes.major {
+            if let Some(left) = open.modes.major.take() {
+                open.left_mode(&left);
+            }
             if let Some(mode) = &wanted {
-                open.owe(mode_hook(mode));
+                open.came_into(mode);
             }
             open.modes.major = wanted;
         }
@@ -3813,28 +4346,110 @@ impl Editor {
         }
     }
 
-    /// Runs the hooks due for the buffer a session's window shows, if the session is
-    /// free to. Hooks nothing is to be run for are forgotten.
+    /// Has a hook run for a session once it is free, if anything is added to it.
+    pub(crate) fn owe_session(&mut self, session: SessionId, hook: DueHook) {
+        let state = self.sessions.get_mut(&session);
+        if let Some(state) = state.filter(|_| self.modes.is_hooked(&hook.name)) {
+            state.later.push(hook);
+        }
+    }
+
+    /// Notes what has changed about a session since it was last looked at, the input
+    /// modes it has come into or left and the buffer it is on, and which hooks that
+    /// leaves to run.
+    fn note_changes(&mut self, session: SessionId) {
+        self.note_typing(session);
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let (was, is) = (state.shown_buffer, state.window.buffer);
+        if was != is {
+            state.shown_buffer = is;
+            // One run however many switches there were, told where they began.
+            let owed = state.later.iter();
+            let owed = owed.into_iter().any(|due| due.name == BUFFER_SWITCHED_HOOK);
+            if !owed && self.modes.is_hooked(BUFFER_SWITCHED_HOOK) {
+                let name = self.buffers.get(&was).map(|open| open.name.clone());
+                state.later.push(DueHook {
+                    name: BUFFER_SWITCHED_HOOK.to_owned(),
+                    data: vec![name.unwrap_or_default()],
+                });
+            }
+        }
+        // In the order of `INPUT_MODES`.
+        let now = [
+            state.prompt.is_some(),
+            state.search.is_some(),
+            state.argument.is_some(),
+        ];
+        for (at, mode) in INPUT_MODES.into_iter().enumerate() {
+            if now[at] == state.inputs[at] {
+                continue;
+            }
+            state.inputs[at] = now[at];
+            let enter = mode_hook(mode);
+            // What was to run on coming in is too late once the mode is left.
+            state.entered.retain(|due| *due != enter);
+            if now[at] {
+                if self.modes.is_hooked(&enter) {
+                    state.entered.push(enter);
+                }
+            } else {
+                let exit = DueHook::plain(exit_hook(mode));
+                if self.modes.is_hooked(&exit.name) && !state.later.contains(&exit) {
+                    state.later.push(exit);
+                }
+            }
+        }
+    }
+
+    /// Runs the hooks due for a session's input modes and for the buffer its window
+    /// shows, if the session is free to. Hooks nothing is to be run for are forgotten.
     fn settle_hooks(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
-        let Some(state) = self.sessions.get(&session) else {
+        self.note_changes(session);
+        let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
         // Nor between the keys of a sequence, or while a menu is open.
         let midway = !state.pending.is_empty() || state.menu.is_some();
-        if state.blocked() || midway || state.prompt.is_some() || state.search.is_some() {
+        if state.blocked() || midway {
             return;
         }
-        let Some(open) = self.buffers.get_mut(&state.window.buffer) else {
-            return;
-        };
-        let mut hooks = std::mem::take(&mut open.due);
-        hooks.retain(|hook| self.modes.is_hooked(hook));
+        let entered = std::mem::take(&mut state.entered);
+        let mut hooks: Vec<DueHook> = entered.into_iter().map(DueHook::plain).collect();
+        if hooks.is_empty() {
+            // The rest are not for a prompt or a search.
+            if state.prompt.is_some() || state.search.is_some() {
+                return;
+            }
+            let Some(open) = self.buffers.get_mut(&state.window.buffer) else {
+                return;
+            };
+            hooks = std::mem::take(&mut state.later);
+            let due = std::mem::take(&mut open.due);
+            hooks.extend(due.into_iter().map(DueHook::plain));
+        }
+        hooks.retain(|hook| self.modes.is_hooked(&hook.name));
         if hooks.is_empty() {
             return;
         }
+        let state = self.sessions.get_mut(&session).expect("it is there");
+        if state.hook_runs >= HOOK_CHAIN {
+            // Said once; what comes due after it is dropped in silence.
+            if state.hook_runs == HOOK_CHAIN {
+                state.hook_runs += 1;
+                let names: Vec<&str> = hooks.iter().map(|hook| hook.name.as_str()).collect();
+                let text = format!(
+                    "stopped running hooks, which kept setting one another off: {}",
+                    names.join(", ")
+                );
+                effects.push(Effect::Message { session, text });
+            }
+            return;
+        }
+        state.hook_runs += 1;
         // Running them is not the user going on, so what the next command was to
         // find is left for it.
-        let state = self.sessions.get_mut(&session).expect("it is there");
         let (argument, key) = (state.argument, state.invoked);
         let (last, goal) = (state.last, state.window.goal.clone());
         self.run(session, RUN_HOOKS, Asked::Hooks(&hooks), effects);
@@ -3898,6 +4513,13 @@ fn keymaps_for<'a>(
         .chain(prompt)
         .chain(modes)
         .chain([global])
+}
+
+/// The settings of a buffer, as a script is given them.
+fn owned(settings: BTreeMap<&str, &Setting>) -> Vec<(String, Setting)> {
+    let settings = settings.into_iter();
+    let settings = settings.map(|(name, value)| (name.to_owned(), value.clone()));
+    settings.collect()
 }
 
 /// The commands, with the keys that run them: those of `keymaps`, of which an earlier

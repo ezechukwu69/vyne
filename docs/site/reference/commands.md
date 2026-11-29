@@ -69,7 +69,7 @@ Define a command, or replace the one of its name, built-in commands included, an
 Example:
 
 ```scheme
-(define-command "shout" "editing" "Add an exclamation mark." "(shout cx)"
+(define-command 'shout 'editing "Add an exclamation mark." "(shout cx)"
   (lambda (cx) (replace! cx (buffer-size cx) (buffer-size cx) "!")))
 ```
 
@@ -115,7 +115,7 @@ Declare a command that users can run, which asks for each of its arguments and t
 Example:
 
 ```scheme
-(define-interactive "greet" "user" "Greet someone a few times."
+(define-interactive 'greet 'user "Greet someone a few times."
   "M-x greet RET Ada RET 2 RET"
   (list (read-text "Name: ") (read-number "Times: "))
   (lambda (cx name times)
@@ -245,7 +245,7 @@ Run a command by name after this one, as if the user had run it. If a command as
 Example:
 
 ```scheme
-(run-command! cx "end-of-buffer")
+(run-command! cx 'end-of-buffer)
 ```
 
 ## `typed-text`
@@ -268,7 +268,7 @@ Example:
 (vyne-api-version)
 ```
 
-Return the number of the version of the functions Vyne gives Scheme. It goes up when one is removed or changes what it does, so that code can tell. It is 1 until the interface is declared stable, and may change without notice until then.
+Return the number of the version of the functions Vyne gives Scheme. It goes up when something version 1 promised is removed or changes what it does, so that code can tell. Version 1 is stable: it keeps the names and arguments of the functions that are not internal, the commands, settings, faces, modes and hooks; names beginning with % may change at any time.
 
 Example:
 

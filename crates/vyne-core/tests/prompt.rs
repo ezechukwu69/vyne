@@ -598,7 +598,7 @@ fn answers_in_a_file_prompt_begin_with_the_directory() {
     let call = within(&mut e);
     assert_eq!(
         told(&call),
-        (vec!["/d/lib.rs".into(), "/d/sub/".into()], Some(0))
+        (vec!["/d/lib.rs".into(), "/d/sub/".into()], None)
     );
 
     // Choosing a directory goes into it, undone with what else the command did.

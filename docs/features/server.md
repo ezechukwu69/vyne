@@ -67,6 +67,10 @@ panics: a write left unanswered would stop its buffer from ever saving again.
 - Before a buffer is [written to another file](write-file.md), a reader says what is
   there: its canonical path, and whether it exists.
 - Only regular files are opened. Reading goes in 1 MiB pieces and stops when cancelled.
+  A directory is reported as one, by its canonical path, and the core has the
+  [directory editor](dired.md) show it.
+- While any buffer watches a directory, a reader looks at the watched ones once a second
+  and the core is told of those that changed ([watching](dired.md#watching)).
 - Saving checks the file against the stamp taken when it was read or last written. A file
   changed since is left alone, and the user is told.
 - Saving writes a new file beside the old one, syncs it and renames it over the old one,

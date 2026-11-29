@@ -106,6 +106,24 @@ pub fn message_area(view: &View, error: Option<&str>, composing: &str) -> Vec<Wo
     shown
 }
 
+/// The least of a window's height a scrollbar's mark takes, so that it can be seen.
+const LEAST_MARK: f32 = 0.05;
+
+/// Where a scrollbar's mark starts and how long it is, as shares of the window's
+/// height, for a window of so many rows starting at a line of a buffer of so many.
+/// None when all of the buffer is shown.
+pub fn scrollbar(first: u64, rows: u32, lines: u64) -> Option<(f32, f32)> {
+    let rows = u64::from(rows);
+    if rows == 0 || (first == 0 && lines <= rows) {
+        return None;
+    }
+    // A window scrolled past the end shows lines there are none of.
+    let whole = lines.max(first.saturating_add(rows)) as f64;
+    let long = ((rows as f64 / whole) as f32).max(LEAST_MARK);
+    let start = ((first as f64 / whole) as f32).min(1. - long);
+    Some((start, long))
+}
+
 /// Which candidate of how many is chosen.
 pub fn count(prompt: &Prompt) -> String {
     if prompt.loading {
@@ -141,6 +159,7 @@ mod tests {
                 start: 0,
                 text: "héllo".to_owned(),
                 cut: false,
+                continues: false,
             }],
             cursor: Position { line: 2, column: 3 },
             selections: Vec::new(),
@@ -169,6 +188,16 @@ mod tests {
         window.cursor = Position { line: 0, column: 3 };
         window.selections.clear();
         assert_eq!(position(&window), "1:4");
+    }
+
+    #[test]
+    fn a_scrollbar_marks_the_lines_shown() {
+        assert_eq!(scrollbar(0, 10, 10), None);
+        assert_eq!(scrollbar(0, 0, 100), None);
+        assert_eq!(scrollbar(0, 10, 40), Some((0., 0.25)));
+        assert_eq!(scrollbar(30, 10, 40), Some((0.75, 0.25)));
+        assert_eq!(scrollbar(30, 10, 31), Some((0.75, 0.25)));
+        assert_eq!(scrollbar(999, 1, 1000), Some((0.95, LEAST_MARK)));
     }
 
     #[test]

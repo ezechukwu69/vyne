@@ -74,8 +74,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `forward-char` | `<right>`, `C-f` | Move every cursor forward one character. |
 | `backward-char` | `<left>`, `C-b` | Move every cursor back one character. |
-| `next-line` | `<down>`, `C-n` | Move every cursor down one line. |
-| `previous-line` | `<up>`, `C-p` | Move every cursor up one line. |
+| `next-line` | `<down>`, `C-n`, `j`, `n` | Move every cursor down one line. |
+| `previous-line` | `<up>`, `C-p`, `k`, `p` | Move every cursor up one line. |
 | `forward-word` | `M-f` | Move every cursor to the end of the word after it. |
 | `backward-word` | `M-b` | Move every cursor to the start of the word before it. |
 | `scroll-up-command` | `<next>`, `C-v` | Show the text further down, keeping two lines in view. |
@@ -129,6 +129,58 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 
 [Writing to another file](write-file.md) explains `write-file`.
 
+## Directories
+
+[Directory listings](dired.md) have keys of their own, which apply only in them.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `dired` | `C-x d` | Show a directory as lines of text, to open, mark, delete, copy and rename its files. |
+| `dired-other-window` | `C-x 4 d` | Show a directory in another window, and move the keyboard there. |
+| `dired-find-file` | `RET`, `e`, `f` | Open the file or directory on this line. |
+| `dired-find-file-other-window` | `o` | Open the file or directory on this line in another window. |
+| `dired-up-directory` | `^` | Show the directory this one is in. |
+| `dired-revert` | `g` | Read the directory again, keeping the marks of the files that are still there. |
+| `dired-next-line` | `SPC`, `n` | Move to the name on the next line. |
+| `dired-previous-line` | `p` | Move to the name on the line before. |
+| `dired-mark` | `m` | Mark the file on this line, and move down. |
+| `dired-unmark` | `u` | Remove the mark of this line, and move down. |
+| `dired-flag-file-deletion` | `d` | Flag the file on this line to be deleted by x, and move down. |
+| `dired-unmark-backward` | `DEL` | Move up, and remove the mark of that line. |
+| `dired-unmark-all-marks` | `U` | Remove every mark and deletion flag. |
+| `dired-toggle-marks` | `t` | Mark the files that are not marked, and unmark those that are. Deletion flags stay. |
+| `dired-do-delete` | `D` | Delete the marked files, or the one on this line, after asking. Directories go with everything in them. |
+| `dired-do-flagged-delete` | `x` | Delete the files flagged with d, after asking. Directories go with everything in them. |
+| `dired-do-copy` | `C` | Copy the marked files, or the one on this line. Nothing is written over. |
+| `dired-do-rename` | `R` | Rename or move the marked files, or the one on this line. Nothing is written over. |
+| `wdired-change-to-wdired-mode` | `C-x C-q` | Edit the names in a listing as text, to rename the files. |
+| `wdired-abort-changes` | `C-c C-k` | Stop editing the names, and leave the files as they are. |
+| `wdired-finish-edit` | `C-c C-c`, `C-x C-s` | Rename the files whose names were edited, after asking. |
+
+[The explorer](explorer.md) has keys of its own too, as well as `n`, `j`, `p` and `k`
+above, which apply only in it.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `explorer` | `C-x C-j` | Show a folder as a tree in a panel at the side, with the file you are on in it. |
+| `find-directory` |  | Show a directory, as a listing or in the explorer, as the setting directory-view says. Vyne runs it when a directory is opened; a command of this name of your own takes its place. |
+| `explorer-open` | `RET`, `l` | Open the file on this line in the main window, or open or close the folder. |
+| `explorer-close-folder` | `h` | Close the folder on this line, or else the one this line is in. |
+| `explorer-up` | `DEL`, `^` | Show the folder above the one at the top. |
+| `explorer-set-root` | `.` | Put the folder on this line, or the one its file is in, at the top. |
+| `explorer-collapse-all` | `Z` | Close every folder in the explorer. |
+| `explorer-toggle-hidden` | `H` | Show the files whose names begin with a dot, or hide them again. |
+| `explorer-toggle-ignored` | `I` | Show the files that .gitignore files leave out, or hide them again. |
+| `explorer-filter` | `/` | Show only the names that hold what you type, in the folders that are open. RET keeps the filter, and DEL takes a character back. |
+| `explorer-add` | `a` | Make an empty file, or a folder if the name ends in /, in the folder at the cursor. Nothing is written over. |
+| `explorer-rename` | `r` | Give the file or folder on this line another name. Nothing is written over. |
+| `explorer-copy` | `c` | Copy the file or folder on this line. Nothing is written over. |
+| `explorer-move` | `m` | Move the file or folder on this line. Nothing is written over. |
+| `explorer-delete` | `d` | Delete the file or folder on this line, after asking. A folder goes with everything in it. |
+| `explorer-copy-path` | `y` | Copy the full path on this line, to be yanked as text or pasted with P. |
+| `explorer-paste` | `P` | Copy the file or folder whose path was last copied with y into the folder at the cursor. Nothing is written over. |
+| `explorer-revert` | `g` | Read the folders that are open in the explorer again. |
+
 ## Buffers
 
 | Command | Keys | What it does |
@@ -147,10 +199,13 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | Command | Keys | What it does |
 |---|---|---|
 | `delete-other-windows` | `C-x 1` | Close every window but this one. |
+| `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
+| `enlarge-window-horizontally` | `C-x }` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
+| `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
 | `delete-window` | `C-x 0` | Close this window, giving its room to its neighbour. |
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
 | `other-window` | `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
-| `quit-window` | `C-x 4 q` | Put away what this window shows: close a window made for it, or show what it showed before. |
+| `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `split-window-below` | `C-x 2` | Split the window in two, one above the other. |
@@ -165,7 +220,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
 | `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
 | `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |
-| `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, then flex. |
+| `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, flex, then each style you define. |
 | `minibuffer-export` | `C-c C-e` | Close the prompt and show the candidates that match in a buffer, one to a line. |
 | `minibuffer-toggle-history-order` | `C-c C-o` | List the choices you made before first, latest first, or return to the usual order. |
 | `switch-to-buffer` | `C-x b` | Show a buffer chosen by name. |
@@ -175,8 +230,9 @@ before the ones above:
 
 | Command | Keys | What it does |
 |---|---|---|
-| `minibuffer-accept` | `RET` | Answer the prompt with the selected candidate; on a directory, go into it. |
+| `minibuffer-accept` | `RET` | Answer the prompt with the selected candidate, or the input if none is; on a directory, go into it. |
 | `minibuffer-accept-input` | `M-RET` | Answer the prompt with the input as it is, whatever is selected. |
+| `minibuffer-backward-delete` | `DEL` | Delete the character before the cursor. In a prompt for a file, right after a /, delete the whole name before it. |
 | `minibuffer-next-candidate` | `<down>`, `C-n` | Select the next candidate. |
 | `minibuffer-previous-candidate` | `<up>`, `C-p` | Select the previous candidate. |
 | `minibuffer-insert-candidate` | `TAB` | Make the input the selected candidate. |
@@ -204,6 +260,9 @@ evaluates it.
 | `text-mode` |  | Edit this buffer as plain text. |
 | `scheme-mode` |  | Edit this buffer as Scheme. |
 | `rust-mode` |  | Edit this buffer as Rust. |
+| `dired-mode` |  | Show this buffer as a directory listing. |
+| `wdired-mode` |  | Show this buffer as a directory listing whose names are being edited. |
+| `explorer-mode` |  | Show this buffer as the directory explorer. |
 
 ## Help
 
@@ -237,6 +296,13 @@ evaluates it.
 | `text-scale-increase` | `C-x C-+`, `C-x C-=` | Show text a step larger, in every window of this server. |
 | `text-scale-decrease` | `C-x C--` | Show text a step smaller, in every window of this server. |
 | `text-scale-reset` | `C-x C-0` | Show text at the size set. |
+
+## Themes
+
+| Command | Keys | What it does |
+|---|---|---|
+| `load-theme` |  | Draw with a theme chosen from those there are, shown as you move through them. With C-u, only for the system appearance the theme is made for. |
+| `import-zed-theme` |  | Turn the Zed theme file in this buffer into Vyne themes, shown as Scheme in another buffer to read, evaluate and save. |
 
 ## Searching
 

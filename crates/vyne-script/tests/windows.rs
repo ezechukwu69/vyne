@@ -77,13 +77,18 @@ fn windows_stay_sound_whatever_is_done_to_them() {
         "M-x",
         "C-g",
     ];
-    let mut server = Server::new();
+    let wrapping = || {
+        let mut server = Server::new();
+        server.eval("(set-setting! 'wrap #t)").unwrap();
+        server
+    };
+    let mut server = wrapping();
     let mut crowded = false;
     for seed in 1..=200 {
         let mut rng = Rng(u64::wrapping_mul(seed, 0x9E37_79B9_7F4A_7C15));
         // A server of its own now and then, so that buffers do not pile up.
         if seed % 10 == 1 {
-            server = Server::new();
+            server = wrapping();
         }
         let s = &mut server;
         for session in [A, B] {
@@ -123,8 +128,19 @@ fn windows_stay_sound_whatever_is_done_to_them() {
                 }
                 3 => {
                     let file = rng.below(4);
-                    s.open(session, &format!("/f{file}"), "one\ntwo\nthree\n");
+                    let text = "one\ntwo two two two two\n\t日本語日本語\n";
+                    s.open(session, &format!("/f{file}"), text);
                     format!("open /f{file}")
+                }
+                19 => {
+                    let window = some_window(s, session, &mut rng);
+                    let columns = [0, 1, 2, 7, 80, 100_000][rng.below(6)];
+                    s.send(Event::Columns {
+                        session,
+                        window,
+                        columns,
+                    });
+                    format!("columns {columns} of {window:?}")
                 }
                 4 if step > 60 && rng.below(4) == 0 => {
                     s.send(Event::SessionEnded { session: B });
@@ -199,4 +215,125 @@ fn a_negative_argument_moves_the_keyboard_back_a_window() {
     assert_eq!(focused(&s), Some(2));
     s.run("C-u 2 C-x o");
     assert_eq!(focused(&s), Some(1));
+}
+
+#[test]
+fn a_script_lists_chooses_and_resizes_windows() {
+    let mut s = Server::new();
+    s.command(
+        "tell",
+        "C-t",
+        "(message! cx (string-append
+           (number->string (length (window-ids cx))) \" \"
+           (window-buffer cx (current-window cx)) \" \"
+           (number->string (window-height cx (current-window cx)))))",
+    );
+    s.command("first", "C-o", "(select-window! cx (car (window-ids cx)))");
+    s.run("C-x 2");
+    s.run("C-t");
+    let before = s.heard().pop().unwrap();
+    s.run("C-x ^");
+    s.run("C-t");
+    let after = s.heard().pop().unwrap();
+    let lines = |said: &str| said.rsplit(' ').next().unwrap().parse::<usize>().unwrap();
+    assert!(before.starts_with("2 *scratch* "), "{before}");
+    assert_eq!(lines(&after), lines(&before) + 1);
+    s.run("C-x o");
+    s.run("C-t");
+    let other = s.heard().pop().unwrap();
+    s.run("C-o");
+    s.run("C-t");
+    assert_ne!(s.heard().pop().unwrap(), other);
+}
+
+#[test]
+fn a_window_that_wraps_lines_scrolls_by_their_rows() {
+    let mut s = Server::new();
+    s.eval("(set-setting! 'wrap #t)").unwrap();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 4,
+    });
+    // Three rows of ten columns, then six lines of one.
+    s.open(A, "/f", "aaaa bbbb cccc dddd eeee ffff\n1\n2\n3\n4\n5\n6\n");
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Columns {
+        session: A,
+        window,
+        columns: 10,
+    });
+    let seen = |s: &Server| {
+        let window = s.editor.session(A).unwrap().window();
+        let open = s.editor.buffer(window.buffer).unwrap();
+        let selection = open.buffer().selection(window.view).unwrap();
+        (s.editor.top_of(window).unwrap(), selection.primary().head)
+    };
+    s.run("M->");
+    assert_eq!(seen(&s), (36, 42));
+    s.run("M-<");
+    assert_eq!(seen(&s), (0, 0));
+    // A page keeps two rows, which may be rows of one line.
+    s.run("C-v");
+    assert_eq!(seen(&s), (20, 20));
+    s.run("M-v");
+    assert_eq!(seen(&s), (0, 20));
+    // The cursor on a further row of a line brings that row into view.
+    s.send(Event::Viewport {
+        session: A,
+        rows: 2,
+    });
+    s.run("M-< C-e");
+    assert_eq!(seen(&s), (10, 29));
+    // The wheel moves by rows.
+    s.send(Event::Scroll {
+        session: A,
+        window: None,
+        lines: -1,
+        offset: 0,
+    });
+    assert_eq!(seen(&s).0, 0);
+    // Without wrapping the window starts at whole lines again.
+    s.eval("(set-setting! 'wrap #f)").unwrap();
+    s.run("M->");
+    assert_eq!(seen(&s), (40, 42));
+}
+
+#[test]
+fn a_window_keeps_the_lines_asked_for_around_the_cursor() {
+    let mut s = Server::new();
+    s.eval("(set-setting! 'scroll-margin 3)").unwrap();
+    s.send(Event::Viewport {
+        session: A,
+        rows: 10,
+    });
+    s.open(A, "/f", &"line\n".repeat(30));
+    let first = |s: &Server| {
+        let window = s.editor.session(A).unwrap().window();
+        s.editor.first_line_of(window).unwrap()
+    };
+    // Down to line 12: three lines stay below it.
+    s.run("C-u 1 2 C-n");
+    assert_eq!(first(&s), 6);
+    // Up to line 8: three stay above it.
+    s.run("C-u 4 C-p");
+    assert_eq!(first(&s), 5);
+    // At the end there is no text to keep below.
+    s.run("M->");
+    assert_eq!(first(&s), 21);
+    s.run("M-<");
+    assert_eq!(first(&s), 0);
+    // A page goes as far as it would without a margin, and the wheel where it is told.
+    s.run("C-v");
+    assert_eq!(first(&s), 8);
+    s.run("C-v");
+    assert_eq!(first(&s), 16);
+    s.run("M-v");
+    assert_eq!(first(&s), 8);
+    s.send(Event::Scroll {
+        session: A,
+        window: None,
+        lines: 2,
+        offset: 0,
+    });
+    assert_eq!(first(&s), 10);
 }

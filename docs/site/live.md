@@ -34,9 +34,9 @@ The edit is an ordinary one: `C-/` undoes it.
 ## Changing settings
 
 ```scheme
-(set-setting! "font-size" 16)
-(set-setting! "cursor-shape" "bar")
-(setting "font-size")
+(set-setting! 'font-size 16)
+(set-setting! 'cursor-shape 'bar)
+(setting 'font-size)
 ```
 
 `C-h v` lists every setting with what it is and what it holds. See
@@ -47,8 +47,8 @@ The edit is an ordinary one: `C-/` undoes it.
 Any command can be put on a key. `M-x` lists the commands, with the keys they have.
 
 ```scheme
-(bind-key "C-c s" "save-buffer")
-(bind-key-in "scheme-mode" "C-c e" "eval-buffer")
+(bind-key "C-c s" 'save-buffer)
+(bind-key-in 'scheme-mode "C-c e" 'eval-buffer)
 ```
 
 The second applies only in Scheme buffers.
@@ -58,9 +58,9 @@ The second applies only in Scheme buffers.
 A command has a name, a category, a description, an example and a procedure.
 
 ```scheme
-(define-command "insert-greeting" "user" "Insert a greeting at the top." "C-c g"
+(define-command 'insert-greeting 'user "Insert a greeting at the top." "C-c g"
   (lambda (cx) (replace! cx 0 0 "Hello\n")))
-(bind-key "C-c g" "insert-greeting")
+(bind-key "C-c g" 'insert-greeting)
 ```
 
 It is now in `M-x`, on `C-c g`, and in [help](help.md). To have a command ask for
@@ -73,7 +73,7 @@ included.
 
 ```scheme
 (define (greeting) "Hello")
-(define-command "greet" "user" "Say hello." "(greet cx)"
+(define-command 'greet 'user "Say hello." "(greet cx)"
   (lambda (cx) (message! cx (greeting))))
 (define (greeting) "Good day")
 ```
@@ -88,23 +88,23 @@ that fails leaves the old one. What redefinition does not reach is listed under
 A [hook](modes.md#hooks) runs your code when something happens.
 
 ```scheme
-(add-hook! "text-mode-hook" "welcome"
+(add-hook! 'text-mode-hook 'welcome
   (lambda (cx) (message! cx (string-append "Writing " (buffer-name cx)))))
 
-(remove-hook! "text-mode-hook" "welcome")
+(remove-hook! 'text-mode-hook 'welcome)
 ```
 
 ## Colours
 
 ```scheme
-(define-theme "midnight" "dark"
-  (list (list "bg" "background" "#000000")
-        (list "text" "foreground" "#e0e0e0")))
-(set-setting! "theme-dark" "midnight")
+(define-theme 'midnight 'dark
+  (list (list 'bg 'background "#000000")
+        (list 'text 'foreground "#e0e0e0")))
+(set-setting! 'theme-dark 'midnight)
 ```
 
 A theme replaces another as a whole, so give it every [face](themes.md) you want coloured.
-To go back, `(set-setting! "theme-dark" "vyne-night")`.
+To go back, `(set-setting! 'theme-dark 'vyne-night)`.
 
 ## Keeping a change
 

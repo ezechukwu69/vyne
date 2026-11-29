@@ -42,7 +42,7 @@ fn the_starting_init_file_holds_the_defaults_and_its_examples_run() {
     let expected = file.replace("(set-setting! ", "(%expect ");
     s.eval(&format!(
         "(define (%expect name value)
-           (unless (equal? (setting name) value) (error \"not the default:\" name)))
+           (unless (equal? (setting name) value) (error \"not the default:\" name value)))
          {expected}"
     ))
     .unwrap();
@@ -102,7 +102,7 @@ fn the_examples_of_the_font_lock_guide_run() {
     }
     let window = s.editor.session(A).unwrap().window();
     let open = s.editor.buffer(window.buffer).unwrap();
-    assert_eq!(s.editor.locks_of(open).count(), 2);
+    assert_eq!(s.editor.locks_of(open).count(), 3);
 }
 
 #[test]
@@ -163,4 +163,30 @@ fn the_source_of_the_prompts_guide_offers_what_is_typed() {
     s.heard();
     s.run("C-n RET");
     assert_eq!(s.heard(), ["line 2"]);
+}
+
+#[test]
+fn the_matching_of_one_s_own_in_the_prompts_guide_chooses() {
+    let mut s = Server::new();
+    let page = include_str!("../../../docs/site/prompts.md");
+    let code = blocks(page);
+    let own = code
+        .iter()
+        .find(|block| block.contains("define-matching-style"));
+    s.eval(own.expect("the guide has it")).unwrap();
+    // `M-x` takes it from the setting: only what ends so is offered.
+    s.run("M-x - b u f f e r");
+    while s.editor.session(A).unwrap().prompt().unwrap().is_loading() {
+        s.next_report();
+    }
+    let prompt = s.editor.session(A).unwrap().prompt().unwrap();
+    let offered: Vec<&str> = prompt
+        .candidates_from(0)
+        .map(|candidate| candidate.text.as_str())
+        .collect();
+    assert!(!offered.is_empty());
+    assert!(
+        offered.iter().all(|name| name.ends_with("-buffer")),
+        "{offered:?}"
+    );
 }

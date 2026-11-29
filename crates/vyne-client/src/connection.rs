@@ -22,11 +22,14 @@ pub enum Incoming {
 }
 
 /// What this client declares that it draws: text windows, which every client does,
-/// with themes and settings, splits and floating windows.
+/// with themes and settings, splits and floating windows, and that it reaches a
+/// clipboard, which whoever runs the client answers for: see
+/// [`Frontend::take_clipboard`](crate::Frontend::take_clipboard).
 pub fn capabilities() -> Capabilities {
     Capabilities {
         elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
         style: true,
+        clipboard: true,
         ..Capabilities::default()
     }
 }

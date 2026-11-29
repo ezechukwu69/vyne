@@ -42,7 +42,7 @@ Example:
 
 ```scheme
 (begin
-  (define-command "say-sum" "user" "Say a task's sum." "(say-sum cx)"
+  (define-command 'say-sum 'user "Say a task's sum." "(say-sum cx)"
     (lambda (cx) (message! cx (car (command-data cx)))))
   (start-task! cx "sum" "say-sum" (lambda () (number->string (+ 1 2)))))
 ```

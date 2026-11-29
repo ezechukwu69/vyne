@@ -11,28 +11,119 @@ A theme names faces. Each face is a list: its name, then `"foreground"` or
 `"italic"` and `"underline"`.
 
 ```scheme
-(define-theme "midnight" "dark"
-  (list (list "bg" "background" "#000000")
-        (list "text" "foreground" "#e0e0e0")
-        (list "keyword" "foreground" "#c99cf0" "bold")))
+(define-theme 'midnight 'dark
+  (list (list 'bg 'background "#000000")
+        (list 'text 'foreground "#e0e0e0")
+        (list 'keyword 'foreground "#c99cf0" 'bold)))
 
-(set-setting! "theme-dark" "midnight")
+(set-setting! 'theme-dark 'midnight)
 ```
 
 A theme replaces the one of its name as a whole: faces it leaves out are not taken from
 another theme. The face names are those of the
 [design scheme](https://github.com/ezechukwu69/vyne/blob/main/docs/design/design-scheme.md#colours).
 
+If `theme-light` or `theme-dark` names a theme there is none of, the window says so below
+your text and draws with the other of the two. It does the same for a font that is not
+installed.
+
+## Building on another theme
+
+`derive-theme` makes a theme from one there is, and says only what differs:
+
+```scheme
+(derive-theme 'deep 'vyne-night
+  (list (list 'bg 'background "#000000")))
+
+(set-setting! 'theme-dark 'deep)
+```
+
+A face given here replaces the whole face of that name; the others, and whether the theme
+is light or dark, come from the one built on, as it is when `derive-theme` runs.
+`(theme-names)` returns the themes there are.
+
+## Trying themes
+
+Press `M-x`, run `load-theme`, and move through the list: the window is drawn in the theme
+you are on. `RET` keeps it, for both of your system's appearances; with `C-u M-x`, only
+for the appearance the theme is made for. `C-g` goes back to what you had. To keep your
+choice for next time, put `set-setting!` in your [init file](configuration.md).
+
+## Importing a theme from Zed
+
+Open the theme's `.json` file, press `M-x` and run `import-zed-theme`. A buffer called
+`*zed-theme*` shows Scheme that defines a theme for each theme in the file. Nothing is
+changed yet:
+
+1. Read it, and change what you like.
+2. `C-c C-b` evaluates it; `M-x load-theme` then offers the themes.
+3. To keep them, save it with `C-x C-w` and put its text in your
+   [init file](configuration.md#the-init-file).
+
+The top of the buffer names the family, its author and, if the file says it, its licence.
+Zed keeps a theme's licence in a file beside it: keep that notice and the author's name
+with a theme you pass on. Vyne comes with no imported theme.
+
+Under each theme, comments say what was not carried over: the faces the file gave no
+colour, which are as in `vyne-day` or `vyne-night`, and the file's settings that no face
+takes. A colour that is partly transparent is mixed with the editor's background. Italic
+and weights of syntax are kept.
+
+Each face takes the first of these names that the file gives a colour. `syntax.` names
+are under the theme's `syntax`, and `players.` ones under its first player.
+
+| Face | Attribute | Zed's names |
+|---|---|---|
+| `bg` | background | `editor.background` |
+| `surface` | background | `surface.background` |
+| `raised` | background | `elevated_surface.background` |
+| `current-line` | background | `editor.active_line.background` |
+| `selection` | background | `players.selection` |
+| `menu` | background | `elevated_surface.background` |
+| `menu-selected` | background | `element.selected` |
+| `cursor` | background | `players.cursor` |
+| `border` | foreground | `border` |
+| `text` | foreground | `editor.foreground`, `text` |
+| `muted` | foreground | `text.muted` |
+| `subtle` | foreground | `editor.line_number`, `text.placeholder` |
+| `accent` | foreground | `text.accent` |
+| `prompt` | foreground | `text.accent` |
+| `key` | foreground | `text.accent` |
+| `error` | foreground | `error` |
+| `warning` | foreground | `warning` |
+| `info` | foreground | `info` |
+| `success` | foreground | `success` |
+| `keyword` | foreground | `syntax.keyword` |
+| `function` | foreground | `syntax.function` |
+| `type` | foreground | `syntax.type` |
+| `string` | foreground | `syntax.string` |
+| `number` | foreground | `syntax.number` |
+| `comment` | foreground | `syntax.comment` |
+| `link` | foreground | `syntax.link_uri` |
+| `diff-added` | background | `created.background` |
+| `diff-removed` | background | `deleted.background` |
+| `diff-added-word` | background | `version_control.word_added` |
+| `diff-removed-word` | background | `version_control.word_deleted` |
+| `merge-ours` | background | `version_control.conflict_marker.ours` |
+| `merge-theirs` | background | `version_control.conflict_marker.theirs` |
+| `isearch` | background | `search.active_match_background` |
+| `lazy-highlight` | background | `search.match_background` |
+
+The terminal colours are kept as faces too, `terminal-background`,
+`terminal-foreground`, and `terminal-black` to `terminal-white` with their
+`terminal-bright-` forms, from Zed's `terminal.` names. Nothing in Vyne draws with them
+yet, nor with the faces of syntax, which wait for syntax highlighting.
+
 ## One face of your own
 
 To change a face without writing a theme:
 
 ```scheme
-(set-face! "current-line" "background" "#202830")
+(set-face! 'current-line 'background "#202830")
 ```
 
 It then looks so in every theme, light and dark, including those declared afterwards; the
-attributes are those of `define-theme`. `(set-face! "current-line")`, with none, gives
+attributes are those of `define-theme`. `(set-face! 'current-line)`, with none, gives
 the face back to the themes.
 
 To colour the text a pattern matches, see [colouring text](font-lock.md).
@@ -43,7 +134,7 @@ The line the cursor is on is drawn in the face `current-line`. Choose how much o
 your init file or [while Vyne runs](live.md):
 
 ```scheme
-(set-setting! "cursorline" "number")
+(set-setting! 'cursorline 'number)
 ```
 
 | `cursorline` | Marks |
@@ -62,42 +153,98 @@ A face can have a weight of its own, written as text from `"100"`, the thinnest,
 `"900"`:
 
 ```scheme
-(set-face! "keyword" "foreground" "#c99cf0" "weight" "600")
+(set-face! 'keyword 'foreground "#c99cf0" 'weight "600")
 ```
 
 `"bold"` instead means heavier than `font-weight`, whatever that is. A face that says
 both goes by its weight. How many weights look different depends on the font: Menlo,
-the font on a Mac unless you choose another, has only regular and bold. A face cannot yet
-have a font family or size of its own.
+the font on a Mac unless you choose another, has only regular and bold. A face has no
+font family or size of its own: lines of mixed fonts would not keep their columns.
 
 ## Line numbers
 
-`(set-setting! "line-numbers" "relative")` shows beside each line how far it is from the
+`(set-setting! 'line-numbers 'relative)` shows beside each line how far it is from the
 cursor's, which keeps its own number: the figure to give `C-u` before moving up or down
 that far. `"off"` shows none and keeps no room for them, and `"absolute"`, the start,
 numbers every line. It can [differ by mode or buffer](#settings-for-some-buffers).
+
+## Scrolling
+
+A window scrolls as little as keeps the cursor in view. `(set-setting! 'scroll-margin 3)`
+makes it keep three lines above and below the cursor too, where the text has them. It
+keeps at most half its height on each side, so a large number holds the cursor in the
+middle. The mouse wheel and `C-l` put the window where you ask; the next command that
+moves the cursor, or changes text, brings the margin back.
+
+## Long lines
+
+A line wider than its window runs off its edge, and the window follows the cursor
+sideways. With wrapping, it goes on to further rows instead:
+
+```scheme
+(set-setting! 'wrap #t)                              ; everywhere
+(set-setting-for! (list 'mode 'text-mode) 'wrap #t)  ; or in some buffers
+```
+
+- A row ends after its last space or tab, or where it is full if it has none. A line is
+  numbered at its first row.
+- `C-v`, `M-v`, `C-l`, the wheel and `scroll-margin` count rows.
+- `C-n`, `C-p` and a repeated count such as `C-u 5 C-n` move by whole lines, not rows.
+- A line over 100,000 bytes is not wrapped.
+- The command-line client does not wrap. Characters drawn wider than expected, such as
+  some symbols, can make a row run past the edge until the cursor is on them.
+- A [scrollbar](gui.md#scrollbars-dividers-and-prompts) measures lines, so it is
+  approximate where lines are long.
+
+## Blanks and indentation
+
+`(set-setting! 'show-whitespace #t)` puts a dot on each space and a short line on each
+tab, in the colour of the face `subtle`.
+
+`(set-setting! 'indent-guides 4)` draws a line through indentation every four columns, in
+the colour of the face `border`. Empty lines have none. 0, the start, draws none.
+
+Both, and `cursor-blink`, can [differ by mode or buffer](#settings-for-some-buffers):
+
+```scheme
+(set-setting-for! (list 'mode 'scheme-mode) 'indent-guides 2)
+```
 
 ## Settings for some buffers
 
 `set-setting-for!` gives a setting another value in the buffers you say:
 
 ```scheme
-(set-setting-for! (list "mode" "help-mode") "line-numbers" "off")
-(set-setting-for! (list "buffer" "*scratch*") "cursorline" "off")
-(set-setting-for! (list "pattern" "\\.log$") "line-numbers" "relative")
+(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)
+(set-setting-for! (list 'buffer "*scratch*") 'cursorline 'off)
+(set-setting-for! (list 'pattern "\\.log$") 'line-numbers 'relative)
 ```
 
 Where several apply to one buffer, a rule for the buffer's name counts first, then one for
 a minor mode, then the major mode's, then a pattern's; of two alike, the later. What no
-rule says is as `set-setting!` has it. `(unset-setting-for! where "line-numbers")` takes a
+rule says is as `set-setting!` has it. `(unset-setting-for! where 'line-numbers)` takes a
 rule back.
 
-Only `cursor-shape`, `cursorline`, `cursorline-unfocused` and `line-numbers` can differ.
-Fonts and sizes are the same in every window.
+Of Vyne's settings, only `cursor-blink`, `cursor-shape`, `cursorline`,
+`cursorline-unfocused`, `documentation-at-cursor`, `indent-guides`, `line-numbers`,
+`scroll-margin`, `show-whitespace` and `wrap` can differ. Fonts and sizes are the same in
+every window. A setting you define yourself can differ too: a command reads its value in
+its own buffer with `buffer-setting`.
+
+```scheme
+(define-setting 'indent 4)
+(set-setting-for! (list 'mode 'scheme-mode) 'indent 2)
+;; In a command: (buffer-setting cx 'indent)
+```
 
 ## Settings
 
-`(set-setting! "font-size" 16)` changes one, and `(setting "font-size")` reads it.
+`(set-setting! 'font-size 16)` changes one, and `(setting 'font-size)` reads it. A value a
+setting does not take, such as `(set-setting! 'font-size 200)` or `(set-setting!
+'cursor-shape 'beam)`, is an error that says what it takes, and changes nothing. In the
+[init file](configuration.md#the-init-file) it does not stop the file: the rest loads,
+and the message area then says which values were refused. A value of the wrong kind,
+such as text for a number, stops the file as any error does.
 
 | Setting | Starts as | Is |
 |---|---|---|
@@ -105,25 +252,34 @@ Fonts and sizes are the same in every window.
 | `font-family` | `""` | The editor font; empty for the platform's monospace font |
 | `interface-font-family` | `""` | The font of everything else; empty for the editor font |
 | `font-size` | `14` | In pixels |
-| `line-height` | `20` | In pixels |
+| `line-height` | `22` | In pixels |
 | `font-weight` | `400` | From 100 to 900 |
 | `font-style` | `"normal"` | `"normal"` or `"italic"`, for all text |
 | `font-fallbacks`, `font-features` | `""` | [Fallback fonts and OpenType features](configuration.md#fonts) |
 | `interface-font-size` | `0` | In pixels; 0 for the editor's size |
-| `text-rendering` | `""` | `"grayscale"`, `"subpixel"` or the system's choice; [no visible effect on the Mac tried](configuration.md#fonts) |
+| `text-rendering` | `"system"` | `"grayscale"`, `"subpixel"` or the system's choice; [no visible effect on the Mac tried](configuration.md#fonts) |
 | `text-scale` | `0` | Steps of a tenth, from -10 to 10 |
 | `cursor-shape` | `"block"` | `"block"`, `"bar"` or `"underline"` |
 | `cursorline` | `"row"` | What of the [cursor's line](#the-cursors-line) is marked |
 | `cursorline-unfocused` | `#f` | Whether windows without the keyboard mark theirs too |
 | `line-numbers` | `"absolute"` | [What is shown beside each line](#line-numbers) |
+| `cursor-blink` | `#f` | Whether the cursor blinks; it holds still as you type |
+| `show-whitespace`, `indent-guides` | `#f`, `0` | [Blanks and indentation](#blanks-and-indentation) |
+| `scroll-margin` | `0` | [Lines kept around the cursor](#scrolling) |
+| `wrap` | `#f` | Whether [long lines](#long-lines) go on to further rows |
 | `window-padding` | `4` | In pixels |
+| `title-bar`, `window-opacity`, `window-blur` | `#t`, `100`, `#f` | [How the window looks](gui.md#how-the-window-looks) |
+| `scrollbar`, `prompt-position` | `#f`, `'bottom` | [Scrollbars, dividers and where prompts are](gui.md#scrollbars-dividers-and-prompts) |
+| `window-width`, `window-height` | `0`, `0` | The size it opens at |
 | `which-key`, `which-key-delay` | `#t`, `500` | [What can follow a key](which-key.md) |
 | `documentation-at-cursor` | `#t` | [The function being typed](help.md#at-the-cursor) |
+| `clipboard` | `#t` | Whether killing and yanking [reach the system's clipboard](killing.md#the-systems-clipboard) |
 | `keep-server-running` | `#f` | [Whether the server outlives its clients](running.md#coming-back) |
+| `directory-view`, `explorer-follow` | `"dired"`, `#t` | [The explorer](explorer.md) |
 | `ligatures` | `#f` | Whether fonts join characters |
 | `spacing` | `4` | The unit of space, in pixels |
-| `border-width`, `popup-radius` | `1`, `6` | In pixels |
-| `status-line-height`, `message-area-height`, `menu-row-height` | `24`, `20`, `22` | In pixels |
+| `border-width`, `popup-radius` | `1`, `10` | In pixels |
+| `status-line-height`, `message-area-height`, `menu-row-height` | `32`, `30`, `28` | In pixels |
 | `candidate-rows` | `10` | How many choices a prompt shows at a time, from 1 to 100 |
 
 The window draws with all of these; `popup-radius` rounds the corners of [floating

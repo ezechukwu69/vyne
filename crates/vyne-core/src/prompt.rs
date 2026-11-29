@@ -2,7 +2,7 @@
 //! It is plain data, and the commands that work on it are ordinary commands.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use regex::RegexBuilder;
@@ -29,9 +29,9 @@ pub const HISTORY_ORDER_SETTING: &str = "history-order";
 pub(crate) const ANSWERS: usize = 100;
 
 /// How a prompt matches and orders unless a command says otherwise.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Usual {
-    pub(crate) matching: Matching,
+    pub(crate) matching: MatchStyle,
     pub(crate) recent: bool,
 }
 
@@ -77,6 +77,58 @@ impl Matching {
     }
 }
 
+/// A way a prompt is matched: one of Vyne's, or one a script defines, by name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchStyle {
+    Built(Matching),
+    Own(Arc<str>),
+}
+
+impl MatchStyle {
+    /// The style of a name: a script's, if it is none of Vyne's.
+    pub fn named(name: &str) -> Self {
+        Matching::named(name).map_or_else(|| Self::Own(name.into()), Self::Built)
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Built(style) => style.name(),
+            Self::Own(name) => name,
+        }
+    }
+}
+
+impl Default for MatchStyle {
+    fn default() -> Self {
+        Self::Built(Matching::default())
+    }
+}
+
+/// Where a style of a script's own stands in matching a prompt. It is asked beside
+/// typing, so what it found may be for an earlier input.
+pub(crate) struct Styled {
+    name: Arc<str>,
+    /// The question under way, and the version of the input it was asked about.
+    asked: Option<(RequestId, Version)>,
+    /// The version of the input that `found` is for, once it has answered.
+    answered: Option<Version>,
+    /// The places of the candidates it found, best first.
+    found: Vec<usize>,
+}
+
+/// The places of the candidates that read as these texts, each taken once.
+fn places(candidates: &[Candidate], texts: &[String]) -> Result<Vec<usize>, String> {
+    let mut there: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (place, candidate) in candidates.iter().enumerate() {
+        there.entry(&candidate.text).or_default().push_back(place);
+    }
+    let found = texts.iter().map(|text| {
+        let place = there.get_mut(text.as_str()).and_then(VecDeque::pop_front);
+        place.ok_or_else(|| format!("it offered {text}, which it was not given, or twice"))
+    });
+    found.collect()
+}
+
 /// One choice a prompt offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Candidate {
@@ -106,8 +158,9 @@ pub struct PromptSnapshot {
     selected: Option<usize>,
     /// The command that the answer is for.
     command: String,
-    style: Matching,
+    style: MatchStyle,
     recent: bool,
+    files: bool,
 }
 
 /// A candidate as a command saw it, to select however the prompt has changed since.
@@ -136,9 +189,14 @@ impl PromptSnapshot {
         &self.command
     }
 
-    /// How the input was matched.
-    pub fn style(&self) -> Matching {
-        self.style
+    /// Whether it asks for a file.
+    pub fn files(&self) -> bool {
+        self.files
+    }
+
+    /// The name of the way the input was matched.
+    pub fn style(&self) -> &str {
+        self.style.name()
     }
 
     /// Whether what was chosen before is listed first.
@@ -269,17 +327,21 @@ pub struct Prompt {
     pub(crate) candidates: Arc<[Candidate]>,
     /// Which of them match the input, best first.
     pub(crate) matching: Vec<usize>,
-    /// The selected one's place among those matching.
-    pub(crate) selected: usize,
+    /// The selected one's place among those matching, or none to take the input.
+    pub(crate) selected: Option<usize>,
     /// The version of the input that `matching` is for.
     pub(crate) filtered: Option<Version>,
     /// How a command said to match, in place of the setting.
-    pub(crate) chosen_style: Option<Matching>,
+    pub(crate) chosen_style: Option<MatchStyle>,
     /// How `matching` was found.
-    pub(crate) style: Matching,
+    pub(crate) style: MatchStyle,
+    /// What a style of a script's own has found, if that is the style.
+    pub(crate) styled: Option<Styled>,
     /// What a command said of listing earlier choices first, in place of the
     /// setting.
     pub(crate) chosen_recent: Option<bool>,
+    /// Whether the editor is drawn with the theme the selected candidate names.
+    pub(crate) themes: bool,
     /// Whether `matching` lists them first.
     pub(crate) recent: bool,
 }
@@ -310,9 +372,9 @@ impl Prompt {
         self.matching.len()
     }
 
-    /// The selected candidate's place among those matching, if any match.
+    /// The selected candidate's place among those matching, if one is.
     pub fn selected(&self) -> Option<usize> {
-        (!self.matching.is_empty()).then_some(self.selected)
+        self.selected.filter(|_| !self.matching.is_empty())
     }
 
     /// The matching candidates from `first` on, best first.
@@ -321,9 +383,15 @@ impl Prompt {
         matching.iter().map(|&index| &self.candidates[index])
     }
 
-    /// What accepting the selected candidate would answer with, if any match.
+    /// What accepting the selected candidate would answer with, if one is.
     pub(crate) fn chosen(&self) -> Option<String> {
-        let candidate = self.candidates_from(self.selected).next()?;
+        let candidate = self.candidates_from(self.selected()?).next()?;
+        Some(answer(self.directory(), candidate))
+    }
+
+    /// What accepting the first matching candidate would answer with, if any match.
+    pub(crate) fn first(&self) -> Option<String> {
+        let candidate = self.candidates_from(0).next()?;
         Some(answer(self.directory(), candidate))
     }
 
@@ -343,8 +411,9 @@ impl Prompt {
             directory: self.directory().to_owned(),
             selected: self.selected(),
             command: self.command.clone(),
-            style: self.style,
+            style: self.style.clone(),
             recent: self.recent,
+            files: self.files,
         }
     }
 
@@ -353,7 +422,7 @@ impl Prompt {
         let directory = self.directory();
         let place = place_of(choice, directory, &self.candidates, &self.matching);
         if let Some(place) = place {
-            self.selected = place;
+            self.selected = Some(place);
         }
         place.is_some()
     }
@@ -365,7 +434,7 @@ impl Prompt {
         let there = self.matching.get(number).is_some_and(reads_so);
         let place = there.then_some(number);
         let place = place.or_else(|| self.matching.iter().position(reads_so));
-        if let Some(place) = place {
+        if place.is_some() {
             self.selected = place;
         }
         place.is_some()
@@ -377,14 +446,70 @@ impl Prompt {
         let source = self.source.as_ref();
         listing.is_some_and(|listing| listing.pending.is_some())
             || source.is_some_and(|source| source.asked.is_some())
+            || self.styled.as_ref().is_some_and(|own| own.asked.is_some())
     }
 
-    /// Whether the candidates a script gives are not yet those for the input as it
-    /// is.
+    /// Whether the candidates a script gives, or those its style of matching finds,
+    /// are not yet those for the input as it is.
     pub(crate) fn awaits_source(&self) -> bool {
-        let version = self.open.buffer.version();
+        let version = Some(self.open.buffer.version());
         let source = self.source.as_ref();
-        source.is_some_and(|source| source.answered != Some(version))
+        let own = self.styled.as_ref();
+        source.is_some_and(|source| source.answered != version)
+            || own.is_some_and(|own| own.answered != version)
+    }
+
+    /// What a style of a script's own is to be asked now, if anything: its name, what
+    /// to match, and the texts to match it against.
+    pub(crate) fn style_question(
+        &mut self,
+        request: RequestId,
+    ) -> Option<(String, String, Vec<String>)> {
+        let version = self.open.buffer.version();
+        let query = self.query();
+        let hidden = self.files && !query.starts_with('.');
+        let own = self.styled.as_mut()?;
+        if own.asked.is_some() || own.answered == Some(version) {
+            return None;
+        }
+        own.asked = Some((request, version));
+        let texts = self.candidates.iter().map(|candidate| &candidate.text);
+        let texts = texts.filter(|text| !(hidden && text.starts_with('.')));
+        Some((own.name.to_string(), query, texts.cloned().collect()))
+    }
+
+    /// Whether a style was asked this and has yet to answer.
+    pub(crate) fn asked_style(&self, request: RequestId) -> bool {
+        let asked = self.styled.as_ref().and_then(|own| own.asked);
+        asked.is_some_and(|(pending, _)| pending == request)
+    }
+
+    /// Takes in what the style found for the question it was asked. One that failed
+    /// is given up for [`Matching::Words`], so that the prompt can still be answered,
+    /// and why is given. The candidates must be matched again afterwards.
+    pub(crate) fn style_answered(
+        &mut self,
+        result: Result<Vec<String>, String>,
+    ) -> Result<(), String> {
+        let Some(own) = self.styled.as_mut() else {
+            return Ok(());
+        };
+        let Some((_, version)) = own.asked.take() else {
+            return Ok(());
+        };
+        match result.and_then(|texts| places(&self.candidates, &texts)) {
+            Ok(found) => {
+                own.found = found;
+                own.answered = Some(version);
+                Ok(())
+            }
+            Err(why) => {
+                let name = Arc::clone(&own.name);
+                self.styled = None;
+                self.chosen_style = Some(MatchStyle::Built(Matching::Words));
+                Err(format!("matching style {name} failed: {why}"))
+            }
+        }
     }
 
     /// The part of the input that candidates are matched against.
@@ -400,26 +525,51 @@ impl Prompt {
     }
 
     /// Finds the matching candidates again, as a command chose or else as is usual,
-    /// and selects the first. `answers` are those given to the prompt's command
-    /// before, the latest first.
-    pub(crate) fn filter(&mut self, usual: Usual, answers: &[String]) {
-        self.style = self.chosen_style.unwrap_or(usual.matching);
+    /// and selects the first, or none in a file prompt whose input is a directory, so
+    /// that accepting takes the directory itself. `answers` are those given to the
+    /// prompt's command before, the latest first.
+    pub(crate) fn filter(&mut self, usual: &Usual, answers: &[String]) {
+        let usual_style = || usual.matching.clone();
+        self.style = self.chosen_style.clone().unwrap_or_else(usual_style);
         self.recent = self.chosen_recent.unwrap_or(usual.recent);
         self.filtered = Some(self.open.buffer.version());
-        self.selected = 0;
+        let directory = self.files && self.input().ends_with('/');
+        self.selected = (!directory).then_some(0);
         if self.source.is_some() {
+            self.styled = None;
             self.matching = (0..self.candidates.len()).collect();
             self.put_recent_first(answers, None);
             return;
         }
         let query = self.query();
-        // Hidden files are offered to whoever begins a name with a dot.
-        let hidden = self.files && !query.starts_with('.');
-        let offered = self
-            .candidates
-            .iter()
-            .map(|candidate| candidate.text.as_str());
-        self.matching = matching(self.style, &query, offered, hidden);
+        match &self.style {
+            &MatchStyle::Built(style) => {
+                self.styled = None;
+                // Hidden files are offered to whoever begins a name with a dot.
+                let hidden = self.files && !query.starts_with('.');
+                let offered = self.candidates.iter();
+                let offered = offered.map(|candidate| candidate.text.as_str());
+                self.matching = matching(style, &query, offered, hidden);
+            }
+            // With nothing to match, there is nothing to ask.
+            MatchStyle::Own(_) if self.candidates.is_empty() => {
+                self.styled = None;
+                self.matching = Vec::new();
+            }
+            MatchStyle::Own(name) => {
+                if self.styled.as_ref().is_none_or(|own| own.name != *name) {
+                    self.styled = Some(Styled {
+                        name: Arc::clone(name),
+                        asked: None,
+                        answered: None,
+                        found: Vec::new(),
+                    });
+                }
+                // Until it answers, what it found last stays.
+                let found = self.styled.as_ref().map(|own| own.found.clone());
+                self.matching = found.unwrap_or_default();
+            }
+        }
         self.put_recent_first(answers, Some(&query));
     }
 

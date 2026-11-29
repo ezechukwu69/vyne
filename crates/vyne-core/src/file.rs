@@ -2,6 +2,7 @@
 
 use std::hash::{DefaultHasher, Hasher};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::format::FileFormat;
 use crate::text::Text;
@@ -81,4 +82,70 @@ pub enum WriteError {
     /// The file is not what the write expected to replace.
     Changed,
     Failed(String),
+}
+
+/// A size in the largest unit it fills, in steps of 1,000.
+pub fn size_text(bytes: u64) -> String {
+    if bytes < 1_000 {
+        return format!("{bytes} B");
+    }
+    let mut tenths = bytes / 100;
+    for unit in ["kB", "MB", "GB"] {
+        if tenths < 10_000 {
+            return format!("{}.{} {unit}", tenths / 10, tenths % 10);
+        }
+        tenths /= 1_000;
+    }
+    format!("{}.{} TB", tenths / 10, tenths % 10)
+}
+
+/// How long ago something was, in the largest unit it fills.
+pub fn age_text(since: Duration) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    let seconds = since.as_secs();
+    let (count, unit) = match seconds {
+        0..MINUTE => return "just now".to_owned(),
+        MINUTE..HOUR => (seconds / MINUTE, "minute"),
+        HOUR..DAY => (seconds / HOUR, "hour"),
+        _ if seconds < 60 * DAY => (seconds / DAY, "day"),
+        _ if seconds < 730 * DAY => (seconds / (30 * DAY), "month"),
+        _ => (seconds / (365 * DAY), "year"),
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{s} ago")
+}
+
+#[cfg(test)]
+mod notes {
+    use super::*;
+
+    #[test]
+    fn sizes_and_ages_are_said_in_the_largest_unit_they_fill() {
+        let sizes = [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1_000, "1.0 kB"),
+            (999_999, "999.9 kB"),
+            (1_000_000, "1.0 MB"),
+            (2_500_000_000, "2.5 GB"),
+            (3_000_000_000_000, "3.0 TB"),
+        ];
+        for (bytes, said) in sizes {
+            assert_eq!(size_text(bytes), said);
+        }
+        let ages = [
+            (59, "just now"),
+            (60, "1 minute ago"),
+            (7_200, "2 hours ago"),
+            (86_400, "1 day ago"),
+            (59 * 86_400, "59 days ago"),
+            (60 * 86_400, "2 months ago"),
+            (730 * 86_400, "2 years ago"),
+        ];
+        for (seconds, said) in ages {
+            assert_eq!(age_text(Duration::from_secs(seconds)), said);
+        }
+    }
 }

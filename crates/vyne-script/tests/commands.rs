@@ -337,6 +337,7 @@ fn every_function_vyne_defines_is_documented() {
         include_str!("../src/runtime.rs"),
         include_str!("../src/style.rs"),
         include_str!("../src/tasks.rs"),
+        include_str!("../src/directories.rs"),
     ];
     for source in rust {
         for call in source.split("register_fn(").skip(1) {
@@ -517,7 +518,7 @@ fn files_are_found_from_the_directory_of_the_buffer() {
         result: Ok(entries),
     });
     s.asked.clear();
-    s.run("RET");
+    s.run("C-n RET");
     let read = s.asked.iter().find_map(|effect| match effect {
         Effect::ReadFile { path, .. } => path.to_str(),
         _ => None,

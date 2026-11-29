@@ -216,6 +216,10 @@ out the interface**, calling helpers written in Rust.
   do one general job, such as searching or listing files.
 - This applies to every milestone. Where a feature below names Rust behaviour, it means
   a helper; the behaviour users see is Scheme.
+- A feature that could be a package is written in Scheme first (asked for by the owner
+  on 2026-11-29). Where it is critical, for speed or for the safety of the user's data,
+  Rust holds the logic underneath and offers it as functions, and Scheme puts those
+  together into the feature.
 - An exception needs a reason that was measured or a thing Scheme cannot do, recorded
   in the decision.
 
@@ -267,6 +271,7 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M13 | Terminal UI | L | M2, M24 |
 | M17 | Project search and replace | L | M2, M4, M7, M19 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
+| M28 | Built-in interface on the UI framework | L | M3, M18, M20 |
 | M22 | Embedded terminal | L | M2, M7, M24 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
 | M26 | Feature packages: M6 Evil and Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
@@ -287,12 +292,12 @@ package.
 [a script fills from this file](docs/features/tracking.md) (asked for by the owner on
 2026-11-29, and first filled that day; the project is private).
 
-**Progress (2026-11-28):** M0 and M1 are done and merged into `main`. M0's
+**Progress (2026-11-29):** M0 and M1 are done and merged into `main`. M0's
 [manual checks](docs/decisions/README.md), with a real input method and of the embedded
-browser, are still outstanding. The owner then asked for a basic graphical client ahead
-of M2: [M25](#m25--basic-graphical-client) is built, and the owner has yet to try it.
-[M2](#m2--scheme-modes-and-keymaps) is under way: its first items are done, with the
-font part of [M14](#m14--fonts-and-ui-configuration), which the owner asked for alongside.
+browser, are still outstanding. [M25](#m25--basic-graphical-client),
+[M2](#m2--scheme-modes-and-keymaps), [M24](#m24--graphical-client) and
+[M14](#m14--fonts-and-ui-configuration) are each partly done; their open items say what
+is left. [M3](#m3--directory-editor)'s items are built, and the owner has yet to try it.
 
 ### M0 — Spikes and foundations
 
@@ -535,8 +540,9 @@ changes and the completion interface.
 inserting a character. Measure it here; if it misses the budget, optimize the
 dispatch path rather than bypass the registry.
 
-**Current state (2026-11-29):** much of it is built, first on the `gpui-client` branch,
-not yet run by CI, and tried on macOS only, with simulated keys. Done: the [init file and
+**Current state (2026-11-29):** every item is built, not yet run by CI, and tried on macOS
+only, with simulated keys and, the owner reported on 2026-11-29, by hand, where it worked
+fine. Done: the [init file and
 live evaluation](docs/features/configuration.md), redefinition, the API version,
 [which-key](docs/features/which-key.md), commands that ask for their arguments and the
 command menu, [help](docs/features/help.md) under `C-h` with links and documentation at
@@ -550,37 +556,47 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 `vyne-client`, and [windows can be split](docs/features/windows.md) (recorded under
 [M24](#m24--graphical-client)). Open, with why:
 
-- The host API: complete for what M2 has built, with no promise of stability yet.
-- Tasks: a first slice. Key latency beside them has not been measured.
+- The host API: [version 1 is stable](docs/site/stability.md); searching goes forward
+  only.
+- Tasks: a first slice. Beside three of them making garbage the 99th percentile of key
+  latency is within the budget, but Scheme keys were seen to wait up to 550 ms
+  ([measured](docs/decisions/0009-features-in-scheme.md#latency)).
 - Display rules: procedures are not asked about what the editor shows by itself.
-- The completion interface: matching styles cannot be written in Scheme, except by
-  matching inside a source. Matching runs on every key, so a style in Scheme would have
-  to run beside typing, as sources do: deferred until that is measured.
-- Modes: M1's prompts, search and arguments keep keymaps of their own, which Scheme
-  binds keys in, but are not declared as modes and have no hooks on entering or leaving:
-  not built. No hook runs after each command, because every key would wait for it.
+- Hooks: those that follow typing run beside it
+  ([decision 0013](docs/decisions/0013-hooks.md#hooks-that-follow-typing)), so none runs
+  between a command and the next.
 
 - [x] Measure garbage collection pauses with realistic commands before the API grows
       ([measured](docs/decisions/0009-features-in-scheme.md#latency) as the time of
       Vyne's heavier commands, none past 16 ms; pauses were not timed by themselves)
 - [x] Redefining a function takes effect for existing callers (functions made with
       `define`; not `struct` or macros)
-- [ ] Extend M1's host API to tasks, to searching text and to reading other buffers,
+- [x] Extend M1's host API to tasks, to searching text and to reading other buffers,
       and make it stable enough for users' code (done: [tasks](docs/site/tasks.md), and
       [reading and searching other buffers](docs/site/scheme.md#other-buffers),
-      forward only; not yet: a promise of stability)
+      forward only; [version 1 of the interface is stable](docs/site/stability.md) from
+      2026-11-29, with [what it keeps](docs/decisions/0012-api-stability.md) listed and
+      held by a test)
 - [x] Init file, live evaluation, error reporting that does not kill the server
 - [x] Async tasks and cancellation from Scheme ([how](docs/features/tasks.md): three
       threads of the one engine, whose results go to a command; needed a [fifth patch to
       Steel](docs/decisions/0011-tasks.md#a-panic-on-a-task-thread); progress reports and
       processes are not part of it)
-- [ ] Major and minor modes, hooks, layered keymaps, with the modes of M1's features
+- [x] Major and minor modes, hooks, layered keymaps, with the modes of M1's features
       written in Scheme (done: [modes, hooks and layered
-      keymaps](docs/features/modes.md), with major modes chosen by file name; not yet:
-      M1's prompts, search and arguments as modes, which keep keymaps of their own; the
-      hooks are for opening a file, [before](docs/site/modes.md#before-saving) and after
-      saving one, and turning a mode on, with none after each command, which would make
-      every key wait for Scheme)
+      keymaps](docs/features/modes.md), with major modes chosen by file name; M1's
+      prompts, search and arguments declared in Scheme as [input
+      modes](docs/site/modes.md#prompts-searches-and-arguments) with hooks on coming in
+      and leaving, their behaviour still Rust helpers; hooks that the editor [runs by
+      itself](docs/site/modes.md#hooks) on turning a mode on or off, a client attaching,
+      switching and killing buffers, opening a file, and before and after saving one)
+- [x] Hooks that follow typing: after a change to the text, a move of the cursor, a
+      command, or a pause (asked for by the owner on 2026-11-29, with hooks that run by
+      themselves). They run beside typing, as
+      [decision 0013](docs/decisions/0013-hooks.md#hooks-that-follow-typing) sets out
+      (done: [`text-changed-hook`, `cursor-moved-hook`, `post-command-hook` and
+      `idle-hook`](docs/site/modes.md#hooks-that-follow-your-typing); a burst of commands
+      is one run, told the last command's name)
 - [x] Buffer display rules in Scheme, like Emacs `display-buffer-alist`: users say in
       their init file where particular buffers open. A rule matches by buffer name,
       name pattern, major mode or a Scheme predicate, and chooses the current window,
@@ -597,6 +613,11 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       fallback, and the editor's own showings following all but procedures, which only
       `display-buffer` asks, and a buffer raised by a [task](docs/site/tasks.md) never
       taking focus; tested by scripts and seen in drawn images, not tried by hand)
+- [x] Symbols for names (asked for by the owner on 2026-11-29): settings, faces,
+      themes, commands, modes, hooks, menus and rules can be named with a symbol, such as
+      `'line-numbers`, and a setting that holds one of a few words takes and gives a
+      symbol (done: [names and symbols](docs/site/scheme.md#names-and-symbols); strings
+      are accepted as before)
 - [x] Popups (asked for by the owner on 2026-11-29): a display rule makes a buffer a
       popup, at an edge or floating over the windows, chosen by name, pattern, mode or
       procedure; `C-g` or `q` puts it away, and keys bring it back or go on to the next
@@ -608,13 +629,17 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       ([`define-interactive`](docs/site/scheme.md#commands-that-ask-for-their-arguments):
       text, number, choice, buffer and file; Vyne's own commands still ask for
       themselves)
-- [ ] The completion interface of section 1.4 as a Scheme API: candidate sources,
+- [x] The completion interface of section 1.4 as a Scheme API: candidate sources,
       annotations, preview, actions, history, matching styles (M1's prompt matches in
       Rust) and export (done: lists of candidates with notes and previews,
       [sources](docs/site/prompts.md#candidates-found-as-you-type) that find them as the
       input changes, actions as commands in a prompt, history, five [matching
       styles](docs/site/prompts.md#ways-of-matching) in Rust chosen from Scheme, and
-      export to a buffer; not yet: matching styles written in Scheme)
+      export to a buffer. [Matching styles written in
+      Scheme](docs/site/prompts.md#a-way-of-matching-of-your-own) are named by the setting
+      like Vyne's own, and run beside typing, having been
+      [timed](docs/features/prompts.md#matching-actions-and-export) as too slow to run on a
+      key)
 - [x] A history order for the minibuffer (asked for by the owner on 2026-11-29): every
       prompt with choices can list those [used
       recently](docs/site/prompts.md#recently-used-first) first, commands and options
@@ -673,8 +698,9 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] Define and change transient menus from Scheme, including adding entries to a
       built-in menu; every entry carries a description (an entry is removed only by
       defining the menu again)
-- [ ] Transient menus work from the keyboard in the GUI and the terminal client
-      (tried with simulated keys and the command-line client; no physical keyboard)
+- [x] Transient menus work from the keyboard in the GUI and the terminal client
+      (tried with simulated keys and the command-line client, and the owner reported on
+      2026-11-29 that it worked fine)
 - [x] API version number
 - [x] Which-key: after a prefix, the window shows each key that can follow and what it
       runs, after a delay that can be set or turned off (asked for by the owner)
@@ -702,12 +728,17 @@ or feels right.
       splits, mode line and minibuffer are laid out by Scheme, as in the owner's design
       (section 1.10) (done: the window draws [split
       windows](docs/features/windows.md), their cursors and status lines; not yet: Scheme
-      lays none of it out, and there are no other interface elements)
-- [ ] Scheme functions for splitting, choosing and closing windows (done: [split, move
-      the keyboard on and close](docs/site/windows.md), with Emacs's keys; not yet: listing
-      windows, choosing a particular one and resizing)
-- [ ] System clipboard: killing and yanking reach it, through messages between the
-      server and the client (M25's client only pastes)
+      lays none of it out, and there are no other interface elements; Scheme's layouts
+      come with M20 and the status line's segments with M18)
+- [x] Scheme functions for splitting, choosing and closing windows (done: [split, move
+      the keyboard on, close, list, choose and resize](docs/site/windows.md), with
+      Emacs's keys; panels and popups cannot be resized, and widths change by percent as
+      the server knows no widths)
+- [x] System clipboard: killing and yanking reach it, through messages between the
+      server and the client (M25's client only pastes) (done: [what is killed or copied
+      goes to it, and a yank first takes what it holds](docs/features/clipboard.md), with
+      the setting `clipboard` to turn that off; tested between a server and a scripted
+      client, and on 2026-11-29 both ways in a window with macOS's clipboard)
 - [x] Text is drawn with the server's themes and settings (done in M25; `popup-radius`
       since floating popups came)
 - [x] Search matches are highlighted (done in M25; the owner has yet to approve the
@@ -717,7 +748,12 @@ or feels right.
       (there is one kind so far, `split`; checked with simulated keys and drawn images,
       which the owner has not seen)
 - [x] A window starts part of the way down a line, as the view says (done in M25)
-- [ ] Key press to paint is measured against the budget of section 2
+- [x] Key press to paint is measured against the budget of section 2 (done: [measured on
+      2026-11-29](docs/features/gui.md#timing-keys): 22 ms at the 99th percentile, so the
+      budget of 16 ms is not met; most of the time is the wait for the window's next frame)
+- [ ] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
+      draws it (added 2026-11-29): a panel set in from the window's sides and bottom,
+      rows with rounded corners, and keys as keycaps
 
 **Done when:** Vyne's own source can be edited in the window; a graphical and a
 command-line client on one server stay consistent; the owner has seen each screen.
@@ -737,10 +773,14 @@ terminal client, and a bad configuration can leave the editor unusable.
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
-      none of it has been checked on a screen by a person)
+      the owner tried the window and reported on 2026-11-29 that it worked fine, without
+      saying which settings. A family and size for each face are left out on purpose: text
+      of mixed sizes would break the grid of lines and columns the window is laid out in)
 - [ ] Themes: named faces and colours, light and dark, following the system
-      appearance, themes shareable as packages (once M8 exists)
-- [ ] Font lock from Scheme (asked for by the owner on 2026-11-29): users, plugins and
+      appearance, themes shareable as packages (once M8 exists) (done: [named faces and
+      two themes that follow the system's appearance](docs/site/themes.md); not yet:
+      themes shareable as packages, which waits for M8)
+- [x] Font lock from Scheme (asked for by the owner on 2026-11-29): users, plugins and
       modes say which text is drawn in which face, by a regular expression (the whole
       match or a group of it) or by a Scheme procedure given a stretch of text. A rule
       belongs to a major or minor mode or to one buffer, is added and removed while the
@@ -751,20 +791,32 @@ terminal client, and a bad configuration can leave the editor unusable.
       matches and the selection are drawn over it, and it is drawn over syntax
       highlighting (M4) where the two disagree (done: [rules by
       pattern](docs/site/font-lock.md) for modes and buffers, new faces, search matches
-      and selections drawn over them, matched in Rust over the lines in sight; not yet:
-      rules that are Scheme procedures; typing has not been timed with many rules)
-- [ ] User themes: write or change a theme in Scheme, build on another theme,
+      and selections drawn over them, matched in Rust over the lines in sight, and typing
+      was [timed with 95 rules](docs/features/font-lock.md#typing-never-waits-for-a-script).
+      [Rules by procedure](docs/site/font-lock.md#a-procedure) are asked about one line
+      at a time beside typing, and one that is slow or fails three times in a row is
+      removed and reported ([decision 0016](docs/decisions/0016-procedure-font-lock.md));
+      how long procedures take was not measured)
+- [x] User themes: write or change a theme in Scheme, build on another theme,
       override single faces, and preview and switch themes live from the completion
-      interface
+      interface (done: [`define-theme`, `derive-theme`, `set-face!` and
+      `load-theme`](docs/site/themes.md#trying-themes), which draws with the theme
+      selected in its list until it closes; tried on 2026-11-29 in a drawn image)
 - [ ] Theme import from Zed, Neovim and Emacs: each becomes an ordinary Vyne theme
       file the user can edit, with a published mapping to Vyne's faces (including
       syntax and terminal colours) and a report of what could not be carried over
+      (started: [Zed theme files import](docs/site/themes.md#importing-a-theme-from-zed)
+      into code defining Vyne themes, with the mapping and what was not carried over;
+      a Gruvbox theme was imported, evaluated and loaded in a drawn image on 2026-11-29;
+      Neovim and Emacs are not started)
 - [ ] Zed themes are JSON and are read directly. Neovim colour schemes (Lua or
       Vimscript) and Emacs themes (Emacs Lisp) are programs (proposed approach: run
       them in the user's own Neovim or Emacs, outside Vyne, and read the resulting
-      colours; ask first, because this runs third-party code)
+      colours; ask first, because this runs third-party code) (started: Zed files are
+      read directly; running Neovim or Emacs waits for the owner's permission)
 - [ ] Imported themes keep their author and licence notices; Vyne ships one only if
-      its licence allows it
+      its licence allows it (started: a Zed theme's name, author and licence, where the
+      file states them, are kept in the written file; Vyne ships no imported theme)
 - [x] Current-line highlight (cursorline), customizable from Scheme (asked for by the
       owner on 2026-11-29): turn it on or off, everywhere or for a mode or a buffer;
       change its face without writing a whole theme; changes apply at once. Proposed:
@@ -775,23 +827,44 @@ terminal client, and a bad configuration can leave the editor unusable.
       theme](docs/site/themes.md#the-cursors-line), each [for a mode or a
       buffer](docs/site/themes.md#settings-for-some-buffers) too; seen in drawn images, not
       tried by hand)
-- [ ] Text area: cursor shape, colour and blink; line numbers and gutter; wrapping; indent guides; whitespace; scrolling (done:
-      cursor shape, and colour through the theme; [line numbers
-      absolute, relative or off](docs/site/themes.md#line-numbers))
+- [x] Text area: cursor shape, colour and blink; line numbers and gutter; wrapping; indent guides; whitespace; scrolling (done:
+      cursor shape, and colour through the theme;
+      [line numbers absolute, relative or off](docs/site/themes.md#line-numbers);
+      [marked spaces and tabs, and indent guides](docs/site/themes.md#blanks-and-indentation);
+      [lines kept around the cursor](docs/site/themes.md#scrolling) as it scrolls;
+      [wrapping of long lines](docs/site/themes.md#long-lines) by the server, off unless
+      asked for ([decision 0017](docs/decisions/0017-wrapping.md)), of whose cost
+      [only parting one line was measured](docs/features/windows.md#wrapping). Blanks
+      and indentation were seen in a drawn image; blinking and wrapping in a window on
+      one Mac on 2026-11-29)
 - [ ] Frame and widgets: mode line and header line contents and layout, minibuffer
       and command palette placement, completion popups, tabs, split dividers,
       scrollbars, spacing and padding, showing or hiding each element (done: space
-      around the text, and showing or hiding which-key)
-- [ ] Application window: title bar, decorations, opacity, background, initial size
-      (the title bar is drawn in the theme's colours, with nothing to set)
-- [ ] Defaults, then global, major mode, minor mode and buffer overrides; each
+      around the text, showing or hiding which-key, and, seen in a drawn image on
+      2026-11-29, [a scrollbar that marks the lines shown, prompts above or below the
+      windows, and the width and colour of
+      dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
+      which the status line's contents are M18's, with tabs, and hiding the status line
+      or the message area, which changes how many lines the server counts)
+- [x] Application window: title bar, decorations, opacity, background, initial size
+      (the title bar is drawn in the theme's colours) (done:
+      [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its
+      buttons, make the background behind the text translucent or blurred, and set the
+      size a window opens at; the background's colour is the theme's. Tried on 2026-11-29
+      in a window on one Mac)
+- [x] Defaults, then global, major mode, minor mode and buffer overrides; each
       setting is typed and documented (done: [overrides by mode, buffer or name
       pattern](docs/site/themes.md#settings-for-some-buffers) of the cursor and line
-      number settings, and types and descriptions of Vyne's own settings; not yet:
-      overrides of any other setting)
-- [ ] Invalid settings are reported and ignored; a safe start mode skips user
-      configuration (done: a failing init file is reported, and `VYNE_NO_INIT` skips
-      it; invalid settings in the window are ignored, not all reported)
+      number settings, of `documentation-at-cursor` and of settings a user defines, read
+      with `buffer-setting`, and types and descriptions of Vyne's own settings. Fonts,
+      sizes and the other settings are the same everywhere on purpose: they lay out the
+      whole window or belong to no buffer)
+- [x] Invalid settings are reported and ignored; a safe start mode skips user
+      configuration (done: a value a setting does not take, of the wrong kind or out of
+      range, [is refused with what it takes](docs/site/themes.md#settings); a failing
+      init file is reported, and `VYNE_NO_INIT` skips it; the window names a font or a
+      theme there is none of, and draws with another, as checked on 2026-11-29 in a
+      drawn image)
 - [ ] A documented terminal behaviour for each setting (a terminal chooses its own
       font)
 
@@ -812,9 +885,32 @@ in the GUI and (from M13) the terminal, without slowing typing.
 **Risk:** applying edited file names can destroy data, for example with swaps,
 collisions or a directory that changed on disk since it was listed.
 
-- [ ] Dired-style major mode: navigate, mark, copy, move, delete, rename
-- [ ] Edit file names as text and apply the changes after a preview
-- [ ] Async listing and file operations, filesystem watching
+**Current state (2026-11-29):** a [directory listing](docs/site/dired.md) opens, marks,
+deletes, copies and renames, also by editing the names ([how it
+works](docs/features/dired.md), [choices](docs/decisions/0014-directory-editor.md)), and
+an [explorer](docs/site/explorer.md) shows folders as a tree in a side panel
+([choices](docs/decisions/0015-directory-explorer.md)). Deleting is permanent, nothing is
+written over, and a file cannot be renamed to another file system. Tried on screen with a
+small project, only with the keys that can be sent to a window in the background. In a
+test build on the development Mac, a directory of 100,000 files was listed in about a
+second, and applying the listing held the script thread for about a tenth of one; drawing
+it in a client was not measured.
+
+- [x] Dired-style major mode: navigate, mark, copy, move, delete, rename
+- [x] Edit file names as text and apply the changes after a preview
+- [x] Async listing and file operations, filesystem watching (done: listing and
+      operations run as tasks, and a directory being shown is looked at once a second for
+      files added, removed and renamed; writes to a file are not noticed)
+- [x] A directory explorer in the style of snacks.nvim, as a second way to work with
+      directories, with a setting for which of the two opens one (asked for by the owner
+      on 2026-11-29): a tree in a panel at the side, with folders opened and closed in
+      place; filtering as you type; keys to add, rename, copy, move and delete, to copy
+      and paste paths, to show hidden and ignored files, and to follow the file being
+      edited. A Scheme package over the helpers above (proposed). It is built
+      before the interface framework of M20, so as lines in a buffer until
+      [M28](#m28--built-in-interface-on-the-ui-framework) moves it (proposed) (done
+      2026-11-29: [the explorer](docs/site/explorer.md); ignored files are those that
+      `.gitignore` files name, not git's global or per-repository excludes)
 
 **Done when:** a very large directory lists without blocking input; destructive
 operations ask for confirmation; partial failures are reported per file.
@@ -858,6 +954,12 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [ ] Segments update from events and cached values, never by doing work while painting
 - [ ] Tab line per window: open, close, reorder, move to another window, modified
       mark, distinct names, preview tabs, overflow scrolling
+- [ ] Tabs as the [modernised design](docs/design/design-scheme.md#tab-line) draws them
+      (added 2026-11-29): rounded outlines, with the focused window's active tab
+      edged in the accent colour
+- [ ] The branch and diagnostics in the status line drawn as labels, as in the
+      [modernised design](docs/design/design-scheme.md#type-and-spacing) (added
+      2026-11-29)
 - [ ] Workspaces: create, rename, switch, close and reorder; each keeps its window
       layout, buffer list and working directory; move a buffer between workspaces
 - [ ] A workspace per project (M19) on demand, and a workspace bar
@@ -881,6 +983,10 @@ and versions vary.
 - [ ] Incremental parsing on workers, against snapshots
 - [ ] Highlighting, indentation, folding, structural selection
 - [ ] Grammar configuration in Scheme
+- [ ] Grammars connected to major modes: a mode names its grammar, and a rule can also
+      link one to files by a regular expression over their names, for some of a mode's
+      files or whatever their mode (asked for by the owner on 2026-11-29). The same two
+      ways of linking serve language servers (M5) and debug adapters (M16)
 - [ ] Imenu: list the code symbols of the buffer (functions, types, headings and so
       on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
       preview while moving through entries, and jump on selection; symbol queries per
@@ -900,7 +1006,17 @@ encodings in step with concurrent edits is error-prone.
 - [ ] Default configs for common languages, overridable and extendable in Scheme
 - [ ] Diagnostics, completion, hover, go to definition, references, rename,
       formatting, code actions
+- [ ] Completion in Vyne's own Scheme without a language server: where a symbol names a
+      setting, face, command, mode or hook, offer those there are (proposed)
 - [ ] Several servers per buffer
+- [ ] Servers connected to major modes, with the optional link by a file name regular
+      expression that grammars have (M4) (asked for by the owner on 2026-11-29)
+- [ ] Servers that work together on one buffer, as Vue's language server does with a
+      TypeScript server (asked for by the owner on 2026-11-29): options for one server
+      that load another's plugin, messages of a server's own passed to its partner and
+      the answers passed back, each request sent to the servers able to answer it, and
+      their completions and diagnostics combined. What Vue needs is to be confirmed
+      against the versions there are when this is built
 - [ ] Imenu uses the language server's symbols when available and falls back to
       tree-sitter; the same menu searches symbols across the project
 - [ ] Eldoc source from hover and signature help: one line in the message area and
@@ -908,7 +1024,8 @@ encodings in step with concurrent edits is error-prone.
       discarding replies for an old cursor position
 
 **Done when:** rust-analyzer and at least two other servers work from default
-configs; a hung server does not affect editing; edits computed from stale versions
+configs; a Vue file gets answers from Vue's server and the TypeScript server together; a
+hung server does not affect editing; edits computed from stale versions
 are rejected.
 
 ### M7 — Processes and compilation mode
@@ -981,6 +1098,11 @@ operating system user.
 - [ ] Authentication, audit log, rate limits
 - [ ] Agent edits are attributed, reviewable and undoable as a unit
 - [ ] Optional MCP adapter
+- [x] A way for AI agents to find every feature of the editor, to configure it and build
+      packages for it (asked for by the owner on 2026-11-29) (done: [`vyne api` and its
+      guide](docs/site/agents.md) list the functions, commands, settings, faces, modes
+      and hooks Vyne comes with, with examples and what functions return, as text or
+      JSON; not what the user or a package defines)
 
 Until M10 the socket supports only Vyne's own clients. From M10, outside callers
 default to read-only.
@@ -1078,6 +1200,15 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
       lines above code, hover content
 - [ ] Images through the support from M12, once it exists; no free drawing
+- [ ] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
+      grids, scrolling and splits) from Scheme, from which components are composed, those
+      Vyne comes with among them as examples (asked for by the owner on 2026-11-29)
+- [ ] Used for the interface of Vyne's own packages that need layout, and of the feature
+      packages (M26), rather than each drawing its own (asked for by the owner on
+      2026-11-29)
+- [ ] State: each view keeps its own, a component says how it looks for a state, events
+      change the state and what changed is drawn again; it lasts while clients come and
+      go, and is dropped with the view (asked for by the owner on 2026-11-29)
 - [ ] Incremental updates, limits on size and update rate, and cancellation when the
       view closes
 - [ ] Keyboard navigation and focus, accessible names, theming through named faces
@@ -1089,6 +1220,39 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 gutter marks that work in the GUI and in the terminal client (from M13); everything in
 it can be operated from the keyboard; a plugin that stalls or floods updates does not
 delay typing.
+
+### M28 — Built-in interface on the UI framework
+
+**Goal:** the directory editor and every other built-in feature that suits it are drawn
+with M20's framework, so that Vyne's own interface and plugins' are made of the same
+parts, and each part is drawn in one place. Asked for by the owner on 2026-11-29. Not
+started: it waits for M20.
+
+**Risk:** a feature can lose what it did well as text (editing it, searching it, its keys,
+speed on large lists), and moving it can break users' keys, faces and scripts.
+
+- [ ] List every built-in feature that draws an interface, and for each say whether it
+      moves, and to which elements, or stays as text, and why. Anything the framework
+      lacks for it is added to the framework (M20), not drawn beside it
+- [ ] Directory editor (M3): the tree explorer becomes a tree in a side panel, and the
+      dired-style listing moves where nothing is lost; editing names as text still works
+- [ ] Help and documentation at the cursor, with links that can be clicked
+- [ ] Transient menus, which-key, prompts and the command menu (M2)
+- [ ] Popups, completion lists and hover content, including those of language servers (M5)
+- [ ] Status line, tab line and workspace bar (M18)
+- [ ] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
+      results stay editable
+- [ ] Gutter marks and inline text, such as Git's change indicators (M27)
+- [ ] Features of milestones built meanwhile that fit are added to the list as they come
+- [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
+      interface [promises](docs/site/stability.md)
+- [ ] The drawing a moved feature replaces is removed from the server and the clients
+- [ ] Each moved feature is no slower than before, within the budget of section 2, has the
+      same keyboard use, and has terminal behaviour (M13)
+
+**Done when:** every feature listed as moving is drawn only through the framework, in the
+GUI and (from M13) the terminal; those that stay say why; the tests of each passed before
+and after the move.
 
 ### M22 — Embedded terminal
 
@@ -1310,6 +1474,8 @@ follow edits, and launching a program runs code.
 - [ ] Debug Adapter Protocol client with adapter supervision
 - [ ] Default adapter configs for common languages, extendable in Scheme, and
       per-project launch configurations
+- [ ] Adapters connected to major modes, with the optional link by a file name regular
+      expression that grammars have (M4) (asked for by the owner on 2026-11-29)
 - [ ] Launch, attach, restart and stop, optionally building first through
       compilation mode
 - [ ] Line, conditional, log and exception breakpoints that follow edits and are

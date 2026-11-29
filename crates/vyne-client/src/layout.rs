@@ -22,12 +22,17 @@ pub const CURSOR: &str = "cursor";
 pub struct Row {
     /// The line's number, counting from zero.
     pub number: u64,
+    /// Whether this is a further row of a line that is wrapped.
+    pub continues: bool,
     pub text: String,
     /// Stretches in a face, later ones over earlier ones.
     pub marks: Vec<Mark>,
     pub cursors: Vec<Cursor>,
     /// Whether the cursor of the primary selection is on this line.
     pub current: bool,
+    /// Where in the text the line's own spaces and tabs are shown, in order, and
+    /// whether each is a tab.
+    pub blanks: Vec<(usize, bool)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,20 +66,29 @@ struct Shown {
     sent: usize,
     /// Where the part's text ends in `text`.
     end: usize,
+    blanks: Vec<(usize, bool)>,
     /// How many bytes of the line come before the part sent.
     start: u64,
+    /// Whether a further row of the line follows, which has the places after this
+    /// part and the line break.
+    goes_on: bool,
 }
 
 impl Shown {
-    fn new(line: &Line) -> Self {
+    fn new(line: &Line, goes_on: bool) -> Self {
         let mut text = String::new();
-        if line.start > 0 {
+        // What came before a further row is on the rows above, not left out.
+        if line.start > 0 && !line.continues {
             text.push(MORE);
         }
         let mut places = Vec::new();
+        let mut blanks = Vec::new();
         let mut column = 0;
         for (byte, c) in line.text.char_indices() {
             places.push((byte, text.len()));
+            if matches!(c, ' ' | '\t') {
+                blanks.push((text.len(), c == '\t'));
+            }
             match c {
                 '\t' => {
                     let width = TAB_WIDTH - column % TAB_WIDTH;
@@ -102,10 +116,12 @@ impl Shown {
         }
         Self {
             text,
+            blanks,
             places,
             sent: line.text.len(),
             end,
             start: line.start,
+            goes_on,
         }
     }
 
@@ -129,7 +145,8 @@ impl Shown {
     /// What a cursor at a column covers, if the column is in the part sent.
     fn cursor(&self, column: u64) -> Option<Range<usize>> {
         let byte = column.checked_sub(self.start)?;
-        if byte > self.sent as u64 {
+        let past = u64::from(!self.goes_on);
+        if byte >= self.sent as u64 + past {
             return None;
         }
         let start = self.at(column);
@@ -163,7 +180,7 @@ impl Shown {
         } else {
             self.text.len()
         };
-        let line_break = number < to.line;
+        let line_break = number < to.line && !self.goes_on;
         (start < end || line_break).then(|| Mark {
             range: start..end.max(start),
             face: face.to_owned(),
@@ -174,10 +191,16 @@ impl Shown {
 
 /// The rows of a text window, in order.
 pub fn rows(window: &TextWindow) -> Vec<Row> {
-    (window.first_line..)
-        .zip(&window.lines)
-        .map(|(number, line)| {
-            let shown = Shown::new(line);
+    let mut next = window.first_line;
+    let lines = window.lines.iter().enumerate();
+    lines
+        .map(|(index, line)| {
+            // Further rows of a line have its number.
+            let number = next - u64::from(index > 0 && line.continues);
+            next = number + 1;
+            let goes_on = window.lines.get(index + 1);
+            let goes_on = goes_on.is_some_and(|line| line.continues);
+            let shown = Shown::new(line, goes_on);
             let selected = window.selections.iter().filter_map(|selection| {
                 let (anchor, head) = (selection.anchor, selection.head);
                 let (from, to) = (anchor.min(head), anchor.max(head));
@@ -211,7 +234,9 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 .collect();
             Row {
                 number,
+                continues: line.continues,
                 text: shown.text,
+                blanks: shown.blanks,
                 marks,
                 cursors,
                 current,
@@ -266,6 +291,7 @@ mod tests {
             start: 0,
             text: text.to_owned(),
             cut: false,
+            continues: false,
         }
     }
 
@@ -300,6 +326,52 @@ mod tests {
             range,
             primary: true,
         }
+    }
+
+    #[test]
+    fn the_lines_own_blanks_are_told_apart_from_what_shows_them() {
+        let line = Line {
+            text: "a\tb c".to_owned(),
+            start: 0,
+            cut: false,
+            continues: false,
+        };
+        // The tab is shown as seven spaces, and is one blank.
+        assert_eq!(Shown::new(&line, false).blanks, [(1, true), (9, false)]);
+    }
+
+    #[test]
+    fn further_rows_of_a_line_have_its_number_and_its_later_places() {
+        // The first line begins above the window, and is on two of its rows.
+        let mut shown = window(4, &["cd ", "ef", "g"], at(4, 5));
+        shown.lines[0].start = 2;
+        shown.lines[1].start = 5;
+        shown.lines[0].continues = true;
+        shown.lines[1].continues = true;
+        shown.selections = vec![Selected {
+            anchor: at(4, 3),
+            head: at(5, 1),
+            primary: false,
+        }];
+        let found = rows(&shown);
+        let numbers: Vec<_> = found
+            .iter()
+            .map(|row| (row.number, row.continues))
+            .collect();
+        assert_eq!(numbers, [(4, true), (4, true), (5, false)]);
+        assert_eq!(found[0].text, "cd ");
+        // The cursor between the two rows is at the start of the second.
+        assert!(found[0].cursors.is_empty());
+        assert_eq!(found[1].cursors, [cursor(0..1)]);
+        // The line break is selected after the last row alone.
+        let marked = |row: &Row| {
+            row.marks
+                .iter()
+                .map(|mark| (mark.range.clone(), mark.line_break))
+                .next()
+        };
+        assert_eq!(marked(&found[0]), Some((1..3, false)));
+        assert_eq!(marked(&found[1]), Some((0..2, true)));
     }
 
     #[test]
@@ -426,6 +498,7 @@ mod tests {
             start: 100,
             text: "abc".to_owned(),
             cut: true,
+            continues: false,
         }];
         window.highlights = vec![Highlight {
             start: at(0, 50),
@@ -448,6 +521,8 @@ mod tests {
     #[test]
     fn faces_are_cut_into_segments_with_the_cursor_on_top() {
         let row = Row {
+            continues: false,
+            blanks: Vec::new(),
             number: 0,
             text: "abcdef".to_owned(),
             marks: vec![

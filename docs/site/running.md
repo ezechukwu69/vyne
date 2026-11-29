@@ -50,7 +50,7 @@ To have the server stay and keep all of that, say so in your
 [init file](configuration.md):
 
 ```scheme
-(set-setting! "keep-server-running" #t)
+(set-setting! 'keep-server-running #t)
 ```
 
 Then `vyne` prints your session's number when you leave, and you can come back to it:

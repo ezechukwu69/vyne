@@ -2,9 +2,10 @@
 //! own but the connection's: whoever runs it passes on events, and calls
 //! [`Frontend::tick`] when the [`Frontend::deadline`] comes.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use vyne_protocol::{MAX_FRAME, Request, TextWindow};
+use vyne_protocol::{MAX_FRAME, Request, ServerMessage, TextWindow};
 
 use crate::connection::{Connection, Incoming};
 use crate::keys::{self, Pressed};
@@ -14,6 +15,15 @@ use crate::status::one_line;
 
 /// The most bytes pasted at once: what fits in a message, with room to spare.
 pub const PASTE: usize = MAX_FRAME - 1024;
+
+/// What the server asks of the clipboard, which only a renderer can reach.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Clipboard {
+    /// Put this on it.
+    Write(String),
+    /// Say what it holds, with [`Event::Clipboard`] and this number.
+    Read(u64),
+}
 
 /// Something that happened, as a renderer or its connection reports it.
 #[derive(Debug)]
@@ -35,6 +45,9 @@ pub enum Event {
     Unmark,
     /// Text was pasted.
     Paste(String),
+    /// What the clipboard holds, if text, in answer to [`Clipboard::Read`] of this
+    /// number.
+    Clipboard { id: u64, text: Option<String> },
     /// Scrolling down by so many lines, or up if negative, in whole or in part.
     Scroll {
         /// The [`TextWindow::id`] of the window scrolled over, or without one the
@@ -49,6 +62,13 @@ pub enum Event {
     Choose { number: u64, text: String },
     /// There is room for this many lines of text.
     Resize(u32),
+    /// The window of this [`TextWindow::id`] has room for this many columns of text.
+    Columns(u64, u32),
+}
+
+/// Text from a clipboard, which may end lines as other systems do.
+fn lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// A client's state, apart from how it is drawn.
@@ -59,6 +79,8 @@ pub struct Frontend {
     composing: String,
     /// The lines of text the server was last told there are.
     rows: u32,
+    /// The columns the server was last told each window has room for.
+    columns: BTreeMap<u64, u32>,
     /// Scrolling not yet amounting to a line, and the window it is over.
     wheel: f32,
     scrolled: Option<u64>,
@@ -68,6 +90,8 @@ pub struct Frontend {
     hinting: bool,
     /// When it is to be shown.
     deadline: Option<Instant>,
+    /// What the server has asked of the clipboard and the renderer has not taken.
+    clipboard: Vec<Clipboard>,
 }
 
 impl Frontend {
@@ -77,11 +101,13 @@ impl Frontend {
             model: Model::default(),
             composing: String::new(),
             rows: 0,
+            columns: BTreeMap::new(),
             wheel: 0.,
             scrolled: None,
             prefix: String::new(),
             hinting: false,
             deadline: None,
+            clipboard: Vec::new(),
         }
     }
 
@@ -90,6 +116,17 @@ impl Frontend {
     pub fn handle(&mut self, event: Event, now: Instant) -> bool {
         match event {
             Event::Server(incoming) => {
+                if let Incoming::Message(message) = &incoming {
+                    match message.as_ref() {
+                        ServerMessage::SetClipboard { text } => {
+                            self.clipboard.push(Clipboard::Write(text.clone()));
+                        }
+                        &ServerMessage::ReadClipboard { id } => {
+                            self.clipboard.push(Clipboard::Read(id));
+                        }
+                        _ => {}
+                    }
+                }
                 self.model.apply(incoming);
                 self.await_hints(now);
             }
@@ -120,6 +157,13 @@ impl Frontend {
                 }
             }
             Event::Paste(text) => self.paste(&text),
+            Event::Clipboard { id, text } => {
+                // Not the user going on, so an error stays in sight.
+                let text = text
+                    .filter(|text| text.len() <= PASTE)
+                    .map(|text| lines(&text));
+                self.connection.send(Request::Clipboard { id, text });
+            }
             Event::Scroll { window, lines } => {
                 // What was left over was meant for the window it was over.
                 if window != self.scrolled {
@@ -144,6 +188,11 @@ impl Frontend {
                 }
             }
             Event::Choose { number, text } => self.send(Request::Choose { number, text }),
+            Event::Columns(window, columns) => {
+                if self.columns.insert(window, columns) != Some(columns) {
+                    self.connection.send(Request::Columns { window, columns });
+                }
+            }
             Event::Resize(rows) => {
                 if rows != self.rows {
                     self.rows = rows;
@@ -184,10 +233,14 @@ impl Frontend {
         if text.len() > PASTE {
             self.model.error = Some("too much to paste at once".to_owned());
         } else if !text.is_empty() {
-            // The clipboard may end lines as other systems do.
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            let text = lines(text);
             self.send(Request::Text { text });
         }
+    }
+
+    /// What the server has asked of the clipboard since last taken, in order.
+    pub fn take_clipboard(&mut self) -> Vec<Clipboard> {
+        std::mem::take(&mut self.clipboard)
     }
 
     /// Notes the keys of a sequence not yet complete, to show what can follow them

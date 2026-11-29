@@ -8,10 +8,11 @@ use steel::rvals::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{
-    BufferMatch, Face, LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey, Setting, StyleChange,
-    Theme,
+    BufferMatch, Face, LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey, MATCHING_SETTING,
+    Matching, Setting, StyleChange, Theme,
 };
 
+use crate::context::Context;
 use crate::runtime::{Declared, Shared, lock};
 
 /// The most themes there may be.
@@ -25,7 +26,91 @@ const TEXT: usize = 1000;
 /// The most settings there may be.
 const SETTINGS: usize = 1000;
 
+/// What one of Vyne's own settings may hold, besides being of its kind.
+enum Takes {
+    Any,
+    Words(&'static [&'static str]),
+    Range(i64, i64),
+}
+
+/// Vyne's own settings. One that is not here is a script's own: it holds anything of
+/// its kind, and may differ by buffer. The ranges are those clients draw within.
+const OWN: [(&str, Takes); 48] = {
+    use Takes::{Any, Range, Words};
+    [
+        ("border-width", Range(0, 16)),
+        ("candidate-rows", Range(1, 100)),
+        ("clipboard", Any),
+        ("cursor-blink", Any),
+        ("cursor-shape", Words(&["block", "bar", "underline"])),
+        ("cursorline", Words(&["row", "text", "number", "off"])),
+        ("cursorline-unfocused", Any),
+        ("directory-view", Words(&["dired", "explorer"])),
+        ("documentation-at-cursor", Any),
+        ("explorer-follow", Any),
+        ("font-fallbacks", Any),
+        ("font-family", Any),
+        ("font-features", Any),
+        ("font-size", Range(6, 96)),
+        ("font-style", Words(&["normal", "italic"])),
+        ("font-weight", Range(100, 900)),
+        ("history-order", Any),
+        ("indent-guides", Range(0, 16)),
+        ("interface-font-family", Any),
+        ("interface-font-size", Range(0, 96)),
+        ("keep-server-running", Any),
+        ("ligatures", Any),
+        ("line-height", Range(6, 200)),
+        ("line-numbers", Words(&["absolute", "relative", "off"])),
+        (
+            "matching-style",
+            Words(&["words", "prefix", "substring", "regexp", "flex"]),
+        ),
+        ("menu-row-height", Range(6, 200)),
+        ("message-area-height", Range(0, 200)),
+        ("popup-radius", Range(0, 64)),
+        ("save-history", Any),
+        ("scroll-margin", Range(0, 1000)),
+        ("show-whitespace", Any),
+        ("spacing", Range(0, 64)),
+        ("status-line-height", Range(0, 200)),
+        (
+            "text-rendering",
+            Words(&["", "system", "platform", "grayscale", "subpixel"]),
+        ),
+        ("text-scale", Range(-10, 10)),
+        ("theme-dark", Any),
+        ("theme-light", Any),
+        ("title-bar", Any),
+        ("scrollbar", Any),
+        ("wrap", Any),
+        ("prompt-position", Words(&["bottom", "top"])),
+        ("which-key", Any),
+        ("which-key-delay", Range(0, 10_000)),
+        ("window-blur", Any),
+        ("window-height", Range(0, 10_000)),
+        ("window-opacity", Range(20, 100)),
+        ("window-padding", Range(0, 64)),
+        ("window-width", Range(0, 10_000)),
+    ]
+};
+
+fn own(name: &str) -> Option<&'static Takes> {
+    OWN.iter()
+        .find_map(|(named, takes)| (*named == name).then_some(takes))
+}
+
 pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%declare-matching-style!", move |name: String| {
+        if name.trim().is_empty() || Matching::named(&name).is_some() {
+            return Err(format!(
+                "a matching style of your own needs a name that is none of Vyne's, not \"{name}\""
+            ));
+        }
+        lock(&theirs).matching_styles.insert(name);
+        Ok(())
+    });
     let theirs = Arc::clone(declared);
     engine.register_fn(
         "%define-theme!",
@@ -75,10 +160,16 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
     });
     let theirs = Arc::clone(declared);
     engine.register_fn("%define-setting!", move |name: String, value: SteelVal| {
+        let word = matches!(value, SteelVal::SymbolV(_));
         let value = setting(&name, value)?;
         let mut declared = lock(&theirs);
         if declared.settings.len() >= SETTINGS && !declared.settings.contains_key(&name) {
             return Err(format!("there are {SETTINGS} settings, which is the most"));
+        }
+        if word {
+            declared.words.insert(name.clone());
+        } else {
+            declared.words.remove(&name);
         }
         change(&mut declared, name, value);
         Ok::<(), String>(())
@@ -88,6 +179,9 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
         let value = setting(&name, value)?;
         let mut declared = lock(&theirs);
         suits(&declared, &name, &value)?;
+        if let Err(why) = takes(&declared, &name, &value) {
+            return refuse(&mut declared, why);
+        }
         change(&mut declared, name, value);
         Ok::<(), String>(())
     });
@@ -99,6 +193,9 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
             let (key, buffers) = local(kind, value, name)?;
             let mut declared = lock(&theirs);
             suits(&declared, &key.name, &to)?;
+            if let Err(why) = takes(&declared, &key.name, &to) {
+                return refuse(&mut declared, why);
+            }
             if declared.local_keys.len() >= LOCAL_SETTINGS && !declared.local_keys.contains(&key) {
                 return Err(format!(
                     "there are {LOCAL_SETTINGS} settings for buffers, which is the most"
@@ -126,15 +223,35 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
     );
     let theirs = Arc::clone(declared);
     engine.register_fn("%setting", move |name: String| {
-        match lock(&theirs).settings.get(&name) {
-            Some(&Setting::Bool(value)) => Ok(SteelVal::BoolV(value)),
-            Some(&Setting::Integer(value)) => isize::try_from(value)
-                .map(SteelVal::IntV)
-                .map_err(|_| format!("{name} is too large a number to read here")),
-            Some(Setting::Text(value)) => Ok(SteelVal::StringV(value.as_str().into())),
+        let declared = lock(&theirs);
+        match declared.settings.get(&name) {
+            Some(value) => read(&declared, &name, value),
             None => Err(format!("there is no setting {name}")),
         }
     });
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%buffer-setting", move |cx: Context, name: String| {
+        let own = cx.local_setting(&name)?;
+        let declared = lock(&theirs);
+        match own.as_ref().or_else(|| declared.settings.get(&name)) {
+            Some(value) => read(&declared, &name, value),
+            None => Err(format!("there is no setting {name}")),
+        }
+    });
+}
+
+/// A setting's value as Scheme reads it.
+fn read(declared: &Declared, name: &str, value: &Setting) -> Result<SteelVal, String> {
+    match value {
+        &Setting::Bool(value) => Ok(SteelVal::BoolV(value)),
+        &Setting::Integer(value) => isize::try_from(value)
+            .map(SteelVal::IntV)
+            .map_err(|_| format!("{name} is too large a number to read here")),
+        Setting::Text(value) if declared.words.contains(name) => {
+            Ok(SteelVal::SymbolV(value.as_str().into()))
+        }
+        Setting::Text(value) => Ok(SteelVal::StringV(value.as_str().into())),
+    }
 }
 
 /// Whether there is a setting of this name that holds such a value.
@@ -149,12 +266,45 @@ fn suits(declared: &Declared, name: &str, value: &Setting) -> Result<(), String>
     Ok(())
 }
 
+/// Refuses a value: as an error, or while a file is read as something to say after it.
+fn refuse(declared: &mut Declared, why: String) -> Result<(), String> {
+    match &mut declared.refused {
+        Some(refused) => {
+            refused.push(why);
+            Ok(())
+        }
+        None => Err(why),
+    }
+}
+
+/// Whether one of Vyne's settings takes this value of its kind.
+fn takes(declared: &Declared, name: &str, value: &Setting) -> Result<(), String> {
+    match (own(name), value) {
+        (_, Setting::Text(style))
+            if name == MATCHING_SETTING && declared.matching_styles.contains(style) =>
+        {
+            Ok(())
+        }
+        (Some(Takes::Words(words)), Setting::Text(word)) if !words.contains(&word.as_str()) => {
+            let words: Vec<&str> = words.iter().copied().filter(|w| !w.is_empty()).collect();
+            let words = words.join(", ");
+            Err(format!("{name} takes one of {words}, not \"{word}\""))
+        }
+        (Some(&Takes::Range(least, most)), &Setting::Integer(number))
+            if !(least..=most).contains(&number) =>
+        {
+            Err(format!("{name} takes {least} to {most}, not {number}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// What tells a setting's rule for some buffers from others, and which those are.
 fn local(kind: String, value: String, name: String) -> Result<(LocalKey, BufferMatch), String> {
-    if !LOCAL_NAMES.contains(&name.as_str()) {
+    if own(&name).is_some() && !LOCAL_NAMES.contains(&name.as_str()) {
         let those = LOCAL_NAMES.join(", ");
         return Err(format!(
-            "{name} is the same in every buffer; those that can differ are {those}"
+            "{name} is the same in every buffer; those of Vyne's that can differ are {those}"
         ));
     }
     if !matches!(kind.as_str(), "name" | "mode" | "pattern") {
@@ -192,8 +342,13 @@ fn setting(name: &str, value: SteelVal) -> Result<Setting, String> {
     match value {
         SteelVal::BoolV(value) => Ok(Setting::Bool(value)),
         SteelVal::IntV(value) => Ok(Setting::Integer(value as i64)),
-        SteelVal::StringV(value) if value.len() <= TEXT => Ok(Setting::Text(value.to_string())),
-        SteelVal::StringV(_) => Err(format!("{name} takes at most {TEXT} bytes")),
+        // A word, such as 'relative, is kept as the string of its letters.
+        SteelVal::StringV(value) | SteelVal::SymbolV(value) if value.len() <= TEXT => {
+            Ok(Setting::Text(value.to_string()))
+        }
+        SteelVal::StringV(_) | SteelVal::SymbolV(_) => {
+            Err(format!("{name} takes at most {TEXT} bytes"))
+        }
         _ => Err(format!(
             "{name} takes true or false, a whole number or a string"
         )),
@@ -267,4 +422,23 @@ fn colour(face: &str, written: Option<String>) -> Result<u32, String> {
         .filter(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
         .and_then(|digits| u32::from_str_radix(digits, 16).ok())
         .ok_or_else(|| format!("face {face} needs a colour written #rrggbb, not \"{written}\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_setting_shipped_says_what_it_takes() {
+        let shipped = include_str!("theme.scm")
+            .lines()
+            .filter_map(|line| line.strip_prefix("(define-setting '"))
+            .map(|rest| rest.split(' ').next().unwrap_or_default());
+        let mut count = 0;
+        for name in shipped {
+            assert!(own(name).is_some(), "{name} is missing from OWN");
+            count += 1;
+        }
+        assert_eq!(count, OWN.len());
+    }
 }

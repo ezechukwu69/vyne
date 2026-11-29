@@ -72,14 +72,14 @@ the cursor is called and the first sentence about it:
 line's place. To turn it off:
 
 ```scheme
-(set-setting! "documentation-at-cursor" #f)
+(set-setting! 'documentation-at-cursor #f)
 ```
 
 Documented functions of yours are shown too. Other kinds of buffer can have lines of their
 own, given by [mode](modes.md):
 
 ```scheme
-(documentation-source! "text-mode"
+(documentation-source! 'text-mode
   (list (list "TODO" "TODO: something left to be done")))
 ```
 
@@ -107,8 +107,8 @@ The lists of `C-h f` and `C-h x` offer only what has one.
 `C-h v` says what a setting is and what it holds. Give your own settings a description:
 
 ```scheme
-(define-setting "gutter-columns" 4)
-(document-setting! "gutter-columns" "How many columns the gutter takes.")
+(define-setting 'gutter-columns 4)
+(document-setting! 'gutter-columns "How many columns the gutter takes.")
 ```
 
 ## Showing text from your code

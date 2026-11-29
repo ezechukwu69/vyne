@@ -1,13 +1,15 @@
 //! Killing buffers, and saving one a command was not run in. See
 //! `docs/features/buffers.md`.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use super::windows::WindowId;
 use super::{
     BufferId, Editor, Effect, MESSAGES, Read, RecoveryCopy, RequestId, SessionId, request_save,
 };
 use crate::format::FileFormat;
+use crate::modes::{BUFFER_KILLED_HOOK, DIRECTORY_CHANGED_HOOK, DueHook};
 use crate::script::BufferState;
 use crate::text::Text;
 
@@ -103,6 +105,66 @@ impl Editor {
         self.remove_buffer(session, id, effects);
     }
 
+    /// The directories to be looked at for changes.
+    pub fn watched(&self) -> BTreeSet<PathBuf> {
+        let watched = self.buffers.values().flat_map(|open| &open.watched);
+        watched.cloned().collect()
+    }
+
+    /// Watches these directories for the buffer of a name, in place of those it
+    /// watched.
+    pub(super) fn watch(
+        &mut self,
+        name: &str,
+        paths: Vec<String>,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), String> {
+        let open = self.buffers.values_mut().find(|open| open.name == name);
+        let open = open.ok_or_else(|| format!("there is no buffer {name} to watch for"))?;
+        open.watched = paths.into_iter().map(PathBuf::from).collect();
+        open.changed.retain(|path| open.watched.contains(path));
+        effects.push(Effect::Watch);
+        Ok(())
+    }
+
+    /// Notes a change for each buffer that watches the directory.
+    pub(super) fn directory_changed(&mut self, path: &Path) {
+        for open in self.buffers.values_mut() {
+            if open.watched.iter().any(|watched| watched == path) {
+                open.changed.insert(path.to_owned());
+            }
+        }
+    }
+
+    /// Owes a session the hooks for changed directories of the buffers it shows, if
+    /// it is free to run them now. What no session shows waits until one does.
+    pub(super) fn settle_watches(&mut self, session: SessionId) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if state.blocked() || state.prompt.is_some() || state.search.is_some() {
+            return;
+        }
+        let shown: Vec<BufferId> = state.windows().map(|window| window.buffer).collect();
+        let hooked = self.modes.is_hooked(DIRECTORY_CHANGED_HOOK);
+        for id in shown {
+            let Some(open) = self.buffers.get_mut(&id) else {
+                continue;
+            };
+            for path in std::mem::take(&mut open.changed) {
+                if !hooked {
+                    continue;
+                }
+                state.later.push(DueHook {
+                    name: DIRECTORY_CHANGED_HOOK.to_owned(),
+                    data: vec![open.name.clone(), path.display().to_string()],
+                });
+                // The disk set this off, not another hook.
+                state.hook_runs = 0;
+            }
+        }
+    }
+
     /// Takes an open buffer and everything kept about it out of the editor.
     fn remove_buffer(&mut self, killer: SessionId, id: BufferId, effects: &mut Vec<Effect>) {
         // Searches go first: they expect their buffer to be there.
@@ -119,6 +181,12 @@ impl Editor {
             return;
         };
         effects.push(Effect::Closed { buffer: id });
+        let path = open.path.as_ref().map(|path| path.display().to_string());
+        let told = DueHook {
+            name: BUFFER_KILLED_HOOK.to_owned(),
+            data: vec![open.name.clone(), path.unwrap_or_default()],
+        };
+        self.owe_session(killer, told);
         if let Some(path) = open.path {
             self.forget_file(path, &open.copy, effects);
         }

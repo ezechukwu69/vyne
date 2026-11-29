@@ -1,12 +1,15 @@
 # Vyne design scheme
 
-Status: agreed direction, 2026-11-28. The colours and the sizes of text, borders, rows
-and the status line are in Vyne's [themes and settings](../features/style.md), which the
-[basic graphical client](../features/gui.md) draws with. The project owner has not yet
-checked its screens against the design. The project owner's design, a set of screens titled "Vyne — initial editor look", is the reference
-([plan, section 1.10](../../PLAN.md)). It is kept privately by the owner; this page
-records its values so that the repository is enough to build from. When the two differ,
-the design is right and this page needs updating.
+Status: agreed direction, 2026-11-28; modernised on 2026-11-29 at the project owner's
+request, keeping the structure. The colours and the sizes of text, rows, popups and the
+status line, and of borders, are in Vyne's [themes and settings](../features/style.md), which the
+[basic graphical client](../features/gui.md) draws with. Not drawn yet: the inset
+command menu with rounded rows and keycaps (planned in M24), and the outlined tabs and
+the labels in the status line (M18). The project owner has not yet checked the client's screens against the design. The
+design, a set of screens titled "Vyne — modern redesign" after the owner's "Vyne —
+initial editor look", is the reference ([plan, section 1.10](../../PLAN.md)). It is kept
+privately by the owner; this page records its values so that the repository is enough to
+build from. When the two differ, the design is right and this page needs updating.
 
 M14 makes every value configurable, M18 builds the status line, tab line and
 workspaces, and M2 builds the command menu.
@@ -94,14 +97,20 @@ Editing states use a word plus a colour: normal `accent`, insert `info`, visual
 ## Tab line
 
 Each tab shows the buffer name, a `●` when modified, and the shortest path needed to
-tell equal names apart. The active tab uses `bg` with an `accent` underline; others use
-`muted` on `surface`. Preview tabs are italic until edited.
+tell equal names apart. Tabs are rounded outlines on `bg`. The active tab of the focused
+window has `raised` behind it and an `accent` border; that of another window has
+`surface` and a `border` one; the rest are `muted` text with no border. Preview tabs are
+italic until edited.
 
 ## Command menu
 
+The menu is a panel on `menu` with a `border`, set in from the sides and bottom of the
+window, under a `border` line across it. Keys are drawn as keycaps: `key` on `raised`
+with a `border`.
+
 The first line holds which entry of how many is chosen, what is asked and what has been
 typed, in `prompt`, with its cursor. Each entry below is one line: an icon for the kind
-of thing it is, its name, its keybinding in brackets in `key`, and the first line of its
+of thing it is, its name, its keybinding as keycaps, and the first line of its
 description in `subtle`, with names and descriptions in aligned columns. Matched
 characters use `accent`; the chosen entry has `menu-selected` behind it, and its
 description is in `muted`. Narrow windows drop the description.
@@ -129,21 +138,22 @@ In a window of 90 columns or more, a list whose entries have more to say gives i
 | Editor font | The platform's monospace font (Menlo on macOS), with user fallbacks |
 | Interface font | The editor font |
 | Size | 14 px |
-| Line height | 20 px, always a whole number |
+| Line height | 22 px, always a whole number |
 | Spacing unit | 4 px |
-| Borders | 1 px; corners 6 px on popups only |
+| Borders | 1 px |
+| Corners | 10 px on popups and the command menu; 6 px on tabs and menu rows; 4 px on keycaps and status labels |
 | Cursor | Block in normal state, bar in insert state |
 
 No font is bundled, so there is no font licence to carry. Ligatures are off.
 
 | Element | Size and shape |
 |---|---|
-| Tab line | 28 high; tabs padded 4 top, 8 sides, 2 bottom; the active tab has a 2 px `accent` underline |
-| Text line | 20 high |
+| Tab line | 40 high on `bg`, with a 1 px `border` line under it; tabs 28 high, padded 12 at the sides, 4 apart |
+| Text line | 22 high |
 | Gutter, left to right | Marks, 2 characters (an added line shows a 4 px bar); line number, 4 characters, right-aligned, in `subtle`; 2 characters of space |
-| Status line | 24 high on `surface`; 8 padding at the sides; 16 between segments |
-| Message area | 20 high on `bg`, with a 1 px `border` line above it |
-| Command menu rows | 22 high |
+| Status line | 32 high on `surface`, with a 1 px `border` line above it; 12 padding at the sides; 12 between segments; the branch and diagnostics as labels, 20 high, on `raised` with a `border` |
+| Message area | 30 high on `bg`, with a 1 px `border` line above it |
+| Command menu | Panel set in 8, padded 6; first line 32 high; rows 28 high |
 | Foldable sections (Git, review) | `▾` open and `▸` closed before the heading |
 
 A transient menu shows its title and `C-g leave    ? help for an entry`, then a group
@@ -156,39 +166,39 @@ appearance by default.
 
 | Face | Night | Day | Used for |
 |---|---|---|---|
-| `bg` | `#16191d` | `#fbfaf7` | Editor background |
-| `surface` | `#1f242a` | `#efede6` | Status line, tab line, workspace bar |
-| `raised` | `#272d35` | `#ffffff` | Popups, completion |
-| `current-line` | `#1e2328` | `#f3f1ea` | Line holding the cursor |
-| `selection` | `#2f4a3a` | `#d3ead7` | Selected text |
-| `menu` | `#121417` | `#ffffff` | Command menu and key hints |
-| `menu-selected` | `#25344a` | `#dce7f7` | The chosen entry of the command menu |
-| `prompt` | `#e5c07b` | `#7f5200` | What a prompt asks, its count and its cursor |
-| `key` | `#f0a875` | `#97460a` | Keys, beside commands and in key hints |
-| `border` | `#333a43` | `#d6d2c7` | Split and popup borders |
-| `text` | `#d6dde4` | `#23272e` | Main text, variables |
-| `muted` | `#9aa5b1` | `#4f5863` | Secondary text, annotations, operators |
-| `subtle` | `#6e7a88` | `#767f8b` | Line numbers, inactive hints (not for essential text) |
-| `accent` | `#7fc78a` | `#246b3c` | Focus, active tab, matched characters |
-| `cursor` | `#a8e6a3` | `#1f6e3a` | Cursor |
-| `error` | `#f27983` | `#b3261e` | Errors |
-| `warning` | `#e5c07b` | `#7f5200` | Warnings, unsaved changes |
-| `info` | `#6cb6ff` | `#1a5aa8` | Information |
-| `success` | `#7fc78a` | `#246b3c` | Success, additions |
-| `keyword` | `#c99cf0` | `#74389f` | Syntax: keywords |
-| `function` | `#6cb6ff` | `#1a5aa8` | Syntax: functions |
-| `type` | `#5fd0c5` | `#0c6660` | Syntax: types |
-| `string` | `#c3d982` | `#48650f` | Syntax: strings |
-| `number` | `#f0a875` | `#97460a` | Syntax: numbers and constants |
-| `comment` | `#8a96a5` | `#5c6571` | Syntax: comments |
-| `diff-added` | `#1f3527` | `#dcefdc` | Added lines background |
-| `diff-removed` | `#3d2429` | `#f8dedc` | Removed lines background |
-| `diff-added-word` | `#2a4d35` | `#a6d7a9` | Changed words in added lines, also underlined |
-| `diff-removed-word` | `#683540` | `#f0b8b4` | Changed words in removed lines, also underlined |
-| `merge-ours` | `#1d2b3c` | `#e6f0fc` | Our side of a conflict |
-| `merge-base` | `#2a2e34` | `#eae8e1` | The common ancestor |
-| `merge-theirs` | `#3a2f4a` | `#e8daf5` | Their side of a conflict |
-| `mention` | `#ff9ecb` | `#94135f` | A person named in a topic or comment, bold |
+| `bg` | `#0f1115` | `#ffffff` | Editor background |
+| `surface` | `#151821` | `#f5f6f8` | Status line, workspace bar, the active tab of an unfocused window |
+| `raised` | `#1c2029` | `#eef0f4` | Popups, completion, the focused tab, keycaps, status labels |
+| `current-line` | `#171b23` | `#f2f4f7` | Line holding the cursor |
+| `selection` | `#22403a` | `#cdeedd` | Selected text |
+| `menu` | `#151821` | `#f5f6f8` | Command menu and key hints |
+| `menu-selected` | `#1e2637` | `#e3ecfd` | The chosen entry of the command menu |
+| `prompt` | `#f2c97d` | `#805000` | What a prompt asks, its count and its cursor |
+| `key` | `#ffab7a` | `#9a420a` | Keys, beside commands and in key hints |
+| `border` | `#262b36` | `#e1e4ea` | Split and popup borders |
+| `text` | `#e4e7ee` | `#1a1e27` | Main text, variables |
+| `muted` | `#a2aaba` | `#4b5365` | Secondary text, annotations, operators |
+| `subtle` | `#6f788a` | `#737c8d` | Line numbers, inactive hints (not for essential text) |
+| `accent` | `#6ee7a8` | `#0f7048` | Focus, active tab, matched characters |
+| `cursor` | `#8cf0bc` | `#0f7a4d` | Cursor |
+| `error` | `#ff7a85` | `#b4232c` | Errors |
+| `warning` | `#f2c97d` | `#805000` | Warnings, unsaved changes |
+| `info` | `#74b8ff` | `#1857b0` | Information |
+| `success` | `#6ee7a8` | `#0f7048` | Success, additions |
+| `keyword` | `#c7a0ff` | `#6f35b0` | Syntax: keywords |
+| `function` | `#74b8ff` | `#1857b0` | Syntax: functions |
+| `type` | `#5fdccd` | `#0a655f` | Syntax: types |
+| `string` | `#bfe085` | `#43650a` | Syntax: strings |
+| `number` | `#ffab7a` | `#9a420a` | Syntax: numbers and constants |
+| `comment` | `#868fa2` | `#5a6272` | Syntax: comments |
+| `diff-added` | `#132b22` | `#dff3e6` | Added lines background |
+| `diff-removed` | `#331c24` | `#fbe3e4` | Removed lines background |
+| `diff-added-word` | `#1f4a37` | `#aadfbd` | Changed words in added lines, also underlined |
+| `diff-removed-word` | `#5c2a36` | `#f3b9bd` | Changed words in removed lines, also underlined |
+| `merge-ours` | `#142439` | `#e5effd` | Our side of a conflict |
+| `merge-base` | `#1d212a` | `#edeef1` | The common ancestor |
+| `merge-theirs` | `#2a2140` | `#efe5fb` | Their side of a conflict |
+| `mention` | `#ff9ecf` | `#96135f` | A person named in a topic or comment, bold |
 
 `menu`, `menu-selected`, `prompt` and `key` were added by Vyne on 2026-11-28 for the
 command menu look the project owner asked for. Their colours are proposed, for the owner
@@ -201,12 +211,12 @@ should enforce the required ratios.
 
 | Pairs | Required | Night | Day |
 |---|---|---|---|
-| Text, syntax, accent and status colours on `bg`, `current-line`, `surface` and `raised` | 4.5 | 4.62 | 5.04 |
-| Main text on `selection` | 4.5 | 7.09 | 11.79 |
-| The same colours on `selection` and diff backgrounds | 3.0 | 3.23 | 4.63 |
-| The same colours on the diff word and merge backgrounds | 3.0 | 3.16 | 3.44 |
-| `mention` on `bg`, `current-line`, `surface` and `raised` | 4.5 | 7.27 | 7.12 |
-| `subtle` and `cursor` on `bg` | 3.0 | 4.03 | 3.88 |
+| Text, syntax, accent and status colours on `bg`, `current-line`, `surface` and `raised` | 4.5 | 5.02 | 5.36 |
+| Main text on `selection` | 4.5 | 9.11 | 13.40 |
+| The same colours on `selection` and diff backgrounds | 3.0 | 3.47 | 4.92 |
+| The same colours on the diff word and merge backgrounds | 3.0 | 3.09 | 3.64 |
+| `mention` on `bg`, `current-line`, `surface` and `raised` | 4.5 | 8.57 | 7.20 |
+| `subtle` and `cursor` on `bg` | 3.0 | 4.26 | 4.20 |
 
 ## Motion
 
@@ -218,7 +228,8 @@ possible to turn off and must not delay input.
 Uses 24-bit colour where available and the nearest 256-colour values otherwise. The
 user's terminal chooses the font. Borders use box-drawing characters, the cursor shape
 uses terminal escapes where supported, and italic or underline fall back to colour plus
-the existing symbol.
+the existing symbol. Corners are square, and tabs, keycaps and status labels are their
+text on their background.
 
 ## Theming from Scheme
 
@@ -227,9 +238,9 @@ Illustrative only. The real interface is designed in M14.
 ```scheme
 (define-theme 'vyne-night
   #:appearance 'dark
-  (face 'bg           #:background "#16191d")
-  (face 'text         #:foreground "#d6dde4")
-  (face 'keyword      #:foreground "#c99cf0" #:weight 'bold))
+  (face 'bg           #:background "#0f1115")
+  (face 'text         #:foreground "#e4e7ee")
+  (face 'keyword      #:foreground "#c7a0ff" #:weight 'bold))
 ```
 
 ## Open questions

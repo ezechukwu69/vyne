@@ -14,6 +14,8 @@
 - [Killing and yanking](killing.md)
 - [Going to a line](goto-line.md)
 - [Writing to another file](write-file.md)
+- [Directories](dired.md)
+- [The explorer](explorer.md)
 - [What can follow a key](which-key.md)
 - [Help](help.md)
 - [Menus](menus.md)
@@ -28,6 +30,8 @@
 - [Modes and hooks](modes.md)
 - [Where buffers open](display-rules.md)
 - [Tasks](tasks.md)
+- [What stays the same](stability.md)
+- [For AI agents](agents.md)
 
 # Reference
 

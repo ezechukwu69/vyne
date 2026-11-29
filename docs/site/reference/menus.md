@@ -13,7 +13,7 @@ Add an entry to the menu of a name, under a heading, which is added if the menu 
 Example:
 
 ```scheme
-(add-menu-entry! "help-menu" "Find"
+(add-menu-entry! 'help-menu "Find"
   (menu-action "u" "Undo" (lambda (cx arguments) (undo! cx))))
 ```
 
@@ -28,7 +28,7 @@ Define a menu, or replace the one of its name, with the command of its name that
 Example:
 
 ```scheme
-(define-menu "greet-menu" "Greet" "Choose a greeting."
+(define-menu 'greet-menu "Greet" "Choose a greeting."
   (list (list "How"
               (menu-switch "- l" "Loudly" "loud")
               (menu-action "g" "Greet"
@@ -75,7 +75,7 @@ Return a menu entry that goes to the menu of a name. DEL there comes back.
 Example:
 
 ```scheme
-(menu-submenu "h" "Help" "help-menu")
+(menu-submenu "h" "Help" 'help-menu)
 ```
 
 ## `menu-switch`

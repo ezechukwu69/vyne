@@ -25,7 +25,7 @@ A command asks by running twice. Without an answer it opens a prompt that names 
 usually itself; accepting runs that command with the answer in the call.
 
 ```scheme
-(define-command "switch-to-buffer" "buffers" "Show a buffer chosen by name." "C-x b RET"
+(define-command 'switch-to-buffer 'buffers "Show a buffer chosen by name." "C-x b RET"
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (if chosen
@@ -108,8 +108,8 @@ The core carries out what the command asked once the command has returned, in th
 | An index that is negative or past the list | A Scheme error, so the command does nothing |
 | The candidate chosen is no longer among those matching | A message names it. `accept-candidate!` is dropped, so that nothing else is answered with; `accept-input!` goes ahead |
 | The candidate chosen has moved | It is selected where it is. It is known by what it answers, so a file of the same name in another directory is another. Candidates that answer alike are told apart by their place among all of them |
-| Accepting without choosing | The input as the command left it is matched. If the command changed it, the first match is selected; otherwise the selection is the user's |
-| The command saw no candidates, because the directory was still being listed, and the listing arrived before it ended | `accept-candidate!` takes the first, as `RET` pressed then would. The owner decided on 2026-11-28 that it should |
+| Accepting without choosing | The input as the command left it is matched. If the command changed it, the first match is selected, or none for a directory in a file prompt; otherwise the selection is the user's |
+| The command saw no candidates, because the directory was still being listed, and the listing arrived before it ended | `accept-candidate!` does what `RET` pressed then would, as the owner decided on 2026-11-28: it takes the first match, or the input if that is a directory |
 | `prompt!` and an accept | `There is already a prompt`, as without the accept, which goes ahead |
 | `save!` | The input has no file, which is said; the accept goes ahead |
 | An accept refused, or one that goes into a directory | The prompt stays, and `run-command!` runs in it |
@@ -164,6 +164,10 @@ order, or a source's. In a file prompt answers are paths: those under the direct
 count, and so does a directory with one below it. A prompt for free text offers nothing
 to order, but its answers are kept to be [saved](#saved-history).
 
+A question whose `yes` loses data calls `set-history-order!` with `#f`, so that an
+earlier `yes` is never first: deleting and renaming in the
+[directory editor](dired.md), writing over a file, and killing a modified buffer.
+
 ## Saved history
 
 With the setting `save-history`, the core's answers outlast the server. The core says when
@@ -189,7 +193,9 @@ copies unsaved text, so they are done in order and hold up nothing.
 A candidate matches if it holds every word of the query. A word without capitals ignores
 case. A candidate that is the query exactly (a directory's `/` aside) comes first, then
 those beginning with the first word; otherwise the given order is kept. A query longer
-than 1,024 bytes matches nothing, since matching holds up every session. A change of input selects the first match. In a file prompt the query is what follows
+than 1,024 bytes matches nothing, since matching holds up every session. A change of input selects the first match, except that a file prompt
+whose input ends in `/` selects none, so that accepting takes the directory
+(`Prompt::selected` is then `None`; down selects the first and up the last). In a file prompt the query is what follows
 the last `/`, and names beginning with a dot are offered only to a query beginning with one.
 
 ## Files
@@ -199,6 +205,10 @@ part up to the last `/` changes, it cancels the listing under way and asks with
 `Effect::ListDirectory`; `Event::DirectoryListed` answers. Only absolute directories are
 listed. Entries are sorted by name, with `/` after directories. While a listing is pending
 there are no candidates, so accepting takes the input as it is.
+
+`DEL` in a prompt runs `minibuffer-backward-delete` (`commands.rs`): in a file prompt,
+with one cursor right after a `/` and no argument, it removes the name before that `/`
+too; otherwise it is `delete-backward-char`. Being a helper, it waits for no Scheme.
 
 ### Home
 
@@ -276,12 +286,28 @@ offers those chosen lately first (the last 20, forgotten when the server stops);
 
 ## Matching, actions and export
 
-The five styles are the Rust `Matching` enum in `prompt.rs`, because matching runs on
+Vyne's five styles are the Rust `Matching` enum in `prompt.rs`, because matching runs on
 every key and must not wait for Scheme (decision 0009). The `matching-style` setting,
 which the core reads, gives the usual one; `set-matching-style!` overrides it for one
 prompt. A regular expression is compiled on each key, so it is held to 64 KiB compiled,
 far under what searching allows. `QUERY_BYTES` and the limit on candidates apply to
 every style.
+
+A script's own style (`define-matching-style`) is `MatchStyle::Own`: only its name is
+the core's, and the procedure stays in Scheme.
+
+| Step | Does |
+|---|---|
+| The prompt is filtered | Keeps what the style found last, and notes that it is to be asked (`Prompt::styled`) |
+| An input not yet asked about, and no question under way | The core sends `Effect::MatchStyle` with the query and the candidates' texts, hidden files left out as usual |
+| `Runtime::match_style` | A [task](tasks.md) calls the procedure, with the hooks' time limit |
+| `Event::Matched` | The core finds the places of the texts returned. A failure turns the prompt to `words` and says why |
+
+Scripts register names (`%declare-matching-style!`) so that `set-setting!` refuses others.
+On 2026-11-29 a style like `words` took a median of 5.5 ms over 1,000 candidates and 22 ms
+over 10,000, in 15 runs of a release build on one busy Mac, each run compiling the line
+that called it too: too slow to run on a key, and no trouble beside typing. The built-in
+styles were not timed alongside.
 
 An action is an ordinary command bound in the `minibuffer` keymap, which reads the
 candidates and may end the prompt with `close-prompt!`. `minibuffer-export` is written

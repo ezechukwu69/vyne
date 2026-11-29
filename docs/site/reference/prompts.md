@@ -8,7 +8,7 @@
 (accept-candidate! cx)
 ```
 
-Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the first of it is taken, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.
+Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first, or none in a file prompt whose input ends in /. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the answer is what RET would give then, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.
 
 Example:
 
@@ -58,6 +58,22 @@ Example:
 (command-data cx)
 ```
 
+## `define-matching-style`
+
+```scheme
+(define-matching-style name procedure)
+```
+
+Define a way of matching a prompt's input, or replace the one of its name. The procedure takes what was typed and the list of the candidates' texts, and returns those that match, the best first, each one it was given and once. It runs beside typing, and is given 2 seconds. The matching-style setting and set-matching-style! take its name.
+
+Example:
+
+```scheme
+(define-matching-style 'ending
+  (lambda (typed candidates)
+    (filter (lambda (candidate) (ends-with? candidate typed)) candidates)))
+```
+
 ## `history-order`
 
 ```scheme
@@ -84,6 +100,21 @@ Example:
 
 ```scheme
 (matching-style cx)
+```
+
+## `preview-themes!`
+
+```scheme
+(preview-themes! cx)
+```
+
+While a prompt is open, draw with the theme its selected candidate names, and with the settings' themes again once it closes. It is for the prompt the same command asks, or else the one the command runs in. With neither, the command says there is no prompt.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Look: " "pick-look" (theme-names))
+       (preview-themes! cx))
 ```
 
 ## `prompt!`
@@ -156,6 +187,20 @@ Example:
 
 ```scheme
 (prompt-file! cx "Find file: " "find-file" (buffer-directory cx))
+```
+
+## `prompt-for-file?`
+
+```scheme
+(prompt-for-file? cx)
+```
+
+Return whether the command was run in a prompt that asks for a file.
+
+Example:
+
+```scheme
+(prompt-for-file? cx)
 ```
 
 ## `prompt-selected`
@@ -236,7 +281,7 @@ Example:
 (set-matching-style! cx name)
 ```
 
-Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp or flex (the characters in order, with any between). It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.
+Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp, flex (the characters in order, with any between) or a style of define-matching-style. It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.
 
 Example:
 

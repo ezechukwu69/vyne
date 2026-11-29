@@ -12,22 +12,23 @@ use std::io::Write;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
-    App, AssetSource, Bounds, Context, EntityInputHandler, FocusHandle, Font, FontFallbacks,
-    FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, SharedString, Task, TextRenderingMode, TextRun, TitlebarOptions,
-    UTF16Selection, UnderlineStyle, Window, WindowAppearance, WindowBounds, WindowOptions, font,
-    point, prelude::*, px, rgb, size,
+    App, AssetSource, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Font,
+    FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent, Pixels,
+    Point, Render, ScrollDelta, ScrollEvent, SharedString, Task, TextRenderingMode, TextRun,
+    TitlebarOptions, UTF16Selection, UnderlineStyle, Window, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, font, point, prelude::*, px, rgb,
+    size,
 };
 use vyne_client::connection::{Connection, Incoming};
 use vyne_client::icons::Icon;
 use vyne_client::look::{Look, Metrics, PLATFORM_FONT, Palette, Rendering};
-use vyne_client::{Event, Frontend, Renderer, status};
-use vyne_protocol::{Attach, Request};
+use vyne_client::{Clipboard, Event, Frontend, Renderer, status};
+use vyne_protocol::{Attach, Request, ServerMessage};
 
 use self::panels::{Drawing, Painter};
 use self::text::TextArea;
@@ -37,6 +38,10 @@ use crate::args::{Capture, Options};
 const SIZE: (u32, u32) = (900, 600);
 /// The height of the title bar, and where the window's buttons sit in it.
 const TITLE: f32 = 28.;
+/// The smallest size a setting can open a window at.
+const SMALLEST: (f32, f32) = (300., 200.);
+/// How long the cursor stays lit, and then unlit, where it blinks.
+const BLINK: Duration = Duration::from_millis(530);
 const BUTTONS_AT: (f32, f32) = (9., 8.);
 
 /// Opens a window on the server at `socket` and runs until it is left.
@@ -141,6 +146,39 @@ struct Editor {
     rendering: Rendering,
     /// What waits for the client's next deadline, and when that is.
     timer: Option<(Instant, Task<()>)>,
+    /// Times keys, if VYNE_KEY_TIMES names a file to write the times to.
+    times: Option<KeyTimes>,
+    /// Whether the window has been given the size it is to open at.
+    sized: bool,
+    /// What shows through, and whether there is a title bar, as last asked for.
+    framed: (WindowBackgroundAppearance, bool),
+    /// Turns the cursor off and on, where it is to blink, and whether it is off now.
+    blinking: Option<Task<()>>,
+    unlit: bool,
+}
+
+/// For each key, the microseconds until the server's next view had come and until the
+/// text was painted with it, a line each. The GPU and the screen come after.
+struct KeyTimes {
+    file: std::fs::File,
+    pressed: Option<Instant>,
+    answered: Option<u128>,
+}
+
+impl KeyTimes {
+    fn wanted() -> Option<Self> {
+        let path = std::env::var_os("VYNE_KEY_TIMES")?;
+        let file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(path);
+        let file = file.map_err(|error| eprintln!("vyne-gui: VYNE_KEY_TIMES: {error}"));
+        Some(Self {
+            file: file.ok()?,
+            pressed: None,
+            answered: None,
+        })
+    }
 }
 
 impl Editor {
@@ -183,14 +221,41 @@ impl Editor {
             fonts: fonts.iter().map(|name| name.to_lowercase()).collect(),
             rendering: Rendering::default(),
             timer: None,
+            times: KeyTimes::wanted(),
+            sized: unseen,
+            framed: (WindowBackgroundAppearance::Opaque, true),
+            blinking: None,
+            unlit: false,
+        }
+    }
+
+    /// The text of the window with the keyboard has been painted.
+    fn painted(&mut self) {
+        let Some(times) = &mut self.times else {
+            return;
+        };
+        if let Some(answered) = times.answered.take()
+            && let Some(pressed) = times.pressed.take()
+        {
+            let painted = pressed.elapsed().as_micros();
+            if let Err(error) = writeln!(times.file, "{answered} {painted}") {
+                eprintln!("vyne-gui: VYNE_KEY_TIMES: {error}");
+            }
         }
     }
 
     fn receive(&mut self, batch: Vec<Incoming>, window: &mut Window, cx: &mut Context<Self>) {
         for incoming in batch {
+            let view = matches!(&incoming, Incoming::Message(message)
+                if matches!(**message, ServerMessage::View(_)));
+            if view && let Some(times) = &mut self.times {
+                let since = times.pressed.map(|pressed| pressed.elapsed().as_micros());
+                times.answered = times.answered.or(since);
+            }
             self.frontend
                 .handle(Event::Server(incoming), Instant::now());
         }
+        self.reach_clipboard(cx);
         if let Some(why) = self.frontend.closed() {
             println!("{why}");
             cx.quit();
@@ -198,8 +263,54 @@ impl Editor {
         if let Some(title) = self.frontend.title() {
             window.set_window_title(&title);
         }
+        self.open_size(window);
         self.wait(cx);
         cx.notify();
+    }
+
+    /// Starts or stops the cursor's blinking, as the window with the keyboard has it.
+    fn blink(&mut self, metrics: &Metrics, window: &Window, cx: &mut Context<Self>) {
+        let focused = self.frontend.text_window();
+        let wanted = focused
+            .is_some_and(|focused| metrics.clone().in_window(&focused.settings).cursor_blink);
+        if !wanted || !self.active(window) || self.unseen {
+            self.blinking = None;
+            self.unlit = false;
+            return;
+        }
+        if self.blinking.is_some() {
+            return;
+        }
+        self.blinking = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BLINK).await;
+                let turned = this.update(cx, |editor, cx| {
+                    editor.unlit = !editor.unlit;
+                    cx.notify();
+                });
+                if turned.is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Gives the window the size it is to open at, once the settings are known.
+    fn open_size(&mut self, window: &mut Window) {
+        let style = &self.frontend.model().style;
+        if self.sized || style.settings.is_empty() {
+            return;
+        }
+        self.sized = true;
+        if let Some((width, height)) = Palette::new(style, false).metrics().window_size {
+            let usual = |asked: f32, usual: u32, least: f32| match asked {
+                0. => usual as f32,
+                asked => asked.max(least),
+            };
+            let width = usual(width, SIZE.0, SMALLEST.0);
+            let height = usual(height, SIZE.1, SMALLEST.1);
+            window.resize(size(px(width), px(height)));
+        }
     }
 
     /// Passes the client something that happened here. `false` if it was a key the
@@ -239,6 +350,24 @@ impl Editor {
         ))
     }
 
+    /// Does what the server has asked of the system's clipboard. A window drawn only
+    /// to a file leaves it alone, and says it holds nothing.
+    fn reach_clipboard(&mut self, cx: &mut Context<Self>) {
+        for asked in self.frontend.take_clipboard() {
+            match asked {
+                Clipboard::Write(_) if self.unseen => {}
+                Clipboard::Write(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                Clipboard::Read(id) => {
+                    let item = (!self.unseen).then(|| cx.read_from_clipboard()).flatten();
+                    let text = item.and_then(|item| item.text());
+                    self.happened(Event::Clipboard { id, text }, cx);
+                }
+            }
+        }
+    }
+
     fn paste(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.happened(Event::Paste(text), cx);
@@ -264,8 +393,15 @@ impl Editor {
             control: modifiers.control,
             meta: modifiers.alt,
         };
+        // The cursor holds still, and lit, while keys come.
+        self.blinking = None;
+        self.unlit = false;
+        let now = Instant::now();
         // A key with no name is left to the input method.
         if self.happened(key, cx) {
+            if let Some(times) = &mut self.times {
+                times.pressed.get_or_insert(now);
+            }
             cx.stop_propagation();
         }
     }
@@ -421,11 +557,29 @@ impl Render for Editor {
                 Rendering::Subpixel => TextRenderingMode::Subpixel,
             });
         }
+        let background = match (metrics.opacity < 1., metrics.blur) {
+            (false, _) => WindowBackgroundAppearance::Opaque,
+            (true, false) => WindowBackgroundAppearance::Transparent,
+            (true, true) => WindowBackgroundAppearance::Blurred,
+        };
+        if self.framed != (background, metrics.title_bar) {
+            self.framed = (background, metrics.title_bar);
+            window.set_background_appearance(background);
+            // Without a title bar, its buttons are put out of sight.
+            let across = if metrics.title_bar {
+                BUTTONS_AT.0
+            } else {
+                -200.
+            };
+            window.set_traffic_light_position(point(px(across), px(BUTTONS_AT.1)));
+        }
+        self.blink(&metrics, window, cx);
         let viewport = window.viewport_size();
         let rows = panels::rows_that_fit(&metrics, viewport.height);
         self.frontend.handle(Event::Resize(rows), Instant::now());
         let palette = Palette::new(&self.frontend.model().style, dark);
         let font = editor_font(&metrics, &metrics.interface_font);
+        let themes = palette.missing_themes();
         let size = px(metrics.interface_size);
         let plain = text_run(1, &font, palette.look([]));
         let zero = window
@@ -442,6 +596,7 @@ impl Render for Editor {
             },
             editor: cx.entity(),
             missing,
+            themes,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
         painter

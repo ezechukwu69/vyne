@@ -13,15 +13,17 @@ use std::sync::Arc;
 use crate::argument::Argument;
 use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
-use crate::editor::WindowAction;
 use crate::editor::{BufferId, SessionId};
+use crate::editor::{WindowAction, WindowState};
 use crate::format::FileFormat;
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
 use crate::modes::BufferModes;
-use crate::prompt::{Choice, Matching, PromptRequest, PromptSnapshot};
+use crate::modes::DueHook;
+use crate::prompt::{Choice, MatchStyle, PromptRequest, PromptSnapshot};
 use crate::selection::Selection;
+use crate::style::Setting;
 use crate::text::Text;
 
 /// Matches a script that was asked for with its outcome. Never used twice.
@@ -58,7 +60,7 @@ pub struct ScriptCall {
     pub code: Option<String>,
     /// The hooks to run in place of calling the command's procedure, if the call is
     /// to run hooks.
-    pub hooks: Vec<String>,
+    pub hooks: Vec<DueHook>,
     /// The name of the function whose call is being typed at the cursor, if one that
     /// has a line to show.
     pub called: Option<String>,
@@ -85,6 +87,10 @@ pub struct ScriptCall {
     pub argument: Option<Argument>,
     /// How many lines of text the window shows.
     pub rows: usize,
+    /// The session's windows, in the order the focus goes round them.
+    pub windows: Vec<WindowState>,
+    /// The settings that differ in the buffer from what they are elsewhere.
+    pub locals: Vec<(String, Setting)>,
 }
 
 /// What a script is told of a command.
@@ -142,6 +148,10 @@ pub struct ScriptOutcome {
     pub messages: Vec<String>,
     /// What the core is to do after the changes.
     pub actions: Vec<Action>,
+    /// Whether the changes are made though the buffer is not for typing in, which a
+    /// command asks for where it keeps what the user may not type in, such as a
+    /// directory's listing. Never `*messages*` or a prompt.
+    pub edit_read_only: bool,
 }
 
 /// Something a command asks of the core, which needs the editor as it is by then.
@@ -194,7 +204,17 @@ pub enum Action {
         name: String,
         text: String,
         links: Vec<Range<usize>>,
+        /// Whether each cursor in it stays on its line instead.
+        keep_lines: bool,
+        /// The line, counted from zero, that every cursor in it goes to instead.
+        line: Option<usize>,
     },
+    /// Let the user type in the command's buffer, or not. Before any
+    /// [`Action::SetText`] of the same command.
+    SetReadOnly(bool),
+    /// Watch these directories for the buffer of a name, in place of those it
+    /// watched, and run a hook when one changes.
+    Watch { name: String, paths: Vec<String> },
     /// Show the buffer the window showed before this one, if there is one.
     ShowPrevious,
     /// Divide, close or move between the session's windows.
@@ -202,9 +222,11 @@ pub enum Action {
     /// Close the prompt the command ran in, unanswered.
     ClosePrompt,
     /// Match the input of the prompt in this way.
-    SetMatching(Matching),
+    SetMatching(MatchStyle),
     /// List what was chosen before first in the prompt, or do not.
     SetHistoryOrder(bool),
+    /// Draw with the theme the prompt's selected candidate names, while it is open.
+    PreviewThemes,
     /// Forget every answer given to a prompt, those kept between runs too.
     ForgetHistory,
     /// Keep an answer under a name, as a prompt's answers are kept.

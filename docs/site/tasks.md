@@ -4,7 +4,7 @@ A command runs to its end before the next one starts. For work that takes long, 
 task: it runs beside commands, and gives what it finds to another command when it is done.
 
 ```scheme
-(define-command "count-words" "user" "Count the words of this buffer."
+(define-command 'count-words 'user "Count the words of this buffer."
   "M-x count-words RET"
   (lambda (cx)
     ;; A task has no cx, so read what it needs now.
@@ -12,7 +12,7 @@ task: it runs beside commands, and gives what it finds to another command when i
     (start-task! cx "count-words" "counted-words"
                  (lambda () (number->string (length (split-whitespace text)))))))
 
-(define-command "counted-words" "user" "Say what count-words found."
+(define-command 'counted-words 'user "Say what count-words found."
   "(start-task! cx \"words\" \"counted-words\" work)"
   (lambda (cx)
     (message! cx (string-append "Words: " (car (command-data cx))))))
@@ -44,7 +44,7 @@ command is running, no prompt, search or menu is open, and no key sequence is ha
 It may change text, say a message and show a buffer:
 
 ```scheme
-(define-command "report-ready" "user" "Show what a task wrote."
+(define-command 'report-ready 'user "Show what a task wrote."
   "(start-task! cx \"report\" \"report-ready\" work)"
   (lambda (cx)
     (set-buffer-text! cx "*report*" (car (command-data cx)))
@@ -63,7 +63,7 @@ question, open a menu or a file, move between windows or run another command.
 all:
 
 ```scheme
-(define-command "cancel-tasks" "user" "Stop every task." "M-x cancel-tasks RET"
+(define-command 'cancel-tasks 'user "Stop every task." "M-x cancel-tasks RET"
   (lambda (cx)
     (for-each (lambda (task) (cancel-task! cx (car task))) (running-tasks))))
 ```

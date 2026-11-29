@@ -70,6 +70,7 @@ Keys are the editor's [usual ones](keys.md).
 | Control | `C-` |
 | Option | `M-` |
 | Command-V | Pastes the system's clipboard |
+| `C-y` | [Yanks](killing.md#the-systems-clipboard) the system's clipboard, or the latest kill |
 | Command-Q, Command-W, closing the window | Leaves |
 
 `C-x C-c` also closes the window. The server quits with its last client, keeping unsaved
@@ -84,23 +85,61 @@ Clicking a choice in a [prompt](prompts.md) chooses it, as `RET` on it would. Cl
 [window](windows.md) gives it the keyboard. The mouse wheel and trackpad
 scroll the window under the pointer, by whole lines.
 
+## How the window looks
+
+Put these in your [init file](configuration.md#the-init-file), or try them [while Vyne
+runs](live.md). Except for the size, an open window changes at once.
+
+```scheme
+(set-setting! 'window-opacity 85)  ; percent, from 20 to 100
+(set-setting! 'window-blur #t)     ; blur what shows through
+(set-setting! 'title-bar #f)       ; no title bar, and no buttons
+(set-setting! 'window-width 1200)  ; as a window opens, in pixels
+(set-setting! 'window-height 800)
+```
+
+- **Opacity** is for the background behind the text. Status lines, menus and popups stay
+  solid. The colour is the theme's `bg` face.
+- **Without a title bar** the window cannot be dragged, and its close, minimise and zoom
+  buttons are out of sight. `Command-Q` still quits, and your window manager can still
+  move the window.
+- **The size** is used when a window opens. A size below 300 by 200 is raised to it, and a
+  width or height of 0 is the usual one, 900 by 600.
+
+## Scrollbars, dividers and prompts
+
+```scheme
+(set-setting! 'scrollbar #t)           ; mark which lines of the buffer a window shows
+(set-setting! 'prompt-position 'top)   ; prompts and their candidates above the windows
+(set-setting! 'border-width 2)         ; the lines between side-by-side windows and panels
+(set-face! 'border 'foreground "#ff8800")
+```
+
+- **The scrollbar** is a thin mark at a window's right edge, in the theme's `subtle`
+  colour. It appears when the buffer has more lines than the window shows. It only shows
+  where you are: it cannot be dragged or clicked.
+- **A prompt** is below the windows unless `prompt-position` is `'top`. Menus and the keys
+  that can follow a prefix stay below.
+- **Dividers** are `border-width` pixels in the `border` face, and `0` draws none.
+  Windows one above the other are parted by their status lines.
+
 ## Limits
 
 - No tabs or workspaces yet, and [windows](windows.md#limits) cannot be resized.
 - Clicking does not move the cursor.
-- Only pasting reaches the system's clipboard. Killing and yanking do not.
 - Option cannot type characters of its own, such as `@` on some layouts, because it is
   `M-`.
 - Shift with Control or Option is ignored for letters: `C-S-f` is `C-f`.
 - Function keys do nothing.
-- A physical keyboard, pasting, the wheel over each window, clicking a window or a
-  choice, and input methods, such as for Japanese, have not yet been tried by hand, nor have `C-h` and the
-  keys after it, [menus](menus.md), the [list of what follows a key](which-key.md), or
-  Option keys such as `M-p` and `M-n`, some of which macOS uses to compose characters. In
-  a prompt, an input method's own window appears by the text's cursor.
+- The window has been tried by hand once and reported to work (2026-11-29), without a
+  list of what was tried. Pasting, the wheel over each window, clicking a window or a
+  choice, and input methods, such as for Japanese, are not known to have been tried. Some
+  Option keys, such as `M-n`, are ones macOS uses to compose characters. In a prompt, an
+  input method's own window appears by the text's cursor.
 - Moving the window by its title bar, double-clicking it, where its buttons sit and the
   hollow cursor of a window without the keyboard, or of a split without it, have not been
   tried on a real window.
-- Lines are not wrapped, and syntax is not coloured. [Help](help.md) breaks its text at
-  78 characters, so a narrower window cuts it off.
+- Syntax is not coloured. Long lines run off the edge unless
+  [wrapping](themes.md#long-lines) is on. [Help](help.md) breaks its text at 78
+  characters.
 - If the connection is lost, the window closes and the terminal says why.

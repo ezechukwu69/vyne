@@ -358,3 +358,221 @@ fn the_guide_s_hook_before_saving_ends_a_file_with_a_line_break() {
     assert_eq!(s.text(), "!?x\n");
     assert_eq!(written(&mut s), 1);
 }
+
+/// A server whose hooks each add a word to the list `*ran*`.
+fn with_hooks_of_input(hooks: &[&str]) -> Server {
+    let mut s = Server::new();
+    s.eval("(define *ran* (list))").unwrap();
+    for hook in hooks {
+        s.eval(&format!(
+            "(add-hook! \"{hook}\" \"note\"
+               (lambda (cx) (set! *ran* (append *ran* (list \"{hook}\")))))"
+        ))
+        .unwrap();
+    }
+    s.define("ran", "(message! cx (string-join *ran* \" \"))");
+    s
+}
+
+fn ran(s: &mut Server) -> String {
+    s.heard();
+    s.run("M-x r a n RET");
+    s.heard().pop().unwrap_or_default()
+}
+
+#[test]
+fn prompts_searches_and_arguments_run_hooks_coming_and_going() {
+    let hooks = [
+        "isearch-hook",
+        "isearch-exit-hook",
+        "universal-argument-hook",
+        "universal-argument-exit-hook",
+    ];
+    let mut s = with_hooks_of_input(&hooks);
+    s.open(A, "/a.txt", "one two one");
+    s.run("M-<");
+    // In the search while it goes on, and out once it has ended.
+    s.run("C-s t w o");
+    s.run("RET");
+    assert_eq!(ran(&mut s), "isearch-hook isearch-exit-hook");
+    s.eval("(set! *ran* (list))").unwrap();
+    // The digits go into the argument, which the command after them takes.
+    s.run("C-u 1 2 x");
+    assert!(s.text().contains(&"x".repeat(12)), "{}", s.text());
+    assert_eq!(
+        ran(&mut s),
+        "universal-argument-hook universal-argument-exit-hook"
+    );
+    // C-g leaves as an answer does, once the hook of coming in has run: before that
+    // it would give up on the hook instead.
+    s.eval("(set! *ran* (list))").unwrap();
+    s.run("C-s");
+    s.run("C-g");
+    assert_eq!(ran(&mut s), "isearch-hook isearch-exit-hook");
+}
+
+#[test]
+fn a_hook_of_a_prompt_runs_in_it_before_what_is_typed() {
+    let mut s = Server::new();
+    s.eval(
+        "(define *left* 0)
+         (add-hook! \"minibuffer-hook\" \"seed\"
+           (lambda (cx)
+             (when (equal? (prompt-command cx) \"ask\")
+               (replace! cx 0 (buffer-size cx) \"ab\"))))
+         (add-hook! \"minibuffer-exit-hook\" \"count\"
+           (lambda (cx) (set! *left* (+ *left* 1))))",
+    )
+    .unwrap();
+    s.define(
+        "ask",
+        "(if (prompt-answer cx)
+             (message! cx (string-append \"answered \" (prompt-answer cx)))
+             (prompt-text! cx \"Say: \" \"ask\" \"\"))",
+    );
+    s.run("M-x a s k RET");
+    // Typed after what the hook put there.
+    s.run("c RET");
+    assert!(s.heard().contains(&"answered abc".to_owned()));
+    // The prompt of M-x, then the command's own.
+    s.define("left", "(message! cx (number->string *left*))");
+    s.run("M-x l e f t RET");
+    let heard = s.heard();
+    assert!(!heard.is_empty() && heard[0] != "0", "{heard:?}");
+}
+
+#[test]
+fn only_vyne_s_input_modes_are_input_modes() {
+    let mut s = Server::new();
+    let error = s
+        .eval("(%define-input-mode \"mine\" \"Mine\" \"No.\")")
+        .unwrap_err();
+    assert!(error.contains("the input modes are"), "{error}");
+    s.run("C-u C-h m i s e a r c h RET");
+    let page = s.text();
+    assert!(page.starts_with("isearch is an input mode"), "{page}");
+    assert!(page.contains("isearch-toggle-regexp"), "{page}");
+}
+
+#[test]
+fn every_hook_of_vyne_s_is_documented() {
+    let s = Server::new();
+    let added = s.scripts.documentation();
+    let added = added.iter().find(|function| function.name == "add-hook!");
+    let about = &added.expect("documented").description;
+    let page = include_str!("../../../docs/site/modes.md");
+    for hook in HOOKS {
+        assert!(about.contains(hook), "add-hook! does not mention {hook}");
+        assert!(page.contains(hook), "modes.md does not mention {hook}");
+    }
+}
+
+/// Adds a hook that says its name and what it is about.
+fn telling(s: &mut Server, hook: &str) {
+    s.eval(&format!(
+        "(add-hook! \"{hook}\" \"tell\"
+           (lambda (cx)
+             (message! cx (string-join (cons \"{hook}\" (hook-data cx)) \"|\"))))"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn switching_and_killing_buffers_run_hooks_by_themselves() {
+    let mut s = Server::new();
+    s.open(A, "/a.txt", "a");
+    s.open(A, "/b.txt", "b");
+    s.settle();
+    telling(&mut s, "buffer-switched-hook");
+    telling(&mut s, "buffer-killed-hook");
+    s.heard();
+    s.run("C-x b a . t x t RET");
+    assert_eq!(s.heard(), ["buffer-switched-hook|b.txt"]);
+    // A key that stays in the buffer runs nothing.
+    s.run("C-f");
+    assert_eq!(s.heard(), [""; 0]);
+    s.run("C-x k RET");
+    let heard = s.heard();
+    assert!(
+        heard.contains(&"buffer-killed-hook|a.txt|/a.txt".to_owned()),
+        "{heard:?}"
+    );
+    // So does moving the keyboard to a window on another buffer.
+    s.run("C-x 3 C-x b * s c r a t c h * RET");
+    s.heard();
+    s.run("C-x o");
+    assert_eq!(s.heard(), ["buffer-switched-hook|*scratch*"]);
+    s.run("C-x o C-x 1");
+    s.run("C-x b a . t x t RET");
+    s.heard();
+    // The buffer come from is gone.
+    assert!(
+        heard.contains(&"buffer-switched-hook|".to_owned()),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn a_client_attaching_runs_a_hook_for_it() {
+    let mut s = Server::new();
+    telling(&mut s, "session-started-hook");
+    let session = SessionId(3);
+    s.send(Event::SessionStarted { session, user: 3 });
+    while s.waiting(session) {
+        let report = s.reports.recv_timeout(LIMIT).unwrap();
+        s.send(report);
+    }
+    assert_eq!(s.said, [(session, "session-started-hook".to_owned())]);
+}
+
+#[test]
+fn turning_a_mode_off_runs_its_hook() {
+    let mut s = Server::new();
+    s.eval("(define-minor-mode \"quiet-mode\" \"Quiet\" \"Say less.\")")
+        .unwrap();
+    for hook in [
+        "quiet-mode-hook",
+        "quiet-mode-exit-hook",
+        "scheme-mode-exit-hook",
+    ] {
+        telling(&mut s, hook);
+    }
+    s.heard();
+    s.run("M-x q u i e t - m o d e RET");
+    assert_eq!(s.heard(), ["quiet-mode-hook"]);
+    s.run("M-x q u i e t - m o d e RET");
+    assert_eq!(s.heard(), ["quiet-mode-exit-hook"]);
+    // A major mode is left for the one that takes its place.
+    s.run("M-x t e x t - m o d e RET");
+    assert_eq!(s.heard(), ["scheme-mode-exit-hook"]);
+}
+
+#[test]
+fn hooks_that_set_one_another_off_are_stopped() {
+    let mut s = Server::new();
+    s.open(A, "/a.txt", "a");
+    s.settle();
+    // Every switch makes another.
+    s.eval(
+        "(define *runs* 0)
+         (add-hook! \"buffer-switched-hook\" \"again\"
+           (lambda (cx)
+             (set! *runs* (+ *runs* 1))
+             (run-command! cx \"next-buffer\")))",
+    )
+    .unwrap();
+    s.heard();
+    s.run("C-x b * s c r a t c h * RET");
+    let heard = s.heard();
+    let stopped = heard
+        .iter()
+        .filter(|text| text.starts_with("stopped running hooks"))
+        .count();
+    assert_eq!(stopped, 1, "{heard:?}");
+    // Typing goes on, and the next thing done starts afresh.
+    s.eval("(remove-hook! \"buffer-switched-hook\" \"again\")")
+        .unwrap();
+    s.define("runs", "(message! cx (number->string *runs*))");
+    s.run("M-x r u n s RET");
+    assert_eq!(s.heard(), ["16"]);
+}

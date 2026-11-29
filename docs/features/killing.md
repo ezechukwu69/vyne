@@ -64,8 +64,8 @@ number of lines.
 
 ## Limits
 
-- One kill ring per session. Another session of the same user does not see it, and nothing
-  reaches the system clipboard.
+- One kill ring per session. Another session of the same user does not see it, except
+  through the [system clipboard](clipboard.md).
 - No global mark ring across buffers, rectangle commands or syntax-aware words.
   [Arguments](arguments.md) count lines and words killed; `C-y` takes none.
 - The command-line client does not show selections, so the region cannot be seen there.

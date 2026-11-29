@@ -2,6 +2,20 @@
 
 # Scheme functions: style
 
+## `buffer-setting`
+
+```scheme
+(buffer-setting cx name)
+```
+
+Return a setting's value in the command's buffer: what set-setting-for! says for it, or else the setting's value. A name that is not a setting is an error.
+
+Example:
+
+```scheme
+(buffer-setting cx 'line-numbers)
+```
+
 ## `define-face`
 
 ```scheme
@@ -13,7 +27,7 @@ Define a face, or the look of one in the themes that give it none. The attribute
 Example:
 
 ```scheme
-(define-face "todo" "foreground" "#e5c07b" "bold")
+(define-face 'todo 'foreground "#e5c07b" 'bold)
 ```
 
 ## `define-setting`
@@ -27,7 +41,7 @@ Define a setting that clients draw with, holding true or false, a whole number o
 Example:
 
 ```scheme
-(define-setting "gutter-columns" 4)
+(define-setting 'gutter-columns 4)
 ```
 
 ## `define-theme`
@@ -41,9 +55,24 @@ Define a theme for a "light" or "dark" appearance, or replace the one of its nam
 Example:
 
 ```scheme
-(define-theme "plain" "dark"
-  (list (list "text" "foreground" "#ffffff")
-        (list "bg" "background" "#000000")))
+(define-theme 'plain 'dark
+  (list (list 'text 'foreground "#ffffff")
+        (list 'bg 'background "#000000")))
+```
+
+## `derive-theme`
+
+```scheme
+(derive-theme name base faces)
+```
+
+Define a theme from another: it has the appearance and the faces of the theme named base, with those given here in place of its faces of the same names, and beside them. It is built from base as base is now.
+
+Example:
+
+```scheme
+(derive-theme 'midnight 'vyne-night
+  (list (list 'bg 'background "#000000")))
 ```
 
 ## `document-setting!`
@@ -57,7 +86,7 @@ Say what a setting is, for help, in place of anything said of it before. An empt
 Example:
 
 ```scheme
-(document-setting! "font-size" "The size of the text, in pixels.")
+(document-setting! 'font-size "The size of the text, in pixels.")
 ```
 
 ## `font-lock!`
@@ -66,12 +95,12 @@ Example:
 (font-lock! name where pattern face . group)
 ```
 
-Show the text a regular expression matches in a face, or with a group only that group of each match, replacing the rule of the same name. Where is (list "mode" mode), (list "buffer" buffer), (list "pattern" regexp) for buffers whose names match, or (list "any"). Patterns are matched in one line at a time. The face must have a look: see define-face.
+Show the text a regular expression matches in a face, or with a group only that group of each match, replacing the rule of the same name. In place of the regular expression a procedure of the text of a line may be given, which returns a list of stretches, each a list of the character it starts at and the one it ends before; it runs beside typing. Where is (list "mode" mode), (list "buffer" buffer), (list "pattern" regexp) for buffers whose names match, or (list "any"). Rules are about one line at a time. The face must have a look: see define-face.
 
 Example:
 
 ```scheme
-(font-lock! "todo" (list "any") "TODO" "prompt")
+(font-lock! 'todo (list 'any) "TODO" 'prompt)
 ```
 
 ## `remove-font-lock!`
@@ -85,7 +114,7 @@ Remove the rule of font lock of a name. If there is none, nothing happens.
 Example:
 
 ```scheme
-(remove-font-lock! "todo")
+(remove-font-lock! 'todo)
 ```
 
 ## `set-face!`
@@ -99,7 +128,7 @@ Give a face this look in every theme, in place of what themes give it. The attri
 Example:
 
 ```scheme
-(set-face! "current-line" "background" "#202830")
+(set-face! 'current-line 'background "#202830")
 ```
 
 ## `set-setting!`
@@ -108,12 +137,12 @@ Example:
 (set-setting! name value)
 ```
 
-Change a setting. A name that is not a setting, or a value of another kind than it holds, is an error.
+Change a setting. A name that is not a setting, a value of another kind than it holds, or a word or number it does not take, is an error and changes nothing.
 
 Example:
 
 ```scheme
-(set-setting! "font-size" 16)
+(set-setting! 'font-size 16)
 ```
 
 ## `set-setting-for!`
@@ -122,12 +151,12 @@ Example:
 (set-setting-for! where name value)
 ```
 
-Give a setting another value in some buffers: where is (list "mode" mode), (list "buffer" buffer) or (list "pattern" regexp) for buffers whose names match. A buffer's rule counts before a minor mode's, that before a major mode's, and that before a pattern's. Only cursor-shape, cursorline, cursorline-unfocused and line-numbers can differ.
+Give a setting another value in some buffers: where is (list "mode" mode), (list "buffer" buffer) or (list "pattern" regexp) for buffers whose names match. A buffer's rule counts before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor and line-numbers can differ; any setting you define can, and buffer-setting reads it.
 
 Example:
 
 ```scheme
-(set-setting-for! (list "mode" "help-mode") "line-numbers" "off")
+(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)
 ```
 
 ## `setting`
@@ -141,7 +170,7 @@ Return a setting's value. A name that is not a setting is an error.
 Example:
 
 ```scheme
-(setting "font-size")
+(setting 'font-size)
 ```
 
 ## `setting-documentation`
@@ -155,7 +184,21 @@ Return what document-setting! said of a setting, or #f.
 Example:
 
 ```scheme
-(setting-documentation "font-size")
+(setting-documentation 'font-size)
+```
+
+## `theme-names`
+
+```scheme
+(theme-names)
+```
+
+Return the names of the themes there are, in order.
+
+Example:
+
+```scheme
+(theme-names)
 ```
 
 ## `unset-setting-for!`
@@ -169,5 +212,5 @@ Take back what set-setting-for! said for the same buffers and setting. If it sai
 Example:
 
 ```scheme
-(unset-setting-for! (list "mode" "help-mode") "line-numbers")
+(unset-setting-for! (list 'mode 'help-mode) 'line-numbers)
 ```

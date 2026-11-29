@@ -297,6 +297,23 @@ fn a_slow_search_holds_up_only_its_own_session() {
 }
 
 #[test]
+fn opening_a_directory_lists_it() {
+    let d = Directory::new();
+    d.file("inside", "x");
+    let server = server();
+    let mut client = TestClient::new(&server);
+    client.open(d.0.to_str().unwrap());
+    client.until(|client| client.view.is_some() && client.text().contains("inside"));
+    let name = &client.window().name;
+    assert!(name.ends_with('/'), "{name}");
+    // And is listed again by itself once a file is added. The wait lets the server
+    // look once, so that there is something to compare with.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    d.file("later", "x");
+    client.until(|client| client.text().contains("later"));
+}
+
+#[test]
 fn a_client_can_leave_and_come_back() {
     let d = Directory::new();
     let lines: String = (0..100).map(|n| format!("{n}\n")).collect();
@@ -390,7 +407,7 @@ fn a_file_under_the_home_directory_is_found_by_beginning_with_a_tilde() {
     a.press("/ n o t RET");
     let prompt = prompted(&mut a);
     assert_eq!(prompt.input, home.path("notes/"));
-    a.run("RET");
+    a.run("C-n RET");
     a.until(|client| client.window().name == "today");
     assert_eq!(a.text(), "from home");
 }
@@ -413,15 +430,15 @@ fn a_file_is_found_through_a_prompt_that_outlasts_the_connection() {
     assert_eq!(prompt.input, directory);
     assert_eq!(prompt.cursor, directory.len() as u64);
     assert_eq!(texts(&prompt), ["more/", "start"]);
-    assert_eq!((prompt.selected, prompt.matches), (Some(0), 2));
+    assert_eq!((prompt.selected, prompt.matches), (None, 2));
 
     // Into the directory, whose candidates are sent a page at a time.
-    a.press("RET");
+    a.press("C-n RET");
     let prompt = prompted(&mut a);
     assert_eq!(prompt.input, d.path("more/"));
     assert_eq!((prompt.first, prompt.matches), (0, 25));
     assert_eq!(prompt.candidates.len(), PAGE);
-    a.run(&"C-n ".repeat(12));
+    a.run(&"C-n ".repeat(13));
     let prompt = prompted(&mut a);
     assert_eq!((prompt.first, prompt.selected), (10, Some(12)));
     assert_eq!(texts(&prompt)[2], "f12");
@@ -651,7 +668,7 @@ fn a_stalled_or_failing_listing_holds_up_nobody() {
     };
     a.press("C-x C-f");
     assert_eq!(texts(&prompted(&mut a)), ["file", "stalls/"]);
-    a.run("C-n RET");
+    a.run("C-p RET");
     until(&files.started, 1);
     let loading = |client: &TestClient| {
         let prompt = client.view.as_ref().unwrap().prompt.as_ref();
@@ -884,8 +901,8 @@ fn a_client_that_draws_is_told_the_style_before_the_first_view() {
     assert!(matches!(next(), ServerMessage::View(_)));
     let (light, dark) = (style.light.unwrap(), style.dark.unwrap());
     assert_eq!((&*light.name, &*dark.name), ("vyne-day", "vyne-night"));
-    assert_eq!(dark.faces["bg"].background, Some(0x16191d));
-    assert_eq!(light.faces["text"].foreground, Some(0x23272e));
+    assert_eq!(dark.faces["bg"].background, Some(0x0f1115));
+    assert_eq!(light.faces["text"].foreground, Some(0x1a1e27));
     assert!(dark.faces["mention"].bold);
     assert!(dark.faces["diff-added-word"].underline);
     assert_eq!(style.settings["font-size"], Value::Integer(14));
@@ -968,10 +985,12 @@ fn a_setting_says_how_many_candidates_a_page_holds() {
     a.run("3 RET");
     a.run("C-t C-n C-n C-n C-n");
     assert_eq!(page(&mut a), (3, 3));
-    // At least one is shown, and not more than the most.
+    // From one to the most there may be: more or fewer is refused.
+    a.run("C-g C-t 1 RET C-t C-n");
+    assert_eq!(page(&mut a), (1, 1));
     a.run("C-g C-t 0 RET C-t C-n");
     assert_eq!(page(&mut a), (1, 1));
-    a.run("C-g C-t 2 0 0 RET C-t");
+    a.run("C-g C-t 1 0 0 RET C-t");
     assert_eq!(page(&mut a), (0, PAGE_MOST));
 }
 
@@ -1329,6 +1348,20 @@ fn an_init_file_that_fails_is_told_of_and_does_not_stop_the_start() {
 }
 
 #[test]
+fn a_value_a_setting_does_not_take_leaves_the_rest_of_the_init_file() {
+    let d = Directory::new();
+    let init = "(set-setting! 'font-size 200)
+                (define-command \"greet\" \"user\" \"Say hello.\" \"C-t\"
+                  (lambda (cx) (message! cx (number->string (setting 'font-size)))))
+                (bind-key \"C-t\" \"greet\")";
+    let (_server, mut a) = started_with(&d, init);
+    let said = told(&a);
+    assert!(said.contains("font-size takes 6 to 96, not 200"), "{said}");
+    a.run("C-t");
+    a.hear("14");
+}
+
+#[test]
 fn an_init_file_that_never_ends_is_stopped() {
     let d = Directory::new();
     let (_server, mut a) = started_with(&d, "(define (spin) (spin)) (spin)");
@@ -1464,6 +1497,48 @@ fn a_view_says_what_font_lock_shows_and_follows_changes_to_it() {
 }
 
 #[test]
+fn font_lock_asks_procedures_beside_typing_and_removes_one_that_never_answers() {
+    let options = Options {
+        scheme: Some(
+            // Every b of a line, by the character it is at; and one that never ends.
+            "(font-lock! 'b (list \"any\")
+               (lambda (line)
+                 (let loop ([left (string->list line)] [at 0] [found '()])
+                   (cond [(null? left) (reverse found)]
+                         [(equal? (car left) #\\b)
+                          (loop (cdr left) (+ at 1) (cons (list at (+ at 1)) found))]
+                         [else (loop (cdr left) (+ at 1) found)])))
+               \"key\")
+             (define-command \"stick\" \"user\" \"Stick.\" \"C-t\"
+               (lambda (cx)
+                 (font-lock! \"stuck\" (list \"any\")
+                             (lambda (line) (let loop () (loop)))
+                             \"muted\")))
+             (bind-key \"C-t\" \"stick\")"
+                .to_owned(),
+        ),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    // Columns are bytes, and the stretches a procedure gives are characters.
+    a.run("é b RET b");
+    a.until(|a| a.window().font_lock.len() == 2);
+    let places: Vec<(u64, u64, u64)> = a
+        .window()
+        .font_lock
+        .iter()
+        .map(|found| (found.start.line, found.start.column, found.end.column))
+        .collect();
+    assert_eq!(places, [(0, 2, 3), (1, 0, 1)]);
+    // Each run past the time limit is a failure; the third removes the rule. Typing
+    // goes on beside it.
+    a.run("C-t x y z");
+    a.hear("removed the font lock rule stuck");
+    server.stop().unwrap();
+}
+
+#[test]
 fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it_may() {
     let d = Directory::new();
     let file = d.path("long.txt");
@@ -1471,7 +1546,8 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
     fs::write(&file, &line).unwrap();
     // Enough rules that find nothing to use up what one view may look through, and
     // then one more.
-    let idle: String = (0..98)
+    // Vyne has five of its own, for directory listings.
+    let idle: String = (0..93)
         .map(|n| format!("(font-lock! \"idle{n}\" (list \"any\") \"z\" \"key\")"))
         .collect();
     let options = Options {
@@ -1726,4 +1802,22 @@ fn the_candidates_of_a_source_reach_a_client() {
     });
     client.press("RET");
     client.hear("abab");
+}
+
+#[test]
+fn the_hooks_that_follow_typing_run_by_themselves_and_hold_up_no_key() {
+    let directory = Directory::new();
+    let init = "(add-hook! 'text-changed-hook 'spin (lambda (cx) (let loop () (loop))))
+                (add-hook! 'idle-hook 'say (lambda (cx) (message! cx \"idle\")))";
+    let (_server, mut a) = started_with(&directory, init);
+    a.run("a b c");
+    assert_eq!(a.text(), "abc");
+    a.hear("idle");
+    // Stopped for running too long, and said once it has failed often enough.
+    for key in ["d", "e"] {
+        thread::sleep(Duration::from_millis(2600));
+        a.run(key);
+    }
+    a.hear("turned off text-changed-hook");
+    assert_eq!(a.text(), "abcde");
 }

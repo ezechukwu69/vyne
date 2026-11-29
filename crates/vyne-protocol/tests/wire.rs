@@ -17,6 +17,7 @@ fn requests() -> Vec<Request> {
                 elements: vec!["panel".to_owned()],
                 versions: BTreeMap::from([("split".to_owned(), u32::MAX)]),
                 style: true,
+                clipboard: true,
             },
         })
     };
@@ -28,6 +29,11 @@ fn requests() -> Vec<Request> {
         Request::Text {
             text: "é\r\n\0 text".into(),
         },
+        Request::Clipboard {
+            id: u64::MAX,
+            text: Some("é\r\n".into()),
+        },
+        Request::Clipboard { id: 0, text: None },
         Request::Command {
             name: "undo".into(),
         },
@@ -35,6 +41,10 @@ fn requests() -> Vec<Request> {
             path: "/a b/c".into(),
         },
         Request::Resize { rows: u32::MAX },
+        Request::Columns {
+            window: u64::MAX,
+            columns: u32::MAX,
+        },
         Request::Scroll {
             lines: i64::MIN,
             offset: u16::MAX,
@@ -62,11 +72,20 @@ fn messages() -> Vec<ServerMessage> {
         revision: 9,
         first_line: 4,
         line_count: 100,
-        lines: vec![Line {
-            start: 5,
-            text: "line".into(),
-            cut: true,
-        }],
+        lines: vec![
+            Line {
+                start: 5,
+                text: "line".into(),
+                cut: true,
+                continues: false,
+            },
+            Line {
+                start: 9,
+                text: "more".into(),
+                cut: false,
+                continues: true,
+            },
+        ],
         cursor: at(4, 6),
         selections: vec![Selected {
             anchor: at(4, 5),
@@ -185,6 +204,10 @@ fn messages() -> Vec<ServerMessage> {
             children: vec![node(Vec::new())],
         })))),
         ServerMessage::Message { text: "hi".into() },
+        ServerMessage::SetClipboard {
+            text: "é\n".into()
+        },
+        ServerMessage::ReadClipboard { id: u64::MAX },
         ServerMessage::Error {
             seq: Some(1),
             text: "bad".into(),
@@ -672,4 +695,22 @@ fn a_client_greets_before_anything_else() {
     let server = thread::spawn(move || drop(theirs));
     server.join().unwrap();
     assert!(Client::greet(ours, Attach::New, Capabilities::default()).is_err());
+}
+
+#[test]
+fn a_line_from_a_server_that_does_not_wrap_is_a_line_of_its_own() {
+    #[derive(serde::Serialize)]
+    struct Earlier {
+        start: u64,
+        text: &'static str,
+        cut: bool,
+    }
+    let earlier = encode(&Earlier {
+        start: 0,
+        text: "a",
+        cut: false,
+    })
+    .unwrap();
+    let line: Line = decode(&earlier).unwrap();
+    assert!(!line.continues);
 }

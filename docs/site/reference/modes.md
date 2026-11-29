@@ -8,12 +8,12 @@
 (add-hook! hook name procedure)
 ```
 
-Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook \<mode>-hook runs when a window first shows a buffer in which the mode has been turned on, file-opened-hook when a window first shows a file just opened, and before-save-hook before the buffer you are in is saved by a command such as save-buffer, with its edits saved too, and file-saved-hook once a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. What a procedure does is done as a command's is; if one fails, none of that run's edits happen.
+Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. Vyne runs these hooks by itself, and hook-data says what they are about. \<mode>-hook: a window first shows a buffer in which the mode has been turned on. \<mode>-exit-hook: the same once it has been turned off. session-started-hook: a client attaches. buffer-switched-hook: the buffer you are on has changed, whether your window shows another or you have moved to a window or popup that does. buffer-killed-hook: you have killed a buffer. file-opened-hook: a window first shows a file just opened. before-save-hook: before the buffer you are in is saved by a command such as save-buffer, with its edits saved too. file-saved-hook: a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. directory-changed-hook: a directory a buffer watches has changed and a window shows the buffer: see watch-directories!. The input modes minibuffer, isearch and universal-argument have the two hooks of a mode, run on coming into a prompt, a search or an argument, with the prompt's input as the buffer in a prompt, and after leaving, once no prompt or search is open. What a procedure does is done as a command's is; if one fails, none of that run's edits happen. Four hooks follow typing: text-changed-hook, after the text you look at has changed; cursor-moved-hook, after your cursor has moved or your window shows another buffer; post-command-hook, after a command you gave has finished, told the last one's name if several have; and idle-hook, once you pause. These run beside typing, which never waits for them, over the text as it was when each run began, one run of a hook at a time. Only their edits and messages are kept, the edits only if the text has not changed since, and those edits set off neither of the first two. A hook that fails three times running, takes more than two seconds or asks for anything else is turned off until it is added to again.
 
 Example:
 
 ```scheme
-(add-hook! "scheme-mode-hook" "greet"
+(add-hook! 'scheme-mode-hook 'greet
   (lambda (cx) (message! cx "Scheme")))
 ```
 
@@ -28,7 +28,7 @@ Define a major mode, or replace the one of its name, with the command of its nam
 Example:
 
 ```scheme
-(define-major-mode "toml-mode" "TOML" "Edit this buffer as TOML." (list "*.toml"))
+(define-major-mode 'toml-mode "TOML" "Edit this buffer as TOML." (list "*.toml"))
 ```
 
 ## `define-minor-mode`
@@ -42,7 +42,7 @@ Define a minor mode, or replace the one of its name, with the command of its nam
 Example:
 
 ```scheme
-(define-minor-mode "focus-mode" "Focus" "Keep to the task.")
+(define-minor-mode 'focus-mode "Focus" "Keep to the task.")
 ```
 
 ## `file-mode!`
@@ -56,7 +56,21 @@ Edit files that match a pattern in the major mode of a name, in place of any mod
 Example:
 
 ```scheme
-(file-mode! "*.conf" "text-mode")
+(file-mode! "*.conf" 'text-mode)
+```
+
+## `hook-data`
+
+```scheme
+(hook-data cx)
+```
+
+Return what the hook Vyne is running is about, as a list of strings: for buffer-switched-hook, the name of the buffer you came from, or an empty string if it has gone; for buffer-killed-hook, the buffer's name and then its file's path, or an empty string; for post-command-hook, the name of the last command run; for other hooks, an empty list. Outside a hook of Vyne's it is the empty list.
+
+Example:
+
+```scheme
+(hook-data cx)
 ```
 
 ## `major-mode`
@@ -98,7 +112,7 @@ Stop running what was added to a hook under a name. If there is nothing of that 
 Example:
 
 ```scheme
-(remove-hook! "scheme-mode-hook" "greet")
+(remove-hook! 'scheme-mode-hook 'greet)
 ```
 
 ## `run-hooks!`
@@ -112,7 +126,7 @@ Run what has been added to a hook, in the order added. Vyne runs its own hooks b
 Example:
 
 ```scheme
-(run-hooks! cx "my-hook")
+(run-hooks! cx 'my-hook)
 ```
 
 ## `set-major-mode!`
@@ -126,7 +140,7 @@ Edit the buffer in the major mode of a name from when the command returns, and r
 Example:
 
 ```scheme
-(set-major-mode! cx "text-mode")
+(set-major-mode! cx 'text-mode)
 ```
 
 ## `set-minor-mode!`
@@ -141,8 +155,8 @@ Example:
 
 ```scheme
 (begin
-  (define-minor-mode "focus-mode" "Focus" "Keep to the task.")
-  (set-minor-mode! cx "focus-mode" #t))
+  (define-minor-mode 'focus-mode "Focus" "Keep to the task.")
+  (set-minor-mode! cx 'focus-mode #t))
 ```
 
 ## `toggle-minor-mode!`
@@ -157,6 +171,6 @@ Example:
 
 ```scheme
 (begin
-  (define-minor-mode "focus-mode" "Focus" "Keep to the task.")
-  (toggle-minor-mode! cx "focus-mode"))
+  (define-minor-mode 'focus-mode "Focus" "Keep to the task.")
+  (toggle-minor-mode! cx 'focus-mode))
 ```

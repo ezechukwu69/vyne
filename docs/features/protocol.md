@@ -43,10 +43,16 @@ setting, the whole of them each time ([themes and settings](style.md)).
 | `Command` | Run a command by name |
 | `Open` | Show a file, by absolute path |
 | `Resize`, `Scroll` | How many lines of text one window would have, which [windows](windows.md) share; move a window by whole lines, to start `offset` into the line come to. `Scroll` may name a window, or means the focused one |
+| `Columns` | How many columns of text a window has room for, which it is [wrapped](windows.md#wrapping) at. An added request: a client that never sends it is sent whole lines |
 | `Focus` | Give a window the focus, as a click does |
 | `Choose` | Choose a prompt's candidate, by its place among those matching and its text, as a click on it does |
 | `Detach`, `End` | Disconnect, leaving the session to the server, or end it |
 | `Shutdown` | Stop the server; refused while files are unsaved unless `force` |
+
+A client that declared `clipboard` is sent `SetClipboard` with text to put on its
+clipboard, and `ReadClipboard` with a number, which it answers with the request
+`Clipboard`: that number, and the text if it could read it
+([the clipboard](clipboard.md)).
 
 A control connection has no session and can only `Detach` or `Shutdown`.
 
@@ -176,8 +182,8 @@ Before sending a view, the server cuts its tree to what the client declared:
 - Only whole views are sent. Each key press sends the visible lines again.
 - The command-line client cannot draw part of a line; it says what the offset is. The
   [graphical client](gui.md) draws it.
-- The offset is of one line's height, so it cannot say where in a wrapped line a window
-  starts if that line takes several rows. Nothing wraps lines yet.
+- The offset is of one row's height. Where a window [wraps](windows.md#wrapping) and
+  starts partway into a line, its first line is marked `continues`.
 - The server makes no node but `split`: a status line is not an element, and the client
   lays it out from the window's fields. The message area and the prompt are fields of the
   view, not elements.

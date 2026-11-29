@@ -349,6 +349,8 @@ impl Attached {
                 // Sent to a client that declares it draws with a style, which this
                 // one does not.
                 Ok(ServerMessage::Welcome { .. } | ServerMessage::Style(_)) => {}
+                // Not sent to a client that declares no clipboard.
+                Ok(ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. }) => {}
                 Err(ClientError::TimedOut) => break,
                 Err(error) => return Err(error.to_string()),
             }
@@ -517,6 +519,7 @@ mod tests {
                     start: 0,
                     text: format!("in {name}"),
                     cut: false,
+                    continues: false,
                 }],
                 cursor: Position::default(),
                 selections: Vec::new(),

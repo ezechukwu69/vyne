@@ -162,9 +162,11 @@
       [asked
        (prompt-with-data!
         cx (string-append "File " (car about) " exists; overwrite? ") "write-file"
-        (list "no" "yes") (list (car about) (buffer-name cx)))]
+        (list "no" "yes") (list (car about) (buffer-name cx)))
+       ;; So that RET alone never writes over a file.
+       (set-history-order! cx #f)]
       [answer (write-file! cx (%file-to-write cx answer) "write-file")]
-      [else (prompt-file! cx "Write file: " "write-file" (buffer-directory cx))])))
+      [else (prompt-file! cx "Write file: " "write-file" (default-directory cx))])))
 (bind-key "C-x C-w" "write-file")
 
 (define-command "recover-this-file" "files"
@@ -366,6 +368,24 @@
   (lambda (cx) (other-window! cx (or (prefix-argument cx) 1))))
 (bind-key "C-x o" "other-window")
 
+(define-command "enlarge-window" "windows"
+  "Make this window a line taller, or as many lines as the argument says; shorter if it is negative."
+  "C-x 2 C-x ^"
+  (lambda (cx) (resize-window! cx "below" (or (prefix-argument cx) 1))))
+(bind-key "C-x ^" "enlarge-window")
+
+(define-command "enlarge-window-horizontally" "windows"
+  "Make this window wider by a percent of the width it shares, or as many as the argument says."
+  "C-x 3 C-x }"
+  (lambda (cx) (resize-window! cx "right" (or (prefix-argument cx) 1))))
+(bind-key "C-x }" "enlarge-window-horizontally")
+
+(define-command "shrink-window-horizontally" "windows"
+  "Make this window narrower by a percent of the width it shares, or as many as the argument says."
+  "C-x 3 C-x {"
+  (lambda (cx) (resize-window! cx "right" (- 0 (or (prefix-argument cx) 1)))))
+(bind-key "C-x {" "shrink-window-horizontally")
+
 (define-command "delete-window" "windows"
   "Close this window, giving its room to its neighbour."
   "C-x 3 C-x 0"
@@ -383,6 +403,24 @@
   "C-x 3 C-x 4 q"
   (lambda (cx) (quit-window! cx)))
 (bind-key "C-x 4 q" "quit-window")
+
+(define-command "load-theme" "style"
+  "Draw with a theme chosen from those there are, shown as you move through them. With C-u, only for the system appearance the theme is made for."
+  "M-x l o a d - t h e m e RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [(not chosen)
+       (prompt! cx "Theme: " "load-theme"
+                (map (lambda (name) (list name (car (hash-ref %themes name))))
+                     (theme-names)))
+       (preview-themes! cx)]
+      [else
+       (define look (car (hash-ref %themes chosen)))
+       (when (or (not (prefix-argument cx)) (equal? look "light"))
+         (set-setting! 'theme-light chosen))
+       (when (or (not (prefix-argument cx)) (equal? look "dark"))
+         (set-setting! 'theme-dark chosen))])))
 
 (define-command "toggle-popup" "windows"
   "Put the popup away, or bring back the one up last. Its buffer is kept."
@@ -415,9 +453,10 @@
     (define chosen (prompt-answer cx))
     (cond
       [chosen (use-other-window! cx)
+              (%dired-wanted? cx)
               (open-file! cx chosen)]
       [else (prompt-file! cx "Find file in other window: " "find-file-other-window"
-                          (buffer-directory cx))])))
+                          (default-directory cx))])))
 (bind-key "C-x 4 C-f" "find-file-other-window")
 (bind-key "C-x 4 f" "find-file-other-window")
 
@@ -427,13 +466,15 @@
 
 (define (%kill-buffer cx id)
   (if (and (buffer-file cx id) (buffer-modified? cx id))
-      (prompt-with-data!
-       cx
-       (string-append "Buffer " (buffer-name-of cx id) " modified; kill anyway? ")
-       "kill-buffer"
-       ;; Refusing comes first, so that RET alone loses nothing.
-       (list "no" "yes" "save and then kill")
-       (list (to-string id) (to-string (buffer-version cx id))))
+      (begin
+        (prompt-with-data!
+         cx
+         (string-append "Buffer " (buffer-name-of cx id) " modified; kill anyway? ")
+         "kill-buffer"
+         ;; Refusing comes first, so that RET alone loses nothing.
+         (list "no" "yes" "save and then kill")
+         (list (to-string id) (to-string (buffer-version cx id))))
+        (set-history-order! cx #f))
       (kill-buffer! cx id)))
 
 (define (%kill-answered cx answer id version)
@@ -517,9 +558,11 @@
   "C-x C-f C-g"
   (lambda (cx)
     (define chosen (prompt-answer cx))
-    (if chosen
-        (open-file! cx chosen)
-        (prompt-file! cx "Find file: " "find-file" (buffer-directory cx)))))
+    (cond
+      [chosen (%dired-wanted? cx)
+              (%leave-explorer! cx)
+              (open-file! cx chosen)]
+      [else (prompt-file! cx "Find file: " "find-file" (default-directory cx))])))
 (bind-key "C-x C-f" "find-file")
 
 ;; The keys of a prompt. Choosing runs Rust helpers, so that it never waits. Whoever
@@ -528,7 +571,7 @@
   (define-helper-command name name "prompts" description example #f))
 
 (%in-prompt "minibuffer-accept"
-  "Answer the prompt with the selected candidate; on a directory, go into it."
+  "Answer the prompt with the selected candidate, or the input if none is; on a directory, go into it."
   "C-x b RET")
 (bind-key-in "minibuffer" "RET" "minibuffer-accept")
 
@@ -536,6 +579,11 @@
   "Answer the prompt with the input as it is, whatever is selected."
   "C-x C-f x M-RET")
 (bind-key-in "minibuffer" "M-RET" "minibuffer-accept-input")
+
+(%in-prompt "minibuffer-backward-delete"
+  "Delete the character before the cursor. In a prompt for a file, right after a /, delete the whole name before it."
+  "C-x C-f DEL")
+(bind-key-in "minibuffer" "DEL" "minibuffer-backward-delete")
 
 (%in-prompt "minibuffer-next-candidate"
   "Select the next candidate."
@@ -596,13 +644,17 @@
 
 ;; The next way of matching after one.
 (define (%next-style style)
-  (let loop ([styles (list "words" "prefix" "substring" "regexp" "flex" "words")])
-    (if (equal? (car styles) style)
-        (car (cdr styles))
-        (loop (cdr styles)))))
+  (let loop ([styles (append (list "words" "prefix" "substring" "regexp" "flex")
+                             %matching-style-names
+                             (list "words"))])
+    (cond
+      ;; One that is not there, as after the engine was replaced, goes to the first.
+      [(null? (cdr styles)) "words"]
+      [(equal? (car styles) style) (car (cdr styles))]
+      [else (loop (cdr styles))])))
 
 (define-command "minibuffer-cycle-matching" "prompts"
-  "Match the input in the next way: words, prefix, substring, regexp, then flex."
+  "Match the input in the next way: words, prefix, substring, regexp, flex, then each style you define."
   "C-x b C-c C-s C-g"
   (lambda (cx)
     (define style (matching-style cx))
@@ -863,6 +915,17 @@
   (lambda (cx)
     (%kill-words cx (- 0 (or (prefix-argument cx) 1)))))
 (bind-key "M-DEL" "backward-kill-word")
+
+(%document! "command-reads-clipboard!"
+            "killing"
+            "name"
+            "Have the command of a name wait for the system's clipboard before it runs, where the client reaches one and the setting clipboard is #t: what the clipboard holds becomes the latest kill, unless it is that already. yank does this."
+            "(command-reads-clipboard! \"yank\")")
+
+(define (command-reads-clipboard! name)
+  (%declare-pasting! name))
+
+(command-reads-clipboard! "yank")
 
 (define-command "yank" "killing"
   "Insert the latest kill at every cursor, replacing selections, and mark where it begins."
@@ -1168,6 +1231,17 @@
   "C-x C-c"
   (lambda (cx) (disconnect! cx)))
 (bind-key "C-x C-c" "save-buffers-kill-client")
+
+;; The input modes: what the keys go to for a while, whatever the buffer. The core
+;; puts a session in them and takes it out; their keys are in the keymaps of their
+;; names, and their hooks run on coming in and leaving.
+
+(%define-input-mode "minibuffer" "Prompt"
+  "Type the answer to a question. Its keys apply while a prompt is open.")
+(%define-input-mode "isearch" "Isearch"
+  "Search the buffer as the string is typed. Its keys apply while searching.")
+(%define-input-mode "universal-argument" "Argument"
+  "Give the next command an argument. Its keys apply while more can be added to it.")
 
 ;; Searching the buffer as the string is typed. These run Rust helpers: the search is
 ;; the core's, which has it done on another thread (docs/features/search.md).

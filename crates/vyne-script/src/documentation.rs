@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::sources;
+
 /// One function, written in Rust or Scheme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Documentation {
@@ -27,6 +29,90 @@ impl Documentation {
         ]
         .into_iter()
         .find_map(|(part, text)| text.trim().is_empty().then_some(part))
+    }
+}
+
+/// What the functions written in Scheme return, those that return something.
+const RETURNED: [(&str, &str); 39] = [
+    ("apply-file-changes", "list of lists of two strings"),
+    ("buffer-setting", "boolean, integer, string or symbol"),
+    ("cancel-task!", "boolean"),
+    ("changed-lines", "list of lists of three strings"),
+    ("check-file-changes", "list of lists of two strings"),
+    ("default-directory", "string"),
+    ("define-command", "command"),
+    ("define-helper-command", "command"),
+    ("define-interactive", "command"),
+    ("define-major-mode", "command"),
+    ("define-menu", "command"),
+    ("define-minor-mode", "command"),
+    (
+        "definition-place",
+        "list of a string, a string and an integer, or #f",
+    ),
+    ("definition-source", "list of two strings or #f"),
+    ("display-buffer-function", "procedure"),
+    ("function-documentation", "list of strings or #f"),
+    ("function-names", "list of strings"),
+    ("hook-data", "list of strings"),
+    ("ignored-entries", "list of strings"),
+    ("list-directory", "list of two integers"),
+    ("listing-entries", "list of lists of strings"),
+    ("listing-entry", "list of strings or #f"),
+    ("menu-action", "menu entry"),
+    ("menu-option", "menu entry"),
+    ("menu-submenu", "menu entry"),
+    ("menu-switch", "menu entry"),
+    ("read-buffer", "reader"),
+    ("read-choice", "reader"),
+    ("read-file", "reader"),
+    ("read-number", "reader"),
+    ("read-text", "reader"),
+    ("running-tasks", "list of lists of an integer and a string"),
+    ("setting", "boolean, integer, string or symbol"),
+    ("setting-documentation", "string or #f"),
+    ("setting-names", "list of strings"),
+    ("start-task!", "integer"),
+    ("theme-names", "list of strings"),
+    ("vyne-api-version", "integer"),
+    ("vyne-source", "string or #f"),
+];
+
+/// A Rust helper's result, as Scheme sees it.
+fn scheme_type(rust: &str) -> Option<String> {
+    let of = |wrapper| rust.strip_prefix(wrapper)?.strip_suffix('>');
+    if let Some(inner) = of("Option<") {
+        return Some(format!("{} or #f", scheme_type(inner)?));
+    }
+    if let Some(inner) = of("Vec<") {
+        let inner = scheme_type(inner)?;
+        return Some(match inner.strip_prefix("list ") {
+            Some(of) => format!("list of lists {of}"),
+            None => format!("list of {inner}s"),
+        });
+    }
+    match rust {
+        "bool" => Some("boolean".to_owned()),
+        "String" => Some("string".to_owned()),
+        "usize" | "isize" => Some("integer".to_owned()),
+        _ => None,
+    }
+}
+
+/// The result in the signature of the Rust helper of a name.
+fn helper_result(name: &str) -> Option<String> {
+    let source = sources::helper(name)?.text;
+    let signature = source.split(" {").next()?;
+    let result = signature.rsplit_once("-> ")?.1.trim();
+    let result = result.strip_prefix("Result<")?;
+    Some(result.strip_suffix(", String>")?.to_owned())
+}
+
+/// What the function of Vyne's of a name returns, or None if it returns nothing.
+pub fn returns(name: &str) -> Option<String> {
+    match RETURNED.iter().find(|(function, _)| *function == name) {
+        Some((_, returned)) => Some((*returned).to_owned()),
+        None => scheme_type(&helper_result(name)?),
     }
 }
 
@@ -73,4 +159,31 @@ pub fn reference(functions: &[Documentation]) -> BTreeMap<String, String> {
     }
     pages.insert("index.md".to_owned(), index);
     pages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::helpers;
+
+    #[test]
+    fn what_every_helper_returns_has_a_name_in_scheme() {
+        for function in helpers::documentation() {
+            // Those of Vyne's own workings are not listed for anyone.
+            if function.category == "internal" {
+                continue;
+            }
+            let result = helper_result(&function.name);
+            let result = result.unwrap_or_else(|| panic!("{}: no result", function.name));
+            let known = result == "()" || scheme_type(&result).is_some();
+            assert!(known, "{}: {result}", function.name);
+        }
+        assert_eq!(returns("buffer-name").as_deref(), Some("string"));
+        assert_eq!(returns("mark").as_deref(), Some("list of integers or #f"));
+        assert_eq!(
+            returns("key-bindings").as_deref(),
+            Some("list of lists of strings")
+        );
+        assert_eq!(returns("message!"), None);
+    }
 }

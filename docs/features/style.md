@@ -94,6 +94,29 @@ Those shipped are listed in [themes and settings](../site/themes.md#settings). T
 server itself reads one, `candidate-rows`: how many of a prompt's candidates it sends,
 held between 1 and 100. The rest are for clients.
 
+## Checking values
+
+`OWN` in `vyne-script/src/style.rs` lists each setting Vyne ships with the words or range
+it takes, which are those clients draw within; a test holds it to `theme.scm`. A setting
+not listed is a script's own: it takes anything of its kind and may differ by buffer,
+which `buffer-setting` reads from `ScriptCall::locals`. A new setting of Vyne's needs a
+row, and a name in `LOCAL_NAMES` if it may differ.
+
+## Scrollbars and the prompt's place
+
+The graphical client draws both from what a view already carries: a window's first line,
+its rows and its buffer's line count (`status::scrollbar` in `vyne-client`). Nothing new
+is sent. A prompt at the top keeps the message area at the bottom.
+
+## Importing themes
+
+`vyne-script/src/zed.scm` turns the text of a Zed theme file into Scheme that defines
+themes, all in Scheme: Steel reads the JSON. What the file says reaches the code written
+only as a theme's name made of letters, digits and dashes, as colours checked to be
+hexadecimal and written anew, as weights from 100 to 900, and in comments of one line.
+`%zed-faces` is the mapping; the [user page](../site/themes.md#importing-a-theme-from-zed)
+shows it. Themes of Neovim and Emacs are programs and are not imported.
+
 ## Limits
 
 - A theme without `menu`, `menu-selected`, `prompt` or `key` is drawn with `raised`,
@@ -106,3 +129,11 @@ held between 1 and 100. The rest are for clients.
 - A setting that names no theme there is leaves clients without one, without complaint.
 - Setting values other than the three kinds, and per-language or per-buffer faces and
   settings, are M14's.
+
+## Trying a theme
+
+`preview-themes!` marks a prompt. After each event the core takes the selected candidate of
+such a prompt and, while it names a theme, `Style::chosen` returns that theme for both
+settings; a change sends every client the style anew. The preview is the same for all
+sessions, as the settings that accepting it sets are. `derive-theme` joins face lists in
+Scheme, which keeps each theme as it was declared.

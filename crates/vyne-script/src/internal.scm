@@ -77,8 +77,8 @@
 (%document! "%run-hooks"
             "internal"
             "hooks context"
-            "Run each of these hooks with a command's context. The core asks for this when hooks are due."
-            "(%run-hooks (list \"file-opened-hook\") cx)")
+            "Run each of these hooks, each a list of its name and then what it is about, with a command's context. The core asks for this when hooks are due."
+            "(%run-hooks (list (list \"buffer-killed-hook\" \"notes.txt\" \"\")) cx)")
 
 (%document! "%help-show"
             "internal"
@@ -764,6 +764,60 @@
             "Give the core a rule of font lock: see font-lock!."
             "(%add-font-lock! \"todo\" \"any\" \"\" \"TODO\" \"prompt\" 0)")
 
+(%document! "%add-font-lock-procedure!"
+            "internal"
+            "name kind value face"
+            "Give the core a rule of font lock whose text a procedure picks out: see font-lock!."
+            "(%add-font-lock-procedure! \"todo\" \"any\" \"\" \"prompt\")")
+
+(%document! "%lock-procedures"
+            "internal"
+            ""
+            "The procedures of the font lock rules that have one, by the rules' names."
+            "(hash-keys->list %lock-procedures)")
+
+(%document! "%stretches"
+            "internal"
+            "found"
+            "Write the stretches a font lock procedure gave for a line as a string of numbers."
+            "(%stretches (list (list 0 4) (list 6 9)))")
+
+(%document! "%lock-match!"
+            "internal"
+            "id name lines"
+            "Start the task of a number, which asks the procedure of a rule of font lock about some lines."
+            "(function? %lock-match!)")
+
+(%document! "%declare-matching-style!"
+            "internal"
+            "name"
+            "Say that scripts have a matching style of a name, so that settings may take it."
+            "(%declare-matching-style! \"ending\")")
+
+(%document! "%matching-styles"
+            "internal"
+            ""
+            "The procedures of the matching styles scripts define, by name."
+            "(hash-keys->list %matching-styles)")
+
+(%document! "%matching-style-names"
+            "internal"
+            ""
+            "The names of the matching styles scripts define, in the order first defined."
+            "(length %matching-style-names)")
+
+(%document! "%task-start!"
+            "internal"
+            "id work"
+            "Start the task of a number that has been added, to run a procedure."
+            "(function? %task-start!)")
+
+(%document! "%style-match!"
+            "internal"
+            "id name query candidates"
+            "Start the task of a number, which asks a matching style which candidates a query matches."
+            "(function? %style-match!)")
+
 (%document! "%remove-font-lock!"
             "internal"
             "name"
@@ -794,6 +848,36 @@
             "Return what a list of buffers names."
             "(%local-value (list \"mode\" \"help-mode\"))")
 
+(%document! "%declare-input-mode!"
+            "internal"
+            "name title description"
+            "Give the core one of its input modes: see %define-input-mode."
+            "(%declare-input-mode! \"isearch\" \"Isearch\" \"Search as you type.\")")
+
+(%document! "%define-input-mode"
+            "internal"
+            "name title description"
+            "Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch or universal-argument. No other name is taken."
+            "(%define-input-mode \"isearch\" \"Isearch\" \"Search as you type.\")")
+
+(%document! "%declare-pasting!"
+            "internal"
+            "command"
+            "Tell the core that a command reads the clipboard: see command-reads-clipboard!."
+            "(%declare-pasting! \"yank\")")
+
+(%document! "%hook-beside!"
+            "internal"
+            "id hook cx"
+            "Run what is added to a hook that follows typing, as the task of a number."
+            "(%hook-beside! 1 \"idle-hook\" cx)")
+
+(%document! "%name"
+            "internal"
+            "name"
+            "Return a name given as a symbol or a string as a string."
+            "(%name 'line-numbers)")
+
 (%document! "%define-setting!"
             "internal"
             "name value"
@@ -811,6 +895,12 @@
             "name"
             "Return a setting's value: see setting."
             "(%setting \"font-size\")")
+
+(%document! "%buffer-setting"
+            "internal"
+            "cx name"
+            "Return a setting's value in the command's buffer: see buffer-setting."
+            "(%buffer-setting cx \"font-size\")")
 
 (%document! "%fore"
             "internal"
@@ -1069,3 +1159,129 @@
             "cx name"
             "Return the candidate offered for a buffer of this name."
             "(%buffer-annotated cx \"*scratch*\")")
+
+(%document! "%dired-want!"
+            "internal"
+            "cx"
+            "Have the directory this session opens next shown as a listing, whatever the setting directory-view says."
+            "(%dired-want! cx)")
+
+(%document! "%dired-wanted?"
+            "internal"
+            "cx"
+            "Return whether %dired-want! was called for this session, and forget that it was."
+            "(%dired-wanted? cx)")
+
+(%document! "%explorer-directory"
+            "internal"
+            "cx"
+            "Return the folder at the cursor of the explorer, or #f in any other buffer."
+            "(%explorer-directory cx)")
+
+(%document! "%leave-explorer!"
+            "internal"
+            "cx"
+            "Move to another window if the buffer is the explorer."
+            "(%leave-explorer! cx)")
+
+(%document! "%dired-put-away!"
+            "internal"
+            "cx"
+            "Close *file changes*, once what it listed is done with."
+            "(%dired-put-away! cx)")
+
+(%document! "%explorer-set"
+            "internal"
+            "names"
+            "Return a hash holding each of the names."
+            "(%explorer-set (list \"a\"))")
+
+(%document! "%forget-listing"
+            "internal"
+            "number"
+            "Let go of a listing of a directory that will not be used. A number that is none does nothing."
+            "(%forget-listing 0)")
+
+(%document! "%zed-faces"
+            "internal"
+            ""
+            "Which of Zed's colours each face takes when a theme is imported."
+            "(length %zed-faces)")
+
+(%document! "%zed-get"
+            "internal"
+            "object name"
+            "Return the value under a name in an object read from JSON, or #f if there is none or it is null."
+            "(%zed-get (string->jsexpr \"{}\") \"name\")")
+
+(%document! "%zed-line"
+            "internal"
+            "text"
+            "Write a text so that it fits in one line of a comment."
+            "(%zed-line \"a\\nb\")")
+
+(%document! "%zed-name"
+            "internal"
+            "text"
+            "Write a theme's name from its letters and digits, with dashes between the words."
+            "(%zed-name \"One Dark\")")
+
+(%document! "%zed-hex-digits"
+            "internal"
+            "text"
+            "Return the number each character stands for in base 16, or #f for one that stands for none."
+            "(%zed-hex-digits \"1f\")")
+
+(%document! "%zed-colour"
+            "internal"
+            "text"
+            "Return the red, green, blue and opacity of a colour written #rrggbb or #rrggbbaa, or #f."
+            "(%zed-colour \"#ff000080\")")
+
+(%document! "%zed-two-digits"
+            "internal"
+            "number"
+            "Write a number below 256 as two digits of base 16."
+            "(%zed-two-digits 7)")
+
+(%document! "%zed-over"
+            "internal"
+            "text under"
+            "Return a colour mixed with the one under it as far as it is not opaque, or #f if it is none or cannot be seen."
+            "(%zed-over \"#ffffff80\" \"#000000\")")
+
+(%document! "%zed-lookup"
+            "internal"
+            "style name"
+            "Return what a theme of Zed's says under a name of %zed-faces, and the syntax entry it came from."
+            "(%zed-lookup (hash) \"syntax.keyword\")")
+
+(%document! "%zed-face"
+            "internal"
+            "style background face"
+            "Return the line of code for a face imported from a theme of Zed's, or #f."
+            "(%zed-face (hash) \"#000000\" (car %zed-faces))")
+
+(%document! "%zed-unused"
+            "internal"
+            "style"
+            "Return the names in a theme of Zed's style that no face takes."
+            "(%zed-unused (hash))")
+
+(%document! "%zed-listed"
+            "internal"
+            "names"
+            "Write names as comment lines."
+            "(%zed-listed (list \"border.focused\"))")
+
+(%document! "%zed-theme"
+            "internal"
+            "theme"
+            "Write one theme of a Zed theme file as lines of Scheme."
+            "(%zed-theme (string->jsexpr \"{\\\"name\\\": \\\"A\\\", \\\"style\\\": {}}\"))")
+
+(%document! "%zed-import"
+            "internal"
+            "text"
+            "Return the Scheme that defines the themes of a Zed theme file."
+            "(%zed-import \"{\\\"themes\\\": [{\\\"name\\\": \\\"A\\\", \\\"style\\\": {}}]}\")")

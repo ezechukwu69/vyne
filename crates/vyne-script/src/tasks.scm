@@ -55,7 +55,7 @@
             "tasks"
             "cx name command procedure"
             "Run a procedure of no arguments beside the editor, and return the task's number. The name is what messages call it. The procedure returns a string, a list of strings or nothing; when it has, the command named, which must be one written in Scheme, is run in this session, once nothing else is going on there, and command-data gives it the strings. That command may change text and show a buffer, which never takes the keyboard; it may not ask, open a menu or a file, move between windows or run another command. The procedure has no command context: read what it needs first. Three tasks run at a time and the others wait. A task that fails is said so, and its command is not run."
-            "(begin\n  (define-command \"say-sum\" \"user\" \"Say a task's sum.\" \"(say-sum cx)\"\n    (lambda (cx) (message! cx (car (command-data cx)))))\n  (start-task! cx \"sum\" \"say-sum\" (lambda () (number->string (+ 1 2)))))")
+            "(begin\n  (define-command 'say-sum 'user \"Say a task's sum.\" \"(say-sum cx)\"\n    (lambda (cx) (message! cx (car (command-data cx)))))\n  (start-task! cx \"sum\" \"say-sum\" (lambda () (number->string (+ 1 2)))))")
 
 (define (start-task! cx name command procedure)
   (unless (function? procedure)
@@ -106,6 +106,57 @@
         (let ([name (%task-name (car ids))])
           (loop (cdr ids)
                 (if name (cons (list (car ids) name) listed) listed))))))
+
+;; A hook that follows typing runs as a task, with a command's context of its own.
+;; run-hooks! rather than %run-hooks, which sets what commands read.
+(define (%hook-beside! id hook cx)
+  (%task-clear-dead!)
+  (set! %task-work (hash-insert (%task-kept) id (lambda () (run-hooks! cx hook))))
+  (%task-ready! id)
+  (%task-fill!))
+
+;; The stretches a rule's procedure gave for a line, written for Rust to read.
+(define (%stretches found)
+  (unless (list? found)
+    (error "a font lock procedure returns a list of stretches, not" found))
+  (let loop ([left found] [written ""])
+    (cond
+      [(null? left) written]
+      [else
+       (define stretch (car left))
+       (unless (and (list? stretch)
+                    (= (length stretch) 2)
+                    (integer? (car stretch))
+                    (integer? (car (cdr stretch))))
+         (error "a stretch is a list of two numbers, where it starts and ends, not" stretch))
+       (loop (cdr left)
+             (string-append written " " (number->string (car stretch))
+                            " " (number->string (car (cdr stretch)))))])))
+
+;; Starts the task of a number that Rust has added.
+(define (%task-start! id work)
+  (%task-clear-dead!)
+  (set! %task-work (hash-insert (%task-kept) id work))
+  (%task-ready! id)
+  (%task-fill!))
+
+;; A font lock rule's procedure is asked about lines by a task, beside typing.
+(define (%lock-match! id name lines)
+  (define procedure (hash-try-get %lock-procedures name))
+  (%task-start! id
+                (lambda ()
+                  (unless procedure
+                    (error "the procedure of this rule is gone"))
+                  (map (lambda (line) (%stretches (procedure line))) lines))))
+
+;; So is a matching style, about the candidates of a prompt.
+(define (%style-match! id name query candidates)
+  (define procedure (hash-try-get %matching-styles name))
+  (%task-start! id
+                (lambda ()
+                  (unless procedure
+                    (error "there is no matching style" name))
+                  (procedure query candidates))))
 
 ;; A prompt's candidates are found by a task of their own. The core asks again once
 ;; an answer has come and the input has changed since, so a slow source is not

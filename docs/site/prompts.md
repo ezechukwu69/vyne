@@ -23,10 +23,14 @@ Type to narrow the list. Words separated by spaces may come in any order: `buf s
 `switch-to-buffer`. A word typed without capitals matches capitals too. The count shows
 which match is selected and how many there are.
 
+When a file prompt's input ends in `/`, nothing is selected: `RET` opens that directory
+itself, as a [listing](dired.md) or in the [explorer](explorer.md), and the count starts
+with 0. Type the start of a name, or press `C-n`, to select what is in it.
+
 | Key | Does |
 |---|---|
 | `C-n` or down, `C-p` or up | Select the next or previous candidate |
-| `RET` | Choose the selected candidate |
+| `RET` | Choose the selected candidate, or take the input if none is selected |
 | `TAB` | Copy the selected candidate into the input |
 | `M-RET` | Use the input as typed |
 | `M-p`, `M-n` | Recall earlier answers to the same command, and return |
@@ -63,10 +67,37 @@ To use another style everywhere, put this in your [init
 file](configuration.md#the-init-file):
 
 ```scheme
-(set-setting! "matching-style" "flex")
+(set-setting! 'matching-style 'flex)
 ```
 
 A command can choose the style of the prompt it asks with `set-matching-style!`.
+
+### A way of matching of your own
+
+Write one in Scheme with `define-matching-style`. Its procedure takes what you typed and
+the texts of the candidates, and returns those that match, the best first. Here a
+candidate matches if it ends with what you typed:
+
+```scheme
+(define-matching-style 'ending
+  (lambda (typed candidates)
+    (filter (lambda (candidate) (ends-with? candidate typed)) candidates)))
+
+(set-setting! 'matching-style 'ending)
+```
+
+It then works as the ways above do, in `M-x` too: the setting takes its name, as does
+`set-matching-style!`, and `C-c C-s` comes to it after `flex`. Define a style before the
+line that chooses it. For a file prompt, what you typed is what follows the last `/`.
+
+It differs from them in running beside typing, as a [task](tasks.md) does, so typing
+never waits for it:
+
+- Until it has answered for what you typed, the earlier matches stay, and `RET` says that
+  it is still looking. `M-RET` takes what you typed.
+- It is given 2 seconds. If it takes longer, signals an error, or returns anything but
+  candidates it was given, each once, the prompt says so and goes on matching by `words`.
+- It shares the three threads of tasks, so three long tasks hold it up.
 
 ## Recently used first
 
@@ -78,10 +109,12 @@ prompt, run `M-x history-order-mode`, or put this in your [init
 file](configuration.md#the-init-file):
 
 ```scheme
-(set-setting! "history-order" #t)
+(set-setting! 'history-order #t)
 ```
 
 - The latest choice comes first, then the one before, then the rest in their usual order.
+- Questions that would delete, rename, write over or throw away something always list
+  `no` first, so that `RET` alone changes nothing.
 - Only what matches your input is listed. A candidate that is exactly what you typed stays
   at the top.
 - Each command remembers its own choices, up to 100, shared by every window.
@@ -98,7 +131,7 @@ Vyne forgets your answers when the server stops. To have `M-p`, recently used fi
 file](configuration.md#the-init-file):
 
 ```scheme
-(set-setting! "save-history" #t)
+(set-setting! 'save-history #t)
 ```
 
 The history is saved in `~/.local/state/vyne/history/answers`, apart from your
@@ -120,7 +153,7 @@ candidate than answer with it. This shows the selected buffer in another window,
 `C-x b`, with `C-c o`:
 
 ```scheme
-(define-command "candidate-other-window" "prompts"
+(define-command 'candidate-other-window 'prompts
   "Show the selected buffer in another window."
   "C-x b C-c o"
   (lambda (cx)
@@ -132,7 +165,7 @@ candidate than answer with it. This shows the selected buffer in another window,
        (use-other-window! cx)
        (display-buffer cx name)]
       [else (message! cx "No buffer selected")])))
-(bind-key-in "minibuffer" "C-c o" "candidate-other-window")
+(bind-key-in 'minibuffer "C-c o" 'candidate-other-window)
 ```
 
 Leave out `close-prompt!` to keep the prompt open and go on choosing.
@@ -144,7 +177,7 @@ command run in a prompt works on the input, and can also read the candidates, se
 and answer. With this, `TAB` answers at once when only one candidate is left:
 
 ```scheme
-(define-command "minibuffer-insert-candidate" "prompts"
+(define-command 'minibuffer-insert-candidate 'prompts
   "Answer with the only candidate left, or else copy the selected one into the input."
   "C-x b TAB C-g"
   (lambda (cx)
@@ -164,6 +197,7 @@ and answer. With this, `TAB` answers at once when only one candidate is left:
 |---|---|
 | `(prompt-candidates cx)` | The candidates that match, best first, each as the answer it would give (with its directory, for a file); `#f` outside a prompt |
 | `(prompt-selected cx)` | Which of them is selected, counting from zero, or `#f` |
+| `(prompt-for-file? cx)` | Whether the prompt asks for a file |
 | `(select-candidate! cx n)` | Select one of them |
 | `(accept-candidate! cx)` | Do what `RET` does |
 | `(accept-input! cx)` | Do what `M-RET` does |
@@ -193,14 +227,14 @@ type:
       (list)
       (append (numbered (- n 1)) (list (string-append "line " (number->string n))))))
 
-(define-command "pick-line" "user" "Choose among numbered lines." "M-x pick-line RET"
+(define-command 'pick-line 'user "Choose among numbered lines." "M-x pick-line RET"
   (lambda (cx)
     (prompt! cx "How many: " "picked-line"
              (lambda (input)
                (define n (string->number input))
                (if (and n (int? n) (< 0 n 100)) (numbered n) (list))))))
 
-(define-command "picked-line" "user" "Say which line was chosen."
+(define-command 'picked-line 'user "Say which line was chosen."
   "M-x pick-line RET 3 RET"
   (lambda (cx) (message! cx (prompt-answer cx))))
 ```
@@ -226,7 +260,10 @@ would. Clicking a directory goes into it.
 ## Files
 
 `C-x C-f` starts in the directory of the file you are looking at, or in `/`. Choosing a
-directory goes into it; delete back past its `/` to go up. Type a dot to see hidden files.
+directory goes into it. Right after a `/`, `DEL` (Backspace) removes the whole directory
+name before it, which goes up one; anywhere else it deletes one character, so a name you
+are typing can be corrected. This is so in every prompt for a file. Type a dot to see
+hidden files.
 Beside each file is its size and how long ago it was changed, and beside a directory the
 latter.
 

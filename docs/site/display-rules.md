@@ -6,10 +6,10 @@ in your [init file](configuration.md#the-init-file):
 
 ```scheme
 ;; Help in the lower third, leaving the keyboard where it is.
-(display-rule! "help" (list "name" "*help*") (list "split-below") 33 #f)
+(display-rule! 'help (list 'name "*help*") (list 'split-below) 33 #f)
 
 ;; Log files beside what you are reading, with the keyboard.
-(display-rule! "logs" (list "pattern" "\\.log$") (list "other-window") #f #t)
+(display-rule! 'logs (list 'pattern "\\.log$") (list 'other-window) #f #t)
 ```
 
 To try a rule without restarting, [run it](live.md) as you would any other Scheme.
@@ -58,7 +58,7 @@ All but the first two go to a window that shows the buffer already, if there is 
 A panel is a window kept at one edge, for something you want to stay in view:
 
 ```scheme
-(display-rule! "log-panel" (list "pattern" "\\.log$") (list "panel-bottom") 25 #f)
+(display-rule! 'log-panel (list 'pattern "\\.log$") (list 'panel-bottom) 25 #f)
 ```
 
 There is one panel at each edge, which shows whatever is put there last. The size is the
@@ -76,10 +76,10 @@ popups, and how each comes up, by name, pattern, mode or procedure:
 
 ```scheme
 ;; Help floats over your text and takes the keyboard.
-(display-rule! "help-popup" (list "name" "*help*") (list "popup-float") 60 #t)
+(display-rule! 'help-popup (list 'name "*help*") (list 'popup-float) 60 #t)
 
 ;; Messages come up at the bottom and leave the keyboard where it is.
-(display-rule! "messages-popup" (list "name" "*messages*") (list "popup-bottom") #f #f)
+(display-rule! 'messages-popup (list 'name "*messages*") (list 'popup-bottom) #f #f)
 ```
 
 | Press | To |
@@ -108,15 +108,18 @@ window. Where a client cannot draw a floating popup, it comes up at the bottom.
 
 ## Which rule counts
 
-The newest rule is looked at first, and the first that matches decides. Vyne has one rule
-of its own, `"default"`, which matches everything and keeps to this window. Replace it to
-change what happens to every buffer no other rule matches:
+The newest rule is looked at first, and the first that matches decides. Vyne has three rules
+of its own. `"explorer"` puts [the explorer](explorer.md) in a panel at the left.
+`"file-changes"` brings up what a [directory listing](dired.md) reports, in the buffer
+`*file changes*`, as a popup at the bottom. `"default"` matches everything and
+keeps to this window. Replace it to change what happens to every buffer no other rule
+matches:
 
 ```scheme
-(display-rule! "default" (list "any") (list "other-window") #f #t)
+(display-rule! 'default (list 'any) (list 'other-window) #f #t)
 ```
 
-`(remove-display-rule! "help")` takes a rule away.
+`(remove-display-rule! 'help)` takes a rule away.
 
 ## When a place cannot be had
 

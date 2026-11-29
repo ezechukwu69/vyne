@@ -1,8 +1,8 @@
 # Killing and yanking
 
 These keys work in the [window](gui.md), which shows what is selected, and
-through the [command-line client](running.md), which does not. Neither puts what you kill
-on the system's clipboard.
+through the [command-line client](running.md), which does not. In the window, what you kill
+goes to [the system's clipboard](#the-systems-clipboard) too.
 
 ## Selecting
 
@@ -41,6 +41,22 @@ and again to go further back.
 With several cursors, each keeps its own piece, and gets it back if you yank with as many
 cursors; otherwise each gets all the pieces, one to a line.
 
+## The system's clipboard
+
+In the window, what you kill or copy goes to the system's clipboard, and `C-y` yanks what
+the clipboard holds, so text goes between Vyne and other programs with the same keys. What
+you copied elsewhere joins the kills, and `M-y` reaches those before it. If the clipboard
+holds no text or does not answer, `C-y` says so and yanks your latest kill.
+
+To keep Vyne's kills apart from the clipboard, put this in your
+[init file](configuration.md); Command-V still pastes:
+
+```scheme
+(set-setting! 'clipboard #f)
+```
+
+In the command-line client, use your terminal's own copy and paste.
+
 ## Words and pages
 
 `M-f` and `M-b` move by words, which are runs of letters and digits. `C-v` and `M-v` (or Page
@@ -48,4 +64,4 @@ Down and Page Up) move by a window's height, keeping two lines in view.
 
 ## Limits
 
-Each session keeps its own kills, up to 120. They are not shared with the system clipboard.
+Each session keeps its own kills, up to 120.

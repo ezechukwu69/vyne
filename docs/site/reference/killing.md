@@ -2,6 +2,20 @@
 
 # Scheme functions: killing
 
+## `command-reads-clipboard!`
+
+```scheme
+(command-reads-clipboard! name)
+```
+
+Have the command of a name wait for the system's clipboard before it runs, where the client reaches one and the setting clipboard is #t: what the clipboard holds becomes the latest kill, unless it is that already. yank does this.
+
+Example:
+
+```scheme
+(command-reads-clipboard! "yank")
+```
+
 ## `copy!`
 
 ```scheme

@@ -160,6 +160,9 @@ helpers! {
     Context::prompt_command => "prompt-command", "prompts", "cx",
         "Return the name of the command that gets the answer of the prompt the command was run in, or #f if it was not run in a prompt.",
         "(prompt-command cx)";
+    Context::prompt_for_file => "prompt-for-file?", "prompts", "cx",
+        "Return whether the command was run in a prompt that asks for a file.",
+        "(prompt-for-file? cx)";
     Context::prompt_candidates => "prompt-candidates", "prompts", "cx",
         "Return the candidates that matched the input of the prompt the command was run in, best first, each as the string that accepting it would answer with: in a file prompt it begins with the directory, and a directory ends with /. The list is empty if nothing matches, if the prompt is for text, and while a directory is being listed. Return #f if the command was not run in a prompt. Like all a command reads, this is what there was when it began.",
         "(let ([offered (prompt-candidates cx)])\n  (if offered (message! cx (number->string (length offered))) #f))";
@@ -170,7 +173,7 @@ helpers! {
         "Select a candidate of the prompt the command was run in, by its index in the list prompt-candidates gives, after the command's edits and its other requests. The candidate chosen is selected even if it has moved, as the edits may have it do; if it is no longer among those matching, the command says so and a following accept-candidate! does nothing. If a command asks twice, the last one counts. An index that is not in the list is an error, as is running outside a prompt.",
         "(if (prompt-selected cx) (select-candidate! cx 0) #f)";
     Context::accept_candidate => "accept-candidate!", "prompts", "cx",
-        "Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the first of it is taken, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.",
+        "Answer the prompt the command was run in as minibuffer-accept does, after the command's edits, its other requests and any select-candidate!: with the selected candidate, going into it if it is a directory of a file prompt. The candidates are those matching the input as the command leaves it, and an edit of the input selects the first, or none in a file prompt whose input ends in /. With none selected, a file prompt and a prompt for text take the input, and others take it only if it is a candidate, saying No match otherwise. If a directory listing arrives while the command runs, the answer is what RET would give then, though the command saw no candidates. Only run-command! comes later; a prompt! the same command asks for is refused, as this prompt is still open when it is asked. Of this and accept-input!, the last asked counts. Running outside a prompt is an error.",
         "(if (prompt-candidates cx) (accept-candidate! cx) #f)";
     Context::accept_input => "accept-input!", "prompts", "cx",
         "Answer the prompt the command was run in with its input as it is, whatever is selected, as minibuffer-accept-input does, after the command's edits and its other requests. A prompt that requires one of its candidates says No match unless the input is one. Of this and accept-candidate!, the last asked counts. Running outside a prompt is an error.",
@@ -184,18 +187,24 @@ helpers! {
     Context::matching_style => "matching-style", "prompts", "cx",
         "Return how the input of the prompt the command was run in is matched: words, prefix, substring, regexp or flex. Return #f if the command was not run in a prompt.",
         "(matching-style cx)";
-    Context::set_matching_style => "set-matching-style!", "prompts", "cx name",
-        "Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp or flex (the characters in order, with any between). It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.",
-        "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-matching-style! cx \"flex\"))";
+    Context::set_matching_style => "%set-matching-style!", "internal", "cx name own",
+        "Match a prompt's input in the way named: see set-matching-style!. Own says that a script defined a style of the name.",
+        "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (%set-matching-style! cx \"flex\" #f))";
     Context::history_order => "history-order", "prompts", "cx",
         "Return whether the prompt the command was run in lists what was chosen before first. Return #f too if the command was not run in a prompt.",
         "(history-order cx)";
     Context::set_history_order => "set-history-order!", "prompts", "cx on",
         "List the candidates chosen before in answer to the same command first, the latest first, or do not. A candidate that is what was typed stays ahead of them. It is for the prompt the same command asks, or else the one the command runs in, in place of the history-order setting. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-history-order! cx #t))";
+    Context::preview_themes => "preview-themes!", "prompts", "cx",
+        "While a prompt is open, draw with the theme its selected candidate names, and with the settings' themes again once it closes. It is for the prompt the same command asks, or else the one the command runs in. With neither, the command says there is no prompt.",
+        "(begin (prompt! cx \"Look: \" \"pick-look\" (theme-names))\n       (preview-themes! cx))";
     Context::command_data => "command-data", "prompts", "cx",
         "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer; the path in the way, for a command that write-file! runs; or what a task came to, for the command start-task! names. Otherwise the list is empty.",
         "(command-data cx)";
+    Context::beside_data => "%beside-data", "internal", "cx",
+        "Return what a hook run beside typing is about, or #f outside one.",
+        "(%beside-data cx)";
     Context::keep_with_prompt => "%prompt-keep!", "internal", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
         "(%prompt-keep! cx (list \"notes.txt\"))";
@@ -222,7 +231,7 @@ helpers! {
         "(evaluate! cx \"(+ 1 2)\")";
     Context::run_command => "run-command!", "commands", "cx name",
         "Run a command by name after this one, as if the user had run it. If a command asks twice, the last one counts.",
-        "(run-command! cx \"end-of-buffer\")";
+        "(run-command! cx 'end-of-buffer)";
     Context::next_word => "next-word", "buffers", "cx position",
         "Return the position where the word after a position ends, or the end of the text. A word is a run of letters and digits.",
         "(next-word cx 0)";
@@ -331,6 +340,39 @@ helpers! {
     Context::use_other_window => "use-other-window!", "windows", "cx",
         "Move the keyboard to the next window after the command ends, splitting the only one first. display-buffer and open-file! in the same command then show what they show there.",
         "(begin (use-other-window! cx) (display-buffer cx \"*messages*\"))";
+    Context::window_ids => "window-ids", "windows", "cx",
+        "Return the numbers of the windows as the command began, left to right and top to bottom, then a floating popup.",
+        "(length (window-ids cx))";
+    Context::current_window => "current-window", "windows", "cx",
+        "Return the number of the window that had the keyboard when the command began.",
+        "(current-window cx)";
+    Context::window_buffer => "window-buffer", "windows", "cx window",
+        "Return the name of the buffer a window showed when the command began, or #f if there is no window of that number.",
+        "(window-buffer cx (current-window cx))";
+    Context::window_height => "window-height", "windows", "cx window",
+        "Return the lines of text a window showed when the command began, or #f if there is no window of that number.",
+        "(window-height cx (current-window cx))";
+    Context::select_window => "select-window!", "windows", "cx window",
+        "Give the keyboard to the window of a number after the command ends. If there is no such window by then, there is a message.",
+        "(select-window! cx (car (window-ids cx)))";
+    Context::resize_window => "resize-window!", "windows", "cx side amount",
+        "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Panels and popups cannot be resized, and each part keeps some room.",
+        "(begin (split-window! cx \"below\") (resize-window! cx \"below\" 3))";
+    Context::refresh_text => "refresh-buffer-text!", "buffers", "cx name text",
+        "As set-buffer-text!, keeping each cursor on its line.",
+        "(refresh-buffer-text! cx \"*list*\" \"one\\ntwo\")";
+    Context::refresh_text_at => "refresh-buffer-text-at!", "buffers", "cx name text line",
+        "As set-buffer-text!, putting every cursor in the buffer at the start of a line, counted from zero, or of the last one if there are fewer.",
+        "(refresh-buffer-text-at! cx \"*list*\" \"one\\ntwo\" 1)";
+    Context::inhibit_read_only => "inhibit-read-only!", "buffers", "cx",
+        "Let this command's edits change a buffer the user cannot type in, such as a directory listing. *messages* and prompts excepted.",
+        "(inhibit-read-only! cx)";
+    Context::watch => "watch-directories!", "files", "cx name paths",
+        "Watch the directories at these full paths for the buffer of a name, in place of those it watched; none stops watching. When a file is added to one, removed from it or renamed, directory-changed-hook runs while a window shows the buffer, or when one next does, and hook-data gives the buffer's name and the directory. Changes to what is in a file are not told. The buffer must be there once the command's text has been set.",
+        "(begin (set-buffer-text! cx \"*list*\" \"\") (watch-directories! cx \"*list*\" (list \"/\")))";
+    Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
+        "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
+        "(set-buffer-read-only! cx #f)";
     Context::quit_window => "quit-window!", "windows", "cx",
         "Put away what the window shows after the command ends. A window that a display rule made for the buffer is closed, and the keyboard goes back to where it was; any other shows what it showed before.",
         "(quit-window! cx)";
@@ -366,13 +408,13 @@ helpers! {
         "(length (minor-modes cx))";
     Context::set_major_mode => "set-major-mode!", "modes", "cx name",
         "Edit the buffer in the major mode of a name from when the command returns, and run that mode's hook. The buffer keeps the mode whatever its file is called. A name that is no major mode is told of in the message area.",
-        "(set-major-mode! cx \"text-mode\")";
+        "(set-major-mode! cx 'text-mode)";
     Context::set_minor_mode => "set-minor-mode!", "modes", "cx name on",
         "Turn the minor mode of a name on, or with #f off, in the buffer from when the command returns. Turning one on runs its hook. A name that is no minor mode is told of in the message area.",
-        "(begin\n  (define-minor-mode \"focus-mode\" \"Focus\" \"Keep to the task.\")\n  (set-minor-mode! cx \"focus-mode\" #t))";
+        "(begin\n  (define-minor-mode 'focus-mode \"Focus\" \"Keep to the task.\")\n  (set-minor-mode! cx 'focus-mode #t))";
     Context::toggle_minor_mode => "toggle-minor-mode!", "modes", "cx name",
         "Turn the minor mode of a name on in the buffer if it is off, and off if it is on, as set-minor-mode! does.",
-        "(begin\n  (define-minor-mode \"focus-mode\" \"Focus\" \"Keep to the task.\")\n  (toggle-minor-mode! cx \"focus-mode\"))";
+        "(begin\n  (define-minor-mode 'focus-mode \"Focus\" \"Keep to the task.\")\n  (toggle-minor-mode! cx 'focus-mode))";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

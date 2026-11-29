@@ -48,6 +48,9 @@ pub enum Request {
     Open { path: String },
     /// The window shows this many lines of text.
     Resize { rows: u32 },
+    /// The window of this [`TextWindow::id`] has room for this many columns of text,
+    /// which lines are wrapped at where that is asked for. Without it none are.
+    Columns { window: u64, columns: u32 },
     /// Moves the window this many lines down, or up if negative, to start `offset`
     /// into the line it comes to: see [`TextWindow::offset`]. The offset is dropped if
     /// there are not that many lines that way.
@@ -68,6 +71,14 @@ pub enum Request {
     /// one which has since moved is still the one chosen. Ignored if there is no
     /// prompt, or nothing in it reads so.
     Choose { number: u64, text: String },
+    /// What the client found on its clipboard, in answer to
+    /// [`ServerMessage::ReadClipboard`] of this number, or nothing if it could not read
+    /// it.
+    Clipboard {
+        id: u64,
+        #[serde(default)]
+        text: Option<String>,
+    },
     /// Closes this connection. The session lasts as long as the server does.
     Detach,
     /// Ends the session and the connection.
@@ -109,6 +120,10 @@ pub struct Capabilities {
     /// [`ServerMessage::Style`].
     #[serde(default)]
     pub style: bool,
+    /// Whether the client reaches a clipboard. Only such a client is sent
+    /// [`ServerMessage::SetClipboard`] and [`ServerMessage::ReadClipboard`].
+    #[serde(default)]
+    pub clipboard: bool,
 }
 
 impl Capabilities {
@@ -179,6 +194,13 @@ pub enum ServerMessage {
     Style(Box<Style>),
     /// A request that could not be carried out. The connection goes on.
     Error { seq: Option<u64>, text: String },
+    /// Text to put on the clipboard, for a client that declared
+    /// [`Capabilities::clipboard`].
+    SetClipboard { text: String },
+    /// A command waits to hear what the clipboard holds: answer with
+    /// [`Request::Clipboard`] and this number. For a client that declared
+    /// [`Capabilities::clipboard`].
+    ReadClipboard { id: u64 },
     /// The last message of a connection.
     Closed { reason: CloseReason },
 }
@@ -450,6 +472,10 @@ pub struct Line {
     pub text: String,
     /// Whether the line goes on after `text`.
     pub cut: bool,
+    /// Whether this is a further row of the line before, in a window that wraps its
+    /// lines. In the first line of a window, of a line that begins above it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continues: bool,
 }
 
 /// A place in a buffer.

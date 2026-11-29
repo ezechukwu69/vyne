@@ -88,6 +88,18 @@ pub struct Metrics {
     pub spacing: f32,
     pub padding: f32,
     pub border: f32,
+    pub title_bar: bool,
+    /// Whether windows mark which lines of their buffer they show.
+    pub scrollbar: bool,
+    /// Whether a prompt is shown above the windows, not below them.
+    pub prompt_on_top: bool,
+    /// How opaque the window is behind the text, from 0.2 to 1.
+    pub opacity: f32,
+    /// Whether what shows through is blurred.
+    pub blur: bool,
+    /// The width and height a window is to open at, if either is set; 0 is the
+    /// renderer's own.
+    pub window_size: Option<(f32, f32)>,
     /// How round the corners of what floats over the windows are.
     pub popup_radius: f32,
     pub status_line: f32,
@@ -97,6 +109,11 @@ pub struct Metrics {
     pub cursor_line: CursorLine,
     /// Whether windows without the focus show their cursor's line too.
     pub cursor_line_unfocused: bool,
+    pub cursor_blink: bool,
+    /// Whether spaces and tabs are marked.
+    pub whitespace: bool,
+    /// How many columns apart the lines through a line's indentation are; 0 for none.
+    pub indent_guides: usize,
     pub line_numbers: LineNumbers,
     /// How long after a prefix to show what can follow it, in milliseconds. None:
     /// not at all.
@@ -148,6 +165,11 @@ impl Metrics {
                 ("cursorline", _) => self.cursor_line = CursorLine::written(written),
                 ("cursorline-unfocused", &Value::Bool(so)) => self.cursor_line_unfocused = so,
                 ("line-numbers", _) => self.line_numbers = LineNumbers::written(written),
+                ("cursor-blink", &Value::Bool(so)) => self.cursor_blink = so,
+                ("show-whitespace", &Value::Bool(so)) => self.whitespace = so,
+                ("indent-guides", &Value::Integer(apart)) => {
+                    self.indent_guides = apart.clamp(0, 16) as usize;
+                }
                 _ => {}
             }
         }
@@ -193,6 +215,20 @@ impl<'a> Palette<'a> {
             false => (&self.style.light, &self.style.dark),
         };
         wanted.as_ref().or(other.as_ref())
+    }
+
+    /// The names the theme settings give that no theme has.
+    pub fn missing_themes(&self) -> Vec<String> {
+        let chosen = [
+            ("theme-light", &self.style.light),
+            ("theme-dark", &self.style.dark),
+        ];
+        let missing = chosen.into_iter().filter(|(_, theme)| theme.is_none());
+        let named = missing.filter_map(|(setting, _)| match self.style.settings.get(setting) {
+            Some(Value::Text(name)) => Some(name.clone()),
+            _ => None,
+        });
+        named.collect()
     }
 
     fn face(&self, name: &str) -> Face {
@@ -320,7 +356,7 @@ impl<'a> Palette<'a> {
         };
         // A line is high enough for its text, whatever the settings say.
         let line = self
-            .size("line-height", 20., 6., 200.)
+            .size("line-height", 22., 6., 200.)
             .max((size * 1.2).round());
         let fits = |row: f32, text: f32| scaled(row).max(scaled(text * 1.2));
         let mut features = features(self.written("font-features").unwrap_or_default());
@@ -357,15 +393,28 @@ impl<'a> Palette<'a> {
             line_height: scaled(line),
             spacing: self.size("spacing", 4., 0., 64.),
             padding: self.size("window-padding", 4., 0., 64.),
+            title_bar: self.switch("title-bar", true),
+            scrollbar: self.switch("scrollbar", false),
+            prompt_on_top: self.written("prompt-position") == Some("top"),
+            opacity: self.size("window-opacity", 100., 20., 100.) / 100.,
+            blur: self.switch("window-blur", false),
+            window_size: Some((
+                self.size("window-width", 0., 0., 10_000.),
+                self.size("window-height", 0., 0., 10_000.),
+            ))
+            .filter(|&size| size != (0., 0.)),
             border: self.size("border-width", 1., 0., 16.),
-            popup_radius: self.size("popup-radius", 6., 0., 64.),
-            status_line: fits(self.size("status-line-height", 24., 0., 200.), interface),
-            message_area: fits(self.size("message-area-height", 20., 0., 200.), interface),
-            menu_row: fits(self.size("menu-row-height", 22., 6., 200.), interface),
+            popup_radius: self.size("popup-radius", 10., 0., 64.),
+            status_line: fits(self.size("status-line-height", 32., 0., 200.), interface),
+            message_area: fits(self.size("message-area-height", 30., 0., 200.), interface),
+            menu_row: fits(self.size("menu-row-height", 28., 6., 200.), interface),
             cursor: CursorShape::written(self.written("cursor-shape")),
             cursor_line: CursorLine::written(self.written("cursorline")),
             cursor_line_unfocused: self.switch("cursorline-unfocused", false),
             line_numbers: LineNumbers::written(self.written("line-numbers")),
+            cursor_blink: self.switch("cursor-blink", false),
+            whitespace: self.switch("show-whitespace", false),
+            indent_guides: self.size("indent-guides", 0., 0., 16.) as usize,
             which_key: self.switch("which-key", true).then_some(delay),
         }
     }
@@ -429,6 +478,35 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_that_is_not_there_is_named() {
+        let mut style = style();
+        assert!(Palette::new(&style, true).missing_themes().is_empty());
+        let name = Value::Text("nowhere".to_owned());
+        style.settings.insert("theme-dark".to_owned(), name);
+        style.dark = None;
+        assert_eq!(Palette::new(&style, false).missing_themes(), ["nowhere"]);
+        // The other theme serves meanwhile.
+        assert_eq!(Palette::new(&style, true).base(), 1);
+    }
+
+    #[test]
+    fn the_window_is_drawn_as_the_settings_say_within_bounds() {
+        let mut style = style();
+        let metrics = Palette::new(&style, false).metrics();
+        assert!(metrics.title_bar && !metrics.blur);
+        assert_eq!((metrics.opacity, metrics.window_size), (1., None));
+        let mut set = |name: &str, value| style.settings.insert(name.to_owned(), value);
+        set("title-bar", Value::Bool(false));
+        set("window-opacity", Value::Integer(0));
+        set("window-width", Value::Integer(1200));
+        let metrics = Palette::new(&style, false).metrics();
+        assert!(!metrics.title_bar);
+        // Never so clear that nothing can be seen, and one side may be left alone.
+        assert_eq!(metrics.opacity, 0.2);
+        assert_eq!(metrics.window_size, Some((1200., 0.)));
+    }
+
+    #[test]
     fn faces_are_laid_over_each_other() {
         let style = style();
         let palette = Palette::new(&style, false);
@@ -455,7 +533,7 @@ mod tests {
         assert_eq!((dark.base(), dark.text()), (0x000000, 0xffffff));
         let metrics = dark.metrics();
         assert_eq!(metrics.font, PLATFORM_FONT);
-        assert_eq!((metrics.font_size, metrics.line_height), (14., 20.));
+        assert_eq!((metrics.font_size, metrics.line_height), (14., 22.));
     }
 
     #[test]

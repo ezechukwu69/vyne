@@ -14,6 +14,7 @@ const USAGE: &str = "\
 usage: vyne server [--socket PATH]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
+       vyne api [--json] [WORD...]
        vyne --version | --help";
 
 const HELP: &str = "\
@@ -21,6 +22,8 @@ server  Run the editor's server in this terminal until it is stopped.
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
+api     List everything Scheme can use and configure, for AI agents and other programs:
+        with words, all about the names that contain one.
 
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
 XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text, saved menu
@@ -55,11 +58,25 @@ enum Asked {
     Stop {
         force: bool,
     },
+    Api {
+        words: Vec<String>,
+        json: bool,
+    },
 }
 
 /// Reads the arguments: what is asked for and, if given, the socket.
 fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let (verb, rest) = args.split_first()?;
+    if verb == "api" {
+        let (options, words): (Vec<&String>, Vec<&String>) =
+            rest.iter().partition(|word| word.starts_with('-'));
+        let known = options.iter().all(|option| option.as_str() == "--json");
+        let asked = Asked::Api {
+            words: words.into_iter().cloned().collect(),
+            json: !options.is_empty(),
+        };
+        return known.then_some((asked, None));
+    }
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
@@ -131,6 +148,16 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Server => serve(&socket()?)?,
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
+        Asked::Api { words, json } => {
+            let listed = vyne_server::describe(&words, json).map_err(|error| error.to_string())?;
+            // Whoever reads it may have read enough.
+            match writeln!(io::stdout(), "{listed}") {
+                Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+                    return Err(error.to_string().into());
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -183,6 +210,22 @@ mod tests {
                 socket.clone(),
             ),
             ("stop", Asked::Stop { force: false }, None),
+            (
+                "api",
+                Asked::Api {
+                    words: Vec::new(),
+                    json: false,
+                },
+                None,
+            ),
+            (
+                "api face --json",
+                Asked::Api {
+                    words: vec!["face".to_owned()],
+                    json: true,
+                },
+                None,
+            ),
             (
                 "stop --force --socket s",
                 Asked::Stop { force: true },

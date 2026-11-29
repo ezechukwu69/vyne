@@ -1,6 +1,8 @@
 //! Where things are defined, for help to show their source: the forms of Vyne's own
 //! Scheme and of the user's code, and the Rust methods behind the helpers.
 
+use std::path::Path;
+
 use steel_parser::ast::ExprKind;
 use steel_parser::parser::Parser;
 
@@ -79,8 +81,9 @@ fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Sou
     let Some(target) = list.args.get(1) else {
         return;
     };
-    // A name in quotes, a name, or a list that begins with one.
+    // A name in quotes, a symbol such as 'name, a name, or a list that begins with one.
     let named = match target {
+        ExprKind::Quote(quoted) => Some(&quoted.expr),
         ExprKind::List(signature) => signature.args.first(),
         other => Some(other),
     };
@@ -119,6 +122,95 @@ pub(crate) fn definitions(code: &str, of: Code<'_>) -> Vec<(String, Source)> {
         }
     }
     found
+}
+
+/// Where in `code` the strings of a form are, as byte ranges.
+fn strings(code: &str, form: &ExprKind, found: &mut Vec<(usize, usize)>) {
+    match form {
+        ExprKind::List(list) => {
+            for inner in list.args.iter() {
+                strings(code, inner, found);
+            }
+        }
+        ExprKind::Require(require) => {
+            for module in &require.modules {
+                strings(code, module, found);
+            }
+        }
+        _ => {
+            let span = form.span();
+            let (start, end) = (span.start as usize, span.end as usize);
+            if code
+                .get(start..end)
+                .is_some_and(|text| text.starts_with('"'))
+            {
+                found.push((start, end));
+            }
+        }
+    }
+}
+
+/// `code` of the file at `file`, with each relative path that a top-level `require`
+/// names, and that is a file beside it, written out in full.
+pub(crate) fn required_beside(code: String, file: &Path) -> String {
+    let Some(directory) = file.parent() else {
+        return code;
+    };
+    let Ok(forms) = Parser::parse_without_lowering(&code) else {
+        return code;
+    };
+    let mut found = Vec::new();
+    for form in &forms {
+        requires(&code, form, &mut found);
+    }
+    let mut written = code.clone();
+    // From the end, so that the earlier places stay where they are.
+    found.sort_unstable();
+    for (start, end) in found.into_iter().rev() {
+        let Some(text) = code.get(start + 1..end.saturating_sub(1)) else {
+            continue;
+        };
+        // A path with an escape in it is left as it is.
+        if text.contains('\\') || Path::new(text).is_absolute() {
+            continue;
+        }
+        let beside = directory.join(text);
+        match beside.to_str() {
+            Some(full) if beside.is_file() && !full.contains(['"', '\\']) => {
+                written.replace_range(start..end, &format!("\"{full}\""));
+            }
+            _ => {}
+        }
+    }
+    written
+}
+
+/// The strings of the `require` forms among a top-level form.
+fn requires(code: &str, form: &ExprKind, found: &mut Vec<(usize, usize)>) {
+    match form {
+        ExprKind::Require(_) => strings(code, form, found),
+        ExprKind::Begin(begin) => {
+            for inner in &begin.exprs {
+                requires(code, inner, found);
+            }
+        }
+        ExprKind::List(list) => {
+            let head = list.args.first().and_then(|head| {
+                let span = head.span();
+                code.get(span.start as usize..span.end as usize)
+            });
+            match head {
+                Some("require") => strings(code, form, found),
+                Some("begin") => {
+                    for inner in list.args.iter().skip(1) {
+                        requires(code, inner, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The Rust behind the helpers.
@@ -210,8 +302,8 @@ mod tests {
 
     #[test]
     fn definitions_are_found_with_their_lines() {
-        let code =
-            "; é\n(define x 1)\n(begin (define (f a) a))\n(define-command \"go\" \"c\")\n(f x)";
+        let code = "; é\n(define x 1)\n(begin (define (f a) a))\n(define-command \"go\" \"c\")\n\
+             (define-command 'went 'c)\n(f x)";
         let found = definitions(code, Code::User("here"));
         let names: Vec<_> = found
             .iter()
@@ -222,7 +314,8 @@ mod tests {
             [
                 ("x", "here, line 2"),
                 ("f", "here, line 3"),
-                ("go", "here, line 4")
+                ("go", "here, line 4"),
+                ("went", "here, line 5")
             ]
         );
         assert_eq!(found[1].1.text, "(define (f a) a)");

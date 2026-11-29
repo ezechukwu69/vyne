@@ -1,6 +1,7 @@
 //! The Vyne server: it owns the editor, runs its scripts and file work on other
 //! threads, and serves clients. See `docs/features/server.md`.
 
+mod api;
 mod files;
 mod history;
 mod launch;
@@ -11,7 +12,8 @@ mod server;
 mod socket;
 mod view;
 
-pub use files::{Cancel, FileStore, LocalFiles, canonical};
+pub use api::describe;
+pub use files::{Cancel, DirectoryStamp, FileStore, LocalFiles, canonical};
 pub use history::{default_defaults_file, default_history_file};
 pub use launch::{TAKEN, connect_or_start, serve, write_starter_init};
 pub use recovery::{Recovery, default_recovery_directory};

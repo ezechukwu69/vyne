@@ -48,6 +48,11 @@ It does not scroll by pixels ([decision 0002](../decisions/0002-gpui.md)): the s
 which line is first and how far into it the window starts. Moving the text sideways to keep
 the cursor in sight is the client's alone, as the protocol has no columns.
 
+`layout::rows` says where a line's own spaces and tabs are shown, which the text area marks
+if `show-whitespace` asks. It draws indent guides from the spaces a row begins with. Where
+`cursor-blink` asks and the window has the keyboard, a task turns the cursor off and on;
+each turn draws the window again, and a key starts it over.
+
 Everything else is ordinary GPUI elements. A prompt, or the list of key hints, covers the
 bottom lines of the text without telling the server that the window has fewer. The title
 bar is the client's, in place of the system's, whose buttons stay.
@@ -113,18 +118,44 @@ changing `app.rs` or `app/`:
 cargo clippy -p vyne-gui --all-targets --features capture -- -D warnings
 ```
 
+## Timing keys
+
+With `VYNE_KEY_TIMES` set to a file's path, the window adds two numbers to it for each key
+that the server answers: the microseconds from the key until the server's next view had
+come, and until the text was painted with it. It stops at the end of painting the text
+window with the keyboard, so the GPU and the screen come on top.
+
+On 2026-11-29, in a release build, 265 keys of plain typing were sent by an automation tool
+to a window that was open on a 4,452-line Rust file, on an Apple laptop's built-in screen
+while other programs kept the machine busy (load average above 25):
+
+| From the key to | Median | 99th percentile | Worst |
+|---|---|---|---|
+| the server's view | 1.0 ms | 10.6 ms | 23.5 ms |
+| painted | 16.5 ms | 22.2 ms | 34.0 ms |
+
+The [budget](../../PLAN.md#2-performance-budget) of 16 ms at the 99th percentile was **not
+met**. In a second run of 154 keys, which also timed the start of drawing, drawing took
+1.3 ms in the middle case and 2.8 ms at the 99th percentile; most of the time went waiting
+for GPUI to begin the next frame. GPUI draws at once after a key, before the server has
+answered. Not redrawing for the key itself was tried and changed nothing. Waiting on the
+key press for the answer is ruled out by the rule that the main thread never waits.
+
+Not measured: a stalled worker or a running script, keys that run Scheme or open a prompt,
+a physical keyboard, and a quiet machine.
+
 ## Known risks and limits
 
 - GPUI is pre-1.0 and taken from a moving branch; `Cargo.lock` records the commit.
 - Not built for Linux: the GPUI dependencies are declared for macOS only, and elsewhere the
   program says so. Linux CI therefore builds and tests everything but the window.
-- Tried so far only through simulated keys: a physical keyboard, an input method, pasting
-  and the wheel still need a check by hand. So does `C-h`: GPUI's macOS code
+- Tested through simulated keys. The owner tried the window by hand on 2026-11-29 and
+  reported that it worked, without saying what was tried, so an input method, pasting and
+  the wheel are still to be checked, as is each of these. `C-h`: GPUI's macOS code
   (`gpui_macos/src/window.rs`) offers a key held with Control to the application before the
-  system's text handling, so it should arrive, but no physical key has shown it. Nor for
-  Option keys that macOS composes with, such as `M-n`: `gpui_macos/src/events.rs` gives
+  system's text handling, so it should arrive. Option keys that macOS composes with, such as `M-n`: `gpui_macos/src/events.rs` gives
   them a character even so, which sends them to the application.
-- Key press to paint has not been measured (M24).
+- Key press to paint [missed its budget](#timing-keys) when measured.
 - Each redraw shapes every visible line again.
 - Wide characters count as one column towards tab stops.
 - Right-to-left text is drawn as GPUI draws it; cursors in it are not tested.

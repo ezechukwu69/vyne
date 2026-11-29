@@ -5,18 +5,28 @@ use std::collections::BTreeMap;
 
 use crate::editor::{BufferMatch, OpenBuffer};
 use crate::style::Setting;
+use crate::wrap::WRAP_SETTING;
 
 /// The most such rules there may be.
 pub const LOCAL_SETTINGS: usize = 200;
 
-/// The settings that may differ from one window to another. None of them changes the
-/// size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 4] = [
+/// Those of Vyne's settings that may differ from one buffer to another. None of them
+/// changes the size of a character or a line, which a client lays all windows out by.
+pub const LOCAL_NAMES: [&str; 10] = [
+    "cursor-blink",
     "cursor-shape",
     "cursorline",
     "cursorline-unfocused",
+    "documentation-at-cursor",
+    "indent-guides",
     "line-numbers",
+    SCROLL_MARGIN_SETTING,
+    "show-whitespace",
+    WRAP_SETTING,
 ];
+
+/// How many lines a window keeps above and below the cursor.
+pub const SCROLL_MARGIN_SETTING: &str = "scroll-margin";
 
 /// Which buffers a rule is about, as a script wrote it, and the setting.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

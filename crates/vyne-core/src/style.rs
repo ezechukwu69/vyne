@@ -74,6 +74,8 @@ pub struct Style {
     /// The looks of faces in themes that give them none.
     defaults: BTreeMap<String, Face>,
     settings: BTreeMap<String, Setting>,
+    /// The theme being tried out, drawn with in place of those the settings name.
+    previewed: Option<String>,
 }
 
 impl Style {
@@ -126,12 +128,23 @@ impl Style {
         before.as_ref() != self.themes.get(name)
     }
 
+    /// Tries out the theme of a name, or none, and says whether that is a change.
+    pub(crate) fn preview(&mut self, name: Option<String>) -> bool {
+        let changed = self.previewed != name;
+        self.previewed = name;
+        changed
+    }
+
     pub fn theme(&self, name: &str) -> Option<&Theme> {
         self.themes.get(name)
     }
 
     /// The theme a setting such as [`DARK_THEME`] names, if there is one so named.
     pub fn chosen(&self, setting: &str) -> Option<&Theme> {
+        let previewed = self.previewed.as_deref();
+        if let Some(theme) = previewed.and_then(|name| self.theme(name)) {
+            return Some(theme);
+        }
         match self.settings.get(setting) {
             Some(Setting::Text(name)) => self.theme(name),
             _ => None,

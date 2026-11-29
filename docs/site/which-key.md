@@ -13,8 +13,8 @@ many keys there was no room for.
 ## Settings
 
 ```scheme
-(set-setting! "which-key-delay" 200)  ; show sooner, in milliseconds
-(set-setting! "which-key" #f)         ; never show
+(set-setting! 'which-key-delay 200)  ; show sooner, in milliseconds
+(set-setting! 'which-key #f)         ; never show
 ```
 
 Put these in your [init file](configuration.md), or try them with `M-:`.

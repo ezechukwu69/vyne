@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 35] = [
+const KEY_PRESS: [&str; 36] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -25,6 +25,7 @@ const KEY_PRESS: [&str; 35] = [
     "minibuffer-next-candidate",
     "minibuffer-previous-candidate",
     "minibuffer-insert-candidate",
+    "minibuffer-backward-delete",
     "forward-word",
     "backward-word",
     "scroll-up-command",
@@ -125,6 +126,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // to be split above another needs room for both.
         let rows = match command.name.as_str() {
             "split-window-below" => 5,
+            "enlarge-window" => 9,
             _ => 2,
         };
         let viewport = Event::Viewport { session: A, rows };
@@ -150,7 +152,24 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             s.settle();
         }
         // Some commands say what they did.
-        let done = ["Quit", "Recovered.", "Discarded ", "Text s"];
+        let done = [
+            "Quit",
+            "Recovered.",
+            "Discarded ",
+            "Text s",
+            // The commands of a directory listing, run where there is none.
+            "Not a directory listing",
+            "No names are being edited here",
+            // A key on a line of the explorer that names no file.
+            "No file on this line",
+            "Filter",
+            "Nothing to paste",
+            // The examples run in the root of the file system.
+            "Already at the top",
+            "In the top folder",
+            // The importer, in a buffer that is empty.
+            "This buffer is not a theme file",
+        ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {
             "eval-expression" | "eval-region" => Some("7"),

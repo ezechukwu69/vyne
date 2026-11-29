@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use steel::rvals::Custom;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
-    Key, Keymap, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest, PromptSnapshot,
-    ScriptCall, ScriptOutcome, Selection, SelectionRange, WindowAction, as_stored, find_in,
+    Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest,
+    PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting, WindowAction,
+    WindowId, as_stored, find_in,
 };
 
 const ENDED: &str = "this command has ended";
@@ -51,6 +52,8 @@ struct Run {
     actions: Vec<Action>,
     /// Whether the marks being replaced are kept.
     push_mark: bool,
+    /// Whether the edits are made in a buffer the user cannot type in.
+    edit_read_only: bool,
 }
 
 #[derive(Clone)]
@@ -73,6 +76,7 @@ impl Context {
             push_mark: false,
             messages: Vec::new(),
             actions: Vec::new(),
+            edit_read_only: false,
         }))))
     }
 
@@ -97,6 +101,7 @@ impl Context {
             push_mark: run.push_mark,
             messages: run.messages,
             actions: run.actions,
+            edit_read_only: run.edit_read_only,
         })
     }
 
@@ -217,6 +222,16 @@ impl Context {
 
     pub(crate) fn command_data(self) -> Result<Vec<String>, String> {
         self.with(|run| Ok(run.call.data.clone()))
+    }
+
+    /// What a hook run beside typing is about, or nothing for any other run. A task
+    /// thread cannot take it from the table the other hooks share.
+    pub(crate) fn beside_data(self) -> Result<Option<Vec<String>>, String> {
+        self.with(|run| {
+            let hook = run.call.hooks.first();
+            let hook = hook.filter(|hook| hook.name == run.call.command);
+            Ok(hook.map(|hook| hook.data.clone()))
+        })
     }
 
     pub(crate) fn keep_with_prompt(self, data: Vec<String>) -> Result<(), String> {
@@ -574,6 +589,10 @@ impl Context {
         })
     }
 
+    pub(crate) fn prompt_for_file(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.prompt.as_ref().is_some_and(PromptSnapshot::files)))
+    }
+
     pub(crate) fn prompt_candidates(self) -> Result<Option<Vec<String>>, String> {
         self.with(|run| {
             let prompt = run.call.prompt.as_ref();
@@ -624,7 +643,7 @@ impl Context {
     pub(crate) fn matching_style(self) -> Result<Option<String>, String> {
         self.with(|run| {
             let prompt = run.call.prompt.as_ref();
-            Ok(prompt.map(|prompt| prompt.style().name().to_owned()))
+            Ok(prompt.map(|prompt| prompt.style().to_owned()))
         })
     }
 
@@ -647,16 +666,23 @@ impl Context {
         self.act(Action::ForgetHistory)
     }
 
+    pub(crate) fn preview_themes(self) -> Result<(), String> {
+        self.act(Action::PreviewThemes)
+    }
+
     pub(crate) fn set_history_order(self, recent: bool) -> Result<(), String> {
         self.act(Action::SetHistoryOrder(recent))
     }
 
-    pub(crate) fn set_matching_style(self, name: String) -> Result<(), String> {
-        let Some(style) = Matching::named(&name) else {
+    /// `own` says that a script has defined a style of the name.
+    pub(crate) fn set_matching_style(self, name: String, own: bool) -> Result<(), String> {
+        if Matching::named(&name).is_none() && !own {
             let names = Matching::ALL.map(Matching::name).join(", ");
-            return Err(format!("input is matched by {names}, not {name}"));
-        };
-        self.act(Action::SetMatching(style))
+            return Err(format!(
+                "input is matched by {names} or a style you define, not {name}"
+            ));
+        }
+        self.act(Action::SetMatching(MatchStyle::named(&name)))
     }
 
     fn accept(&self, input: bool) -> Result<(), String> {
@@ -834,7 +860,52 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            keep_lines: false,
+            line: None,
         })
+    }
+
+    pub(crate) fn refresh_text(self, name: String, text: String) -> Result<(), String> {
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            keep_lines: true,
+            line: None,
+        })
+    }
+
+    pub(crate) fn refresh_text_at(
+        self,
+        name: String,
+        text: String,
+        line: usize,
+    ) -> Result<(), String> {
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            keep_lines: true,
+            line: Some(line),
+        })
+    }
+
+    pub(crate) fn inhibit_read_only(self) -> Result<(), String> {
+        self.with(|run| {
+            run.edit_read_only = true;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn watch(self, name: String, paths: Vec<String>) -> Result<(), String> {
+        if paths.iter().any(|path| !path.starts_with('/')) {
+            return Err("watched directories are given by their full paths".to_owned());
+        }
+        self.act(Action::Watch { name, paths })
+    }
+
+    pub(crate) fn set_read_only(self, on: bool) -> Result<(), String> {
+        self.act(Action::SetReadOnly(on))
     }
 
     /// `links` are lists of a start and an end, in bytes, in order and apart.
@@ -860,7 +931,13 @@ impl Context {
                 _ => Err("links are pairs of positions in the text, in order and apart"),
             })
             .collect::<Result<_, _>>()?;
-        self.act(Action::SetText { name, text, links })
+        self.act(Action::SetText {
+            name,
+            text,
+            links,
+            keep_lines: false,
+            line: None,
+        })
     }
 
     pub(crate) fn called_name(self) -> Result<Option<String>, String> {
@@ -872,11 +949,7 @@ impl Context {
     }
 
     pub(crate) fn split_window(self, side: String) -> Result<(), String> {
-        let divide = match side.as_str() {
-            "below" => Divide::Below,
-            "right" => Divide::Right,
-            _ => return Err(format!("a window is split below or right, not {side}")),
-        };
+        let divide = divide(&side)?;
         self.act(Action::Window(WindowAction::Split(divide)))
     }
 
@@ -907,6 +980,61 @@ impl Context {
 
     pub(crate) fn next_popup(self) -> Result<(), String> {
         self.act(Action::Window(WindowAction::CyclePopup))
+    }
+
+    /// The value a setting has in the command's buffer, if it differs there.
+    pub(crate) fn local_setting(self, name: &str) -> Result<Option<Setting>, String> {
+        self.with(|run| {
+            let mut locals = run.call.locals.iter();
+            let found = locals.find(|local| local.0 == name);
+            Ok(found.map(|local| local.1.clone()))
+        })
+    }
+
+    pub(crate) fn window_ids(self) -> Result<Vec<isize>, String> {
+        self.with(|run| {
+            let windows = run.call.windows.iter();
+            Ok(windows.map(|window| number(window.id)).collect())
+        })
+    }
+
+    pub(crate) fn current_window(self) -> Result<isize, String> {
+        self.with(|run| {
+            let mut windows = run.call.windows.iter();
+            let window = windows.find(|window| window.focused);
+            window.map_or(Err("there is no window".to_owned()), |w| Ok(number(w.id)))
+        })
+    }
+
+    pub(crate) fn window_buffer(self, window: isize) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let mut windows = run.call.windows.iter();
+            let found = windows.find(|w| number(w.id) == window);
+            Ok(found.and_then(|window| {
+                let mut states = run.call.states.iter().zip(&run.call.buffers);
+                let state = states.find(|(state, _)| state.id == window.buffer);
+                state.map(|(_, name)| name.clone())
+            }))
+        })
+    }
+
+    pub(crate) fn window_height(self, window: isize) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            let mut windows = run.call.windows.iter();
+            let found = windows.find(|w| number(w.id) == window);
+            Ok(found.map(|window| window.rows))
+        })
+    }
+
+    pub(crate) fn select_window(self, window: isize) -> Result<(), String> {
+        let id = u64::try_from(window).map_err(|_| "there is no such window")?;
+        self.act(Action::Window(WindowAction::Select(WindowId(id))))
+    }
+
+    pub(crate) fn resize_window(self, side: String, by: isize) -> Result<(), String> {
+        let divide = divide(&side)?;
+        let by = i64::try_from(by).map_err(|error| error.to_string())?;
+        self.act(Action::Window(WindowAction::Resize(divide, by)))
     }
 
     pub(crate) fn matched_rules(self, rules: Vec<String>) -> Result<(), String> {
@@ -1091,4 +1219,17 @@ fn line_range(run: &Run, line: isize) -> Result<Range<usize>, String> {
         ));
     }
     Ok(text.line_range(line))
+}
+
+/// The way windows are divided that a side names.
+fn divide(side: &str) -> Result<Divide, String> {
+    match side {
+        "below" => Ok(Divide::Below),
+        "right" => Ok(Divide::Right),
+        _ => Err(format!("a window is divided below or right, not {side}")),
+    }
+}
+
+fn number(window: WindowId) -> isize {
+    isize::try_from(window.0).expect("there are few windows")
 }

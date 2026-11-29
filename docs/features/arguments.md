@@ -44,8 +44,8 @@ would otherwise leave a window alone while the cursor is in view. `recentered!` 
 
 ## Limits
 
-- Lines are counted, not the rows that wrapped lines take, so in a client that wraps,
-  "the middle" and "the bottom" are approximate.
+- Counted motion between lines counts lines. Where a window [wraps](windows.md#wrapping),
+  `C-l` and paging count rows.
 - `C-y`, `M-y`, searching, transposing, changing case, saving and the prompt's keys take
   no argument.
 - Deleting with an argument keeps nothing to be yanked.

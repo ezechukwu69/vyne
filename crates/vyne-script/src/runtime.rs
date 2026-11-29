@@ -5,14 +5,15 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::Duration;
 
 use steel::rvals::{IntoSteelVal, SteelVal};
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{
-    ARGUMENT_KEYS, Answered, Binding, BufferMatch, Definition, Event, Hint, Key, LOCKS,
-    LocalChange, LocalKey, Lock, LockChange, MINIBUFFER, Mode, ModeChange, ModeKind, Placement,
-    RequestId, Rule, RuleChange, Runs, SEARCH_KEYS, ScriptCall, Setting, StyleChange, Ticket,
+    Answered, Binding, BufferMatch, Definition, Event, Hint, INPUT_MODES, Key, LOCKS, LocalChange,
+    LocalKey, Lock, LockChange, Mode, ModeChange, ModeKind, Placement, RequestId, Rule, RuleChange,
+    Runs, ScriptCall, Setting, StyleChange, Ticket,
 };
 
 use crate::context::Context;
@@ -26,7 +27,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 8] = [
+const SOURCES: [(&str, &str); 11] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -34,6 +35,9 @@ const SOURCES: [(&str, &str); 8] = [
     ("interactive.scm", include_str!("interactive.scm")),
     ("menus.scm", include_str!("menus.scm")),
     ("help.scm", include_str!("help.scm")),
+    ("dired.scm", include_str!("dired.scm")),
+    ("explorer.scm", include_str!("explorer.scm")),
+    ("zed.scm", include_str!("zed.scm")),
     ("internal.scm", include_str!("internal.scm")),
 ];
 
@@ -42,12 +46,17 @@ const SOURCES: [(&str, &str); 8] = [
 pub(crate) struct Declared {
     /// Changes to themes and settings the core has not been told of.
     pub(crate) styles: Vec<StyleChange>,
+    /// While a file is evaluated, the setting values refused, which do not stop it.
+    pub(crate) refused: Option<Vec<String>>,
     /// The names of the themes there are.
     pub(crate) themes: BTreeSet<String>,
     /// The faces given a look in every theme.
     pub(crate) faces: BTreeSet<String>,
     /// The settings there are, with their values.
     pub(crate) settings: BTreeMap<String, Setting>,
+    /// The settings that hold one of a few words, and are read back as symbols: those
+    /// defined with one.
+    pub(crate) words: BTreeSet<String>,
     /// Commands the core has not been told of.
     commands: Vec<Definition>,
     /// Keys the core has not been told of.
@@ -58,12 +67,16 @@ pub(crate) struct Declared {
     rules: Vec<RuleChange>,
     /// What about font lock the core has not been told of.
     locks: Vec<LockChange>,
+    /// The commands said to read the clipboard that the core has not been told of.
+    pub(crate) pasting: Vec<String>,
     /// What about settings in some buffers the core has not been told of.
     pub(crate) locals: Vec<LocalChange>,
     /// The rules of settings in some buffers there are.
     pub(crate) local_keys: BTreeSet<LocalKey>,
     /// The names of the rules of font lock there are.
     lock_names: BTreeSet<String>,
+    /// The names of the matching styles scripts have defined.
+    pub(crate) matching_styles: BTreeSet<String>,
     /// The names of the faces some theme or declaration gives a look.
     pub(crate) face_names: BTreeSet<String>,
     /// Every function documented from Scheme, by name.
@@ -179,6 +192,51 @@ impl Runtime {
         }
     }
 
+    /// Runs a call's hooks on a thread that runs tasks, for
+    /// [`Effect::RunBeside`](vyne_core::Effect). Their [`Event::ScriptDone`] follows,
+    /// from that thread.
+    pub fn run_beside(&mut self, call: ScriptCall) {
+        let (ticket, hook) = (call.ticket, call.command.clone());
+        let context = Context::new(call);
+        let id = self.tasks.new_hook(ticket, context.clone());
+        let tasks = Arc::clone(&self.tasks);
+        // Only the script thread changes the tables of tasks.
+        self.thread.submit(
+            move |engine| {
+                let argument = context.into_steelval()?;
+                let given = vec![isize::try_from(id).unwrap_or(isize::MAX).into_steelval()?];
+                let given = [given, vec![hook.into_steelval()?, argument]].concat();
+                engine.call_function_by_name_with_args("%hook-beside!", given)
+            },
+            move |answer| match answer {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tasks.failed(id, error.to_string()),
+                Err(error) => tasks.failed(id, format!("{error:?}")),
+            },
+        );
+    }
+
+    /// Whether a hook run beside typing, or a font lock rule's procedure, is still to
+    /// end, and so may yet be overdue.
+    pub fn hooks_running(&self) -> bool {
+        self.tasks.hooks_running()
+    }
+
+    /// Stops the hooks run beside typing, and the font lock rules' procedures, that
+    /// have taken longer than a limit, and reports them as failed.
+    pub fn stop_overdue(&mut self, limit: Duration) {
+        for worker in self.tasks.overrun(limit) {
+            self.thread.submit(
+                move |engine| {
+                    let worker = isize::try_from(worker).unwrap_or(isize::MAX);
+                    let given = vec![worker.into_steelval()?];
+                    engine.call_function_by_name_with_args("%task-stop!", given)
+                },
+                |_| {},
+            );
+        }
+    }
+
     /// Stops a call, for [`Effect::InterruptScript`](vyne_core::Effect).
     pub fn interrupt(&mut self, ticket: Ticket) {
         let job = lock(&self.calls).get(&ticket).copied().flatten();
@@ -207,6 +265,58 @@ impl Runtime {
                 };
                 let result = Err(error);
                 report(Event::Completed { request, result });
+            },
+        );
+    }
+
+    /// Asks the procedure of a font lock rule about some lines, for
+    /// [`Effect::MatchLines`](vyne_core::Effect). [`Event::Matched`] follows, from a
+    /// thread that runs tasks.
+    pub fn match_lines(&mut self, request: RequestId, name: String, lines: Vec<String>) {
+        self.match_beside(request, "%lock-match!", move || {
+            Ok(vec![name.into_steelval()?, lines.into_steelval()?])
+        });
+    }
+
+    /// Asks a matching style which texts a query matches, for
+    /// [`Effect::MatchStyle`](vyne_core::Effect). [`Event::Matched`] follows, as from
+    /// [`Runtime::match_lines`].
+    pub fn match_style(
+        &mut self,
+        request: RequestId,
+        name: String,
+        query: String,
+        candidates: Vec<String>,
+    ) {
+        self.match_beside(request, "%style-match!", move || {
+            let name = name.into_steelval()?;
+            let query = query.into_steelval()?;
+            Ok(vec![name, query, candidates.into_steelval()?])
+        });
+    }
+
+    /// Starts a task, with a time limit, by calling a function of Scheme with the
+    /// task's number and then the arguments.
+    fn match_beside(
+        &mut self,
+        request: RequestId,
+        function: &'static str,
+        arguments: impl FnOnce() -> Result<Vec<SteelVal>, steel::SteelErr> + Send + 'static,
+    ) {
+        // Added here, so that [`Runtime::hooks_running`] counts it from now on.
+        let id = self.tasks.new_matching(request);
+        let tasks = Arc::clone(&self.tasks);
+        self.thread.submit(
+            move |engine| {
+                let number = isize::try_from(id).unwrap_or(isize::MAX).into_steelval()?;
+                let mut given = vec![number];
+                given.extend(arguments()?);
+                engine.call_function_by_name_with_args(function, given)
+            },
+            move |answer| match answer {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tasks.failed(id, error.to_string()),
+                Err(error) => tasks.failed(id, format!("{error:?}")),
             },
         );
     }
@@ -270,7 +380,8 @@ impl Runtime {
     }
 
     /// As [`Runtime::evaluate`], for code that is the file at `path`, which help can
-    /// then open where something is defined.
+    /// then open where something is defined. A value a setting does not take is left
+    /// out and the file read on; the result is then an error that says so.
     pub fn evaluate_file(
         &mut self,
         path: &Path,
@@ -291,9 +402,15 @@ impl Runtime {
         let theirs = Arc::clone(&self.declared);
         self.thread.submit(
             move |engine| {
-                run_code(engine, &theirs, code, path.as_deref())
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
+                let file = path.is_some();
+                lock(&theirs).refused = file.then(Vec::new);
+                let result = run_code(engine, &theirs, code, path.as_deref());
+                let refused = lock(&theirs).refused.take().unwrap_or_default();
+                result.map_err(|error| error.to_string())?;
+                match refused.is_empty() {
+                    true => Ok(()),
+                    false => Err(refused.join("; ")),
+                }
             },
             move |answer| {
                 send_definitions(&declared, &report);
@@ -326,7 +443,7 @@ fn number(number: u64) -> SteelVal {
 /// Tells the core of what was declared since it was last told: commands, keys, and
 /// changes to themes and settings.
 fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
-    let (definitions, modes, hints, bindings, changes, rules, locks, locals) = {
+    let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting) = {
         let mut declared = lock(declared);
         (
             std::mem::take(&mut declared.commands),
@@ -337,6 +454,7 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
             std::mem::take(&mut declared.rules),
             std::mem::take(&mut declared.locks),
             std::mem::take(&mut declared.locals),
+            std::mem::take(&mut declared.pasting),
         )
     };
     if !changes.is_empty() {
@@ -353,6 +471,9 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     }
     if !locks.is_empty() {
         report(Event::DeclareLocks { changes: locks });
+    }
+    if !pasting.is_empty() {
+        report(Event::DeclarePasting { commands: pasting });
     }
     if !locals.is_empty() {
         report(Event::DeclareLocals { changes: locals });
@@ -464,11 +585,13 @@ fn engine(
         },
     );
 
+    register_pasting(&mut engine, declared);
     register_modes(&mut engine, declared);
     register_help(&mut engine, declared);
     register_display(&mut engine, declared);
     register_locks(&mut engine, declared);
     tasks::register(&mut engine, tasks);
+    crate::directories::register(&mut engine);
 
     extend(&mut engine);
     for (file, source) in SOURCES {
@@ -535,6 +658,16 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
 fn register_locks(engine: &mut Engine, declared: &Shared<Declared>) {
     let theirs = Arc::clone(declared);
     engine.register_fn(
+        "%add-font-lock-procedure!",
+        move |name: String, kind: String, value: String, face: String| {
+            let buffers = BufferMatch::written(&kind, &value)?;
+            declare_lock(&theirs, name.clone(), &face.clone(), || {
+                Lock::procedure(name, buffers, face)
+            })
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
         "%add-font-lock!",
         move |name: String,
               kind: String,
@@ -542,27 +675,12 @@ fn register_locks(engine: &mut Engine, declared: &Shared<Declared>) {
               pattern: String,
               face: String,
               group: isize| {
-            if name.trim().is_empty() {
-                return Err("a rule of font lock needs a name".to_owned());
-            }
             let buffers = BufferMatch::written(&kind, &value)?;
             let group =
                 usize::try_from(group).map_err(|_| format!("the pattern has no group {group}"))?;
-            let mut declared = lock(&theirs);
-            if !declared.face_names.contains(&face) {
-                return Err(format!(
-                    "there is no face {face}: give it a look with define-face first"
-                ));
-            }
-            if declared.lock_names.len() >= LOCKS && !declared.lock_names.contains(&name) {
-                return Err(format!(
-                    "there are {LOCKS} rules of font lock, which is the most"
-                ));
-            }
-            let rule = Lock::new(name.clone(), buffers, &pattern, group, face)?;
-            declared.lock_names.insert(name);
-            declared.locks.push(LockChange::Add(rule));
-            Ok::<(), String>(())
+            declare_lock(&theirs, name.clone(), &face.clone(), || {
+                Lock::new(name, buffers, &pattern, group, face)
+            })
         },
     );
     let theirs = Arc::clone(declared);
@@ -570,6 +688,42 @@ fn register_locks(engine: &mut Engine, declared: &Shared<Declared>) {
         let mut declared = lock(&theirs);
         declared.lock_names.remove(&name);
         declared.locks.push(LockChange::Remove(name));
+    });
+}
+
+/// Declares a rule of font lock, if it has a name and a face that shows, and there is
+/// room for it.
+fn declare_lock(
+    declared: &Mutex<Declared>,
+    name: String,
+    face: &str,
+    rule: impl FnOnce() -> Result<Lock, String>,
+) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("a rule of font lock needs a name".to_owned());
+    }
+    let mut declared = lock(declared);
+    if !declared.face_names.contains(face) {
+        return Err(format!(
+            "there is no face {face}: give it a look with define-face first"
+        ));
+    }
+    if declared.lock_names.len() >= LOCKS && !declared.lock_names.contains(&name) {
+        return Err(format!(
+            "there are {LOCKS} rules of font lock, which is the most"
+        ));
+    }
+    let rule = rule()?;
+    declared.lock_names.insert(name);
+    declared.locks.push(LockChange::Add(rule));
+    Ok(())
+}
+
+/// The function with which Scheme says which commands read the clipboard.
+fn register_pasting(engine: &mut Engine, declared: &Shared<Declared>) {
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%declare-pasting!", move |command: String| {
+        lock(&theirs).pasting.push(command);
     });
 }
 
@@ -588,7 +742,7 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
                 return Err(format!("{name:?} needs a {part}"));
             }
             // These keymaps have uses of their own.
-            if [MINIBUFFER, SEARCH_KEYS, ARGUMENT_KEYS].contains(&name.as_str()) {
+            if INPUT_MODES.contains(&name.as_str()) {
                 return Err(format!("{name:?} is the name of a keymap of Vyne's"));
             }
             let kind = if major {
@@ -600,6 +754,25 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
                 name,
                 title,
                 kind,
+                description,
+            }));
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-input-mode!",
+        move |name: String, title: String, description: String| {
+            if !INPUT_MODES.contains(&name.as_str()) {
+                let those = INPUT_MODES.join(", ");
+                return Err(format!(
+                    "the input modes are {those}, and {name:?} is none of them"
+                ));
+            }
+            lock(&theirs).modes.push(ModeChange::Define(Mode {
+                name,
+                title,
+                kind: ModeKind::Input,
                 description,
             }));
             Ok::<(), String>(())
@@ -786,7 +959,14 @@ fn call_command(
     // What is called, and what it is given besides the context.
     let (function, given) = match std::mem::take(&mut call.hooks) {
         hooks if hooks.is_empty() => ("%run-command", call.command.clone().into_steelval()),
-        hooks => ("%run-hooks", hooks.into_steelval()),
+        // Each as a list of its name and then what it is about.
+        hooks => {
+            let listed: Vec<Vec<String>> = hooks
+                .into_iter()
+                .map(|hook| std::iter::once(hook.name).chain(hook.data).collect())
+                .collect();
+            ("%run-hooks", listed.into_steelval())
+        }
     };
     let given = given.map_err(|error| error.to_string())?;
     let context = Context::new(call);
@@ -810,6 +990,11 @@ fn run_code(
     path: Option<&str>,
 ) -> Result<Option<SteelVal>, steel::SteelErr> {
     let of = path.map_or(Code::Evaluated, Code::User);
+    // Steel looks for a relative path in a folder of its own.
+    let code = match path {
+        Some(path) => sources::required_beside(code, Path::new(path)),
+        None => code,
+    };
     let found = sources::definitions(&code, of);
     let defined = lock(declared).defined.clone();
     let none = HashSet::new();

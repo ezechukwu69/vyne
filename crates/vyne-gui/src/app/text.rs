@@ -1,11 +1,14 @@
 //! The lines of the text window, drawn a glyph run at a time.
 
+use std::time::Instant;
+
 use gpui::{
     App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
     InspectorElementId, LayoutId, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun,
     Window, fill, outline, point, px, relative, rgb, size,
 };
 
+use vyne_client::Event;
 use vyne_client::layout::{self, Row};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 
@@ -45,6 +48,11 @@ pub(super) struct Prepared {
     current_line: u32,
     cursor: u32,
     shape: CursorShape,
+    /// Whether the cursor is in the dark half of its blinking.
+    unlit: bool,
+    /// The colour of the marks on blanks, and of the lines through indentation.
+    subtle: u32,
+    guide: u32,
     /// Whether this window of text has the focus, and so takes text input.
     focused: bool,
     /// Whether it also has the keyboard.
@@ -65,8 +73,9 @@ impl TextArea {
         let metrics = editor.metrics(palette).0.in_window(&shown.settings);
         let focused = shown.focused;
         let active = focused && editor.active(window);
+        let unlit = active && metrics.cursor_blink && editor.unlit;
         // Text takes another colour only beneath a block that covers it.
-        let covered = active && metrics.cursor == CursorShape::Block;
+        let covered = active && !unlit && metrics.cursor == CursorShape::Block;
         let font = editor_font(&metrics, &metrics.font);
         let font_size = px(metrics.font_size);
         let shape = |window: &Window, text: SharedString, runs: &[TextRun]| {
@@ -135,6 +144,9 @@ impl TextArea {
             cursor: palette.background(layout::CURSOR),
             composing,
             composing_behind: palette.base(),
+            unlit,
+            subtle: palette.foreground("subtle"),
+            guide: palette.foreground("border"),
             shape: metrics.cursor,
             focused,
             active,
@@ -178,7 +190,16 @@ impl Element for TextArea {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Prepared> {
-        self.prepare(bounds, window, cx)
+        let prepared = self.prepare(bounds, window, cx)?;
+        // One column is left for a cursor after the last character of a row.
+        let across = (bounds.size.width - prepared.gutter) / prepared.cell;
+        let columns = (across.floor() as u32).saturating_sub(1).max(1);
+        let id = self.1;
+        self.0.update(cx, |editor, _| {
+            let event = Event::Columns(id, columns);
+            editor.frontend.handle(event, Instant::now());
+        });
+        Some(prepared)
     }
 
     fn paint(
@@ -236,6 +257,35 @@ impl Element for TextArea {
                     let stretch = block(x(mark.range.start), x(mark.range.end) + broken);
                     window.paint_quad(fill(stretch, rgb(behind)));
                 }
+                let apart = prepared.metrics.indent_guides;
+                if apart > 0 {
+                    // Through the indentation of a line that has text after it.
+                    let text = &drawn.row.text;
+                    let indent = text.len() - text.trim_start_matches(' ').len();
+                    let indent = if indent == text.len() { 0 } else { indent };
+                    for column in (0..indent).step_by(apart) {
+                        let from = point(x(column), top);
+                        let line = Bounds::new(from, size(px(1.), height));
+                        window.paint_quad(fill(line, rgb(prepared.guide)));
+                    }
+                }
+                if prepared.metrics.whitespace {
+                    for &(at, tab) in &drawn.row.blanks {
+                        let middle = top + height / 2.;
+                        let mark = match tab {
+                            // A line most of the way across the first column.
+                            true => Bounds::new(
+                                point(x(at) + cell * 0.15, middle),
+                                size(cell * 0.7, px(1.)),
+                            ),
+                            false => Bounds::new(
+                                point(x(at) + cell / 2. - px(1.), middle - px(1.)),
+                                size(px(2.), px(2.)),
+                            ),
+                        };
+                        window.paint_quad(fill(mark, rgb(prepared.subtle)));
+                    }
+                }
                 for cursor in &drawn.row.cursors {
                     let start = x(cursor.range.start);
                     // At the end of a line a cursor is a column wide.
@@ -255,7 +305,9 @@ impl Element for TextArea {
                             fill(Bounds::from_corners(from, to), colour)
                         }
                     };
-                    window.paint_quad(quad);
+                    if !prepared.unlit {
+                        window.paint_quad(quad);
+                    }
                     if cursor.primary {
                         cursor_at = Some(block(start, end));
                     }
@@ -270,7 +322,10 @@ impl Element for TextArea {
             paint_line(composing, at.origin, height, window, cx);
         }
         if prepared.focused {
-            self.0.update(cx, |editor, _| editor.cursor = cursor_at);
+            self.0.update(cx, |editor, _| {
+                editor.cursor = cursor_at;
+                editor.painted();
+            });
         }
     }
 }

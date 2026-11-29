@@ -23,12 +23,12 @@ use vyne_protocol::{
 };
 use vyne_script::Runtime;
 
-use crate::files::{Cancel, FileStore, LocalFiles};
+use crate::files::{Cancel, DirectoryStamp, FileStore, LocalFiles};
 use crate::history;
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::recovery::{Copies, Recovery};
-use crate::view::{fit, style, view};
+use crate::view::{Wanted, fit, style, view};
 
 /// Whom every connection acts for. The socket lets in only the server's owner.
 const OWNER: u64 = 1;
@@ -48,6 +48,17 @@ const SENDING: Duration = Duration::from_secs(10);
 const LAST_COPIES: Duration = Duration::from_secs(10);
 /// The shortest time between rounds of copies.
 const SOONEST: Duration = Duration::from_millis(10);
+
+/// How long nothing has to come from any client for it to be a pause.
+const PAUSE: Duration = Duration::from_millis(500);
+/// How long a hook that follows typing may run, and how often that is looked at.
+const OVERRUN: Duration = Duration::from_secs(2);
+const WATCH: Duration = Duration::from_millis(250);
+
+/// How often watched directories are looked at.
+// shortcut: they are polled, which sees entries added, removed and renamed but not
+// files written to; use the system's notices when that is wanted.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// How often new answers are written to the history file, if they are saved.
 const HISTORY: Duration = Duration::from_secs(5);
@@ -113,6 +124,8 @@ enum Input {
     /// From the script runtime and the workers.
     Event(Event),
     Connected(ConnectionId, Box<Connection>),
+    /// The watched directories as they are now.
+    Looked(Vec<(PathBuf, Option<DirectoryStamp>)>),
     Request {
         connection: ConnectionId,
         /// Or why the frame could not be read, and its number if that could.
@@ -289,6 +302,9 @@ impl Connection {
 }
 
 /// A server that is running.
+/// How long a client has to say what its clipboard holds.
+const CLIPBOARD_PATIENCE: Duration = Duration::from_secs(1);
+
 /// How long the init file may run before it is stopped, so that one that never ends
 /// does not keep the server from serving.
 const INIT_LIMIT: Duration = Duration::from_secs(10);
@@ -428,6 +444,12 @@ struct Core {
     /// The searching under way.
     searches: BTreeMap<RequestId, Cancel>,
     connections: BTreeMap<ConnectionId, Connection>,
+    /// The watched directories as last seen.
+    stamps: BTreeMap<PathBuf, Option<DirectoryStamp>>,
+    /// When they are next to be looked at, if any are watched.
+    look: Option<Instant>,
+    /// Whether they are being looked at, which one that hangs never stops being.
+    looking: bool,
     /// For workers to report to.
     inputs: Sender<Input>,
     /// How many sessions there have been.
@@ -437,6 +459,8 @@ struct Core {
     leaving: Option<Box<dyn FnOnce() + Send>>,
     /// Whether a client with a session has left since this was last looked at.
     left: bool,
+    /// Whether a client has said something since this was last looked at.
+    heard: bool,
     stopping: bool,
 }
 
@@ -471,20 +495,28 @@ impl Core {
             searchers: BTreeMap::new(),
             searches: BTreeMap::new(),
             connections: BTreeMap::new(),
+            stamps: BTreeMap::new(),
+            look: None,
+            looking: false,
             inputs,
             sessions: 0,
             quit_when_alone: options.quit_when_alone,
             leaving: options.leaving,
             left: false,
+            heard: false,
             stopping: false,
         })
     }
 
     fn run(mut self, inputs: &Receiver<Input>) {
         let mut due = self.every.map(|every| Instant::now() + every);
+        // When what the clients are doing will count as paused.
+        let mut pause = None;
         while !self.stopping {
-            let first = match due {
-                Some(due) => inputs.recv_timeout(due.saturating_duration_since(Instant::now())),
+            let watch = self.runtime.hooks_running().then(|| Instant::now() + WATCH);
+            let look = self.look.filter(|_| !self.looking);
+            let first = match [due, pause, watch, look].into_iter().flatten().min() {
+                Some(wake) => inputs.recv_timeout(wake.saturating_duration_since(Instant::now())),
                 None => inputs.recv().map_err(RecvTimeoutError::from),
             };
             match first {
@@ -509,6 +541,18 @@ impl Core {
                 self.handle(Event::AutoSave);
                 due = Some(Instant::now() + every);
             }
+            if std::mem::take(&mut self.heard) {
+                pause = Some(Instant::now() + PAUSE);
+            }
+            if pause.is_some_and(|at| Instant::now() >= at) && !self.stopping {
+                pause = None;
+                self.handle(Event::Paused);
+            }
+            let due_now = |at| Instant::now() >= at;
+            if !self.looking && self.look.is_some_and(due_now) && !self.stopping {
+                self.look_at_directories();
+            }
+            self.runtime.stop_overdue(OVERRUN);
             // After the whole batch, so that a client taking another's place counts.
             if std::mem::take(&mut self.left) && !self.stopping && self.may_quit(None) {
                 self.stopping = true;
@@ -524,10 +568,12 @@ impl Core {
     }
 
     fn take(&mut self, input: Input) {
+        self.heard |= matches!(input, Input::Request { .. });
         match input {
             Input::Event(event) => {
                 if let Event::FileRead { request, .. }
                 | Event::FileFound { request, .. }
+                | Event::DirectoryFound { request, .. }
                 | Event::DirectoryListed { request, .. } = &event
                 {
                     self.reads.remove(request);
@@ -537,6 +583,7 @@ impl Core {
                 }
                 self.handle(event);
             }
+            Input::Looked(found) => self.looked(found),
             Input::Connected(id, connection) => {
                 self.connections.insert(id, *connection);
             }
@@ -608,6 +655,11 @@ impl Core {
                     session: SessionId(session),
                 });
             }
+            Request::Columns { window, columns } => self.handle(Event::Columns {
+                session: SessionId(session),
+                window: WindowId(window),
+                columns: usize::try_from(columns).unwrap_or(usize::MAX),
+            }),
             Request::Resize { rows } => self.handle(Event::Viewport {
                 session: SessionId(session),
                 rows: rows as usize,
@@ -621,6 +673,11 @@ impl Core {
                 window: window.map(WindowId),
                 lines,
                 offset,
+            }),
+            Request::Clipboard { id, text } => self.handle(Event::ClipboardRead {
+                session: SessionId(session),
+                request: RequestId(id),
+                text: text.ok_or_else(|| "The clipboard holds no text".to_owned()),
             }),
             input => match self.input(SessionId(session), input) {
                 Ok(event) => self.handle(event),
@@ -702,6 +759,7 @@ impl Core {
                 session: SessionId(session),
                 splits,
                 floats: draws.is_some_and(|found| found.capabilities.draws(FLOAT, 1)),
+                clipboard: draws.is_some_and(|found| found.capabilities.clipboard),
             });
         }
         let Some(connection) = self.connections.get_mut(&id) else {
@@ -800,6 +858,8 @@ impl Core {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
             Effect::ListDirectory { request, path } => self.list(request, path),
+            // At once, so that there is something to compare later changes with.
+            Effect::Watch => self.look = Some(Instant::now()),
             Effect::FindFile { request, path } => self.find(request, path),
             Effect::Search(job) => self.search(*job),
             Effect::CancelSearch { request } => {
@@ -856,7 +916,27 @@ impl Core {
                     self.close(id, Some(CloseReason::Detached));
                 }
             }
+            Effect::SetClipboard { session, text } => {
+                if let Some(id) = self.connection_of(session.0) {
+                    self.connections[&id]
+                        .outbox
+                        .push(ServerMessage::SetClipboard { text });
+                }
+            }
+            Effect::ReadClipboard { session, request } => self.read_clipboard(session, request),
             Effect::RunScript(call) => self.runtime.run(*call),
+            Effect::RunBeside(call) => self.runtime.run_beside(*call),
+            Effect::MatchLines {
+                request,
+                name,
+                lines,
+            } => self.runtime.match_lines(request, name, lines),
+            Effect::MatchStyle {
+                request,
+                name,
+                query,
+                candidates,
+            } => self.runtime.match_style(request, name, query, candidates),
             Effect::InterruptScript { ticket } => self.runtime.interrupt(ticket),
             Effect::Complete {
                 request,
@@ -889,11 +969,57 @@ impl Core {
             if cancel.is_cancelled() {
                 return;
             }
+            if let Some(path) = files.directory(&path) {
+                let event = Event::DirectoryFound { request, path };
+                let _ = inputs.send(Input::Event(event));
+                return;
+            }
             // Every read wanted is answered, even one that fails badly.
             let result = guarded(|| load(&*files, copies.as_deref(), &path, &cancel))
                 .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::FileRead { request, result }));
         });
+    }
+
+    /// Looks at the watched directories, off this thread.
+    fn look_at_directories(&mut self) {
+        let paths = self.editor.watched();
+        if paths.is_empty() {
+            self.stamps.clear();
+            self.look = None;
+            return;
+        }
+        self.look = None;
+        self.looking = true;
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.readers.submit(move || {
+            let found = guarded(|| {
+                let stamps = paths.into_iter().map(|path| {
+                    let stamp = files.directory_stamp(&path);
+                    (path, stamp)
+                });
+                stamps.collect()
+            });
+            let _ = inputs.send(Input::Looked(found.unwrap_or_default()));
+        });
+    }
+
+    /// Tells the editor of the directories that are not as they were.
+    fn looked(&mut self, found: Vec<(PathBuf, Option<DirectoryStamp>)>) {
+        self.looking = false;
+        // One asked for while this one was under way is not put off.
+        self.look.get_or_insert_with(|| Instant::now() + LOOK);
+        let before = std::mem::replace(&mut self.stamps, found.into_iter().collect());
+        let changed: Vec<PathBuf> = self
+            .stamps
+            .iter()
+            .filter(|&(path, stamp)| before.get(path).is_some_and(|was| was != stamp))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in changed {
+            self.handle(Event::DirectoryChanged { path });
+        }
     }
 
     /// Says what is at a path that is to be written to.
@@ -914,6 +1040,37 @@ impl Core {
             .unwrap_or_else(|| Err("looking at it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::FileFound { request, result }));
         });
+    }
+
+    /// Asks a session's client for its clipboard, and says it did not answer if it
+    /// has not in a while. A later answer is ignored by then.
+    fn read_clipboard(&mut self, session: SessionId, request: RequestId) {
+        let silent = move |why: &str| {
+            Input::Event(Event::ClipboardRead {
+                session,
+                request,
+                text: Err(why.to_owned()),
+            })
+        };
+        let Some(id) = self.connection_of(session.0) else {
+            let _ = self
+                .inputs
+                .send(silent("No client is there to read the clipboard"));
+            return;
+        };
+        let ask = ServerMessage::ReadClipboard { id: request.0 };
+        self.connections[&id].outbox.push(ask);
+        let inputs = self.inputs.clone();
+        let waiting = thread::Builder::new().name("vyne-clipboard".to_owned());
+        let spawned = waiting.spawn(move || {
+            thread::sleep(CLIPBOARD_PATIENCE);
+            let _ = inputs.send(silent("The clipboard did not answer"));
+        });
+        if spawned.is_err() {
+            let _ = self
+                .inputs
+                .send(silent("The clipboard cannot be waited for"));
+        }
     }
 
     fn list(&mut self, request: RequestId, path: PathBuf) {
@@ -1078,13 +1235,19 @@ impl Core {
 
     /// Sends each client its view, if it is not what the client has.
     fn show(&mut self) {
+        // The lines in sight that font lock procedures have not been asked about.
+        let mut wanted = Wanted::new();
         for connection in self.connections.values_mut() {
             let Some(session) = connection.session else {
                 continue;
             };
-            if let Some(now) = view(&self.editor, SessionId(session), connection.seen) {
+            let session = SessionId(session);
+            if let Some(now) = view(&self.editor, session, connection.seen, &mut wanted) {
                 connection.show(now);
             }
+        }
+        for (name, lines) in wanted {
+            self.handle(Event::MatchLines { name, lines });
         }
     }
 
@@ -1227,7 +1390,7 @@ mod tests {
         });
         assert_eq!(core.connections[&1].capabilities, capabilities);
 
-        let plain = view(&core.editor, SessionId(1), 1).unwrap();
+        let plain = view(&core.editor, SessionId(1), 1, &mut Wanted::new()).unwrap();
         let node = |kind: &str, children| {
             Element::Node(Node {
                 kind: kind.to_owned(),

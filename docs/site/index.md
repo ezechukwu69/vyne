@@ -17,6 +17,8 @@ development: it can be tried, but is not ready for daily work.
 - [Killing and yanking](killing.md): selecting, moving text, words and pages
 - [Going to a line](goto-line.md): moving by line number
 - [Writing to another file](write-file.md): saving under another name
+- [Directories](dired.md): listing, deleting, copying and renaming files
+- [The explorer](explorer.md): a folder as a tree at the side
 - [Scheme](scheme.md): how commands are written
 - [Configuring Vyne](configuration.md): the init file, trying code live, and fonts
 - [Changing Vyne while it runs](live.md): running Scheme to change the editor

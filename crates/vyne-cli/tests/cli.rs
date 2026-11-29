@@ -257,7 +257,8 @@ fn prompts_are_printed_once_their_candidates_are_read() {
     assert!(said.contains("z\u{fffd}[2J  line 1"), "{said}");
     assert!(!said.contains('\u{1b}'), "{said:?}");
     let directory = d.0.display();
-    let asked = format!("Find file: {directory}/  [1/");
+    // A directory in a file prompt has nothing selected: RET would open it.
+    let asked = format!("Find file: {directory}/  [0/");
     assert!(said.contains(&asked), "{said}");
     // Beside a file, its size and how long ago it was changed.
     let narrowed = format!("Find file: {directory}/oth  [1/1]\n> other  -- 6 B, just now\n");

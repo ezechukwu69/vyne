@@ -16,6 +16,12 @@ the code and output behind them.
 | [0009](0009-features-in-scheme.md) | Features are written in Scheme over Rust helpers | Boundary accepted (required by the project owner); execution design to be proven |
 | [0010](0010-state-between-keys.md) | State between keys lives in the core | Proposed; partly proven by the minibuffer |
 | [0011](0011-tasks.md) | Tasks are Scheme procedures on three threads of the one engine | Accepted for a first slice, with risks to review |
+| [0012](0012-api-stability.md) | Version 1 of the Scheme interface is stable, held by a list a test checks | Accepted (the owner left the terms to be chosen) |
+| [0013](0013-hooks.md) | The editor runs hooks by itself; those that would follow typing are not built | Accepted |
+| [0014](0014-directory-editor.md) | The directory editor: Rust changes the disk, Scheme draws and asks | Accepted |
+| [0015](0015-directory-explorer.md) | The directory explorer: a tree in a buffer, filtered by reading keys | Accepted |
+| [0016](0016-procedure-font-lock.md) | Font lock procedures are asked about single lines, beside typing | Accepted |
+| [0017](0017-wrapping.md) | The server wraps long lines, at the width the client reports | Accepted |
 
 ## Reproducing the evidence
 

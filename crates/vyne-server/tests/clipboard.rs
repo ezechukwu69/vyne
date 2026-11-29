@@ -1,0 +1,98 @@
+//! Kills and yanks as they reach the clipboard of a client that has one.
+
+mod common;
+
+use common::*;
+use vyne_protocol::*;
+
+fn with_clipboard(server: &vyne_server::Server) -> TestClient {
+    let capabilities = Capabilities {
+        clipboard: true,
+        ..Capabilities::default()
+    };
+    TestClient::declaring(server, Attach::New, capabilities).unwrap()
+}
+
+/// Presses `C-y` and gives the number the server asks for the clipboard by.
+fn yank(client: &mut TestClient) -> u64 {
+    client.press("C-y");
+    client.until(|client| !client.clipboard.is_empty());
+    match client.clipboard.remove(0) {
+        ServerMessage::ReadClipboard { id } => id,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn answer(client: &mut TestClient, id: u64, text: Option<&str>) {
+    let text = text.map(str::to_owned);
+    client.send(Request::Clipboard { id, text });
+    client.settle();
+}
+
+#[test]
+fn what_is_killed_goes_to_the_clipboard_and_a_yank_takes_what_it_holds() {
+    let server = server();
+    let mut a = with_clipboard(&server);
+    a.run("o n e C-a C-k");
+    a.until(|a| !a.clipboard.is_empty());
+    let sent = ServerMessage::SetClipboard {
+        text: "one".to_owned(),
+    };
+    assert_eq!(a.clipboard.remove(0), sent);
+
+    // Something else was copied outside the editor. What is typed meanwhile waits.
+    let id = yank(&mut a);
+    a.press("!");
+    answer(&mut a, id, Some("two\nthree"));
+    assert_eq!(a.text(), "two\nthree!");
+    // It is now the latest kill, behind it the editor's own.
+    a.run("RET");
+    let id = yank(&mut a);
+    answer(&mut a, id, Some("two\nthree"));
+    a.run("M-y");
+    assert_eq!(a.text(), "two\nthree!\none");
+    assert_eq!(a.clipboard, []);
+}
+
+#[test]
+fn a_yank_goes_on_without_a_clipboard_that_cannot_be_read_or_does_not_answer() {
+    let server = server();
+    let mut a = with_clipboard(&server);
+    a.run("o n e C-a C-k");
+    a.clipboard.clear();
+
+    let id = yank(&mut a);
+    answer(&mut a, id, None);
+    a.hear("yanking what was killed here");
+    assert_eq!(a.text(), "one");
+
+    let late = yank(&mut a);
+    a.hear("did not answer");
+    a.settle();
+    assert_eq!(a.text(), "oneone");
+    // An answer that comes too late says nothing.
+    answer(&mut a, late, Some("late"));
+    assert_eq!(a.text(), "oneone");
+
+    // Waiting can be given up.
+    let given_up = yank(&mut a);
+    a.run("C-g");
+    a.hear("Quit");
+    answer(&mut a, given_up, Some("late"));
+    a.run("x");
+    assert_eq!(a.text(), "oneonex");
+}
+
+#[test]
+fn a_client_without_a_clipboard_and_a_user_who_wants_none_are_asked_nothing() {
+    let server = server();
+    let mut plain = TestClient::new(&server);
+    plain.run("o n e C-a C-k C-y");
+    assert_eq!(plain.text(), "one");
+    assert_eq!(plain.clipboard, []);
+
+    let mut a = with_clipboard(&server);
+    a.run("M-: ( s e t - s e t t i n g ! SPC ' c l i p b o a r d SPC # f ) RET");
+    a.run("M-> C-a C-k C-y");
+    assert_eq!(a.clipboard, []);
+}

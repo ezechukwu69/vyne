@@ -65,6 +65,8 @@ pub struct TestClient {
     /// Messages and errors not yet looked at.
     pub said: Vec<String>,
     pub closed: Option<CloseReason>,
+    /// What has been asked of the clipboard and not yet looked at.
+    pub clipboard: Vec<ServerMessage>,
     sent: u64,
 }
 
@@ -86,6 +88,7 @@ impl TestClient {
             style: None,
             said: Vec::new(),
             closed: None,
+            clipboard: Vec::new(),
             // The greeting was the first.
             sent: 1,
         };
@@ -110,6 +113,9 @@ impl TestClient {
             Ok(ServerMessage::Style(style)) => self.style = Some(*style),
             Ok(ServerMessage::Error { text, .. }) => self.said.push(format!("error: {text}")),
             Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
+            Ok(
+                asked @ (ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. }),
+            ) => self.clipboard.push(asked),
             Ok(other) => panic!("{other:?}"),
             Err(ClientError::TimedOut) => return false,
             Err(error) => panic!("{error}"),

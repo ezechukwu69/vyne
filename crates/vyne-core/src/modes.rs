@@ -4,6 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::argument::ARGUMENT_KEYS;
+use crate::prompt::MINIBUFFER;
+use crate::search::SEARCH_KEYS;
+
 /// The hook run for a buffer that the user is saving, before it is written.
 pub const BEFORE_SAVE_HOOK: &str = "before-save-hook";
 
@@ -14,10 +18,80 @@ pub const FILE_SAVED_HOOK: &str = "file-saved-hook";
 /// The hook run for a buffer made for a file that was opened.
 pub const FILE_OPENED_HOOK: &str = "file-opened-hook";
 
-/// The hook run for a buffer when a mode is turned on in it.
+/// The hook run for a session when a client attaches.
+pub const SESSION_STARTED_HOOK: &str = "session-started-hook";
+
+/// The hook run for a session once the buffer its keyboard is on has changed.
+pub const BUFFER_SWITCHED_HOOK: &str = "buffer-switched-hook";
+
+/// The hook run for the session that killed a buffer.
+pub const BUFFER_KILLED_HOOK: &str = "buffer-killed-hook";
+
+/// Run after the text a session looks at has changed.
+pub const TEXT_CHANGED_HOOK: &str = "text-changed-hook";
+/// Run after a session's cursor has moved, or its window has turned to another buffer.
+pub const CURSOR_MOVED_HOOK: &str = "cursor-moved-hook";
+/// Run once a user who was doing something has paused.
+pub const IDLE_HOOK: &str = "idle-hook";
+/// Run after a command, with the name of the last one as its data.
+pub const POST_COMMAND_HOOK: &str = "post-command-hook";
+/// Run when a directory a shown buffer watches has changed, with the buffer's name
+/// and the directory.
+pub const DIRECTORY_CHANGED_HOOK: &str = "directory-changed-hook";
+/// Those that follow typing, and run beside it.
+pub(crate) const BESIDE: [&str; 4] = [
+    TEXT_CHANGED_HOOK,
+    CURSOR_MOVED_HOOK,
+    POST_COMMAND_HOOK,
+    IDLE_HOOK,
+];
+
+/// The hooks there are besides those of modes ([`mode_hook`] and [`exit_hook`]).
+pub const HOOKS: [&str; 11] = [
+    TEXT_CHANGED_HOOK,
+    CURSOR_MOVED_HOOK,
+    POST_COMMAND_HOOK,
+    IDLE_HOOK,
+    SESSION_STARTED_HOOK,
+    BUFFER_SWITCHED_HOOK,
+    BUFFER_KILLED_HOOK,
+    FILE_OPENED_HOOK,
+    BEFORE_SAVE_HOOK,
+    FILE_SAVED_HOOK,
+    DIRECTORY_CHANGED_HOOK,
+];
+
+/// A hook that is to run, with what it is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DueHook {
+    pub name: String,
+    pub data: Vec<String>,
+}
+
+impl DueHook {
+    pub(crate) fn plain(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            data: Vec::new(),
+        }
+    }
+}
+
+/// The hook run for a buffer when a mode is turned on in it, and for a session when
+/// it comes into an input mode.
 pub fn mode_hook(mode: &str) -> String {
     format!("{mode}-hook")
 }
+
+/// The hook run for a buffer when a mode is turned off in it, and for a session once
+/// it has left an input mode.
+pub fn exit_hook(mode: &str) -> String {
+    format!("{mode}-exit-hook")
+}
+
+/// The input modes there are: what a session's keys go to for a while, whatever buffer
+/// it is on. Each is named as its keymap is.
+pub const INPUT_MODES: [&str; 3] = [MINIBUFFER, SEARCH_KEYS, ARGUMENT_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeKind {
@@ -25,6 +99,8 @@ pub enum ModeKind {
     Major,
     /// Any number to a buffer, each on or off.
     Minor,
+    /// One of [`INPUT_MODES`], which the core puts a session in and takes it out of.
+    Input,
 }
 
 /// A mode as a script declares it. Its keys are those of the keymap of its name.
@@ -73,25 +149,34 @@ impl Modes {
         self.hooked.contains(hook)
     }
 
-    /// Makes this a buffer's major mode, and returns the hook that is then due.
-    pub(crate) fn set_major(&self, on: &mut BufferModes, name: &str) -> Result<String, String> {
+    /// Forgets that a script has anything to run for a hook, until it says so again.
+    pub(crate) fn unhook(&mut self, hook: &str) {
+        self.hooked.remove(hook);
+    }
+
+    /// Makes this a buffer's major mode, and returns the one it had, if another.
+    pub(crate) fn set_major(
+        &self,
+        on: &mut BufferModes,
+        name: &str,
+    ) -> Result<Option<String>, String> {
         match self.get(name) {
             Some(mode) if mode.kind == ModeKind::Major => {
-                on.major = Some(name.to_owned());
-                Ok(mode_hook(name))
+                let left = on.major.replace(name.to_owned());
+                Ok(left.filter(|left| left != name))
             }
             _ => Err(format!("no major mode named {name}")),
         }
     }
 
     /// Turns a minor mode on or off in a buffer, or the other way round from how it
-    /// is, and returns the hook that is then due, if it has been turned on.
+    /// is, and returns whether it has been turned on or off, if either.
     pub(crate) fn set_minor(
         &self,
         on: &mut BufferModes,
         name: &str,
         wanted: Option<bool>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<bool>, String> {
         let minor = self.get(name).filter(|mode| mode.kind == ModeKind::Minor);
         if minor.is_none() {
             return Err(format!("no minor mode named {name}"));
@@ -103,11 +188,10 @@ impl Modes {
         }
         if wanted {
             on.minor.insert(0, name.to_owned());
-            Ok(Some(mode_hook(name)))
         } else {
             on.minor.retain(|mode| mode != name);
-            Ok(None)
         }
+        Ok(Some(wanted))
     }
 
     /// Takes a declaration. Returns whether the mode some file gets may be different.

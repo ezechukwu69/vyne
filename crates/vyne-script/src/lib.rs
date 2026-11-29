@@ -4,6 +4,7 @@
 //! listed by [`Runtime::documentation`]. See `docs/features/scheme-runtime.md`.
 
 mod context;
+mod directories;
 mod documentation;
 mod helpers;
 mod host;
@@ -13,7 +14,7 @@ mod sources;
 mod style;
 mod tasks;
 
-pub use documentation::{Documentation, reference};
+pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.

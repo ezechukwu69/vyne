@@ -5775,6 +5775,7 @@ name = "vyne-script"
 version = "0.1.0"
 dependencies = [
  "log",
+ "rustix",
  "steel-core",
  "steel-parser",
  "vyne-core",
@@ -5786,6 +5787,7 @@ version = "0.1.0"
 dependencies = [
  "rustix",
  "serde",
+ "serde_json",
  "vyne-core",
  "vyne-protocol",
  "vyne-script",
