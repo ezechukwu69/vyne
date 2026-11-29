@@ -869,7 +869,8 @@ impl SteelThread {
             self.synchronizer.ctx.store(Some(ptr));
         }
 
-        let res = finish(self);
+        // A panic must not leave other threads with a pointer to this one.
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| finish(self)));
 
         if cfg!(feature = "sync") && self.safepoints_enabled {
             // Just block here until we're out - this only applies if we're not the main thread and
@@ -889,7 +890,7 @@ impl SteelThread {
             self.synchronizer.ctx.store(None);
         }
 
-        res
+        res.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     pub fn enter_safepoint_once(
@@ -905,7 +906,8 @@ impl SteelThread {
             self.synchronizer.ctx.store(Some(ptr));
         }
 
-        let res = finish(self);
+        // A panic must not leave other threads with a pointer to this one.
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| finish(self)));
 
         if cfg!(feature = "sync") && self.safepoints_enabled {
             // Just block here until we're out - this only applies if we're not the main thread and
@@ -925,7 +927,7 @@ impl SteelThread {
             self.synchronizer.ctx.store(None);
         }
 
-        res
+        res.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     pub fn with_interrupted(&mut self, interrupted: Arc<AtomicBool>) -> &mut Self {
