@@ -1,0 +1,17 @@
+# The user documentation as a website; see docs/features/documentation.md.
+[book]
+title = "Vyne"
+description = "An Emacs-style editor configured in Scheme"
+authors = ["Vyne contributors"]
+language = "en"
+src = "docs/site"
+
+[build]
+build-dir = "target/book"
+create-missing = false
+
+[output.html]
+site-url = "/vyne/"
+git-repository-url = "https://github.com/ezechukwu69/vyne"
+edit-url-template = "https://github.com/ezechukwu69/vyne/edit/main/{path}"
+no-section-label = true

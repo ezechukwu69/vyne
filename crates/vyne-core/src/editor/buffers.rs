@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use super::windows::WindowId;
 use super::{
     BufferId, Editor, Effect, MESSAGES, Read, RecoveryCopy, RequestId, SessionId, request_save,
 };
@@ -43,6 +44,7 @@ impl Editor {
         &mut self,
         session: SessionId,
         id: BufferId,
+        overwrite: bool,
         effects: &mut Vec<Effect>,
     ) {
         let Some(open) = self.buffers.get_mut(&id) else {
@@ -53,7 +55,7 @@ impl Editor {
             id,
             open,
             session,
-            false,
+            overwrite,
             &mut self.writes,
             &mut self.next_request,
             effects,
@@ -142,25 +144,40 @@ impl Editor {
                 // What its last command did, it did here.
                 state.last = None;
             }
+            let panels: Vec<WindowId> = state
+                .windows()
+                .map(|window| window.id)
+                .filter(|&window| state.edge_of(window).is_some())
+                .collect();
+            let popup = state.popup();
             for window in state.windows_mut() {
                 window.offsets.remove(&id);
                 // The views of the marks kept there went with the buffer.
                 window.rings.remove(&id);
                 window.previous.retain(|&earlier| earlier != id);
                 if window.buffer == id {
-                    if window.was_made_for(id) {
+                    let panel = panels.contains(&window.id);
+                    // A popup goes with its buffer, and a panel with nothing
+                    // earlier to show.
+                    let popup = popup == Some(window.id);
+                    if popup || window.was_made_for(id) || panel && window.previous.is_empty() {
                         made.push((session, window.id));
                     }
-                    showing.push((session, window.id, window.previous.clone()));
+                    let earlier = window.previous.clone();
+                    showing.push((session, window.id, panel, popup, earlier));
                 }
             }
         }
         let mut told = None;
-        for (session, window, earlier) in showing {
-            let next = self.replacement(&earlier);
-            self.in_window(session, window, |editor| editor.show(session, next));
+        for (session, window, panel, popup, earlier) in showing {
+            // A panel goes back to what it showed, wherever else that may be shown.
+            let next = match earlier.last().filter(|_| panel) {
+                Some(&earlier) => earlier,
+                None => self.replacement(&earlier),
+            };
+            self.in_window(session, window, |editor| editor.put(session, next));
             // A session is told once, however many of its windows showed it.
-            if session != killer && told.replace(session) != Some(session) {
+            if !popup && session != killer && told.replace(session) != Some(session) {
                 let next = &self.buffers[&next].name;
                 // Only the scratch buffer is followed by one of its own name.
                 let next = if *next == open.name {
@@ -176,6 +193,9 @@ impl Editor {
         // window being left.
         for (session, window) in made {
             self.close_one(session, window);
+        }
+        for state in self.sessions.values_mut() {
+            state.popups.forget(id);
         }
         // What waited for a search that has gone with the buffer.
         for session in searching {

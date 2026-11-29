@@ -8,33 +8,67 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{Event, SessionId};
+use vyne_core::{Candidate, Event, RequestId, SessionId};
 
+use crate::context::candidates;
 use crate::runtime::{Report, lock};
 
 /// The most threads that run tasks: the most the heap soak covers.
 const WORKERS: usize = 3;
-/// The most tasks that may be waiting or running.
+/// The most tasks of commands that may be waiting or running. Those that find a
+/// prompt's candidates do not count: there is at most one for each prompt.
 const MOST: usize = 100;
 
+/// What a task is for.
+enum Purpose {
+    /// A command started it, and another is given its result.
+    Command {
+        session: SessionId,
+        name: String,
+        command: String,
+    },
+    /// It finds a prompt's candidates.
+    Candidates(RequestId),
+}
+
 struct Task {
-    session: SessionId,
-    name: String,
-    /// The command that gets the result.
-    command: String,
+    purpose: Purpose,
     /// The worker running it, once one is.
     worker: Option<u64>,
+}
+
+impl Task {
+    /// What the list of tasks calls it, if it is in that list.
+    fn listed(&self) -> Option<&str> {
+        match &self.purpose {
+            Purpose::Command { name, .. } => Some(name),
+            Purpose::Candidates(_) => None,
+        }
+    }
 }
 
 #[derive(Default)]
 struct State {
     last_task: u64,
     last_worker: u64,
+    last_source: u64,
     tasks: BTreeMap<u64, Task>,
     /// Those ready to be run, the first to be taken first.
     queue: VecDeque<u64>,
     /// The workers that may take tasks. One no longer here is to end.
     workers: BTreeSet<u64>,
+}
+
+impl State {
+    fn add(&mut self, purpose: Purpose) -> u64 {
+        self.last_task += 1;
+        let task = Task {
+            purpose,
+            worker: None,
+        };
+        self.tasks.insert(self.last_task, task);
+        self.last_task
+    }
 }
 
 pub(crate) struct Tasks {
@@ -55,26 +89,28 @@ impl Tasks {
 
     fn new_task(&self, session: u64, name: String, command: String) -> Result<u64, String> {
         let mut state = lock(&self.state);
-        if state.tasks.len() >= MOST {
+        let counted = state.tasks.values().filter(|task| task.listed().is_some());
+        if counted.count() >= MOST {
             return Err(format!("there are {MOST} tasks already"));
         }
-        state.last_task += 1;
-        let id = state.last_task;
-        let task = Task {
-            session: SessionId(session),
+        let session = SessionId(session);
+        Ok(state.add(Purpose::Command {
+            session,
             name,
             command,
-            worker: None,
-        };
-        state.tasks.insert(id, task);
-        Ok(id)
+        }))
     }
 
     /// Queues a task, whose procedure Scheme has now put where a worker finds it.
     fn ready(&self, id: u64) {
         let mut state = lock(&self.state);
-        if state.tasks.contains_key(&id) {
-            state.queue.push_back(id);
+        if let Some(task) = state.tasks.get(&id) {
+            // Somebody is waiting to choose: before the work commands started.
+            if matches!(task.purpose, Purpose::Candidates(_)) {
+                state.queue.push_front(id);
+            } else {
+                state.queue.push_back(id);
+            }
             self.changed.notify_all();
         }
     }
@@ -107,14 +143,51 @@ impl Tasks {
         }
     }
 
+    /// Takes in the candidates a task found, unless it has been cancelled.
+    fn found(&self, id: u64, found: Vec<Candidate>) {
+        let task = lock(&self.state).tasks.remove(&id);
+        if let Some(Task {
+            purpose: Purpose::Candidates(request),
+            ..
+        }) = task
+        {
+            let result = Ok(found);
+            (self.report)(Event::Completed { request, result });
+        }
+    }
+
     /// Reports a task's end. Not under the lock.
     fn tell(&self, task: Task, result: Result<Vec<String>, String>) {
-        (self.report)(Event::TaskFinished {
-            session: task.session,
-            command: task.command,
-            name: task.name,
-            result,
+        (self.report)(match task.purpose {
+            Purpose::Command {
+                session,
+                name,
+                command,
+            } => Event::TaskFinished {
+                session,
+                command,
+                name,
+                result,
+            },
+            // Candidates are given by `found`: what ends here has none.
+            Purpose::Candidates(request) => Event::Completed {
+                request,
+                result: result.map(|_| Vec::new()),
+            },
         });
+    }
+
+    /// Drops the task finding the candidates asked for, as [`Tasks::cancel`] does.
+    fn cancel_candidates(&self, request: RequestId) -> Option<Option<u64>> {
+        let id = {
+            let state = lock(&self.state);
+            let mut tasks = state.tasks.iter();
+            tasks.find_map(|(&id, task)| match task.purpose {
+                Purpose::Candidates(asked) if asked == request => Some(id),
+                _ => None,
+            })
+        };
+        id.and_then(|id| self.cancel(id))
     }
 
     /// Drops a task. `None` if there is none of the number; otherwise the worker
@@ -239,6 +312,36 @@ pub(crate) fn register(engine: &mut Engine, tasks: &Arc<Tasks>) {
     engine.register_fn("%task-name", move |id: isize| {
         let state = lock(&theirs.state);
         let task = state.tasks.get(&unsigned(id));
-        task.map(|task| task.name.clone())
+        task.and_then(Task::listed).map(str::to_owned)
+    });
+    register_sources(engine, tasks);
+}
+
+/// The functions with which `tasks.scm` finds prompts' candidates.
+fn register_sources(engine: &mut Engine, tasks: &Arc<Tasks>) {
+    let theirs = Arc::clone(tasks);
+    // Counted here, so that an engine that replaces another gives no number twice.
+    engine.register_fn("%source-number!", move || {
+        let mut state = lock(&theirs.state);
+        state.last_source += 1;
+        signed(state.last_source)
+    });
+    let theirs = Arc::clone(tasks);
+    engine.register_fn("%source-task-new!", move |request: isize| {
+        let request = RequestId(unsigned(request));
+        signed(lock(&theirs.state).add(Purpose::Candidates(request)))
+    });
+    let theirs = Arc::clone(tasks);
+    engine.register_fn(
+        "%source-found!",
+        move |id: isize, found: Vec<Vec<String>>| {
+            theirs.found(unsigned(id), candidates(found)?);
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(tasks);
+    engine.register_fn("%source-task-cancel!", move |request: isize| {
+        let cancelled = theirs.cancel_candidates(RequestId(unsigned(request)));
+        cancelled.map(|worker| worker.map_or(0, signed))
     });
 }

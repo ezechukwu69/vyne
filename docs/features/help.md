@@ -6,7 +6,7 @@ Part of the plan's [M2](../../PLAN.md#m2--scheme-modes-and-keymaps). For users, 
 | Part | Where |
 |---|---|
 | The commands, pages and history | `vyne-script/src/help.scm` |
-| `command-documentation`, `command-names`, `key-bindings` | `vyne-script/src/context.rs` |
+| `command-documentation`, `command-names`, `key-bindings`, `keymap-bindings` | `vyne-script/src/context.rs` |
 | `function-documentation`, `function-names`, `setting-names` | `vyne-script/src/runtime.rs` |
 | Writing a buffer: `Action::SetText` | `vyne-core/src/editor.rs` |
 | Reading the next keys: `Action::ReadKey` | `vyne-core/src/editor.rs` |
@@ -23,7 +23,10 @@ three general things:
 - **Going back.** `show-previous-buffer!` shows what the window showed before.
 
 A script is told of every command: those offered to users in `ScriptCall::commands`, the
-rest in `others`, each with the keys that run it in the buffer's keymaps.
+rest in `others`, each with the keys that run it in the buffer's keymaps. It is also
+given every keymap but the global one (`ScriptCall::keymaps`), shared with the core and
+copied only when a key is bound, from which `describe-mode` lists a mode's keys. The
+modes it offers by name are those `prelude.scm` records as they are defined.
 
 Vyne's lists show a name and a line about it, and no more until an entry is chosen: the
 owner asked for this on 2026-11-29, in place of the help shown beside the list before.
@@ -42,8 +45,14 @@ view sends those in sight as highlights with the face `link`.
 
 Sources (`sources.rs`): the top-level forms of Vyne's Scheme and of the user's code that
 define something, kept by name; failing that, the method of a Rust helper, cut out of
-`context.rs`, which is built into the program. `show-documentation!` keeps up to 50 pages for `help-back` and `help-forward`.
-Prose is broken at 78 characters.
+`context.rs`, which is built into the program. A command that Vyne's Scheme only declares
+has its function in `vyne-core`'s `commands.rs` shown with the declaration. A user's
+definition has a file when the code was the init file (`Runtime::evaluate_file`) or the
+whole of a file's buffer. `definition-place` gives the file and line, and
+`help-open-source` opens it with `open-file!`, or for Vyne's own puts `vyne-source` in a
+read-only buffer, then `show-at-line!` (`Action::ShowAtLine`, which waits with the
+session for a file still being read). `show-documentation!` keeps up to 50 pages for
+`help-back` and `help-forward`. Prose is broken at 78 characters.
 
 ## At the cursor
 
@@ -58,9 +67,9 @@ shows it when it has nothing else to say. A running command is told the name
 
 ## Limits
 
-See the [user page](../site/help.md#limits). Also: Rust commands of the core have no Rust
-source shown, only the Scheme declaring them. User code's source is kept when evaluation
-succeeds as a whole.
+See the [user page](../site/help.md#limits). Also: user code's source is kept when
+evaluation succeeds as a whole. A Rust source is found by its text, in the three files
+built into the program (`helpers.rs`, `context.rs`, `vyne-core`'s `commands.rs`).
 
 ## Testing
 

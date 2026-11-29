@@ -186,7 +186,12 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
             let highlighted = window.highlights.iter().filter_map(|highlight| {
                 shown.mark(number, highlight.start, highlight.end, &highlight.face)
             });
-            let marks = selected.chain(highlighted).collect();
+            // Beneath the selections and what a search found.
+            let locked = window
+                .font_lock
+                .iter()
+                .filter_map(|locked| shown.mark(number, locked.start, locked.end, &locked.face));
+            let marks = locked.chain(selected).chain(highlighted).collect();
             let current = window.cursor.line == number;
             // The primary cursor is the window's, which is sent even when the
             // selections past a limit are not.
@@ -284,6 +289,8 @@ mod tests {
             focused: true,
             offset: 0,
             highlights: Vec::new(),
+            font_lock: Vec::new(),
+            settings: Default::default(),
             modes: Vec::new(),
         }
     }
@@ -293,6 +300,47 @@ mod tests {
             range,
             primary: true,
         }
+    }
+
+    #[test]
+    fn font_lock_marks_the_right_part_of_a_line_sent_in_part() {
+        let mut shown = window(0, &["a needle"], at(0, 100));
+        shown.lines[0].start = 100;
+        shown.font_lock = vec![Highlight {
+            start: at(0, 102),
+            end: at(0, 108),
+            face: "key".to_owned(),
+        }];
+        let rows = rows(&shown);
+        let marked = &rows[0].marks[0];
+        assert_eq!(&rows[0].text[marked.range.clone()], "needle");
+    }
+
+    #[test]
+    fn font_lock_lies_under_selections_and_what_a_search_found() {
+        let mut shown = window(0, &["one two"], at(0, 0));
+        let stretch = |from, to, face: &str| Highlight {
+            start: at(0, from),
+            end: at(0, to),
+            face: face.to_owned(),
+        };
+        shown.font_lock = vec![stretch(0, 7, "first"), stretch(4, 7, "second")];
+        shown.highlights = vec![stretch(4, 7, "isearch")];
+        shown.selections = vec![Selected {
+            anchor: at(0, 5),
+            head: at(0, 6),
+            primary: true,
+        }];
+        let rows = rows(&shown);
+        let faces: Vec<Vec<&str>> = segments(&rows[0])
+            .into_iter()
+            .map(|segment| segment.faces)
+            .collect();
+        // Each segment's faces are laid over one another in this order. The first is
+        // under the cursor.
+        assert_eq!(faces[1], ["first"]);
+        assert_eq!(faces[2], ["first", "second", "isearch"]);
+        assert_eq!(faces[3], ["first", "second", "selection", "isearch"]);
     }
 
     #[test]

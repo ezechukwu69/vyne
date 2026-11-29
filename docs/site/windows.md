@@ -14,6 +14,8 @@ that two buffers, or two places in one, are in sight at once.
 | `C-x 4 b` | Shows a buffer in another window and moves there |
 | `C-x 4 C-f`, `C-x 4 f` | Opens a file in another window and moves there |
 | `C-x 4 q` | Closes a window that a [rule](display-rules.md) made, or shows what this one showed before |
+| `C-x w p` | Puts the [popup](display-rules.md#popups) away, or brings it back |
+| `C-x w n` | Brings up the next popup |
 
 With an [argument](editing.md), `C-x o` moves that many windows on, and back if it is
 negative. The keys that open something in another window split this one if there is only one. A

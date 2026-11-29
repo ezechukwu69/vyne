@@ -79,6 +79,14 @@ impl Server {
                     }
                 }
                 Effect::CancelSearch { .. } => {}
+                Effect::Complete {
+                    request,
+                    source,
+                    input,
+                } => self.scripts.complete(request, source, input),
+                Effect::EndSource { source, pending } => self.scripts.end_source(source, pending),
+                Effect::RestoreAnswers { answers } => self.scripts.restore_answers(answers),
+                Effect::RestoreDefaults { defaults } => self.scripts.restore_defaults(defaults),
                 // So is looking at a path that is to be written to.
                 Effect::FindFile { request, path } => {
                     let exists = self.there.contains(&path);

@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::Server;
+use common::{A, Server};
 use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting, Theme};
 
 /// The faces Vyne has that the design does not, each with the design's face whose
@@ -323,4 +323,200 @@ fn there_are_only_so_many_themes_and_settings() {
     assert!(error.contains("1000 settings"), "{error}");
     s.eval(r#"(define-setting "s0" 2) (set-setting! "font-size" 15)"#)
         .unwrap();
+}
+
+#[test]
+fn a_face_can_look_the_same_in_every_theme() {
+    let mut s = Server::new();
+    let line = |s: &Server, theme| chosen(s, theme).faces.get("current-line").copied();
+    let (night, day) = (line(&s, DARK_THEME), line(&s, LIGHT_THEME));
+    s.eval(r##"(set-face! "current-line" "background" "#202830")"##)
+        .unwrap();
+    let mine = Face {
+        background: Some(0x20_2830),
+        ..Face::default()
+    };
+    assert_eq!(line(&s, DARK_THEME), Some(mine));
+    assert_eq!(line(&s, LIGHT_THEME), Some(mine));
+    // A theme declared afterwards has it too.
+    s.eval(r#"(define-theme "mine" "dark" (list)) (set-setting! "theme-dark" "mine")"#)
+        .unwrap();
+    assert_eq!(line(&s, DARK_THEME), Some(mine));
+    // With no attributes, each theme says again.
+    s.eval(r#"(set-face! "current-line") (set-setting! "theme-dark" "vyne-night")"#)
+        .unwrap();
+    assert_eq!(line(&s, DARK_THEME), night);
+    assert_eq!(line(&s, LIGHT_THEME), day);
+    for (code, why) in [
+        (r#"(set-face! "")"#, "needs a name"),
+        (r#"(set-face! "text" "foreground" "red")"#, "needs a colour"),
+        (r#"(set-face! "text" "blink")"#, "cannot have"),
+    ] {
+        let error = s.eval(code).expect_err(code);
+        assert!(error.contains(why), "{code}: {error}");
+    }
+}
+
+/// What font lock shows of the buffer the session is looking at: text and face.
+fn locked(s: &Server) -> Vec<(String, String)> {
+    let window = s.editor.session(A).unwrap().window();
+    let open = s.editor.buffer(window.buffer).unwrap();
+    let text = s.text();
+    let locks = s.editor.locks_of(open);
+    locks
+        .flat_map(|lock| {
+            let found = lock.found(&text);
+            found.map(|found| (text[found].to_owned(), lock.face.clone()))
+        })
+        .collect()
+}
+
+#[test]
+fn a_script_says_which_text_is_shown_in_which_face() {
+    let mut s = Server::new();
+    s.open(A, "/notes.txt", "TODO(ann) fix");
+    let pair = |text: &str, face: &str| (text.to_owned(), face.to_owned());
+    s.eval(
+        r##"(define-face "todo" "foreground" "#e5c07b" "bold")
+           (font-lock! "todo" (list "any") "TODO" "todo")
+           (font-lock! "who" (list "mode" "text-mode") "TODO\\((\\w+)\\)" "key" 1)"##,
+    )
+    .unwrap();
+    assert_eq!(locked(&s), [pair("TODO", "todo"), pair("ann", "key")]);
+    // The themes have the new face, and can give it another look.
+    let face = |s: &Server| chosen(s, DARK_THEME).faces.get("todo").copied();
+    assert_eq!(face(&s).and_then(|face| face.foreground), Some(0xe5_c07b));
+    s.eval(
+        r##"(define-theme "mine" "dark" (list (list "todo" "foreground" "#ff0000")))
+           (set-setting! "theme-dark" "mine")"##,
+    )
+    .unwrap();
+    assert_eq!(face(&s).and_then(|face| face.foreground), Some(0xff_0000));
+    // A rule of the same name replaces one, and is drawn over the rest.
+    s.eval(r#"(font-lock! "todo" (list "buffer" "notes.txt") "fix" "todo")"#)
+        .unwrap();
+    assert_eq!(locked(&s), [pair("ann", "key"), pair("fix", "todo")]);
+    s.eval(r#"(remove-font-lock! "who") (font-lock! "todo" (list "buffer" "other") "fix" "todo")"#)
+        .unwrap();
+    assert!(locked(&s).is_empty());
+    for (code, why) in [
+        (r#"(font-lock! "" (list "any") "a" "todo")"#, "needs a name"),
+        (
+            r#"(font-lock! "a" (list "any") "a" "nowhere")"#,
+            "define-face",
+        ),
+        (r#"(font-lock! "a" (list "any") "(" "todo")"#, "unclosed"),
+        (
+            r#"(font-lock! "a" (list "any") "a" "todo" 2)"#,
+            "no group 2",
+        ),
+        (
+            r#"(font-lock! "a" (list "any") "a" "todo" -1)"#,
+            "no group -1",
+        ),
+        (r#"(font-lock! "a" "any" "a" "todo")"#, "which buffers"),
+        (
+            r#"(font-lock! "a" (list "predicate") "a" "todo")"#,
+            "procedures",
+        ),
+        (r#"(font-lock! "a" (list "files") "a" "todo")"#, "files"),
+        (r#"(define-face "")"#, "needs a name"),
+    ] {
+        let error = s.eval(code).expect_err(code);
+        assert!(error.contains(why), "{code}: {error}");
+    }
+    assert!(locked(&s).is_empty());
+}
+
+#[test]
+fn a_face_can_have_a_weight() {
+    let mut s = Server::new();
+    s.eval(r#"(define-face "thin" "weight" "300" "italic")"#)
+        .unwrap();
+    let face = chosen(&s, DARK_THEME).faces["thin"];
+    assert_eq!((face.weight, face.italic), (Some(300), true));
+    for written in ["99", "901", "light", ""] {
+        let code = format!(r#"(define-face "thin" "weight" "{written}")"#);
+        let error = s.eval(&code).expect_err(&code);
+        assert!(error.contains("from 100 to 900"), "{code}: {error}");
+    }
+    let error = s.eval(r#"(define-face "thin" "weight")"#).unwrap_err();
+    assert!(error.contains("from 100 to 900"), "{error}");
+}
+
+#[test]
+fn a_setting_can_differ_by_mode_and_buffer() {
+    let mut s = Server::new();
+    s.open(A, "/notes.txt", "x");
+    let own = |s: &Server| {
+        let window = s.editor.session(A).unwrap().window();
+        let open = s.editor.buffer(window.buffer).unwrap();
+        let own = s.editor.local_settings(open);
+        own.into_iter()
+            .map(|(name, value)| (name.to_owned(), value.clone()))
+            .collect::<Vec<_>>()
+    };
+    let text = |name: &str, value: &str| (name.to_owned(), Setting::Text(value.to_owned()));
+    assert!(own(&s).is_empty());
+    let set = |s: &mut Server, whose: &str, value: &str| {
+        let code = format!(r#"(set-setting-for! (list {whose}) "line-numbers" "{value}")"#);
+        s.eval(&code).unwrap();
+    };
+    // The kind of rule counts first, whatever the order they are declared in.
+    set(&mut s, r#""buffer" "notes.txt""#, "relative");
+    set(&mut s, r#""mode" "text-mode""#, "off");
+    assert_eq!(own(&s), [text("line-numbers", "relative")]);
+    s.eval(r#"(unset-setting-for! (list "buffer" "notes.txt") "line-numbers")"#)
+        .unwrap();
+    assert_eq!(own(&s), [text("line-numbers", "off")]);
+    // A minor mode counts before the major one, the major one before a pattern.
+    set(&mut s, r#""pattern" "txt$""#, "absolute");
+    assert_eq!(own(&s), [text("line-numbers", "off")]);
+    s.eval(r#"(define-minor-mode "quiet-mode" "Quiet" "Say little.")"#)
+        .unwrap();
+    set(&mut s, r#""mode" "quiet-mode""#, "relative");
+    assert_eq!(own(&s), [text("line-numbers", "off")]);
+    s.run("M-x q u i e t - m o d e RET");
+    set(&mut s, r#""mode" "text-mode""#, "off");
+    assert_eq!(own(&s), [text("line-numbers", "relative")]);
+    s.eval(r#"(unset-setting-for! (list "mode" "quiet-mode") "line-numbers")"#)
+        .unwrap();
+    // Of two alike, the later, and each setting by its own rules.
+    set(&mut s, r#""pattern" "^notes""#, "relative");
+    s.eval(r#"(unset-setting-for! (list "mode" "text-mode") "line-numbers")"#)
+        .unwrap();
+    assert_eq!(own(&s), [text("line-numbers", "relative")]);
+    s.eval(r#"(set-setting-for! (list "mode" "text-mode") "cursorline-unfocused" #t)"#)
+        .unwrap();
+    let both = [
+        ("cursorline-unfocused".to_owned(), Setting::Bool(true)),
+        text("line-numbers", "relative"),
+    ];
+    assert_eq!(own(&s), both);
+    for (code, why) in [
+        (
+            r#"(set-setting-for! (list "mode" "text-mode") "font-size" 20)"#,
+            "the same in every buffer",
+        ),
+        (
+            r#"(set-setting-for! (list "mode" "text-mode") "line-numbers" #f)"#,
+            "takes a string",
+        ),
+        (
+            r#"(set-setting-for! (list "any" "") "line-numbers" "off")"#,
+            "not any",
+        ),
+        (
+            r#"(set-setting-for! (list "mode") "line-numbers" "off")"#,
+            "which buffers",
+        ),
+        (
+            r#"(set-setting-for! (list "pattern" "(") "line-numbers" "off")"#,
+            "unclosed",
+        ),
+    ] {
+        let error = s.eval(code).expect_err(code);
+        assert!(error.contains(why), "{code}: {error}");
+    }
+    assert_eq!(own(&s), both);
 }

@@ -1158,3 +1158,92 @@ fn a_candidate_clicked_is_chosen_wherever_it_has_come_to() {
         ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
     }
 }
+
+/// The question put to a source among the effects: its request and the input.
+fn question_of(effects: &[Effect]) -> Option<(RequestId, String)> {
+    let mut found = effects.iter().filter_map(|effect| match effect {
+        Effect::Complete {
+            request,
+            source: 7,
+            input,
+        } => Some((*request, input.clone())),
+        _ => None,
+    });
+    let question = found.next();
+    assert!(found.next().is_none(), "{effects:?}");
+    question
+}
+
+fn answered(request: RequestId, texts: &[&str]) -> Event {
+    let Candidates::Listed(candidates) = listed(texts) else {
+        unreachable!("listed gives a list");
+    };
+    Event::Completed {
+        request,
+        result: Ok(candidates),
+    }
+}
+
+#[test]
+fn a_source_is_asked_one_question_at_a_time_and_its_candidates_are_shown_as_given() {
+    let mut e = asking();
+    let effects = ask(&mut e, A, Candidates::Source(7), "");
+    let (first, input) = question_of(&effects).unwrap();
+    assert_eq!(input, "");
+    assert!(prompt(&e, A).is_loading());
+
+    // Typing does not wait, nor ask again while a question is unanswered.
+    let key = Key::sequence("x").unwrap()[0];
+    let effects = e.handle(Event::Key { session: A, key });
+    assert_eq!(question_of(&effects), None);
+    assert_eq!(prompt(&e, A).input(), "x");
+
+    // The answer for the earlier input is shown, though none holds the input, and
+    // the input as it now is gets asked about.
+    let effects = e.handle(answered(first, &["undo", "redo"]));
+    assert_eq!(shown(&e, A), ["undo", "redo"]);
+    let (second, input) = question_of(&effects).unwrap();
+    assert_eq!(input, "x");
+
+    // What was found for another input cannot be chosen.
+    let effects = press(&mut e, A, "RET");
+    assert!(said(&effects, A, "Still looking for candidates"));
+    assert!(!ran_a_script(&effects) && !closed(&e, A));
+
+    // The candidate moved to stays selected as the next ones arrive.
+    press(&mut e, A, "C-n");
+    let effects = e.handle(answered(second, &["undo", "save", "redo"]));
+    assert_eq!(question_of(&effects), None);
+    assert!(!prompt(&e, A).is_loading());
+    assert_eq!(prompt(&e, A).selected(), Some(2));
+    // An answer nobody waits for is dropped.
+    e.handle(answered(first, &["late"]));
+    assert_eq!(shown(&e, A), ["undo", "save", "redo"]);
+
+    let call = call_of(&press(&mut e, A, "RET"));
+    assert_eq!(call.answer.as_deref(), Some("redo"));
+}
+
+#[test]
+fn a_source_is_told_when_its_prompt_closes_and_a_failure_is_said() {
+    let mut e = asking();
+    let (request, _) = question_of(&ask(&mut e, A, Candidates::Source(7), "")).unwrap();
+    let ended = |effects: &[Effect], pending| {
+        effects.iter().any(
+            |effect| matches!(effect, Effect::EndSource { source: 7, pending: p } if *p == pending),
+        )
+    };
+    assert!(ended(&press(&mut e, A, "C-g"), Some(request)));
+    assert!(e.handle(answered(request, &["late"])).is_empty());
+
+    let (request, _) = question_of(&ask(&mut e, A, Candidates::Source(7), "")).unwrap();
+    let effects = e.handle(Event::Completed {
+        request,
+        result: Err("no such thing".to_owned()),
+    });
+    assert!(said(&effects, A, "cannot find candidates: no such thing"));
+    // It is not asked about the same input again.
+    assert_eq!(question_of(&effects), None);
+    assert!(said(&press(&mut e, A, "RET"), A, "No match"));
+    assert!(ended(&press(&mut e, A, "C-g"), None));
+}

@@ -212,8 +212,7 @@
 
 ;; Commands that ask something run again with the answer.
 
-;; The commands chosen in M-x, latest first, which it offers first.
-(define %recent-commands '())
+;; How many of the commands chosen lately M-x offers first.
 (define %recent-count 20)
 
 (define (%without name names)
@@ -242,11 +241,13 @@
 ;; The commands there are, those chosen lately first.
 (define (%command-menu cx)
   (define commands (command-list cx))
+  (define chosen
+    (%first-of (%past-answers "execute-extended-command") %recent-count))
   (define recent
     (filter (lambda (found) found)
-            (map (lambda (name) (assoc name commands)) %recent-commands)))
+            (map (lambda (name) (assoc name commands)) chosen)))
   (define rest
-    (filter (lambda (command) (not (member (car command) %recent-commands))) commands))
+    (filter (lambda (command) (not (member (car command) chosen))) commands))
   (map (lambda (command) (%annotated cx command)) (append recent rest)))
 
 (define-command "execute-extended-command" "commands"
@@ -255,10 +256,7 @@
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (if chosen
-        (begin
-          (set! %recent-commands
-                (%first-of (cons chosen (%without chosen %recent-commands)) %recent-count))
-          (run-command! cx chosen))
+        (run-command! cx chosen)
         (prompt! cx "M-x " "execute-extended-command" (%command-menu cx)))))
 (bind-key "M-x" "execute-extended-command")
 
@@ -385,6 +383,18 @@
   "C-x 3 C-x 4 q"
   (lambda (cx) (quit-window! cx)))
 (bind-key "C-x 4 q" "quit-window")
+
+(define-command "toggle-popup" "windows"
+  "Put the popup away, or bring back the one up last. Its buffer is kept."
+  "C-x w p"
+  (lambda (cx) (toggle-popup! cx)))
+(bind-key "C-x w p" "toggle-popup")
+
+(define-command "next-popup" "windows"
+  "Bring up the next of the buffers that have been popups."
+  "C-x w n"
+  (lambda (cx) (next-popup! cx)))
+(bind-key "C-x w n" "next-popup")
 
 (define-command "switch-to-buffer-other-window" "windows"
   "Show a buffer chosen by name in another window, and move the keyboard there."
@@ -602,6 +612,36 @@
              (message! cx (string-append "Matching: " next))]
       [else (message! cx "Not in a prompt")])))
 (bind-key-in "minibuffer" "C-c C-s" "minibuffer-cycle-matching")
+
+(define-command "minibuffer-toggle-history-order" "prompts"
+  "List the choices you made before first, latest first, or return to the usual order."
+  "C-x b C-c C-o C-g"
+  (lambda (cx)
+    (cond
+      [(prompt-command cx)
+       (define on (not (history-order cx)))
+       (set-history-order! cx on)
+       (message! cx (if on "Order: recently used first" "Order: usual"))]
+      [else (message! cx "Not in a prompt")])))
+(bind-key-in "minibuffer" "C-c C-o" "minibuffer-toggle-history-order")
+
+(define-command "forget-history" "commands"
+  "Forget the answers given to prompts, those saved between runs too."
+  "M-x f o r g e t - h i s t o r y RET"
+  (lambda (cx)
+    (%forget-answers!)
+    (%forget-history! cx)
+    (message! cx "History forgotten")))
+
+(define-command "history-order-mode" "appearance"
+  "Turn on or off listing recently used choices first in every prompt."
+  "M-x h i s t o r y - o r d e r - m o d e RET"
+  (lambda (cx)
+    (define on (not (setting "history-order")))
+    (set-setting! "history-order" on)
+    (message! cx (if on
+                     "Prompts list recently used choices first"
+                     "Prompts list choices in their usual order"))))
 
 (define-command "minibuffer-export" "prompts"
   "Close the prompt and show the candidates that match in a buffer, one to a line."

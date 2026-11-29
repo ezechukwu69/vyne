@@ -218,7 +218,7 @@ Example:
 (kill-buffer! cx id)
 ```
 
-Close the buffer of a number after the command's edits, with its other requests about buffers in the order made. Windows showing it show another. A buffer with a file and unsaved changes is kept, with a message; one being written is closed once that is done; *messages* is never closed, and a new empty *scratch* takes the place of a closed one. A number no buffer had when the command began is an error.
+Close the buffer of a number after the command's edits, with its other requests about buffers in the order made. Windows showing it show another. A buffer with a file and unsaved changes is kept, with a message; one being written is closed once that is done; \*messages\* is never closed, and a new empty \*scratch\* takes the place of a closed one. A number no buffer had when the command began is an error.
 
 Example:
 
@@ -344,7 +344,7 @@ Example:
 (set-buffer-text! cx name text)
 ```
 
-Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or *messages* is refused with a message.
+Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or \*messages\* is refused with a message.
 
 Example:
 

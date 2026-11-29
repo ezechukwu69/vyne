@@ -58,6 +58,20 @@ Example:
 (last-command-recentered cx)
 ```
 
+## `next-popup!`
+
+```scheme
+(next-popup! cx)
+```
+
+Bring up the popup after the one up, in the order they first came up and around from the last, and give it the keyboard. With none up, bring up the one up last.
+
+Example:
+
+```scheme
+(next-popup! cx)
+```
+
 ## `other-window!`
 
 ```scheme
@@ -140,6 +154,20 @@ Example:
 
 ```scheme
 (split-window! cx "right")
+```
+
+## `toggle-popup!`
+
+```scheme
+(toggle-popup! cx)
+```
+
+Put the popup up or away after the command ends, keeping its buffer. One brought up is the one up last, and takes the keyboard. Buffers become popups by display rules: see display-rule!. With none there is a message.
+
+Example:
+
+```scheme
+(toggle-popup! cx)
 ```
 
 ## `use-other-window!`

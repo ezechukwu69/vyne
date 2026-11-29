@@ -7,7 +7,10 @@ use std::sync::Arc;
 use steel::rvals::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{Face, Setting, StyleChange, Theme};
+use vyne_core::{
+    BufferMatch, Face, LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey, Setting, StyleChange,
+    Theme,
+};
 
 use crate::runtime::{Declared, Shared, lock};
 
@@ -33,10 +36,43 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
                 return Err(format!("there are {THEMES} themes, which is the most"));
             }
             declared.themes.insert(theme.name.clone());
+            declared.face_names.extend(theme.faces.keys().cloned());
             declared.styles.push(StyleChange::Theme(theme));
             Ok::<(), String>(())
         },
     );
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%set-face!", move |name: String, parts: Vec<String>| {
+        named("face", &name)?;
+        let plain = parts.is_empty();
+        let face = face(&name, parts)?;
+        let mut declared = lock(&theirs);
+        if plain {
+            declared.faces.remove(&name);
+        } else if declared.faces.len() >= FACES && !declared.faces.contains(&name) {
+            return Err(format!("{FACES} faces can be set, which is the most"));
+        } else {
+            declared.faces.insert(name.clone());
+            declared.face_names.insert(name.clone());
+        }
+        let face = (!plain).then_some(face);
+        declared.styles.push(StyleChange::Face { name, face });
+        Ok::<(), String>(())
+    });
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%define-face!", move |name: String, parts: Vec<String>| {
+        named("face", &name)?;
+        let face = face(&name, parts)?;
+        let mut declared = lock(&theirs);
+        if declared.face_names.len() >= FACES && !declared.face_names.contains(&name) {
+            return Err(format!("there are {FACES} faces, which is the most"));
+        }
+        declared.face_names.insert(name.clone());
+        declared
+            .styles
+            .push(StyleChange::DefaultFace { name, face });
+        Ok::<(), String>(())
+    });
     let theirs = Arc::clone(declared);
     engine.register_fn("%define-setting!", move |name: String, value: SteelVal| {
         let value = setting(&name, value)?;
@@ -51,16 +87,43 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
     engine.register_fn("%set-setting!", move |name: String, value: SteelVal| {
         let value = setting(&name, value)?;
         let mut declared = lock(&theirs);
-        let Some(present) = declared.settings.get(&name) else {
-            return Err(format!("there is no setting {name}"));
-        };
-        let (wanted, given) = (kind(present), kind(&value));
-        if wanted != given {
-            return Err(format!("{name} takes {wanted}, not {given}"));
-        }
+        suits(&declared, &name, &value)?;
         change(&mut declared, name, value);
         Ok::<(), String>(())
     });
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%set-local-setting!",
+        move |kind: String, value: String, name: String, to: SteelVal| {
+            let to = setting(&name, to)?;
+            let (key, buffers) = local(kind, value, name)?;
+            let mut declared = lock(&theirs);
+            suits(&declared, &key.name, &to)?;
+            if declared.local_keys.len() >= LOCAL_SETTINGS && !declared.local_keys.contains(&key) {
+                return Err(format!(
+                    "there are {LOCAL_SETTINGS} settings for buffers, which is the most"
+                ));
+            }
+            declared.local_keys.insert(key.clone());
+            declared.locals.push(LocalChange::Set {
+                key,
+                buffers,
+                value: to,
+            });
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%unset-local-setting!",
+        move |kind: String, value: String, name: String| {
+            let (key, _) = local(kind, value, name)?;
+            let mut declared = lock(&theirs);
+            declared.local_keys.remove(&key);
+            declared.locals.push(LocalChange::Unset(key));
+            Ok::<(), String>(())
+        },
+    );
     let theirs = Arc::clone(declared);
     engine.register_fn("%setting", move |name: String| {
         match lock(&theirs).settings.get(&name) {
@@ -72,6 +135,35 @@ pub(crate) fn register(engine: &mut Engine, declared: &Shared<Declared>) {
             None => Err(format!("there is no setting {name}")),
         }
     });
+}
+
+/// Whether there is a setting of this name that holds such a value.
+fn suits(declared: &Declared, name: &str, value: &Setting) -> Result<(), String> {
+    let Some(present) = declared.settings.get(name) else {
+        return Err(format!("there is no setting {name}"));
+    };
+    let (wanted, given) = (kind(present), kind(value));
+    if wanted != given {
+        return Err(format!("{name} takes {wanted}, not {given}"));
+    }
+    Ok(())
+}
+
+/// What tells a setting's rule for some buffers from others, and which those are.
+fn local(kind: String, value: String, name: String) -> Result<(LocalKey, BufferMatch), String> {
+    if !LOCAL_NAMES.contains(&name.as_str()) {
+        let those = LOCAL_NAMES.join(", ");
+        return Err(format!(
+            "{name} is the same in every buffer; those that can differ are {those}"
+        ));
+    }
+    if !matches!(kind.as_str(), "name" | "mode" | "pattern") {
+        return Err(format!(
+            "a setting differs by buffer, mode or pattern, not {kind}"
+        ));
+    }
+    let buffers = BufferMatch::written(&kind, &value)?;
+    Ok((LocalKey { kind, value, name }, buffers))
 }
 
 /// Keeps a setting's value, and tells the core of it.
@@ -109,8 +201,8 @@ fn setting(name: &str, value: SteelVal) -> Result<Setting, String> {
 }
 
 /// A theme from faces written as lists: a name, then `"foreground"` or
-/// `"background"` each followed by a colour, and any of `"bold"`, `"italic"` and
-/// `"underline"`.
+/// `"background"` each followed by a colour, `"weight"` followed by a number, and any
+/// of `"bold"`, `"italic"` and `"underline"`.
 fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Theme, String> {
     named("theme", &name)?;
     let dark = match appearance {
@@ -128,17 +220,7 @@ fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Them
         let mut parts = parts.into_iter();
         let face_name = parts.next().unwrap_or_default();
         named("face", &face_name)?;
-        let mut face = Face::default();
-        while let Some(part) = parts.next() {
-            match part.as_str() {
-                "foreground" => face.foreground = Some(colour(&face_name, parts.next())?),
-                "background" => face.background = Some(colour(&face_name, parts.next())?),
-                "bold" => face.bold = true,
-                "italic" => face.italic = true,
-                "underline" => face.underline = true,
-                other => return Err(format!("face {face_name} cannot have \"{other}\"")),
-            }
-        }
+        let face = face(&face_name, parts.collect())?;
         if read.insert(face_name.clone(), face).is_some() {
             return Err(format!("face {face_name} is there twice"));
         }
@@ -148,6 +230,33 @@ fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Them
         dark,
         faces: read,
     })
+}
+
+/// A face from its attributes, as [`theme`] takes them.
+fn face(name: &str, parts: Vec<String>) -> Result<Face, String> {
+    let mut parts = parts.into_iter();
+    let mut face = Face::default();
+    while let Some(part) = parts.next() {
+        match part.as_str() {
+            "foreground" => face.foreground = Some(colour(name, parts.next())?),
+            "background" => face.background = Some(colour(name, parts.next())?),
+            "bold" => face.bold = true,
+            "italic" => face.italic = true,
+            "underline" => face.underline = true,
+            "weight" => face.weight = Some(weight(name, parts.next())?),
+            other => return Err(format!("face {name} cannot have \"{other}\"")),
+        }
+    }
+    Ok(face)
+}
+
+/// A weight written as a number from 100 to 900.
+fn weight(face: &str, written: Option<String>) -> Result<u16, String> {
+    let written = written.unwrap_or_default();
+    let number = written.parse().ok();
+    number
+        .filter(|weight| (100..=900).contains(weight))
+        .ok_or_else(|| format!("face {face} needs a weight from 100 to 900, not \"{written}\""))
 }
 
 /// A colour written `#rrggbb`.

@@ -14,6 +14,9 @@ use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
 
+/// This file's text, which help shows to those who ask where a command is defined.
+pub const SOURCE: &str = include_str!("commands.rs");
+
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).

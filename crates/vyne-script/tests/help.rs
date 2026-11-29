@@ -225,3 +225,87 @@ fn every_setting_is_described() {
         s.text()
     );
 }
+
+#[test]
+fn a_mode_s_keys_are_listed_with_it_and_for_a_mode_chosen_by_name() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define-minor-mode "focus-mode" "Focus" "Keep to the task.")
+           (bind-key-in "focus-mode" "C-c f" "undo")
+           (define-minor-mode "quiet-mode" "Quiet" "Say less.")
+           (bind-key "C-t" "focus-mode")"#,
+    )
+    .unwrap();
+    s.run("C-t C-h m");
+    let page = s.text();
+    // Each mode with its own keys, the minor ones after the major.
+    let major = page.find("  scheme-mode\n").expect(&page);
+    let evaluates = page
+        .find("      C-c C-c        eval-buffer\n")
+        .expect(&page);
+    let minor = page.find("  focus-mode\n").expect(&page);
+    let undoes = page.find("      C-c f          undo\n").expect(&page);
+    assert!(
+        major < evaluates && evaluates < minor && minor < undoes,
+        "{page}"
+    );
+    assert!(!page.contains("C-x C-s"), "{page}");
+
+    // After C-u, any mode, on or not.
+    s.run("q C-u C-h m q u i e t RET");
+    let page = s.text();
+    assert!(page.starts_with("quiet-mode is a minor mode."), "{page}");
+    assert!(page.contains("Say less."), "{page}");
+    assert!(page.contains("Binds no keys of its own."), "{page}");
+    s.run("q C-u C-h m h e l p - m o d e RET");
+    let page = s.text();
+    assert!(page.starts_with("help-mode is a major mode."), "{page}");
+    assert!(page.contains("      q              help-quit\n"), "{page}");
+}
+
+/// The text from the cursor to the end of its line.
+fn from_cursor(s: &Server) -> String {
+    let (_, head) = s.selection()[0];
+    let text = s.text();
+    text[head..].lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_definition_is_opened_at_its_line() {
+    let mut s = Server::new();
+    // Vyne's own Scheme opens as a copy, with the cursor where the definition begins.
+    s.run("C-h x u n d o RET s o");
+    assert_eq!(shown(&s), "*source: commands.scm*");
+    assert!(
+        from_cursor(&s).starts_with("(define-command \"undo\""),
+        "{}",
+        from_cursor(&s)
+    );
+    // A command the core runs is shown with its Rust, which is what opens.
+    s.run("C-x b * s c r a t c h * RET");
+    s.run("C-h x f o r w a r d - c h a r RET s");
+    let page = s.text();
+    assert!(
+        page.contains("Its Rust, in vyne-core/src/commands.rs"),
+        "{page}"
+    );
+    s.run("o");
+    assert_eq!(shown(&s), "*source: commands.rs*");
+    assert!(
+        from_cursor(&s).starts_with("fn forward_char("),
+        "{}",
+        from_cursor(&s)
+    );
+    // What was only evaluated is in no file.
+    s.run("C-x b * s c r a t c h * RET");
+    s.eval("(define-documented (twice x) \"user\" \"Double.\" \"(twice 2)\" (* 2 x))")
+        .unwrap();
+    s.run("C-h f t w i c e RET s o");
+    assert!(
+        s.said
+            .iter()
+            .any(|(_, said)| said == "No file to open for twice"),
+        "{:?}",
+        s.said
+    );
+}

@@ -5,8 +5,10 @@
 //! the answer comes back as [`Event::ScriptDone`](crate::Event), so that replaying
 //! events needs no script.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::argument::Argument;
 use crate::buffer::Snapshot;
@@ -15,6 +17,7 @@ use crate::editor::WindowAction;
 use crate::editor::{BufferId, SessionId};
 use crate::format::FileFormat;
 use crate::key::Key;
+use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
 use crate::modes::BufferModes;
 use crate::prompt::{Choice, Matching, PromptRequest, PromptSnapshot};
@@ -48,6 +51,8 @@ pub struct ScriptCall {
     pub commands: Vec<Offered>,
     /// The commands there are besides, by name, for help to describe.
     pub others: Vec<Offered>,
+    /// The keymaps other than the global one, by name, such as those of modes.
+    pub keymaps: Arc<BTreeMap<String, Keymap>>,
     /// Scheme to evaluate in place of calling the command's procedure: see
     /// [`Action::Evaluate`].
     pub code: Option<String>,
@@ -173,6 +178,9 @@ pub enum Action {
     Prompt(Box<PromptRequest>),
     /// Show the file at this absolute path in the session's window.
     Open(String),
+    /// Put the cursor at the start of this line, counted from one, of what the command
+    /// shows or opens.
+    ShowAtLine(usize),
     /// Run this command next.
     Run(String),
     /// Evaluate this Scheme next, in the buffer the command was run in, as a call
@@ -195,6 +203,14 @@ pub enum Action {
     ClosePrompt,
     /// Match the input of the prompt in this way.
     SetMatching(Matching),
+    /// List what was chosen before first in the prompt, or do not.
+    SetHistoryOrder(bool),
+    /// Forget every answer given to a prompt, those kept between runs too.
+    ForgetHistory,
+    /// Keep an answer under a name, as a prompt's answers are kept.
+    Remember { name: String, answer: String },
+    /// Make these the saved defaults of a menu, or with none forget those it had.
+    SaveDefaults { menu: String, values: Vec<String> },
     /// The display rules whose procedures matched the buffer the command is showing.
     Matched(Vec<String>),
     /// Show a menu, whose keys take what is typed until one of them is chosen.

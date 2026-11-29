@@ -11,6 +11,7 @@ mod command;
 mod commands;
 mod editor;
 mod file;
+mod fontlock;
 mod format;
 mod hints;
 mod history;
@@ -18,6 +19,7 @@ mod isearch;
 mod key;
 mod keymap;
 mod kill;
+mod local;
 mod modes;
 mod prompt;
 mod scan;
@@ -33,23 +35,29 @@ pub use buffer::{
 };
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
-pub use commands::helper_names;
+pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names};
+pub use editor::{Answered, SAVE_HISTORY_SETTING};
 pub use editor::{
-    BufferId, BufferMatch, Context, Divide, Editor, Effect, Event, Layout, MARKS, MESSAGE_BYTES,
-    MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, RequestId, Rule, RuleChange, Rules,
-    SELF_INSERT, Session, SessionId, WINDOWS, Window, WindowAction, WindowId, as_stored,
+    BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, Layout, MARKS,
+    MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, PopupPlace, RequestId, Rule,
+    RuleChange, Rules, SELF_INSERT, Session, SessionId, WINDOWS, Window, WindowAction, WindowId,
+    as_stored,
 };
 pub use file::{DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError};
+pub use fontlock::{LOCKS, Lock, LockChange, Locks};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
-pub use modes::{BufferModes, FILE_OPENED_HOOK, Mode, ModeChange, ModeKind, Modes, mode_hook};
+pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
+pub use modes::{
+    BEFORE_SAVE_HOOK, BufferModes, FILE_OPENED_HOOK, Mode, ModeChange, ModeKind, Modes, mode_hook,
+};
 pub use prompt::{
-    CANDIDATES, Candidate, Candidates, Choice, MATCHING_SETTING, MINIBUFFER, Matching, Prompt,
-    PromptRequest, PromptSnapshot,
+    CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, MATCHING_SETTING, MINIBUFFER,
+    Matching, Prompt, PromptRequest, PromptSnapshot,
 };
 pub use scan::{
     Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,

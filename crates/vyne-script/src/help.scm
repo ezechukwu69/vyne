@@ -242,34 +242,74 @@
         (prompt-text! cx "Apropos: " "apropos" ""))))
 (bind-key "C-h a" "apropos")
 
-(define (%mode-lines cx name)
-  (define about (command-documentation cx name))
-  (string-append
-    "  " (%link name) "\n      " (if about (list-ref about 0) "") "\n"))
-
-(define-command "describe-mode" "help"
-  "Describe the modes on in the buffer."
-  "C-h m"
-  (lambda (cx)
-    (define major (major-mode cx))
-    (define minor (minor-modes cx))
-    (show-documentation!
-      cx
-      (string-append
-        "Modes of " (buffer-name cx) ". RET on a name describes it.\n"
-        "\nMajor mode:\n\n"
-        (if major (%mode-lines cx major) "  none\n")
-        "\nMinor modes:\n\n"
-        (if (null? minor)
-            "  none\n"
-            (apply string-append (map (lambda (name) (%mode-lines cx name)) minor)))
-        "\nC-h b lists the keys in effect.\n"))))
-(bind-key "C-h m" "describe-mode")
-
 (define (%padded text width)
   (if (< (string-length text) width)
       (%padded (string-append text " ") width)
       text))
+
+;; A line for a binding: its keys, then the command they run.
+(define (%binding-line binding)
+  (string-append
+    (%padded (car binding) 14) " " (%link (car (cdr binding))) "\n"))
+
+;; The keys a mode's keymap binds, each with the command it runs.
+(define (%mode-keys cx name)
+  (define bindings
+    (sort (keymap-bindings cx name)
+          (lambda (one other) (string<? (car one) (car other)))))
+  (if (null? bindings)
+      "      Binds no keys of its own.\n"
+      (apply string-append
+             (map (lambda (binding)
+                    (string-append "      " (%binding-line binding)))
+                  bindings))))
+
+(define (%mode-lines cx name)
+  (define about (command-documentation cx name))
+  (string-append
+    "  " (%link name) "\n"
+    (%indented (%indented (%indented (%filled (if about (list-ref about 0) ""))))) "\n\n"
+    (%mode-keys cx name)))
+
+(define (%buffer-modes-page cx)
+  (define major (major-mode cx))
+  (define minor (minor-modes cx))
+  (string-append
+    "Modes of " (buffer-name cx) " and their keys. RET on a name describes it.\n"
+    "\nMajor mode:\n\n"
+    (if major (%mode-lines cx major) "  none\n")
+    "\nMinor modes:\n\n"
+    (if (null? minor)
+        "  none\n"
+        (string-join (map (lambda (name) (%mode-lines cx name)) minor) "\n"))
+    "\nWhere two of these bind the same keys, a minor mode comes first.\n"
+    "C-h b lists all the keys in effect. C-u C-h m describes a mode you name.\n"))
+
+(define (%named-mode-page cx name)
+  (define mode (hash-try-get %modes name))
+  (if mode
+      (string-append
+        name " is a " (if (list-ref mode 1) "major" "minor")
+        " mode. RET on a name describes it.\n\n"
+        (%mode-lines cx name))
+      (string-append "No mode is named " name ".\n")))
+
+(define (%mode-choices)
+  (map (lambda (name)
+         (list name (%first-sentence (list-ref (hash-ref %modes name) 0)) "command"))
+       (%ordered (hash-keys->list %modes))))
+
+(define-command "describe-mode" "help"
+  "Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name."
+  "C-h m"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [chosen (show-documentation! cx (%named-mode-page cx chosen))]
+      [(prefix-argument cx)
+       (prompt! cx "Describe mode: " "describe-mode" (%mode-choices))]
+      [else (show-documentation! cx (%buffer-modes-page cx))])))
+(bind-key "C-h m" "describe-mode")
 
 (define-command "describe-bindings" "help"
   "List the keys in effect in the buffer and the commands they run, except those of prompts and searches."
@@ -282,10 +322,7 @@
       (string-append
         "Keys in " (buffer-name cx) ". RET on a command describes it.\n\n"
         (apply string-append
-               (map (lambda (binding)
-                      (string-append
-                        "  " (%padded (car binding) 14) " "
-                        (%link (car (cdr binding))) "\n"))
+               (map (lambda (binding) (string-append "  " (%binding-line binding)))
                     bindings))))))
 (bind-key "C-h b" "describe-bindings")
 
@@ -438,7 +475,8 @@
   (define source (definition-source name))
   (and source
        (string-append
-         (%link name) " is defined in " (car source) ":\n\n" (car (cdr source)) "\n")))
+         (%link name) " is defined in " (car source) ":\n\n" (car (cdr source)) "\n"
+         (if (definition-place name) "\no opens the file there.\n" ""))))
 
 (define-command "help-source" "help"
   "In help, show the source of the command or function whose name is at the cursor."
@@ -450,6 +488,27 @@
           [(equal? name "") (message! cx "No name at the cursor")]
           [else (message! cx (string-append "No source to show for " name))])))
 (bind-key-in "help-mode" "s" "help-source")
+
+;; Shows the file of a place that definition-place gave, at its line.
+(define (%open-place! cx place)
+  (define file (list-ref place 1))
+  (if (equal? (car place) "vyne")
+      (let ([buffer (string-append "*source: " file "*")])
+        (set-buffer-text! cx buffer (vyne-source file))
+        (display-buffer cx buffer))
+      (open-file! cx file))
+  (show-at-line! cx (string->number (list-ref place 2))))
+
+(define-command "help-open-source" "help"
+  "In help, open the file where the command or function whose name is at the cursor is defined, at that line. Vyne's own files open as copies that cannot be changed."
+  "C-h x u n d o RET o"
+  (lambda (cx)
+    (define name (%name-at-point cx))
+    (define place (and (not (equal? name "")) (definition-place name)))
+    (cond [place (%open-place! cx place)]
+          [(equal? name "") (message! cx "No name at the cursor")]
+          [else (message! cx (string-append "No file to open for " name))])))
+(bind-key-in "help-mode" "o" "help-open-source")
 
 (define-command "help-back" "help"
   "Go back to the page help showed before this one."

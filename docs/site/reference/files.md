@@ -100,6 +100,20 @@ Example:
 (let ([id (buffer-id cx "notes.txt")]) (if id (save-buffer-by-id! cx id) #f))
 ```
 
+## `show-at-line!`
+
+```scheme
+(show-at-line! cx line)
+```
+
+Put the cursor at the start of a line, counted from one, of what the command shows with display-buffer or opens with open-file!, once it is shown. A line past the end is the last. A command that shows and opens nothing is not moved.
+
+Example:
+
+```scheme
+(begin (open-file! cx "/etc/hosts") (show-at-line! cx 2))
+```
+
 ## `write-file!`
 
 ```scheme

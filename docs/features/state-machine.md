@@ -176,6 +176,14 @@ can keep clients up to date from these without resending text, and drop its copy
 announces them. Commands change text only through `Context::apply` or `Context::revert`,
 which refuse a read-only buffer and report the change.
 
+## A prompt's source
+
+| Step | What happens |
+|---|---|
+| The input of a [sourced prompt](prompts.md#sources) changes, with no question under way | Asks with `Complete` |
+| `Completed` | The candidates, or an error, of the prompt still waiting for that request; any other is ignored |
+| The prompt closes | `EndSource`, naming the question under way if there is one |
+
 ## Files
 
 | Step | What happens |

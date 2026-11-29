@@ -14,6 +14,7 @@
 (set-setting! "font-family" "")
 (set-setting! "font-size" 14)
 (set-setting! "font-weight" 400)
+(set-setting! "font-style" "normal")    ; or "italic"
 (set-setting! "line-height" 20)
 (set-setting! "ligatures" #f)
 ;; The font of menus and the status line: empty and 0 follow the editor's.
@@ -22,6 +23,15 @@
 
 ;; The window
 (set-setting! "cursor-shape" "block")   ; or "bar" or "underline"
+(set-setting! "cursorline" "row")       ; or "text", "number" or "off"
+(set-setting! "cursorline-unfocused" #f)
+(set-setting! "line-numbers" "absolute") ; or "relative" or "off"
+;; A face of your own in every theme, such as a stronger current line:
+;; (set-face! "current-line" "background" "#202830")
+;; Cursor and line number settings can differ by mode, buffer or buffer name pattern:
+;; (set-setting-for! (list "mode" "help-mode") "line-numbers" "off")
+;; Colour what a pattern matches, in a face of a theme or one made with define-face:
+;; (font-lock! "todo" (list "any") "TODO|FIXME" "prompt")
 (set-setting! "window-padding" 4)
 (set-setting! "candidate-rows" 10)
 
@@ -31,9 +41,18 @@
 (set-setting! "documentation-at-cursor" #t)
 ;; How prompts match: "words", "prefix", "substring", "regexp" or "flex"
 (set-setting! "matching-style" "words")
+;; Whether prompts list recently used choices first (C-c C-o changes one prompt)
+(set-setting! "history-order" #f)
+;; Whether those choices and earlier answers are saved for the next time Vyne runs
+(set-setting! "save-history" #f)
 
 ;; Whether the server, with your sessions, stays after the last window closes
 (set-setting! "keep-server-running" #f)
+
+;; Where buffers open, chosen by name, pattern or mode: "split-below", "panel-right",
+;; "popup-bottom", "popup-float" and others. C-x w p shows or hides the popup.
+;; (display-rule! "help" (list "name" "*help*") (list "popup-float") 60 #t)
+;; (display-rule! "messages" (list "name" "*messages*") (list "popup-bottom") 30 #f)
 
 ;; Keys and commands of your own. Remove the semicolons to try these.
 ;; (bind-key "C-c s" "save-buffer")

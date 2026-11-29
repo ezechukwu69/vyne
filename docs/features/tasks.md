@@ -4,8 +4,9 @@ For users, see [work beside the editor](../site/tasks.md). The design and its ri
 [decision 0011](../decisions/0011-tasks.md).
 
 **State:** a first slice. Scheme procedures run on three threads of the one engine, give
-text to a command, and can be listed and cancelled. There are no progress reports, no
-candidate sources for prompts and no processes.
+text to a command, and can be listed and cancelled. [Prompt sources](prompts.md#sources)
+run on the same threads, and are not listed. There are no progress reports and no
+processes.
 
 ## Parts
 

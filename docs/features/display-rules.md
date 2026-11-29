@@ -5,7 +5,8 @@ For users, see [where buffers open](../site/display-rules.md).
 | Part | Where |
 |---|---|
 | Rules, matching and choosing a window | `vyne-core/src/editor/display.rs` |
-| Shares, quitting and closing made windows | `vyne-core/src/editor/windows.rs` |
+| Shares, panels, quitting and closing made windows | `vyne-core/src/editor/windows.rs` |
+| Popups | `vyne-core/src/editor/popups.rs` |
 | The Scheme API | `vyne-script/src/prelude.scm`, `runtime.rs` |
 | The share of a split | `vyne-protocol`, `vyne-server/src/view.rs`, `vyne-client`, `vyne-gui` |
 
@@ -43,7 +44,35 @@ A window made by a rule records the buffer it was made for and the window that h
 focus. `quit-window!` closes it if it still shows that buffer; otherwise it shows the
 window's earlier buffer. Killing the buffer closes it too.
 
+## Panels
+
+A session keeps its panels, one at most at each edge, apart from the tree of windows that
+are split and closed (`Session::layout`, `panels`). `Session::layout()` puts them around
+that tree when asked, in the order of `Edge`, so splitting and `delete-other-windows`
+cannot move them. A panel is made only if every window keeps two lines. Anything that
+works on the tree must allow for the focus being outside it: `next_main` gives the window
+a showing or `use-other-window!` goes to from a panel.
+
+## Popups
+
+A session has one popup window at most (`Popups::up`), which shows the buffer popped up
+last. `Popups::known` holds every buffer popped up with its place and size, in order, for
+`next-popup`. An edge popup is put around the layout as a panel is; a floating one is not
+in it (`Session::floating`) but is a window like the others, last in `Session::order`.
+
+`Editor::show` puts the popup away before showing another buffer where the focus is in
+it, so the window only ever shows its own buffer. Code that must change a popup's buffer
+while it is up, as when that buffer is killed, uses `put`.
+
+`C-g` is handled by the core: if a popup is up and `only_popup_to_quit` finds nothing
+else to cancel, it puts the popup away and no command runs. A binding of `C-g` in a
+user's keymap therefore does not run for that press.
+
 ## On the wire
+
+A floating popup is a `float` node around the root: its first child is the layout and its
+second the window, with `share` the percent of the lines. A server sends one only to a
+client that declares `float`; for others the core pops up at the bottom.
 
 A `split` node has the attribute `share`, the percent of the room for its second child.
 A client that ignores it draws equal halves while the server counts lines for the share,
@@ -51,6 +80,8 @@ so a client that draws splits should honor it.
 
 ## Limits
 
-- No panels at an edge of the frame.
+- The server does not know widths, so no rule can say how many columns a side panel or a
+  floating popup has.
+- Panels and popups last as long as their session.
 - The widths of windows are not known to the server, so no rule can refuse to split a
   narrow window.

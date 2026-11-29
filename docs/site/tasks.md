@@ -83,8 +83,8 @@ A message gives the task's name and the error, and its command is not run.
   their steps can be mixed, and there are no locks to prevent it.
 - A task that makes much garbage can hold up commands written in Scheme while it is
   cleared away. Typing does not wait.
-- Tasks cannot read buffers while they run, report progress, run programs through Vyne or
-  feed an open prompt.
+- Tasks cannot read buffers while they run, report progress or run programs through Vyne.
+  To feed an open prompt, give it a [source](prompts.md#candidates-found-as-you-type).
 - Tasks end with the server. If you leave before a task ends, its command is not run.
 - Tasks are new, and the threads under them are the least proven part of Vyne's Scheme.
   Save your work.

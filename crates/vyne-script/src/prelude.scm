@@ -78,14 +78,23 @@
 (%document! "prompt!"
             "prompts"
             "cx label command candidates"
-            "Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. When one is chosen the command named is run, and prompt-answer gives it the choice."
+            "Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. In place of the list there may be a source: a procedure that is given the input and returns such a list. It runs beside commands, as a task does, and again once the input has changed; all that it returns is offered, in its order. When one is chosen the command named is run, and prompt-answer gives it the choice."
             "(prompt! cx \"Colour: \" \"pick-colour\"\n  (list \"red\" (list \"blue\" \"calm\") (list \"undo\" \"Undo.\" \"command\" \"C-/\")))")
 
+;; The sources of the prompts that are open or about to be, by number.
+(define %sources (hash))
+
+(define (%candidate-list candidates)
+  (map (lambda (candidate)
+         (if (string? candidate) (list candidate) candidate))
+       candidates))
+
 (define (prompt! cx label command candidates)
-  (%prompt! cx label command
-            (map (lambda (candidate)
-                   (if (string? candidate) (list candidate) candidate))
-                 candidates)))
+  (if (function? candidates)
+      (let ([source (%source-number!)])
+        (%prompt-source! cx label command source)
+        (set! %sources (hash-insert %sources source candidates)))
+      (%prompt! cx label command (%candidate-list candidates))))
 
 (%document! "prompt-with-data!"
             "prompts"
@@ -100,8 +109,13 @@
 ;; Modes: what a buffer is edited as. The core keeps which are on in each buffer, and
 ;; looks keys up in their keymaps, so that no key waits for Scheme.
 
+;; The modes declared, each with its description and whether it is a major one: for
+;; help to offer them by name.
+(define %modes (hash))
+
 (define (%define-mode name title description major)
-  (%declare-mode! name title description major))
+  (%declare-mode! name title description major)
+  (set! %modes (hash-insert %modes name (list description major))))
 
 (%document! "define-major-mode"
             "modes"
@@ -157,7 +171,7 @@
 (%document! "add-hook!"
             "modes"
             "hook name procedure"
-            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook <mode>-hook runs when a window first shows a buffer in which the mode has been turned on, and file-opened-hook when a window first shows a file just opened. What a procedure does is done as a command's is; if one fails, none of that run's edits happen."
+            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook <mode>-hook runs when a window first shows a buffer in which the mode has been turned on, file-opened-hook when a window first shows a file just opened, and before-save-hook before the buffer you are in is saved by a command such as save-buffer, with its edits saved too, and file-saved-hook once a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. What a procedure does is done as a command's is; if one fails, none of that run's edits happen."
             "(add-hook! \"scheme-mode-hook\" \"greet\"\n  (lambda (cx) (message! cx \"Scheme\")))")
 
 (define (add-hook! hook name procedure)
@@ -275,18 +289,39 @@
           (procedure context))
         (error "the script runtime no longer has the command" name))))
 
-;; The answers given to each command's prompts, the latest first, until the server
-;; stops.
+;; The answers given to each command's prompts, the latest first. They outlast the
+;; server only if the setting save-history is on, which the core sees to.
 (define %answers (hash))
 
 (define (%past-answers name)
   (or (hash-try-get %answers name) (list)))
 
+(define (%first-hundred answers)
+  (if (> (length answers) 100) (take answers 100) answers))
+
+;; Takes in what an earlier run kept, behind what has been answered since. Each entry
+;; is a command's name followed by its answers.
+(define (%restore-answers! kept)
+  (for-each
+    (lambda (entry)
+      (define name (car entry))
+      (define now (%past-answers name))
+      (define earlier
+        (filter (lambda (answer) (not (member answer now))) (cdr entry)))
+      (set! %answers
+            (hash-insert %answers name (%first-hundred (append now earlier)))))
+    kept))
+
+(define (%forget-answers!)
+  (set! %answers (hash)))
+
+(define (%keep-answer! name answer)
+  (define others
+    (filter (lambda (past) (not (equal? past answer))) (%past-answers name)))
+  (set! %answers
+        (hash-insert %answers name (%first-hundred (cons answer others)))))
+
 (define (%remember-answer! name context)
   (define answer (prompt-answer context))
   (when (and answer (not (equal? answer "")))
-    (define others
-      (filter (lambda (past) (not (equal? past answer))) (%past-answers name)))
-    (define all (cons answer others))
-    (set! %answers
-          (hash-insert %answers name (if (> (length all) 100) (take all 100) all)))))
+    (%keep-answer! name answer)))

@@ -9,7 +9,7 @@ Press `C-h` and pause to see [the help keys](which-key.md).
 | `C-h k` | Describe what a key does: press the key after this |
 | `C-h .` | Describe the name at the cursor, such as a function in your Scheme |
 | `C-h a` | Find commands and functions whose name or description mentions a word |
-| `C-h m` | Describe the buffer's [modes](modes.md) |
+| `C-h m` | Describe the buffer's [modes](modes.md) and list [their keys](#a-modes-keys) |
 | `C-h b` | List the keys in effect |
 | `C-h v` | Show a [setting](configuration.md)'s value and how to change it |
 | `C-h e` | Show the messages so far |
@@ -19,6 +19,15 @@ clicking it in the [window](gui.md). The list shows each name with a line about 
 whole of what there is to say, with the example, opens once you choose.
 
 `C-h C-h` opens a [menu](menus.md) of these, where `- c` limits a search to commands.
+
+## A mode's keys
+
+`C-h m` describes each mode on in the buffer, the major one and then the minor ones, and
+under each the keys its keymap binds with the command each runs. `RET` on a command
+describes it. Press `C-u C-h m` to choose any mode by name, on or not.
+
+A mode's list holds only the keys of that mode. Keys that apply everywhere are not in
+it: `C-h b` lists every key in effect.
 
 ## The help buffer
 
@@ -30,13 +39,25 @@ Answers open in the `*help*` buffer, in place of what the window showed.
 | `s` | Show the source of the name the cursor is on |
 | `l` | Go back to the page before |
 | `r` | Go forward again |
+| `o` | Open the file where the name the cursor is on is [defined](#where-something-is-defined) |
 | `q` | Leave help, closing the window if a [display rule](display-rules.md) made it |
 
 You can move, search and copy in help but not change it. Names that lead to their own help
 are underlined as links.
 
+## Where something is defined
+
 `s` shows where a command or function is defined, and the definition: of Vyne's own Scheme,
-of the Rust behind a function, or of what your init file and evaluated code define.
+of the Rust behind a function or a command, or of what your init file and evaluated code
+define.
+
+`o` opens the file there, with the cursor on the first line of the definition:
+
+- **Yours:** the init file, or a file whose whole buffer you evaluated with `C-c C-b`.
+- **Vyne's own:** a copy of the file Vyne was built from, which cannot be changed. For a
+  command that Vyne's Rust runs, this is the Rust.
+
+Code evaluated any other way is in no file that Vyne knows, so only `s` shows it.
 
 ## At the cursor
 
@@ -97,9 +118,9 @@ line in the message area.
 
 ## Limits
 
-- A source is shown as a help page, not by opening its file. For a command written in Rust
-  it shows only the Scheme that declares it. Code of yours inside another form, or in files
-  your code loads, has no source to show, and the page does not say which file yours is in.
+- Code of yours inside another form, or in files your code loads, has no source to show.
+  A file's lines are those it had when evaluated: edit it, and `o` may land elsewhere
+  until it is evaluated again.
 - Links cannot be clicked, and are not underlined during a search. Names in the middle of a
   description are not marked, though `RET` works on them.
 - Documentation at the cursor is for lists in brackets only, looks 4,096 bytes back at

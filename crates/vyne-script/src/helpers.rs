@@ -139,6 +139,9 @@ helpers! {
     Context::prompt => "%prompt!", "internal", "cx label command candidates",
         "Ask the user to choose among candidates, each a list of a text and then perhaps a note, a kind and a key. See prompt!.",
         "(%prompt! cx \"Colour: \" \"pick-colour\" (list (list \"red\")))";
+    Context::prompt_source => "%prompt-source!", "internal", "cx label command source",
+        "Ask the user to choose among the candidates a source of this number finds for the input. See prompt!.",
+        "(%prompt-source! cx \"Colour: \" \"pick-colour\" 1)";
     Context::prompt_text => "prompt-text!", "prompts", "cx label command initial",
         "Ask the user for any text, beginning with an input that may be empty. The command named is then run, and prompt-answer gives it what was entered.",
         "(prompt-text! cx \"Name: \" \"greet\" \"\")";
@@ -184,6 +187,12 @@ helpers! {
     Context::set_matching_style => "set-matching-style!", "prompts", "cx name",
         "Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp or flex (the characters in order, with any between). It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-matching-style! cx \"flex\"))";
+    Context::history_order => "history-order", "prompts", "cx",
+        "Return whether the prompt the command was run in lists what was chosen before first. Return #f too if the command was not run in a prompt.",
+        "(history-order cx)";
+    Context::set_history_order => "set-history-order!", "prompts", "cx on",
+        "List the candidates chosen before in answer to the same command first, the latest first, or do not. A candidate that is what was typed stays ahead of them. It is for the prompt the same command asks, or else the one the command runs in, in place of the history-order setting. With neither, the command says there is no prompt.",
+        "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-history-order! cx #t))";
     Context::command_data => "command-data", "prompts", "cx",
         "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer; the path in the way, for a command that write-file! runs; or what a task came to, for the command start-task! names. Otherwise the list is empty.",
         "(command-data cx)";
@@ -193,6 +202,9 @@ helpers! {
     Context::open_file => "open-file!", "files", "cx path",
         "Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.",
         "(open-file! cx \"/etc/hosts\")";
+    Context::show_at_line => "show-at-line!", "files", "cx line",
+        "Put the cursor at the start of a line, counted from one, of what the command shows with display-buffer or opens with open-file!, once it is shown. A line past the end is the last. A command that shows and opens nothing is not moved.",
+        "(begin (open-file! cx \"/etc/hosts\") (show-at-line! cx 2))";
     Context::buffer_directory => "buffer-directory", "files", "cx",
         "Return the directory of the buffer's file, ending with /, or / if it has no file.",
         "(buffer-directory cx)";
@@ -289,6 +301,9 @@ helpers! {
     Context::key_bindings => "key-bindings", "help", "cx",
         "Return the key sequences in effect in the buffer when the command began, each as a list of the keys and the command they run. The keys of prompts and searches are not among them.",
         "(length (key-bindings cx))";
+    Context::keymap_bindings => "keymap-bindings", "help", "cx name",
+        "Return the key sequences that the keymap of a name binds, such as that of a mode, each as a list of the keys and the command they run. A name with no keymap has none. The global keymap has no name: key-bindings returns what is in effect.",
+        "(keymap-bindings cx \"help-mode\")";
     Context::set_text => "set-buffer-text!", "buffers", "cx name text",
         "Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or *messages* is refused with a message.",
         "(begin (set-buffer-text! cx \"*notes*\" \"Hello\") (display-buffer cx \"*notes*\"))";
@@ -319,6 +334,21 @@ helpers! {
     Context::quit_window => "quit-window!", "windows", "cx",
         "Put away what the window shows after the command ends. A window that a display rule made for the buffer is closed, and the keyboard goes back to where it was; any other shows what it showed before.",
         "(quit-window! cx)";
+    Context::toggle_popup => "toggle-popup!", "windows", "cx",
+        "Put the popup up or away after the command ends, keeping its buffer. One brought up is the one up last, and takes the keyboard. Buffers become popups by display rules: see display-rule!. With none there is a message.",
+        "(toggle-popup! cx)";
+    Context::next_popup => "next-popup!", "windows", "cx",
+        "Bring up the popup after the one up, in the order they first came up and around from the last, and give it the keyboard. With none up, bring up the one up last.",
+        "(next-popup! cx)";
+    Context::remember => "%remember!", "internal", "cx name answer",
+        "Have the editor keep an answer under a name, as it keeps those to prompts.",
+        "(%remember! cx \"menu:greet-menu\" \"- l\")";
+    Context::save_defaults => "%save-defaults!", "internal", "cx menu values",
+        "Have the editor keep a list of strings as the saved defaults of the menu of a name, or with none forget them.",
+        "(%save-defaults! cx \"greet-menu\" (list))";
+    Context::forget_history => "%forget-history!", "internal", "cx",
+        "Forget the answers the editor keeps, and remove the file that keeps them between runs: see the command forget-history.",
+        "(%forget-history! cx)";
     Context::matched_rules => "%matched-rules!", "internal", "cx names",
         "Say which display rules that match by a procedure match the buffer this command is showing: see display-buffer.",
         "(%matched-rules! cx (list))";

@@ -166,6 +166,7 @@ fn where_a_rule_cannot_be_followed_the_next_place_or_this_window_serves() {
     s.send(Event::Drawing {
         session: A,
         splits: false,
+        floats: false,
     });
     rule(&mut s, HELP_BELOW);
     s.run("C-h b");
@@ -291,4 +292,261 @@ fn a_rule_that_makes_no_sense_is_refused() {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
     assert_eq!(s.editor.display_rules().iter().count(), 1);
+}
+
+/// A server of this many lines whose *help* is kept in a panel at an edge.
+fn panelled(rows: usize, edge: &str) -> Server {
+    let mut s = server(rows);
+    rule(
+        &mut s,
+        &format!(r#"(display-rule! "help" (list "name" "*help*") (list "panel-{edge}") 30 #f)"#),
+    );
+    s.run("C-h b");
+    s
+}
+
+#[test]
+fn a_panel_stays_at_its_edge_while_the_other_windows_are_arranged() {
+    let mut s = panelled(21, "bottom");
+    let panel = window("*help*", 6, false);
+    assert_eq!(shown(&s), [window("*scratch*", 14, true), panel.clone()]);
+    // Splitting and closing the other windows leaves it where it is.
+    s.run("C-x 2");
+    assert_eq!(shown(&s).len(), 3);
+    assert_eq!(shown(&s)[2], panel);
+    s.run("C-x 0");
+    assert_eq!(shown(&s), [window("*scratch*", 14, true), panel.clone()]);
+    s.run("C-x 3 C-x 1");
+    assert_eq!(shown(&s), [window("*scratch*", 14, true), panel.clone()]);
+    // It shows another help page in the same place.
+    s.run("C-h f u n d o RET");
+    assert_eq!(shown(&s).len(), 2);
+}
+
+#[test]
+fn a_panel_with_the_keyboard_is_not_split_and_closes_by_itself() {
+    let mut s = panelled(21, "bottom");
+    s.run("C-x o");
+    assert!(shown(&s)[1].2);
+    s.run("C-x 2");
+    s.run("C-x 3");
+    s.run("C-x 1");
+    assert_eq!(shown(&s).len(), 2);
+    assert_eq!(
+        s.heard(),
+        [
+            "A panel cannot be split",
+            "A panel cannot be split",
+            "A panel cannot be the only window"
+        ]
+    );
+    s.run("C-x 0");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // Leaving help with q closes it too, and so does C-x o going round.
+    let mut s = panelled(21, "bottom");
+    s.run("C-x o q");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    let mut s = panelled(21, "bottom");
+    s.run("C-x o C-x o");
+    assert!(shown(&s)[0].2);
+}
+
+#[test]
+fn the_only_window_that_is_not_a_panel_stays() {
+    let mut s = panelled(21, "left");
+    s.run("C-x 0");
+    assert_eq!(shown(&s).len(), 2);
+    assert_eq!(s.heard(), ["This is the only window that is not a panel"]);
+}
+
+#[test]
+fn panels_at_the_top_and_bottom_span_those_at_the_sides() {
+    let mut s = panelled(21, "left");
+    rule(
+        &mut s,
+        r#"(display-rule! "messages" (list "name" "*messages*")
+             (list "panel-bottom") #f #f)"#,
+    );
+    s.run("C-h e");
+    assert_eq!(
+        shown(&s),
+        [
+            window("*help*", 15, false),
+            window("*scratch*", 15, true),
+            window("*messages*", 5, false)
+        ]
+    );
+}
+
+#[test]
+fn another_window_is_never_a_panel() {
+    let mut s = panelled(21, "bottom");
+    s.open(A, "/a", "");
+    // There is one window beside the panel, so another is made.
+    s.run("C-x 4 b * s c r a t c h * M-RET");
+    assert_eq!(
+        shown(&s).iter().map(|w| w.0.as_str()).collect::<Vec<_>>(),
+        ["a", "*scratch*", "*help*"]
+    );
+    // From the panel, the first of the others serves.
+    s.run("C-x o");
+    assert!(shown(&s)[2].2);
+    s.run("C-x 4 b a M-RET");
+    assert_eq!(shown(&s).len(), 3);
+    assert!(shown(&s)[0].2);
+}
+
+#[test]
+fn a_rule_that_splits_leaves_a_panel_whole() {
+    let mut s = panelled(30, "bottom");
+    rule(
+        &mut s,
+        r#"(display-rule! "messages" (list "name" "*messages*")
+             (list "split-below") #f #f)"#,
+    );
+    s.run("C-x o C-h e");
+    let names: Vec<String> = shown(&s).into_iter().map(|w| w.0).collect();
+    assert_eq!(names, ["*scratch*", "*messages*", "*help*"]);
+    assert!(shown(&s)[2].2);
+}
+
+#[test]
+fn killing_what_a_panel_shows_closes_it() {
+    let mut s = panelled(21, "bottom");
+    s.run("C-x k * h e l p * M-RET");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // And with the keyboard in it.
+    let mut s = panelled(21, "bottom");
+    s.run("C-x o C-x k * h e l p * M-RET");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+}
+
+#[test]
+fn a_panel_there_is_no_room_for_is_passed_over() {
+    let s = panelled(4, "bottom");
+    assert_eq!(shown(&s), [window("*help*", 4, true)]);
+}
+
+/// Rules that pop *help* up at a place, and *messages* up at the bottom.
+fn popping(rows: usize, place: &str) -> Server {
+    let mut s = server(rows);
+    rule(
+        &mut s,
+        &format!(
+            r#"(display-rule! "help" (list "name" "*help*") (list "popup-{place}") 30 #f)
+               (display-rule! "messages" (list "name" "*messages*")
+                 (list "popup-bottom") 30 #f)"#
+        ),
+    );
+    s
+}
+
+fn names(s: &Server) -> Vec<String> {
+    shown(s).into_iter().map(|window| window.0).collect()
+}
+
+#[test]
+fn a_popup_is_put_away_and_brought_back_with_its_buffer() {
+    let mut s = popping(21, "bottom");
+    s.run("C-h b");
+    let up = [window("*scratch*", 14, true), window("*help*", 6, false)];
+    assert_eq!(shown(&s), up);
+    s.run("C-x w p");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // Brought back, it takes the keyboard.
+    s.run("C-x w p");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    assert!(shown(&s)[1].2);
+    s.run("q");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+}
+
+#[test]
+fn cancelling_puts_a_popup_away_once_there_is_nothing_else_to_cancel() {
+    let mut s = popping(21, "bottom");
+    s.run("C-h b");
+    // A selection goes first.
+    s.run("C-SPC C-g");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    // So do the keys of a sequence, and an argument.
+    s.run("C-x C-g");
+    s.run("C-u C-g");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    // And a prompt.
+    s.run("M-x C-g");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    s.run("C-g");
+    assert_eq!(names(&s), ["*scratch*"]);
+}
+
+#[test]
+fn popups_take_turns() {
+    let mut s = popping(21, "bottom");
+    s.run("C-h b C-h e");
+    assert_eq!(names(&s), ["*scratch*", "*messages*"]);
+    s.run("C-x w n");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    s.run("C-x w n");
+    assert_eq!(names(&s), ["*scratch*", "*messages*"]);
+    // The one up last is the one brought back.
+    s.run("C-x w p C-x w n");
+    assert_eq!(names(&s), ["*scratch*", "*messages*"]);
+    // One killed leaves the turns.
+    s.run("C-x w n");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
+    s.run("C-x k * h e l p * M-RET");
+    assert_eq!(names(&s), ["*scratch*"]);
+    s.run("C-x w p");
+    assert_eq!(names(&s), ["*scratch*", "*messages*"]);
+}
+
+#[test]
+fn a_popup_shows_only_its_buffer_and_is_neither_split_nor_alone() {
+    let mut s = popping(21, "bottom");
+    s.run("C-h b C-x o");
+    s.run("C-x 2");
+    s.run("C-x 1");
+    assert_eq!(
+        s.heard(),
+        [
+            "A popup cannot be split",
+            "A popup cannot be the only window"
+        ]
+    );
+    // Another buffer asked for from it goes where the keyboard came from.
+    s.run("C-x b * s c r a t c h * M-RET");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // Leaving only one other window puts it away too.
+    s.run("C-x w p C-x o C-x 1");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+}
+
+#[test]
+fn a_floating_popup_takes_no_room_from_the_other_windows() {
+    let mut s = popping(21, "float");
+    s.run("C-h b");
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    let state = s.editor.session(A).unwrap();
+    let (float, share) = state.floating().unwrap();
+    assert_eq!(share, 30);
+    let rows = state.windows().find(|w| w.id == float).unwrap().rows;
+    assert_eq!(rows, 5);
+    // The keyboard goes round to it, and cancelling from it puts it away.
+    s.run("C-x o");
+    assert_eq!(s.editor.session(A).unwrap().window().id, float);
+    s.run("C-g");
+    assert!(s.editor.session(A).unwrap().floating().is_none());
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+}
+
+#[test]
+fn a_client_that_floats_nothing_has_the_popup_at_the_bottom() {
+    let mut s = popping(21, "float");
+    s.send(Event::Drawing {
+        session: A,
+        splits: true,
+        floats: false,
+    });
+    s.run("C-h b");
+    assert_eq!(names(&s), ["*scratch*", "*help*"]);
 }

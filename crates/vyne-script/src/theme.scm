@@ -4,11 +4,54 @@
 (%document! "define-theme"
             "style"
             "name appearance faces"
-            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and any of \"bold\", \"italic\" and \"underline\". The settings theme-light and theme-dark choose the themes used."
+            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and \"weight\" followed by a number from \"100\" to \"900\", and any of \"bold\", \"italic\" and \"underline\". The settings theme-light and theme-dark choose the themes used."
             "(define-theme \"plain\" \"dark\"\n  (list (list \"text\" \"foreground\" \"#ffffff\")\n        (list \"bg\" \"background\" \"#000000\")))")
 
 (define (define-theme name appearance faces)
   (%define-theme! name appearance faces))
+
+(%document! "set-face!"
+            "style"
+            "name . attributes"
+            "Give a face this look in every theme, in place of what themes give it. The attributes are as in define-theme. With none, themes say again how it looks."
+            "(set-face! \"current-line\" \"background\" \"#202830\")")
+
+(define (set-face! name . attributes)
+  (%set-face! name attributes))
+
+(%document! "define-face"
+            "style"
+            "name . attributes"
+            "Define a face, or the look of one in the themes that give it none. The attributes are as in define-theme. Themes and set-face! can give it another."
+            "(define-face \"todo\" \"foreground\" \"#e5c07b\" \"bold\")")
+
+(define (define-face name . attributes)
+  (%define-face! name attributes))
+
+(%document! "font-lock!"
+            "style"
+            "name where pattern face . group"
+            "Show the text a regular expression matches in a face, or with a group only that group of each match, replacing the rule of the same name. Where is (list \"mode\" mode), (list \"buffer\" buffer), (list \"pattern\" regexp) for buffers whose names match, or (list \"any\"). Patterns are matched in one line at a time. The face must have a look: see define-face."
+            "(font-lock! \"todo\" (list \"any\") \"TODO\" \"prompt\")")
+
+(define (font-lock! name where pattern face . group)
+  (unless (and (list? where) (not (null? where)))
+    (error "font-lock! needs to know which buffers, such as (list \"any\"), not" where))
+  (%add-font-lock! name
+                   (if (equal? (car where) "buffer") "name" (car where))
+                   (if (null? (cdr where)) "" (car (cdr where)))
+                   pattern
+                   face
+                   (if (null? group) 0 (car group))))
+
+(%document! "remove-font-lock!"
+            "style"
+            "name"
+            "Remove the rule of font lock of a name. If there is none, nothing happens."
+            "(remove-font-lock! \"todo\")")
+
+(define (remove-font-lock! name)
+  (%remove-font-lock! name))
 
 (%document! "define-setting"
             "style"
@@ -33,6 +76,32 @@
       (error "a setting needs a description:" name)
       (set! %setting-descriptions
             (hash-insert %setting-descriptions name description))))
+
+(%document! "set-setting-for!"
+            "style"
+            "where name value"
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match. A buffer's rule counts before a minor mode's, that before a major mode's, and that before a pattern's. Only cursor-shape, cursorline, cursorline-unfocused and line-numbers can differ."
+            "(set-setting-for! (list \"mode\" \"help-mode\") \"line-numbers\" \"off\")")
+
+(define (set-setting-for! where name value)
+  (%set-local-setting! (%local-kind where) (%local-value where) name value))
+
+(%document! "unset-setting-for!"
+            "style"
+            "where name"
+            "Take back what set-setting-for! said for the same buffers and setting. If it said nothing, nothing happens."
+            "(unset-setting-for! (list \"mode\" \"help-mode\") \"line-numbers\")")
+
+(define (unset-setting-for! where name)
+  (%unset-local-setting! (%local-kind where) (%local-value where) name))
+
+(define (%local-kind where)
+  (unless (and (list? where) (not (null? where)) (not (null? (cdr where))))
+    (error "which buffers is a list such as (list \"mode\" \"text-mode\"), not" where))
+  (if (equal? (car where) "buffer") "name" (car where)))
+
+(define (%local-value where)
+  (car (cdr where)))
 
 (%document! "setting-documentation"
             "style"
@@ -67,6 +136,8 @@
 (define-setting "theme-dark" "vyne-night")
 (define-setting "font-family" "")
 (define-setting "font-weight" 400)
+;; "normal" or "italic".
+(define-setting "font-style" "normal")
 ;; Families to look in for characters the font lacks, separated by commas.
 (define-setting "font-fallbacks" "")
 ;; OpenType features, such as "ss01, zero, cv05=2, calt=0", separated by commas.
@@ -83,6 +154,12 @@
 (define-setting "text-scale" 0)
 ;; "block", "bar" or "underline".
 (define-setting "cursor-shape" "block")
+;; What of the cursor's line is marked: "row", "text", "number" or "off"; and whether
+;; windows without the keyboard mark theirs too.
+(define-setting "cursorline" "row")
+(define-setting "cursorline-unfocused" #f)
+;; Beside each line: "absolute", "relative" to the cursor's line, or "off".
+(define-setting "line-numbers" "absolute")
 ;; Space around the text, in pixels.
 (define-setting "window-padding" 4)
 ;; Whether the server goes on running when its last client has left.
@@ -95,6 +172,11 @@
 (define-setting "which-key-delay" 500)
 ;; How a prompt's input is matched against its candidates.
 (define-setting "matching-style" "words")
+;; Whether prompts list what was chosen before first, the latest first.
+(define-setting "history-order" #f)
+;; Whether answers to prompts are kept between runs of the server, in a file of the
+;; state directory.
+(define-setting "save-history" #f)
 (define-setting "spacing" 4)
 (define-setting "border-width" 1)
 (define-setting "popup-radius" 6)
@@ -196,6 +278,8 @@
                    "The theme used when the system's appearance is dark.")
 (document-setting! "font-family"
                    "The editor font, by name; empty for the platform's monospace font.")
+(document-setting! "font-style"
+                   "Whether the text is upright or slanted: normal or italic.")
 (document-setting! "font-weight"
                    "The weight of the editor font, from 100, thin, to 900, black.")
 (document-setting! "font-fallbacks"
@@ -218,6 +302,12 @@
                    "Steps of a tenth by which text is shown larger, or smaller if negative, from -10 to 10.")
 (document-setting! "cursor-shape"
                    "The shape of the cursor: block, bar or underline.")
+(document-setting! "cursorline"
+                   "What of the cursor's line is drawn in the face current-line: row, text, number or off.")
+(document-setting! "line-numbers"
+                   "What is shown beside each line: absolute, relative to the cursor's line, or off.")
+(document-setting! "cursorline-unfocused"
+                   "Whether windows without the keyboard mark their cursor's line too.")
 (document-setting! "window-padding"
                    "The space above and left of the text, in pixels.")
 (document-setting! "keep-server-running"
@@ -230,6 +320,10 @@
                    "How long after a prefix the keys that can follow it are listed, in milliseconds.")
 (document-setting! "matching-style"
                    "How prompts match what is typed: words, prefix, substring, regexp or flex.")
+(document-setting! "save-history"
+                   "Whether answers to prompts are saved, and are there the next time Vyne runs.")
+(document-setting! "history-order"
+                   "Whether prompts list the choices made before first, the latest first.")
 (document-setting! "spacing"
                    "The unit of space between parts of the window, in pixels.")
 (document-setting! "border-width"

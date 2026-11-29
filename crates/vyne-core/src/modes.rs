@@ -4,6 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The hook run for a buffer that the user is saving, before it is written.
+pub const BEFORE_SAVE_HOOK: &str = "before-save-hook";
+
+/// The hook run for a buffer once it has been written to its file, unless it was
+/// hooks that asked for the write.
+pub const FILE_SAVED_HOOK: &str = "file-saved-hook";
+
 /// The hook run for a buffer made for a file that was opened.
 pub const FILE_OPENED_HOOK: &str = "file-opened-hook";
 

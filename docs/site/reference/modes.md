@@ -8,7 +8,7 @@
 (add-hook! hook name procedure)
 ```
 
-Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook <mode>-hook runs when a window first shows a buffer in which the mode has been turned on, and file-opened-hook when a window first shows a file just opened. What a procedure does is done as a command's is; if one fails, none of that run's edits happen.
+Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook \<mode>-hook runs when a window first shows a buffer in which the mode has been turned on, file-opened-hook when a window first shows a file just opened, and before-save-hook before the buffer you are in is saved by a command such as save-buffer, with its edits saved too, and file-saved-hook once a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. What a procedure does is done as a command's is; if one fails, none of that run's edits happen.
 
 Example:
 
@@ -23,7 +23,7 @@ Example:
 (define-major-mode name title description files)
 ```
 
-Define a major mode, or replace the one of its name, with the command of its name that edits a buffer in it, which is returned. A buffer has one major mode. The title is what the status line shows. The files are patterns: a file's whole name, * and an ending, or * for whatever nothing else matches; buffers that match get the mode. Keys bound in the keymap of the mode's name apply in its buffers.
+Define a major mode, or replace the one of its name, with the command of its name that edits a buffer in it, which is returned. A buffer has one major mode. The title is what the status line shows. The files are patterns: a file's whole name, \* and an ending, or \* for whatever nothing else matches; buffers that match get the mode. Keys bound in the keymap of the mode's name apply in its buffers.
 
 Example:
 
@@ -51,7 +51,7 @@ Example:
 (file-mode! pattern mode)
 ```
 
-Edit files that match a pattern in the major mode of a name, in place of any mode given for the same pattern before. A pattern is a file's whole name, * and an ending, or *.
+Edit files that match a pattern in the major mode of a name, in place of any mode given for the same pattern before. A pattern is a file's whole name, \* and an ending, or \*.
 
 Example:
 

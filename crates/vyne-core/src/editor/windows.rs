@@ -2,7 +2,14 @@
 //!
 //! The window with the focus is [`Session::window`], and is what commands act on.
 //! The rest are kept beside it, and a [`Layout`] says where each of them is.
+//!
+//! A [rule](super::display) may keep a panel at an edge of the room. Panels are held
+//! apart from the windows that are split and closed among themselves, and are put
+//! around them when the layout is asked for, so they stay at their edges.
 
+use std::collections::BTreeMap;
+
+use super::popups::{Popup, PopupPlace};
 use super::{BufferId, Editor, Effect, Session, SessionId, Window};
 use crate::buffer::ViewId;
 
@@ -14,6 +21,8 @@ const LEAST: usize = 2;
 const STATUS: usize = 1;
 /// The percent of the room divided that the new window gets unless said otherwise.
 pub(super) const HALF: u8 = 50;
+/// The percent of the room that a panel gets unless said otherwise.
+const PANEL: u8 = 25;
 
 /// How a window came to be, if a [rule](super::display) made it for a buffer.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +30,25 @@ pub(crate) struct Made {
     pub(super) buffer: BufferId,
     /// The window that had the focus then, which gets it back.
     from: WindowId,
+}
+
+/// An edge of a session's room at which a panel may be kept. Panels are put around
+/// the other windows in this order, so one at the top or bottom spans those at the
+/// sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// A window kept at an edge: there is one at most at each.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Panel {
+    window: WindowId,
+    /// The percent it gets of the room it is put beside.
+    size: u8,
 }
 
 /// What tells one of a session's windows from the others.
@@ -50,6 +78,10 @@ pub enum WindowAction {
     /// Put away what the window with the focus shows: close the window if it was
     /// made for it, and otherwise show what it showed before.
     Quit,
+    /// Put the [popup](super::popups) up, or away.
+    TogglePopup,
+    /// Bring up the popup after the one that is up.
+    CyclePopup,
 }
 
 /// How a session's room is divided among its windows.
@@ -83,6 +115,25 @@ impl Layout {
                 windows.extend(second.windows());
                 windows
             }
+        }
+    }
+
+    /// These windows with a panel beside them.
+    fn beside(self, edge: Edge, panel: Panel) -> Layout {
+        let rest = Box::new(self);
+        let window = Box::new(Layout::Window(panel.window));
+        let other = 100u8.saturating_sub(panel.size);
+        let (divide, share, first, second) = match edge {
+            Edge::Left => (Divide::Right, other, window, rest),
+            Edge::Right => (Divide::Right, panel.size, rest, window),
+            Edge::Top => (Divide::Below, other, window, rest),
+            Edge::Bottom => (Divide::Below, panel.size, rest, window),
+        };
+        Layout::Split {
+            divide,
+            share,
+            first,
+            second,
         }
     }
 
@@ -152,9 +203,55 @@ impl Layout {
 }
 
 impl Session {
-    /// How the session's windows are laid out.
-    pub fn layout(&self) -> &Layout {
-        &self.layout
+    /// How the session's windows are laid out, panels and a popup at an edge and
+    /// all. A floating popup is [over them](Session::floating).
+    pub fn layout(&self) -> Layout {
+        let windows = around(&self.layout, &self.panels);
+        match self.popups.latest().zip(self.popup()) {
+            Some((
+                Popup {
+                    place: PopupPlace::Edge(edge),
+                    size,
+                    ..
+                },
+                window,
+            )) => windows.beside(edge, Panel { window, size }),
+            _ => windows,
+        }
+    }
+
+    /// Every window in the order the focus goes round them: as they are laid out,
+    /// then one that floats.
+    pub fn order(&self) -> Vec<WindowId> {
+        let mut order = self.layout().windows();
+        order.extend(self.floating().map(|(window, _)| window));
+        order
+    }
+
+    /// Whether a window is a panel or a popup, which are not split and are never the
+    /// only one.
+    pub(super) fn is_aside(&self, id: WindowId) -> bool {
+        self.edge_of(id).is_some() || self.popup() == Some(id)
+    }
+
+    /// The edge a window is kept at, if it is a panel.
+    pub fn edge_of(&self, id: WindowId) -> Option<Edge> {
+        let mut panels = self.panels.iter();
+        panels.find_map(|(&edge, panel)| (panel.window == id).then_some(edge))
+    }
+
+    /// The next window that is neither panel nor popup after the one with the focus,
+    /// or the first such if that is one of those. None if the focus is in the only
+    /// one.
+    pub(super) fn next_main(&self) -> Option<WindowId> {
+        let order = self.layout.windows();
+        match order.iter().position(|&id| id == self.window.id) {
+            Some(here) => {
+                let next = order[(here + 1) % order.len()];
+                (next != self.window.id).then_some(next)
+            }
+            None => order.first().copied(),
+        }
     }
 
     /// Every window of the session, the one with the focus first.
@@ -188,8 +285,11 @@ impl Editor {
         };
         let mut shares = Vec::new();
         state
-            .layout
+            .layout()
             .arrange(state.height, &mut |id, rows| shares.push((id, rows)));
+        if let Some((window, size)) = state.floating() {
+            shares.push((window, float_rows(state.height, size)));
+        }
         for window in state.windows_mut() {
             if let Some(&(_, rows)) = shares.iter().find(|(id, _)| *id == window.id) {
                 window.rows = rows;
@@ -236,11 +336,10 @@ impl Editor {
                 self.quit_window(session);
                 Ok(())
             }
+            WindowAction::TogglePopup => self.toggle_popup(session),
+            WindowAction::CyclePopup => self.cycle_popup(session),
             WindowAction::Delete => self.delete_window(session),
-            WindowAction::DeleteOthers => {
-                self.delete_other_windows(session);
-                Ok(())
-            }
+            WindowAction::DeleteOthers => self.delete_other_windows(session),
             WindowAction::Other(steps) => {
                 self.other_window(session, steps);
                 Ok(())
@@ -249,7 +348,7 @@ impl Editor {
                 let alone = self
                     .sessions
                     .get(&session)
-                    .is_some_and(|state| state.others.is_empty());
+                    .is_some_and(|state| state.next_main().is_none());
                 // A window too short to divide is divided the other way.
                 if alone
                     && self
@@ -259,7 +358,10 @@ impl Editor {
                     // The one window there is serves if it cannot be divided at all.
                     let _ = self.split_window(session, Divide::Right, HALF, None);
                 }
-                self.other_window(session, 1);
+                let next = self.sessions.get(&session).and_then(Session::next_main);
+                if let Some(next) = next {
+                    self.leave_for(session, next);
+                }
                 Ok(())
             }
         };
@@ -279,16 +381,102 @@ impl Editor {
         share: u8,
         made: Option<BufferId>,
     ) -> Result<WindowId, &'static str> {
-        let Some(state) = self.sessions.get_mut(&session) else {
+        let Some(state) = self.sessions.get(&session) else {
             return Err("The session has ended");
         };
         if state.others.len() + 1 >= WINDOWS {
             return Err("There are too many windows");
         }
         let old = &state.window;
+        if state.edge_of(old.id).is_some() {
+            return Err("A panel cannot be split");
+        }
+        if state.popup() == Some(old.id) {
+            return Err("A popup cannot be split");
+        }
         if divide == Divide::Below && old.rows < 2 * LEAST + STATUS {
             return Err("This window is too small to split");
         }
+        let old = old.id;
+        let id = self.add_window(session, made)?;
+        if let Some(state) = self.sessions.get_mut(&session) {
+            state.layout.split(old, divide, share, id);
+        }
+        self.arrange(session);
+        Ok(id)
+    }
+
+    /// Makes a panel at an edge for a buffer, which it shows. None if there is no
+    /// room for it.
+    pub(super) fn make_panel(
+        &mut self,
+        session: SessionId,
+        edge: Edge,
+        size: Option<u8>,
+        buffer: BufferId,
+    ) -> Option<WindowId> {
+        let state = self.sessions.get(&session)?;
+        if state.others.len() + 1 >= WINDOWS || state.panels.contains_key(&edge) {
+            return None;
+        }
+        let size = size.unwrap_or(PANEL);
+        // Every window is to be left with a line or two.
+        let mut panels = state.panels.clone();
+        let window = WindowId(self.next_window + 1);
+        panels.insert(edge, Panel { window, size });
+        let mut fits = true;
+        around(&state.layout, &panels).arrange(state.height, &mut |_, rows| fits &= rows >= LEAST);
+        if !fits {
+            return None;
+        }
+        let id = self.add_window(session, Some(buffer)).ok()?;
+        let state = self.sessions.get_mut(&session)?;
+        state.panels.insert(edge, Panel { window: id, size });
+        self.arrange(session);
+        self.in_window(session, id, |editor| {
+            editor.show(session, buffer);
+            // What the window copied from has nothing to do with the panel.
+            if let Some(state) = editor.sessions.get_mut(&session) {
+                state.window.previous.clear();
+            }
+        });
+        Some(id)
+    }
+
+    /// Whether there is room to put a popup up, any that is up being put away.
+    pub(super) fn fits(&self, session: SessionId, popup: Popup) -> bool {
+        let Some(state) = self.sessions.get(&session) else {
+            return false;
+        };
+        if state.others.len() + 1 - usize::from(state.popup().is_some()) >= WINDOWS {
+            return false;
+        }
+        match popup.place {
+            PopupPlace::Float => state.height > LEAST + STATUS,
+            PopupPlace::Edge(edge) => {
+                let window = WindowId(self.next_window + 1);
+                let panel = Panel {
+                    window,
+                    size: popup.size,
+                };
+                let windows = around(&state.layout, &state.panels).beside(edge, panel);
+                let mut fits = true;
+                windows.arrange(state.height, &mut |_, rows| fits &= rows >= LEAST);
+                fits
+            }
+        }
+    }
+
+    /// Adds a window like the one with the focus, which is yet to be given a place.
+    pub(super) fn add_window(
+        &mut self,
+        session: SessionId,
+        made: Option<BufferId>,
+    ) -> Result<WindowId, &'static str> {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Err("The session has ended");
+        };
+        let old = &state.window;
         self.next_window += 1;
         let new = Window {
             id: WindowId(self.next_window),
@@ -330,9 +518,7 @@ impl Editor {
                 .expect("a selection fits the text it was taken from");
         }
         let id = new.id;
-        state.layout.split(old.id, divide, share, id);
         state.others.push(new);
-        self.arrange(session);
         Ok(id)
     }
 
@@ -340,15 +526,27 @@ impl Editor {
         let Some(state) = self.sessions.get(&session) else {
             return;
         };
+        if state.popup() == Some(state.window.id) {
+            self.hide_popup(session);
+            return;
+        }
         let shown = state.window.buffer;
         let made = state.window.made.filter(|made| made.buffer == shown);
-        match made.filter(|_| !state.others.is_empty()) {
-            Some(made) => {
-                // The only window is not closed, and this is not it.
-                let _ = self.delete_window(session);
-                self.leave_for(session, made.from);
+        // A panel with nothing earlier to go back to is done with too.
+        let spent = state.edge_of(state.window.id).is_some()
+            && !state
+                .window
+                .previous
+                .iter()
+                .any(|&earlier| earlier != shown);
+        let from = state.window.made.map(|made| made.from);
+        // The only window that is not a panel is not closed.
+        if (made.is_some() || spent) && self.delete_window(session).is_ok() {
+            if let Some(from) = from {
+                self.leave_for(session, from);
             }
-            None => self.show_previous(session),
+        } else {
+            self.show_previous(session);
         }
     }
 
@@ -382,8 +580,25 @@ impl Editor {
             return Ok(());
         };
         let gone = state.window.id;
-        let Some(heir) = state.layout.remove(gone) else {
-            return Err("This is the only window");
+        let heir = if state.is_aside(gone) {
+            if let Some(edge) = state.edge_of(gone) {
+                state.panels.remove(&edge);
+            } else {
+                state.popups.up = None;
+            }
+            // The keyboard goes back where it was, if that is still there.
+            let from = state.window.made.map(|made| made.from);
+            let from = from.filter(|&from| state.others.iter().any(|w| w.id == from));
+            from.or_else(|| state.layout.windows().first().copied())
+                .expect("there is a window that is neither panel nor popup")
+        } else {
+            state
+                .layout
+                .remove(gone)
+                .ok_or(match state.panels.is_empty() {
+                    true => "This is the only window",
+                    false => "This is the only window that is not a panel",
+                })?
         };
         state.focus(heir);
         state.window.goal = None;
@@ -397,22 +612,39 @@ impl Editor {
         Ok(())
     }
 
-    fn delete_other_windows(&mut self, session: SessionId) {
+    /// Closes every window but the one with the focus and the panels, and puts away
+    /// a popup.
+    fn delete_other_windows(&mut self, session: SessionId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        if state.edge_of(state.window.id).is_some() {
+            return Err("A panel cannot be the only window");
+        }
+        if state.popup() == Some(state.window.id) {
+            return Err("A popup cannot be the only window");
+        }
+        self.hide_popup(session);
         let Some(state) = self.sessions.get_mut(&session) else {
-            return;
+            return Ok(());
         };
         state.layout = Layout::Window(state.window.id);
-        for window in std::mem::take(&mut state.others) {
+        let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut state.others)
+            .into_iter()
+            .partition(|window| state.panels.values().any(|p| p.window == window.id));
+        state.others = kept;
+        for window in gone {
             self.close_window(&window);
         }
         self.arrange(session);
+        Ok(())
     }
 
     fn other_window(&mut self, session: SessionId, steps: i64) {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        let order = state.layout.windows();
+        let order = state.order();
         let here = order.iter().position(|&id| id == state.window.id);
         let here = here.expect("the focused window is laid out");
         let count = order.len() as i64;
@@ -466,6 +698,20 @@ impl Editor {
             }
         }
     }
+}
+
+/// The lines of text a floating popup shows, of `height` in all.
+fn float_rows(height: usize, size: u8) -> usize {
+    let lines = height.saturating_mul(usize::from(size)) / 100;
+    lines.saturating_sub(STATUS).max(1)
+}
+
+/// Windows with panels put around them.
+fn around(windows: &Layout, panels: &BTreeMap<Edge, Panel>) -> Layout {
+    let panels = panels.iter();
+    panels.fold(windows.clone(), |inner, (&edge, &panel)| {
+        inner.beside(edge, panel)
+    })
 }
 
 #[cfg(test)]

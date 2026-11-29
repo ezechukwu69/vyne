@@ -2,6 +2,7 @@
 //! threads, and serves clients. See `docs/features/server.md`.
 
 mod files;
+mod history;
 mod launch;
 mod outbox;
 mod pool;
@@ -11,6 +12,7 @@ mod socket;
 mod view;
 
 pub use files::{Cancel, FileStore, LocalFiles, canonical};
+pub use history::{default_defaults_file, default_history_file};
 pub use launch::{TAKEN, connect_or_start, serve, write_starter_init};
 pub use recovery::{Recovery, default_recovery_directory};
 pub use server::{Connector, Options, Server};

@@ -1,6 +1,8 @@
 //! What to draw with: the faces of the theme chosen for the appearance, and the
 //! settings. Both come from the server (`docs/features/style.md`).
 
+use std::collections::BTreeMap;
+
 use vyne_protocol::{Face, Style, Theme, Value};
 
 /// The editor's font if the setting names none: the platform's monospace font.
@@ -15,6 +17,8 @@ pub struct Look {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// From 100 to 900, instead of the usual weight or a bolder one.
+    pub weight: Option<u16>,
 }
 
 /// The shape of the cursor.
@@ -27,6 +31,31 @@ pub enum CursorShape {
     Bar,
     /// A line under it.
     Underline,
+}
+
+/// What of the cursor's line is drawn in the face `current-line`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorLine {
+    /// The whole row, its line number included.
+    #[default]
+    Row,
+    /// The row beside the line numbers.
+    Text,
+    /// The line number and what is left of it.
+    Number,
+    Off,
+}
+
+/// What the gutter says of each line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineNumbers {
+    /// Its number, counted from one.
+    #[default]
+    Absolute,
+    /// How many lines it is from the cursor's, which shows its number.
+    Relative,
+    /// Nothing: no room is kept for numbers.
+    Off,
 }
 
 /// How glyphs are smoothed.
@@ -46,6 +75,8 @@ pub struct Metrics {
     pub interface_font: String,
     /// From 100 to 900.
     pub weight: f32,
+    /// Whether all text is slanted.
+    pub italic: bool,
     /// Families to look in for characters the font lacks, in order.
     pub fallbacks: Vec<String>,
     /// OpenType features by tag, each with its value.
@@ -57,13 +88,71 @@ pub struct Metrics {
     pub spacing: f32,
     pub padding: f32,
     pub border: f32,
+    /// How round the corners of what floats over the windows are.
+    pub popup_radius: f32,
     pub status_line: f32,
     pub message_area: f32,
     pub menu_row: f32,
     pub cursor: CursorShape,
+    pub cursor_line: CursorLine,
+    /// Whether windows without the focus show their cursor's line too.
+    pub cursor_line_unfocused: bool,
+    pub line_numbers: LineNumbers,
     /// How long after a prefix to show what can follow it, in milliseconds. None:
     /// not at all.
     pub which_key: Option<u64>,
+}
+
+impl CursorShape {
+    fn written(written: Option<&str>) -> Self {
+        match written {
+            Some("bar") => Self::Bar,
+            Some("underline") => Self::Underline,
+            _ => Self::Block,
+        }
+    }
+}
+
+impl CursorLine {
+    fn written(written: Option<&str>) -> Self {
+        match written {
+            Some("text") => Self::Text,
+            Some("number") => Self::Number,
+            Some("off") => Self::Off,
+            _ => Self::Row,
+        }
+    }
+}
+
+impl LineNumbers {
+    fn written(written: Option<&str>) -> Self {
+        match written {
+            Some("relative") => Self::Relative,
+            Some("off") => Self::Off,
+            _ => Self::Absolute,
+        }
+    }
+}
+
+impl Metrics {
+    /// These, but for the settings a window has of its own. Only those that change
+    /// no size are looked at, since all windows are laid out alike.
+    pub fn in_window(mut self, own: &BTreeMap<String, Value>) -> Self {
+        for (name, value) in own {
+            let written = match value {
+                Value::Text(written) => Some(written.as_str()),
+                _ => None,
+            };
+            match (name.as_str(), value) {
+                ("cursor-shape", _) => self.cursor = CursorShape::written(written),
+                ("cursorline", _) => self.cursor_line = CursorLine::written(written),
+                ("cursorline-unfocused", &Value::Bool(so)) => self.cursor_line_unfocused = so,
+                ("line-numbers", _) => self.line_numbers = LineNumbers::written(written),
+                _ => {}
+            }
+        }
+        self
+    }
 }
 
 /// The most steps text can be scaled by either way.
@@ -148,8 +237,9 @@ impl<'a> Palette<'a> {
         own.unwrap_or_else(|| self.background(other))
     }
 
-    /// Plain text with each face laid over it in turn. Text under the cursor takes
-    /// the colour of the background, to show on the cursor.
+    /// Plain text with each face laid over it in turn. A text colour that a face
+    /// brought with a colour behind it goes when another face covers that. Text
+    /// under the cursor takes the colour of the background, to show on the cursor.
     pub fn look<'b>(&self, faces: impl IntoIterator<Item = &'b str>) -> Look {
         let mut look = Look {
             foreground: self.text(),
@@ -157,15 +247,31 @@ impl<'a> Palette<'a> {
             bold: false,
             italic: false,
             underline: false,
+            weight: None,
         };
+        // Whether the text's colour was chosen to show on the one behind it.
+        let mut paired = false;
         for name in faces {
             let face = self.face(name);
+            if paired && face.background.is_some() && face.foreground.is_none() {
+                look.foreground = self.text();
+                paired = false;
+            }
+            if face.foreground.is_some() {
+                paired = face.background.is_some();
+            }
             if name == crate::layout::CURSOR {
                 look.foreground = self.base();
             }
             look.foreground = face.foreground.unwrap_or(look.foreground);
             look.background = face.background.or(look.background);
-            look.bold |= face.bold;
+            // Of "bold" and a weight, what is laid on top counts.
+            if face.bold {
+                (look.bold, look.weight) = (true, None);
+            }
+            if face.weight.is_some() {
+                (look.bold, look.weight) = (false, face.weight);
+            }
             look.italic |= face.italic;
             look.underline |= face.underline;
         }
@@ -233,6 +339,7 @@ impl<'a> Palette<'a> {
                 .map_or_else(|| font.clone(), str::to_owned),
             font,
             weight: self.size("font-weight", 400., 100., 900.),
+            italic: self.written("font-style") == Some("italic"),
             fallbacks: fallbacks
                 .split(',')
                 .map(str::trim)
@@ -251,14 +358,14 @@ impl<'a> Palette<'a> {
             spacing: self.size("spacing", 4., 0., 64.),
             padding: self.size("window-padding", 4., 0., 64.),
             border: self.size("border-width", 1., 0., 16.),
+            popup_radius: self.size("popup-radius", 6., 0., 64.),
             status_line: fits(self.size("status-line-height", 24., 0., 200.), interface),
             message_area: fits(self.size("message-area-height", 20., 0., 200.), interface),
             menu_row: fits(self.size("menu-row-height", 22., 6., 200.), interface),
-            cursor: match self.written("cursor-shape") {
-                Some("bar") => CursorShape::Bar,
-                Some("underline") => CursorShape::Underline,
-                _ => CursorShape::Block,
-            },
+            cursor: CursorShape::written(self.written("cursor-shape")),
+            cursor_line: CursorLine::written(self.written("cursorline")),
+            cursor_line_unfocused: self.switch("cursorline-unfocused", false),
+            line_numbers: LineNumbers::written(self.written("line-numbers")),
             which_key: self.switch("which-key", true).then_some(delay),
         }
     }
@@ -352,6 +459,88 @@ mod tests {
     }
 
     #[test]
+    fn a_colour_chosen_for_what_is_behind_the_text_goes_with_it() {
+        let style = Style {
+            light: Some(theme(
+                "day",
+                &[
+                    ("text", Some(1), None),
+                    ("keyword", Some(2), None),
+                    ("badge", Some(3), Some(4)),
+                    ("selection", None, Some(5)),
+                ],
+            )),
+            ..Style::default()
+        };
+        let palette = Palette::new(&style, false);
+        let look = |faces: &[&str]| {
+            let look = palette.look(faces.iter().copied());
+            (look.foreground, look.background)
+        };
+        assert_eq!(look(&["badge"]), (3, Some(4)));
+        assert_eq!(look(&["badge", "selection"]), (1, Some(5)));
+        // A colour of its own stays, as does one a later face gives.
+        assert_eq!(look(&["keyword", "selection"]), (2, Some(5)));
+        assert_eq!(look(&["badge", "keyword", "selection"]), (2, Some(5)));
+    }
+
+    #[test]
+    fn of_bold_and_a_weight_the_face_on_top_counts() {
+        let mut day = theme(
+            "day",
+            &[
+                ("text", Some(1), None),
+                ("badge", Some(3), Some(4)),
+                ("selection", None, Some(5)),
+            ],
+        );
+        let face = |bold, weight| Face {
+            bold,
+            weight,
+            ..Face::default()
+        };
+        day.faces.insert("heavy".to_owned(), face(true, None));
+        day.faces.insert("thin".to_owned(), face(false, Some(300)));
+        let style = Style {
+            light: Some(day),
+            ..Style::default()
+        };
+        let palette = Palette::new(&style, false);
+        let weight = |faces: &[&str]| {
+            let look = palette.look(faces.iter().copied());
+            (look.bold, look.weight)
+        };
+        assert_eq!(weight(&["heavy", "thin"]), (false, Some(300)));
+        assert_eq!(weight(&["thin", "heavy"]), (true, None));
+        assert_eq!(weight(&["thin", "selection"]), (false, Some(300)));
+        // A face of a weight alone leaves colours to pair as they did.
+        let look = palette.look(["badge", "thin", "selection"]);
+        assert_eq!((look.foreground, look.background), (1, Some(5)));
+    }
+
+    #[test]
+    fn a_window_s_own_settings_change_nothing_that_has_a_size() {
+        let global = Palette::new(&Style::default(), false).metrics();
+        let text = |value: &str| Value::Text(value.to_owned());
+        let own = BTreeMap::from([
+            ("cursor-shape".to_owned(), text("bar")),
+            ("cursorline".to_owned(), text("number")),
+            ("cursorline-unfocused".to_owned(), Value::Bool(true)),
+            ("line-numbers".to_owned(), text("relative")),
+            ("font-size".to_owned(), Value::Integer(40)),
+        ]);
+        let wanted = Metrics {
+            cursor: CursorShape::Bar,
+            cursor_line: CursorLine::Number,
+            cursor_line_unfocused: true,
+            line_numbers: LineNumbers::Relative,
+            ..global.clone()
+        };
+        assert_eq!(global.clone().in_window(&own), wanted);
+        assert_eq!(global.clone().in_window(&BTreeMap::new()), global);
+    }
+
+    #[test]
     fn settings_give_sizes_held_within_bounds() {
         let mut style = Style::default();
         for (name, value) in [
@@ -383,6 +572,33 @@ mod tests {
         assert_eq!(metrics.features, wanted);
         assert_eq!(metrics.fallbacks, ["Menlo", "Monaco"]);
         assert_eq!(metrics.cursor, CursorShape::Bar);
+        assert!(!metrics.italic);
+        let value = Value::Text("italic".to_owned());
+        style.settings.insert("font-style".to_owned(), value);
+        assert!(Palette::new(&style, false).metrics().italic);
+        assert_eq!(metrics.cursor_line, CursorLine::Row);
+        assert!(!metrics.cursor_line_unfocused);
+        assert_eq!(metrics.line_numbers, LineNumbers::Absolute);
+        for (written, kind) in [
+            ("relative", LineNumbers::Relative),
+            ("off", LineNumbers::Off),
+        ] {
+            let value = Value::Text(written.to_owned());
+            style.settings.insert("line-numbers".to_owned(), value);
+            let metrics = Palette::new(&style, false).metrics();
+            assert_eq!(metrics.line_numbers, kind);
+        }
+        for (written, kind) in [
+            ("text", CursorLine::Text),
+            ("number", CursorLine::Number),
+            ("off", CursorLine::Off),
+            ("sideways", CursorLine::Row),
+        ] {
+            let value = Value::Text(written.to_owned());
+            style.settings.insert("cursorline".to_owned(), value);
+            let metrics = Palette::new(&style, false).metrics();
+            assert_eq!(metrics.cursor_line, kind);
+        }
         assert_eq!(metrics.which_key, None);
         style
             .settings

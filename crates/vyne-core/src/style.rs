@@ -16,6 +16,8 @@ pub struct Face {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// From 100, the thinnest, to 900. Said, it counts instead of `bold`.
+    pub weight: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,17 @@ pub enum StyleChange {
         name: String,
         value: Setting,
     },
+    /// Give a face this look in every theme, or with none the look each theme gives
+    /// it again.
+    Face {
+        name: String,
+        face: Option<Face>,
+    },
+    /// Give a face this look in the themes that say nothing of it.
+    DefaultFace {
+        name: String,
+        face: Face,
+    },
 }
 
 /// The setting naming the theme for a light appearance.
@@ -52,7 +65,14 @@ pub const DARK_THEME: &str = "theme-dark";
 /// The themes there are and the settings in force.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Style {
+    /// The themes as they are used: with the user's own faces.
     themes: BTreeMap<String, Theme>,
+    /// The themes as they were declared.
+    declared: BTreeMap<String, Theme>,
+    /// The faces that look the same in every theme.
+    faces: BTreeMap<String, Face>,
+    /// The looks of faces in themes that give them none.
+    defaults: BTreeMap<String, Face>,
     settings: BTreeMap<String, Setting>,
 }
 
@@ -61,14 +81,49 @@ impl Style {
     pub(crate) fn apply(&mut self, change: StyleChange) -> bool {
         match change {
             StyleChange::Theme(theme) => {
-                let before = self.themes.insert(theme.name.clone(), theme.clone());
-                before.as_ref() != Some(&theme)
+                let name = theme.name.clone();
+                self.declared.insert(name.clone(), theme);
+                self.dress(&name)
+            }
+            StyleChange::Face { name, face } => {
+                match face {
+                    Some(face) => self.faces.insert(name, face),
+                    None => self.faces.remove(&name),
+                };
+                self.dress_all()
+            }
+            StyleChange::DefaultFace { name, face } => {
+                self.defaults.insert(name, face);
+                self.dress_all()
             }
             StyleChange::Setting { name, value } => {
                 let before = self.settings.insert(name, value.clone());
                 before.as_ref() != Some(&value)
             }
         }
+    }
+
+    fn dress_all(&mut self) -> bool {
+        let themes: Vec<String> = self.declared.keys().cloned().collect();
+        let mut changed = false;
+        for theme in themes {
+            changed |= self.dress(&theme);
+        }
+        changed
+    }
+
+    /// Puts the default faces under a theme's own and the user's over them, and says
+    /// whether that made it different.
+    fn dress(&mut self, name: &str) -> bool {
+        let Some(mut theme) = self.declared.get(name).cloned() else {
+            return false;
+        };
+        let mut faces = self.defaults.clone();
+        faces.append(&mut theme.faces);
+        faces.extend(self.faces.iter().map(|(name, face)| (name.clone(), *face)));
+        theme.faces = faces;
+        let before = self.themes.insert(name.to_owned(), theme);
+        before.as_ref() != self.themes.get(name)
     }
 
     pub fn theme(&self, name: &str) -> Option<&Theme> {

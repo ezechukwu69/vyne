@@ -5,7 +5,7 @@ use steel_parser::ast::ExprKind;
 use steel_parser::parser::Parser;
 
 /// Forms whose second part names what they define.
-const DEFINING: [&str; 11] = [
+const DEFINING: [&str; 14] = [
     "define",
     "define-documented",
     "define-command",
@@ -16,8 +16,32 @@ const DEFINING: [&str; 11] = [
     "define-menu",
     "define-theme",
     "define-setting",
+    "%built-in",
     "%in-prompt",
+    "%argument-command",
+    "%in-search",
 ];
+
+/// The code a definition is in.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Code<'a> {
+    /// Evaluated while Vyne runs, and in no file that is known.
+    Evaluated,
+    /// A file of the user's, at this absolute path.
+    User(&'a str),
+    /// A file Vyne is built from, which it carries with it.
+    Vyne(&'a str),
+}
+
+/// A line of a file that can be shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// Whether the file is Vyne's own, named alone, rather than the user's, by path.
+    pub vyne: bool,
+    pub file: String,
+    /// From one.
+    pub line: usize,
+}
 
 /// The source of a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +49,8 @@ pub(crate) struct Source {
     /// Where it is, as help says it.
     pub place: String,
     pub text: String,
+    /// Where it can be gone to, if its file is known.
+    pub at: Option<Place>,
 }
 
 /// The number, from one, of the line the byte at `at` is on.
@@ -32,7 +58,7 @@ fn line_of(code: &str, at: usize) -> usize {
     code[..at].matches('\n').count() + 1
 }
 
-fn visit(code: &str, form: &ExprKind, file: &str, found: &mut Vec<(String, Source)>) {
+fn visit(code: &str, form: &ExprKind, of: Code<'_>, found: &mut Vec<(String, Source)>) {
     let ExprKind::List(list) = form else { return };
     let text_of = |form: &ExprKind| {
         let span = form.span();
@@ -43,7 +69,7 @@ fn visit(code: &str, form: &ExprKind, file: &str, found: &mut Vec<(String, Sourc
     };
     if head == "begin" {
         for inner in list.args.iter().skip(1) {
-            visit(code, inner, file, found);
+            visit(code, inner, of, found);
         }
         return;
     }
@@ -65,23 +91,107 @@ fn visit(code: &str, form: &ExprKind, file: &str, found: &mut Vec<(String, Sourc
     let Some(text) = code.get(start..end) else {
         return;
     };
+    let line = line_of(code, start);
+    let (said, file) = match of {
+        Code::Evaluated => ("your code".to_owned(), None),
+        Code::User(path) => (path.to_owned(), Some((false, path))),
+        Code::Vyne(name) => (format!("Vyne's {name}"), Some((true, name))),
+    };
     let source = Source {
-        place: format!("{file}, line {}", line_of(code, start)),
+        place: format!("{said}, line {line}"),
         text: text.to_owned(),
+        at: file.map(|(vyne, file)| Place {
+            vyne,
+            file: file.to_owned(),
+            line,
+        }),
     };
     found.push((name.trim_matches('"').to_owned(), source));
 }
 
-/// What the top-level forms of `code` define, in order. `file` says where the code
-/// is. Code that cannot be read defines nothing.
-pub(crate) fn definitions(code: &str, file: &str) -> Vec<(String, Source)> {
+/// What the top-level forms of `code` define, in order. Code that cannot be read
+/// defines nothing.
+pub(crate) fn definitions(code: &str, of: Code<'_>) -> Vec<(String, Source)> {
     let mut found = Vec::new();
     if let Ok(forms) = Parser::parse_without_lowering(code) {
         for form in &forms {
-            visit(code, form, file, &mut found);
+            visit(code, form, of, &mut found);
         }
     }
     found
+}
+
+/// The Rust behind the helpers.
+const CONTEXT: &str = include_str!("context.rs");
+
+/// The text of a file of Vyne's that a [`Place`] names, other than its Scheme.
+pub(crate) fn rust_file(name: &str) -> Option<&'static str> {
+    match name {
+        "context.rs" => Some(CONTEXT),
+        "commands.rs" => Some(vyne_core::COMMANDS_SOURCE),
+        _ => None,
+    }
+}
+
+/// The Rust function that begins with one of `signatures`, which ends at the first
+/// closing brace indented as it is.
+fn rust(file: &str, signatures: [String; 2], indent: &str) -> Option<Source> {
+    let code = rust_file(file)?;
+    let signature = signatures
+        .iter()
+        .find_map(|start| code.find(start.as_str()))?;
+    let start = code[..signature].rfind('\n').map_or(0, |end| end + 1);
+    let closing = format!("\n{indent}}}");
+    let end = signature + code[signature..].find(&(closing.clone() + "\n"))? + closing.len();
+    let line = line_of(code, start);
+    let folder = if file == "commands.rs" {
+        "vyne-core"
+    } else {
+        "vyne-script"
+    };
+    Some(Source {
+        place: format!("{folder}/src/{file}, line {line}"),
+        text: code[start..end].to_owned(),
+        at: Some(Place {
+            vyne: true,
+            file: file.to_owned(),
+            line,
+        }),
+    })
+}
+
+/// The Rust function behind the command of a name that the core runs itself.
+pub(crate) fn core_command(name: &str) -> Option<Source> {
+    let code = vyne_core::COMMANDS_SOURCE;
+    // The table of them, where each name stands beside its function.
+    let table = &code[code.find("const HELPERS")?..];
+    let table = &table[..table.find("];")?];
+    let quoted = format!("(\"{name}\", ");
+    // One is named by a constant rather than in quotes.
+    let entry = if name == "self-insert-command" {
+        "(SELF_INSERT, ".to_owned()
+    } else {
+        quoted
+    };
+    let after = &table[table.find(&entry)? + entry.len()..];
+    let function = &after[..after.find(')')?];
+    let signatures = [format!("fn {function}("), format!("fn {function}<")];
+    rust("commands.rs", signatures, "")
+}
+
+/// Where the command or function of a name is, given what Scheme defines of it: that,
+/// or the Rust of a helper. With it comes the Rust function of a command that Vyne's
+/// Scheme only declares and the core runs itself.
+pub(crate) fn of(name: &str, defined: Option<Source>) -> Option<(Source, Option<Source>)> {
+    let source = defined.or_else(|| helper(name))?;
+    let ours = source.at.as_ref().is_some_and(|at| at.vyne);
+    // A command that Vyne writes in Scheme is not the core's of the same name.
+    let declared = ours && source.text.starts_with('(') && !source.text.starts_with("(define");
+    let helper_form = source.text.starts_with("(define-helper-command");
+    let run = (declared || (ours && helper_form))
+        .then(|| core_command(name))
+        .flatten();
+    Some((source, run))
 }
 
 /// The Rust method behind the helper of a name.
@@ -90,17 +200,8 @@ pub(crate) fn helper(name: &str) -> Option<Source> {
     let at = table.find(&format!("=> \"{name}\","))?;
     let line = &table[table[..at].rfind('\n').map_or(0, |end| end + 1)..at];
     let method = line.trim().strip_prefix("Context::")?.trim();
-    let code = include_str!("context.rs");
-    let signature = [format!("fn {method}("), format!("fn {method}<")]
-        .iter()
-        .find_map(|start| code.find(start.as_str()))?;
-    let start = code[..signature].rfind('\n').map_or(0, |end| end + 1);
-    // A method ends at the first closing brace indented as it is.
-    let end = signature + code[signature..].find("\n    }\n")? + "\n    }".len();
-    Some(Source {
-        place: format!("vyne-script/src/context.rs, line {}", line_of(code, start)),
-        text: code[start..end].to_owned(),
-    })
+    let signatures = [format!("fn {method}("), format!("fn {method}<")];
+    rust("context.rs", signatures, "    ")
 }
 
 #[cfg(test)]
@@ -111,7 +212,7 @@ mod tests {
     fn definitions_are_found_with_their_lines() {
         let code =
             "; é\n(define x 1)\n(begin (define (f a) a))\n(define-command \"go\" \"c\")\n(f x)";
-        let found = definitions(code, "here");
+        let found = definitions(code, Code::User("here"));
         let names: Vec<_> = found
             .iter()
             .map(|(name, source)| (name.as_str(), source.place.as_str()))
@@ -125,6 +226,16 @@ mod tests {
             ]
         );
         assert_eq!(found[1].1.text, "(define (f a) a)");
+    }
+
+    #[test]
+    fn a_core_command_s_function_is_found() {
+        for name in ["self-insert-command", "forward-char", "isearch-exit"] {
+            let source = core_command(name).unwrap();
+            assert!(source.text.starts_with("fn "), "{}", source.text);
+            assert!(source.text.ends_with("\n}"), "{}", source.text);
+        }
+        assert_eq!(core_command("no-such"), None);
     }
 
     #[test]

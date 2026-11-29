@@ -17,6 +17,9 @@ pub const SHARE: &str = "share";
 pub const BELOW: &str = "below";
 /// The second child is to the right of the first.
 pub const RIGHT: &str = "right";
+/// The kind of a [`Node`] whose second child, a window, floats over its first. Its
+/// attribute [`SHARE`] is the percent of the lines it gets.
+pub const FLOAT: &str = "float";
 
 /// The most lists a server sends one inside another in a node's attribute.
 pub const MAX_VALUE_DEPTH: usize = 8;
@@ -155,6 +158,10 @@ pub struct Face {
     pub italic: bool,
     #[serde(default)]
     pub underline: bool,
+    /// From 100 to 900, counting instead of `bold`. A client that cannot choose
+    /// weights goes by `bold`.
+    #[serde(default)]
+    pub weight: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -415,6 +422,15 @@ pub struct TextWindow {
     /// the minor ones.
     #[serde(default)]
     pub modes: Vec<String>,
+    /// Stretches of text to show in a face as the rules of font lock say. They may
+    /// overlap, each to be drawn over those before it, and under the selections and
+    /// `highlights`.
+    #[serde(default)]
+    pub font_lock: Vec<Highlight>,
+    /// Settings that differ in this window from those of the [`Style`], by name. A
+    /// client draws the window by these where it knows them.
+    #[serde(default)]
+    pub settings: BTreeMap<String, Value>,
 }
 
 /// A stretch of a buffer to show in a face.

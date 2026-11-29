@@ -5,12 +5,12 @@
 use std::ops::Range;
 
 use vyne_protocol::{
-    Candidate, DIVIDE, Element, Menu, Prompt, RIGHT, SHARE, SPLIT, TextWindow, Value,
+    Candidate, DIVIDE, Element, FLOAT, Menu, Prompt, RIGHT, SHARE, SPLIT, TextWindow, Value,
 };
 
 use crate::frontend::Frontend;
 use crate::layout::{self, Row};
-use crate::look::Palette;
+use crate::look::{LineNumbers, Palette};
 use crate::menu::{self, Grid};
 use crate::status::{self, Words, one_line};
 
@@ -48,6 +48,8 @@ pub struct Space {
 pub struct Frame<'a> {
     /// The windows of text as they are laid out, if the server has said what to show.
     pub panes: Option<Panes<'a>>,
+    /// A window to draw over those.
+    pub float: Option<Float<'a>>,
     pub prompt: Option<PromptPanel<'a>>,
     /// A menu whose keys take what is typed.
     pub menu: Option<&'a Menu>,
@@ -69,6 +71,14 @@ pub enum Panes<'a> {
         first: Box<Panes<'a>>,
         second: Box<Panes<'a>>,
     },
+}
+
+/// A window drawn over the others, in the middle of their room.
+#[derive(Debug)]
+pub struct Float<'a> {
+    pub pane: Box<Pane<'a>>,
+    /// The percent of the lines that it gets.
+    pub share: u8,
 }
 
 /// A window of text with the line that says what it shows, which is beneath it.
@@ -124,23 +134,32 @@ pub struct TextArea<'a> {
     pub marks: usize,
     pub digits: usize,
     pub gutter: usize,
+    /// What the numbers say.
+    pub numbers: LineNumbers,
     /// What an input method is composing, to draw at the cursor.
     pub composing: Option<&'a str>,
 }
 
 impl TextArea<'_> {
-    /// The lines to draw. Only the window with the focus has a current line.
-    pub fn rows(&self) -> Vec<Row> {
+    /// The lines to draw. Only the window with the focus has a current line, unless
+    /// windows without it are to show theirs too.
+    pub fn rows(&self, unfocused_too: bool) -> Vec<Row> {
         let mut rows = layout::rows(self.window);
-        if !self.window.focused {
+        if !self.window.focused && !unfocused_too {
             rows.iter_mut().for_each(|row| row.current = false);
         }
         rows
     }
 
-    /// A line's number as the gutter shows it, counting from one.
+    /// What the gutter shows for a line, as wide as its place there.
     pub fn number(&self, row: &Row) -> String {
-        format!("{:>width$}", row.number + 1, width = self.digits)
+        let cursor = self.window.cursor.line;
+        let number = match self.numbers {
+            LineNumbers::Off => return String::new(),
+            LineNumbers::Relative if row.number != cursor => row.number.abs_diff(cursor),
+            LineNumbers::Relative | LineNumbers::Absolute => row.number + 1,
+        };
+        format!("{number:>width$}", width = self.digits)
     }
 }
 
@@ -279,7 +298,16 @@ impl Frontend {
 
     fn area<'a>(&'a self, window: &'a TextWindow) -> TextArea<'a> {
         let view = self.model().view.as_ref();
-        let digits = window.line_count.to_string().len().max(NUMBER);
+        let style = &self.model().style;
+        let metrics = Palette::new(style, false).metrics();
+        let numbers = metrics.in_window(&window.settings).line_numbers;
+        let (digits, after) = match numbers {
+            LineNumbers::Off => (0, 0),
+            _ => {
+                let digits = window.line_count.to_string().len();
+                (digits.max(NUMBER), AFTER_NUMBER)
+            }
+        };
         // A composition for a prompt or a search is drawn there instead.
         let elsewhere = view.is_some_and(|view| view.prompt.is_some() || view.search.is_some());
         let composing = (window.focused && !elsewhere)
@@ -289,7 +317,8 @@ impl Frontend {
             window,
             marks: MARKS,
             digits,
-            gutter: MARKS + digits + AFTER_NUMBER,
+            gutter: MARKS + digits + after,
+            numbers,
             composing,
         }
     }
@@ -315,10 +344,7 @@ impl Frontend {
         match &node.children[..] {
             [first, second] if node.kind == SPLIT => {
                 let right = Value::Text(RIGHT.to_owned());
-                let share = match node.attributes.get(SHARE) {
-                    Some(&Value::Integer(share)) => share.clamp(1, 99) as u8,
-                    _ => 50,
-                };
+                let share = percent(node.attributes.get(SHARE));
                 Some(Panes::Split {
                     share,
                     right: node.attributes.get(DIVIDE) == Some(&right),
@@ -327,6 +353,23 @@ impl Frontend {
                 })
             }
             children => children.iter().find_map(|child| self.panes(child)),
+        }
+    }
+
+    /// The window that floats over those of an element, if one does.
+    fn float<'a>(&'a self, element: &'a Element) -> Option<Float<'a>> {
+        let Element::Node(node) = element else {
+            return None;
+        };
+        match &node.children[..] {
+            [_, over] if node.kind == FLOAT => match self.panes(over)? {
+                Panes::Window(pane) => Some(Float {
+                    pane,
+                    share: percent(node.attributes.get(SHARE)),
+                }),
+                Panes::Split { .. } => None,
+            },
+            _ => None,
         }
     }
 
@@ -359,6 +402,7 @@ impl Frontend {
         let messages = (asked.is_none() || !words.is_empty()).then_some(words);
         Frame {
             panes: view.and_then(|view| self.panes(&view.root)),
+            float: view.and_then(|view| self.float(&view.root)),
             menu: view
                 .and_then(|view| view.menu.as_ref())
                 .filter(|_| asked.is_none()),
@@ -369,10 +413,70 @@ impl Frontend {
     }
 }
 
+/// A share said as a percent, or half.
+fn percent(said: Option<&Value>) -> u8 {
+    match said {
+        Some(&Value::Integer(share)) => share.clamp(1, 99) as u8,
+        _ => 50,
+    }
+}
+
 /// The window of a number among an element and those inside it.
 fn find(element: &Element, id: u64) -> Option<&TextWindow> {
     match element {
         Element::Window(window) => (window.id == id).then_some(window),
         Element::Node(node) => node.children.iter().find_map(|child| find(child, id)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vyne_protocol::{Position, TextWindow};
+
+    use super::*;
+
+    #[test]
+    fn the_gutter_numbers_lines_as_the_setting_says() {
+        let window = TextWindow {
+            id: 0,
+            rows: 0,
+            buffer: 0,
+            name: "a".to_owned(),
+            modified: false,
+            revision: 0,
+            first_line: 8,
+            line_count: 20,
+            lines: Vec::new(),
+            cursor: Position { line: 9, column: 0 },
+            selections: Vec::new(),
+            focused: true,
+            offset: 0,
+            highlights: Vec::new(),
+            modes: Vec::new(),
+            font_lock: Vec::new(),
+            settings: Default::default(),
+        };
+        let shown = |numbers| {
+            let area = TextArea {
+                window: &window,
+                marks: MARKS,
+                digits: 3,
+                gutter: 0,
+                numbers,
+                composing: None,
+            };
+            [8, 9, 12].map(|number| {
+                area.number(&Row {
+                    number,
+                    text: String::new(),
+                    marks: Vec::new(),
+                    cursors: Vec::new(),
+                    current: number == 9,
+                })
+            })
+        };
+        assert_eq!(shown(LineNumbers::Absolute), ["  9", " 10", " 13"]);
+        assert_eq!(shown(LineNumbers::Relative), ["  1", " 10", "  3"]);
+        assert_eq!(shown(LineNumbers::Off), ["", "", ""]);
     }
 }

@@ -31,7 +31,20 @@ mode or pattern is declared.
 
 ## Hooks
 
-Turning a mode on, and opening a file, leave a hook **due** on the buffer. When a session
+`before-save-hook` is not left due: it must run before the write. `save!` in a script, for
+the buffer it was run in, becomes `Then::Save`, and `Editor::save_after_hooks` runs the
+hook at once and marks the run (`Running::save`). When that reports, failed or not, the
+buffer is saved; if `C-g` gave the run up, there is no report and no save. Whatever hooks
+have the editor run is marked too (`Running::from_hooks`), and saves at once, so the hook
+cannot loop. A session that has meanwhile turned elsewhere also saves at once.
+`write-file`, and saving while killing or quitting, run no hook.
+
+No hook runs after each command, by choice: it would put a call of Scheme, and the wait
+for it, on every key typed (decision [0009](../decisions/0009-features-in-scheme.md)).
+
+Turning a mode on, opening a file and writing one leave a hook **due** on the buffer.
+A write that a call of hooks asked for with `save!` is marked (`Write::quiet`) and leaves
+none, so a saving hook cannot loop. When a session
 that is free shows such a buffer, the core asks for the due hooks as a script call with
 `ScriptCall::hooks` set, naming only hooks that Scheme said it has something for (a
 session between the keys of a sequence, or with a menu, prompt or search open, is not
@@ -45,8 +58,9 @@ What is added to a hook is held in Scheme, by hook and name. Redefining a functi
 
 ## Limits
 
-- A due hook makes the session's input wait. That suits turning a mode on or opening a
-  file, and must not be used for anything that runs after commands or as the cursor moves
+- A save by `write-file!` from `file-saved-hook` is not marked, and would run it again.
+- A due hook makes the session's input wait. That suits turning a mode on, or opening or
+  saving a file, and must not be used for anything that runs after commands or as the cursor moves
   (documentation at the cursor, Vim-like states): such a hook has to run after the key,
   take several keys' worth at once, apply its result when it arrives and never hold input
   back, or typing would wait for Scheme. No such hook exists yet.

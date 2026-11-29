@@ -185,3 +185,176 @@ fn a_mode_there_is_none_of_is_told_of() {
     );
     s.send(Event::SessionEnded { session: A });
 }
+
+/// Answers every write asked for, as one that succeeded, and says how many.
+fn written(s: &mut Server) -> usize {
+    let mut count = 0;
+    loop {
+        let asked = std::mem::take(&mut s.asked);
+        let writes: Vec<_> = asked
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::WriteFile { request, .. } => Some(request),
+                _ => None,
+            })
+            .collect();
+        if writes.is_empty() {
+            return count;
+        }
+        for request in writes {
+            count += 1;
+            assert!(count < 10, "saving does not stop");
+            let result = Ok(FileStamp::of(b"written"));
+            s.send(Event::FileWritten { request, result });
+            s.settle();
+        }
+    }
+}
+
+#[test]
+fn saving_runs_a_hook_whose_own_save_runs_none() {
+    let mut s = Server::new();
+    s.eval(
+        "(add-hook! \"file-saved-hook\" \"mark\"
+           (lambda (cx) (replace! cx 0 0 \"saved \") (save! cx)))",
+    )
+    .unwrap();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    s.enter(A, "!");
+    s.run("C-x C-s");
+    // The user's write, then the hook's.
+    assert_eq!(written(&mut s), 2);
+    assert_eq!(s.text(), "saved !x");
+    s.enter(A, "?");
+    s.run("C-x C-s");
+    assert_eq!(written(&mut s), 2);
+}
+
+#[test]
+fn a_hook_before_saving_has_its_edits_saved() {
+    let mut s = Server::new();
+    s.eval(
+        "(add-hook! \"before-save-hook\" \"mark\"
+           (lambda (cx) (replace! cx 0 0 \"tidy \")))",
+    )
+    .unwrap();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    // Nothing to save, nothing run.
+    s.run("C-x C-s");
+    assert_eq!(written(&mut s), 0);
+    assert_eq!(s.text(), "x");
+    s.enter(A, "!");
+    s.run("C-x C-s");
+    assert_eq!(s.text(), "tidy !x");
+    assert!(
+        s.asked.iter().any(|effect| matches!(
+            effect,
+            Effect::WriteFile { snapshot, .. } if snapshot.text.to_string() == "tidy !x"
+        )),
+        "{:?}",
+        s.asked
+    );
+    assert_eq!(written(&mut s), 1);
+}
+
+#[test]
+fn a_hook_before_saving_that_fails_or_saves_stops_nothing() {
+    let mut s = Server::new();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    // One that fails changes nothing, and the file is saved all the same.
+    s.eval(
+        "(add-hook! \"before-save-hook\" \"broken\"
+           (lambda (cx) (replace! cx 0 0 \"half \") (car (list))))",
+    )
+    .unwrap();
+    s.enter(A, "!");
+    s.heard();
+    s.run("C-x C-s");
+    assert_eq!(s.text(), "!x");
+    assert_eq!(written(&mut s), 1);
+    let said = s.heard();
+    assert!(
+        said.iter().any(|said| said.contains("car")),
+        "the failure is said: {said:?}"
+    );
+    // One that asks for a save, either way, does not run itself again.
+    s.eval(
+        "(add-hook! \"before-save-hook\" \"broken\"
+           (lambda (cx) (replace! cx 0 0 \"a \") (run-command! cx \"save-buffer\")))",
+    )
+    .unwrap();
+    s.enter(A, "?");
+    s.run("C-x C-s");
+    assert!(written(&mut s) <= 2);
+    assert!(s.text().starts_with("a "), "{}", s.text());
+    assert_eq!(s.text().matches("a ").count(), 1);
+}
+
+#[test]
+fn quitting_a_hook_before_saving_saves_nothing() {
+    let mut s = Server::new();
+    s.eval("(add-hook! \"before-save-hook\" \"slow\" (lambda (cx) (let loop () (loop))))")
+        .unwrap();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    s.enter(A, "!");
+    s.press(A, "C-x C-s");
+    assert!(s.waiting(A));
+    s.press(A, "C-g");
+    assert!(!s.waiting(A));
+    assert_eq!(written(&mut s), 0);
+}
+
+#[test]
+fn a_buffer_saved_and_killed_at_once_runs_no_hook_before_it() {
+    let mut s = Server::new();
+    s.eval(
+        "(add-hook! \"before-save-hook\" \"mark\"
+           (lambda (cx) (replace! cx 0 0 \"tidy \")))
+         (define-command \"save-and-close\" \"files\" \"Save the buffer and close it.\" \"a\"
+           (lambda (cx) (save! cx) (kill-buffer! cx (buffer-id cx \"a.txt\"))))",
+    )
+    .unwrap();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    s.enter(A, "!");
+    s.send(Event::Invoke {
+        session: A,
+        command: "save-and-close".to_owned(),
+    });
+    s.settle();
+    assert!(
+        s.asked.iter().any(|effect| matches!(
+            effect,
+            Effect::WriteFile { snapshot, .. } if snapshot.text.to_string() == "!x"
+        )),
+        "{:?}",
+        s.asked
+    );
+    assert_eq!(written(&mut s), 1);
+}
+
+/// The example of the guide, as it is written there.
+#[test]
+fn the_guide_s_hook_before_saving_ends_a_file_with_a_line_break() {
+    let guide = include_str!("../../../docs/site/modes.md");
+    let (_, after) = guide.split_once("### Before saving").unwrap();
+    let (_, block) = after.split_once("```scheme\n").unwrap();
+    let (example, _) = block.split_once("```").unwrap();
+    let mut s = Server::new();
+    s.eval(example).unwrap();
+    visit(&mut s, "/a.txt", "x");
+    s.settle();
+    s.enter(A, "!");
+    s.run("C-x C-s");
+    assert_eq!(s.text(), "!x\n");
+    assert_eq!(written(&mut s), 1);
+    // One that ends in a line break is left as it is.
+    s.enter(A, "?");
+    s.run("C-x C-s");
+    assert_eq!(s.text(), "!?x\n");
+    assert_eq!(written(&mut s), 1);
+}

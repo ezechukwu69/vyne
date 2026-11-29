@@ -51,7 +51,7 @@ fn the_starting_init_file_holds_the_defaults_and_its_examples_run() {
         .lines()
         .filter_map(|line| line.strip_prefix(";; ("))
         .collect();
-    assert_eq!(examples.len(), 3);
+    assert_eq!(examples.len(), 8);
     for example in examples {
         s.eval(&format!("({example}")).unwrap();
     }
@@ -77,16 +77,32 @@ fn the_rules_of_the_display_rules_guide_are_taken() {
     let mut s = Server::new();
     let page = include_str!("../../../docs/site/display-rules.md");
     let blocks = blocks(page);
-    assert_eq!(blocks.len(), 2, "{blocks:?}");
-    for block in blocks {
-        s.eval(block).unwrap();
-    }
+    assert_eq!(blocks.len(), 4, "{blocks:?}");
     s.send(vyne_core::Event::Viewport {
         session: A,
         rows: 20,
     });
+    s.eval(blocks[0]).unwrap();
     s.run("C-h b");
     assert_eq!(s.editor.session(A).unwrap().windows().count(), 2);
+    // The panel and the popups.
+    for block in &blocks[1..] {
+        s.eval(block).unwrap();
+    }
+    s.run("C-x 1 C-h b");
+    assert!(s.editor.session(A).unwrap().floating().is_some());
+}
+
+#[test]
+fn the_examples_of_the_font_lock_guide_run() {
+    let page = include_str!("../../../docs/site/font-lock.md");
+    let mut s = Server::new();
+    for block in blocks(page) {
+        s.eval(block).unwrap();
+    }
+    let window = s.editor.session(A).unwrap().window();
+    let open = s.editor.buffer(window.buffer).unwrap();
+    assert_eq!(s.editor.locks_of(open).count(), 2);
 }
 
 #[test]
@@ -128,4 +144,23 @@ fn the_commands_of_the_tasks_guide_work() {
     }
     s.run("M-x c a n c e l - t a s k s RET");
     assert_eq!(s.heard(), Vec::<String>::new());
+}
+
+#[test]
+fn the_source_of_the_prompts_guide_offers_what_is_typed() {
+    let mut s = Server::new();
+    let page = include_str!("../../../docs/site/prompts.md");
+    let code = blocks(page);
+    let source = code.iter().find(|block| block.contains("pick-line"));
+    s.eval(source.expect("the guide has it")).unwrap();
+    s.run("M-x p i c k - l i n e RET");
+    s.enter(A, "3");
+    while s.editor.session(A).unwrap().prompt().unwrap().is_loading() {
+        let report = s.reports.recv_timeout(LIMIT).expect("the source answers");
+        s.send(report);
+        s.settle();
+    }
+    s.heard();
+    s.run("C-n RET");
+    assert_eq!(s.heard(), ["line 2"]);
 }

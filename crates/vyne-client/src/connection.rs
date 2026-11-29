@@ -6,7 +6,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use vyne_protocol::{Attach, Capabilities, Client, ClientError, Request, SPLIT, ServerMessage};
+use vyne_protocol::{
+    Attach, Capabilities, Client, ClientError, FLOAT, Request, SPLIT, ServerMessage,
+};
 
 /// How long one wait for the server lasts before the next begins.
 const WAIT: Duration = Duration::from_secs(60 * 60);
@@ -20,10 +22,10 @@ pub enum Incoming {
 }
 
 /// What this client declares that it draws: text windows, which every client does,
-/// with themes and settings, and splits.
+/// with themes and settings, splits and floating windows.
 pub fn capabilities() -> Capabilities {
     Capabilities {
-        elements: vec![SPLIT.to_owned()],
+        elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
         style: true,
         ..Capabilities::default()
     }

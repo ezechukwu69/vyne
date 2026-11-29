@@ -94,8 +94,13 @@ show beside the list or leave out.
 `modes` names the buffer's [modes](modes.md) as a user reads them, the major one first.
 
 `highlights` lists stretches to show in a named [face](style.md#faces), in order and not
-overlapping, that reach into the lines sent. So far these are a search's matches. A client
-that does not draw them loses nothing else.
+overlapping, that reach into the lines sent: a search's matches, or help's links.
+`font_lock` lists those of [font lock](font-lock.md), which may overlap, each drawn over
+the ones before it and all under the selections and `highlights`. A client that does not
+draw either loses nothing else.
+
+`settings` holds the [settings](style.md) that differ in this window from those of the
+`Style` message, by name. A client that ignores it draws every window alike.
 
 A scroll position is `first_line` and `offset`, the part of that line scrolled past in
 65,536ths of its height, never a number of pixels
@@ -122,6 +127,10 @@ line ([windows](windows.md)).
 The attribute `share`, an integer, is the percent of the room for the second child;
 without it the two are equal.
 
+The other is `float`, at version 1: two children, the first the windows as laid out and
+the second a window drawn over them, with the attribute `share`, the percent of the lines
+it is high ([display rules](display-rules.md#popups)).
+
 ### Capabilities
 
 | Field | Meaning |
@@ -133,8 +142,8 @@ without it the two are equal.
 `versions` is a field of its own, with a default, so that a greeting that has only
 `elements` is still read ([decision 0004](../decisions/0004-wire-protocol.md)).
 `vyne attach` declares none of these: it draws only text windows, as plain text. Given a node all the same, it
-names the kind and shows what is inside. [`vyne-gui`](gui.md) declares `style` and
-`split`.
+names the kind and shows what is inside. [`vyne-gui`](gui.md) declares `style`,
+`split` and `float`.
 
 ### What a client is sent
 

@@ -1307,7 +1307,10 @@ fn an_init_file_s_documented_functions_are_described_and_their_source_shown() {
     a.run("s");
     let shown = a.text();
     assert!(
-        shown.starts_with("twice is defined in your code, line 2:"),
+        shown.starts_with(&format!(
+            "twice is defined in {}, line 2:",
+            d.path("init.scm")
+        )),
         "{shown}"
     );
     assert!(shown.contains("(define-documented (twice n)"), "{shown}");
@@ -1344,6 +1347,201 @@ fn a_view_says_what_can_follow_a_prefix() {
     assert_eq!(save.command.as_deref(), Some("save-buffer"));
     a.run("C-g");
     assert!(a.view.as_ref().unwrap().hints.is_empty());
+}
+
+#[test]
+fn saved_history_is_there_in_the_next_run() {
+    let d = Directory::new();
+    let file = PathBuf::from(d.path("state/history/answers"));
+    let started = |setting: &str| {
+        let options = Options {
+            history: Some(file.clone()),
+            scheme: Some(format!(
+                "(define-command \"ask\" \"user\" \"Ask.\" \"C-t\"
+                   (lambda (cx)
+                     (define answer (prompt-answer cx))
+                     (if answer
+                         (message! cx (string-append \"got \" answer))
+                         (prompt-text! cx \"Text: \" \"ask\" \"\"))))
+                 (bind-key \"C-t\" \"ask\")
+                 (set-setting! \"save-history\" {setting})"
+            )),
+            ..Options::default()
+        };
+        Server::start(options).unwrap()
+    };
+    // Off, nothing is written.
+    let server = started("#f");
+    let mut a = TestClient::new(&server);
+    a.run("C-t o f f RET");
+    a.hear("got off");
+    server.stop().unwrap();
+    assert!(!file.exists());
+
+    let server = started("#t");
+    let mut a = TestClient::new(&server);
+    a.run("C-t o n e RET");
+    a.hear("got one");
+    server.stop().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ask\tone\n");
+
+    let server = started("#t");
+    let mut a = TestClient::new(&server);
+    // The file is read as the server starts; the keys come after.
+    let since = Instant::now();
+    loop {
+        a.run("C-t M-p");
+        let prompt = a.view.as_ref().and_then(|view| view.prompt.as_ref());
+        if prompt.is_some_and(|prompt| prompt.input == "one") {
+            break;
+        }
+        a.run("C-g");
+        assert!(since.elapsed() < LIMIT, "the answer is never recalled");
+        thread::sleep(Duration::from_millis(5));
+    }
+    server.stop().unwrap();
+}
+
+#[test]
+fn a_menu_s_saved_defaults_are_there_in_the_next_run() {
+    let d = Directory::new();
+    let file = PathBuf::from(d.path("state/menus/defaults"));
+    let started = || {
+        let options = Options {
+            defaults: Some(file.clone()),
+            scheme: Some(
+                "(define-menu \"say-menu\" \"Say\" \"Say.\"
+                   (list (list \"How\"
+                     (menu-switch \"l\" \"Loudly\" \"loud\")
+                     (menu-action \"g\" \"Go\"
+                       (lambda (cx arguments)
+                         (message! cx (to-string (length arguments))))))))
+                 (bind-key \"C-t\" \"say-menu\")"
+                    .to_owned(),
+            ),
+            ..Options::default()
+        };
+        Server::start(options).unwrap()
+    };
+    let server = started();
+    let mut a = TestClient::new(&server);
+    a.run("C-t l C-x s");
+    a.hear("Saved as the defaults of Say");
+    server.stop().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "say-menu\tl\\ton\n");
+
+    let server = started();
+    let mut a = TestClient::new(&server);
+    a.run("C-t g");
+    a.hear("1");
+    server.stop().unwrap();
+}
+
+#[test]
+fn a_view_says_what_font_lock_shows_and_follows_changes_to_it() {
+    let options = Options {
+        scheme: Some(
+            "(define-command \"mark\" \"user\" \"Mark.\" \"C-t\"
+               (lambda (cx) (font-lock! \"b\" (list \"any\") \"b+\" \"key\")))
+             (bind-key \"C-t\" \"mark\")"
+                .to_owned(),
+        ),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    // A view comes with the new rule's stretches although no text changed.
+    a.run("a b b RET b C-t");
+    a.until(|a| !a.window().font_lock.is_empty());
+    let found = &a.window().font_lock;
+    let places: Vec<(u64, u64, u64)> = found
+        .iter()
+        .map(|found| (found.start.line, found.start.column, found.end.column))
+        .collect();
+    assert_eq!(places, [(0, 1, 3), (1, 0, 1)]);
+    assert_eq!(found[0].face, "key");
+    server.stop().unwrap();
+}
+
+#[test]
+fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it_may() {
+    let d = Directory::new();
+    let file = d.path("long.txt");
+    let line = format!("{}needle{}", "a".repeat(6000), "b".repeat(10));
+    fs::write(&file, &line).unwrap();
+    // Enough rules that find nothing to use up what one view may look through, and
+    // then one more.
+    let idle: String = (0..98)
+        .map(|n| format!("(font-lock! \"idle{n}\" (list \"any\") \"z\" \"key\")"))
+        .collect();
+    let options = Options {
+        scheme: Some(
+            "(define-command \"mark\" \"user\" \"Mark.\" \"C-t\"
+               (lambda (cx) (font-lock! \"n\" (list \"any\") \"needle\" \"key\")))
+             (bind-key \"C-t\" \"mark\")"
+                .to_owned(),
+        ),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-e C-t");
+    a.until(|a| !a.window().font_lock.is_empty());
+    let window = a.window();
+    let sent = &window.lines[0];
+    let found = &window.font_lock[0];
+    assert!(sent.start > 0, "the line is sent in part");
+    assert_eq!((found.start.column, found.end.column), (6000, 6006));
+    let within = (found.start.column - sent.start) as usize;
+    assert_eq!(&sent.text[within..within + 6], "needle");
+    server.stop().unwrap();
+
+    // Nothing of the budget is a matter of time: with a window of many long lines,
+    // the last rule is left out.
+    let many = vec!["c".repeat(4000); 30].join("\n") + "\nneedle";
+    fs::write(&file, many).unwrap();
+    let options = Options {
+        scheme: Some(format!(
+            "(font-lock! \"first\" (list \"any\") \"^c\" \"key\") {idle}
+             (font-lock! \"last\" (list \"any\") \"needle\" \"muted\")"
+        )),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    a.send(Request::Resize { rows: 40 });
+    a.show(&file);
+    a.until(|a| !a.window().font_lock.is_empty());
+    let found = &a.window().font_lock;
+    // The first rule marks each long line once; the last, though its text is in
+    // sight, is not reached.
+    assert_eq!(a.window().lines.len(), 31);
+    assert_eq!(found.len(), 30);
+    assert!(found.iter().all(|found| found.face == "key"));
+    server.stop().unwrap();
+}
+
+#[test]
+fn each_window_of_a_view_says_what_settings_differ_in_it() {
+    let d = Directory::new();
+    let file = d.path("notes.txt");
+    fs::write(&file, "x").unwrap();
+    let options = Options {
+        scheme: Some(
+            "(set-setting-for! (list \"buffer\" \"notes.txt\") \"line-numbers\" \"off\")"
+                .to_owned(),
+        ),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    a.send(Request::Resize { rows: 20 });
+    assert!(a.window().settings.is_empty());
+    a.show(&file);
+    let off = vyne_protocol::Value::Text("off".to_owned());
+    assert_eq!(a.window().settings.get("line-numbers"), Some(&off));
+    server.stop().unwrap();
 }
 
 /// A server that keeps recovery copies in `directory`.
@@ -1506,4 +1704,26 @@ fn copies_that_cannot_be_kept_are_told_of_and_hold_nothing_up() {
     a.ends();
     server.wait().unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "xyold\n");
+}
+
+#[test]
+fn the_candidates_of_a_source_reach_a_client() {
+    let code = r#"(define-command "ask" "test" "Ask." "(ask cx)"
+                    (lambda (cx)
+                      (prompt! cx "Twice: " "told"
+                               (lambda (input) (list (string-append input input))))))
+                  (define-command "told" "test" "Tell." "(told cx)"
+                    (lambda (cx) (message! cx (prompt-answer cx))))
+                  (bind-key "C-t" "ask")"#;
+    let server = with(&Arc::<Awkward>::default(), code);
+    let mut client = TestClient::new(&server);
+    client.press("C-t");
+    assert_eq!(texts(&prompted(&mut client)), [""]);
+    client.run("a b");
+    client.until(|client| {
+        let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+        prompt.is_some_and(|prompt| !prompt.loading && texts(prompt) == ["abab"])
+    });
+    client.press("RET");
+    client.hear("abab");
 }

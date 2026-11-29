@@ -41,12 +41,23 @@ A script command that fails still reports what it changed before it failed, as i
 for commands and keys. An engine rebuilt after a panic declares the shipped values
 again, which undoes a user's changes, as it forgets their commands.
 
+`set-face!` is a `StyleChange::Face`. The core's `Style` keeps the themes as declared and,
+for use, each with the user's faces laid over it, so that a theme declared later has them
+and taking one away brings back the theme's own.
+
+`set-setting-for!` is data too (`Event::DeclareLocals`, `vyne-core/src/local.rs`), matched
+as a view is made with the matchers of [display rules](display-rules.md). The core ranks
+the rules that hold for a window's buffer and sends what differs as
+`TextWindow::settings`; a client lays those over the global ones with
+`Metrics::in_window`. Only settings in `LOCAL_NAMES` are accepted: none changes the size of
+a character or a line, by which a client lays out all its windows.
+
 ## Faces
 
-A face is a foreground, a background, and bold, italic and underline, each optional: what
-a face leaves out is that of the text beneath it. The names are the design's, with three Vyne
-adds: two for [searching](search.md) and one for [help](help.md)'s links, which the design
-has no colours for:
+A face is a foreground, a background, a weight, and bold, italic and underline, each
+optional: what a face leaves out is that of the text beneath it. The names are the
+design's, with three Vyne adds: two for [searching](search.md) and one for
+[help](help.md)'s links, which the design has no colours for:
 
 | Face | For | Colour |
 |---|---|---|
@@ -59,7 +70,7 @@ These three are the project owner's to accept or change. A view names them in a 
 
 | Drawn | Faces |
 |---|---|
-| A text window | `text` on `bg`; the cursor's line `current-line` |
+| A text window | `text` on `bg`; the cursor's line `current-line`, as far as the setting `cursorline` says |
 | Selections and the cursor | `selection`, `cursor` |
 | A prompt and its candidates | on `menu`; what is asked in `prompt`; names in `text`, keys in `key`, notes in `subtle`; matches in `accent`; the chosen one on `menu-selected`, its note in `muted` |
 | Icons beside candidates | the face the [design](../design/design-scheme.md#command-menu) gives each kind |
@@ -88,7 +99,7 @@ held between 1 and 100. The rest are for clients.
 - A theme without `menu`, `menu-selected`, `prompt` or `key` is drawn with `raised`,
   `selection`, `accent` and `number` in their place.
 - The [graphical client](gui.md) draws with the style. The command-line client declares
-  none. Nothing yet draws a popup, so `popup-radius` is unused.
+  none. `popup-radius` rounds only a floating popup.
 - Themes and settings are one for the whole server, not per session.
 - At most 100 themes, 1,000 faces in each, 1,000 settings, names of 100 bytes and text
   of 1,000 bytes. These keep the message well under the frame limit.

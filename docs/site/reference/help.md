@@ -44,6 +44,20 @@ Example:
 (length (command-names cx))
 ```
 
+## `definition-place`
+
+```scheme
+(definition-place name)
+```
+
+Return where the definition of a command or function can be gone to, as a list of "file" and the path of a file of yours, or "vyne" and the name of a file of Vyne's, and then the line, as text. Return #f where no file is known, as for code evaluated while Vyne runs. For a command the core runs itself, it is the Rust that runs.
+
+Example:
+
+```scheme
+(definition-place "display-buffer")
+```
+
 ## `definition-source`
 
 ```scheme
@@ -114,6 +128,20 @@ Example:
 (length (key-bindings cx))
 ```
 
+## `keymap-bindings`
+
+```scheme
+(keymap-bindings cx name)
+```
+
+Return the key sequences that the keymap of a name binds, such as that of a mode, each as a list of the keys and the command they run. A name with no keymap has none. The global keymap has no name: key-bindings returns what is in effect.
+
+Example:
+
+```scheme
+(keymap-bindings cx "help-mode")
+```
+
 ## `setting-names`
 
 ```scheme
@@ -134,10 +162,24 @@ Example:
 (show-documentation! cx text)
 ```
 
-Show a text in the *help* buffer, which is displayed as display-buffer says, and keep it among the pages that help-back goes back through.
+Show a text in the \*help\* buffer, which is displayed as display-buffer says, and keep it among the pages that help-back goes back through.
 
 Example:
 
 ```scheme
 (show-documentation! cx "shout adds an exclamation mark.")
+```
+
+## `vyne-source`
+
+```scheme
+(vyne-source file)
+```
+
+Return the text of a file that Vyne is built from and carries with it, as definition-place names it, or #f for another name.
+
+Example:
+
+```scheme
+(vyne-source "help.scm")
 ```

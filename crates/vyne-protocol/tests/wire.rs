@@ -76,6 +76,12 @@ fn messages() -> Vec<ServerMessage> {
         focused: true,
         offset: u16::MAX,
         modes: vec!["Scheme".into()],
+        font_lock: vec![Highlight {
+            start: at(4, 0),
+            end: at(4, 2),
+            face: "keyword".into(),
+        }],
+        settings: BTreeMap::from([("line-numbers".into(), Value::Text("off".into()))]),
         highlights: vec![Highlight {
             start: at(4, 5),
             end: at(4, 6),
@@ -94,6 +100,7 @@ fn messages() -> Vec<ServerMessage> {
         background: Some(0),
         bold: true,
         italic: true,
+        weight: Some(300),
         underline: true,
     };
     let theme = Theme {
@@ -422,6 +429,9 @@ fn a_window_need_not_say_that_it_has_the_focus() {
     // Nor, from before that, how far into its first line it starts.
     assert_eq!(window.offset, 0);
     assert_eq!(window.highlights, []);
+    // Nor what font lock shows, nor settings of its own.
+    assert_eq!(window.font_lock, []);
+    assert!(window.settings.is_empty());
 }
 
 /// A view from before searches were told.

@@ -23,8 +23,9 @@ attach  Connect to a server, starting one if none is running, and follow
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
 
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
-XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text are kept
-under VYNE_STATE_DIR, or XDG_STATE_HOME, or ~/.local/state/vyne.";
+XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text, saved menu
+defaults, and the history if it is saved, are kept under VYNE_STATE_DIR, or
+XDG_STATE_HOME, or ~/.local/state/vyne.";
 
 /// How long a server has to stop.
 const PATIENCE: Duration = Duration::from_secs(60);

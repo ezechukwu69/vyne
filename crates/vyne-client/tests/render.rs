@@ -38,7 +38,7 @@ impl Renderer for Characters {
         let panes = frame.panes.as_ref();
         for pane in panes.map_or_else(Vec::new, |panes| panes.windows()) {
             let (text, status) = (&pane.text, &pane.status);
-            for row in text.rows() {
+            for row in text.rows(false) {
                 lines.push(format!("{} {}", text.number(&row), row.text));
             }
             let focus = if status.focused { "--" } else { "  " };

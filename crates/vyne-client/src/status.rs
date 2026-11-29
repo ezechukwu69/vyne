@@ -147,6 +147,8 @@ mod tests {
             focused: true,
             offset: 0,
             highlights: Vec::new(),
+            font_lock: Vec::new(),
+            settings: Default::default(),
             modes: Vec::new(),
         }
     }

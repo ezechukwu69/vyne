@@ -14,16 +14,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Editor, Effect, Event, Expect, FileFormat, Found, Key, Loaded, LoadedFile, RequestId,
+    Answered, Editor, Effect, Event, Expect, FileFormat, Found, Key, Loaded, LoadedFile, RequestId,
     SearchJob, SearchReport, SessionId, Setting, Snapshot, WindowId, WriteError, decode, encode,
 };
 use vyne_protocol::{
-    Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, SPLIT, ServerMessage,
-    VERSION, View, read_frame, write_frame,
+    Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
+    ServerMessage, VERSION, View, read_frame, write_frame,
 };
 use vyne_script::Runtime;
 
 use crate::files::{Cancel, FileStore, LocalFiles};
+use crate::history;
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::recovery::{Copies, Recovery};
@@ -48,6 +49,9 @@ const LAST_COPIES: Duration = Duration::from_secs(10);
 /// The shortest time between rounds of copies.
 const SOONEST: Duration = Duration::from_millis(10);
 
+/// How often new answers are written to the history file, if they are saved.
+const HISTORY: Duration = Duration::from_secs(5);
+
 /// How a server is to run.
 pub struct Options {
     pub files: Arc<dyn FileStore>,
@@ -67,6 +71,12 @@ pub struct Options {
     pub home: Option<PathBuf>,
     /// Where copies of unsaved text are kept. Without it none are.
     pub recovery: Option<Recovery>,
+    /// The file that keeps prompts' answers between runs, if the setting
+    /// `save-history` is on. Without it none are kept.
+    pub history: Option<PathBuf>,
+    /// The file that keeps the arguments saved as menus' defaults. Without it they
+    /// last as long as the server.
+    pub defaults: Option<PathBuf>,
     /// Stops the server when the last client with a session leaves, unless the
     /// setting `keep-server-running` is on at that moment.
     pub quit_when_alone: bool,
@@ -88,6 +98,8 @@ impl Default for Options {
             init: None,
             home: None,
             recovery: None,
+            history: None,
+            defaults: None,
             quit_when_alone: false,
             leaving: None,
         }
@@ -297,7 +309,7 @@ fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
         Err(error) => return failed(&error.to_string()),
     };
     let (done, evaluated) = mpsc::channel();
-    let job = runtime.evaluate(code, move |result| {
+    let job = runtime.evaluate_file(path, code, move |result| {
         let _ = done.send(result);
     });
     let result = match evaluated.recv_timeout(INIT_LIMIT) {
@@ -341,6 +353,10 @@ impl Server {
             eprintln!("vyne: {problem}");
             // Behind what the file declared before it failed.
             let _ = inputs.send(Input::Event(Event::Notice { text: problem }));
+        }
+        if let Some(path) = &options.defaults {
+            let result = history::read(path).map_err(|error| error.to_string());
+            let _ = inputs.send(Input::Event(Event::DefaultsLoaded { result }));
         }
         let core = Core::new(options, runtime, inputs.clone())?;
         let core = thread::Builder::new()
@@ -400,6 +416,10 @@ struct Core {
     copiers: Pool,
     /// Where copies of unsaved text go, and how often.
     copies: Option<Arc<Copies>>,
+    /// The file that keeps answers between runs.
+    history: Option<PathBuf>,
+    /// The file that keeps menus' defaults.
+    defaults: Option<PathBuf>,
     every: Option<Duration>,
     /// The reads under way.
     reads: BTreeMap<RequestId, Cancel>,
@@ -436,7 +456,14 @@ impl Core {
             // One thread, so that what is done to a copy is done in order, and apart
             // from the writers, so that copying never holds up saving.
             copiers: Pool::new("copy", 1)?,
-            every: options.recovery.as_ref().map(|r| r.every.max(SOONEST)),
+            every: {
+                let recovery = options.recovery.as_ref().map(|r| r.every);
+                // The history is written as often, copies of text or not.
+                let history = options.history.as_ref().map(|_| HISTORY);
+                recovery.or(history).map(|every| every.max(SOONEST))
+            },
+            history: options.history,
+            defaults: options.defaults,
             copies: options
                 .recovery
                 .map(|recovery| Arc::new(Copies::new(recovery.directory))),
@@ -674,6 +701,7 @@ impl Core {
             self.handle(Event::Drawing {
                 session: SessionId(session),
                 splits,
+                floats: draws.is_some_and(|found| found.capabilities.draws(FLOAT, 1)),
             });
         }
         let Some(connection) = self.connections.get_mut(&id) else {
@@ -830,6 +858,17 @@ impl Core {
             }
             Effect::RunScript(call) => self.runtime.run(*call),
             Effect::InterruptScript { ticket } => self.runtime.interrupt(ticket),
+            Effect::Complete {
+                request,
+                source,
+                input,
+            } => self.runtime.complete(request, source, input),
+            Effect::EndSource { source, pending } => self.runtime.end_source(source, pending),
+            Effect::LoadHistory => self.load_history(),
+            Effect::KeepHistory { answers } => self.keep_history(answers),
+            Effect::RestoreAnswers { answers } => self.runtime.restore_answers(answers),
+            Effect::KeepDefaults { session, defaults } => self.keep_defaults(session, defaults),
+            Effect::RestoreDefaults { defaults } => self.runtime.restore_defaults(defaults),
             // Views are taken from the editor's state.
             Effect::Opened { .. } | Effect::Changed { .. } | Effect::Closed { .. } => {}
             Effect::EditRejected { buffer, error } => {
@@ -995,6 +1034,48 @@ impl Core {
         });
     }
 
+    /// Reads the answers an earlier run kept, behind whatever is being written.
+    fn load_history(&mut self) {
+        let file = self.history.clone();
+        let inputs = self.inputs.clone();
+        self.copiers.submit(move || {
+            let result = guarded(|| match &file {
+                Some(file) => history::read(file).map_err(|error| error.to_string()),
+                None => Ok(Answered::new()),
+            })
+            .unwrap_or_else(|| Err("reading it failed unexpectedly".to_owned()));
+            let _ = inputs.send(Input::Event(Event::HistoryLoaded { result }));
+        });
+    }
+
+    fn keep_defaults(&mut self, session: SessionId, defaults: Answered) {
+        let Some(file) = self.defaults.clone() else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        self.copiers.submit(move || {
+            let result = guarded(|| history::write(&file, &defaults).map_err(|e| e.to_string()))
+                .unwrap_or_else(|| Err("writing them failed unexpectedly".to_owned()));
+            let event = Event::DefaultsKept { session, result };
+            let _ = inputs.send(Input::Event(event));
+        });
+    }
+
+    fn keep_history(&mut self, answers: Answered) {
+        let Some(file) = self.history.clone() else {
+            return;
+        };
+        self.copiers.submit(move || {
+            let written = guarded(|| history::write(&file, &answers));
+            if let Some(Err(error)) = written {
+                eprintln!(
+                    "vyne: cannot keep the history in {}: {error}",
+                    file.display()
+                );
+            }
+        });
+    }
+
     /// Sends each client its view, if it is not what the client has.
     fn show(&mut self) {
         for connection in self.connections.values_mut() {
@@ -1014,7 +1095,7 @@ impl Core {
                 session: SessionId(session),
             });
         }
-        if self.copies.is_some() {
+        if self.copies.is_some() || self.history.is_some() {
             self.last_copies(inputs);
         }
         // Whether copying was given up on, in which case its thread is not waited for.

@@ -52,6 +52,11 @@ text. The window (`app.rs`) asks the system which families are installed once, r
 missing one with Menlo and says so. `text-rendering` is set for the whole program, since
 GPUI sets it so.
 
+Checked by drawing the window to images ([capture](gui.md)) on one Mac, 2026-11-29:
+`ligatures`, `font-features` (Iosevka's `ss09` changes the digit `1`), `font-fallbacks`
+(CJK in another face), `font-weight`, the interface font, and the cursor after CJK and
+emoji. The three values of `text-rendering` gave identical images.
+
 ## Limits
 
 - No startup safe mode on the command line: `VYNE_NO_INIT` is the only way.

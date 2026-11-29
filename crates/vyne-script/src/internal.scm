@@ -149,8 +149,56 @@
 (%document! "%mode-lines"
             "internal"
             "cx name"
-            "Return the lines describe-mode shows for a mode."
+            "Return the lines describe-mode shows for a mode: its name, what it is and its keys."
             "(%mode-lines cx \"text-mode\")")
+
+(%document! "%mode-keys"
+            "internal"
+            "cx name"
+            "Return the lines for the keys that the keymap of a mode binds, or one saying there are none."
+            "(%mode-keys cx \"help-mode\")")
+
+(%document! "%open-place!"
+            "internal"
+            "cx place"
+            "Show the file of a place that definition-place gave, at its line."
+            "(%open-place! cx (definition-place \"display-buffer\"))")
+
+(%document! "definition-place"
+            "help"
+            "name"
+            "Return where the definition of a command or function can be gone to, as a list of \"file\" and the path of a file of yours, or \"vyne\" and the name of a file of Vyne's, and then the line, as text. Return #f where no file is known, as for code evaluated while Vyne runs. For a command the core runs itself, it is the Rust that runs."
+            "(definition-place \"display-buffer\")")
+
+(%document! "vyne-source"
+            "help"
+            "file"
+            "Return the text of a file that Vyne is built from and carries with it, as definition-place names it, or #f for another name."
+            "(vyne-source \"help.scm\")")
+
+(%document! "%binding-line"
+            "internal"
+            "binding"
+            "Return the line help shows for a binding, given as a list of keys and the command they run."
+            "(%binding-line (list \"C-x C-s\" \"save-buffer\"))")
+
+(%document! "%buffer-modes-page"
+            "internal"
+            "cx"
+            "Return the page describe-mode shows of the modes on in the buffer."
+            "(%buffer-modes-page cx)")
+
+(%document! "%named-mode-page"
+            "internal"
+            "cx name"
+            "Return the page describe-mode shows of a mode chosen by name."
+            "(%named-mode-page cx \"help-mode\")")
+
+(%document! "%mode-choices"
+            "internal"
+            ""
+            "Return the modes there are, as candidates for a prompt."
+            "(%mode-choices)")
 
 (%document! "%padded"
             "internal"
@@ -343,6 +391,78 @@
             "name"
             "Return the answers given to a command's prompts, the latest first."
             "(%past-answers \"find-file\")")
+
+(%document! "%restore-answers!"
+            "internal"
+            "kept"
+            "Take in the answers an earlier run kept: lists of a command's name followed by its answers, the latest first. Answers given since stay ahead of them."
+            "(%restore-answers! (list (list \"find-file\" \"/tmp/a\")))")
+
+(%document! "%keep-answer!"
+            "internal"
+            "name answer"
+            "Keep an answer under a name as the latest of its answers, for recall."
+            "(%keep-answer! \"find-file\" \"/tmp/a\")")
+
+(%document! "%restore-menu-defaults!"
+            "internal"
+            "kept"
+            "Take in the saved defaults of menus: lists of a menu's name followed by its keys and values, each joined by a tab."
+            "(%restore-menu-defaults! (list (list \"greet-menu\" \"- l\\ton\")))")
+
+(%document! "%default-values"
+            "internal"
+            ""
+            "Return the values a menu starts with: the saved defaults of every menu."
+            "(%default-values)")
+
+(%document! "%set-in"
+            "internal"
+            "values name"
+            "Return what is set in the menu of a name, as keys and values joined by tabs, in the order the menu lists them."
+            "(%set-in (list) \"help-menu\")")
+
+(%document! "%history-name"
+            "internal"
+            "name"
+            "Return the name under which the arguments a menu has used are remembered."
+            "(%history-name \"help-menu\")")
+
+(%document! "%use-menu!"
+            "internal"
+            "cx name values"
+            "Remember what is set in a menu as its actions are given it."
+            "(%use-menu! cx \"help-menu\" (list))")
+
+(%document! "%place-of"
+            "internal"
+            "item items"
+            "Return where in a list an item first is, from zero, or #f."
+            "(%place-of \"b\" (list \"a\" \"b\"))")
+
+(%document! "%recalled"
+            "internal"
+            "values name older"
+            "Return the values with a menu set as it was used one step further back, or with older -1 later, or #f where there is no further to go."
+            "(%recalled (list) \"help-menu\" 1)")
+
+(%document! "%save-menu-defaults!"
+            "internal"
+            "cx name values"
+            "Make what is set in a menu its saved defaults, and say so."
+            "(%save-menu-defaults! cx \"help-menu\" (list))")
+
+(%document! "%forget-answers!"
+            "internal"
+            ""
+            "Forget the answers the scripts recall."
+            "(%forget-answers!)")
+
+(%document! "%first-hundred"
+            "internal"
+            "answers"
+            "Return the first hundred of a list, or all of a shorter one."
+            "(%first-hundred (list \"a\" \"b\"))")
 
 (%document! "%remember-answer!"
             "internal"
@@ -554,6 +674,60 @@
             "Forget a worker whose thread has ended."
             "(%task-lost! 0)")
 
+(%document! "%sources"
+            "internal"
+            ""
+            "The sources of the prompts that are open or about to be, by number."
+            "(hash-keys->list %sources)")
+
+(%document! "%candidate-list"
+            "internal"
+            "candidates"
+            "Return candidates with each that is a string made a list of it."
+            "(%candidate-list (list \"red\" (list \"blue\" \"calm\")))")
+
+(%document! "%task-stop!"
+            "internal"
+            "worker"
+            "End the worker of a number that was at a task now dropped; #f and 0 are no worker."
+            "(%task-stop! #f)")
+
+(%document! "%source-ask!"
+            "internal"
+            "request source input"
+            "Start a task that finds a source's candidates for an input."
+            "(%source-ask! 0 0 \"\")")
+
+(%document! "%source-end!"
+            "internal"
+            "source request"
+            "Forget the source of a closed prompt, and stop the task finding candidates for a request."
+            "(%source-end! 0 0)")
+
+(%document! "%source-number!"
+            "internal"
+            ""
+            "Return a number for a new source."
+            "(%source-number!)")
+
+(%document! "%source-task-new!"
+            "internal"
+            "request"
+            "Number a task that finds the candidates asked for."
+            "(%task-ids)")
+
+(%document! "%source-found!"
+            "internal"
+            "id candidates"
+            "Report the candidates a task found, each a list."
+            "(%source-found! 0 (list (list \"red\")))")
+
+(%document! "%source-task-cancel!"
+            "internal"
+            "request"
+            "Drop the task finding candidates for a request, as %task-cancel! does."
+            "(%source-task-cancel! 0)")
+
 (%document! "%task-ids"
             "internal"
             ""
@@ -571,6 +745,54 @@
             "name appearance faces"
             "Give the core a theme: see define-theme."
             "(%define-theme! \"plain\" \"dark\" (list (list \"text\" \"foreground\" \"#ffffff\")))")
+
+(%document! "%set-face!"
+            "internal"
+            "name attributes"
+            "Give the core a face's look in every theme, or with no attributes take it back: see set-face!."
+            "(%set-face! \"current-line\" (list \"background\" \"#202830\"))")
+
+(%document! "%define-face!"
+            "internal"
+            "name attributes"
+            "Give the core a face's look in themes that give it none: see define-face."
+            "(%define-face! \"todo\" (list \"bold\"))")
+
+(%document! "%add-font-lock!"
+            "internal"
+            "name kind value pattern face group"
+            "Give the core a rule of font lock: see font-lock!."
+            "(%add-font-lock! \"todo\" \"any\" \"\" \"TODO\" \"prompt\" 0)")
+
+(%document! "%remove-font-lock!"
+            "internal"
+            "name"
+            "Take a rule of font lock from the core: see remove-font-lock!."
+            "(%remove-font-lock! \"todo\")")
+
+(%document! "%set-local-setting!"
+            "internal"
+            "kind value name to"
+            "Give the core a setting's value in some buffers: see set-setting-for!."
+            "(%set-local-setting! \"mode\" \"help-mode\" \"line-numbers\" \"off\")")
+
+(%document! "%unset-local-setting!"
+            "internal"
+            "kind value name"
+            "Take a setting's value for some buffers from the core: see unset-setting-for!."
+            "(%unset-local-setting! \"mode\" \"help-mode\" \"line-numbers\")")
+
+(%document! "%local-kind"
+            "internal"
+            "where"
+            "Return the kind of buffers a list names, as the core takes it."
+            "(%local-kind (list \"mode\" \"help-mode\"))")
+
+(%document! "%local-value"
+            "internal"
+            "where"
+            "Return what a list of buffers names."
+            "(%local-value (list \"mode\" \"help-mode\"))")
 
 (%document! "%define-setting!"
             "internal"

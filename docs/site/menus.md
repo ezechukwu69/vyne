@@ -10,6 +10,8 @@ the one built in, for [help](help.md).
 |---|---|
 | An entry's keys | Switch it on or off, type its value, open its menu, or run its action |
 | `?`, then an entry's keys | Hear what the entry is, without choosing it |
+| `C-x s` | [Save what is set](#defaults-and-earlier-arguments) as the menu's defaults |
+| `M-p`, `M-n` | Set the menu as it was used before, or after |
 | `DEL` | Go back from a menu opened from another |
 | `C-g` | Leave |
 
@@ -18,6 +20,22 @@ while set. Choosing a set option again clears it. While a menu is open, other ke
 nothing.
 
 In the help menu, `- c` limits the search to commands, and `a` asks what to look for.
+
+## Defaults and earlier arguments
+
+`C-x s` saves the switches and options now set as the menu's defaults: the menu starts
+with them every time, in later runs of Vyne too. To have none again, clear everything and
+press `C-x s`. Defaults are saved in `~/.local/state/vyne/menus/defaults`, apart from
+your configuration, in a file only you can read.
+
+Each time you choose an action, the menu remembers what was set. `M-p` sets the menu as it
+was the last time, and again the time before; `M-n` goes back the other way, ending with
+nothing set. These are kept as [answers to prompts](prompts.md#saved-history) are: until
+the server stops, or from run to run if `save-history` is on, and `M-x forget-history`
+forgets them.
+
+Both apply to the switches and options of the menu you are looking at, so a menu with
+none does not offer them.
 
 ## Making a menu
 
@@ -40,7 +58,8 @@ them: `("loud" "name=Ada")` here.
 
 Each group is a heading followed by its entries: `menu-switch`, `menu-option`,
 `menu-action` and `menu-submenu`. Every entry needs a description. A menu keeps `C-g`, and
-`?` and `DEL` as first keys, for itself, and no entry's keys may be, or start, another's.
+`?`, `DEL`, `C-x`, `M-p` and `M-n` as first keys, for itself, and no entry's keys may be,
+or start, another's.
 Defining a menu again replaces it. To add to a menu that
 exists, such as a built-in one:
 
@@ -54,8 +73,10 @@ See the [function reference](reference/menus.md).
 
 ## Limits
 
-- Switches and options are forgotten when the menu closes: they cannot be saved as
-  defaults or recalled.
+- Defaults belong to a menu's name and its entries' keys: change an entry's keys, and
+  what was saved for it no longer applies.
+- A menu opened from another has its own defaults and history; an action is given, and
+  remembers, only what is set in the menu it is in.
 - An option's value is typed; it cannot be chosen from a list.
 - Defining menus has no way to remove an entry, other than defining the menu again.
 - Tried through simulated keys and the command-line client, not on a physical keyboard.

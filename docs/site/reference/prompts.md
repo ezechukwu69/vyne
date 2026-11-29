@@ -58,6 +58,20 @@ Example:
 (command-data cx)
 ```
 
+## `history-order`
+
+```scheme
+(history-order cx)
+```
+
+Return whether the prompt the command was run in lists what was chosen before first. Return #f too if the command was not run in a prompt.
+
+Example:
+
+```scheme
+(history-order cx)
+```
+
 ## `matching-style`
 
 ```scheme
@@ -78,7 +92,7 @@ Example:
 (prompt! cx label command candidates)
 ```
 
-Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. When one is chosen the command named is run, and prompt-answer gives it the choice.
+Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. In place of the list there may be a source: a procedure that is given the input and returns such a list. It runs beside commands, as a task does, and again once the input has changed; all that it returns is offered, in its order. When one is chosen the command named is run, and prompt-answer gives it the choice.
 
 Example:
 
@@ -199,6 +213,21 @@ Example:
 
 ```scheme
 (if (prompt-selected cx) (select-candidate! cx 0) #f)
+```
+
+## `set-history-order!`
+
+```scheme
+(set-history-order! cx on)
+```
+
+List the candidates chosen before in answer to the same command first, the latest first, or do not. A candidate that is what was typed stays ahead of them. It is for the prompt the same command asks, or else the one the command runs in, in place of the history-order setting. With neither, the command says there is no prompt.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Colour: " "pick-colour" (list "red"))
+       (set-history-order! cx #t))
 ```
 
 ## `set-matching-style!`

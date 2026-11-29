@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::history::{default_defaults_file, default_history_file};
 use crate::recovery::{Recovery, default_recovery_directory};
 use crate::server::{Options, Server};
 use crate::socket::{claim, connect};
@@ -47,6 +48,8 @@ pub fn serve(socket: &Path) -> io::Result<()> {
     }
     let options = Options {
         recovery,
+        history: default_history_file(),
+        defaults: default_defaults_file(),
         init: init_file(),
         home: directory("HOME"),
         quit_when_alone: true,

@@ -16,8 +16,8 @@ use vyne_client::look::{Metrics, Palette};
 use vyne_client::menu::Grid;
 use vyne_client::status::Words;
 use vyne_client::{
-    CandidateRow, Event, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel, Renderer,
-    Space, StatusLine, layout,
+    CandidateRow, Event, Float, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel,
+    Renderer, Space, StatusLine, layout,
 };
 use vyne_protocol::Menu;
 
@@ -31,6 +31,9 @@ struct Edges {
     /// Whether the status line at their bottom is the bottom of that room.
     bottom: bool,
 }
+
+/// The part of the width a floating window takes.
+const FLOAT_WIDTH: f32 = 0.8;
 
 const TOP_AND_BOTTOM: Edges = Edges {
     top: true,
@@ -112,10 +115,12 @@ impl Renderer for Painter<'_> {
             font,
             ..
         } = drawing;
-        let name = frame
-            .panes
-            .as_ref()
-            .map(|panes| panes.focused().status.name);
+        let floating = frame.float.as_ref();
+        let floating = floating.filter(|float| float.pane.text.window.focused);
+        let name = floating.map(|float| float.pane.status.name).or_else(|| {
+            let panes = frame.panes.as_ref();
+            panes.map(|panes| panes.focused().status.name)
+        });
         div()
             .size_full()
             .flex()
@@ -133,7 +138,9 @@ impl Renderer for Painter<'_> {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .children(frame.panes.map(|panes| self.panes(panes, TOP_AND_BOTTOM))),
+                    .relative()
+                    .children(frame.panes.map(|panes| self.panes(panes, TOP_AND_BOTTOM)))
+                    .children(frame.float.map(|float| self.float(float))),
             )
             .children(
                 frame
@@ -214,6 +221,48 @@ impl Painter<'_> {
                     .into_any_element()
             }
         }
+    }
+
+    /// A window over the others, in the middle of their room and as high as its
+    /// lines.
+    fn float(&self, float: Float<'_>) -> Div {
+        let metrics = self.drawing.metrics;
+        let palette = self.drawing.palette;
+        let lines = (float.pane.text.window.rows + 1) as f32;
+        // What is inside has square corners, which this keeps within the round ones.
+        let inset = (metrics.popup_radius * (1. - std::f32::consts::FRAC_1_SQRT_2)).ceil();
+        let text = metrics.padding + lines * metrics.line_height;
+        let high = text + 2. * (metrics.border + inset);
+        let inside = Edges {
+            top: true,
+            bottom: false,
+        };
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    // What is under it is not clicked or scrolled through it.
+                    .occlude()
+                    .w(relative(FLOAT_WIDTH))
+                    .h(px(high))
+                    .max_h(relative(1.))
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .bg(rgb(palette.base()))
+                    .border(px(metrics.border.max(1.)))
+                    .border_color(rgb(palette.foreground("accent")))
+                    .rounded(px(metrics.popup_radius))
+                    .p(px(inset))
+                    .shadow_lg()
+                    .child(self.pane(*float.pane, inside)),
+            )
     }
 
     /// One window: its text, then its status line. A click in it gives it the focus.

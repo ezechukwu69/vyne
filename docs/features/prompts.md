@@ -151,6 +151,39 @@ answer) and `M-p` and `M-n` (`commands.scm`) replace the input, using `prompt-co
 know whose to offer. Where the input stands in the list is found from the input itself, so
 no state follows the prompt, other than what was typed before the first `M-p`.
 
+## History order
+
+The core keeps the answers given to each command's prompts (`editor/answers.rs`, the
+latest first, up to `ANSWERS` for a command), apart from the list Scheme keeps for `M-p`:
+ordering happens on every key and must not wait for Scheme.
+
+With the `history-order` setting, or `set-history-order!` for one prompt,
+`Prompt::put_recent_first` moves the matches that were answers ahead of the rest, after
+any that is the query itself. The sort is stable, so the others keep the matching style's
+order, or a source's. In a file prompt answers are paths: those under the directory listed
+count, and so does a directory with one below it. A prompt for free text offers nothing
+to order, but its answers are kept to be [saved](#saved-history).
+
+## Saved history
+
+With the setting `save-history`, the core's answers outlast the server. The core says when
+to read and write, and `vyne-server/src/history.rs` holds the file,
+`<state>/history/answers`, where `<state>` is as for [recovery copies](recovery.md).
+
+| Step | How |
+|---|---|
+| Reading | Once, when the setting is first found on: `Effect::LoadHistory`, answered by `Event::HistoryLoaded`. What was answered meanwhile stays ahead |
+| Into Scheme | `Effect::RestoreAnswers` gives the lists to `%restore-answers!`, for `M-p` and `M-x` |
+| Writing | `Effect::KeepHistory`, on `Event::AutoSave` if there is something new, which is also the last thing a stopping server asks |
+| Forgetting | `forget-history` clears both lists; keeping none removes the file |
+
+Nothing is written before the file has been read, so it is never replaced by less than it
+holds. A file that cannot be read is never written, until `forget-history`. The directory
+is the user's alone (0700) and the file 0600; one in a directory others could enter is
+not read. A line is a command, a tab and an answer, with backslashes, tabs and line breaks
+escaped. A file over 16 MiB is not read. Reading and writing happen on the thread that
+copies unsaved text, so they are done in order and hold up nothing.
+
 ## Matching
 
 A candidate matches if it holds every word of the query. A word without capitals ignores
@@ -204,12 +237,15 @@ offers those chosen lately first (the last 20, forgotten when the server stops);
 
 ## Limits
 
-- Candidates, if any, are a fixed list or the files of a directory. A command cannot
-  compute them as the input changes, or filter or order them itself.
+- Candidates, if any, are a fixed list, the files of a directory or what a
+  [source](#sources) finds. A fixed list cannot be filtered or ordered by the command.
+- A source answers whole: it cannot add candidates as it finds them, and there is no
+  limit on its time.
 - Scheme is given a candidate as its answer alone: not its note, and not the label of the
   prompt. `prompt-candidates` makes the whole list, even to count it.
-- No history kept between runs of the server, no queue of prompts, and recent-first order
-  only in `M-x`. The view
+- No queue of prompts. Without [history order](#history-order), recent-first order is
+  only in `M-x`. Servers sharing a state directory replace each other's [saved
+  history](#saved-history). The view
   does not say where a candidate matches: the window works it out for itself.
 - A listed prompt always requires one of its candidates. There is no way to suggest
   candidates and also take other text, except for file paths.
@@ -228,6 +264,11 @@ offers those chosen lately first (the last 20, forgotten when the server stops);
 |---|---|
 | `vyne-core/tests/prompt.rs` | Input, matching, selection, accepting, quitting, file listings and their cancellation; `~`; what a script is told of a prompt, and its choosing and accepting |
 | `vyne-core/tests/editor.rs`, `random_events_keep_the_state_sound` | Prompts mixed with everything else: the selection is among the matches, and the listings outstanding are those prompts wait for |
+| `vyne-core/tests/prompt.rs`, the two tests of a source | The questions and answers of a source, stale ones, choosing while one is out, closing |
+| `vyne-script/tests/prompts.rs`, the three tests of a source | Sources in Scheme: answers, failure, stopping one that never ends |
+| `vyne-script/tests/prompts.rs`, the two tests of history order | The key and the setting, each command's own choices, files and directories |
+| `vyne-script/tests/prompts.rs`, the test of an earlier run's answers | Reading once, recalling, writing only afterwards, forgetting |
+| `vyne-server` (`history.rs`, and `saved_history_is_there_in_the_next_run`) | The file's form and privacy; saving across runs, and not when off |
 | `vyne-script/tests/commands.rs` | The three commands, a command asking for itself, keys for prompts |
 | `vyne-script/tests/prompts.rs` | The functions in Scheme; the five keys rewritten in Scheme against the helpers; the user page's example; keys while a script never ends |
 | `vyne-server/tests/` | Listing real directories; stalled and failing listings; paging; a prompt kept across connections |
@@ -246,6 +287,28 @@ An action is an ordinary command bound in the `minibuffer` keymap, which reads t
 candidates and may end the prompt with `close-prompt!`. `minibuffer-export` is written
 so, in Scheme: it exports the answers, without their notes, to `*candidates*`.
 
-Not built: candidate sources that compute candidates as the input changes. They need
-Scheme running beside commands, with cancellation.
+## Sources
+
+A procedure given to `prompt!` in place of a list is a source. `prelude.scm` keeps it in
+`%sources` under a number from Rust, and the core's prompt holds only the number
+(`Candidates::Source`).
+
+| Step | Does |
+|---|---|
+| An input not yet asked about, and no question under way | The core sends `Effect::Complete` with a new request and the input |
+| `Runtime::complete` | A job on the script thread starts a [task](tasks.md) for the request, ahead of those commands started |
+| The task | Calls the source and gives `%source-found!` the candidates, or fails |
+| `Event::Completed` | The core takes it only if the prompt still waits for that request; if the input has changed since, it shows the candidates and asks again |
+| The prompt closes | `Effect::EndSource`: the procedure is forgotten and a running task interrupted |
+
+- One question at a time, and stale answers shown, means that no thread is stopped and
+  started at each key: replacing workers is the least tried part of
+  [decision 0011](../decisions/0011-tasks.md).
+- The candidates are not matched again: a source that searches returns what need not hold
+  the input.
+- `RET` and a click choose nothing until the answer for the input as it is has come.
+  `M-RET` and `TAB` do as elsewhere.
+- A candidate the user moved to stays selected in the next answer if it is still there.
+- Asking waits for the command the script thread is running, if any.
+- A procedure given with a prompt the core refuses is kept until the server stops.
 

@@ -2,10 +2,16 @@
 //! editor shows by itself, such as a file just read, follows them without waiting for
 //! a script. See `docs/features/display-rules.md`.
 
+use std::collections::BTreeMap;
+
 use regex::Regex;
 
-use super::windows::{Divide, HALF, WindowId};
-use super::{BufferId, Editor, SessionId};
+use super::popups::PopupPlace;
+use super::windows::{Divide, Edge, HALF, WindowId};
+use super::{BufferId, Editor, OpenBuffer, SessionId};
+use crate::fontlock::Lock;
+use crate::selection::Selection;
+use crate::style::Setting;
 
 /// Which buffers a rule is about.
 #[derive(Clone, Debug)]
@@ -33,6 +39,10 @@ pub enum Placement {
     OtherWindow,
     /// A window that shows it, or else a new one dividing the one with the focus.
     Split(Divide),
+    /// A window that shows it, or else the panel at an edge, made if there is none.
+    Panel(Edge),
+    /// A window that shows it, or else a [popup](super::popups).
+    Popup(PopupPlace),
 }
 
 impl BufferMatch {
@@ -59,6 +69,20 @@ impl BufferMatch {
     }
 }
 
+impl BufferMatch {
+    /// Whether a buffer is one of these. Procedures are not asked here, so what they
+    /// would say is not.
+    pub(crate) fn holds(&self, open: &OpenBuffer) -> bool {
+        match self {
+            BufferMatch::Any => true,
+            BufferMatch::Name(name) => open.name() == name,
+            BufferMatch::Pattern(pattern) => pattern.is_match(open.name()),
+            BufferMatch::Mode(mode) => open.modes().layers().any(|on| on == mode),
+            BufferMatch::Predicate => false,
+        }
+    }
+}
+
 impl Placement {
     /// A place as a script names it.
     pub fn named(name: &str) -> Result<Self, String> {
@@ -68,10 +92,21 @@ impl Placement {
             "other-window" => Placement::OtherWindow,
             "split-below" => Placement::Split(Divide::Below),
             "split-right" => Placement::Split(Divide::Right),
+            "panel-left" => Placement::Panel(Edge::Left),
+            "panel-right" => Placement::Panel(Edge::Right),
+            "panel-top" => Placement::Panel(Edge::Top),
+            "panel-bottom" => Placement::Panel(Edge::Bottom),
+            "popup-left" => Placement::Popup(PopupPlace::Edge(Edge::Left)),
+            "popup-right" => Placement::Popup(PopupPlace::Edge(Edge::Right)),
+            "popup-top" => Placement::Popup(PopupPlace::Edge(Edge::Top)),
+            "popup-bottom" => Placement::Popup(PopupPlace::Edge(Edge::Bottom)),
+            "popup-float" => Placement::Popup(PopupPlace::Float),
             _ => {
                 return Err(format!(
                     "a buffer is shown in this-window, reuse-window, other-window, \
-                     split-below or split-right, not {name}"
+                     split-below, split-right, panel-left, panel-right, panel-top, \
+                     panel-bottom, popup-left, popup-right, popup-top, popup-bottom or \
+                     popup-float, not {name}"
                 ));
             }
         })
@@ -148,12 +183,20 @@ impl Editor {
     fn rule(&self, id: BufferId, asked: &[String]) -> Option<&Rule> {
         let open = self.buffers.get(&id)?;
         self.rules.iter().find(|rule| match &rule.matcher {
-            BufferMatch::Any => true,
-            BufferMatch::Name(name) => open.name == *name,
-            BufferMatch::Pattern(pattern) => pattern.is_match(&open.name),
-            BufferMatch::Mode(mode) => open.modes.layers().any(|on| on == mode),
             BufferMatch::Predicate => asked.contains(&rule.name),
+            matcher => matcher.holds(open),
         })
+    }
+
+    /// The settings that differ in a buffer from what they are elsewhere.
+    pub fn local_settings<'a>(&'a self, open: &OpenBuffer) -> BTreeMap<&'a str, &'a Setting> {
+        self.locals.of(open)
+    }
+
+    /// The rules of font lock about a buffer, each to be drawn over those before it.
+    pub fn locks_of<'a>(&'a self, open: &'a OpenBuffer) -> impl Iterator<Item = &'a Lock> {
+        let locks = self.locks.iter();
+        locks.filter(|lock| lock.buffers.holds(open))
     }
 
     /// Whether a window may be given a buffer to fill it, as when the one it showed
@@ -185,7 +228,6 @@ impl Editor {
             if place == Placement::ThisWindow {
                 break;
             }
-            let size = size.unwrap_or(HALF);
             let found = self.window_for(session, id, place, size, away);
             let Some(window) = found else {
                 continue;
@@ -219,7 +261,35 @@ impl Editor {
             elsewhere,
             ..Showing::default()
         };
+        let state = self.sessions.get_mut(&session);
+        let line = state.and_then(|state| state.line.take());
         let _ = self.display(session, id, how);
+        if let Some(line) = line {
+            self.go_to_line(session, id, line);
+        }
+    }
+
+    /// Puts the cursor at the start of a line of a buffer, counted from one, in the
+    /// session's window that shows it, the one with the keyboard before others. A line
+    /// past the end is the last.
+    pub(super) fn go_to_line(&mut self, session: SessionId, id: BufferId, line: usize) {
+        let state = self.sessions.get(&session);
+        let view = state.and_then(|state| {
+            let mut windows = state.windows();
+            windows
+                .find(|window| window.buffer == id)
+                .map(|window| window.view)
+        });
+        let (Some(view), Some(open)) = (view, self.buffers.get_mut(&id)) else {
+            return;
+        };
+        let snapshot = open.buffer.snapshot();
+        let last = snapshot.text.line_count() - 1;
+        let line = line.saturating_sub(1).min(last);
+        let at = snapshot.text.line_range(line).start;
+        open.buffer
+            .set_selection(view, snapshot.version, Selection::cursor(at))
+            .expect("a line's start is a place in the text");
     }
 
     /// The window a place comes to for a buffer, making it if need be.
@@ -228,7 +298,7 @@ impl Editor {
         session: SessionId,
         id: BufferId,
         place: Placement,
-        size: u8,
+        size: Option<u8>,
         elsewhere: bool,
     ) -> Option<WindowId> {
         let state = self.sessions.get(&session)?;
@@ -236,7 +306,7 @@ impl Editor {
         if state.one_window {
             return None;
         }
-        let order = state.layout().windows();
+        let order = state.order();
         let focused = state.window.id;
         let showing = order.iter().copied().find(|&window| {
             let mut windows = state.windows();
@@ -246,20 +316,42 @@ impl Editor {
         if showing.is_some() {
             return showing;
         }
-        let next = || {
-            let here = order.iter().position(|&window| window == focused)?;
-            let next = order[(here + 1) % order.len()];
-            (next != focused).then_some(next)
-        };
+        let share = size.unwrap_or(HALF);
         match place {
             Placement::ThisWindow | Placement::ReuseWindow => None,
-            Placement::OtherWindow => next().or_else(|| {
+            Placement::OtherWindow => state.next_main().or_else(|| {
                 // A window too short to divide is divided the other way.
                 [Divide::Below, Divide::Right]
                     .into_iter()
-                    .find_map(|divide| self.make_window(session, divide, size, id))
+                    .find_map(|divide| self.make_window(session, divide, share, id))
             }),
-            Placement::Split(divide) => self.make_window(session, divide, size, id),
+            Placement::Split(divide) => {
+                if !state.is_aside(focused) {
+                    return self.make_window(session, divide, share, id);
+                }
+                // A panel or popup is not split: a window beside it is.
+                let beside = state.next_main()?;
+                let mut made = None;
+                self.in_window(session, beside, |editor| {
+                    made = editor.make_window(session, divide, share, id);
+                });
+                made
+            }
+            Placement::Panel(edge) => {
+                let there = order.iter().copied();
+                let mut there = there.filter(|&w| state.edge_of(w) == Some(edge));
+                match there.next() {
+                    Some(panel) => (!elsewhere || panel != focused).then_some(panel),
+                    None => self.make_panel(session, edge, size, id),
+                }
+            }
+            Placement::Popup(place) => {
+                // What the user is looking at is not taken from them unasked.
+                if elsewhere && state.popup() == Some(focused) {
+                    return None;
+                }
+                self.pop_up(session, id, place, size)
+            }
         }
     }
 

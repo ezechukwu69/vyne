@@ -12,8 +12,8 @@
   (define written (%check-keys keys))
   (define parts (split-many written " "))
   (cond [(equal? (trim description) "") (error "a menu entry needs a description:" keys)]
-        [(or (member (car parts) (list "?" "DEL")) (member "C-g" parts))
-         (error "a menu keeps a first ? or DEL, and C-g, for itself:" keys)]
+        [(or (member (car parts) (list "?" "DEL" "C-x" "M-p" "M-n")) (member "C-g" parts))
+         (error "a menu keeps a first ?, DEL, C-x, M-p or M-n, and C-g, for itself:" keys)]
         [else (%entry kind written description what)]))
 
 ;; Of two entries whose keys are the same, or start the same way, one could not be
@@ -156,6 +156,85 @@
               [else ""])
         (if set "set" "")))
 
+;; Menus' saved defaults: each name to lists of keys and a value, joined by tabs.
+(define %menu-defaults (hash))
+
+(define (%restore-menu-defaults! kept)
+  (for-each (lambda (menu)
+              (set! %menu-defaults (hash-insert %menu-defaults (car menu) (cdr menu))))
+            kept))
+
+;; The values a menu starts with: the saved defaults of every menu.
+(define (%default-values)
+  (apply append
+         (map (lambda (name)
+                (map (lambda (item) (string-append name "\t" item))
+                     (hash-ref %menu-defaults name)))
+              (hash-keys->list %menu-defaults))))
+
+;; What is set in the menu of a name, as lists of keys and a value, joined by tabs, in
+;; the order the menu lists its entries.
+(define (%set-in values name)
+  (define items
+    (map (lambda (entry)
+           (define keys (%entry-keys entry))
+           (define value (%value-of values name keys))
+           (if value (string-append keys "\t" value) #f))
+         (%entries-of name)))
+  (filter (lambda (item) item) items))
+
+;; The sets of arguments a menu's actions have been given, the latest first, are kept
+;; as the answers to prompts are, each one text with a line for each argument.
+(define (%history-name name) (string-append "menu:" name))
+
+(define (%use-menu! cx name values)
+  (define used (string-join (%set-in values name) "\n"))
+  (unless (equal? used "")
+    (%keep-answer! (%history-name name) used)
+    (%remember! cx (%history-name name) used)))
+
+(define (%place-of item items)
+  (cond [(null? items) #f]
+        [(equal? item (car items)) 0]
+        [else (let ([later (%place-of item (cdr items))])
+                (if later (+ later 1) #f))]))
+
+;; The values with the menu of a name set as it was used one step further back, or
+;; with older -1 one step later: from what is set now, if it was used so. #f where
+;; there is no further to go.
+(define (%recalled values name older)
+  (define past (%past-answers (%history-name name)))
+  (define now (string-join (%set-in values name) "\n"))
+  (define here (%place-of now past))
+  (define wanted (if here (+ here older) (if (> older 0) 0 -1)))
+  (define others
+    (filter (lambda (value) (not (equal? (car (%parts value)) name))) values))
+  (cond [(and (>= wanted 0) (< wanted (length past)))
+         (append (map (lambda (item) (string-append name "\t" item))
+                      (split-many (list-ref past wanted) "\n"))
+                 others)]
+        ;; Later than the latest is nothing set.
+        [(and here (= wanted -1)) others]
+        [else #f]))
+
+(define (%save-menu-defaults! cx name values)
+  (define items (%set-in values name))
+  (set! %menu-defaults
+        (if (null? items)
+            (hash-remove %menu-defaults name)
+            (hash-insert %menu-defaults name items)))
+  (%save-defaults! cx name items)
+  (define title (car (hash-ref %menus name)))
+  (message! cx (if (null? items)
+                   (string-append title " has no defaults now")
+                   (string-append "Saved as the defaults of " title))))
+
+;; The keys a menu has besides its entries', each with what it does.
+(define %own-keys
+  (list (list "C-x s" "Save as defaults")
+        (list "M-p" "Used before")
+        (list "M-n" "Used after")))
+
 (define (%menu-open cx command stack help values)
   (define name (car stack))
   (%entries-of name)
@@ -166,10 +245,17 @@
                   (map (lambda (entry) (%shown values name (car group) entry))
                        (cdr group)))
                 (car (cdr menu)))))
+  (define settable
+    (filter (lambda (entry)
+              (member (%entry-kind entry) (list "switch" "option")))
+            (%entries-of name)))
   (define own
     (append
       (list (list "Menu" "?" (if help "Choose a key to hear what it is" "What a key is") "" help))
-      (if (null? (cdr stack)) (list) (list (list "Menu" "DEL" "Back" "" "")))))
+      (if (null? (cdr stack)) (list) (list (list "Menu" "DEL" "Back" "" "")))
+      (if (null? settable)
+          (list)
+          (map (lambda (key) (list "Menu" (car key) (car (cdr key)) "" "")) %own-keys))))
   (%open-menu! cx command (car menu) (append entries (map %flag own))
                (append (list (%joined stack) (if help "help" "")) values)))
 
@@ -197,6 +283,17 @@
   (cond
     [(equal? keys "?") (%menu-open cx command stack (not help) values)]
     [(equal? keys "DEL") (%menu-open cx command (cdr stack) #f values)]
+    [(and help (assoc keys %own-keys))
+     (message! cx (string-append keys ": " (car (cdr (assoc keys %own-keys)))))
+     (%menu-open cx command stack #f values)]
+    [(equal? keys "C-x s")
+     (%save-menu-defaults! cx name values)
+     (%menu-open cx command stack #f values)]
+    [(member keys (list "M-p" "M-n"))
+     (define recalled (%recalled values name (if (equal? keys "M-p") 1 -1)))
+     (unless recalled
+       (message! cx (if (equal? keys "M-p") "Nothing used before" "Nothing used after")))
+     (%menu-open cx command stack #f (or recalled values))]
     [(null? found) (%menu-open cx command stack #f values)]
     [help
      (message! cx (%entry-help (car found)))
@@ -220,6 +317,7 @@
          [(equal? kind "submenu")
           (%menu-open cx command (cons (%entry-what entry) stack) #f values)]
          [else
+          (%use-menu! cx name values)
           ((%entry-what entry)
            cx
            (filter (lambda (argument) argument)
@@ -232,7 +330,7 @@
   (define told (command-data cx))
   (define answer (prompt-answer cx))
   (if (null? told)
-      (%menu-open cx name (list name) #f (list))
+      (%menu-open cx name (list name) #f (%default-values))
       (let* ([keys (car told)]
              [stack (%parts (list-ref told 1))]
              [help (equal? (list-ref told 2) "help")]

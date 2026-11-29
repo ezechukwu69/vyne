@@ -576,3 +576,214 @@ fn exporting_lists_the_matches_in_a_buffer_and_closes_the_prompt() {
     s.run("C-c C-e");
     assert_eq!(s.text(), "/d/same\n/d/sub/\n");
 }
+
+/// Takes reports until the prompt's source has answered for the input as it is.
+fn found(s: &mut Server) -> Vec<String> {
+    let loading = |s: &Server| {
+        let prompt = s.editor.session(A).unwrap().prompt();
+        prompt.expect("a prompt is open").is_loading()
+    };
+    while loading(s) {
+        let report = s.reports.recv_timeout(LIMIT).expect("the source answers");
+        s.send(report);
+        s.settle();
+    }
+    let prompt = s.editor.session(A).unwrap().prompt().unwrap();
+    let candidates = prompt.candidates_from(0);
+    candidates
+        .map(|candidate| format!("{} {}", candidate.text, candidate.note))
+        .collect()
+}
+
+#[test]
+fn a_source_finds_the_candidates_of_each_input() {
+    let mut s = Server::new();
+    s.define(
+        "got",
+        r#"(message! cx (string-append "got " (prompt-answer cx)))"#,
+    );
+    s.command(
+        "ask",
+        "C-t",
+        r#"(prompt! cx "Twice: " "got"
+             (lambda (input)
+               (list (string-append input input) (list "other" "calm"))))"#,
+    );
+    s.run("C-t");
+    assert_eq!(found(&mut s), [" ", "other calm"]);
+    s.enter(A, "ab");
+    assert_eq!(found(&mut s), ["abab ", "other calm"]);
+    // It is not one of the tasks there are to cancel.
+    s.heard();
+    s.command(
+        "tell",
+        "C-j",
+        r#"(message! cx (to-string (running-tasks)))"#,
+    );
+    s.run("C-j");
+    assert_eq!(s.heard(), ["()"]);
+    s.run("RET");
+    assert_eq!(s.heard(), ["got abab"]);
+}
+
+#[test]
+fn a_source_that_fails_is_said_so() {
+    let mut s = Server::new();
+    s.define("got", "void");
+    s.command(
+        "ask",
+        "C-t",
+        r#"(prompt! cx "N: " "got" (lambda (input) 3))"#,
+    );
+    s.run("C-t");
+    assert_eq!(found(&mut s), Vec::<String>::new());
+    let heard = s.heard().join(" ");
+    assert!(heard.contains("cannot find candidates: "), "{heard}");
+}
+
+#[test]
+fn a_source_that_never_ends_is_stopped_with_its_prompt() {
+    let mut s = Server::new();
+    s.eval("(define (spin) (spin))").unwrap();
+    s.define("got", "void");
+    s.command(
+        "ask",
+        "C-t",
+        r#"(prompt! cx "Slow: " "got" (lambda (input) (spin)))"#,
+    );
+    s.command(
+        "ask-fast",
+        "C-o",
+        r#"(prompt! cx "Fast: " "got" (lambda (input) (list "here")))"#,
+    );
+    // More times than there are workers.
+    for _ in 0..5 {
+        s.run("C-t");
+        s.enter(A, "x");
+        s.run("C-g");
+    }
+    s.run("C-o");
+    assert_eq!(found(&mut s), ["here "]);
+}
+
+fn offered(s: &Server) -> Vec<String> {
+    let prompt = s.editor.session(A).unwrap().prompt();
+    let candidates = prompt.expect("a prompt is open").candidates_from(0);
+    candidates.map(|candidate| candidate.text.clone()).collect()
+}
+
+#[test]
+fn history_order_lists_earlier_choices_first_the_latest_first() {
+    let mut s = server();
+    // Choose "save" and then "redo".
+    s.run("C-t s a v e RET");
+    s.run("C-t r e d o RET");
+    s.run("C-t");
+    assert_eq!(offered(&s), ["undo", "redo", "save"]);
+    // For the open prompt, and back.
+    s.run("C-c C-o");
+    assert_eq!(offered(&s), ["redo", "save", "undo"]);
+    s.run("C-c C-o");
+    assert_eq!(offered(&s), ["undo", "redo", "save"]);
+    s.run("C-g");
+    // Always, from the setting; what is typed in full stays first.
+    s.eval(r#"(set-setting! "history-order" #t)"#).unwrap();
+    s.run("C-t");
+    assert_eq!(offered(&s), ["redo", "save", "undo"]);
+    s.run("d o");
+    assert_eq!(offered(&s), ["redo", "undo"]);
+    s.run("C-g");
+    // Another command's choices are its own.
+    s.command(
+        "ask-again",
+        "C-o",
+        r#"(prompt! cx "Other: " "tell" (list "undo" "redo" "save"))"#,
+    );
+    s.run("C-o");
+    assert_eq!(offered(&s), ["undo", "redo", "save"]);
+}
+
+#[test]
+fn history_order_goes_by_the_files_opened_in_the_directory() {
+    let mut s = server();
+    s.run("C-o");
+    list(&mut s);
+    s.run("s a m e RET");
+    s.run("C-o");
+    list(&mut s);
+    assert_eq!(offered(&s), ["same", "sub/"]);
+    s.run("C-c C-o");
+    list(&mut s);
+    assert_eq!(offered(&s), ["same", "sub/"]);
+    // A directory counts when something below it was chosen.
+    s.run("s u b RET");
+    list(&mut s);
+    s.run("s u m RET");
+    s.run("C-o");
+    list(&mut s);
+    s.run("C-c C-o");
+    assert_eq!(offered(&s), ["sub/", "same"]);
+}
+
+#[test]
+fn what_an_earlier_run_kept_is_recalled_and_can_be_forgotten() {
+    let mut s = server();
+    s.run("C-r a RET");
+    assert!(!s.asked.iter().any(|e| matches!(e, Effect::LoadHistory)));
+    // Asked for once, when the setting is first on.
+    s.eval(r#"(set-setting! "save-history" #t)"#).unwrap();
+    s.eval(r#"(set-setting! "history-order" #t)"#).unwrap();
+    let loads = |s: &Server| {
+        let loads = s.asked.iter();
+        loads.filter(|e| matches!(e, Effect::LoadHistory)).count()
+    };
+    assert_eq!(loads(&s), 1);
+    // Nothing is written before what was kept has been taken in.
+    s.asked.clear();
+    s.send(Event::AutoSave);
+    assert!(
+        !s.asked
+            .iter()
+            .any(|e| matches!(e, Effect::KeepHistory { .. }))
+    );
+
+    let mut earlier = Answered::new();
+    earlier.insert("got".to_owned(), vec!["save".to_owned(), "b".to_owned()]);
+    s.send(Event::HistoryLoaded {
+        result: Ok(earlier),
+    });
+    s.run("C-t");
+    assert_eq!(offered(&s), ["save", "undo", "redo"]);
+    // Recalled behind what has been answered since.
+    s.run("M-p");
+    assert_eq!(input(&s, A), "ta");
+    s.run("M-p");
+    assert_eq!(input(&s, A), "save");
+    s.run("C-g");
+    s.run("C-g");
+
+    s.asked.clear();
+    s.send(Event::AutoSave);
+    let kept: Vec<&Answered> = s
+        .asked
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::KeepHistory { answers } => Some(answers),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["got"], ["ta", "save", "b"]);
+
+    s.asked.clear();
+    s.run("M-x f o r g e t - h i s t o r y RET");
+    assert!(
+        s.asked
+            .iter()
+            .any(|e| matches!(e, Effect::KeepHistory { answers } if answers.is_empty()))
+    );
+    s.run("C-t");
+    assert_eq!(offered(&s), ["undo", "redo", "save"]);
+    s.run("C-g C-r M-p");
+    assert_eq!(input(&s, A), "t");
+}

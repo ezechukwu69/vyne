@@ -25,9 +25,15 @@ pub struct Recovery {
     pub every: Duration,
 }
 
-/// The directory for copies when the user names none: under `VYNE_STATE_DIR`, else
-/// under `XDG_STATE_HOME`, else under the home directory. `None` without any.
+/// The directory for copies when the user names none.
 pub fn default_recovery_directory() -> Option<PathBuf> {
+    Some(state_directory()?.join("recovery"))
+}
+
+/// Where Vyne keeps what lasts between runs and is not the user's configuration:
+/// `VYNE_STATE_DIR`, else `vyne` under `XDG_STATE_HOME`, else under the home
+/// directory. `None` without any.
+pub(crate) fn state_directory() -> Option<PathBuf> {
     // A relative path would depend on where the server happened to be started.
     let set = |name| {
         env::var_os(name)
@@ -37,7 +43,7 @@ pub fn default_recovery_directory() -> Option<PathBuf> {
     let state = set("VYNE_STATE_DIR")
         .or_else(|| Some(set("XDG_STATE_HOME")?.join("vyne")))
         .or_else(|| Some(set("HOME")?.join(".local/state/vyne")))?;
-    Some(state.join("recovery"))
+    Some(state)
 }
 
 /// The copies of one run of a server. Each run writes under a name of its own, so

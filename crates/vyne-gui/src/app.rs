@@ -373,6 +373,9 @@ fn editor_font(metrics: &Metrics, family: &str) -> Font {
     let mut font = font(SharedString::from(family.to_owned()));
     font.features = FontFeatures(Arc::new(metrics.features.clone()));
     font.weight = FontWeight(metrics.weight);
+    if metrics.italic {
+        font.style = FontStyle::Italic;
+    }
     if !metrics.fallbacks.is_empty() {
         font.fallbacks = Some(FontFallbacks::from_fonts(metrics.fallbacks.clone()));
     }
@@ -382,7 +385,9 @@ fn editor_font(metrics: &Metrics, family: &str) -> Font {
 fn text_run(len: usize, font: &Font, look: Look) -> TextRun {
     let color: Hsla = rgb(look.foreground).into();
     let mut font = font.clone();
-    if look.bold {
+    if let Some(weight) = look.weight {
+        font.weight = FontWeight(f32::from(weight));
+    } else if look.bold {
         // Bolder than the weight in force, whatever that is.
         font.weight = FontWeight((font.weight.0 + 300.).min(900.));
     }

@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use vyne_client::layout::{self, Row};
-use vyne_client::look::{CursorShape, Look, Metrics, Palette};
+use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 
 use super::{Editor, editor_font, text_run};
 
@@ -62,7 +62,7 @@ impl TextArea {
         let area = editor.frontend.text(self.1)?;
         let shown = area.window;
         let palette = Palette::new(&editor.frontend.model().style, editor.dark(window));
-        let metrics = editor.metrics(palette).0;
+        let metrics = editor.metrics(palette).0.in_window(&shown.settings);
         let focused = shown.focused;
         let active = focused && editor.active(window);
         // Text takes another colour only beneath a block that covers it.
@@ -81,7 +81,7 @@ impl TextArea {
         };
         let mut marks = Vec::new();
         let rows: Vec<Drawn> = area
-            .rows()
+            .rows(metrics.cursor_line_unfocused)
             .into_iter()
             .map(|row| {
                 let runs: Vec<TextRun> = layout::segments(&row)
@@ -208,8 +208,16 @@ impl Element for TextArea {
         let mut cursor_at = None;
         let tops = (0..).map(|row| bounds.top() - prepared.raised + height * row as f32);
         for ((drawn, marks), top) in prepared.rows.iter().zip(&prepared.marks).zip(tops) {
-            if drawn.row.current {
-                let line = Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
+            let stretch = match prepared.metrics.cursor_line {
+                CursorLine::Row => Some((bounds.left(), bounds.right())),
+                CursorLine::Text => Some((left, bounds.right())),
+                CursorLine::Number => Some((bounds.left(), left)),
+                CursorLine::Off => None,
+            };
+            if drawn.row.current
+                && let Some((from, to)) = stretch
+            {
+                let line = Bounds::new(point(from, top), size(to - from, height));
                 window.paint_quad(fill(line, rgb(prepared.current_line)));
             }
             let number = point(bounds.left() + prepared.indent, top);

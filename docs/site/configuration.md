@@ -77,6 +77,7 @@ What you define this way lasts until the server stops, which by default is when 
 |---|---|---|
 | `font-family` | `""` | The editor font; empty for Menlo |
 | `font-weight` | `400` | From 100 (thin) to 900 (black), if the font has it |
+| `font-style` | `"normal"` | `"normal"` or `"italic"` |
 | `font-size` | `14` | In pixels |
 | `line-height` | `20` | In pixels; raised if the font would not fit |
 | `font-fallbacks` | `""` | Fonts tried for characters the font lacks, separated by commas |
@@ -84,7 +85,7 @@ What you define this way lasts until the server stops, which by default is when 
 | `font-features` | `""` | OpenType features, such as `"ss01, zero, cv05=2"` |
 | `interface-font-family` | `""` | The font of menus and the status line; empty for the editor font |
 | `interface-font-size` | `0` | Its size; 0 for the editor's |
-| `text-rendering` | `""` | `"grayscale"` or `"subpixel"`; empty for the system's choice |
+| `text-rendering` | `""` | `"grayscale"` or `"subpixel"`; empty for the system's choice. No visible effect on the Mac tried |
 | `text-scale` | `0` | Steps of a tenth larger, or smaller if negative |
 
 ```scheme
@@ -94,6 +95,12 @@ What you define this way lasts until the server stops, which by default is when 
 ```
 
 If a font you name is not installed, Menlo is used and the message area says so.
+
+A fallback is used only for characters the editor font has no shape for. A font with its
+own plain shape for a symbol such as `✅` shows that one rather than the colour emoji.
+
+On the one Mac tried, `text-rendering` made no difference to images drawn of the window,
+whichever value it had. It has not been compared on a screen.
 
 ### Making text larger or smaller
 
@@ -110,11 +117,15 @@ This changes every window of the server.
 | Setting | Starts as | Is |
 |---|---|---|
 | `cursor-shape` | `"block"` | `"block"`, `"bar"` or `"underline"` |
+| `cursorline` | `"row"` | What of the [cursor's line](themes.md#the-cursors-line) is marked: `"row"`, `"text"`, `"number"` or `"off"` |
+| `cursorline-unfocused` | `#f` | Whether windows without the keyboard mark theirs too |
+| `line-numbers` | `"absolute"` | [Beside each line](themes.md#line-numbers): `"absolute"`, `"relative"` or `"off"` |
 | `window-padding` | `4` | Space above and left of the text, in pixels |
 | `which-key` | `#t` | Whether [the keys that can follow](which-key.md) are shown |
 | `which-key-delay` | `500` | How long after a prefix, in milliseconds |
 | `documentation-at-cursor` | `#t` | Whether [the function being typed](help.md#at-the-cursor) is described |
 | `keep-server-running` | `#f` | Whether [the server stays](running.md#coming-back) when its last client leaves |
+| `save-history` | `#f` | Whether [answers to prompts are saved](prompts.md#saved-history) for the next run |
 
 Colours and the other sizes are in [themes and settings](themes.md).
 

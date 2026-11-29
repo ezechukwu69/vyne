@@ -9,7 +9,7 @@ use vyne_core::{
     Session, SessionId, Setting, Text, Window,
 };
 use vyne_protocol::{
-    BELOW, Candidate, Capabilities, DIVIDE, Element, Face, Highlight, KeyHint, Line,
+    BELOW, Candidate, Capabilities, DIVIDE, Element, FLOAT, Face, Highlight, KeyHint, Line,
     MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Position, Prompt, RIGHT, SHARE,
     SPLIT, Search, Selected, Style, TextWindow, Theme, Value, View,
 };
@@ -19,6 +19,11 @@ use vyne_protocol::{
 pub const LINE_BYTES: usize = 4096;
 /// The most selections sent, shared among the windows.
 pub const SELECTIONS: usize = 10_000;
+/// The most stretches of font lock sent, shared among the windows.
+const LOCKED: usize = 5_000;
+/// The most text looked through for font lock, in bytes counted once for each rule
+/// and line, shared among the windows. Past it, the later rules are left out.
+const LOOKED: usize = 2 << 20;
 /// How many lines a view may hold, over all its windows, before each is sent in
 /// shorter parts than [`LINE_BYTES`], so that the view still fits in one message.
 const LINES: usize = 1001;
@@ -57,6 +62,7 @@ pub fn style(editor: &Editor) -> Style {
                         background: face.background,
                         bold: face.bold,
                         italic: face.italic,
+                        weight: face.weight,
                         underline: face.underline,
                     };
                     (name.clone(), face)
@@ -69,15 +75,17 @@ pub fn style(editor: &Editor) -> Style {
         dark: theme(DARK_THEME),
         settings: style
             .settings()
-            .map(|(name, value)| {
-                let value = match value {
-                    Setting::Bool(value) => Value::Bool(*value),
-                    Setting::Integer(value) => Value::Integer(*value),
-                    Setting::Text(value) => Value::Text(value.clone()),
-                };
-                (name.to_owned(), value)
-            })
+            .map(|(name, value)| (name.to_owned(), setting(value)))
             .collect(),
+    }
+}
+
+/// A setting's value as a client is told of it.
+fn setting(value: &Setting) -> Value {
+    match value {
+        Setting::Bool(value) => Value::Bool(*value),
+        Setting::Integer(value) => Value::Integer(*value),
+        Setting::Text(value) => Value::Text(value.clone()),
     }
 }
 
@@ -86,6 +94,8 @@ pub fn style(editor: &Editor) -> Style {
 struct Share {
     line_bytes: usize,
     selections: usize,
+    locked: usize,
+    looked: usize,
 }
 
 impl Share {
@@ -95,6 +105,8 @@ impl Share {
         Self {
             line_bytes: LINE_BYTES * LINES / lines.max(LINES),
             selections: SELECTIONS / session.windows().count(),
+            locked: LOCKED / session.windows().count(),
+            looked: LOOKED / session.windows().count(),
         }
     }
 }
@@ -195,6 +207,33 @@ fn text_window(
         })
         .collect();
 
+    // Each rule over all the lines in turn, so that a later one is drawn over.
+    let mut left = share.looked;
+    let font_lock = editor
+        .locks_of(open)
+        .flat_map(|lock| {
+            let lines = (first..).zip(&lines);
+            lines.map(move |(number, line)| (lock, number, line))
+        })
+        .take_while(|(_, _, line)| {
+            // One more for the line itself, so that empty ones count too.
+            let rest = left.checked_sub(line.text.len() + 1);
+            rest.inspect(|&rest| left = rest).is_some()
+        })
+        .flat_map(|(lock, number, line)| {
+            let at = move |column: usize| Position {
+                line: number as u64,
+                column: line.start + column as u64,
+            };
+            lock.found(&line.text).map(move |found| Highlight {
+                start: at(found.start),
+                end: at(found.end),
+                face: lock.face.clone(),
+            })
+        })
+        .take(share.locked)
+        .collect();
+
     Some(TextWindow {
         id: window.id.0,
         rows: u32::try_from(window.rows).unwrap_or(u32::MAX),
@@ -210,6 +249,12 @@ fn text_window(
         focused,
         offset,
         highlights,
+        font_lock,
+        settings: editor
+            .local_settings(open)
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), setting(value)))
+            .collect(),
         modes: open
             .modes()
             .major
@@ -224,7 +269,17 @@ fn text_window(
 /// `seen` is the number of the last request taken from the client.
 pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
     let state = editor.session(session)?;
-    let root = tree(editor, session, state.layout(), Share::of(state))?;
+    let mut root = tree(editor, session, &state.layout(), Share::of(state))?;
+    if let Some((window, size)) = state.floating() {
+        let over = tree(editor, session, &Layout::Window(window), Share::of(state))?;
+        let share = Value::Integer(i64::from(size));
+        root = Element::Node(Node {
+            kind: FLOAT.to_owned(),
+            version: 1,
+            attributes: BTreeMap::from([(SHARE.to_owned(), share)]),
+            children: vec![root, over],
+        });
+    }
 
     // The argument typed for the next command comes before the keys of its name.
     let argument = state.argument().map(|argument| argument.to_string());
@@ -484,6 +539,8 @@ mod tests {
             focused,
             offset: 0,
             highlights: Vec::new(),
+            font_lock: Vec::new(),
+            settings: Default::default(),
             modes: Vec::new(),
         })
     }

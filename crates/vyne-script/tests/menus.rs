@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use vyne_core::Menu;
+use vyne_core::{Answered, Effect, Event, Menu};
 
 fn menu(s: &Server) -> &Menu {
     s.editor.session(A).unwrap().menu().expect("a menu")
@@ -144,7 +144,7 @@ fn a_menu_defined_again_is_replaced() {
 #[test]
 fn entries_that_could_not_be_chosen_are_refused() {
     let mut s = Server::new();
-    for keys in ["?", "DEL", "? x", "x C-g"] {
+    for keys in ["?", "DEL", "? x", "x C-g", "C-x s", "M-p"] {
         let refused = s.eval(&format!("(menu-switch \"{keys}\" \"A switch\" \"a\")"));
         assert!(refused.unwrap_err().contains("for itself"), "{keys}");
     }
@@ -192,4 +192,72 @@ fn hooks_wait_until_a_menu_is_left() {
     assert_eq!(s.heard(), Vec::<String>::new());
     s.run("C-g");
     assert_eq!(s.heard(), ["Quit", "hooked"]);
+}
+
+/// The defaults the core was last asked to keep.
+fn kept(s: &Server) -> Answered {
+    let asked = s.asked.iter().rev();
+    let mut kept = asked.filter_map(|effect| match effect {
+        Effect::KeepDefaults { defaults, .. } => Some(defaults.clone()),
+        _ => None,
+    });
+    kept.next().expect("defaults to keep")
+}
+
+#[test]
+fn what_is_set_is_saved_as_the_defaults() {
+    let mut s = Server::new();
+    s.eval(GREET).unwrap();
+    s.run("C-c g - l - n A d a RET C-x s");
+    assert_eq!(s.heard().last().unwrap(), "Saved as the defaults of Greet");
+    assert_eq!(kept(&s)["greet-menu"], ["- l\ton", "- n\tAda"]);
+    // The menu stays, and starts with them next time, changed or not.
+    s.run("- l C-g C-c g");
+    assert_eq!(entry(&s, "Loudly"), ("loud".to_owned(), true));
+    assert_eq!(entry(&s, "Name"), ("name=Ada".to_owned(), true));
+    // Saving with nothing set forgets them.
+    s.run("- l - n C-x s");
+    assert_eq!(s.heard().last().unwrap(), "Greet has no defaults now");
+    assert!(kept(&s).is_empty());
+    s.run("C-g C-c g");
+    assert!(!entry(&s, "Loudly").1);
+    // Those an earlier run kept are taken in.
+    s.run("C-g");
+    let mut earlier = Answered::new();
+    earlier.insert("greet-menu".to_owned(), vec!["- n\tBo".to_owned()]);
+    s.send(Event::DefaultsLoaded {
+        result: Ok(earlier),
+    });
+    s.run("C-c g");
+    assert_eq!(entry(&s, "Name"), ("name=Bo".to_owned(), true));
+}
+
+#[test]
+fn what_actions_were_given_is_recalled() {
+    let mut s = Server::new();
+    s.eval(GREET).unwrap();
+    s.run("C-c g M-p");
+    assert_eq!(s.heard().last().unwrap(), "Nothing used before");
+    s.run("- l g");
+    s.run("C-c g - n C y RET g");
+    // Latest first, and back again to nothing set.
+    s.run("C-c g M-p");
+    assert_eq!(entry(&s, "Name"), ("name=Cy".to_owned(), true));
+    assert!(!entry(&s, "Loudly").1);
+    s.run("M-p");
+    assert!(entry(&s, "Loudly").1);
+    assert!(!entry(&s, "Name").1);
+    s.run("M-p");
+    assert_eq!(s.heard().last().unwrap(), "Nothing used before");
+    assert!(entry(&s, "Loudly").1);
+    s.run("M-n");
+    assert_eq!(entry(&s, "Name"), ("name=Cy".to_owned(), true));
+    s.run("M-n");
+    assert!(!entry(&s, "Loudly").1 && !entry(&s, "Name").1);
+    s.run("M-n");
+    assert_eq!(s.heard().last().unwrap(), "Nothing used after");
+    // ? says what these keys do, without doing it.
+    s.run("? M-p");
+    assert_eq!(s.heard().last().unwrap(), "M-p: Used before");
+    assert!(!entry(&s, "Name").1);
 }

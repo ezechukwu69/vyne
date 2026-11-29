@@ -16,6 +16,20 @@ Example:
 (%about-setting "font-size")
 ```
 
+## `%add-font-lock!`
+
+```scheme
+(%add-font-lock! name kind value pattern face group)
+```
+
+Give the core a rule of font lock: see font-lock!.
+
+Example:
+
+```scheme
+(%add-font-lock! "todo" "any" "" "TODO" "prompt" 0)
+```
+
 ## `%after-recasing`
 
 ```scheme
@@ -228,6 +242,20 @@ Example:
 (%bind-key-in! "minibuffer" "C-j" "minibuffer-accept")
 ```
 
+## `%binding-line`
+
+```scheme
+(%binding-line binding)
+```
+
+Return the line help shows for a binding, given as a list of keys and the command they run.
+
+Example:
+
+```scheme
+(%binding-line (list "C-x C-s" "save-buffer"))
+```
+
 ## `%blank?`
 
 ```scheme
@@ -256,6 +284,20 @@ Example:
 (%buffer-annotated cx "*scratch*")
 ```
 
+## `%buffer-modes-page`
+
+```scheme
+(%buffer-modes-page cx)
+```
+
+Return the page describe-mode shows of the modes on in the buffer.
+
+Example:
+
+```scheme
+(%buffer-modes-page cx)
+```
+
 ## `%built-in`
 
 ```scheme
@@ -270,6 +312,20 @@ Example:
 (%built-in "newline" "editing"
   "Break the line at every cursor."
   "a RET b")
+```
+
+## `%candidate-list`
+
+```scheme
+(%candidate-list candidates)
+```
+
+Return candidates with each that is a string made a list of it.
+
+Example:
+
+```scheme
+(%candidate-list (list "red" (list "blue" "calm")))
 ```
 
 ## `%character-end`
@@ -511,6 +567,34 @@ Example:
 (%declare-mode-files! "*.conf" "text-mode")
 ```
 
+## `%default-values`
+
+```scheme
+(%default-values)
+```
+
+Return the values a menu starts with: the saved defaults of every menu.
+
+Example:
+
+```scheme
+(%default-values)
+```
+
+## `%define-face!`
+
+```scheme
+(%define-face! name attributes)
+```
+
+Give the core a face's look in themes that give it none: see define-face.
+
+Example:
+
+```scheme
+(%define-face! "todo" (list "bold"))
+```
+
 ## `%define-mode`
 
 ```scheme
@@ -679,6 +763,20 @@ Example:
 (%filled "A long sentence.")
 ```
 
+## `%first-hundred`
+
+```scheme
+(%first-hundred answers)
+```
+
+Return the first hundred of a list, or all of a shorter one.
+
+Example:
+
+```scheme
+(%first-hundred (list "a" "b"))
+```
+
 ## `%first-of`
 
 ```scheme
@@ -733,6 +831,34 @@ Example:
 
 ```scheme
 (%fore "text" "#ffffff" "bold")
+```
+
+## `%forget-answers!`
+
+```scheme
+(%forget-answers!)
+```
+
+Forget the answers the scripts recall.
+
+Example:
+
+```scheme
+(%forget-answers!)
+```
+
+## `%forget-history!`
+
+```scheme
+(%forget-history! cx)
+```
+
+Forget the answers the editor keeps, and remove the file that keeps them between runs: see the command forget-history.
+
+Example:
+
+```scheme
+(%forget-history! cx)
 ```
 
 ## `%function-page`
@@ -811,12 +937,26 @@ Example:
 (%help-show cx text)
 ```
 
-Make the *help* buffer hold a text and display it, without keeping it among help's pages: see show-documentation!.
+Make the \*help\* buffer hold a text and display it, without keeping it among help's pages: see show-documentation!.
 
 Example:
 
 ```scheme
 (%help-show cx "Help")
+```
+
+## `%history-name`
+
+```scheme
+(%history-name name)
+```
+
+Return the name under which the arguments a menu has used are remembered.
+
+Example:
+
+```scheme
+(%history-name "help-menu")
 ```
 
 ## `%hooked`
@@ -921,6 +1061,20 @@ Example:
 (%joined (list "a" "b"))
 ```
 
+## `%keep-answer!`
+
+```scheme
+(%keep-answer! name answer)
+```
+
+Keep an answer under a name as the latest of its answers, for recall.
+
+Example:
+
+```scheme
+(%keep-answer! "find-file" "/tmp/a")
+```
+
 ## `%kill`
 
 ```scheme
@@ -1017,6 +1171,34 @@ Example:
 
 ```scheme
 (%link "undo")
+```
+
+## `%local-kind`
+
+```scheme
+(%local-kind where)
+```
+
+Return the kind of buffers a list names, as the core takes it.
+
+Example:
+
+```scheme
+(%local-kind (list "mode" "help-mode"))
+```
+
+## `%local-value`
+
+```scheme
+(%local-value where)
+```
+
+Return what a list of buffers names.
+
+Example:
+
+```scheme
+(%local-value (list "mode" "help-mode"))
 ```
 
 ## `%make-entry`
@@ -1131,13 +1313,41 @@ Example:
 (%merged (list (list 2 3) (list 0 1)))
 ```
 
+## `%mode-choices`
+
+```scheme
+(%mode-choices)
+```
+
+Return the modes there are, as candidates for a prompt.
+
+Example:
+
+```scheme
+(%mode-choices)
+```
+
+## `%mode-keys`
+
+```scheme
+(%mode-keys cx name)
+```
+
+Return the lines for the keys that the keymap of a mode binds, or one saying there are none.
+
+Example:
+
+```scheme
+(%mode-keys cx "help-mode")
+```
+
 ## `%mode-lines`
 
 ```scheme
 (%mode-lines cx name)
 ```
 
-Return the lines describe-mode shows for a mode.
+Return the lines describe-mode shows for a mode: its name, what it is and its keys.
 
 Example:
 
@@ -1201,6 +1411,20 @@ Example:
 (%name-start cx (buffer-size cx) 0)
 ```
 
+## `%named-mode-page`
+
+```scheme
+(%named-mode-page cx name)
+```
+
+Return the page describe-mode shows of a mode chosen by name.
+
+Example:
+
+```scheme
+(%named-mode-page cx "help-mode")
+```
+
 ## `%next-style`
 
 ```scheme
@@ -1241,6 +1465,20 @@ Example:
 
 ```scheme
 (%open-menu! cx "help-menu" "Title" (list (list "Group" "a" "An entry" "" "")) (list))
+```
+
+## `%open-place!`
+
+```scheme
+(%open-place! cx place)
+```
+
+Show the file of a place that definition-place gave, at its line.
+
+Example:
+
+```scheme
+(%open-place! cx (definition-place "display-buffer"))
 ```
 
 ## `%ordered`
@@ -1327,6 +1565,20 @@ Example:
 (%place (list "a") "a")
 ```
 
+## `%place-of`
+
+```scheme
+(%place-of item items)
+```
+
+Return where in a list an item first is, from zero, or #f.
+
+Example:
+
+```scheme
+(%place-of "b" (list "a" "b"))
+```
+
 ## `%predicates`
 
 ```scheme
@@ -1367,6 +1619,20 @@ Example:
 
 ```scheme
 (%prompt-keep! cx (list "notes.txt"))
+```
+
+## `%prompt-source!`
+
+```scheme
+(%prompt-source! cx label command source)
+```
+
+Ask the user to choose among the candidates a source of this number finds for the input. See prompt!.
+
+Example:
+
+```scheme
+(%prompt-source! cx "Colour: " "pick-colour" 1)
 ```
 
 ## `%read-arguments`
@@ -1411,6 +1677,20 @@ Example:
 (%recall! cx 1)
 ```
 
+## `%recalled`
+
+```scheme
+(%recalled values name older)
+```
+
+Return the values with a menu set as it was used one step further back, or with older -1 later, or #f where there is no further to go.
+
+Example:
+
+```scheme
+(%recalled (list) "help-menu" 1)
+```
+
 ## `%recase-region`
 
 ```scheme
@@ -1453,6 +1733,20 @@ Example:
 (%region cx)
 ```
 
+## `%remember!`
+
+```scheme
+(%remember! cx name answer)
+```
+
+Have the editor keep an answer under a name, as it keeps those to prompts.
+
+Example:
+
+```scheme
+(%remember! cx "menu:greet-menu" "- l")
+```
+
 ## `%remember-answer!`
 
 ```scheme
@@ -1479,6 +1773,48 @@ Example:
 
 ```scheme
 (%remove-display-rule! "scratch")
+```
+
+## `%remove-font-lock!`
+
+```scheme
+(%remove-font-lock! name)
+```
+
+Take a rule of font lock from the core: see remove-font-lock!.
+
+Example:
+
+```scheme
+(%remove-font-lock! "todo")
+```
+
+## `%restore-answers!`
+
+```scheme
+(%restore-answers! kept)
+```
+
+Take in the answers an earlier run kept: lists of a command's name followed by its answers, the latest first. Answers given since stay ahead of them.
+
+Example:
+
+```scheme
+(%restore-answers! (list (list "find-file" "/tmp/a")))
+```
+
+## `%restore-menu-defaults!`
+
+```scheme
+(%restore-menu-defaults! kept)
+```
+
+Take in the saved defaults of menus: lists of a menu's name followed by its keys and values, each joined by a tab.
+
+Example:
+
+```scheme
+(%restore-menu-defaults! (list (list "greet-menu" "- l\ton")))
 ```
 
 ## `%run-command`
@@ -1537,6 +1873,34 @@ Example:
 (%save-answered cx "q" (list (buffer-id cx "*scratch*")))
 ```
 
+## `%save-defaults!`
+
+```scheme
+(%save-defaults! cx menu values)
+```
+
+Have the editor keep a list of strings as the saved defaults of the menu of a name, or with none forget them.
+
+Example:
+
+```scheme
+(%save-defaults! cx "greet-menu" (list))
+```
+
+## `%save-menu-defaults!`
+
+```scheme
+(%save-menu-defaults! cx name values)
+```
+
+Make what is set in a menu its saved defaults, and say so.
+
+Example:
+
+```scheme
+(%save-menu-defaults! cx "help-menu" (list))
+```
+
 ## `%scale-text!`
 
 ```scheme
@@ -1579,6 +1943,34 @@ Example:
 (%session cx)
 ```
 
+## `%set-face!`
+
+```scheme
+(%set-face! name attributes)
+```
+
+Give the core a face's look in every theme, or with no attributes take it back: see set-face!.
+
+Example:
+
+```scheme
+(%set-face! "current-line" (list "background" "#202830"))
+```
+
+## `%set-in`
+
+```scheme
+(%set-in values name)
+```
+
+Return what is set in the menu of a name, as keys and values joined by tabs, in the order the menu lists them.
+
+Example:
+
+```scheme
+(%set-in (list) "help-menu")
+```
+
 ## `%set-linked-text!`
 
 ```scheme
@@ -1591,6 +1983,20 @@ Example:
 
 ```scheme
 (%set-linked-text! cx "*help*" "See undo." (list (list 4 8)))
+```
+
+## `%set-local-setting!`
+
+```scheme
+(%set-local-setting! kind value name to)
+```
+
+Give the core a setting's value in some buffers: see set-setting-for!.
+
+Example:
+
+```scheme
+(%set-local-setting! "mode" "help-mode" "line-numbers" "off")
 ```
 
 ## `%set-setting!`
@@ -1663,6 +2069,62 @@ Example:
 (%shown (list) "help-menu" "Describe" (car (%entries-of "help-menu")))
 ```
 
+## `%source-ask!`
+
+```scheme
+(%source-ask! request source input)
+```
+
+Start a task that finds a source's candidates for an input.
+
+Example:
+
+```scheme
+(%source-ask! 0 0 "")
+```
+
+## `%source-end!`
+
+```scheme
+(%source-end! source request)
+```
+
+Forget the source of a closed prompt, and stop the task finding candidates for a request.
+
+Example:
+
+```scheme
+(%source-end! 0 0)
+```
+
+## `%source-found!`
+
+```scheme
+(%source-found! id candidates)
+```
+
+Report the candidates a task found, each a list.
+
+Example:
+
+```scheme
+(%source-found! 0 (list (list "red")))
+```
+
+## `%source-number!`
+
+```scheme
+(%source-number!)
+```
+
+Return a number for a new source.
+
+Example:
+
+```scheme
+(%source-number!)
+```
+
 ## `%source-page`
 
 ```scheme
@@ -1675,6 +2137,48 @@ Example:
 
 ```scheme
 (%source-page "display-buffer")
+```
+
+## `%source-task-cancel!`
+
+```scheme
+(%source-task-cancel! request)
+```
+
+Drop the task finding candidates for a request, as %task-cancel! does.
+
+Example:
+
+```scheme
+(%source-task-cancel! 0)
+```
+
+## `%source-task-new!`
+
+```scheme
+(%source-task-new! request)
+```
+
+Number a task that finds the candidates asked for.
+
+Example:
+
+```scheme
+(%task-ids)
+```
+
+## `%sources`
+
+```scheme
+(%sources)
+```
+
+The sources of the prompts that are open or about to be, by number.
+
+Example:
+
+```scheme
+(hash-keys->list %sources)
 ```
 
 ## `%task-cancel!`
@@ -1873,6 +2377,20 @@ Example:
 (%task-run 0 (lambda () "done"))
 ```
 
+## `%task-stop!`
+
+```scheme
+(%task-stop! worker)
+```
+
+End the worker of a number that was at a task now dropped; #f and 0 are no worker.
+
+Example:
+
+```scheme
+(%task-stop! #f)
+```
+
 ## `%task-work`
 
 ```scheme
@@ -1985,6 +2503,20 @@ Example:
 (%unsaved cx (list (buffer-id cx "*scratch*")))
 ```
 
+## `%unset-local-setting!`
+
+```scheme
+(%unset-local-setting! kind value name)
+```
+
+Take a setting's value for some buffers from the core: see unset-setting-for!.
+
+Example:
+
+```scheme
+(%unset-local-setting! "mode" "help-mode" "line-numbers")
+```
+
 ## `%upcase`
 
 ```scheme
@@ -1997,6 +2529,20 @@ Example:
 
 ```scheme
 (%upcase cx "word")
+```
+
+## `%use-menu!`
+
+```scheme
+(%use-menu! cx name values)
+```
+
+Remember what is set in a menu as its actions are given it.
+
+Example:
+
+```scheme
+(%use-menu! cx "help-menu" (list))
 ```
 
 ## `%value-of`

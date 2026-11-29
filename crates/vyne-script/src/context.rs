@@ -11,11 +11,35 @@ use std::sync::{Arc, Mutex, PoisonError};
 use steel::rvals::Custom;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
-    Key, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest, PromptSnapshot, ScriptCall,
-    ScriptOutcome, Selection, SelectionRange, WindowAction, as_stored, find_in,
+    Key, Keymap, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest, PromptSnapshot,
+    ScriptCall, ScriptOutcome, Selection, SelectionRange, WindowAction, as_stored, find_in,
 };
 
 const ENDED: &str = "this command has ended";
+
+/// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
+/// a kind, a key and a preview.
+pub(crate) fn candidates(listed: Vec<Vec<String>>) -> Result<Vec<Candidate>, String> {
+    listed
+        .into_iter()
+        .map(|parts| {
+            if parts.is_empty() || parts.len() > 5 {
+                return Err("a candidate is a text, or a list of a text and perhaps a \
+                            note, a kind, a key and a preview"
+                    .to_owned());
+            }
+            let mut parts = parts.into_iter();
+            let mut next = || parts.next().unwrap_or_default();
+            Ok(Candidate {
+                text: next(),
+                note: next(),
+                kind: next(),
+                key: next(),
+                preview: next(),
+            })
+        })
+        .collect()
+}
 
 struct Run {
     call: ScriptCall,
@@ -604,6 +628,29 @@ impl Context {
         })
     }
 
+    pub(crate) fn history_order(self) -> Result<bool, String> {
+        self.with(|run| {
+            let prompt = run.call.prompt.as_ref();
+            Ok(prompt.is_some_and(PromptSnapshot::recent))
+        })
+    }
+
+    pub(crate) fn remember(self, name: String, answer: String) -> Result<(), String> {
+        self.act(Action::Remember { name, answer })
+    }
+
+    pub(crate) fn save_defaults(self, menu: String, values: Vec<String>) -> Result<(), String> {
+        self.act(Action::SaveDefaults { menu, values })
+    }
+
+    pub(crate) fn forget_history(self) -> Result<(), String> {
+        self.act(Action::ForgetHistory)
+    }
+
+    pub(crate) fn set_history_order(self, recent: bool) -> Result<(), String> {
+        self.act(Action::SetHistoryOrder(recent))
+    }
+
     pub(crate) fn set_matching_style(self, name: String) -> Result<(), String> {
         let Some(style) = Matching::named(&name) else {
             let names = Matching::ALL.map(Matching::name).join(", ");
@@ -624,32 +671,29 @@ impl Context {
         self,
         label: String,
         command: String,
-        candidates: Vec<Vec<String>>,
+        listed: Vec<Vec<String>>,
     ) -> Result<(), String> {
-        let candidates = candidates
-            .into_iter()
-            .map(|parts| {
-                if parts.is_empty() || parts.len() > 5 {
-                    return Err("a candidate is a text, or a list of a text and perhaps a \
-                                note, a kind, a key and a preview"
-                        .to_owned());
-                }
-                let mut parts = parts.into_iter();
-                let mut next = || parts.next().unwrap_or_default();
-                Ok(Candidate {
-                    text: next(),
-                    note: next(),
-                    kind: next(),
-                    key: next(),
-                    preview: next(),
-                })
-            })
-            .collect::<Result<_, _>>()?;
+        let candidates = Candidates::Listed(candidates(listed)?);
         self.act(Action::Prompt(Box::new(PromptRequest {
             label,
             command,
             initial: String::new(),
-            candidates: Candidates::Listed(candidates),
+            candidates,
+        })))
+    }
+
+    pub(crate) fn prompt_source(
+        self,
+        label: String,
+        command: String,
+        source: isize,
+    ) -> Result<(), String> {
+        let source = u64::try_from(source).map_err(|_| "no such source")?;
+        self.act(Action::Prompt(Box::new(PromptRequest {
+            label,
+            command,
+            initial: String::new(),
+            candidates: Candidates::Source(source),
         })))
     }
 
@@ -697,6 +741,10 @@ impl Context {
     pub(crate) fn open_file(self, path: String) -> Result<(), String> {
         absolute(&path)?;
         self.act(Action::Open(path))
+    }
+
+    pub(crate) fn show_at_line(self, line: usize) -> Result<(), String> {
+        self.act(Action::ShowAtLine(line))
     }
 
     pub(crate) fn run_command(self, name: String) -> Result<(), String> {
@@ -763,6 +811,19 @@ impl Context {
                 .flat_map(|command| {
                     let keys = command.keys.iter();
                     keys.map(|keys| vec![keys.clone(), command.name.clone()])
+                })
+                .collect())
+        })
+    }
+
+    pub(crate) fn keymap_bindings(self, name: String) -> Result<Vec<Vec<String>>, String> {
+        self.with(|run| {
+            let keymap = run.call.keymaps.get(&name);
+            let bindings = keymap.into_iter().flat_map(Keymap::bindings);
+            Ok(bindings
+                .map(|(keys, command)| {
+                    let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
+                    vec![keys.join(" "), command.to_owned()]
                 })
                 .collect())
         })
@@ -838,6 +899,14 @@ impl Context {
 
     pub(crate) fn quit_window(self) -> Result<(), String> {
         self.act(Action::Window(WindowAction::Quit))
+    }
+
+    pub(crate) fn toggle_popup(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::TogglePopup))
+    }
+
+    pub(crate) fn next_popup(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::CyclePopup))
     }
 
     pub(crate) fn matched_rules(self, rules: Vec<String>) -> Result<(), String> {

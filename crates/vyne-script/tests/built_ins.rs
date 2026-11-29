@@ -159,6 +159,11 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "describe-key" => Some("Describe key: "),
             // It says which way it has come to.
             "minibuffer-cycle-matching" => Some("Matching: prefix"),
+            "minibuffer-toggle-history-order" => Some("Order: recently used first"),
+            "history-order-mode" => Some("Prompts list recently used choices first"),
+            "forget-history" => Some("History forgotten"),
+            // Nothing has been popped up.
+            "toggle-popup" | "next-popup" => Some("There is no popup to show"),
             _ => None,
         };
         let complaints: Vec<String> = s

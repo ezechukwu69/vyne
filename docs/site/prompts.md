@@ -32,15 +32,16 @@ which match is selected and how many there are.
 | `M-p`, `M-n` | Recall earlier answers to the same command, and return |
 | `C-g` | Close the prompt and do nothing |
 | `C-c C-s` | [Match in another way](#ways-of-matching) |
+| `C-c C-o` | [List recently used choices first](#recently-used-first), or stop |
 | `C-c C-e` | Close the prompt and list the matches in the buffer `*candidates*` |
 
 The usual editing keys work in the input.
 
 `M-p` replaces the input with the last answer you gave the same command, and again with the
-one before. `M-n` goes the other way, back to what you had typed. Answers are kept until
-the server stops, up to 100 for each command, and are shared by every window. A command
-that [asks for several arguments](scheme.md#commands-that-ask-for-their-arguments) keeps
-them in one list.
+one before. `M-n` goes the other way, back to what you had typed. Up to 100 answers are
+kept for each command, shared by every window, until the server stops or, if you ask for
+it, [from one run to the next](#saved-history). A command that [asks for several
+arguments](scheme.md#commands-that-ask-for-their-arguments) keeps them in one list.
 
 ## Ways of matching
 
@@ -66,6 +67,51 @@ file](configuration.md#the-init-file):
 ```
 
 A command can choose the style of the prompt it asks with `set-matching-style!`.
+
+## Recently used first
+
+A prompt can list what you chose before ahead of everything else: the commands you ran in
+`M-x`, the buffers you went to in `C-x b`, the files you opened, the settings you looked up
+with `C-h v`, and the choices of any command that asks you to pick one.
+Press `C-c C-o` in a prompt to turn this on or off for that prompt. To have it in every
+prompt, run `M-x history-order-mode`, or put this in your [init
+file](configuration.md#the-init-file):
+
+```scheme
+(set-setting! "history-order" #t)
+```
+
+- The latest choice comes first, then the one before, then the rest in their usual order.
+- Only what matches your input is listed. A candidate that is exactly what you typed stays
+  at the top.
+- Each command remembers its own choices, up to 100, shared by every window.
+- In a file prompt, a directory counts as used when you opened something below it.
+- Choices are remembered until the server stops, which by default is when you close the
+  last window, unless you [save them](#saved-history).
+
+`M-x` lists the commands you ran lately first even with this off.
+
+## Saved history
+
+Vyne forgets your answers when the server stops. To have `M-p`, recently used first and
+`M-x` remember them the next time you run it, put this in your [init
+file](configuration.md#the-init-file):
+
+```scheme
+(set-setting! "save-history" #t)
+```
+
+The history is saved in `~/.local/state/vyne/history/answers`, apart from your
+configuration, in a file only you can read. Set `VYNE_STATE_DIR` or `XDG_STATE_HOME`
+before starting the server to keep it elsewhere.
+
+- Everything you answer a prompt with is saved: file paths, buffer and command names, and
+  text you type, Scheme you evaluate from a prompt included. Strings you search for are
+  not.
+- It is written every few seconds while something is new, and as the server stops.
+- Turning the setting off stops writing but leaves the file. `M-x forget-history` forgets
+  every answer and removes it.
+- If the file cannot be read, you are told, and it is left as it is.
 
 ## Acting on a candidate
 
@@ -124,15 +170,53 @@ and answer. With this, `TAB` answers at once when only one candidate is left:
 | `(close-prompt! cx)` | Close the prompt without answering |
 | `(matching-style cx)` | How the input is matched, or `#f` |
 | `(set-matching-style! cx style)` | Match in another way |
+| `(history-order cx)` | Whether recently used choices are first |
+| `(set-history-order! cx on)` | List them first, or not |
 
-Selecting, answering, closing and matching happen after the command ends, and after its changes to the input. If a
+Selecting, answering, closing, matching and ordering happen after the command ends, and after its changes to the input. If a
 change to the input leaves the candidate you selected out of the list, you are told, and
 `accept-candidate!` then does nothing. See the [reference](reference/prompts.md).
 
 A key you change this way runs Scheme, so it can take longer, and it waits while anyone's
 command is running. `C-g` gives up on it. Matching itself is not Scheme: you choose one of
-the styles above, and cannot write another. Nor can the candidates change as you type,
-other than the files of a file prompt.
+the styles above. To match in a way of your own, give the prompt a source.
+
+## Candidates found as you type
+
+In place of a list, `prompt!` takes a **source**: a procedure that is given what has been
+typed and returns the candidates. This command counts out as many lines as the number you
+type:
+
+```scheme
+(define (numbered n)
+  (if (= n 0)
+      (list)
+      (append (numbered (- n 1)) (list (string-append "line " (number->string n))))))
+
+(define-command "pick-line" "user" "Choose among numbered lines." "M-x pick-line RET"
+  (lambda (cx)
+    (prompt! cx "How many: " "picked-line"
+             (lambda (input)
+               (define n (string->number input))
+               (if (and n (int? n) (< 0 n 100)) (numbered n) (list))))))
+
+(define-command "picked-line" "user" "Say which line was chosen."
+  "M-x pick-line RET 3 RET"
+  (lambda (cx) (message! cx (prompt-answer cx))))
+```
+
+What a source returns is shown as it is, in its order: the ways of matching do not apply.
+One of its candidates must be chosen.
+
+A source runs beside commands, as a [task](tasks.md) does, so typing never waits for it.
+It is asked again once it has answered and what you typed has changed, so a slow one
+misses what you typed in between and catches up. Meanwhile the earlier candidates stay,
+the count reads `reading…`, and `RET` says that it is still looking.
+
+A source has no command context: what it needs, the command that asks reads first. `C-g`
+closes the prompt and stops it. Sources share the three threads that run tasks and go to
+the front of the queue, so three long tasks hold them up. A source that fails is said so
+in the message area, and offers nothing.
 
 ## With the pointer
 

@@ -28,8 +28,30 @@ Entries that could not be chosen are refused when made (`%make-entry`, `%check-a
 Hooks that become due wait while a menu is open or a key sequence is half typed
 (`settle_hooks`).
 
+## Saved and earlier arguments
+
+`C-x s`, `M-p` and `M-n` are Scheme too (`%menu-choose`). Both kinds of list are text the
+core keeps and the server writes:
+
+| What | Kept as | Written |
+|---|---|---|
+| Defaults, a line of keys and value for each entry set | `Action::SaveDefaults`, by menu name | At once (`Effect::KeepDefaults`), to `<state>/menus/defaults`; read at start (`Event::DefaultsLoaded`) |
+| What an action was given, one text for each use | `Action::Remember` under `menu:<name>`, among the [prompts' answers](prompts.md#saved-history) | As they are, if `save-history` is on |
+
+Scheme holds a copy of each (`%menu-defaults`, `%answers`), which the core fills at start
+(`Effect::RestoreDefaults`, `RestoreAnswers`). A menu opens with the defaults of every
+menu among its values, so one opened from it has its own. A file of defaults that cannot
+be read is never written. Recall finds where the menu stands in the list from what is set,
+as `M-p` in a prompt does.
+
 ## Limits
 
-See the [user page](../site/menus.md#limits). The plan also asks for saved and recalled
-arguments, which need somewhere to keep them between sessions. Menus have not been drawn
-to a design: the owner's has none.
+See the [user page](../site/menus.md#limits). Servers sharing a state directory replace
+each other's defaults. Menus have not been drawn to a design: the owner's has none.
+
+## Testing
+
+| Test | Checks |
+|---|---|
+| `vyne-script/tests/menus.rs` | Switches, options, nesting, help, additions, saved defaults, recall |
+| `vyne-server`, `a_menu_s_saved_defaults_are_there_in_the_next_run` | The file, and reading it at the next start |

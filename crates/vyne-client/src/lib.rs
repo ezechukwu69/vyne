@@ -18,7 +18,8 @@ mod render;
 pub mod status;
 
 pub use frame::{
-    CandidateRow, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine, TextArea,
+    CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine,
+    TextArea,
 };
 pub use frontend::{Event, Frontend, PASTE};
 pub use render::{Renderer, drive};

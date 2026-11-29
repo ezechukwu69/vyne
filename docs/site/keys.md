@@ -151,6 +151,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
 | `other-window` | `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
 | `quit-window` | `C-x 4 q` | Put away what this window shows: close a window made for it, or show what it showed before. |
+| `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
+| `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `split-window-below` | `C-x 2` | Split the window in two, one above the other. |
 | `split-window-right` | `C-x 3` | Split the window in two, side by side. |
 | `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
@@ -161,8 +163,11 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `execute-extended-command` | `M-x` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
 | `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
+| `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
+| `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |
 | `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, then flex. |
 | `minibuffer-export` | `C-c C-e` | Close the prompt and show the candidates that match in a buffer, one to a line. |
+| `minibuffer-toggle-history-order` | `C-c C-o` | List the choices you made before first, latest first, or return to the usual order. |
 | `switch-to-buffer` | `C-x b` | Show a buffer chosen by name. |
 
 [Prompts](prompts.md) explains how to answer them. These keys apply while one is open,
@@ -212,7 +217,8 @@ evaluates it.
 | `apropos` | `C-h a` | List the commands and functions whose name or description mentions what is typed. |
 | `apropos-command` |  | List the commands whose name or description mentions what is typed. |
 | `help-menu` | `C-h C-h` | Choose from a menu what to ask help about. |
-| `describe-mode` | `C-h m` | Describe the modes on in the buffer. |
+| `help-open-source` | `o` | In help, open the file where the command or function whose name is at the cursor is defined, at that line. Vyne's own files open as copies that cannot be changed. |
+| `describe-mode` | `C-h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
 | `describe-bindings` | `C-h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
 | `describe-variable` | `C-h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
 | `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. |

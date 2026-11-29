@@ -3,15 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 
 use steel::rvals::{IntoSteelVal, SteelVal};
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{
-    ARGUMENT_KEYS, Binding, BufferMatch, Definition, Event, Hint, Key, MINIBUFFER, Mode,
-    ModeChange, ModeKind, Placement, Rule, RuleChange, Runs, SEARCH_KEYS, ScriptCall, Setting,
-    StyleChange, Ticket,
+    ARGUMENT_KEYS, Answered, Binding, BufferMatch, Definition, Event, Hint, Key, LOCKS,
+    LocalChange, LocalKey, Lock, LockChange, MINIBUFFER, Mode, ModeChange, ModeKind, Placement,
+    RequestId, Rule, RuleChange, Runs, SEARCH_KEYS, ScriptCall, Setting, StyleChange, Ticket,
 };
 
 use crate::context::Context;
@@ -19,7 +20,7 @@ use crate::documentation::Documentation;
 use crate::helpers;
 use crate::host::{JobError, JobId, ScriptThread};
 use crate::redefine;
-use crate::sources::{self, Source};
+use crate::sources::{self, Code, Source};
 use crate::style;
 use crate::tasks::{self, Tasks};
 
@@ -43,6 +44,8 @@ pub(crate) struct Declared {
     pub(crate) styles: Vec<StyleChange>,
     /// The names of the themes there are.
     pub(crate) themes: BTreeSet<String>,
+    /// The faces given a look in every theme.
+    pub(crate) faces: BTreeSet<String>,
     /// The settings there are, with their values.
     pub(crate) settings: BTreeMap<String, Setting>,
     /// Commands the core has not been told of.
@@ -53,6 +56,16 @@ pub(crate) struct Declared {
     modes: Vec<ModeChange>,
     /// What about display rules the core has not been told of.
     rules: Vec<RuleChange>,
+    /// What about font lock the core has not been told of.
+    locks: Vec<LockChange>,
+    /// What about settings in some buffers the core has not been told of.
+    pub(crate) locals: Vec<LocalChange>,
+    /// The rules of settings in some buffers there are.
+    pub(crate) local_keys: BTreeSet<LocalKey>,
+    /// The names of the rules of font lock there are.
+    lock_names: BTreeSet<String>,
+    /// The names of the faces some theme or declaration gives a look.
+    pub(crate) face_names: BTreeSet<String>,
     /// Every function documented from Scheme, by name.
     functions: BTreeMap<String, Documentation>,
     /// The names Vyne's Scheme and the user's code have defined, which defining again
@@ -174,9 +187,103 @@ impl Runtime {
         }
     }
 
+    /// Asks a source for the candidates of an input, for
+    /// [`Effect::Complete`](vyne_core::Effect). Their [`Event::Completed`] follows,
+    /// from the thread that finds them.
+    pub fn complete(&mut self, request: RequestId, source: u64, input: String) {
+        let report = Arc::clone(&self.report);
+        self.thread.submit(
+            move |engine| {
+                let given = vec![number(request.0), number(source), input.into()];
+                let asked = engine.call_function_by_name_with_args("%source-ask!", given);
+                asked.map(|_| ()).map_err(|error| error.to_string())
+            },
+            move |answer| {
+                // Asking failed, so no task will say anything.
+                let error = match answer {
+                    Ok(Ok(())) => return,
+                    Ok(Err(error)) => error,
+                    Err(error) => format!("{error:?}"),
+                };
+                let result = Err(error);
+                report(Event::Completed { request, result });
+            },
+        );
+    }
+
+    /// Forgets a source whose prompt has closed, and stops what it was asked, for
+    /// [`Effect::EndSource`](vyne_core::Effect).
+    pub fn end_source(&mut self, source: u64, pending: Option<RequestId>) {
+        self.thread.submit(
+            move |engine| {
+                let pending = pending.map_or(0, |request| request.0);
+                let given = vec![number(source), number(pending)];
+                let ended = engine.call_function_by_name_with_args("%source-end!", given);
+                ended.map(|_| ()).map_err(|error| error.to_string())
+            },
+            |answer| {
+                if let Ok(Err(error)) = answer {
+                    eprintln!("vyne: a prompt's source was not ended: {error}");
+                }
+            },
+        );
+    }
+
+    /// Has the scripts recall each command's answers, the latest first: those given
+    /// since the server started and those an earlier run kept.
+    pub fn restore_answers(&mut self, answers: Answered) {
+        self.restore("%restore-answers!", answers);
+    }
+
+    /// Has the scripts give menus the defaults an earlier run kept.
+    pub fn restore_defaults(&mut self, defaults: Answered) {
+        self.restore("%restore-menu-defaults!", defaults);
+    }
+
+    /// Gives a procedure of Vyne's lists, each as its name followed by its items.
+    fn restore(&mut self, procedure: &'static str, lists: Answered) {
+        self.thread.submit(
+            move |engine| {
+                let kept: Vec<Vec<String>> = lists
+                    .into_iter()
+                    .map(|(name, items)| std::iter::once(name).chain(items).collect())
+                    .collect();
+                let given = vec![kept.into_steelval().map_err(|error| error.to_string())?];
+                let done = engine.call_function_by_name_with_args(procedure, given);
+                done.map(|_| ()).map_err(|error| error.to_string())
+            },
+            move |answer| {
+                if let Ok(Err(error)) = answer {
+                    eprintln!("vyne: {procedure} failed: {error}");
+                }
+            },
+        );
+    }
+
     /// Evaluates code in the engine, after the calls already asked for.
     pub fn evaluate(
         &mut self,
+        code: String,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> JobId {
+        self.evaluate_from(None, code, done)
+    }
+
+    /// As [`Runtime::evaluate`], for code that is the file at `path`, which help can
+    /// then open where something is defined.
+    pub fn evaluate_file(
+        &mut self,
+        path: &Path,
+        code: String,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> JobId {
+        let path = path.to_str().map(str::to_owned);
+        self.evaluate_from(path, code, done)
+    }
+
+    fn evaluate_from(
+        &mut self,
+        path: Option<String>,
         code: String,
         done: impl FnOnce(Result<(), String>) + Send + 'static,
     ) -> JobId {
@@ -184,7 +291,7 @@ impl Runtime {
         let theirs = Arc::clone(&self.declared);
         self.thread.submit(
             move |engine| {
-                run_code(engine, &theirs, code)
+                run_code(engine, &theirs, code, path.as_deref())
                     .map(|_| ())
                     .map_err(|error| error.to_string())
             },
@@ -211,10 +318,15 @@ impl Runtime {
     }
 }
 
+/// A number as Scheme counts. Those of requests and sources stay small.
+fn number(number: u64) -> SteelVal {
+    SteelVal::IntV(isize::try_from(number).unwrap_or(isize::MAX))
+}
+
 /// Tells the core of what was declared since it was last told: commands, keys, and
 /// changes to themes and settings.
 fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
-    let (definitions, modes, hints, bindings, changes, rules) = {
+    let (definitions, modes, hints, bindings, changes, rules, locks, locals) = {
         let mut declared = lock(declared);
         (
             std::mem::take(&mut declared.commands),
@@ -223,6 +335,8 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
             std::mem::take(&mut declared.bindings),
             std::mem::take(&mut declared.styles),
             std::mem::take(&mut declared.rules),
+            std::mem::take(&mut declared.locks),
+            std::mem::take(&mut declared.locals),
         )
     };
     if !changes.is_empty() {
@@ -236,6 +350,12 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     }
     if !rules.is_empty() {
         report(Event::DeclareRules { changes: rules });
+    }
+    if !locks.is_empty() {
+        report(Event::DeclareLocks { changes: locks });
+    }
+    if !locals.is_empty() {
+        report(Event::DeclareLocals { changes: locals });
     }
     if !hints.is_empty() {
         report(Event::DeclareHints { hints });
@@ -347,12 +467,12 @@ fn engine(
     register_modes(&mut engine, declared);
     register_help(&mut engine, declared);
     register_display(&mut engine, declared);
+    register_locks(&mut engine, declared);
     tasks::register(&mut engine, tasks);
 
     extend(&mut engine);
     for (file, source) in SOURCES {
-        let place = format!("Vyne's {file}");
-        let found = sources::definitions(source, &place);
+        let found = sources::definitions(source, Code::Vyne(file));
         lock(declared).sources.extend(found);
         let none = HashSet::new();
         let names = redefine::Names {
@@ -408,6 +528,48 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
     let theirs = Arc::clone(declared);
     engine.register_fn("%remove-display-rule!", move |name: String| {
         lock(&theirs).rules.push(RuleChange::Remove(name));
+    });
+}
+
+/// The functions with which Scheme declares font lock.
+fn register_locks(engine: &mut Engine, declared: &Shared<Declared>) {
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%add-font-lock!",
+        move |name: String,
+              kind: String,
+              value: String,
+              pattern: String,
+              face: String,
+              group: isize| {
+            if name.trim().is_empty() {
+                return Err("a rule of font lock needs a name".to_owned());
+            }
+            let buffers = BufferMatch::written(&kind, &value)?;
+            let group =
+                usize::try_from(group).map_err(|_| format!("the pattern has no group {group}"))?;
+            let mut declared = lock(&theirs);
+            if !declared.face_names.contains(&face) {
+                return Err(format!(
+                    "there is no face {face}: give it a look with define-face first"
+                ));
+            }
+            if declared.lock_names.len() >= LOCKS && !declared.lock_names.contains(&name) {
+                return Err(format!(
+                    "there are {LOCKS} rules of font lock, which is the most"
+                ));
+            }
+            let rule = Lock::new(name.clone(), buffers, &pattern, group, face)?;
+            declared.lock_names.insert(name);
+            declared.locks.push(LockChange::Add(rule));
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%remove-font-lock!", move |name: String| {
+        let mut declared = lock(&theirs);
+        declared.lock_names.remove(&name);
+        declared.locks.push(LockChange::Remove(name));
     });
 }
 
@@ -492,9 +654,31 @@ fn register_help(engine: &mut Engine, declared: &Shared<Declared>) {
     engine.register_fn("definition-source", move |name: String| {
         // What Scheme defines of a name replaces what Rust does.
         let defined = lock(&theirs).sources.get(&name).cloned();
-        defined
-            .or_else(|| sources::helper(&name))
-            .map(|source| vec![source.place, source.text])
+        sources::of(&name, defined).map(|(source, run)| {
+            let mut text = source.text;
+            if let Some(run) = run {
+                text += &format!("\n\nIts Rust, in {}:\n\n{}", run.place, run.text);
+            }
+            vec![source.place, text]
+        })
+    });
+    let theirs = Arc::clone(declared);
+    engine.register_fn("definition-place", move |name: String| {
+        let defined = lock(&theirs).sources.get(&name).cloned();
+        let found = sources::of(&name, defined);
+        // The function that does the work, where a command is only declared.
+        let at = found.and_then(|(source, run)| run.unwrap_or(source).at);
+        at.map(|at| {
+            let kind = if at.vyne { "vyne" } else { "file" };
+            vec![kind.to_owned(), at.file, at.line.to_string()]
+        })
+    });
+    engine.register_fn("vyne-source", |file: String| {
+        let scheme = SOURCES.iter().find(|(name, _)| *name == file);
+        scheme
+            .map(|&(_, text)| text)
+            .or_else(|| sources::rust_file(&file))
+            .map(str::to_owned)
     });
     let theirs = Arc::clone(declared);
     engine.register_fn("function-documentation", move |name: String| {
@@ -623,8 +807,10 @@ fn run_code(
     engine: &mut Engine,
     declared: &Mutex<Declared>,
     code: String,
+    path: Option<&str>,
 ) -> Result<Option<SteelVal>, steel::SteelErr> {
-    let found = sources::definitions(&code, "your code");
+    let of = path.map_or(Code::Evaluated, Code::User);
+    let found = sources::definitions(&code, of);
     let defined = lock(declared).defined.clone();
     let none = HashSet::new();
     let mut names = redefine::Names {
@@ -671,6 +857,10 @@ fn evaluate_in(
     call: ScriptCall,
     code: String,
 ) -> Result<vyne_core::ScriptOutcome, String> {
+    // The whole of a file's buffer has the lines that opening the file shows.
+    let whole = code.len() == call.snapshot.text.len() && code == call.snapshot.text.to_string();
+    let path = call.path.as_deref().filter(|_| whole);
+    let path = path.and_then(Path::to_str).map(str::to_owned);
     let context = Context::new(call);
     let argument = context
         .clone()
@@ -678,7 +868,7 @@ fn evaluate_in(
         .map_err(|error| error.to_string())?;
     // It stays defined afterwards, but stops working with the call.
     engine.register_value("cx", argument);
-    let result = run_code(engine, declared, code);
+    let result = run_code(engine, declared, code, path.as_deref());
     // Closed whether the code succeeded or not.
     let outcome = context.close();
     let value = result.map_err(|error| error.to_string())?;

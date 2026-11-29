@@ -81,8 +81,9 @@ panic is harmless everywhere in Steel.
 
 ## Not in this slice
 
-Progress reports and partial results; candidate sources that feed an open prompt as it is
-typed in; tasks that read buffers as they change; a list of tasks for users; processes
+Progress reports and partial results (candidate sources for prompts came later the same
+day, on these threads: [how](../features/prompts.md#sources)); tasks that read buffers as
+they change; a list of tasks for users; processes
 and network access.
 
 ## Alternatives

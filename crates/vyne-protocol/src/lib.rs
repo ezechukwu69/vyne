@@ -11,10 +11,10 @@ mod message;
 pub use client::{Client, ClientError, Receiver, Sender};
 pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
 pub use message::{
-    Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, Face, Hello,
-    Highlight, KeyHint, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Position,
-    Prompt, RIGHT, Request, SHARE, SPLIT, Search, Selected, ServerMessage, Style, TextWindow,
-    Theme, Value, View,
+    Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, FLOAT, Face,
+    Hello, Highlight, KeyHint, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node,
+    Position, Prompt, RIGHT, Request, SHARE, SPLIT, Search, Selected, ServerMessage, Style,
+    TextWindow, Theme, Value, View,
 };
 
 /// The version of the protocol. A server serves only clients of its version.

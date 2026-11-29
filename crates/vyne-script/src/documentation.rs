@@ -30,6 +30,19 @@ impl Documentation {
     }
 }
 
+/// Plain text as Markdown shows it unchanged: descriptions name buffers such as
+/// `*help*` and hooks such as `<mode>-hook`.
+fn literal(text: &str) -> String {
+    let mut markdown = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(character, '\\' | '`' | '*' | '_' | '<' | '[') {
+            markdown.push('\\');
+        }
+        markdown.push(character);
+    }
+    markdown
+}
+
 /// The reference pages, as file names and their contents: one page per category and
 /// an index of them.
 pub fn reference(functions: &[Documentation]) -> BTreeMap<String, String> {
@@ -52,7 +65,7 @@ pub fn reference(functions: &[Documentation]) -> BTreeMap<String, String> {
                 "\n## `{}`\n\n```scheme\n({})\n```\n\n{}\n\nExample:\n\n```scheme\n{}\n```\n",
                 function.name,
                 call.trim_end(),
-                function.description,
+                literal(&function.description),
                 function.example,
             );
         }

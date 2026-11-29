@@ -2,6 +2,7 @@
 //! It is plain data, and the commands that work on it are ordinary commands.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use regex::RegexBuilder;
@@ -22,6 +23,17 @@ const QUERY_BYTES: usize = 1024;
 const PATTERN_BYTES: usize = 64 * 1024;
 /// The setting that says how prompts match unless a command says otherwise.
 pub const MATCHING_SETTING: &str = "matching-style";
+/// The setting that says whether prompts list what was chosen before first.
+pub const HISTORY_ORDER_SETTING: &str = "history-order";
+/// The most answers remembered for one command.
+pub(crate) const ANSWERS: usize = 100;
+
+/// How a prompt matches and orders unless a command says otherwise.
+#[derive(Clone, Copy)]
+pub(crate) struct Usual {
+    pub(crate) matching: Matching,
+    pub(crate) recent: bool,
+}
 
 /// How a prompt's input is matched against its candidates. A query without capitals
 /// matches either case.
@@ -95,6 +107,7 @@ pub struct PromptSnapshot {
     /// The command that the answer is for.
     command: String,
     style: Matching,
+    recent: bool,
 }
 
 /// A candidate as a command saw it, to select however the prompt has changed since.
@@ -126,6 +139,11 @@ impl PromptSnapshot {
     /// How the input was matched.
     pub fn style(&self) -> Matching {
         self.style
+    }
+
+    /// Whether what was chosen before is listed first.
+    pub fn recent(&self) -> bool {
+        self.recent
     }
 
     /// The selected candidate's place among them, if any matched.
@@ -191,6 +209,9 @@ pub enum Candidates {
     Listed(Vec<Candidate>),
     /// The files in the directory the input names. Any path may be entered.
     Files,
+    /// Those a script's source of this number gives for the input, asked again as
+    /// the input changes. One of them must be chosen.
+    Source(u64),
     /// None: whatever is entered is the answer.
     Text,
 }
@@ -215,6 +236,15 @@ pub(crate) struct Listing {
     pub(crate) pending: Option<RequestId>,
 }
 
+/// A script that computes a prompt's candidates, and where it stands.
+pub(crate) struct Source {
+    pub(crate) number: u64,
+    /// The question under way, and the version of the input it was asked about.
+    pub(crate) asked: Option<(RequestId, Version)>,
+    /// The version of the input the candidates are for, once any have come.
+    pub(crate) answered: Option<Version>,
+}
+
 /// A session's open prompt.
 pub struct Prompt {
     pub(crate) label: String,
@@ -231,6 +261,9 @@ pub struct Prompt {
     /// Whether any text answers it.
     pub(crate) free: bool,
     pub(crate) listing: Option<Listing>,
+    /// What computes the candidates, if a script does. They are all shown, in the
+    /// order given: it has done the matching.
+    pub(crate) source: Option<Source>,
     /// All the candidates, in order. Shared with the scripts that were given them,
     /// and as a slice, so that matching on each key reads them no less directly.
     pub(crate) candidates: Arc<[Candidate]>,
@@ -244,6 +277,11 @@ pub struct Prompt {
     pub(crate) chosen_style: Option<Matching>,
     /// How `matching` was found.
     pub(crate) style: Matching,
+    /// What a command said of listing earlier choices first, in place of the
+    /// setting.
+    pub(crate) chosen_recent: Option<bool>,
+    /// Whether `matching` lists them first.
+    pub(crate) recent: bool,
 }
 
 impl Prompt {
@@ -306,6 +344,7 @@ impl Prompt {
             selected: self.selected(),
             command: self.command.clone(),
             style: self.style,
+            recent: self.recent,
         }
     }
 
@@ -334,9 +373,18 @@ impl Prompt {
 
     /// Whether candidates are still being read.
     pub fn is_loading(&self) -> bool {
-        self.listing
-            .as_ref()
-            .is_some_and(|listing| listing.pending.is_some())
+        let listing = self.listing.as_ref();
+        let source = self.source.as_ref();
+        listing.is_some_and(|listing| listing.pending.is_some())
+            || source.is_some_and(|source| source.asked.is_some())
+    }
+
+    /// Whether the candidates a script gives are not yet those for the input as it
+    /// is.
+    pub(crate) fn awaits_source(&self) -> bool {
+        let version = self.open.buffer.version();
+        let source = self.source.as_ref();
+        source.is_some_and(|source| source.answered != Some(version))
     }
 
     /// The part of the input that candidates are matched against.
@@ -351,11 +399,19 @@ impl Prompt {
         }
     }
 
-    /// Finds the matching candidates again, in the style a command chose or else
-    /// this one, and selects the first.
-    pub(crate) fn filter(&mut self, usual: Matching) {
-        self.style = self.chosen_style.unwrap_or(usual);
+    /// Finds the matching candidates again, as a command chose or else as is usual,
+    /// and selects the first. `answers` are those given to the prompt's command
+    /// before, the latest first.
+    pub(crate) fn filter(&mut self, usual: Usual, answers: &[String]) {
+        self.style = self.chosen_style.unwrap_or(usual.matching);
+        self.recent = self.chosen_recent.unwrap_or(usual.recent);
         self.filtered = Some(self.open.buffer.version());
+        self.selected = 0;
+        if self.source.is_some() {
+            self.matching = (0..self.candidates.len()).collect();
+            self.put_recent_first(answers, None);
+            return;
+        }
         let query = self.query();
         // Hidden files are offered to whoever begins a name with a dot.
         let hidden = self.files && !query.starts_with('.');
@@ -364,7 +420,38 @@ impl Prompt {
             .iter()
             .map(|candidate| candidate.text.as_str());
         self.matching = matching(self.style, &query, offered, hidden);
-        self.selected = 0;
+        self.put_recent_first(answers, Some(&query));
+    }
+
+    /// If wanted, moves the candidates that were answers before ahead of the others,
+    /// the latest first. One that is the query itself stays before them.
+    fn put_recent_first(&mut self, answers: &[String], query: Option<&str>) {
+        if !self.recent || answers.is_empty() {
+            return;
+        }
+        // The text of each candidate that was chosen, with how long ago. In a file
+        // prompt a directory counts as chosen when something below it was.
+        let directory = self.directory();
+        let mut ages = HashMap::new();
+        for (age, answer) in answers.iter().enumerate() {
+            let Some(text) = answer.strip_prefix(directory) else {
+                continue;
+            };
+            ages.entry(text).or_insert(age);
+            if self.files
+                && let Some(slash) = text.find('/')
+            {
+                ages.entry(&text[..=slash]).or_insert(age);
+            }
+        }
+        let candidates = &self.candidates;
+        let mut ordered = std::mem::take(&mut self.matching);
+        ordered.sort_by_cached_key(|&index| {
+            let text = candidates[index].text.as_str();
+            let exact = query == Some(text.strip_suffix('/').unwrap_or(text));
+            (!exact, ages.get(text).copied().unwrap_or(usize::MAX))
+        });
+        self.matching = ordered;
     }
 }
 

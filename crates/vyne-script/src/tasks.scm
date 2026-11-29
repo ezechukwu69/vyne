@@ -76,8 +76,14 @@
 (define (cancel-task! cx id)
   ;; An error unless the context is that of a command still running.
   (%session cx)
-  (define worker (%task-cancel! id))
-  (when worker
+  ;; A task that finds a prompt's candidates has no name, and ends with its prompt.
+  (define worker (and (%task-name id) (%task-cancel! id)))
+  (%task-stop! worker)
+  (if worker #t #f))
+
+;; Ends the worker that was at a task now dropped, if one was: #f and 0 are none.
+(define (%task-stop! worker)
+  (when (and worker (> worker 0))
     (define thread (hash-try-get %workers worker))
     (when thread
       (thread-interrupt thread)
@@ -85,8 +91,7 @@
   (%task-clear-dead!)
   ;; So that those waiting have as many to run them as before.
   (unless (null? (%task-ids))
-    (%task-fill!))
-  (if worker #t #f))
+    (%task-fill!)))
 
 (%document! "running-tasks"
             "tasks"
@@ -95,4 +100,31 @@
             "(running-tasks)")
 
 (define (running-tasks)
-  (map (lambda (id) (list id (%task-name id))) (%task-ids)))
+  (let loop ([ids (reverse (%task-ids))] [listed (list)])
+    (if (null? ids)
+        listed
+        (let ([name (%task-name (car ids))])
+          (loop (cdr ids)
+                (if name (cons (list (car ids) name) listed) listed))))))
+
+;; A prompt's candidates are found by a task of their own. The core asks again once
+;; an answer has come and the input has changed since, so a slow source is not
+;; stopped at each key.
+(define (%source-ask! request source input)
+  (%task-clear-dead!)
+  (define procedure (hash-try-get %sources source))
+  (define id (%source-task-new! request))
+  (define work
+    (lambda ()
+      (unless procedure
+        (error "the source of these candidates is gone"))
+      (%source-found! id (%candidate-list (procedure input)))
+      void))
+  (set! %task-work (hash-insert (%task-kept) id work))
+  (%task-ready! id)
+  (%task-fill!))
+
+;; Called when the prompt of a source has closed. A request of 0 is none.
+(define (%source-end! source request)
+  (set! %sources (hash-remove %sources source))
+  (%task-stop! (%source-task-cancel! request)))

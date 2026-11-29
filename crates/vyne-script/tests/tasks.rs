@@ -228,6 +228,7 @@ fn a_tasks_command_shows_without_taking_the_keyboard() {
     s.send(Event::Drawing {
         session: A,
         splits: false,
+        floats: false,
     });
     s.define(
         "show",
