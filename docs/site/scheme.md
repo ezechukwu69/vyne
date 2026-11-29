@@ -82,6 +82,34 @@ A command that needs an answer asks, and is run again with it:
 
 `prompt-file!` asks for a file instead. See [prompts](reference/prompts.md).
 
+## Commands that ask for their arguments
+
+`define-interactive` takes, after the example, how each argument is read, and a procedure.
+Running the command asks for one argument after another, then calls the procedure with a
+command's context and the values:
+
+```scheme
+(define-interactive "greet" "user" "Greet someone a few times."
+  "M-x greet RET Ada RET 2 RET"
+  (list (read-text "Name: ")
+        (read-number "Times: "))
+  (lambda (cx name times)
+    (message! cx (string-append "Hello, " name " x" (to-string times)))))
+```
+
+| Reader | Asks for | Gives |
+|---|---|---|
+| `read-text` | Any text | A string |
+| `read-number` | A number, again until one is typed | A number |
+| `read-choice` | One of a list of strings | A string |
+| `read-buffer` | An open buffer | Its name |
+| `read-file` | A file, completing paths | Its path |
+
+`C-g` gives up. Only commands, declared this way or with `define-command`, are offered by
+`M-x`; a function made with `define` is called from Scheme alone. To have a command follow
+later changes of a function, pass `(lambda (cx a) (my-function cx a))` rather than
+`my-function`: the command keeps the procedure it was given.
+
 ## Killing
 
 A command that removes text can keep it, to be yanked with `C-y`:
@@ -92,6 +120,21 @@ A command that removes text can keep it, to be yanked with `C-y`:
 
 The list has a string for each cursor. See [killing](reference/killing.md) and, for the
 mark, [selections](reference/selections.md).
+
+## Other buffers
+
+A command reads other buffers by their number, as they were when it began:
+
+```scheme
+(define id (buffer-id cx "notes.txt"))
+(buffer-size-of cx id)                 ; length in bytes
+(search-text cx id "TODO" 0)           ; (start end) of the first, or #f
+(search-regexp cx id "[0-9]+" 0)       ; the same for a regular expression
+(buffer-substring-of cx id 0 10)       ; the text between two positions
+```
+
+Each gives `#f` for a number no buffer had. Both searches count capitals and go forward.
+A command edits only the buffer it was run in.
 
 ## Showing buffers
 
@@ -108,6 +151,24 @@ use it, so replacing its procedure changes where all of them put it:
 
 A file you open does not go through it yet, nor does what a window shows once its buffer
 is [killed](buffers.md). See [buffers](reference/buffers.md).
+
+## Changing a function
+
+Define a function again, with [`M-:` or from a buffer](configuration.md#trying-code-while-vyne-runs),
+and everything that calls it uses the new one, Vyne's own commands included. A definition
+that fails leaves the old one.
+
+```scheme
+(define (greeting) "Hello")
+(define-command "greet" "user" "Say hello." "(greet cx)"
+  (lambda (cx) (message! cx (greeting))))
+(define (greeting) "Good day")   ; greet now says this
+```
+
+This is true of `define` written outside any other form (or inside a top-level `begin`).
+It is not true of `struct` or macros, or of a name that is Scheme's own, such as `car`:
+defining one gives your later code a new meaning and leaves Vyne's alone. A value you
+kept elsewhere, as in `(define old greeting)`, stays what it was.
 
 ## Themes
 

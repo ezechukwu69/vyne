@@ -128,6 +128,8 @@ mod tests {
     fn view(seen: u64) -> ServerMessage {
         use vyne_protocol::{Element, Position, TextWindow, View};
         let window = TextWindow {
+            id: 0,
+            rows: 0,
             buffer: 0,
             name: String::new(),
             modified: false,
@@ -140,6 +142,7 @@ mod tests {
             focused: true,
             offset: 0,
             highlights: Vec::new(),
+            modes: Vec::new(),
         };
         ServerMessage::View(Box::new(View {
             seen,
@@ -150,6 +153,9 @@ mod tests {
             opening: None,
             prompt: None,
             search: None,
+            hints: Vec::new(),
+            menu: None,
+            documentation: None,
         }))
     }
 

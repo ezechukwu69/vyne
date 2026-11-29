@@ -64,6 +64,7 @@ fn listed(texts: &[&str]) -> Candidates {
     let candidates = texts.iter().map(|&text| Candidate {
         text: text.to_owned(),
         note: String::new(),
+        ..Default::default()
     });
     Candidates::Listed(candidates.collect())
 }
@@ -108,6 +109,7 @@ fn entries(request: RequestId, names: &[&str]) -> Event {
     let entries = names.iter().map(|name| DirEntry {
         name: name.trim_end_matches('/').to_owned(),
         directory: name.ends_with('/'),
+        ..DirEntry::default()
     });
     Event::DirectoryListed {
         request,
@@ -968,8 +970,191 @@ fn only_scripts_are_told_the_commands_offered() {
     let names: Vec<&str> = call
         .commands
         .iter()
-        .map(|(name, _)| name.as_str())
+        .map(|command| command.name.as_str())
         .collect();
     assert!(names.contains(&"ask") && names.contains(&"undo"));
     assert!(!names.contains(&"self-insert-command"));
+    let undo = call.commands.iter().find(|c| c.name == "undo").unwrap();
+    assert_eq!(undo.category, "test");
+    assert_eq!(undo.keys, ["C-/", "C-_", "C-x u"]);
+}
+
+/// Enters text whole in A's session, as pasting does.
+fn paste(e: &mut Editor, text: &str) {
+    e.handle(Event::Text {
+        session: A,
+        text: text.to_owned(),
+    });
+}
+
+/// An editor that knows where home is, with a file prompt that begins in `initial`.
+fn finding(home: &str, initial: &str) -> Editor {
+    let mut e = asking();
+    e.set_home(std::path::Path::new(home));
+    ask(&mut e, A, Candidates::Files, initial);
+    e
+}
+
+#[test]
+fn a_tilde_in_a_file_prompt_replaces_the_input_with_the_home_directory() {
+    let mut e = finding("/home/me", "/srv/data/");
+    typed(&mut e, A, "rep");
+    // Wherever the cursor is, all that was entered goes.
+    press(&mut e, A, "C-a C-f");
+    let effects = press(&mut e, A, "~");
+    assert_eq!(prompt(&e, A).input(), "/home/me/");
+    assert_eq!(prompt(&e, A).cursor(), "/home/me/".len());
+    let (listing, directory) = listing_of(&effects);
+    assert_eq!(directory, "/home/me/");
+
+    e.handle(entries(listing, &["notes", "work/"]));
+    assert_eq!(shown(&e, A), ["notes", "work/"]);
+
+    // What was there can be had back, and stays: nothing expands it again.
+    press(&mut e, A, "C-/");
+    assert_eq!(prompt(&e, A).input(), "/srv/data/rep");
+
+    // Typing without a pause is undone together, and `~` is typing.
+    let mut e = finding("/home/me", "/srv/");
+    typed(&mut e, A, "da~");
+    press(&mut e, A, "C-/");
+    assert_eq!(prompt(&e, A).input(), "/srv/");
+}
+
+#[test]
+fn a_slash_typed_after_the_home_directory_is_not_doubled() {
+    let mut e = finding("/home/me", "/srv/");
+    for key in ["~", "/", "w", "/", "x"] {
+        press(&mut e, A, key);
+    }
+    assert_eq!(prompt(&e, A).input(), "/home/me/w/x");
+    // A second tilde starts again from home.
+    press(&mut e, A, "~");
+    assert_eq!(prompt(&e, A).input(), "/home/me/");
+}
+
+#[test]
+fn a_path_entered_whole_may_begin_at_home() {
+    let mut e = finding("/home/me/", "/srv/");
+    paste(&mut e, "~/work/a");
+    assert_eq!(prompt(&e, A).input(), "/home/me/work/a");
+    paste(&mut e, "~");
+    assert_eq!(prompt(&e, A).input(), "/home/me/");
+}
+
+#[test]
+fn a_tilde_within_other_text_or_given_an_argument_is_only_a_tilde() {
+    // Text entered whole is not taken apart, nor is another user's home looked for.
+    let mut e = finding("/home/me", "/srv/");
+    paste(&mut e, "notes~");
+    assert_eq!(prompt(&e, A).input(), "/srv/notes~");
+    paste(&mut e, "~other/x");
+    assert_eq!(prompt(&e, A).input(), "/srv/notes~~other/x");
+
+    // With an argument a typed one is inserted as many times as asked.
+    e.keymap_mut().bind("C-o", "universal-argument").unwrap();
+    press(&mut e, A, "C-o ~");
+    assert_eq!(prompt(&e, A).input(), "/srv/notes~~other/x~~~~");
+}
+
+#[test]
+fn only_file_prompts_know_what_a_tilde_stands_for() {
+    let mut e = asking();
+    e.set_home(std::path::Path::new("/home/me"));
+    typed(&mut e, A, "~/");
+    assert_eq!(text(&e, A), "~/");
+
+    for candidates in [Candidates::Text, listed(&["~", "b"])] {
+        ask(&mut e, A, candidates, "a");
+        press(&mut e, A, "~ /");
+        assert_eq!(prompt(&e, A).input(), "a~/");
+        press(&mut e, A, "C-g");
+    }
+}
+
+#[test]
+fn without_a_home_directory_a_tilde_stays_as_typed() {
+    let mut e = asking();
+    // A relative path would depend on where the server runs.
+    e.set_home(std::path::Path::new("me"));
+    ask(&mut e, A, Candidates::Files, "/srv/");
+    press(&mut e, A, "~ /");
+    assert_eq!(prompt(&e, A).input(), "/srv/~/");
+}
+
+#[test]
+fn a_home_directory_that_is_the_root_has_one_slash() {
+    let mut e = finding("/", "/srv/");
+    press(&mut e, A, "~ / e");
+    assert_eq!(prompt(&e, A).input(), "/e");
+}
+
+#[test]
+fn what_can_follow_a_prefix_is_told() {
+    let mut e = asking();
+    let told = |e: &Editor| -> Vec<(String, Option<String>)> {
+        let found = e.continuations(A).into_iter();
+        found
+            .map(|(key, command)| (key.to_string(), command.map(str::to_owned)))
+            .collect()
+    };
+    assert!(told(&e).is_empty());
+    e.keymap_mut().bind("C-x 8 a", "undo").unwrap();
+    press(&mut e, A, "C-x");
+    let follows = told(&e);
+    let of = |key: &str| follows.iter().find(|(k, _)| k == key).map(|(_, c)| c);
+    assert_eq!(of("C-s"), Some(&Some("save-buffer".to_owned())));
+    // More keys are wanted after this one.
+    assert_eq!(of("8"), Some(&None));
+    assert_eq!(of("C-f"), None);
+    let mut sorted = follows.clone();
+    sorted.sort_by_key(|(key, _)| Key::sequence(key).unwrap());
+    assert_eq!(follows, sorted);
+    press(&mut e, A, "8");
+    assert_eq!(told(&e), [("a".to_owned(), Some("undo".to_owned()))]);
+    press(&mut e, A, "a");
+    assert!(told(&e).is_empty());
+}
+
+#[test]
+fn every_session_is_told_a_notice_and_keeps_it_when_it_opens_its_file() {
+    let mut e = asking();
+    let text = "init failed".to_owned();
+    let effects = e.handle(Event::Notice { text: text.clone() });
+    assert!(said(&effects, A, "init failed") && said(&effects, B, "init failed"));
+
+    let c = SessionId(3);
+    let effects = e.handle(Event::SessionStarted {
+        session: c,
+        user: 3,
+    });
+    assert!(said(&effects, c, "init failed"));
+    open(&mut e, c, "/d/one", "1");
+    assert_eq!(e.session(c).unwrap().echo(), Some("init failed"));
+    press(&mut e, c, "C-f");
+    assert_eq!(e.session(c).unwrap().echo(), None);
+}
+
+#[test]
+fn a_candidate_clicked_is_chosen_wherever_it_has_come_to() {
+    let mut e = asking();
+    let choose = |number, text: &str| Event::Choose {
+        session: A,
+        number,
+        text: text.to_owned(),
+    };
+    // Without a prompt it does nothing.
+    assert!(e.handle(choose(0, "undo")).is_empty());
+    ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    // Nothing of the name: the prompt stays.
+    e.handle(choose(1, "no such candidate"));
+    assert_eq!(prompt(&e, A).selected(), Some(0));
+    // At the place the client had it, and then at another.
+    for (number, text) in [(2, "save"), (0, "redo")] {
+        let call = call_of(&e.handle(choose(number, text)));
+        assert!(closed(&e, A));
+        assert_eq!(call.answer.as_deref(), Some(text));
+        done(&mut e, &call, ScriptOutcome::default());
+        ask(&mut e, A, listed(&["undo", "redo", "save"]), "");
+    }
 }

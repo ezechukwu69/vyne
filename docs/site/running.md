@@ -1,12 +1,12 @@
 # Running Vyne
 
-**Vyne has no window yet.** What runs today is the server and a client that reads commands
-as lines of text. It is useful for trying and testing the editor, not for daily work. Keep
-copies of anything you edit with it. Unsaved changes to files are kept for
+What runs today is the server and two clients: a basic [window](gui.md), on macOS, and a
+client that reads commands as lines of text, described here. They are useful for trying and
+testing the editor, not for daily work. Keep copies of anything you edit with them. Unsaved changes to files are kept for
 [recovery](editing.md#recovery).
 
 The server describes what to show as a tree of parts, and sends a client only the kinds it
-says it can draw. So far there is just the text window, which the command-line client draws
+says it can draw. So far there is just the text window, which the command-line client prints
 as lines of text.
 
 ## Building
@@ -34,7 +34,7 @@ command per line:
 | `open other.txt` | Shows another file |
 | `show` | Prints the window, and any [prompt](prompts.md) or [search](search.md) below it |
 | `resize 40`, `scroll -10` | Sets the window's height; scrolls. `scroll 0 32768` starts the window halfway down its first line, which this client says but cannot draw |
-| `detach` | Leaves, keeping the session. So does the end of input |
+| `detach` | Leaves. So does the end of input |
 | `end` | Ends the session |
 | `help` | Lists these |
 
@@ -42,22 +42,35 @@ If a command takes too long, `key C-g` gives up on it.
 
 ## Coming back
 
-When you leave, `vyne` prints your session's number. The server keeps its buffers, cursor
-and undo history:
+The server **quits as soon as its last client leaves**. Files keep what you saved; unsaved
+changes are kept as [recovery copies](editing.md#recovery), offered when you next open the
+file. Everything else goes with it: sessions, undo history and `*scratch*`.
+
+To have the server stay and keep all of that, say so in your
+[init file](configuration.md):
+
+```scheme
+(set-setting! "keep-server-running" #t)
+```
+
+Then `vyne` prints your session's number when you leave, and you can come back to it:
 
 ```sh
 vyne attach --session 1
 ```
 
-Attaching to a session that another client holds takes it over.
+Attaching to a session that another client holds takes it over. While any client is
+connected, the others may leave and come back, whatever the setting says.
 
 ## The server
 
 | Command | Does |
 |---|---|
-| `vyne server` | Runs the server in this terminal. Interrupting it leaves unsaved changes to [recovery](editing.md#recovery) |
-| `vyne stop` | Stops the server. Refused while files have unsaved changes |
+| `vyne server` | Runs the server in this terminal. It too quits when its last client leaves, unless kept. Interrupting it leaves unsaved changes to [recovery](editing.md#recovery) |
+| `vyne stop` | Stops a running server. Refused while files have unsaved changes |
 | `vyne stop --force` | Stops it. The unsaved changes remain only as recovery copies |
+
+A server reads your [init file](configuration.md) as it starts.
 
 All three, and `attach`, take `--socket PATH`; the variable `VYNE_SOCKET` does the same. The
 socket's directory must be yours alone, with mode 0700; `vyne` makes it if need be.

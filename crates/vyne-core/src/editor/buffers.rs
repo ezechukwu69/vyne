@@ -4,8 +4,7 @@
 use std::path::PathBuf;
 
 use super::{
-    BufferId, Editor, Effect, MESSAGES, Read, RecoveryCopy, RequestId, SessionId, Window,
-    request_save,
+    BufferId, Editor, Effect, MESSAGES, Read, RecoveryCopy, RequestId, SessionId, request_save,
 };
 use crate::format::FileFormat;
 use crate::script::BufferState;
@@ -33,6 +32,8 @@ impl Editor {
                 path: open.path.clone(),
                 modified: open.buffer.is_modified(),
                 version: open.buffer.version().number(),
+                // A rope's copy shares its pieces, so this costs next to nothing.
+                text: open.buffer.text().clone(),
             })
             .collect()
     }
@@ -128,11 +129,9 @@ impl Editor {
             });
         }
         let mut showing = Vec::new();
+        // The windows that were made to show it, which go with it.
+        let mut made = Vec::new();
         for (&session, state) in &mut self.sessions {
-            state.window.offsets.remove(&id);
-            // The views of the marks kept there went with the buffer.
-            state.window.rings.remove(&id);
-            state.window.previous.retain(|&earlier| earlier != id);
             state.typing.take_if(|typing| typing.buffer == id);
             if let Some(running) = &mut state.running
                 && running.buffer == id
@@ -142,13 +141,26 @@ impl Editor {
             if state.window.buffer == id {
                 // What its last command did, it did here.
                 state.last = None;
-                showing.push(session);
+            }
+            for window in state.windows_mut() {
+                window.offsets.remove(&id);
+                // The views of the marks kept there went with the buffer.
+                window.rings.remove(&id);
+                window.previous.retain(|&earlier| earlier != id);
+                if window.buffer == id {
+                    if window.was_made_for(id) {
+                        made.push((session, window.id));
+                    }
+                    showing.push((session, window.id, window.previous.clone()));
+                }
             }
         }
-        for session in showing {
-            let next = self.replacement(&self.sessions[&session].window);
-            self.show(session, next);
-            if session != killer {
+        let mut told = None;
+        for (session, window, earlier) in showing {
+            let next = self.replacement(&earlier);
+            self.in_window(session, window, |editor| editor.show(session, next));
+            // A session is told once, however many of its windows showed it.
+            if session != killer && told.replace(session) != Some(session) {
                 let next = &self.buffers[&next].name;
                 // Only the scratch buffer is followed by one of its own name.
                 let next = if *next == open.name {
@@ -160,21 +172,27 @@ impl Editor {
                 effects.push(say(session, text));
             }
         }
+        // Each shows a buffer that is there before it is closed, which takes one
+        // window being left.
+        for (session, window) in made {
+            self.close_one(session, window);
+        }
         // What waited for a search that has gone with the buffer.
         for session in searching {
             self.take_waiting(session, effects);
         }
     }
 
-    /// What a window is to show when its buffer goes: the one it showed most recently,
-    /// else the newest of the others, leaving the scratch and messages buffers to last.
-    fn replacement(&self, window: &Window) -> BufferId {
-        let newest = || {
-            let mut others = self.buffers.keys().rev().copied();
-            others.find(|&id| id != self.scratch && id != self.messages)
-        };
-        let earlier = window.previous.last().copied();
-        earlier.or_else(newest).unwrap_or(self.scratch)
+    /// What a window is to show when its buffer goes: the one it showed most
+    /// recently, of `earlier`, else the newest of the others, leaving the scratch and
+    /// messages buffers to last. One that the display rules only ever show elsewhere
+    /// is passed over.
+    fn replacement(&self, earlier: &[BufferId]) -> BufferId {
+        let others = self.buffers.keys().rev().copied();
+        let others = others.filter(|&id| id != self.scratch && id != self.messages);
+        let earlier = earlier.iter().rev().copied();
+        let mut wanted = earlier.chain(others);
+        wanted.find(|&id| self.may_fill(id)).unwrap_or(self.scratch)
     }
 
     /// Removes this run's recovery copies for a buffer that is going, and doubts the

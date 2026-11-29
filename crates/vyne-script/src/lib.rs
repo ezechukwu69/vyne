@@ -7,8 +7,11 @@ mod context;
 mod documentation;
 mod helpers;
 mod host;
+mod redefine;
 mod runtime;
+mod sources;
 mod style;
+mod tasks;
 
 pub use documentation::{Documentation, reference};
 pub use host::{JobError, JobId, ScriptThread};

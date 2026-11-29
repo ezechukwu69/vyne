@@ -53,6 +53,7 @@ fn list(s: &mut Server) {
         let entries = names.iter().map(|&(name, directory)| DirEntry {
             name: name.to_owned(),
             directory,
+            ..DirEntry::default()
         });
         let result = Ok(entries.collect());
         s.send(Event::DirectoryListed { request, result });
@@ -263,9 +264,13 @@ fn the_user_pages_example_does_what_it_says() {
         .skip(1)
         .map(|rest| rest.split_once("```").expect("the block ends").0)
         .collect();
-    assert_eq!(examples.len(), 1);
+    // The others are tried in guides.rs.
+    let example = examples
+        .iter()
+        .find(|code| code.contains("\"minibuffer-insert-candidate\""))
+        .expect("the page has it");
     let mut s = server();
-    s.eval(examples[0]).unwrap();
+    s.eval(example).unwrap();
 
     // Several left: the selected one goes into the input.
     s.run("C-t C-n TAB");
@@ -504,4 +509,70 @@ fn quitting_a_command_that_has_asked_to_accept_accepts_nothing() {
     s.run("C-j");
     assert_eq!(s.heard(), [r#"(("undo" "redo" "save") 0)"#]);
     assert_eq!(prompt(&s, A), open);
+}
+
+#[test]
+fn a_prompt_matches_in_the_style_set_chosen_or_cycled_to() {
+    let mut s = server();
+    // The setting, from the first key on.
+    s.eval(r#"(set-setting! "matching-style" "flex")"#).unwrap();
+    s.run("C-t u d");
+    let flex = |s: &Server| prompt(s, A).unwrap();
+    assert!(flex(&s).contains(r#"of ["undo"]"#), "{}", flex(&s));
+    // The next styles after flex, from the input as it is.
+    s.run("C-c C-s");
+    assert_eq!(s.heard(), ["Matching: words"]);
+    assert!(flex(&s).contains("of []"), "{}", flex(&s));
+    s.run("C-c C-s C-c C-s C-c C-s C-c C-s");
+    assert_eq!(s.heard().last().unwrap(), "Matching: flex");
+    assert!(flex(&s).contains(r#"of ["undo"]"#), "{}", flex(&s));
+    s.run("C-g");
+    s.heard();
+    // A style the asking command chooses comes before the setting.
+    s.command(
+        "ask-prefix",
+        "C-c p",
+        r#"(prompt! cx "Which: " "got" (list "undo" "redo"))
+           (set-matching-style! cx "prefix")"#,
+    );
+    s.run("C-c p d o");
+    assert!(flex(&s).contains("of []"), "{}", flex(&s));
+    s.run("C-g");
+    // A setting that names no style matches by words.
+    s.eval(r#"(set-setting! "matching-style" "nearly")"#)
+        .unwrap();
+    s.run("C-t d o");
+    assert!(flex(&s).contains(r#"of ["undo", "redo"]"#), "{}", flex(&s));
+}
+
+#[test]
+fn a_style_is_refused_where_there_is_no_prompt_or_no_such_style() {
+    let mut s = server();
+    s.command("outside", "C-c o", r#"(set-matching-style! cx "flex")"#);
+    s.command("wrong", "C-c w", r#"(set-matching-style! cx "nearly")"#);
+    s.run("C-c o");
+    assert_eq!(s.heard(), ["outside: there is no prompt"]);
+    s.run("C-t C-c w");
+    let said = s.heard().join("\n");
+    assert!(said.contains("not nearly"), "{said}");
+}
+
+#[test]
+fn exporting_lists_the_matches_in_a_buffer_and_closes_the_prompt() {
+    let mut s = server();
+    s.run("C-t d o C-c C-e");
+    assert_eq!(prompt(&s, A), None);
+    assert_eq!(s.text(), "undo\nredo\n");
+    let window = s.editor.session(A).unwrap().window();
+    assert_eq!(
+        s.editor.buffer(window.buffer).unwrap().name(),
+        "*candidates*"
+    );
+    // The answer was never given.
+    assert!(s.heard().is_empty());
+    // A file's matches keep their directory.
+    s.run("C-o");
+    list(&mut s);
+    s.run("C-c C-e");
+    assert_eq!(s.text(), "/d/same\n/d/sub/\n");
 }

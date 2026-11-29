@@ -1,7 +1,8 @@
 # Killing and yanking
 
-**Vyne has no window yet.** These keys work through the
-[command-line client](running.md), which does not yet show what is selected.
+These keys work in the [window](gui.md), which shows what is selected, and
+through the [command-line client](running.md), which does not. Neither puts what you kill
+on the system's clipboard.
 
 ## Selecting
 

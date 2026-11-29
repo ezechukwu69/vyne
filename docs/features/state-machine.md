@@ -24,6 +24,7 @@ tests.
 | `script.rs` | What goes to a script command and what comes back |
 | `commands.rs` | The Rust helpers that commands can run |
 | `editor/buffers.rs` | [Closing buffers](buffers.md), and saving one a command was not run in |
+| `editor/windows.rs` | [Windows](windows.md): the layout, splitting and the focus |
 | `search.rs`, `isearch.rs`, `scan.rs` | [Incremental search](search.md): its state and jobs, what the editor does for it, and the scanner |
 | `argument.rs` | [The universal argument](arguments.md) |
 | `key.rs` | `Key` and its Emacs notation |
@@ -36,7 +37,7 @@ unfinished sequence, the [argument](arguments.md) typed for the next command, an
 current run of typing. It lasts until `SessionEnded`, so a
 client that loses its connection can return to it. The server decides when that is.
 
-Each session has one window for now. A window's `ViewId` is attached to every buffer it
+A session has one or more [windows](windows.md), one with the focus. A window's `ViewId` is attached to every buffer it
 has shown, so returning to a buffer restores the selection there. Another of its views
 holds the [marks](killing.md), and the session holds its kill ring.
 
@@ -119,6 +120,19 @@ someone else.
   session waits.
 - A script command does not join or keep a run of vertical movement: the next
   `next-line` starts from the cursor's column.
+
+### A task's result
+
+`Event::TaskFinished` brings what a [task](tasks.md) came to. A failure is said at once. A
+result joins the session's queue, and `settle_tasks` runs its command once the session
+runs no command, has no keys waiting or half typed, and has no menu, question, prompt,
+search or numeric argument open. The command must be a script's. It gets the strings as
+its data, and leaves the session's last command and column goal as they were.
+
+Of that command's outcome, the first action that would ask, open something, move between
+windows or run another command is refused with a message. What it shows goes to another
+window without the focus, or stays unshown with a message. Several results waiting are
+run one at a time.
 
 ## Prompts
 

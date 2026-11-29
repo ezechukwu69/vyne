@@ -54,11 +54,21 @@ impl From<FrameError> for ClientError {
 
 /// A connection to a server.
 pub struct Client {
+    sender: Sender,
+    receiver: Receiver,
+    session: u64,
+}
+
+/// The half of a connection that sends requests. Dropping it closes the connection.
+pub struct Sender {
     writer: UnixStream,
+    seq: u64,
+}
+
+/// The half of a connection that receives what the server says.
+pub struct Receiver {
     /// Messages, as a thread of the client's reads them.
     incoming: mpsc::Receiver<Result<ServerMessage, FrameError>>,
-    session: u64,
-    seq: u64,
 }
 
 impl Client {
@@ -90,10 +100,9 @@ impl Client {
             })
             .map_err(FrameError::Io)?;
         let mut client = Self {
-            writer,
-            incoming,
+            sender: Sender { writer, seq: 0 },
+            receiver: Receiver { incoming },
             session: 0,
-            seq: 0,
         };
         client.send(Request::Hello(Hello {
             version: VERSION,
@@ -117,6 +126,25 @@ impl Client {
 
     /// Sends a request and returns its number.
     pub fn send(&mut self, request: Request) -> Result<u64, ClientError> {
+        self.sender.send(request)
+    }
+
+    /// The next message from the server, waiting at most `patience` for it.
+    pub fn receive(&mut self, patience: Duration) -> Result<ServerMessage, ClientError> {
+        self.receiver.receive(patience)
+    }
+
+    /// Parts the two directions, so that one thread can wait for the server while
+    /// another sends to it.
+    pub fn split(self) -> (Sender, Receiver) {
+        (self.sender, self.receiver)
+    }
+}
+
+impl Sender {
+    /// Sends a request and returns its number. The greeting was number 1, and each
+    /// request after it has the next.
+    pub fn send(&mut self, request: Request) -> Result<u64, ClientError> {
         self.seq += 1;
         let frame = ClientFrame {
             seq: self.seq,
@@ -125,7 +153,9 @@ impl Client {
         write_frame(&mut self.writer, &frame)?;
         Ok(self.seq)
     }
+}
 
+impl Receiver {
     /// The next message from the server, waiting at most `patience` for it.
     pub fn receive(&mut self, patience: Duration) -> Result<ServerMessage, ClientError> {
         match self.incoming.recv_timeout(patience) {
@@ -136,7 +166,7 @@ impl Client {
     }
 }
 
-impl Drop for Client {
+impl Drop for Sender {
     /// Closes the connection, which also ends the reading thread.
     fn drop(&mut self) {
         let _ = self.writer.shutdown(Shutdown::Both);

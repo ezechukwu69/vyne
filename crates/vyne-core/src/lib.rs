@@ -12,11 +12,13 @@ mod commands;
 mod editor;
 mod file;
 mod format;
+mod hints;
 mod history;
 mod isearch;
 mod key;
 mod keymap;
 mod kill;
+mod modes;
 mod prompt;
 mod scan;
 mod script;
@@ -33,27 +35,33 @@ pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use commands::helper_names;
 pub use editor::{
-    BufferId, Context, Editor, Effect, Event, MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES,
-    OpenBuffer, RequestId, SELF_INSERT, Session, SessionId, Window, as_stored,
+    BufferId, BufferMatch, Context, Divide, Editor, Effect, Event, Layout, MARKS, MESSAGE_BYTES,
+    MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, RequestId, Rule, RuleChange, Rules,
+    SELF_INSERT, Session, SessionId, WINDOWS, Window, WindowAction, WindowId, as_stored,
 };
 pub use file::{DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
+pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
+pub use modes::{BufferModes, FILE_OPENED_HOOK, Mode, ModeChange, ModeKind, Modes, mode_hook};
 pub use prompt::{
-    CANDIDATES, Candidate, Candidates, Choice, MINIBUFFER, Prompt, PromptRequest, PromptSnapshot,
+    CANDIDATES, Candidate, Candidates, Choice, MATCHING_SETTING, MINIBUFFER, Matching, Prompt,
+    PromptRequest, PromptSnapshot,
 };
 pub use scan::{
     Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,
     Syntax, Tally, count, scan,
 };
 pub use script::{
-    Action, Binding, BufferState, Definition, Previous, Runs, ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, BufferState, Definition, Menu, MenuEntry, Offered, Previous, Runs, ScriptCall,
+    ScriptOutcome, Ticket,
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
+    find_in,
 };
 pub use selection::{Selection, SelectionRange};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};

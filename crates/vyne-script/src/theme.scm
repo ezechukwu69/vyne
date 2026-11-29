@@ -19,6 +19,30 @@
 (define (define-setting name value)
   (%define-setting! name value))
 
+;; What each setting is, as help says it.
+(define %setting-descriptions (hash))
+
+(%document! "document-setting!"
+            "style"
+            "name description"
+            "Say what a setting is, for help, in place of anything said of it before. An empty description is an error."
+            "(document-setting! \"font-size\" \"The size of the text, in pixels.\")")
+
+(define (document-setting! name description)
+  (if (equal? (trim description) "")
+      (error "a setting needs a description:" name)
+      (set! %setting-descriptions
+            (hash-insert %setting-descriptions name description))))
+
+(%document! "setting-documentation"
+            "style"
+            "name"
+            "Return what document-setting! said of a setting, or #f."
+            "(setting-documentation \"font-size\")")
+
+(define (setting-documentation name)
+  (hash-try-get %setting-descriptions name))
+
 (%document! "set-setting!"
             "style"
             "name value"
@@ -42,10 +66,35 @@
 (define-setting "theme-light" "vyne-day")
 (define-setting "theme-dark" "vyne-night")
 (define-setting "font-family" "")
+(define-setting "font-weight" 400)
+;; Families to look in for characters the font lacks, separated by commas.
+(define-setting "font-fallbacks" "")
+;; OpenType features, such as "ss01, zero, cv05=2, calt=0", separated by commas.
+(define-setting "font-features" "")
 (define-setting "interface-font-family" "")
+;; Zero is the editor's size.
+(define-setting "interface-font-size" 0)
 (define-setting "font-size" 14)
 (define-setting "line-height" 20)
 (define-setting "ligatures" #f)
+;; "platform", "grayscale" or "subpixel". Empty is the platform's choice.
+(define-setting "text-rendering" "")
+;; Steps of a tenth by which text is shown larger, or smaller if negative.
+(define-setting "text-scale" 0)
+;; "block", "bar" or "underline".
+(define-setting "cursor-shape" "block")
+;; Space around the text, in pixels.
+(define-setting "window-padding" 4)
+;; Whether the server goes on running when its last client has left.
+(define-setting "keep-server-running" #f)
+;; Whether the signature of the function being typed is shown in the message area.
+(define-setting "documentation-at-cursor" #t)
+;; Whether the keys that can follow a prefix are shown, and how long after it, in
+;; milliseconds.
+(define-setting "which-key" #t)
+(define-setting "which-key-delay" 500)
+;; How a prompt's input is matched against its candidates.
+(define-setting "matching-style" "words")
 (define-setting "spacing" 4)
 (define-setting "border-width" 1)
 (define-setting "popup-radius" 6)
@@ -71,6 +120,10 @@
         (%back "raised" "#272d35")
         (%back "current-line" "#1e2328")
         (%back "selection" "#2f4a3a")
+        (%back "menu" "#121417")
+        (%back "menu-selected" "#25344a")
+        (%fore "prompt" "#e5c07b")
+        (%fore "key" "#f0a875")
         (%fore "border" "#333a43")
         (%fore "text" "#d6dde4")
         (%fore "muted" "#9aa5b1")
@@ -95,6 +148,7 @@
         (%back "merge-base" "#2a2e34")
         (%back "merge-theirs" "#3a2f4a")
         (%fore "mention" "#ff9ecb" "bold")
+        (%fore "link" "#6cb6ff" "underline")
         (%back "isearch" "#3a2f4a" "underline")
         (%back "lazy-highlight" "#1d2b3c")))
 
@@ -104,6 +158,10 @@
         (%back "raised" "#ffffff")
         (%back "current-line" "#f3f1ea")
         (%back "selection" "#d3ead7")
+        (%back "menu" "#ffffff")
+        (%back "menu-selected" "#dce7f7")
+        (%fore "prompt" "#7f5200")
+        (%fore "key" "#97460a")
         (%fore "border" "#d6d2c7")
         (%fore "text" "#23272e")
         (%fore "muted" "#4f5863")
@@ -128,5 +186,61 @@
         (%back "merge-base" "#eae8e1")
         (%back "merge-theirs" "#e8daf5")
         (%fore "mention" "#94135f" "bold")
+        (%fore "link" "#1a5aa8" "underline")
         (%back "isearch" "#e8daf5" "underline")
         (%back "lazy-highlight" "#e6f0fc")))
+
+(document-setting! "theme-light"
+                   "The theme used when the system's appearance is light.")
+(document-setting! "theme-dark"
+                   "The theme used when the system's appearance is dark.")
+(document-setting! "font-family"
+                   "The editor font, by name; empty for the platform's monospace font.")
+(document-setting! "font-weight"
+                   "The weight of the editor font, from 100, thin, to 900, black.")
+(document-setting! "font-fallbacks"
+                   "Fonts tried for characters the editor font lacks, separated by commas.")
+(document-setting! "font-features"
+                   "OpenType features of the fonts, such as ss01, zero or cv05=2, separated by commas.")
+(document-setting! "interface-font-family"
+                   "The font of menus and the status line, by name; empty for the editor font.")
+(document-setting! "interface-font-size"
+                   "The size of the interface font, in pixels; 0 for the editor's.")
+(document-setting! "font-size"
+                   "The size of the editor font, in pixels.")
+(document-setting! "line-height"
+                   "The height of a line of text, in pixels; raised if the font would not fit.")
+(document-setting! "ligatures"
+                   "Whether fonts may join characters.")
+(document-setting! "text-rendering"
+                   "How text is smoothed: grayscale, subpixel, or empty for the system's choice.")
+(document-setting! "text-scale"
+                   "Steps of a tenth by which text is shown larger, or smaller if negative, from -10 to 10.")
+(document-setting! "cursor-shape"
+                   "The shape of the cursor: block, bar or underline.")
+(document-setting! "window-padding"
+                   "The space above and left of the text, in pixels.")
+(document-setting! "keep-server-running"
+                   "Whether the server goes on running, with your sessions, after the last client leaves.")
+(document-setting! "documentation-at-cursor"
+                   "Whether the function being typed in a call is described in the message area.")
+(document-setting! "which-key"
+                   "Whether the keys that can follow a prefix are listed after a pause.")
+(document-setting! "which-key-delay"
+                   "How long after a prefix the keys that can follow it are listed, in milliseconds.")
+(document-setting! "matching-style"
+                   "How prompts match what is typed: words, prefix, substring, regexp or flex.")
+(document-setting! "spacing"
+                   "The unit of space between parts of the window, in pixels.")
+(document-setting! "border-width"
+                   "The width of borders, in pixels.")
+(document-setting! "popup-radius"
+                   "How round the corners of popups are, in pixels.")
+(document-setting! "status-line-height"
+                   "The height of the status line, in pixels.")
+(document-setting! "message-area-height"
+                   "The height of the message area, in pixels.")
+(document-setting! "menu-row-height"
+                   "The height of a row in lists and menus, in pixels.")
+(document-setting! "candidate-rows"
+                   "How many choices a prompt shows at a time, from 1 to 100.")

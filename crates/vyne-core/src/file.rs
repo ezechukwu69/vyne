@@ -46,11 +46,14 @@ pub struct Found {
 }
 
 /// One entry of a directory.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirEntry {
     pub name: String,
     /// Whether it is a directory, or a link to one.
     pub directory: bool,
+    /// What a list shows beside it, such as its size and age, as whoever listed it
+    /// found them. Empty if not known.
+    pub note: String,
 }
 
 #[derive(Clone, Debug)]

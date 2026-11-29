@@ -114,6 +114,20 @@ Example:
 (buffer-size cx)
 ```
 
+## `buffer-size-of`
+
+```scheme
+(buffer-size-of cx id)
+```
+
+Return the length in bytes of the text of the buffer of a number, as it was when the command began, or #f if it was not open.
+
+Example:
+
+```scheme
+(buffer-size-of cx (buffer-id cx "*scratch*"))
+```
+
 ## `buffer-substring`
 
 ```scheme
@@ -126,6 +140,20 @@ Example:
 
 ```scheme
 (buffer-substring cx 0 (buffer-size cx))
+```
+
+## `buffer-substring-of`
+
+```scheme
+(buffer-substring-of cx id start end)
+```
+
+Return the text between two positions of the buffer of a number, as it was when the command began, or #f if it was not open. Positions count bytes from zero; ones outside the text or inside a character are an error.
+
+Example:
+
+```scheme
+(buffer-substring-of cx (buffer-id cx "*scratch*") 0 0)
 ```
 
 ## `buffer-version`
@@ -162,7 +190,7 @@ Example:
 (display-buffer cx name)
 ```
 
-Show the buffer of a name where the display function puts it, which unless replaced is the window the command was run in. Commands that show a buffer by name do it with this, so that one function decides for all of them. A file being opened is not yet shown through it.
+Show the buffer of a name where the display function puts it, which unless replaced is where the display rules say. Commands that show a buffer by name do it with this, so that one function decides for all of them. The window is chosen by the display rules: see display-rule!. A file being opened follows those rules but is not shown through this function.
 
 Example:
 
@@ -310,6 +338,20 @@ Example:
 (previous-word cx (buffer-size cx))
 ```
 
+## `set-buffer-text!`
+
+```scheme
+(set-buffer-text! cx name text)
+```
+
+Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or *messages* is refused with a message.
+
+Example:
+
+```scheme
+(begin (set-buffer-text! cx "*notes*" "Hello") (display-buffer cx "*notes*"))
+```
+
 ## `set-display-buffer-function!`
 
 ```scheme
@@ -326,6 +368,20 @@ Example:
     (lambda (cx name)
       (message! cx name)
       (show cx name))))
+```
+
+## `show-previous-buffer!`
+
+```scheme
+(show-previous-buffer! cx)
+```
+
+Show what the window showed before the buffer it shows now, after the command ends. If there is nothing, nothing happens.
+
+Example:
+
+```scheme
+(show-previous-buffer! cx)
 ```
 
 ## `text-size`

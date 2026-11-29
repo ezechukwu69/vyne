@@ -343,6 +343,7 @@ fn a_prompt_stays_open_when_the_buffer_beneath_it_is_killed() {
         candidates: Candidates::Listed(vec![Candidate {
             text: "this".to_owned(),
             note: String::new(),
+            ..Default::default()
         }]),
     };
     let data = Action::PromptData(vec!["kept".to_owned()]);

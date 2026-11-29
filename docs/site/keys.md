@@ -1,12 +1,12 @@
 # Commands and keys
 
-**Vyne has no window yet.** These keys can be pressed through the
+These keys can be pressed in the [window](gui.md) or sent through the
 [command-line client](running.md).
 
 The commands and keys are declared in Scheme. Typing, moving and deleting run directly
 in the editor's core so that those keys stay quick; the other commands are written in
 Scheme. Either kind can be replaced, and keys rebound, in Scheme
-([how](scheme.md)), once there is somewhere to put your code.
+([how](scheme.md)), in your [init file](configuration.md).
 
 Keys are written as in Emacs: `C-` is Control, `M-` is Meta (Alt or Option), `RET` is
 Return and `DEL` is Backspace. A space separates keys pressed one after another.
@@ -140,12 +140,29 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 
 [Killing and saving buffers](buffers.md) explains the questions asked.
 
+## Windows
+
+[Windows](windows.md) explains them.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `delete-other-windows` | `C-x 1` | Close every window but this one. |
+| `delete-window` | `C-x 0` | Close this window, giving its room to its neighbour. |
+| `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
+| `other-window` | `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `quit-window` | `C-x 4 q` | Put away what this window shows: close a window made for it, or show what it showed before. |
+| `split-window-below` | `C-x 2` | Split the window in two, one above the other. |
+| `split-window-right` | `C-x 3` | Split the window in two, side by side. |
+| `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
+
 ## Prompts
 
 | Command | Keys | What it does |
 |---|---|---|
-| `execute-extended-command` | `M-x` | Run a command chosen by name. |
+| `execute-extended-command` | `M-x` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
 | `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
+| `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, then flex. |
+| `minibuffer-export` | `C-c C-e` | Close the prompt and show the candidates that match in a buffer, one to a line. |
 | `switch-to-buffer` | `C-x b` | Show a buffer chosen by name. |
 
 [Prompts](prompts.md) explains how to answer them. These keys apply while one is open,
@@ -158,6 +175,62 @@ before the ones above:
 | `minibuffer-next-candidate` | `<down>`, `C-n` | Select the next candidate. |
 | `minibuffer-previous-candidate` | `<up>`, `C-p` | Select the previous candidate. |
 | `minibuffer-insert-candidate` | `TAB` | Make the input the selected candidate. |
+| `minibuffer-previous-answer` | `M-p` | Replace the input with the answer given before it to the same command. |
+| `minibuffer-next-answer` | `M-n` | Replace an earlier answer in the input with the one given after it, or with what had been typed. |
+
+## Scheme
+
+| Command | Keys | What it does |
+|---|---|---|
+| `eval-expression` | `M-:` | Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer. |
+| `eval-buffer` | `C-c C-b`, `C-c C-c` | Evaluate the whole buffer as Scheme, such as the init file after changing it. |
+| `eval-region` | `C-c C-r` | Evaluate the selected text as Scheme. |
+
+See [configuring Vyne](configuration.md).
+
+## Modes
+
+[Modes](modes.md) say what a buffer is edited as. In a Scheme buffer, `C-c C-c` also
+evaluates it.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `fundamental-mode` |  | Edit this buffer with no language in mind. |
+| `text-mode` |  | Edit this buffer as plain text. |
+| `scheme-mode` |  | Edit this buffer as Scheme. |
+| `rust-mode` |  | Edit this buffer as Rust. |
+
+## Help
+
+[Help](help.md) opens in the `*help*` buffer; `C-h C-h` opens its [menu](menus.md). The keys from `RET` on work only there, except `C-c C-d`, which is for Scheme buffers.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `describe-function` | `C-h f` | Describe a function or command chosen by name: what it takes and does, and an example. |
+| `describe-command` | `C-h x` | Describe a command chosen by name: what it does, its keys and an example. |
+| `describe-key` | `C-h k` | Describe the command that a key sequence runs, typed after this one. |
+| `apropos` | `C-h a` | List the commands and functions whose name or description mentions what is typed. |
+| `apropos-command` |  | List the commands whose name or description mentions what is typed. |
+| `help-menu` | `C-h C-h` | Choose from a menu what to ask help about. |
+| `describe-mode` | `C-h m` | Describe the modes on in the buffer. |
+| `describe-bindings` | `C-h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
+| `describe-variable` | `C-h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
+| `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. |
+| `help-mode` |  | Read what help says. |
+| `help-follow` | `RET` | In help, describe the command or function whose name is at the cursor. |
+| `help-source` | `s` | In help, show the source of the command or function whose name is at the cursor. |
+| `help-back` | `l` | Go back to the page help showed before this one. |
+| `help-forward` | `r` | Go forward again to the page gone back from. |
+| `help-quit` | `q` | Leave help: close a window made for it, or show what the window showed before. |
+| `describe-call` | `C-c C-d` | Describe the function whose call is being typed at the cursor. |
+
+## Text size
+
+| Command | Keys | What it does |
+|---|---|---|
+| `text-scale-increase` | `C-x C-+`, `C-x C-=` | Show text a step larger, in every window of this server. |
+| `text-scale-decrease` | `C-x C--` | Show text a step smaller, in every window of this server. |
+| `text-scale-reset` | `C-x C-0` | Show text at the size set. |
 
 ## Searching
 
@@ -187,7 +260,7 @@ any other key ends the search and does what it always does.
 | Command | Keys | What it does |
 |---|---|---|
 | `keyboard-quit` | `C-g` | Cancel: drop extra cursors and selections. |
-| `save-buffers-kill-client` | `C-x C-c` | Disconnect this client. The server keeps running. |
+| `save-buffers-kill-client` | `C-x C-c` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
 
 ## How keys behave
 

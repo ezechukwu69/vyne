@@ -1,22 +1,27 @@
 //! What a session's client is to show, taken from the editor's state, and what of it
 //! a client can be sent.
 
+use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
 use vyne_core::{
-    DARK_THEME, Editor, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, SearchStatus, SessionId, Setting,
-    Text,
+    DARK_THEME, Divide, Editor, LIGHT_THEME, Layout, MATCH_FACE, SEARCH_FACE, SearchStatus,
+    Session, SessionId, Setting, Text, Window,
 };
 use vyne_protocol::{
-    Candidate, Capabilities, Element, Face, Highlight, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH,
-    Position, Prompt, Search, Selected, Style, TextWindow, Theme, Value, View,
+    BELOW, Candidate, Capabilities, DIVIDE, Element, Face, Highlight, KeyHint, Line,
+    MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Position, Prompt, RIGHT, SHARE,
+    SPLIT, Search, Selected, Style, TextWindow, Theme, Value, View,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
 /// cursor if that is on it.
 pub const LINE_BYTES: usize = 4096;
-/// The most selections sent.
+/// The most selections sent, shared among the windows.
 pub const SELECTIONS: usize = 10_000;
+/// How many lines a view may hold, over all its windows, before each is sent in
+/// shorter parts than [`LINE_BYTES`], so that the view still fits in one message.
+const LINES: usize = 1001;
 /// How many of a prompt's candidates are sent at a time, unless the setting
 /// [`PAGE_SETTING`] says otherwise.
 pub const PAGE: usize = 10;
@@ -24,6 +29,8 @@ pub const PAGE: usize = 10;
 pub const PAGE_SETTING: &str = "candidate-rows";
 /// The most candidates sent at a time, whatever the setting says.
 pub const PAGE_MOST: usize = 100;
+/// The most keys said to follow a prefix.
+pub const HINTS: usize = 200;
 
 /// How many candidates a page of a prompt holds.
 fn page(editor: &Editor) -> usize {
@@ -74,21 +81,79 @@ pub fn style(editor: &Editor) -> Style {
     }
 }
 
-/// `seen` is the number of the last request taken from the client.
-pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
-    let state = editor.session(session)?;
-    let window = state.window();
+/// What each window of a view may hold.
+#[derive(Clone, Copy)]
+struct Share {
+    line_bytes: usize,
+    selections: usize,
+}
+
+impl Share {
+    fn of(session: &Session) -> Self {
+        // A window may show one line more than it has rows.
+        let lines: usize = session.windows().map(|window| window.rows + 1).sum();
+        Self {
+            line_bytes: LINE_BYTES * LINES / lines.max(LINES),
+            selections: SELECTIONS / session.windows().count(),
+        }
+    }
+}
+
+/// A session's windows as they are laid out, from this part of the layout down.
+fn tree(editor: &Editor, session: SessionId, layout: &Layout, share: Share) -> Option<Element> {
+    Some(match layout {
+        Layout::Window(id) => {
+            let state = editor.session(session)?;
+            let window = state.windows().find(|window| window.id == *id)?;
+            Element::Window(text_window(editor, session, window, share)?)
+        }
+        Layout::Split {
+            divide,
+            share: second_share,
+            first,
+            second,
+        } => {
+            let divide = match divide {
+                Divide::Below => BELOW,
+                Divide::Right => RIGHT,
+            };
+            Element::Node(Node {
+                kind: SPLIT.to_owned(),
+                version: 1,
+                attributes: BTreeMap::from([
+                    (DIVIDE.to_owned(), Value::Text(divide.to_owned())),
+                    (SHARE.to_owned(), Value::Integer(i64::from(*second_share))),
+                ]),
+                children: vec![
+                    tree(editor, session, first, share)?,
+                    tree(editor, session, second, share)?,
+                ],
+            })
+        }
+    })
+}
+
+/// What one of a session's windows shows.
+fn text_window(
+    editor: &Editor,
+    session: SessionId,
+    window: &Window,
+    share: Share,
+) -> Option<TextWindow> {
+    let focused = editor.session(session)?.window().id == window.id;
     let open = editor.buffer(window.buffer)?;
     let buffer = open.buffer();
     let text = buffer.text();
     let selection = buffer.selection(window.view)?;
     let head = selection.primary().head;
-    let first = editor.first_line(session)?;
-    let offset = editor.scroll_offset(session)?;
+    let first = editor.first_line_of(window)?;
+    let offset = window.offset();
     // A window that starts partway into a line reaches into one more.
     let last = (first + window.rows + usize::from(offset > 0)).min(text.line_count());
 
-    let lines: Vec<Line> = (first..last).map(|line| part(text, line, head)).collect();
+    let lines: Vec<Line> = (first..last)
+        .map(|line| part(text, line, head, share.line_bytes))
+        .collect();
     let shown = text.line_range(first).start..=text.line_range(last - 1).end;
     let at = |offset: usize| {
         let line = text.line_of(offset);
@@ -104,7 +169,7 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         .iter()
         .enumerate()
         .take_while(|(_, range)| range.start() <= *shown.end())
-        .take(SELECTIONS)
+        .take(share.selections)
         .map(|(index, range)| Selected {
             anchor: at(range.anchor),
             head: at(range.head),
@@ -112,10 +177,17 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         })
         .collect();
 
-    let search = editor.search(session);
+    // A search is the focused window's alone.
+    let search = editor.search(session).filter(|_| focused);
+    // What a search found is marked instead of links, which it may overlap.
+    let links = open.links().iter().filter(|_| search.is_none());
+    let links = links
+        .filter(|link| link.start <= *shown.end() && link.end >= *shown.start())
+        .map(|link| (link.clone(), LINK_FACE));
     let highlights = search
         .iter()
         .flat_map(|search| matches(search, &shown))
+        .chain(links)
         .map(|(found, face)| Highlight {
             start: at(found.start),
             end: at(found.end),
@@ -123,28 +195,47 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
         })
         .collect();
 
+    Some(TextWindow {
+        id: window.id.0,
+        rows: u32::try_from(window.rows).unwrap_or(u32::MAX),
+        buffer: window.buffer.0,
+        name: open.name().to_owned(),
+        modified: buffer.is_modified(),
+        revision: buffer.version().number(),
+        first_line: first as u64,
+        line_count: text.line_count() as u64,
+        lines,
+        cursor: at(head),
+        selections,
+        focused,
+        offset,
+        highlights,
+        modes: open
+            .modes()
+            .major
+            .iter()
+            .chain(&open.modes().minor)
+            .filter_map(|name| editor.modes().get(name))
+            .map(|mode| mode.title.clone())
+            .collect(),
+    })
+}
+
+/// `seen` is the number of the last request taken from the client.
+pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
+    let state = editor.session(session)?;
+    let root = tree(editor, session, state.layout(), Share::of(state))?;
+
     // The argument typed for the next command comes before the keys of its name.
     let argument = state.argument().map(|argument| argument.to_string());
     let keys: Vec<String> = argument
         .into_iter()
         .chain(state.pending_keys().iter().map(ToString::to_string))
         .collect();
+    let search = editor.search(session);
     Some(View {
         seen,
-        root: Element::Window(TextWindow {
-            buffer: window.buffer.0,
-            name: open.name().to_owned(),
-            modified: buffer.is_modified(),
-            revision: buffer.version().number(),
-            first_line: first as u64,
-            line_count: text.line_count() as u64,
-            lines,
-            cursor: at(head),
-            selections,
-            focused: true,
-            offset,
-            highlights,
-        }),
+        root,
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
         message: state.echo().map(str::to_owned),
@@ -155,8 +246,46 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64) -> Option<View> {
             .opening(session)
             .map(|path| path.display().to_string()),
         search: search.as_ref().map(search_view),
+        hints: editor
+            .continuations(session)
+            .into_iter()
+            .take(HINTS)
+            .map(|(key, command)| KeyHint {
+                key: key.to_string(),
+                command: command.map(str::to_owned),
+            })
+            .collect(),
+        menu: state.menu().map(menu_view),
+        documentation: editor
+            .hint(session)
+            .map(|(_, line)| line[..line.floor_char_boundary(LINE_BYTES)].to_owned()),
     })
 }
+
+fn menu_view(menu: &vyne_core::Menu) -> Menu {
+    let cut = |text: &str| text[..text.floor_char_boundary(LINE_BYTES)].to_owned();
+    Menu {
+        title: cut(&menu.title),
+        entries: menu
+            .entries
+            .iter()
+            .take(HINTS)
+            .map(|entry| {
+                let keys: Vec<String> = entry.keys.iter().map(ToString::to_string).collect();
+                MenuEntry {
+                    group: cut(&entry.group),
+                    keys: keys.join(" "),
+                    description: cut(&entry.description),
+                    value: cut(&entry.value),
+                    active: entry.active,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The face of what leads somewhere.
+const LINK_FACE: &str = "link";
 
 /// A search's matches that reach into what is shown, in order, each with its face.
 /// The current one takes the place of any it overlaps.
@@ -293,27 +422,34 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
             .map(|candidate| Candidate {
                 text: cut(&candidate.text),
                 note: cut(&candidate.note),
+                kind: cut(&candidate.kind),
+                key: cut(&candidate.key),
             })
             .collect(),
         first: first as u64,
         selected: prompt.selected().map(|selected| selected as u64),
         matches: prompt.matches() as u64,
         loading: prompt.is_loading(),
+        preview: prompt
+            .selected()
+            .and_then(|selected| prompt.candidates_from(selected).next())
+            .map(|candidate| cut(&candidate.preview))
+            .unwrap_or_default(),
     }
 }
 
 /// A line, or if it is very long a part of it: the one holding `head`, or else its
 /// beginning.
-fn part(text: &Text, line: usize, head: usize) -> Line {
+fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
     let range = text.line_range(line);
     let far = range.contains(&head) || head == range.end;
-    let start = if far && head - range.start >= LINE_BYTES {
-        text.floor_char_boundary(head - LINE_BYTES / 2)
+    let start = if far && head - range.start >= most {
+        text.floor_char_boundary(head - most / 2)
     } else {
         range.start
     };
-    let end = if range.end - start > LINE_BYTES {
-        text.floor_char_boundary(start + LINE_BYTES)
+    let end = if range.end - start > most {
+        text.floor_char_boundary(start + most)
     } else {
         range.end
     };
@@ -334,6 +470,8 @@ mod tests {
 
     fn window(name: &str, focused: bool) -> Element {
         Element::Window(TextWindow {
+            id: 0,
+            rows: 0,
             buffer: 0,
             name: name.to_owned(),
             modified: false,
@@ -346,6 +484,7 @@ mod tests {
             focused,
             offset: 0,
             highlights: Vec::new(),
+            modes: Vec::new(),
         })
     }
 
@@ -490,6 +629,9 @@ mod tests {
             opening: None,
             prompt: None,
             search: None,
+            hints: Vec::new(),
+            menu: None,
+            documentation: None,
         }));
         let bytes = encode(&message).unwrap();
         assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);

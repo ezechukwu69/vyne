@@ -5,9 +5,13 @@
 //!     cargo run --release -p vyne-server --example latency -- <scenario> [seconds]
 //!
 //! The scenarios are `quiet`, `acyclic` and `cyclic` (a second Scheme thread making
-//! that kind of garbage beside 100,000 live values) and `stalled` (a file read that
-//! never ends, and another session's command that never ends). Results are recorded in
+//! that kind of garbage beside 100,000 live values), `tasks` (three tasks making cyclic
+//! garbage beside the same values) and `stalled` (a file read that never ends, and
+//! another session's command that never ends). Results are recorded in
 //! `docs/decisions/0009-features-in-scheme.md`.
+//!
+//! The scenario `commands` instead times Vyne's own heavier commands, run one after
+//! another, to show how long they take and how long the collector holds them up.
 
 use std::error::Error;
 use std::os::unix::net::UnixStream;
@@ -61,6 +65,20 @@ const ACYCLIC: &str = r#"
 (define worker (spawn-native-thread background))
 "#;
 
+/// As many tasks as run at once, started by a key.
+const TASKS: &str = r#"
+(define (churn n)
+  (when (> n 0)
+    (let ([b (box n)]) (set-box! b b))
+    (churn (- n 1))))
+(define (background) (churn 10000) (background))
+(define-command "start-garbage" "measuring" "Start three tasks." "(start-garbage cx)"
+  (lambda (cx)
+    (for-each (lambda (n) (start-task! cx "garbage" "start-garbage" background))
+              (list 1 2 3))))
+(bind-key "C-j" "start-garbage")
+"#;
+
 /// A file of ten thousand lines, and one that never arrives.
 struct Files;
 
@@ -109,7 +127,8 @@ impl Typist {
                 ServerMessage::View(view) if view.seen >= seq && done(&view) => {
                     return Ok(started.elapsed());
                 }
-                ServerMessage::View(_) => {}
+                // Quitting a prompt says so.
+                ServerMessage::View(_) | ServerMessage::Message { .. } => {}
                 other => return Err(format!("{other:?}").into()),
             }
         }
@@ -135,15 +154,46 @@ fn report(scenario: &str, path: &str, mut times: Vec<Duration>) {
     );
 }
 
+/// Runs each of these over and over, timing the key that makes the command do its
+/// work: the list `M-x` offers, the page of keys, and a search of all help.
+fn commands(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
+    // Many large buffers, all of which a script is told of.
+    for number in 0..20 {
+        let open = Request::Open {
+            path: format!("/source{number}.scm"),
+        };
+        typist.send(open, |view| view.opening.is_none())?;
+    }
+    let (mut menu, mut keys, mut apropos) = (Vec::new(), Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        menu.push(typist.press("M-x")?);
+        typist.press("C-g")?;
+        typist.press("C-h")?;
+        keys.push(typist.press("b")?);
+        typist.press("q")?;
+        for key in ["C-h", "a", "m", "o", "d", "e"] {
+            typist.press(key)?;
+        }
+        apropos.push(typist.press("RET")?);
+        typist.press("q")?;
+    }
+    report("commands", "M-x", menu);
+    report("commands", "C-h b", keys);
+    report("commands", "C-h a", apropos);
+    std::process::exit(0);
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let scenario = args.next().ok_or("name a scenario")?;
     let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
     let background = match scenario.as_str() {
-        "quiet" | "stalled" => "",
+        "quiet" | "stalled" | "commands" => "",
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
-        _ => return Err("scenarios: quiet, acyclic, cyclic, stalled".into()),
+        "tasks" => TASKS,
+        _ => return Err("scenarios: quiet, acyclic, cyclic, tasks, stalled, commands".into()),
     };
     let server = Server::start(Options {
         files: Arc::new(Files),
@@ -153,9 +203,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut typist = Typist::new(&server)?;
     typist.send(Request::Resize { rows: 50 }, |_| true)?;
     let open = Request::Open {
-        path: "/source".into(),
+        // A Scheme file, so that each view also looks for a call to document.
+        path: "/source.scm".into(),
     };
     typist.send(open, |view| view.opening.is_none())?;
+    // Far enough in for that to have as much to read as it ever does.
+    typist.press("M->")?;
+
+    if scenario == "tasks" {
+        typist.press("C-j")?;
+    }
+    if scenario == "commands" {
+        return commands(&mut typist, seconds);
+    }
 
     let stalled = scenario == "stalled";
     // Held until the end, so that what they wait for stays under way.

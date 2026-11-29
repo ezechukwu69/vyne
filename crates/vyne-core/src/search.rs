@@ -12,6 +12,7 @@ use std::ops::Range;
 use crate::buffer::{Snapshot, Version, ViewId};
 use crate::editor::{BufferId, RequestId, SessionId};
 use crate::scan::{self, Case, Counted, Direction, Matcher, Scan, Syntax, Tally, has_capital};
+use crate::text::Text;
 
 /// The keymap whose keys apply during a search, before the global ones.
 pub const SEARCH_KEYS: &str = "isearch";
@@ -58,6 +59,39 @@ impl Query {
             Case::Smart => !has_capital(&self.text, self.syntax()),
             Case::Ignore => true,
             Case::Exact => false,
+        }
+    }
+}
+
+/// The first stretch of the text at or after `from` that holds `pattern`, as it is
+/// written, or a regular expression that matches it. Capitals count. Searching takes
+/// as long as the text and the pattern need: it is for threads that may wait.
+pub fn find_in(
+    text: &Text,
+    pattern: &str,
+    from: usize,
+    regex: bool,
+) -> Result<Option<Range<usize>>, String> {
+    let query = Query {
+        text: pattern.to_owned(),
+        regex,
+        case: Case::Exact,
+    };
+    let matcher = query.matcher()?;
+    let mut place = text.floor_char_boundary(from).into();
+    loop {
+        let step = scan::scan(
+            text,
+            &matcher,
+            place,
+            Direction::Forward,
+            BUDGET,
+            &mut || false,
+        );
+        match step {
+            Scan::Found(found) => return Ok(Some(found)),
+            Scan::NotFound | Scan::Cancelled => return Ok(None),
+            Scan::Exhausted { resume } => place = resume,
         }
     }
 }

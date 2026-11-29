@@ -1,23 +1,16 @@
 //! `vyne attach`: a client with no window, which does what lines of input say and
 //! prints what it is told. A terminal interface comes later (plan, M13).
 
-use std::fs::OpenOptions;
 use std::io::{self, BufRead, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use vyne_protocol::{
-    Attach, Capabilities, Client, ClientError, CloseReason, Element, Highlight, Request, Search,
-    ServerMessage, TextWindow, View,
+    Attach, Capabilities, Client, ClientError, CloseReason, Element, Highlight, Menu, Request,
+    Search, ServerMessage, TextWindow, View,
 };
-
-use crate::TAKEN;
 
 const HELP: &str = "\
 key KEYS      Press keys written as in Emacs, such as: key C-x C-s
@@ -27,12 +20,12 @@ open PATH     Show a file
 resize ROWS   Set how many lines the window shows
 scroll N [P]  Scroll N lines, up if negative, to start P 65536ths into a line
 show          Print the window
-detach        Disconnect and keep the session (as does the end of input)
+detach        Disconnect, as does the end of input
 end           End the session
 help          Print this";
 
-/// How long a server just started has to listen.
-const STARTING: Duration = Duration::from_secs(30);
+/// How long the server has to close a connection that asks to be detached.
+const CLOSING: Duration = Duration::from_secs(30);
 /// How long to wait for the effect of a line before reading the next, which may be
 /// the `key C-g` that is needed to get one.
 const EFFECT: Duration = Duration::from_secs(2);
@@ -76,6 +69,7 @@ fn read(line: &str, directory: &Path) -> Result<Line, String> {
             one(Request::Scroll {
                 lines: lines.parse().map_err(|_| number(lines))?,
                 offset: offset.parse().map_err(|_| number(offset))?,
+                window: None,
             })
         }
         ("show", "") => Ok(Line::Show),
@@ -111,6 +105,10 @@ fn window(window: &TextWindow) -> String {
         window.line_count,
         window.cursor.column,
     );
+    if !window.modes.is_empty() {
+        let modes: Vec<String> = window.modes.iter().map(|mode| printable(mode)).collect();
+        shown.push_str(&format!("  ({})", modes.join(", ")));
+    }
     if window.offset > 0 {
         let (part, line) = (window.offset, window.first_line + 1);
         shown.push_str(&format!(", from {part}/65536 into line {line}"));
@@ -196,6 +194,27 @@ fn search(search: &Search, highlights: &[Highlight]) -> String {
     shown
 }
 
+/// A menu as text: its title, then its entries under their headings, those set
+/// marked.
+fn printed(menu: &Menu) -> String {
+    let mut shown = printable(&menu.title);
+    let mut heading = None;
+    for entry in &menu.entries {
+        if heading != Some(&entry.group) {
+            heading = Some(&entry.group);
+            shown.push_str(&format!("\n  {}", printable(&entry.group)));
+        }
+        let mark = if entry.active { '*' } else { ' ' };
+        let keys = printable(&entry.keys);
+        let description = printable(&entry.description);
+        shown.push_str(&format!("\n  {mark} {keys}  {description}"));
+        if !entry.value.is_empty() {
+            shown.push_str(&format!(" ({})", printable(&entry.value)));
+        }
+    }
+    shown
+}
+
 /// The view, as text.
 fn screen(view: &View) -> String {
     let mut shown = element(&view.root);
@@ -227,10 +246,16 @@ fn screen(view: &View) -> String {
                 ' '
             };
             shown.push_str(&format!("\n{mark} {}", printable(&candidate.text)));
+            if !candidate.key.is_empty() {
+                shown.push_str(&format!(" ({})", printable(&candidate.key)));
+            }
             if !candidate.note.is_empty() {
                 shown.push_str(&format!("  -- {}", printable(&candidate.note)));
             }
         }
+    }
+    if let Some(menu) = &view.menu {
+        shown.push_str(&format!("\n{}", printed(menu)));
     }
     if let Some(found) = &view.search {
         let window = view.root.focused_window();
@@ -240,6 +265,8 @@ fn screen(view: &View) -> String {
     // The message area, below the windows.
     if let Some(message) = &view.message {
         shown.push_str(&format!("\n{}", printable(message)));
+    } else if let Some(line) = &view.documentation {
+        shown.push_str(&format!("\ndoc: {}", printable(line)));
     }
     shown
 }
@@ -255,67 +282,6 @@ pub(crate) fn printable(text: &str) -> String {
             }
         })
         .collect()
-}
-
-/// Connects to the server at `socket`, starting one if none is there.
-fn connect(socket: &Path) -> Result<UnixStream, String> {
-    let failed = |what: &str, error: io::Error| format!("{what}: {error}");
-    match vyne_server::connect(socket) {
-        Ok(stream) => return Ok(stream),
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) => {}
-        Err(error) => return Err(failed("cannot connect", error)),
-    }
-    // The server says what goes wrong here, once nobody sees its terminal. Its
-    // directory does not exist the first time, and the server must make it.
-    let log = socket.with_extension("log");
-    let log_file = socket
-        .parent()
-        .filter(|directory| directory.is_dir())
-        .and_then(|_| {
-            let mut options = OpenOptions::new();
-            options.create(true).append(true).mode(0o600);
-            options.open(&log).ok()
-        });
-    let mut server = std::env::current_exe()
-        .and_then(|vyne| {
-            Command::new(vyne)
-                .arg("server")
-                .arg("--socket")
-                .arg(socket)
-                .current_dir("/")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(log_file.map_or_else(Stdio::null, Stdio::from))
-                // So that interrupting this program leaves the server running.
-                .process_group(0)
-                .spawn()
-        })
-        .map_err(|e| failed("cannot start a server", e))?;
-    let deadline = Instant::now() + STARTING;
-    loop {
-        // Seen before connecting, so that no server is missed that this one made
-        // way for.
-        let gave_up = matches!(
-            server.try_wait(),
-            Ok(Some(status)) if status.code() != Some(TAKEN.into())
-        );
-        if let Ok(stream) = vyne_server::connect(socket) {
-            return Ok(stream);
-        }
-        if gave_up || Instant::now() > deadline {
-            let _ = server.kill();
-            return Err(format!(
-                "no server answered at {}; see {} or run `vyne server`",
-                socket.display(),
-                log.display()
-            ));
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// The lines of standard input, read by a thread so that waiting for them does not
@@ -403,8 +369,12 @@ pub fn attach(socket: &Path, session: Option<u64>, file: Option<PathBuf>) -> Res
     let directory = std::env::current_dir().map_err(|error| error.to_string())?;
     let file = file.map(|file| open(&directory.join(file))).transpose()?;
     let attach = session.map_or(Attach::New, Attach::Session);
-    let client = Client::greet(connect(socket)?, attach, capabilities())
-        .map_err(|error| error.to_string())?;
+    // A server, if one is needed, is this program run again.
+    let program =
+        std::env::current_exe().map_err(|error| format!("cannot start a server: {error}"))?;
+    let stream = vyne_server::connect_or_start(socket, &program)?;
+    let client =
+        Client::greet(stream, attach, capabilities()).map_err(|error| error.to_string())?;
     let mut out = io::stdout().lock();
     let say = |out: &mut dyn Write, text: &str| {
         writeln!(out, "{text}").map_err(|error| error.to_string())
@@ -457,7 +427,7 @@ pub fn attach(socket: &Path, session: Option<u64>, file: Option<PathBuf>) -> Res
         attached.send(Request::Detach)?;
         // Nothing but the connection closing settles this.
         attached.sent = u64::MAX;
-        attached.settle(STARTING, &mut out)?;
+        attached.settle(CLOSING, &mut out)?;
     }
     let how = match attached.closed {
         Some(CloseReason::Detached) => format!(
@@ -498,14 +468,16 @@ mod tests {
             sent("scroll -5"),
             [Request::Scroll {
                 lines: -5,
-                offset: 0
+                offset: 0,
+                window: None,
             }]
         );
         assert_eq!(
             sent("scroll 2 32768"),
             [Request::Scroll {
                 lines: 2,
-                offset: 32768
+                offset: 32768,
+                window: None,
             }]
         );
         assert_eq!(sent("detach"), [Request::Detach]);
@@ -533,6 +505,8 @@ mod tests {
         use vyne_protocol::{Line as Text, Node, Position};
         let window = |name: &str| {
             Element::Window(TextWindow {
+                id: 0,
+                rows: 0,
                 buffer: 0,
                 name: name.to_owned(),
                 modified: false,
@@ -549,6 +523,7 @@ mod tests {
                 focused: false,
                 offset: 0,
                 highlights: Vec::new(),
+                modes: Vec::new(),
             })
         };
         let node = |kind: &str, children| {
@@ -569,6 +544,30 @@ mod tests {
              a  line 1 of 1, column 0\n| in a\n\
              (cannot draw: bad\u{fffd})\n\
              b  line 1 of 1, column 0\n| in b"
+        );
+    }
+
+    #[test]
+    fn a_menu_is_printed_under_its_headings() {
+        use vyne_protocol::MenuEntry;
+        let entry = |group: &str, keys: &str, value: &str, active| MenuEntry {
+            group: group.into(),
+            keys: keys.into(),
+            description: format!("Does {keys}"),
+            value: value.into(),
+            active,
+        };
+        let menu = Menu {
+            title: "Greet\u{1b}".into(),
+            entries: vec![
+                entry("How", "- l", "loud", true),
+                entry("How", "g", "", false),
+                entry("Menu", "?", "", false),
+            ],
+        };
+        assert_eq!(
+            printed(&menu),
+            "Greet\u{fffd}\n  How\n  * - l  Does - l (loud)\n    g  Does g\n  Menu\n    ?  Does ?"
         );
     }
 

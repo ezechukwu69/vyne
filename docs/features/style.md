@@ -44,23 +44,33 @@ again, which undoes a user's changes, as it forgets their commands.
 ## Faces
 
 A face is a foreground, a background, and bold, italic and underline, each optional: what
-a face leaves out is that of the text beneath it. The names are the design's, with two Vyne
-adds for [searching](search.md), which the design has no colours for:
+a face leaves out is that of the text beneath it. The names are the design's, with three Vyne
+adds: two for [searching](search.md) and one for [help](help.md)'s links, which the design
+has no colours for:
 
 | Face | For | Colour |
 |---|---|---|
 | `isearch` | The current match | The design's `merge-theirs`, underlined |
 | `lazy-highlight` | The other matches near it | The design's `merge-ours` |
+| `link` | A name that leads to its help | The design's `info`, underlined |
 
-These two are the project owner's to accept or change. A view names them in a window's
+These three are the project owner's to accept or change. A view names them in a window's
 `highlights`. The other faces a client applies to what it draws as follows.
 
 | Drawn | Faces |
 |---|---|
 | A text window | `text` on `bg`; the cursor's line `current-line` |
 | Selections and the cursor | `selection`, `cursor` |
-| A prompt and its candidates | on `raised`, notes in `muted`, the chosen one `selection` |
+| A prompt and its candidates | on `menu`; what is asked in `prompt`; names in `text`, keys in `key`, notes in `subtle`; matches in `accent`; the chosen one on `menu-selected`, its note in `muted` |
+| Icons beside candidates | the face the [design](../design/design-scheme.md#command-menu) gives each kind |
+| What can follow a key | on `menu`: keys in `key`, `+prefix` in `keyword` |
+| The title bar | `muted` on `surface` |
 | The message area | `text` on `bg`, under a line of `border` |
+
+Vyne also added four faces for the command menu, when the owner asked for a new look for
+it, and put them in the design's colour table with the command menu's new layout. Their
+colours are Vyne's choice, and the owner's to accept or change: `menu`, `menu-selected`,
+`prompt` and `key`.
 
 `tests/style.rs` in `vyne-script` holds the themes to the design: every colour equal to
 its table, the two added faces equal to the colours above, and every contrast the design
@@ -75,7 +85,10 @@ held between 1 and 100. The rest are for clients.
 
 ## Limits
 
-- No client draws with a style yet. The command-line client declares none.
+- A theme without `menu`, `menu-selected`, `prompt` or `key` is drawn with `raised`,
+  `selection`, `accent` and `number` in their place.
+- The [graphical client](gui.md) draws with the style. The command-line client declares
+  none. Nothing yet draws a popup, so `popup-radius` is unused.
 - Themes and settings are one for the whole server, not per session.
 - At most 100 themes, 1,000 faces in each, 1,000 settings, names of 100 bytes and text
   of 1,000 bytes. These keep the message well under the frame limit.

@@ -342,6 +342,7 @@ fn quitting_gives_up_the_failure_first_and_then_the_search() {
     s.goto(21);
     s.send(Event::Scroll {
         session: A,
+        window: None,
         lines: 0,
         offset: 7,
     });

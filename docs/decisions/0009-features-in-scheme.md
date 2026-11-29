@@ -165,6 +165,47 @@ What they show:
   as it runs. This is not in the table and remains to be solved before M2's background
   scripts.
 
+After M2's modes, hooks and help (2026-11-29), each scenario was run once for 40 s on the
+same laptop, at a load average between 4 and 7. A script is now told of every command with
+its description, example and keys, 96 of them, and a second Scheme thread stands
+for a background script.
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| quiet | Rust helper | 6,930 | 0.99 ms | 4.08 ms | 10.84 ms | 16.59 ms | 1 |
+| quiet | Scheme | 6,930 | 1.34 ms | 4.82 ms | 10.82 ms | 25.46 ms | 2 |
+| acyclic | Rust helper | 11,580 | 0.24 ms | 0.37 ms | 2.14 ms | 4.01 ms | 0 |
+| acyclic | Scheme | 11,580 | 0.30 ms | 0.48 ms | 2.16 ms | 5.56 ms | 0 |
+| cyclic | Rust helper | 11,400 | 0.25 ms | 0.98 ms | 3.26 ms | 6.55 ms | 0 |
+| cyclic | Scheme | 11,400 | 0.30 ms | 1.54 ms | 5.32 ms | 29.15 ms | 1 |
+
+The 99th percentiles are within 0.2 ms of the earlier ones, so what a script is now told
+does not show.
+
+The scenario `commands` ran Vyne's heavier commands one after another for 60 s, with
+100,000 live values and no second thread, timing the key that makes each do its work:
+
+| Command | Runs | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|
+| `M-x`, listing the commands | 16,489 | 0.29 ms | 0.35 ms | 0.64 ms | 6.70 ms | 0 |
+| `C-h b`, the page of keys | 16,489 | 0.88 ms | 1.06 ms | 2.84 ms | 10.75 ms | 0 |
+| `C-h a`, searching all help | 16,489 | 1.78 ms | 2.14 ms | 3.78 ms | 8.34 ms | 0 |
+
+Any collector pause during these is inside those times, and none took one past the
+budget. The pauses were not timed by themselves, and memory was not measured. Run again
+after help's pages began to mark links, at a load average near 9, the 99th percentiles
+were 0.56 ms, 1.30 ms and 2.43 ms, and the longest 13.7 ms.
+
+With documentation at the cursor, which reads up to 4 KiB before it for each view, `quiet`
+and `cyclic` were run again for 40 s each with the cursor at the end of a Scheme file, at a
+load average between 3 and 7. The 99th percentiles were 3.72 and 4.65 ms quiet and 1.35
+and 1.57 ms beside the cyclic thread (Rust helper, then Scheme). One of 11,250 keys of
+that last run took 65 ms; no other took over 16 ms.
+
+After scripts were given the text of every buffer, `commands` was run again for 60 s with
+20 more buffers of 10,000 lines open: 99th percentiles of 0.58 ms, 1.30 ms and 2.53 ms,
+and none over 16 ms.
+
 After the mark and kill ring were added (2026-11-28), the quiet scenario was run four times
 for 60 s on that build and four on the one before, in turn, at a load average between 3 and
 7. Medians (1.39–1.67 ms) and 99th percentiles (4.1–5.1 ms) matched. Both builds had keys

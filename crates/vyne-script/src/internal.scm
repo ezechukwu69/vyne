@@ -32,6 +32,366 @@
             "Bind a key sequence in a keymap to the command of a name: see bind-key-in."
             "(%bind-key-in! \"minibuffer\" \"C-j\" \"minibuffer-accept\")")
 
+(%document! "%declare-mode!"
+            "internal"
+            "name title description major"
+            "Declare a mode to the core, a major one if major is true, without a command: see define-major-mode and define-minor-mode."
+            "(%declare-mode! \"focus-mode\" \"Focus\" \"Keep to the task.\" #f)")
+
+(%document! "%declare-mode-files!"
+            "internal"
+            "pattern mode"
+            "Give files that match a pattern a major mode: see file-mode!."
+            "(%declare-mode-files! \"*.conf\" \"text-mode\")")
+
+(%document! "%declare-hook!"
+            "internal"
+            "hook"
+            "Tell the core that something is to be run for a hook, which it otherwise would not ask for: see add-hook!."
+            "(%declare-hook! \"file-opened-hook\")")
+
+(%document! "%typed-command"
+            "internal"
+            "name"
+            "Return the key sequence that runs the command of a name by typing it after M-x."
+            "(%typed-command \"undo\")")
+
+(%document! "%define-mode"
+            "internal"
+            "name title description major"
+            "Declare a mode as %declare-mode! does: define-major-mode and define-minor-mode declare through it."
+            "(%define-mode \"focus-mode\" \"Focus\" \"Keep to the task.\" #f)")
+
+(%document! "%hooked"
+            "internal"
+            "hook"
+            "Return what has been added to a hook, as lists of a name and a procedure."
+            "(%hooked \"file-opened-hook\")")
+
+(%document! "%hooked-but"
+            "internal"
+            "hook name"
+            "Return what has been added to a hook under other names than this one."
+            "(%hooked-but \"file-opened-hook\" \"greet\")")
+
+(%document! "%run-hooks"
+            "internal"
+            "hooks context"
+            "Run each of these hooks with a command's context. The core asks for this when hooks are due."
+            "(%run-hooks (list \"file-opened-hook\") cx)")
+
+(%document! "%help-show"
+            "internal"
+            "cx text"
+            "Make the *help* buffer hold a text and display it, without keeping it among help's pages: see show-documentation!."
+            "(%help-show cx \"Help\")")
+
+(%document! "%indented"
+            "internal"
+            "text"
+            "Return a text with each line indented by two spaces."
+            "(%indented \"a\\nb\")")
+
+(%document! "%first-sentence"
+            "internal"
+            "text"
+            "Return a text up to the end of its first sentence."
+            "(%first-sentence \"One. Two.\")")
+
+(%document! "%command-page"
+            "internal"
+            "cx name"
+            "Return help's page about the command of a name, or #f if there is none."
+            "(%command-page cx \"undo\")")
+
+(%document! "%function-page"
+            "internal"
+            "name"
+            "Return help's page about the function of a name, or #f if it has no documentation."
+            "(%function-page \"replace!\")")
+
+(%document! "%describe-name"
+            "internal"
+            "cx name"
+            "Show help about the command and function of a name, or say that there is none."
+            "(%describe-name cx \"undo\")")
+
+(%document! "%help-candidate"
+            "internal"
+            "cx name"
+            "Return the candidate a help prompt offers for a name."
+            "(%help-candidate cx \"undo\")")
+
+(%document! "%help-names"
+            "internal"
+            "cx"
+            "Return the names of the commands and functions, each once, in order."
+            "(length (%help-names cx))")
+
+(%document! "%mentions?"
+            "internal"
+            "text part"
+            "Return whether a text holds another, whatever the case of letters."
+            "(%mentions? \"Undo\" \"undo\")")
+
+(%document! "%apropos-line"
+            "internal"
+            "name description"
+            "Return the lines apropos shows for a name."
+            "(%apropos-line \"undo\" \"Undo your latest change.\")")
+
+(%document! "%apropos"
+            "internal"
+            "cx part"
+            "Return the page of the commands and functions that mention a text."
+            "(%apropos cx \"undo\")")
+
+(%document! "%mode-lines"
+            "internal"
+            "cx name"
+            "Return the lines describe-mode shows for a mode."
+            "(%mode-lines cx \"text-mode\")")
+
+(%document! "%padded"
+            "internal"
+            "text width"
+            "Return a text with spaces after it up to a width."
+            "(%padded \"C-f\" 8)")
+
+(%document! "%written"
+            "internal"
+            "value"
+            "Return a setting's value as Scheme writes it."
+            "(%written \"bar\")")
+
+(%document! "%in-name?"
+            "internal"
+            "text"
+            "Return whether a character can be part of a name."
+            "(%in-name? \"a\")")
+
+(%document! "%name-start"
+            "internal"
+            "cx position limit"
+            "Return where the name that reaches a position starts, no further back than the limit."
+            "(%name-start cx (buffer-size cx) 0)")
+
+(%document! "%name-end"
+            "internal"
+            "cx position limit"
+            "Return where the name from a position ends, no further on than the limit."
+            "(%name-end cx 0 (buffer-size cx))")
+
+(%document! "%name-at-point"
+            "internal"
+            "cx"
+            "Return the name around the cursor or just before it, or an empty string."
+            "(%name-at-point cx)")
+
+(%document! "%describe-at-point"
+            "internal"
+            "cx"
+            "Show help about the name at the cursor, or say that there is none."
+            "(%describe-at-point cx)")
+
+(%document! "%ordered"
+            "internal"
+            "names"
+            "Return names in order, with those that begin with % after the rest."
+            "(%ordered (list \"%b\" \"a\"))")
+
+(%document! "%lines"
+            "internal"
+            "words line lines width"
+            "Return the lines given and the words after them, the line being made first, put in lines no longer than a width where the words allow."
+            "(%lines (list \"one\" \"two\") \"\" (list) 5)")
+
+(%document! "%filled"
+            "internal"
+            "text"
+            "Return a text broken into lines of help's width between its words."
+            "(%filled \"A long sentence.\")")
+
+(%document! "%check-keys"
+            "internal"
+            "keys"
+            "Return a key sequence written the one way keys are shown. One that cannot be read is an error."
+            "(%check-keys \"C-c u\")")
+
+(%document! "%make-entry"
+            "internal"
+            "kind keys description what"
+            "Return a menu entry, once its keys and description are in order."
+            "(%make-entry \"switch\" \"- v\" \"Say more\" \"verbose\")")
+
+(%document! "%joined"
+            "internal"
+            "parts"
+            "Return strings joined by tabs."
+            "(%joined (list \"a\" \"b\"))")
+
+(%document! "%parts"
+            "internal"
+            "text"
+            "Return what tabs separate in a string."
+            "(%parts \"a\")")
+
+(%document! "%entries-of"
+            "internal"
+            "name"
+            "Return the entries of the menu of a name, in order. A menu there is none of is an error."
+            "(%entries-of \"help-menu\")")
+
+(%document! "%value-of"
+            "internal"
+            "values name keys"
+            "Return the value set for a menu entry, or #f."
+            "(%value-of (list) \"help-menu\" \"- c\")")
+
+(%document! "%without-value"
+            "internal"
+            "values name keys"
+            "Return the values set without that of a menu entry."
+            "(%without-value (list) \"help-menu\" \"- c\")")
+
+(%document! "%argument"
+            "internal"
+            "values name entry"
+            "Return what a menu entry passes to actions, or #f if it is not set."
+            "(%argument (list) \"help-menu\" (car (%entries-of \"help-menu\")))")
+
+(%document! "%shown"
+            "internal"
+            "values name heading entry"
+            "Return a menu entry as %open-menu! takes it."
+            "(%shown (list) \"help-menu\" \"Describe\" (car (%entries-of \"help-menu\")))")
+
+(%document! "%menu-open"
+            "internal"
+            "cx command stack help values"
+            "Show the menu first in the stack, for a command to go on with."
+            "(%menu-open cx \"help-menu\" (list \"help-menu\") #f (list))")
+
+(%document! "%flag"
+            "internal"
+            "entry"
+            "Return a menu entry with its last part a string."
+            "(%flag (list \"Menu\" \"?\" \"Help\" \"\" #f))")
+
+(%document! "%entry-help"
+            "internal"
+            "entry"
+            "Return the line that says what a menu entry is."
+            "(%entry-help (car (%entries-of \"help-menu\")))")
+
+(%document! "%menu-choose"
+            "internal"
+            "cx command keys stack help values"
+            "Do what choosing the keys of an open menu does."
+            "(%menu-choose cx \"help-menu\" \"?\" (list \"help-menu\") #f (list))")
+
+(%document! "%menu-command"
+            "internal"
+            "cx name"
+            "Open the menu of a name, or go on with it after a choice or a value typed."
+            "(%menu-command cx \"help-menu\")")
+
+(%document! "%apropos-commands"
+            "internal"
+            "cx part"
+            "Return the page of the commands that mention a text."
+            "(%apropos-commands cx \"undo\")")
+
+(%document! "%runs"
+            "internal"
+            "name"
+            "Return a menu action's procedure that runs the command of a name."
+            "(%runs \"undo\")")
+
+(%document! "%check-apart"
+            "internal"
+            "entries"
+            "Report two menu entries whose keys are the same, or of which one starts the other, as an error."
+            "(%check-apart (%entries-of \"help-menu\"))")
+
+(%document! "%check-groups"
+            "internal"
+            "groups"
+            "Report entries of a menu's groups whose keys get in each other's way as an error."
+            "(%check-groups (list (list \"A\" (menu-switch \"- v\" \"Say more\" \"v\"))))")
+
+(%document! "%ask"
+            "internal"
+            "cx name reader values"
+            "Ask for the next argument of a command, keeping those typed."
+            "(%ask cx \"greet\" (read-text \"Name: \") (list))")
+
+(%document! "%read-value"
+            "internal"
+            "reader typed"
+            "Return what was typed as the value a reader is for, or #f if it is none."
+            "(%read-value (read-number \"Times: \") \"2\")")
+
+(%document! "%read-arguments"
+            "internal"
+            "cx name readers procedure"
+            "Ask for a command's arguments one after another, then call its procedure with them."
+            "(%read-arguments cx \"greet\" (list (read-text \"Name: \")) message!)")
+
+(%document! "%past-answers"
+            "internal"
+            "name"
+            "Return the answers given to a command's prompts, the latest first."
+            "(%past-answers \"find-file\")")
+
+(%document! "%remember-answer!"
+            "internal"
+            "name context"
+            "Keep the answer a command is given, if it is given one."
+            "(%remember-answer! \"find-file\" cx)")
+
+(%document! "%place"
+            "internal"
+            "past text"
+            "Return where a text is among past answers, counting from zero, or -1."
+            "(%place (list \"a\") \"a\")")
+
+(%document! "%recall!"
+            "internal"
+            "cx older"
+            "Put in a prompt's input the answer that many places older than the one it holds."
+            "(%recall! cx 1)")
+
+(%document! "%link"
+            "internal"
+            "name"
+            "Return a name marked to be shown as a link in a page of help."
+            "(%link \"undo\")")
+
+(%document! "%unmarked"
+            "internal"
+            "cx page"
+            "Return a page of help without its marks, and where its links are."
+            "(%unmarked cx (%link \"undo\"))")
+
+(%document! "%source-page"
+            "internal"
+            "name"
+            "Return the page that shows the source of a name, or #f if there is none."
+            "(%source-page \"display-buffer\")")
+
+(%document! "%declare-hint!"
+            "internal"
+            "mode name line"
+            "Tell the core the line to show for a name at the cursor in a mode: see documentation-source!."
+            "(%declare-hint! \"toml-mode\" \"version\" \"version: text\")")
+
+(%document! "%about-setting"
+            "internal"
+            "name"
+            "Return what help says a setting is."
+            "(%about-setting \"font-size\")")
+
 (%document! "%command"
             "internal"
             "name"
@@ -67,6 +427,144 @@
             "cx name"
             "The procedure display-buffer calls: %show-buffer! until set-display-buffer-function! replaces it."
             "(%display cx \"*scratch*\")")
+
+(%document! "%declare-display-rule!"
+            "internal"
+            "name kind value places size focus"
+            "Give the core a display rule: see display-rule!. A size of 0 is none."
+            "(%declare-display-rule! \"scratch\" \"name\" \"*scratch*\" (list \"this-window\") 0 #t)")
+
+(%document! "%remove-display-rule!"
+            "internal"
+            "name"
+            "Take a display rule from the core: see remove-display-rule!."
+            "(%remove-display-rule! \"scratch\")")
+
+(%document! "%predicates"
+            "internal"
+            ""
+            "The procedures of the display rules that match by one, by the rule's name."
+            "(hash-keys->list %predicates)")
+
+(%document! "%matching-rules"
+            "internal"
+            "cx name"
+            "Return the names of the display rules whose procedures match the buffer of a name."
+            "(%matching-rules cx \"*scratch*\")")
+
+(%document! "%next-style"
+            "internal"
+            "style"
+            "Return the way of matching that minibuffer-cycle-matching goes to after one."
+            "(%next-style \"words\")")
+
+(%document! "%task-work"
+            "internal"
+            ""
+            "The procedures of the waiting and running tasks, by number."
+            "(hash-keys->list %task-work)")
+
+(%document! "%workers"
+            "internal"
+            ""
+            "The threads that run tasks, by their numbers."
+            "(hash-keys->list %workers)")
+
+(%document! "%task-result"
+            "internal"
+            "value"
+            "Return what a task's procedure returned as the strings its command gets, or raise an error."
+            "(%task-result \"done\")")
+
+(%document! "%task-run"
+            "internal"
+            "id procedure"
+            "Run a task's procedure and report what it came to."
+            "(%task-run 0 (lambda () \"done\"))")
+
+(%document! "%task-work-loop"
+            "internal"
+            "worker"
+            "Run tasks as the worker of a number until told to end."
+            "(%task-work-loop 0)")
+
+(%document! "%task-clear-dead!"
+            "internal"
+            ""
+            "Forget the workers whose threads have ended, and report their tasks."
+            "(%task-clear-dead!)")
+
+(%document! "%task-fill!"
+            "internal"
+            ""
+            "Start workers until there are as many as are wanted."
+            "(%task-ids)")
+
+(%document! "%task-kept"
+            "internal"
+            ""
+            "Return the procedures of the tasks there still are."
+            "(%task-kept)")
+
+(%document! "%task-new!"
+            "internal"
+            "session name command"
+            "Number a new task: see start-task!."
+            "(%task-ids)")
+
+(%document! "%task-ready!"
+            "internal"
+            "id"
+            "Queue a task for a worker."
+            "(%task-ready! 0)")
+
+(%document! "%task-next!"
+            "internal"
+            "worker"
+            "Wait for the number of a worker's next task, or #f once the worker is to end."
+            "(%task-next! 0)")
+
+(%document! "%task-done!"
+            "internal"
+            "id result"
+            "Report what a task came to, as a list of strings."
+            "(%task-done! 0 (list))")
+
+(%document! "%task-failed!"
+            "internal"
+            "id error"
+            "Report that a task failed."
+            "(%task-failed! 0 \"no\")")
+
+(%document! "%task-cancel!"
+            "internal"
+            "id"
+            "Drop a task. Return #f if there is none, and otherwise the number of the worker running it, or 0."
+            "(%task-cancel! 0)")
+
+(%document! "%task-worker!"
+            "internal"
+            ""
+            "Return the number of a new worker, or #f if no more are wanted."
+            "(%task-ids)")
+
+(%document! "%task-lost!"
+            "internal"
+            "worker"
+            "Forget a worker whose thread has ended."
+            "(%task-lost! 0)")
+
+(%document! "%task-ids"
+            "internal"
+            ""
+            "Return the numbers of the waiting and running tasks."
+            "(%task-ids)")
+
+(%document! "%task-name"
+            "internal"
+            "id"
+            "Return a task's name, or #f."
+            "(%task-name 0)")
 
 (%document! "%define-theme!"
             "internal"
@@ -307,3 +805,45 @@
             "cx recase"
             "Change the text of the region with the procedure recase, or say that there is no region."
             "(%recase-region cx %upcase)")
+
+(%document! "%without"
+            "internal"
+            "name names"
+            "Return a list of names without those equal to name."
+            "(%without \"b\" (list \"a\" \"b\"))")
+
+(%document! "%first-of"
+            "internal"
+            "names count"
+            "Return the first count of a list, or all of it if it is shorter."
+            "(%first-of (list \"a\" \"b\") 1)")
+
+(%document! "%annotated"
+            "internal"
+            "cx command"
+            "Return the candidate M-x offers for a command, given as command-list gives it."
+            "(%annotated cx (list \"undo\" \"Undo.\"))")
+
+(%document! "%command-menu"
+            "internal"
+            "cx"
+            "Return the candidates M-x offers: the commands chosen lately first."
+            "(%command-menu cx)")
+
+(%document! "%scale-text!"
+            "internal"
+            "cx to"
+            "Set the text scale to a number of steps, held within bounds, and say what it is."
+            "(%scale-text! cx 0)")
+
+(%document! "%ask-buffer"
+            "internal"
+            "cx label command"
+            "Ask which buffer to show, offering the others first, and run the command of a name with the answer."
+            "(%ask-buffer cx \"Switch to buffer: \" \"switch-to-buffer\")")
+
+(%document! "%buffer-annotated"
+            "internal"
+            "cx name"
+            "Return the candidate offered for a buffer of this name."
+            "(%buffer-annotated cx \"*scratch*\")")

@@ -500,6 +500,7 @@ fn a_window_follows_its_cursor_and_scrolls_apart_from_it() {
         let session = A;
         e.handle(Event::Scroll {
             session,
+            window: None,
             lines,
             offset: 0,
         });
@@ -543,6 +544,7 @@ fn a_window_can_start_partway_into_a_line() {
     let scroll = |e: &mut Editor, lines, offset| {
         e.handle(Event::Scroll {
             session: A,
+            window: None,
             lines,
             offset,
         });
@@ -1147,6 +1149,7 @@ fn asked_for(call: &ScriptCall, rng: &mut Rng) -> ScriptOutcome {
     let listed = ["ab", "b", "a\u{e9}"].map(|text| Candidate {
         text: text.to_owned(),
         note: String::new(),
+        ..Default::default()
     });
     let action = match call.command.as_str() {
         // Told of a file in the way, or run to move there.
@@ -1300,6 +1303,7 @@ fn random_events_keep_the_state_sound() {
                             .map(|&(name, directory)| DirEntry {
                                 name: name.to_owned(),
                                 directory,
+                                ..DirEntry::default()
                             })
                             .collect())
                     };
@@ -1336,6 +1340,7 @@ fn random_events_keep_the_state_sound() {
                 }],
                 21 => vec![Event::Scroll {
                     session,
+                    window: None,
                     lines: rng.below(9) as i64 - 4,
                     offset: (rng.below(3) * 30_000) as u16,
                 }],
@@ -1662,6 +1667,7 @@ fn the_message_area_shows_the_latest_message_until_the_next_input() {
     });
     e.handle(Event::Scroll {
         session: A,
+        window: None,
         lines: 1,
         offset: 0,
     });
@@ -1773,6 +1779,7 @@ fn a_window_at_the_end_of_the_messages_follows_them_and_others_stay() {
     // A window scrolled away from its cursor is not pulled back.
     e.handle(Event::Scroll {
         session: B,
+        window: None,
         lines: 4,
         offset: 0,
     });

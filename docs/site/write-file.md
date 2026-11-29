@@ -1,6 +1,6 @@
 # Writing to another file
 
-**Vyne has no window yet.** This can be tried through the
+This can be tried in the [window](gui.md) or through the
 [command-line client](running.md).
 
 `C-x C-w` writes the buffer to a file you name. From then on the buffer belongs to that
@@ -11,7 +11,8 @@ which there is a new, empty `*scratch*`.
 ## Naming the file
 
 The [prompt](prompts.md#files) starts in the directory of the buffer's file, or in `/`.
-Type the rest of the path and press `RET`.
+Type the rest of the path and press `RET`, or type `~` to begin again from your
+[home directory](prompts.md#files).
 
 While names in the list match what you typed, `RET` chooses the selected one. To write the
 path exactly as typed, press `M-RET`. That includes pressing `RET` before typing a name,

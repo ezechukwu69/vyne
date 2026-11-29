@@ -212,29 +212,204 @@
 
 ;; Commands that ask something run again with the answer.
 
+;; The commands chosen in M-x, latest first, which it offers first.
+(define %recent-commands '())
+(define %recent-count 20)
+
+(define (%without name names)
+  (filter (lambda (other) (not (equal? other name))) names))
+
+(define (%first-of names count)
+  (if (or (null? names) (= count 0))
+      '()
+      (cons (car names) (%first-of (cdr names) (- count 1)))))
+
+(define (%indented text)
+  (string-append "  " (string-join (split-many text "\n") "\n  ")))
+
+;; A command with its category and description, shown as a command with the first of its
+;; keys.
+(define (%annotated cx command)
+  (define name (car command))
+  (define keys (command-keys cx name))
+  (define about (command-documentation cx name))
+  (define note
+    (if about
+        (string-append (list-ref about 1) ": " (car (cdr command)))
+        (car (cdr command))))
+  (list name note "command" (if (null? keys) "" (car keys))))
+
+;; The commands there are, those chosen lately first.
+(define (%command-menu cx)
+  (define commands (command-list cx))
+  (define recent
+    (filter (lambda (found) found)
+            (map (lambda (name) (assoc name commands)) %recent-commands)))
+  (define rest
+    (filter (lambda (command) (not (member (car command) %recent-commands))) commands))
+  (map (lambda (command) (%annotated cx command)) (append recent rest)))
+
 (define-command "execute-extended-command" "commands"
-  "Run a command chosen by name."
+  "Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first."
   "M-x"
   (lambda (cx)
     (define chosen (prompt-answer cx))
     (if chosen
-        (run-command! cx chosen)
-        (prompt! cx "M-x " "execute-extended-command" (command-list cx)))))
+        (begin
+          (set! %recent-commands
+                (%first-of (cons chosen (%without chosen %recent-commands)) %recent-count))
+          (run-command! cx chosen))
+        (prompt! cx "M-x " "execute-extended-command" (%command-menu cx)))))
 (bind-key "M-x" "execute-extended-command")
+
+;; Evaluating Scheme as the editor runs (docs/features/configuration.md).
+
+(define-command "eval-expression" "scheme"
+  "Evaluate Scheme typed in a prompt, and show its value. The code may use cx to work on the buffer."
+  "M-: 7 RET"
+  (lambda (cx)
+    (define code (prompt-answer cx))
+    (if code
+        (evaluate! cx code)
+        (prompt-text! cx "Eval: " "eval-expression" ""))))
+(bind-key "M-:" "eval-expression")
+
+(define-command "eval-buffer" "scheme"
+  "Evaluate the whole buffer as Scheme, such as the init file after changing it."
+  "C-c C-b"
+  (lambda (cx)
+    (evaluate! cx (buffer-substring cx 0 (buffer-size cx)))))
+(bind-key "C-c C-b" "eval-buffer")
+
+(define-command "eval-region" "scheme"
+  "Evaluate the selected text as Scheme."
+  "7 C-x h C-c C-r"
+  (lambda (cx)
+    (define range (list-ref (selections cx) (primary-selection cx)))
+    (define anchor (car range))
+    (define head (car (cdr range)))
+    (if (= anchor head)
+        (message! cx "Nothing is selected")
+        (evaluate! cx (buffer-substring cx (min anchor head) (max anchor head))))))
+(bind-key "C-c C-r" "eval-region")
+
+;; Showing text larger or smaller. Each step is a tenth.
+(define %text-scale-limit 10)
+
+(define (%scale-text! cx to)
+  (define step (max (- %text-scale-limit) (min %text-scale-limit to)))
+  (set-setting! "text-scale" step)
+  (message! cx (if (= step 0)
+                   "Text size as set"
+                   (string-append "Text scale " (if (> step 0) "+" "") (number->string step)))))
+
+(define-command "text-scale-increase" "appearance"
+  "Show text a step larger, in every window of this server."
+  "C-x C-="
+  (lambda (cx) (%scale-text! cx (+ (setting "text-scale") 1))))
+(bind-key "C-x C-=" "text-scale-increase")
+(bind-key "C-x C-+" "text-scale-increase")
+
+(define-command "text-scale-decrease" "appearance"
+  "Show text a step smaller, in every window of this server."
+  "C-x C--"
+  (lambda (cx) (%scale-text! cx (- (setting "text-scale") 1))))
+(bind-key "C-x C--" "text-scale-decrease")
+
+(define-command "text-scale-reset" "appearance"
+  "Show text at the size set."
+  "C-x C-0"
+  (lambda (cx) (%scale-text! cx 0)))
+(bind-key "C-x C-0" "text-scale-reset")
+
+;; A buffer's name beside whether it has unsaved changes and the file it is of.
+(define (%buffer-annotated cx name)
+  (define id (buffer-id cx name))
+  (define file (buffer-file cx id))
+  (list name
+        (string-append (if (and file (buffer-modified? cx id)) "● " "") (if file file ""))
+        "buffer"))
+
+(define (%ask-buffer cx label command)
+  (define here (buffer-name cx))
+  ;; The others first, so that RET alone goes to another buffer.
+  (prompt! cx label command
+           (map (lambda (name) (%buffer-annotated cx name))
+                (append (filter (lambda (name) (not (equal? name here))) (buffer-names cx))
+                        (list here)))))
 
 (define-command "switch-to-buffer" "buffers"
   "Show a buffer chosen by name."
   "C-x b RET"
   (lambda (cx)
     (define chosen (prompt-answer cx))
-    (define here (buffer-name cx))
     (if chosen
         (display-buffer cx chosen)
-        ;; The others first, so that RET alone goes to another buffer.
-        (prompt! cx "Switch to buffer: " "switch-to-buffer"
-                 (append (filter (lambda (name) (not (equal? name here))) (buffer-names cx))
-                         (list here))))))
+        (%ask-buffer cx "Switch to buffer: " "switch-to-buffer"))))
 (bind-key "C-x b" "switch-to-buffer")
+
+;; Windows (docs/features/windows.md).
+
+(define-command "split-window-below" "windows"
+  "Split the window in two, one above the other."
+  "C-x 2"
+  (lambda (cx) (split-window! cx "below")))
+(bind-key "C-x 2" "split-window-below")
+
+(define-command "split-window-right" "windows"
+  "Split the window in two, side by side."
+  "C-x 3"
+  (lambda (cx) (split-window! cx "right")))
+(bind-key "C-x 3" "split-window-right")
+
+(define-command "other-window" "windows"
+  "Move the keyboard to the next window, or as many windows on as the argument says."
+  "C-x 3 C-x o"
+  (lambda (cx) (other-window! cx (or (prefix-argument cx) 1))))
+(bind-key "C-x o" "other-window")
+
+(define-command "delete-window" "windows"
+  "Close this window, giving its room to its neighbour."
+  "C-x 3 C-x 0"
+  (lambda (cx) (delete-window! cx)))
+(bind-key "C-x 0" "delete-window")
+
+(define-command "delete-other-windows" "windows"
+  "Close every window but this one."
+  "C-x 1"
+  (lambda (cx) (delete-other-windows! cx)))
+(bind-key "C-x 1" "delete-other-windows")
+
+(define-command "quit-window" "windows"
+  "Put away what this window shows: close a window made for it, or show what it showed before."
+  "C-x 3 C-x 4 q"
+  (lambda (cx) (quit-window! cx)))
+(bind-key "C-x 4 q" "quit-window")
+
+(define-command "switch-to-buffer-other-window" "windows"
+  "Show a buffer chosen by name in another window, and move the keyboard there."
+  "C-x 4 b RET"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [chosen (use-other-window! cx)
+              (display-buffer cx chosen)]
+      [else (%ask-buffer cx "Switch to buffer in other window: "
+                         "switch-to-buffer-other-window")])))
+(bind-key "C-x 4 b" "switch-to-buffer-other-window")
+
+(define-command "find-file-other-window" "windows"
+  "Show a file chosen by its path in another window, and move the keyboard there."
+  "C-x 4 C-f C-g"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (cond
+      [chosen (use-other-window! cx)
+              (open-file! cx chosen)]
+      [else (prompt-file! cx "Find file in other window: " "find-file-other-window"
+                          (buffer-directory cx))])))
+(bind-key "C-x 4 C-f" "find-file-other-window")
+(bind-key "C-x 4 f" "find-file-other-window")
 
 ;; Killing buffers and saving several (docs/features/buffers.md). A question keeps
 ;; the numbers of the buffers it is about, since another user may meanwhile kill one
@@ -364,10 +539,84 @@
 (bind-key-in "minibuffer" "C-p" "minibuffer-previous-candidate")
 (bind-key-in "minibuffer" "<up>" "minibuffer-previous-candidate")
 
+;; What had been typed to each command's prompt before an earlier answer took its place.
+(define %typed (hash))
+
+(define (%place past text)
+  (let loop ([past past] [at 0])
+    (cond [(null? past) -1]
+          [(equal? (car past) text) at]
+          [else (loop (cdr past) (+ at 1))])))
+
+;; Puts in the input the answer that many places older than the one it holds.
+(define (%recall! cx older)
+  (define name (prompt-command cx))
+  (if name
+      (let* ([past (%past-answers name)]
+             [input (buffer-substring cx 0 (buffer-size cx))]
+             [at (%place past input)]
+             [to (+ at older)])
+        (when (= at -1)
+          (set! %typed (hash-insert %typed name input)))
+        (cond [(>= to (length past)) (message! cx "No older answer")]
+              [(< to -1) (message! cx "No newer answer")]
+              [else
+               (replace! cx 0 (buffer-size cx)
+                         (if (= to -1)
+                             (or (hash-try-get %typed name) "")
+                             (list-ref past to)))]))
+      (message! cx "Not in a prompt")))
+
+(define-command "minibuffer-previous-answer" "prompts"
+  "Replace the input with the answer given before it to the same command."
+  "M-x b e g i n n i n g - o f - b u f f e r RET M-x M-p C-g"
+  (lambda (cx) (%recall! cx 1)))
+(bind-key-in "minibuffer" "M-p" "minibuffer-previous-answer")
+
+(define-command "minibuffer-next-answer" "prompts"
+  "Replace an earlier answer in the input with the one given after it, or with what had been typed."
+  "M-x b e g i n n i n g - o f - b u f f e r RET M-x M-p M-n C-g"
+  (lambda (cx) (%recall! cx -1)))
+(bind-key-in "minibuffer" "M-n" "minibuffer-next-answer")
+
 (%in-prompt "minibuffer-insert-candidate"
   "Make the input the selected candidate."
   "C-x b TAB C-g")
 (bind-key-in "minibuffer" "TAB" "minibuffer-insert-candidate")
+
+;; The next way of matching after one.
+(define (%next-style style)
+  (let loop ([styles (list "words" "prefix" "substring" "regexp" "flex" "words")])
+    (if (equal? (car styles) style)
+        (car (cdr styles))
+        (loop (cdr styles)))))
+
+(define-command "minibuffer-cycle-matching" "prompts"
+  "Match the input in the next way: words, prefix, substring, regexp, then flex."
+  "C-x b C-c C-s C-g"
+  (lambda (cx)
+    (define style (matching-style cx))
+    (cond
+      [style (define next (%next-style style))
+             (set-matching-style! cx next)
+             (message! cx (string-append "Matching: " next))]
+      [else (message! cx "Not in a prompt")])))
+(bind-key-in "minibuffer" "C-c C-s" "minibuffer-cycle-matching")
+
+(define-command "minibuffer-export" "prompts"
+  "Close the prompt and show the candidates that match in a buffer, one to a line."
+  "C-x b C-c C-e"
+  (lambda (cx)
+    (define offered (prompt-candidates cx))
+    (cond
+      [offered (set-buffer-text! cx "*candidates*"
+                                 (apply string-append
+                                        (map (lambda (line) (string-append line "\n"))
+                                             offered)))
+               (close-prompt! cx)
+               (display-buffer cx "*candidates*")]
+      [else (message! cx "Not in a prompt")])))
+(bind-key-in "minibuffer" "C-c C-e" "minibuffer-export")
 
 ;; The mark and the kill ring. The region is what is selected, or else what lies
 ;; between each cursor and its mark.
@@ -875,7 +1124,7 @@
 (bind-key "C-g" "keyboard-quit")
 
 (define-command "save-buffers-kill-client" "session"
-  "Disconnect this client. The server keeps running."
+  "Disconnect this client. The server then quits, unless it is kept or others are connected."
   "C-x C-c"
   (lambda (cx) (disconnect! cx)))
 (bind-key "C-x C-c" "save-buffers-kill-client")
@@ -939,3 +1188,14 @@
   "Search for the string searched for after this one."
   "a SPC b M-< C-s a RET C-s b RET M-< C-s M-p M-p M-n RET")
 (bind-key-in "isearch" "M-n" "isearch-ring-advance")
+
+;; Modes. Keys of a mode are bound in the keymap of its name.
+
+(define-major-mode "fundamental-mode" "Fundamental"
+  "Edit this buffer with no language in mind." (list "*"))
+(define-major-mode "text-mode" "Text" "Edit this buffer as plain text."
+  (list "*.txt" "*.md"))
+(define-major-mode "scheme-mode" "Scheme" "Edit this buffer as Scheme."
+  (list "*.scm" "*scratch*"))
+(define-major-mode "rust-mode" "Rust" "Edit this buffer as Rust." (list "*.rs"))
+(bind-key-in "scheme-mode" "C-c C-c" "eval-buffer")

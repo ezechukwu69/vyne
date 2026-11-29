@@ -8,9 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use vyne_protocol::{Attach, Capabilities, Client, CloseReason, Request, ServerMessage};
-use vyne_server::{
-    Options, Recovery, Server, claim, connect, default_recovery_directory, default_socket,
-};
+use vyne_server::{connect, default_socket};
 
 const USAGE: &str = "\
 usage: vyne server [--socket PATH]
@@ -30,12 +28,6 @@ under VYNE_STATE_DIR, or XDG_STATE_HOME, or ~/.local/state/vyne.";
 
 /// How long a server has to stop.
 const PATIENCE: Duration = Duration::from_secs(60);
-
-/// How often a server copies unsaved text, so that a crash loses no more than this.
-const COPIES: Duration = Duration::from_secs(5);
-
-/// The exit code of a server that finds another has its socket.
-const TAKEN: u8 = 3;
 
 /// Why a command failed, and the exit code that says so.
 struct Failure {
@@ -94,32 +86,13 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
 }
 
 fn serve(socket: &Path) -> Result<(), Failure> {
-    let claim = claim(socket).map_err(|error| Failure {
+    vyne_server::serve(socket).map_err(|error| Failure {
         code: match error.kind() {
-            io::ErrorKind::AddrInUse => TAKEN,
+            io::ErrorKind::AddrInUse => vyne_server::TAKEN,
             _ => 1,
         },
         why: error.to_string(),
-    })?;
-    let recovery = default_recovery_directory().map(|directory| Recovery {
-        directory,
-        every: COPIES,
-    });
-    if recovery.is_none() {
-        eprintln!("vyne: no home directory, so unsaved text is not copied for recovery");
-    }
-    let options = Options {
-        recovery,
-        ..Options::default()
-    };
-    let server = Server::start(options).map_err(|error| error.to_string())?;
-    let listening = claim
-        .listen(server.connector())
-        .map_err(|error| error.to_string())?;
-    eprintln!("vyne: listening on {}", socket.display());
-    let stopped = server.wait().map_err(|error| error.to_string());
-    drop(listening);
-    Ok(stopped?)
+    })
 }
 
 fn stop(socket: &Path, force: bool) -> Result<(), String> {

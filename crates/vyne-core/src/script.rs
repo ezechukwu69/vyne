@@ -5,16 +5,21 @@
 //! the answer comes back as [`Event::ScriptDone`](crate::Event), so that replaying
 //! events needs no script.
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::argument::Argument;
 use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
+use crate::editor::WindowAction;
 use crate::editor::{BufferId, SessionId};
 use crate::format::FileFormat;
+use crate::key::Key;
 use crate::kill::{Join, Kill};
-use crate::prompt::{Choice, PromptRequest, PromptSnapshot};
+use crate::modes::BufferModes;
+use crate::prompt::{Choice, Matching, PromptRequest, PromptSnapshot};
 use crate::selection::Selection;
+use crate::text::Text;
 
 /// Matches a script that was asked for with its outcome. Never used twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,8 +44,21 @@ pub struct ScriptCall {
     pub selection: Selection,
     /// The names of the open buffers, oldest first.
     pub buffers: Vec<String>,
-    /// The commands a user may be offered, by name, each with its description.
-    pub commands: Vec<(String, String)>,
+    /// The commands a user may be offered, by name.
+    pub commands: Vec<Offered>,
+    /// The commands there are besides, by name, for help to describe.
+    pub others: Vec<Offered>,
+    /// Scheme to evaluate in place of calling the command's procedure: see
+    /// [`Action::Evaluate`].
+    pub code: Option<String>,
+    /// The hooks to run in place of calling the command's procedure, if the call is
+    /// to run hooks.
+    pub hooks: Vec<String>,
+    /// The name of the function whose call is being typed at the cursor, if one that
+    /// has a line to show.
+    pub called: Option<String>,
+    /// The modes on in the buffer.
+    pub modes: BufferModes,
     /// What the user answered, if the command is run to receive a prompt's answer.
     pub answer: Option<String>,
     /// What the command is told about why it runs: the strings the prompt it answers
@@ -64,6 +82,17 @@ pub struct ScriptCall {
     pub rows: usize,
 }
 
+/// What a script is told of a command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub example: String,
+    /// The key sequences that run it in the buffer, in a fixed order.
+    pub keys: Vec<String>,
+}
+
 /// What a command is told of one of the open buffers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BufferState {
@@ -74,6 +103,8 @@ pub struct BufferState {
     pub modified: bool,
     /// How many changes its text has had.
     pub version: u64,
+    /// Its text as it was when the command began.
+    pub text: Text,
 }
 
 /// What a command did that the next one may build on.
@@ -144,6 +175,38 @@ pub enum Action {
     Open(String),
     /// Run this command next.
     Run(String),
+    /// Evaluate this Scheme next, in the buffer the command was run in, as a call
+    /// that the session waits for and `C-g` stops.
+    Evaluate(String),
+    /// Make the buffer of this name, which only the editor changes, hold this text,
+    /// with every cursor in it at the start. It is made if there is none, and not
+    /// shown. `links` are the stretches of the text, in order and in bytes, to be
+    /// shown as leading somewhere.
+    SetText {
+        name: String,
+        text: String,
+        links: Vec<Range<usize>>,
+    },
+    /// Show the buffer the window showed before this one, if there is one.
+    ShowPrevious,
+    /// Divide, close or move between the session's windows.
+    Window(WindowAction),
+    /// Close the prompt the command ran in, unanswered.
+    ClosePrompt,
+    /// Match the input of the prompt in this way.
+    SetMatching(Matching),
+    /// The display rules whose procedures matched the buffer the command is showing.
+    Matched(Vec<String>),
+    /// Show a menu, whose keys take what is typed until one of them is chosen.
+    Menu(Box<Menu>),
+    /// Give the next key sequence typed to this command, as the strings it is told
+    /// of: the keys, and the command they would have run or an empty string.
+    ReadKey(String),
+    /// Edit the buffer in this major mode.
+    SetMajorMode(String),
+    /// Turn a minor mode on or off in the buffer, or without `on` the other way
+    /// round from how it is.
+    SetMinorMode { name: String, on: Option<bool> },
     /// Keep text that was removed, a piece for each cursor.
     Kill { pieces: Vec<String>, join: Join },
     /// Keep a copy of text, as a kill of its own that more killing does not join.
@@ -165,6 +228,31 @@ pub enum Action {
     /// Answer the prompt the command ran in, after all else it did to it: with the
     /// selected candidate, or with the input as it is.
     Accept { input: bool },
+}
+
+/// A menu a script has the session shown: keys, each with what it does. What they
+/// mean is the script's affair. Choosing one closes the menu and runs `command`,
+/// whose data is then the key and `data`; the command shows the menu again if it is
+/// to stay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Menu {
+    pub title: String,
+    pub command: String,
+    pub entries: Vec<MenuEntry>,
+    pub data: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuEntry {
+    /// The heading it is listed under.
+    pub group: String,
+    /// The key sequence that chooses it.
+    pub keys: Vec<Key>,
+    pub description: String,
+    /// What it stands for or holds, shown after the description, if anything.
+    pub value: String,
+    /// Whether it is set, such as a switch that is on.
+    pub active: bool,
 }
 
 /// A command as a script declares it.

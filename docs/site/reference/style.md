@@ -32,6 +32,20 @@ Example:
         (list "bg" "background" "#000000")))
 ```
 
+## `document-setting!`
+
+```scheme
+(document-setting! name description)
+```
+
+Say what a setting is, for help, in place of anything said of it before. An empty description is an error.
+
+Example:
+
+```scheme
+(document-setting! "font-size" "The size of the text, in pixels.")
+```
+
 ## `set-setting!`
 
 ```scheme
@@ -58,4 +72,18 @@ Example:
 
 ```scheme
 (setting "font-size")
+```
+
+## `setting-documentation`
+
+```scheme
+(setting-documentation name)
+```
+
+Return what document-setting! said of a setting, or #f.
+
+Example:
+
+```scheme
+(setting-documentation "font-size")
 ```

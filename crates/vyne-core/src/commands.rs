@@ -9,6 +9,7 @@ use crate::command::{CommandError, CommandFn};
 use crate::editor::{self, Context, Effect, SELF_INSERT, Then};
 use crate::history::Author;
 use crate::key::KeyCode;
+use crate::prompt;
 use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
 use crate::text::Text;
@@ -252,6 +253,21 @@ fn self_insert(context: &mut Context<'_>) -> Result<(), CommandError> {
         return Err(CommandError("there is nothing to insert".to_owned()));
     };
     let text = editor::as_stored(input, context.buffer().format());
+    // Given an argument, even 1, `~` is only itself: the way to type one in a name.
+    if context.argument.is_none()
+        && let Some(home) = context.home
+    {
+        let before = context.buffer().text().to_string();
+        let length = before.len();
+        if let Some(path) = prompt::from_home(&text, home) {
+            return replace(context, std::iter::once(0..length).collect(), 0, &path);
+        }
+        // Whoever types `~/` out of habit already has the slash.
+        let end = Selection::cursor(length);
+        if text == "/" && before == home && context.selection() == end {
+            return Ok(());
+        }
+    }
     insert_times(context, &text)
 }
 

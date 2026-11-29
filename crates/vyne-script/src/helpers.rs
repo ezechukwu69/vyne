@@ -55,6 +55,18 @@ helpers! {
     Context::buffer_modified => "buffer-modified?", "buffers", "cx id",
         "Return whether the buffer of a number had changes not saved when the command began, or #f if it is not open. A buffer without a file counts as changed once typed in.",
         "(buffer-modified? cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_size_of => "buffer-size-of", "buffers", "cx id",
+        "Return the length in bytes of the text of the buffer of a number, as it was when the command began, or #f if it was not open.",
+        "(buffer-size-of cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_substring_of => "buffer-substring-of", "buffers", "cx id start end",
+        "Return the text between two positions of the buffer of a number, as it was when the command began, or #f if it was not open. Positions count bytes from zero; ones outside the text or inside a character are an error.",
+        "(buffer-substring-of cx (buffer-id cx \"*scratch*\") 0 0)";
+    Context::search_text => "search-text", "searching", "cx id text from",
+        "Return where a text first is, at or after a position, in the buffer of a number as it was when the command began, as a list of its start and end, or #f if it is not found. Capitals count. For the buffer shown, give (buffer-id cx (buffer-name cx)).",
+        "(search-text cx (buffer-id cx (buffer-name cx)) \"TODO\" 0)";
+    Context::search_regexp => "search-regexp", "searching", "cx id pattern from",
+        "As search-text, for the first stretch that a regular expression matches. A pattern that cannot be read is an error.",
+        "(search-regexp cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" 0)";
     Context::buffer_version => "buffer-version", "buffers", "cx id",
         "Return how many changes the text of the buffer of a number had when the command began, or #f if it is not open.",
         "(buffer-version cx (buffer-id cx \"*scratch*\"))";
@@ -125,7 +137,7 @@ helpers! {
         "Remove the text an earlier run kept for the buffer's file.",
         "(discard-recovery! cx)";
     Context::prompt => "%prompt!", "internal", "cx label command candidates",
-        "Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.",
+        "Ask the user to choose among candidates, each a list of a text and then perhaps a note, a kind and a key. See prompt!.",
         "(%prompt! cx \"Colour: \" \"pick-colour\" (list (list \"red\")))";
     Context::prompt_text => "prompt-text!", "prompts", "cx label command initial",
         "Ask the user for any text, beginning with an input that may be empty. The command named is then run, and prompt-answer gives it what was entered.",
@@ -142,6 +154,9 @@ helpers! {
     Context::prompt_answer => "prompt-answer", "prompts", "cx",
         "Return what the user answered if the command was run to receive the answer to a prompt, and #f otherwise.",
         "(prompt-answer cx)";
+    Context::prompt_command => "prompt-command", "prompts", "cx",
+        "Return the name of the command that gets the answer of the prompt the command was run in, or #f if it was not run in a prompt.",
+        "(prompt-command cx)";
     Context::prompt_candidates => "prompt-candidates", "prompts", "cx",
         "Return the candidates that matched the input of the prompt the command was run in, best first, each as the string that accepting it would answer with: in a file prompt it begins with the directory, and a directory ends with /. The list is empty if nothing matches, if the prompt is for text, and while a directory is being listed. Return #f if the command was not run in a prompt. Like all a command reads, this is what there was when it began.",
         "(let ([offered (prompt-candidates cx)])\n  (if offered (message! cx (number->string (length offered))) #f))";
@@ -157,8 +172,20 @@ helpers! {
     Context::accept_input => "accept-input!", "prompts", "cx",
         "Answer the prompt the command was run in with its input as it is, whatever is selected, as minibuffer-accept-input does, after the command's edits and its other requests. A prompt that requires one of its candidates says No match unless the input is one. Of this and accept-candidate!, the last asked counts. Running outside a prompt is an error.",
         "(if (prompt-candidates cx) (accept-input! cx) #f)";
+    Context::session => "%session", "internal", "cx",
+        "Return the number of the session the command was run in.",
+        "(%session cx)";
+    Context::close_prompt => "close-prompt!", "prompts", "cx",
+        "Close the prompt the command was run in without answering it, after the command's edits and its other requests, such as showing a buffer. Of this, accept-candidate! and accept-input!, the last asked counts. Running outside a prompt is an error.",
+        "(if (prompt-candidates cx) (close-prompt! cx) #f)";
+    Context::matching_style => "matching-style", "prompts", "cx",
+        "Return how the input of the prompt the command was run in is matched: words, prefix, substring, regexp or flex. Return #f if the command was not run in a prompt.",
+        "(matching-style cx)";
+    Context::set_matching_style => "set-matching-style!", "prompts", "cx name",
+        "Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp or flex (the characters in order, with any between). It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.",
+        "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-matching-style! cx \"flex\"))";
     Context::command_data => "command-data", "prompts", "cx",
-        "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer, or the path in the way, for a command that write-file! runs. Otherwise the list is empty.",
+        "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer; the path in the way, for a command that write-file! runs; or what a task came to, for the command start-task! names. Otherwise the list is empty.",
         "(command-data cx)";
     Context::keep_with_prompt => "%prompt-keep!", "internal", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
@@ -172,6 +199,15 @@ helpers! {
     Context::commands => "command-list", "commands", "cx",
         "Return the commands offered to users, each as a list of its name and description.",
         "(message! cx (car (car (command-list cx))))";
+    Context::command_keys => "command-keys", "commands", "cx name",
+        "Return the key sequences that run a command offered to users, as the global keys were when the command began, in a fixed order. The list is empty if none do, or there is no such command.",
+        "(command-keys cx \"undo\")";
+    Context::command_category => "command-category", "commands", "cx name",
+        "Return the category of a command offered to users, or #f if there is no such command.",
+        "(command-category cx \"undo\")";
+    Context::evaluate => "evaluate!", "commands", "cx code",
+        "Evaluate a string of Scheme after this command, in the same buffer. The code may use cx, which is then the context of the evaluation, to change the buffer. The value of its last expression is shown in the message area, or Evaluated if it has none, and an error is shown there too. The user's keys wait for it, and C-g stops it. If a command asks twice, the last one counts.",
+        "(evaluate! cx \"(+ 1 2)\")";
     Context::run_command => "run-command!", "commands", "cx name",
         "Run a command by name after this one, as if the user had run it. If a command asks twice, the last one counts.",
         "(run-command! cx \"end-of-buffer\")";
@@ -244,10 +280,73 @@ helpers! {
     Context::capitalized => "capitalized", "editing", "cx text",
         "Return a string with its first character in title case and the rest in lower case.",
         "(capitalized cx \"vYNE\")";
+    Context::command_documentation => "command-documentation", "help", "cx name",
+        "Return what there is to say of a command, whether users are offered it or not, as a list of its description, category, example, \"yes\" or \"no\" for being offered, and the keys that ran it when the command began, joined by commas. Return #f if there is no command of the name.",
+        "(command-documentation cx \"undo\")";
+    Context::command_names => "command-names", "help", "cx",
+        "Return the names of every command, those offered to users first.",
+        "(length (command-names cx))";
+    Context::key_bindings => "key-bindings", "help", "cx",
+        "Return the key sequences in effect in the buffer when the command began, each as a list of the keys and the command they run. The keys of prompts and searches are not among them.",
+        "(length (key-bindings cx))";
+    Context::set_text => "set-buffer-text!", "buffers", "cx name text",
+        "Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or *messages* is refused with a message.",
+        "(begin (set-buffer-text! cx \"*notes*\" \"Hello\") (display-buffer cx \"*notes*\"))";
+    Context::called_name => "called-name", "help", "cx",
+        "Return the name of the function whose call is being typed at the cursor, if documentation-source! or its documentation gives a line for it in the buffer's major mode, and #f otherwise.",
+        "(message! cx (or (called-name cx) \"No call here\"))";
+    Context::set_linked_text => "%set-linked-text!", "internal", "cx name text links",
+        "As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart.",
+        "(%set-linked-text! cx \"*help*\" \"See undo.\" (list (list 4 8)))";
+    Context::show_previous => "show-previous-buffer!", "buffers", "cx",
+        "Show what the window showed before the buffer it shows now, after the command ends. If there is nothing, nothing happens.",
+        "(show-previous-buffer! cx)";
+    Context::split_window => "split-window!", "windows", "cx side",
+        "Split the window in two after the command ends, \"below\" or to the \"right\". Both show the buffer at the same place, and the one split keeps the keyboard. A window too short to split below is left, with a message.",
+        "(split-window! cx \"right\")";
+    Context::delete_window => "delete-window!", "windows", "cx",
+        "Close the window after the command ends, giving its room to its neighbour. The only window stays, with a message.",
+        "(begin (split-window! cx \"below\") (delete-window! cx))";
+    Context::delete_other_windows => "delete-other-windows!", "windows", "cx",
+        "Close every other window after the command ends.",
+        "(delete-other-windows! cx)";
+    Context::other_window => "other-window!", "windows", "cx count",
+        "Move the keyboard that many windows on after the command ends, left to right and top to bottom, around from the last to the first. A negative count goes back.",
+        "(other-window! cx 1)";
+    Context::use_other_window => "use-other-window!", "windows", "cx",
+        "Move the keyboard to the next window after the command ends, splitting the only one first. display-buffer and open-file! in the same command then show what they show there.",
+        "(begin (use-other-window! cx) (display-buffer cx \"*messages*\"))";
+    Context::quit_window => "quit-window!", "windows", "cx",
+        "Put away what the window shows after the command ends. A window that a display rule made for the buffer is closed, and the keyboard goes back to where it was; any other shows what it showed before.",
+        "(quit-window! cx)";
+    Context::matched_rules => "%matched-rules!", "internal", "cx names",
+        "Say which display rules that match by a procedure match the buffer this command is showing: see display-buffer.",
+        "(%matched-rules! cx (list))";
+    Context::read_key => "read-key-sequence!", "keys", "cx command",
+        "Give the next key sequence the user types to the command of a name instead of running what it is bound to. The command's command-data is then a list of the keys and the command they would have run, or an empty string. C-g gives up.",
+        "(read-key-sequence! cx \"describe-key\")";
+    Context::open_menu => "%open-menu!", "internal", "cx command title entries data",
+        "Show a menu when the command ends: see define-menu. Each entry is a list of five strings: the heading it is under, its keys, its description, a value shown after that, and anything if it is set or an empty string. Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.",
+        "(%open-menu! cx \"help-menu\" \"Title\" (list (list \"Group\" \"a\" \"An entry\" \"\" \"\")) (list))";
+    Context::major_mode => "major-mode", "modes", "cx",
+        "Return the name of the buffer's major mode, or #f if it has none.",
+        "(or (major-mode cx) \"no mode\")";
+    Context::minor_modes => "minor-modes", "modes", "cx",
+        "Return the names of the minor modes on in the buffer, the latest turned on first.",
+        "(length (minor-modes cx))";
+    Context::set_major_mode => "set-major-mode!", "modes", "cx name",
+        "Edit the buffer in the major mode of a name from when the command returns, and run that mode's hook. The buffer keeps the mode whatever its file is called. A name that is no major mode is told of in the message area.",
+        "(set-major-mode! cx \"text-mode\")";
+    Context::set_minor_mode => "set-minor-mode!", "modes", "cx name on",
+        "Turn the minor mode of a name on, or with #f off, in the buffer from when the command returns. Turning one on runs its hook. A name that is no minor mode is told of in the message area.",
+        "(begin\n  (define-minor-mode \"focus-mode\" \"Focus\" \"Keep to the task.\")\n  (set-minor-mode! cx \"focus-mode\" #t))";
+    Context::toggle_minor_mode => "toggle-minor-mode!", "modes", "cx name",
+        "Turn the minor mode of a name on in the buffer if it is off, and off if it is on, as set-minor-mode! does.",
+        "(begin\n  (define-minor-mode \"focus-mode\" \"Focus\" \"Keep to the task.\")\n  (toggle-minor-mode! cx \"focus-mode\"))";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
     Context::disconnect => "disconnect!", "session", "cx",
-        "End the connection of the client that ran the command. The server keeps running.",
+        "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
         "(disconnect! cx)";
 }

@@ -1,13 +1,23 @@
 ;; Loaded into every engine before anything else. See
 ;; docs/features/scheme-runtime.md.
 
+;; What this version of the functions Vyne gives Scheme is called.
+(%document! "vyne-api-version"
+            "commands"
+            ""
+            "Return the number of the version of the functions Vyne gives Scheme. It goes up when one is removed or changes what it does, so that code can tell. It is 1 until the interface is declared stable, and may change without notice until then."
+            "(vyne-api-version)")
+
+(define (vyne-api-version)
+  1)
+
 ;; Command names to their procedures.
 (define %commands (hash))
 
 (%document! "define-command"
             "commands"
             "name category description example procedure"
-            "Define a command, or replace the one of its name, built-in commands included, and return the command, which bind-key takes. The procedure is called with the command's context. A missing name, category, description or example is an error."
+            "Define a command, or replace the one of its name, built-in commands included, and return the command, which bind-key takes. The procedure is called with the command's context. A command of the category prompts is for use in a prompt, and is not offered to users by name. A missing name, category, description or example is an error."
             "(define-command \"shout\" \"editing\" \"Add an exclamation mark.\" \"(shout cx)\"\n  (lambda (cx) (replace! cx (buffer-size cx) (buffer-size cx) \"!\")))")
 
 ;; A command as a value, which bind-key takes beside a command's name. It holds only
@@ -30,6 +40,12 @@
         (set! %commands (hash-insert %commands name procedure))
         (%command name))
       (error "define-command needs a procedure for" name)))
+
+(%document! "define-documented"
+            "commands"
+            "(name . arguments) category description example body ..."
+            "Define a function and document it, for help, in one form. A form without an example is an error. It is understood at the top level of the init file and of code evaluated while Vyne runs, not inside other forms except begin, nor in files they load."
+            "(define-documented (greeting name)\n  \"user\" \"Return a greeting.\" \"(greeting \\\"Ada\\\")\"\n  (string-append \"Hello, \" name))")
 
 (%document! "define-helper-command"
             "commands"
@@ -62,8 +78,8 @@
 (%document! "prompt!"
             "prompts"
             "cx label command candidates"
-            "Ask the user to choose among candidates, each a string, or a list of a string and a note shown beside it. When one is chosen the command named is run, and prompt-answer gives it the choice."
-            "(prompt! cx \"Colour: \" \"pick-colour\" (list \"red\" (list \"blue\" \"calm\")))")
+            "Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. When one is chosen the command named is run, and prompt-answer gives it the choice."
+            "(prompt! cx \"Colour: \" \"pick-colour\"\n  (list \"red\" (list \"blue\" \"calm\") (list \"undo\" \"Undo.\" \"command\" \"C-/\")))")
 
 (define (prompt! cx label command candidates)
   (%prompt! cx label command
@@ -81,6 +97,99 @@
   (prompt! cx label command candidates)
   (%prompt-keep! cx data))
 
+;; Modes: what a buffer is edited as. The core keeps which are on in each buffer, and
+;; looks keys up in their keymaps, so that no key waits for Scheme.
+
+(define (%define-mode name title description major)
+  (%declare-mode! name title description major))
+
+(%document! "define-major-mode"
+            "modes"
+            "name title description files"
+            "Define a major mode, or replace the one of its name, with the command of its name that edits a buffer in it, which is returned. A buffer has one major mode. The title is what the status line shows. The files are patterns: a file's whole name, * and an ending, or * for whatever nothing else matches; buffers that match get the mode. Keys bound in the keymap of the mode's name apply in its buffers."
+            "(define-major-mode \"toml-mode\" \"TOML\" \"Edit this buffer as TOML.\" (list \"*.toml\"))")
+
+(define (define-major-mode name title description files)
+  (%define-mode name title description #t)
+  (for-each (lambda (pattern) (%declare-mode-files! pattern name)) files)
+  (define-command name "modes" description (%typed-command name)
+    (lambda (cx) (set-major-mode! cx name))))
+
+(%document! "define-minor-mode"
+            "modes"
+            "name title description"
+            "Define a minor mode, or replace the one of its name, with the command of its name that turns it on and off in a buffer, which is returned. Any number can be on in a buffer. The title is what the status line shows. Keys bound in the keymap of the mode's name apply where it is on, before those of modes turned on earlier and of the major mode."
+            "(define-minor-mode \"focus-mode\" \"Focus\" \"Keep to the task.\")")
+
+(define (define-minor-mode name title description)
+  (%define-mode name title description #f)
+  (define-command name "modes" description (%typed-command name)
+    (lambda (cx) (toggle-minor-mode! cx name))))
+
+(%document! "documentation-source!"
+            "help"
+            "mode entries"
+            "Say what to show at the cursor in buffers of a major mode while a call of one of some names is typed. Each entry is a list of a name and the line to show for it, which may be empty to show nothing. An entry replaces the one of its name. In scheme-mode every documented function has one already."
+            "(documentation-source! \"toml-mode\" (list (list \"version\" \"version: the release, as text\")))")
+
+(define (documentation-source! mode entries)
+  (for-each (lambda (entry) (%declare-hint! mode (car entry) (car (cdr entry))))
+            entries))
+
+(%document! "file-mode!"
+            "modes"
+            "pattern mode"
+            "Edit files that match a pattern in the major mode of a name, in place of any mode given for the same pattern before. A pattern is a file's whole name, * and an ending, or *."
+            "(file-mode! \"*.conf\" \"text-mode\")")
+
+(define (file-mode! pattern mode)
+  (%declare-mode-files! pattern mode))
+
+;; Each hook's name to what it runs: lists of a name and a procedure, in order.
+(define %hooks (hash))
+
+(define (%hooked hook)
+  (or (hash-try-get %hooks hook) (list)))
+
+(define (%hooked-but hook name)
+  (filter (lambda (entry) (not (equal? (car entry) name))) (%hooked hook)))
+
+(%document! "add-hook!"
+            "modes"
+            "hook name procedure"
+            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. The hook <mode>-hook runs when a window first shows a buffer in which the mode has been turned on, and file-opened-hook when a window first shows a file just opened. What a procedure does is done as a command's is; if one fails, none of that run's edits happen."
+            "(add-hook! \"scheme-mode-hook\" \"greet\"\n  (lambda (cx) (message! cx \"Scheme\")))")
+
+(define (add-hook! hook name procedure)
+  (if (function? procedure)
+      (begin
+        (%declare-hook! hook)
+        (set! %hooks
+              (hash-insert %hooks hook
+                           (append (%hooked-but hook name) (list (list name procedure))))))
+      (error "add-hook! needs a procedure for" name)))
+
+(%document! "remove-hook!"
+            "modes"
+            "hook name"
+            "Stop running what was added to a hook under a name. If there is nothing of that name, nothing happens."
+            "(remove-hook! \"scheme-mode-hook\" \"greet\")")
+
+(define (remove-hook! hook name)
+  (set! %hooks (hash-insert %hooks hook (%hooked-but hook name))))
+
+(%document! "run-hooks!"
+            "modes"
+            "cx hook"
+            "Run what has been added to a hook, in the order added. Vyne runs its own hooks by itself; this is for hooks of yours."
+            "(run-hooks! cx \"my-hook\")")
+
+(define (run-hooks! cx hook)
+  (for-each (lambda (entry) ((car (cdr entry)) cx)) (%hooked hook)))
+
+(define (%run-hooks hooks context)
+  (for-each (lambda (hook) (run-hooks! context hook)) hooks))
+
 ;; Where buffers are shown is decided here and nowhere else in Scheme.
 
 (define %display %show-buffer!)
@@ -88,11 +197,55 @@
 (%document! "display-buffer"
             "buffers"
             "cx name"
-            "Show the buffer of a name where the display function puts it, which unless replaced is the window the command was run in. Commands that show a buffer by name do it with this, so that one function decides for all of them. A file being opened is not yet shown through it."
+            "Show the buffer of a name where the display function puts it, which unless replaced is where the display rules say. Commands that show a buffer by name do it with this, so that one function decides for all of them. The window is chosen by the display rules: see display-rule!. A file being opened follows those rules but is not shown through this function."
             "(display-buffer cx \"*scratch*\")")
 
 (define (display-buffer cx name)
+  (if (not (null? (hash-keys->list %predicates)))
+      (%matched-rules! cx (%matching-rules cx name))
+      #f)
   (%display cx name))
+
+;; Display rules: the core keeps them, so that what it shows by itself follows them.
+;; The procedures of those that match by one stay here, by the rule's name.
+(define %predicates (hash))
+
+(define (%matching-rules cx name)
+  (filter (lambda (rule) ((hash-get %predicates rule) cx name))
+          (hash-keys->list %predicates)))
+
+(%document! "display-rule!"
+            "windows"
+            "name match places size focus"
+            "Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list \"any\"), (list \"name\" name), (list \"pattern\" regular-expression), (list \"mode\" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: \"this-window\", \"reuse-window\" (one already showing the buffer), \"other-window\", \"split-below\" and \"split-right\"; the last three use a window already showing the buffer if there is one. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window."
+            "(display-rule! \"help-below\" (list \"name\" \"*help*\") (list \"split-below\") 30 #f)")
+
+(define (display-rule! name match places size focus)
+  (cond
+    [(function? match)
+     (%declare-display-rule! name "predicate" "" places (or size 0) focus)
+     (set! %predicates (hash-insert %predicates name match))]
+    [else
+     (%declare-display-rule! name
+                             (car match)
+                             (if (null? (cdr match)) "" (car (cdr match)))
+                             places
+                             (or size 0)
+                             focus)
+     (set! %predicates (hash-remove %predicates name))]))
+
+(%document! "remove-display-rule!"
+            "windows"
+            "name"
+            "Remove the display rule of a name. If there is none, nothing happens."
+            "(remove-display-rule! \"help-below\")")
+
+(define (remove-display-rule! name)
+  (%remove-display-rule! name)
+  (set! %predicates (hash-remove %predicates name)))
+
+;; The rule that is looked at last, which a rule of the same name replaces.
+(display-rule! "default" (list "any") (list "this-window") #f #t)
 
 (%document! "display-buffer-function"
             "buffers"
@@ -117,5 +270,23 @@
 (define (%run-command name context)
   (let ([procedure (hash-try-get %commands name)])
     (if procedure
-        (procedure context)
+        (begin
+          (%remember-answer! name context)
+          (procedure context))
         (error "the script runtime no longer has the command" name))))
+
+;; The answers given to each command's prompts, the latest first, until the server
+;; stops.
+(define %answers (hash))
+
+(define (%past-answers name)
+  (or (hash-try-get %answers name) (list)))
+
+(define (%remember-answer! name context)
+  (define answer (prompt-answer context))
+  (when (and answer (not (equal? answer "")))
+    (define others
+      (filter (lambda (past) (not (equal? past answer))) (%past-answers name)))
+    (define all (cons answer others))
+    (set! %answers
+          (hash-insert %answers name (if (> (length all) 100) (take all 100) all)))))

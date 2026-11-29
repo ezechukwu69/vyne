@@ -1,6 +1,6 @@
 # Killing and saving buffers
 
-**Vyne has no window yet.** These commands can be tried through the
+These commands can be tried in the [window](gui.md) or through the
 [command-line client](running.md).
 
 | Press | To |

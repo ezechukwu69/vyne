@@ -1,8 +1,8 @@
 # Themes and settings
 
-Vyne ships two themes, **Vyne Night** (dark) and **Vyne Day** (light), and a graphical
-client is to follow your system's appearance between them. No client draws colours yet:
-the command-line client shows text only.
+Vyne ships two themes, **Vyne Night** (dark) and **Vyne Day** (light), and the
+[window](gui.md) follows your system's appearance between them. The command-line client
+shows text only.
 
 ## Your own theme
 
@@ -33,11 +33,22 @@ another theme. The face names are those of the
 | `interface-font-family` | `""` | The font of everything else; empty for the editor font |
 | `font-size` | `14` | In pixels |
 | `line-height` | `20` | In pixels |
+| `font-weight` | `400` | From 100 to 900 |
+| `font-fallbacks`, `font-features` | `""` | [Fallback fonts and OpenType features](configuration.md#fonts) |
+| `interface-font-size` | `0` | In pixels; 0 for the editor's size |
+| `text-rendering` | `""` | `"grayscale"`, `"subpixel"` or the system's choice |
+| `text-scale` | `0` | Steps of a tenth, from -10 to 10 |
+| `cursor-shape` | `"block"` | `"block"`, `"bar"` or `"underline"` |
+| `window-padding` | `4` | In pixels |
+| `which-key`, `which-key-delay` | `#t`, `500` | [What can follow a key](which-key.md) |
+| `documentation-at-cursor` | `#t` | [The function being typed](help.md#at-the-cursor) |
+| `keep-server-running` | `#f` | [Whether the server outlives its clients](running.md#coming-back) |
 | `ligatures` | `#f` | Whether fonts join characters |
 | `spacing` | `4` | The unit of space, in pixels |
 | `border-width`, `popup-radius` | `1`, `6` | In pixels |
 | `status-line-height`, `message-area-height`, `menu-row-height` | `24`, `20`, `22` | In pixels |
 | `candidate-rows` | `10` | How many choices a prompt shows at a time, from 1 to 100 |
 
-Only `candidate-rows` has an effect you can see today. There is no init file yet, so a
-change lasts as long as the server runs. See the [functions](reference/style.md).
+The window draws with all of these but `popup-radius`, having no popups. In the
+command-line client only `candidate-rows` has an effect. Put changes you want to keep in
+your [init file](configuration.md). See the [functions](reference/style.md).

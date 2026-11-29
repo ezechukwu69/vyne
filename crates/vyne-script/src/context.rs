@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::Custom;
 use vyne_core::{
-    Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Edit, Join,
-    Previous, PromptRequest, PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange,
-    as_stored,
+    Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
+    Key, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest, PromptSnapshot, ScriptCall,
+    ScriptOutcome, Selection, SelectionRange, WindowAction, as_stored, find_in,
 };
 
 const ENDED: &str = "this command has ended";
@@ -94,7 +94,10 @@ impl Context {
 
     pub(crate) fn show_buffer(self, name: String) -> Result<(), String> {
         self.with(|run| {
-            if !run.call.buffers.contains(&name) {
+            let made = run.actions.iter().any(
+                |action| matches!(action, Action::SetText { name: made, .. } if *made == name),
+            );
+            if !made && !run.call.buffers.contains(&name) {
                 return Err(format!("there is no buffer named {name}"));
             }
             run.actions.push(Action::Show(name));
@@ -168,6 +171,26 @@ impl Context {
         })
     }
 
+    pub(crate) fn major_mode(self) -> Result<Option<String>, String> {
+        self.with(|run| Ok(run.call.modes.major.clone()))
+    }
+
+    pub(crate) fn minor_modes(self) -> Result<Vec<String>, String> {
+        self.with(|run| Ok(run.call.modes.minor.clone()))
+    }
+
+    pub(crate) fn set_major_mode(self, name: String) -> Result<(), String> {
+        self.act(Action::SetMajorMode(name))
+    }
+
+    pub(crate) fn set_minor_mode(self, name: String, on: bool) -> Result<(), String> {
+        self.act(Action::SetMinorMode { name, on: Some(on) })
+    }
+
+    pub(crate) fn toggle_minor_mode(self, name: String) -> Result<(), String> {
+        self.act(Action::SetMinorMode { name, on: None })
+    }
+
     pub(crate) fn command_data(self) -> Result<Vec<String>, String> {
         self.with(|run| Ok(run.call.data.clone()))
     }
@@ -193,6 +216,67 @@ impl Context {
             let text = &run.call.snapshot.text;
             Ok(text.slice(range).expect("the range was checked"))
         })
+    }
+
+    /// What there is of the buffer of a number, if it was open.
+    fn other(self, id: u64) -> Result<Option<vyne_core::Text>, String> {
+        self.with(|run| {
+            let mut states = run.call.states.iter();
+            let found = states.find(|state| state.id.0 == id);
+            Ok(found.map(|state| state.text.clone()))
+        })
+    }
+
+    pub(crate) fn buffer_size_of(self, id: u64) -> Result<Option<usize>, String> {
+        Ok(self.other(id)?.map(|text| text.len()))
+    }
+
+    pub(crate) fn buffer_substring_of(
+        self,
+        id: u64,
+        start: usize,
+        end: usize,
+    ) -> Result<Option<String>, String> {
+        let Some(text) = self.other(id)? else {
+            return Ok(None);
+        };
+        let slice = text.slice(start..end);
+        slice
+            .map(Some)
+            .ok_or_else(|| format!("{start} to {end} is not a stretch of that text"))
+    }
+
+    pub(crate) fn search_text(
+        self,
+        id: u64,
+        pattern: String,
+        from: usize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.search(id, &pattern, from, false)
+    }
+
+    pub(crate) fn search_regexp(
+        self,
+        id: u64,
+        pattern: String,
+        from: usize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.search(id, &pattern, from, true)
+    }
+
+    fn search(
+        self,
+        id: u64,
+        pattern: &str,
+        from: usize,
+        regex: bool,
+    ) -> Result<Option<Vec<usize>>, String> {
+        let Some(text) = self.other(id)? else {
+            return Ok(None);
+        };
+        // Outside the lock, which a long search is not to hold.
+        let found = find_in(&text, pattern, from, regex)?;
+        Ok(found.map(|found| vec![found.start, found.end]))
     }
 
     pub(crate) fn selections(self) -> Result<Vec<Vec<usize>>, String> {
@@ -459,6 +543,13 @@ impl Context {
         self.with(|run| Ok(run.call.answer.clone()))
     }
 
+    pub(crate) fn prompt_command(self) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let prompt = run.call.prompt.as_ref();
+            Ok(prompt.map(|prompt| prompt.command().to_owned()))
+        })
+    }
+
     pub(crate) fn prompt_candidates(self) -> Result<Option<Vec<String>>, String> {
         self.with(|run| {
             let prompt = run.call.prompt.as_ref();
@@ -491,6 +582,36 @@ impl Context {
         self.accept(true)
     }
 
+    pub(crate) fn session(self) -> Result<isize, String> {
+        self.with(|run| {
+            let session = isize::try_from(run.call.session.0);
+            session.map_err(|error| error.to_string())
+        })
+    }
+
+    pub(crate) fn close_prompt(self) -> Result<(), String> {
+        self.with(|run| {
+            open_prompt(run)?;
+            run.actions.push(Action::ClosePrompt);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn matching_style(self) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let prompt = run.call.prompt.as_ref();
+            Ok(prompt.map(|prompt| prompt.style().name().to_owned()))
+        })
+    }
+
+    pub(crate) fn set_matching_style(self, name: String) -> Result<(), String> {
+        let Some(style) = Matching::named(&name) else {
+            let names = Matching::ALL.map(Matching::name).join(", ");
+            return Err(format!("input is matched by {names}, not {name}"));
+        };
+        self.act(Action::SetMatching(style))
+    }
+
     fn accept(&self, input: bool) -> Result<(), String> {
         self.with(|run| {
             open_prompt(run)?;
@@ -507,13 +628,21 @@ impl Context {
     ) -> Result<(), String> {
         let candidates = candidates
             .into_iter()
-            .map(|parts| match <[String; 2]>::try_from(parts) {
-                Ok([text, note]) => Ok(Candidate { text, note }),
-                Err(mut parts) if parts.len() == 1 => Ok(Candidate {
-                    text: parts.remove(0),
-                    note: String::new(),
-                }),
-                Err(_) => Err("a candidate is a text, or a list of a text and a note".to_owned()),
+            .map(|parts| {
+                if parts.is_empty() || parts.len() > 5 {
+                    return Err("a candidate is a text, or a list of a text and perhaps a \
+                                note, a kind, a key and a preview"
+                        .to_owned());
+                }
+                let mut parts = parts.into_iter();
+                let mut next = || parts.next().unwrap_or_default();
+                Ok(Candidate {
+                    text: next(),
+                    note: next(),
+                    kind: next(),
+                    key: next(),
+                    preview: next(),
+                })
             })
             .collect::<Result<_, _>>()?;
         self.act(Action::Prompt(Box::new(PromptRequest {
@@ -574,13 +703,182 @@ impl Context {
         self.act(Action::Run(name))
     }
 
+    pub(crate) fn evaluate(self, code: String) -> Result<(), String> {
+        self.act(Action::Evaluate(code))
+    }
+
+    pub(crate) fn command_keys(self, name: String) -> Result<Vec<String>, String> {
+        self.with(|run| {
+            let found = run.call.commands.iter().find(|c| c.name == name);
+            Ok(found.map(|c| c.keys.clone()).unwrap_or_default())
+        })
+    }
+
+    pub(crate) fn command_category(self, name: String) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let found = run.call.commands.iter().find(|c| c.name == name);
+            Ok(found.map(|c| c.category.clone()))
+        })
+    }
+
     pub(crate) fn commands(self) -> Result<Vec<Vec<String>>, String> {
         self.with(|run| {
             let commands = run.call.commands.iter();
             Ok(commands
-                .map(|(name, description)| vec![name.clone(), description.clone()])
+                .map(|command| vec![command.name.clone(), command.description.clone()])
                 .collect())
         })
+    }
+
+    /// What is told of any command: its description, category, example, whether
+    /// users are offered it, and its keys, joined.
+    pub(crate) fn command_documentation(self, name: String) -> Result<Option<Vec<String>>, String> {
+        self.with(|run| {
+            let among = |commands: &[Offered], offered: &str| {
+                let command = commands.iter().find(|c| c.name == name)?;
+                Some(vec![
+                    command.description.clone(),
+                    command.category.clone(),
+                    command.example.clone(),
+                    offered.to_owned(),
+                    command.keys.join(", "),
+                ])
+            };
+            let found = among(&run.call.commands, "yes");
+            Ok(found.or_else(|| among(&run.call.others, "no")))
+        })
+    }
+
+    pub(crate) fn command_names(self) -> Result<Vec<String>, String> {
+        self.with(|run| {
+            let all = run.call.commands.iter().chain(&run.call.others);
+            Ok(all.map(|command| command.name.clone()).collect())
+        })
+    }
+
+    pub(crate) fn key_bindings(self) -> Result<Vec<Vec<String>>, String> {
+        self.with(|run| {
+            let all = run.call.commands.iter().chain(&run.call.others);
+            Ok(all
+                .flat_map(|command| {
+                    let keys = command.keys.iter();
+                    keys.map(|keys| vec![keys.clone(), command.name.clone()])
+                })
+                .collect())
+        })
+    }
+
+    pub(crate) fn set_text(self, name: String, text: String) -> Result<(), String> {
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+        })
+    }
+
+    /// `links` are lists of a start and an end, in bytes, in order and apart.
+    pub(crate) fn set_linked_text(
+        self,
+        name: String,
+        text: String,
+        links: Vec<Vec<usize>>,
+    ) -> Result<(), String> {
+        let mut after = 0;
+        let links = links
+            .into_iter()
+            .map(|link| match link[..] {
+                [start, end]
+                    if after <= start
+                        && start < end
+                        && text.is_char_boundary(start)
+                        && text.is_char_boundary(end) =>
+                {
+                    after = end;
+                    Ok(start..end)
+                }
+                _ => Err("links are pairs of positions in the text, in order and apart"),
+            })
+            .collect::<Result<_, _>>()?;
+        self.act(Action::SetText { name, text, links })
+    }
+
+    pub(crate) fn called_name(self) -> Result<Option<String>, String> {
+        self.with(|run| Ok(run.call.called.clone()))
+    }
+
+    pub(crate) fn show_previous(self) -> Result<(), String> {
+        self.act(Action::ShowPrevious)
+    }
+
+    pub(crate) fn split_window(self, side: String) -> Result<(), String> {
+        let divide = match side.as_str() {
+            "below" => Divide::Below,
+            "right" => Divide::Right,
+            _ => return Err(format!("a window is split below or right, not {side}")),
+        };
+        self.act(Action::Window(WindowAction::Split(divide)))
+    }
+
+    pub(crate) fn delete_window(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Delete))
+    }
+
+    pub(crate) fn delete_other_windows(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::DeleteOthers))
+    }
+
+    pub(crate) fn other_window(self, steps: isize) -> Result<(), String> {
+        let steps = i64::try_from(steps).map_err(|error| error.to_string())?;
+        self.act(Action::Window(WindowAction::Other(steps)))
+    }
+
+    pub(crate) fn use_other_window(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::UseOther))
+    }
+
+    pub(crate) fn quit_window(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Quit))
+    }
+
+    pub(crate) fn matched_rules(self, rules: Vec<String>) -> Result<(), String> {
+        self.act(Action::Matched(rules))
+    }
+
+    /// Each entry is a list of its group, keys, description, value and, if it is
+    /// set, anything.
+    pub(crate) fn open_menu(
+        self,
+        command: String,
+        title: String,
+        entries: Vec<Vec<String>>,
+        data: Vec<String>,
+    ) -> Result<(), String> {
+        let entries = entries
+            .into_iter()
+            .map(|parts| {
+                let [group, keys, description, value, active]: [String; 5] = parts
+                    .try_into()
+                    .map_err(|_| "a menu entry has five parts")?;
+                let keys = Key::sequence(&keys).map_err(|error| error.to_string())?;
+                Ok(MenuEntry {
+                    group,
+                    keys,
+                    description,
+                    value,
+                    active: !active.is_empty(),
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        self.act(Action::Menu(Box::new(Menu {
+            title,
+            command,
+            entries,
+            data,
+        })))
+    }
+
+    pub(crate) fn read_key(self, command: String) -> Result<(), String> {
+        self.act(Action::ReadKey(command))
     }
 
     pub(crate) fn buffer_directory(self) -> Result<String, String> {

@@ -1,0 +1,281 @@
+//! The lines of the text window, drawn a glyph run at a time.
+
+use gpui::{
+    App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun,
+    Window, fill, outline, point, px, relative, rgb, size,
+};
+
+use vyne_client::layout::{self, Row};
+use vyne_client::look::{CursorShape, Look, Metrics, Palette};
+
+use super::{Editor, editor_font, text_run};
+
+/// How thick a bar or underline cursor is, in pixels.
+const LINE: f32 = 2.;
+
+/// The lines of the text window, with its cursor, selections and highlights. It also
+/// takes the window's text input.
+pub(super) struct TextArea(
+    pub(super) Entity<Editor>,
+    /// Which window's text this is.
+    pub(super) u64,
+);
+
+/// A row ready to draw.
+struct Drawn {
+    row: Row,
+    number: ShapedLine,
+    text: ShapedLine,
+}
+
+/// The text area ready to draw.
+pub(super) struct Prepared {
+    rows: Vec<Drawn>,
+    metrics: Metrics,
+    /// The width of one column.
+    cell: Pixels,
+    gutter: Pixels,
+    /// How far into the gutter the numbers start.
+    indent: Pixels,
+    /// How far the text is moved left, so that the cursor is in sight.
+    shift: Pixels,
+    /// How far the first line is moved up.
+    raised: Pixels,
+    current_line: u32,
+    cursor: u32,
+    shape: CursorShape,
+    /// Whether this window of text has the focus, and so takes text input.
+    focused: bool,
+    /// Whether it also has the keyboard.
+    active: bool,
+    /// What an input method is composing, to draw at the cursor.
+    composing: Option<ShapedLine>,
+    composing_behind: u32,
+    /// The background of each face that marks something, in the rows' order.
+    marks: Vec<Vec<Option<u32>>>,
+}
+
+impl TextArea {
+    fn prepare(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) -> Option<Prepared> {
+        let editor = self.0.read(cx);
+        let area = editor.frontend.text(self.1)?;
+        let shown = area.window;
+        let palette = Palette::new(&editor.frontend.model().style, editor.dark(window));
+        let metrics = editor.metrics(palette).0;
+        let focused = shown.focused;
+        let active = focused && editor.active(window);
+        // Text takes another colour only beneath a block that covers it.
+        let covered = active && metrics.cursor == CursorShape::Block;
+        let font = editor_font(&metrics, &metrics.font);
+        let font_size = px(metrics.font_size);
+        let shape = |window: &Window, text: SharedString, runs: &[TextRun]| {
+            window.text_system().shape_line(text, font_size, runs, None)
+        };
+        let plain = palette.look([]);
+        let cell = shape(window, "0".into(), &[text_run(1, &font, plain)]).width;
+        let gutter = px(metrics.padding) + cell * area.gutter as f32;
+        let subtle = Look {
+            foreground: palette.foreground("subtle"),
+            ..plain
+        };
+        let mut marks = Vec::new();
+        let rows: Vec<Drawn> = area
+            .rows()
+            .into_iter()
+            .map(|row| {
+                let runs: Vec<TextRun> = layout::segments(&row)
+                    .into_iter()
+                    .map(|segment| {
+                        let faces = segment.faces.into_iter();
+                        let faces = faces.filter(|&face| covered || face != layout::CURSOR);
+                        text_run(segment.len, &font, palette.look(faces))
+                    })
+                    .collect();
+                let text = shape(window, row.text.clone().into(), &runs);
+                let number = area.number(&row);
+                let runs = [text_run(number.len(), &font, subtle)];
+                let number = shape(window, number.into(), &runs);
+                marks.push(
+                    row.marks
+                        .iter()
+                        .map(|mark| palette.look([mark.face.as_str()]).background)
+                        .collect(),
+                );
+                Drawn { row, number, text }
+            })
+            .collect();
+        // Far enough that the primary cursor ends within the width.
+        let reach = rows.iter().find_map(|drawn| {
+            let cursor = drawn.row.cursors.iter().find(|cursor| cursor.primary)?;
+            let start = drawn.text.x_for_index(cursor.range.start);
+            let width = (drawn.text.x_for_index(cursor.range.end) - start).max(cell);
+            Some(start + width)
+        });
+        let width = (bounds.size.width - gutter).max(cell);
+        let shift = reach.map_or(px(0.), |reach| (reach - width).max(px(0.)));
+        let composing = area.composing.map(|composing| {
+            let look = Look {
+                underline: true,
+                ..plain
+            };
+            let text: SharedString = composing.to_owned().into();
+            let runs = [text_run(text.len(), &font, look)];
+            shape(window, text, &runs)
+        });
+        let raised = px(metrics.line_height) * (f32::from(shown.offset) / 65_536.);
+        Some(Prepared {
+            rows,
+            cell,
+            gutter,
+            indent: px(metrics.padding) + cell * area.marks as f32,
+            shift,
+            raised,
+            current_line: palette.background("current-line"),
+            cursor: palette.background(layout::CURSOR),
+            composing,
+            composing_behind: palette.base(),
+            shape: metrics.cursor,
+            focused,
+            active,
+            marks,
+            metrics,
+        })
+    }
+}
+
+impl Element for TextArea {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Prepared>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = gpui::Style::default();
+        style.size.width = relative(1.).into();
+        style.size.height = relative(1.).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Prepared> {
+        self.prepare(bounds, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        prepared: &mut Option<Prepared>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(prepared) = prepared.take() else {
+            return;
+        };
+        if prepared.focused {
+            let focus = self.0.read(cx).focus.clone();
+            window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
+        }
+        let height = px(prepared.metrics.line_height);
+        let cell = prepared.cell;
+        let left = bounds.left() + prepared.gutter;
+        let text_bounds = Bounds::from_corners(
+            point(left, bounds.top()),
+            point(bounds.right(), bounds.bottom()),
+        );
+        let mut cursor_at = None;
+        let tops = (0..).map(|row| bounds.top() - prepared.raised + height * row as f32);
+        for ((drawn, marks), top) in prepared.rows.iter().zip(&prepared.marks).zip(tops) {
+            if drawn.row.current {
+                let line = Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
+                window.paint_quad(fill(line, rgb(prepared.current_line)));
+            }
+            let number = point(bounds.left() + prepared.indent, top);
+            paint_line(&drawn.number, number, height, window, cx);
+            let mask = gpui::ContentMask {
+                bounds: text_bounds,
+            };
+            window.with_content_mask(Some(mask), |window| {
+                let x = |at: usize| left - prepared.shift + drawn.text.x_for_index(at);
+                let block = |from: Pixels, to: Pixels| {
+                    Bounds::from_corners(point(from, top), point(to, top + height))
+                };
+                for (mark, behind) in drawn.row.marks.iter().zip(marks) {
+                    let Some(behind) = *behind else { continue };
+                    let broken = if mark.line_break { cell } else { px(0.) };
+                    let stretch = block(x(mark.range.start), x(mark.range.end) + broken);
+                    window.paint_quad(fill(stretch, rgb(behind)));
+                }
+                for cursor in &drawn.row.cursors {
+                    let start = x(cursor.range.start);
+                    // At the end of a line a cursor is a column wide.
+                    let end = match cursor.range.is_empty() {
+                        true => start + cell,
+                        false => x(cursor.range.end),
+                    };
+                    let colour = rgb(prepared.cursor);
+                    // A window without the keyboard shows where the cursor is, hollow.
+                    let quad = match (prepared.active, prepared.shape) {
+                        (false, _) => outline(block(start, end), colour, BorderStyle::Solid),
+                        (true, CursorShape::Block) => fill(block(start, end), colour),
+                        (true, CursorShape::Bar) => fill(block(start, start + px(LINE)), colour),
+                        (true, CursorShape::Underline) => {
+                            let from = point(start, top + height - px(LINE));
+                            let to = point(end, top + height);
+                            fill(Bounds::from_corners(from, to), colour)
+                        }
+                    };
+                    window.paint_quad(quad);
+                    if cursor.primary {
+                        cursor_at = Some(block(start, end));
+                    }
+                }
+                let origin = point(left - prepared.shift, top);
+                paint_line(&drawn.text, origin, height, window, cx);
+            });
+        }
+        if let (Some(composing), Some(at)) = (&prepared.composing, cursor_at) {
+            let behind = Bounds::new(at.origin, size(composing.width, height));
+            window.paint_quad(fill(behind, rgb(prepared.composing_behind)));
+            paint_line(composing, at.origin, height, window, cx);
+        }
+        if prepared.focused {
+            self.0.update(cx, |editor, _| editor.cursor = cursor_at);
+        }
+    }
+}
+
+fn paint_line(
+    line: &ShapedLine,
+    origin: Point<Pixels>,
+    height: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // A line that cannot be painted, such as for want of a glyph, leaves a gap.
+    if let Err(error) = line.paint(origin, height, TextAlign::Left, None, window, cx) {
+        eprintln!("vyne-gui: cannot draw a line: {error}");
+    }
+}

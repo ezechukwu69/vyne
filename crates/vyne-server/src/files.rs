@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use vyne_core::{CANDIDATES, DirEntry, Expect, FileStamp, WriteError};
 
@@ -46,6 +47,51 @@ pub trait FileStore: Send + Sync {
     fn write(&self, path: &Path, contents: &[u8], expect: Expect) -> Result<FileStamp, WriteError>;
 }
 
+/// What a list shows beside a file: its size, unless it is a directory, and how long
+/// ago it was changed.
+fn note(about: &fs::Metadata) -> String {
+    let size = (!about.is_dir()).then(|| size(about.len()));
+    // A time ahead of the clock counts as now.
+    let age = about.modified().ok().map(|changed| {
+        let since = SystemTime::now().duration_since(changed);
+        age(since.unwrap_or_default())
+    });
+    let parts: Vec<String> = size.into_iter().chain(age).collect();
+    parts.join(", ")
+}
+
+/// A size in the largest unit it fills, in steps of 1,000.
+fn size(bytes: u64) -> String {
+    if bytes < 1_000 {
+        return format!("{bytes} B");
+    }
+    let mut tenths = bytes / 100;
+    for unit in ["kB", "MB", "GB"] {
+        if tenths < 10_000 {
+            return format!("{}.{} {unit}", tenths / 10, tenths % 10);
+        }
+        tenths /= 1_000;
+    }
+    format!("{}.{} TB", tenths / 10, tenths % 10)
+}
+
+fn age(since: Duration) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    let seconds = since.as_secs();
+    let (count, unit) = match seconds {
+        0..MINUTE => return "just now".to_owned(),
+        MINUTE..HOUR => (seconds / MINUTE, "minute"),
+        HOUR..DAY => (seconds / HOUR, "hour"),
+        _ if seconds < 60 * DAY => (seconds / DAY, "day"),
+        _ if seconds < 730 * DAY => (seconds / (30 * DAY), "month"),
+        _ => (seconds / (365 * DAY), "year"),
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{s} ago")
+}
+
 /// The files of the machine the server runs on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalFiles;
@@ -73,11 +119,15 @@ impl FileStore for LocalFiles {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            let directory = entry.file_type().is_ok_and(|kind| {
-                // A link is what it leads to.
-                kind.is_dir() || kind.is_symlink() && entry.path().is_dir()
+            // A link is what it leads to, and one that leads nowhere is itself.
+            let about = fs::metadata(entry.path()).or_else(|_| entry.metadata());
+            let directory = about.as_ref().is_ok_and(fs::Metadata::is_dir);
+            let note = about.map_or_else(|_| String::new(), |about| note(&about));
+            found.push(DirEntry {
+                name,
+                directory,
+                note,
             });
-            found.push(DirEntry { name, directory });
             if found.len() == CANDIDATES {
                 break;
             }
@@ -223,4 +273,37 @@ fn temporary(name: &str) -> OsString {
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let short = &name[..name.floor_char_boundary(100)];
     format!(".{short}.vyne-{}-{count}", std::process::id()).into()
+}
+
+#[cfg(test)]
+mod notes {
+    use super::*;
+
+    #[test]
+    fn sizes_and_ages_are_said_in_the_largest_unit_they_fill() {
+        let sizes = [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1_000, "1.0 kB"),
+            (999_999, "999.9 kB"),
+            (1_000_000, "1.0 MB"),
+            (2_500_000_000, "2.5 GB"),
+            (3_000_000_000_000, "3.0 TB"),
+        ];
+        for (bytes, said) in sizes {
+            assert_eq!(size(bytes), said);
+        }
+        let ages = [
+            (59, "just now"),
+            (60, "1 minute ago"),
+            (7_200, "2 hours ago"),
+            (86_400, "1 day ago"),
+            (59 * 86_400, "59 days ago"),
+            (60 * 86_400, "2 months ago"),
+            (730 * 86_400, "2 years ago"),
+        ];
+        for (seconds, said) in ages {
+            assert_eq!(age(Duration::from_secs(seconds)), said);
+        }
+    }
 }

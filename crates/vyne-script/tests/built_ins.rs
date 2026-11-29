@@ -121,18 +121,24 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // The commands about recovered text need there to be some.
         let kept = command.name.contains("recover").then_some("kept");
         open_with(&mut s.editor, A, "/example", "", kept);
-        // A window this small gives the examples that scroll somewhere to go.
-        let viewport = Event::Viewport {
-            session: A,
-            rows: 2,
+        // A window this small gives the examples that scroll somewhere to go. One
+        // to be split above another needs room for both.
+        let rows = match command.name.as_str() {
+            "split-window-below" => 5,
+            _ => 2,
         };
+        let viewport = Event::Viewport { session: A, rows };
         assert!(s.editor.handle(viewport).is_empty());
         // Opening it may be remarked on.
         s.heard();
         let keys = Key::sequence(&command.example).unwrap();
-        let runs_it = bindings(&s.editor).into_iter().any(|(_, bound, name)| {
+        let bound = bindings(&s.editor).into_iter().any(|(_, bound, name)| {
             name == command.name && keys.windows(bound.len()).any(|part| part == bound)
         });
+        // A command without keys is run by its name.
+        let letters: Vec<String> = command.name.chars().map(String::from).collect();
+        let named = command.example == format!("M-x {} RET", letters.join(" "));
+        let runs_it = bound || named;
         assert!(
             runs_it || command.name == SELF_INSERT,
             "{}: {}",
@@ -144,11 +150,22 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             s.settle();
         }
         // Some commands say what they did.
-        let done = ["Quit", "Recovered.", "Discarded "];
+        let done = ["Quit", "Recovered.", "Discarded ", "Text s"];
+        // Evaluating says the value the example comes to, and nothing else may be said.
+        let value = match command.name.as_str() {
+            "eval-expression" | "eval-region" => Some("7"),
+            "eval-buffer" => Some("Evaluated"),
+            // It says that it is waiting for the key.
+            "describe-key" => Some("Describe key: "),
+            // It says which way it has come to.
+            "minibuffer-cycle-matching" => Some("Matching: prefix"),
+            _ => None,
+        };
         let complaints: Vec<String> = s
             .heard()
             .into_iter()
             .filter(|told| !done.iter().any(|start| told.starts_with(start)))
+            .filter(|told| value != Some(told.as_str()))
             .collect();
         assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
     }

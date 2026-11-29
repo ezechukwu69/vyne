@@ -10,7 +10,11 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 2] = [(SEARCH_FACE, "merge-theirs"), (MATCH_FACE, "merge-ours")];
+const ADDED: [(&str, &str); 3] = [
+    (SEARCH_FACE, "merge-theirs"),
+    (MATCH_FACE, "merge-ours"),
+    ("link", "info"),
+];
 
 const DESIGN: &str = include_str!("../../../docs/design/design-scheme.md");
 
@@ -47,12 +51,14 @@ fn colour(face: &Face) -> u32 {
 fn the_themes_are_the_colours_of_the_design() {
     let server = Server::new();
     let design = design();
-    assert_eq!(design.len(), 29);
+    assert_eq!(design.len(), 33);
     // What the design colours behind text.
     let behind = [
         "bg",
         "surface",
         "raised",
+        "menu",
+        "menu-selected",
         "current-line",
         "selection",
         "cursor",
@@ -89,7 +95,8 @@ fn the_themes_are_the_colours_of_the_design() {
             assert_eq!(face.background.is_some(), is_behind, "{face_name}");
             assert_eq!(face.bold, face_name == "mention", "{face_name}");
             // What colour alone must not be all that tells.
-            let underlined = face_name.ends_with("-word") || face_name == SEARCH_FACE;
+            let underlined =
+                face_name.ends_with("-word") || face_name == SEARCH_FACE || face_name == "link";
             assert_eq!(face.underline, underlined, "{face_name}");
             assert!(!face.italic, "{face_name}");
         }

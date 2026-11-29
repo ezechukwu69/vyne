@@ -5,7 +5,7 @@ the code and output behind them.
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-scheme-runtime.md) | One shared Steel engine for all threads, with four threading patches | Accepted with risks to review |
+| [0001](0001-scheme-runtime.md) | One shared Steel engine for all threads, with five threading patches | Accepted with risks to review |
 | [0002](0002-gpui.md) | Official GPUI from Zed's `main` branch | Accepted (chosen by the project owner) |
 | [0003](0003-text-rope.md) | `ropey` 2 behind a Vyne text module | Accepted |
 | [0004](0004-wire-protocol.md) | Length-prefixed MessagePack over an owner-only Unix socket | Accepted |
@@ -15,6 +15,7 @@ the code and output behind them.
 | [0008](0008-command-registry.md) | The command registry lives in the core | Superseded in part by 0009 |
 | [0009](0009-features-in-scheme.md) | Features are written in Scheme over Rust helpers | Boundary accepted (required by the project owner); execution design to be proven |
 | [0010](0010-state-between-keys.md) | State between keys lives in the core | Proposed; partly proven by the minibuffer |
+| [0011](0011-tasks.md) | Tasks are Scheme procedures on three threads of the one engine | Accepted for a first slice, with risks to review |
 
 ## Reproducing the evidence
 

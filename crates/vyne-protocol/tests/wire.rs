@@ -38,6 +38,12 @@ fn requests() -> Vec<Request> {
         Request::Scroll {
             lines: i64::MIN,
             offset: u16::MAX,
+            window: Some(u64::MAX),
+        },
+        Request::Focus { window: u64::MAX },
+        Request::Choose {
+            number: u64::MAX,
+            text: "é".to_owned(),
         },
         Request::Detach,
         Request::End,
@@ -48,6 +54,8 @@ fn requests() -> Vec<Request> {
 fn messages() -> Vec<ServerMessage> {
     let at = |line, column| Position { line, column };
     let window = TextWindow {
+        id: 0,
+        rows: 0,
         buffer: 3,
         name: "f".into(),
         modified: true,
@@ -67,6 +75,7 @@ fn messages() -> Vec<ServerMessage> {
         }],
         focused: true,
         offset: u16::MAX,
+        modes: vec!["Scheme".into()],
         highlights: vec![Highlight {
             start: at(4, 5),
             end: at(4, 6),
@@ -116,11 +125,14 @@ fn messages() -> Vec<ServerMessage> {
                 candidates: vec![Candidate {
                     text: "undo".into(),
                     note: "Undo.".into(),
+                    kind: "file".to_owned(),
+                    key: "C-x".to_owned(),
                 }],
                 first: 0,
                 selected: Some(0),
                 matches: 1,
                 loading: false,
+                preview: String::new(),
             }),
             search: Some(Search {
                 query: "é".into(),
@@ -135,6 +147,21 @@ fn messages() -> Vec<ServerMessage> {
                 total: Some(u64::MAX),
                 more: true,
             }),
+            documentation: Some("é".into()),
+            menu: Some(Menu {
+                title: "Help".into(),
+                entries: vec![MenuEntry {
+                    group: "Find".into(),
+                    keys: "- c".into(),
+                    description: "Commands only".into(),
+                    value: "é".into(),
+                    active: true,
+                }],
+            }),
+            hints: vec![KeyHint {
+                key: "C-s".into(),
+                command: Some("save-buffer".into()),
+            }],
         })),
         ServerMessage::View(Box::new(viewing(Element::Node(Node {
             kind: "split".into(),
@@ -237,6 +264,9 @@ fn viewing(root: Element) -> View {
         opening: None,
         prompt: None,
         search: None,
+        hints: Vec::new(),
+        menu: None,
+        documentation: None,
     }
 }
 
@@ -432,7 +462,8 @@ fn a_request_to_scroll_need_not_say_an_offset() {
         decode::<Request>(&bytes).unwrap(),
         Request::Scroll {
             lines: -3,
-            offset: 0
+            offset: 0,
+            window: None,
         }
     );
 }

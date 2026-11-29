@@ -11,7 +11,7 @@ the editor.
 |---|---|
 | `message.rs` | Every message, and the view elements |
 | `frame.rs` | Framing, encoding and decoding, with their limits |
-| `client.rs` | A client's end of a connection, used by the command line and tests |
+| `client.rs` | A client's end of a connection, used by both clients and tests. `split` parts sending from receiving, for two threads |
 
 ## A connection
 
@@ -42,8 +42,10 @@ setting, the whole of them each time ([themes and settings](style.md)).
 | `Text` | Text entered as a whole, as a paste or an input method gives it |
 | `Command` | Run a command by name |
 | `Open` | Show a file, by absolute path |
-| `Resize`, `Scroll` | How many lines the window shows; move by whole lines, to start `offset` into the line come to |
-| `Detach`, `End` | Disconnect and keep the session, or end it |
+| `Resize`, `Scroll` | How many lines of text one window would have, which [windows](windows.md) share; move a window by whole lines, to start `offset` into the line come to. `Scroll` may name a window, or means the focused one |
+| `Focus` | Give a window the focus, as a click does |
+| `Choose` | Choose a prompt's candidate, by its place among those matching and its text, as a click on it does |
+| `Detach`, `End` | Disconnect, leaving the session to the server, or end it |
 | `Shutdown` | Stop the server; refused while files are unsaved unless `force` |
 
 A control connection has no session and can only `Detach` or `Shutdown`.
@@ -59,10 +61,11 @@ loses nothing.
 | Field | Meaning |
 |---|---|
 | `seen` | The number of the last request the server has taken from this client |
-| `root` | The tree of [elements](#elements). The server so far makes one `Window` |
+| `root` | The tree of [elements](#elements): one `Window`, or `split` nodes over several |
 | `running` | The script command that the session's input is waiting for |
 | `opening` | The file being read to be shown |
 | `keys` | The keys of a sequence not yet complete |
+| `hints` | What can follow them: each next key, with the command it would run or none if more keys would be wanted. At most 200. Added later, so it may be absent |
 | `prompt` | The [prompt](prompts.md#the-view) the session is asked, with a page of candidates |
 | `search` | The [search](search.md) under way in the focused window: its query and what it has come to |
 
@@ -71,10 +74,24 @@ neither `running` nor `opening` is set, no prompt is `loading` and no search is 
 A search's `total` may follow later, as may the message of a command that saves a file,
 which may still be writing.
 
-A `TextWindow` carries only the lines the window shows, never the whole buffer. Positions
-are a line and a byte offset in it. A line longer than the server's limit is sent in part:
+A `TextWindow` has an `id`, by which requests name it, and `rows`, the lines it has
+room for. It carries only the lines the window shows, never the whole buffer. Positions
+are a line and a byte offset in it. A line longer than the server's limit, which is lower
+in a view of [very many lines](windows.md#on-the-wire), is sent in part:
 `start` says where the part begins and `cut` that more follows. Views name elements and
 state, not fonts, colours or pixels, so a terminal client can draw them too.
+
+`menu`, in a `View`, is a [menu](menus.md) the session is shown: a title, then entries,
+each with its heading, keys, description, value and whether it is set. While there is one,
+keys choose from it.
+
+`documentation` is a line about the function whose call is being typed at the cursor, for
+the message area when it has nothing else to say.
+
+A `Prompt`'s `preview` is more about the selected candidate, in lines, which a client may
+show beside the list or leave out.
+
+`modes` names the buffer's [modes](modes.md) as a user reads them, the major one first.
 
 `highlights` lists stretches to show in a named [face](style.md#faces), in order and not
 overlapping, that reach into the lines sent. So far these are a search's matches. A client
@@ -96,7 +113,14 @@ An element is one of two things:
 | `Node` | A `kind` (a name), a `version` (from 1), `attributes` by name and `children`, which are elements | A client that declared the kind at that version or a later one |
 
 An attribute's value is a boolean, a signed 64-bit integer, text or a list of values. The
-version says what a node's attributes and children mean. No kind of node is defined yet.
+version says what a node's attributes and children mean.
+
+One kind of node is defined, `split`, at version 1: two children, each a window or a
+further split, with the attribute `divide`, which is `below` or `right`, saying where the
+second is. The parts are equal, except that the part above gives a line to its status
+line ([windows](windows.md)).
+The attribute `share`, an integer, is the percent of the room for the second child;
+without it the two are equal.
 
 ### Capabilities
 
@@ -109,7 +133,8 @@ version says what a node's attributes and children mean. No kind of node is defi
 `versions` is a field of its own, with a default, so that a greeting that has only
 `elements` is still read ([decision 0004](../decisions/0004-wire-protocol.md)).
 `vyne attach` declares none of these: it draws only text windows, as plain text. Given a node all the same, it
-names the kind and shows what is inside.
+names the kind and shows what is inside. [`vyne-gui`](gui.md) declares `style` and
+`split`.
 
 ### What a client is sent
 
@@ -140,14 +165,15 @@ Before sending a view, the server cuts its tree to what the client declared:
 ## Limits
 
 - Only whole views are sent. Each key press sends the visible lines again.
-- The command-line client cannot draw part of a line; it says what the offset is. No client
-  draws one yet.
+- The command-line client cannot draw part of a line; it says what the offset is. The
+  [graphical client](gui.md) draws it.
 - The offset is of one line's height, so it cannot say where in a wrapped line a window
   starts if that line takes several rows. Nothing wraps lines yet.
-- The server makes no element but a text window: no mode line or splits yet. The message
-  area and the prompt are fields of the view, not elements.
-- A node has no identity, and no request names one, so a client cannot yet send an event
-  back to an element.
+- The server makes no node but `split`: a status line is not an element, and the client
+  lays it out from the window's fields. The message area and the prompt are fields of the
+  view, not elements.
+- A node has no identity, and no request names one, so a client cannot send an event back
+  to a node. Only windows are named.
 - When the focused window is sent alone, the rest of the tree is lost, including parts the
   client could draw.
 - A view of which nothing can be sent is not sent. That takes a tree with no window, which
@@ -158,5 +184,6 @@ Before sending a view, the server cuts its tree to what the client declared:
 `crates/vyne-protocol/tests/wire.rs` covers round trips, the deepest tree allowed, unknown
 fields and variants, greetings that say less or more about capabilities, truncated,
 oversized and randomly damaged frames, and the client's greeting. The server's tests speak
-the protocol from end to end. Nothing makes nodes yet, so
-[cutting views to capabilities](server.md#testing) is tested on trees built by hand.
+the protocol from end to end.
+[Cutting views to capabilities](server.md#testing) is tested on trees built by hand, and
+splits through a server.

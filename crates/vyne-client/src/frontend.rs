@@ -1,0 +1,272 @@
+//! What the client does with what happens to it. It has no timers or threads of its
+//! own but the connection's: whoever runs it passes on events, and calls
+//! [`Frontend::tick`] when the [`Frontend::deadline`] comes.
+
+use std::time::{Duration, Instant};
+
+use vyne_protocol::{MAX_FRAME, Request, TextWindow};
+
+use crate::connection::{Connection, Incoming};
+use crate::keys::{self, Pressed};
+use crate::look::Palette;
+use crate::model::Model;
+use crate::status::one_line;
+
+/// The most bytes pasted at once: what fits in a message, with room to spare.
+pub const PASTE: usize = MAX_FRAME - 1024;
+
+/// Something that happened, as a renderer or its connection reports it.
+#[derive(Debug)]
+pub enum Event {
+    /// The server said something.
+    Server(Incoming),
+    /// A key was pressed: see [`Pressed`] for what the parts mean.
+    Key {
+        key: String,
+        typed: Option<String>,
+        control: bool,
+        meta: bool,
+    },
+    /// Text was entered, by an input method or by a terminal.
+    Text(String),
+    /// What an input method is composing, not yet entered, changed.
+    Compose(String),
+    /// What was being composed is entered as it stands.
+    Unmark,
+    /// Text was pasted.
+    Paste(String),
+    /// Scrolling down by so many lines, or up if negative, in whole or in part.
+    Scroll {
+        /// The [`TextWindow::id`] of the window scrolled over, or without one the
+        /// window with the focus.
+        window: Option<u64>,
+        lines: f32,
+    },
+    /// The window of this [`TextWindow::id`] was chosen, as with a click.
+    Focus(u64),
+    /// The prompt's candidate at this place among those that match was chosen, as
+    /// with a click. The text is the candidate's.
+    Choose { number: u64, text: String },
+    /// There is room for this many lines of text.
+    Resize(u32),
+}
+
+/// A client's state, apart from how it is drawn.
+pub struct Frontend {
+    connection: Connection,
+    model: Model,
+    /// What an input method is composing, not yet entered.
+    composing: String,
+    /// The lines of text the server was last told there are.
+    rows: u32,
+    /// Scrolling not yet amounting to a line, and the window it is over.
+    wheel: f32,
+    scrolled: Option<u64>,
+    /// The keys of a sequence not yet complete, as last seen.
+    prefix: String,
+    /// Whether what can follow them is being shown.
+    hinting: bool,
+    /// When it is to be shown.
+    deadline: Option<Instant>,
+}
+
+impl Frontend {
+    pub fn new(connection: Connection) -> Self {
+        Self {
+            connection,
+            model: Model::default(),
+            composing: String::new(),
+            rows: 0,
+            wheel: 0.,
+            scrolled: None,
+            prefix: String::new(),
+            hinting: false,
+            deadline: None,
+        }
+    }
+
+    /// Takes one thing that happened at `now`. `false` if it was a key the editor has
+    /// no name for, which an input method may yet make something of.
+    pub fn handle(&mut self, event: Event, now: Instant) -> bool {
+        match event {
+            Event::Server(incoming) => {
+                self.model.apply(incoming);
+                self.await_hints(now);
+            }
+            Event::Key {
+                key,
+                typed,
+                control,
+                meta,
+            } => {
+                let pressed = Pressed {
+                    key: &key,
+                    typed: typed.as_deref(),
+                    control,
+                    meta,
+                    command: false,
+                };
+                let Some(key) = keys::name(pressed) else {
+                    return false;
+                };
+                self.send(Request::Key { key });
+            }
+            Event::Text(text) => self.enter(text),
+            Event::Compose(text) => self.composing = one_line(&text),
+            Event::Unmark => {
+                let text = std::mem::take(&mut self.composing);
+                if !text.is_empty() {
+                    self.send(Request::Text { text });
+                }
+            }
+            Event::Paste(text) => self.paste(&text),
+            Event::Scroll { window, lines } => {
+                // What was left over was meant for the window it was over.
+                if window != self.scrolled {
+                    self.scrolled = window;
+                    self.wheel = 0.;
+                }
+                self.wheel += lines;
+                let lines = self.wheel.trunc();
+                if lines != 0. {
+                    self.wheel -= lines;
+                    self.send(Request::Scroll {
+                        lines: lines as i64,
+                        offset: 0,
+                        window,
+                    });
+                }
+            }
+            Event::Focus(window) => {
+                let focused = self.text_window().map(|focused| focused.id);
+                if focused != Some(window) {
+                    self.send(Request::Focus { window });
+                }
+            }
+            Event::Choose { number, text } => self.send(Request::Choose { number, text }),
+            Event::Resize(rows) => {
+                if rows != self.rows {
+                    self.rows = rows;
+                    // Not something the user asked for, so an error stays in sight.
+                    self.connection.send(Request::Resize { rows });
+                }
+            }
+        }
+        true
+    }
+
+    /// Sends what the user asked for.
+    pub fn send(&mut self, request: Request) {
+        self.model.error = None;
+        self.connection.send(request);
+    }
+
+    /// Text entered. A single character with nothing being composed is a key press
+    /// like any other; what was composed is entered as text.
+    fn enter(&mut self, text: String) {
+        let composed = !std::mem::take(&mut self.composing).is_empty();
+        if text.is_empty() {
+            return;
+        }
+        let pressed = Pressed {
+            key: if text == " " { "space" } else { "" },
+            typed: Some(&text),
+            ..Pressed::default()
+        };
+        let request = match keys::name(pressed).filter(|_| !composed) {
+            Some(key) => Request::Key { key },
+            None => Request::Text { text },
+        };
+        self.send(request);
+    }
+
+    fn paste(&mut self, text: &str) {
+        if text.len() > PASTE {
+            self.model.error = Some("too much to paste at once".to_owned());
+        } else if !text.is_empty() {
+            // The clipboard may end lines as other systems do.
+            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            self.send(Request::Text { text });
+        }
+    }
+
+    /// Notes the keys of a sequence not yet complete, to show what can follow them
+    /// after the delay. Once shown, it stays through further keys of the sequence.
+    fn await_hints(&mut self, now: Instant) {
+        let keys = self.model.view.as_ref().map_or("", |view| &view.keys);
+        if keys == self.prefix {
+            return;
+        }
+        self.prefix = keys.to_owned();
+        if self.prefix.is_empty() {
+            self.hinting = false;
+            self.deadline = None;
+        } else if !self.hinting {
+            self.deadline = self.delay().map(|delay| now + delay);
+        }
+    }
+
+    /// How long after a prefix what can follow it is shown, if it is.
+    fn delay(&self) -> Option<Duration> {
+        // The sizes are the same in either appearance.
+        let metrics = Palette::new(&self.model.style, false).metrics();
+        metrics.which_key.map(Duration::from_millis)
+    }
+
+    /// When [`Frontend::tick`] next has something to do.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
+    /// Does what was due by `now`. Whether that changed what is to be drawn.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let due = self.deadline.is_some_and(|deadline| deadline <= now);
+        if due {
+            self.deadline = None;
+            self.hinting = true;
+        }
+        due
+    }
+
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+
+    /// What an input method is composing.
+    pub fn composing(&self) -> &str {
+        &self.composing
+    }
+
+    /// Whether what can follow a prefix is to be shown.
+    pub(crate) fn hinting(&self) -> bool {
+        self.hinting
+    }
+
+    /// Why there is no connection any more, once there is none.
+    pub fn closed(&self) -> Option<&str> {
+        self.model.closed.as_deref()
+    }
+
+    /// The text window with the focus.
+    pub fn text_window(&self) -> Option<&TextWindow> {
+        self.model.view.as_ref()?.root.focused_window()
+    }
+
+    /// What the window or terminal is called: the buffer's name, marked if it has
+    /// unsaved changes.
+    pub fn title(&self) -> Option<String> {
+        let shown = self.text_window()?;
+        let modified = if shown.modified { " ●" } else { "" };
+        Some(format!("{}{modified} — Vyne", shown.name))
+    }
+
+    /// The number of the last request sent.
+    pub fn sent(&self) -> u64 {
+        self.connection.sent()
+    }
+
+    /// Whether everything sent has had its effect, as far as can be known.
+    pub fn settled(&self) -> bool {
+        self.model.view.is_some() && self.model.settled(self.sent())
+    }
+}

@@ -1,8 +1,9 @@
 # The server
 
 `crates/vyne-server`, added in M1. It owns the editor and serves clients, so that they can
-come and go while buffers and sessions stay. `vyne server` runs it
-([using it](../site/running.md)).
+come and go while buffers and sessions stay, for as long as it runs ([leaving](#leaving)).
+`vyne server` runs it
+([using it](../site/running.md)), as does `vyne-gui server`.
 
 ## Threads
 
@@ -28,6 +29,7 @@ changed, so a burst of keys does not build a view for each.
 | `server.rs` | The core thread, connections, requests and effects |
 | `view.rs` | The view of a session, from the editor's state, and what of it a client can be sent |
 | `outbox.rs` | What waits to be sent to one client |
+| `launch.rs` | `serve`, which runs a server as a program, and `connect_or_start`, by which a client runs itself as one if it finds none |
 | `files.rs` | Reading, listing and saving, behind the `FileStore` trait |
 | `pool.rs` | Worker threads |
 | `recovery.rs` | [Recovery copies](recovery.md) of unsaved text |
@@ -76,6 +78,22 @@ panics: a write left unanswered would stop its buffer from ever saving again.
 `FileStore` is a trait so that tests can stall, fail or panic on demand, and so that
 remote files (plan, M23) have somewhere to go.
 
+## Leaving
+
+A server started by `serve` stops when the last connection with a session closes
+(`Options::quit_when_alone`), unless the setting `keep-server-running` is on at that
+moment, so that live changes to it count. It is looked at after a whole batch of input, so
+that a client taking over another's session counts as present, and so does a connection
+that has not greeted yet. Control connections count for nothing, and a server no client has
+ever joined waits. Nor does it stop while a file has unsaved changes and there is nowhere
+to copy them. A client that detaches as the last is told the server is stopping.
+
+The socket is removed at once (`Options::leaving`), so that the next client starts a new
+server. That one cannot have the lock until the old one has finished, so
+`connect_or_start` starts it again until it can. A client that connects in the instant
+between may see its connection close. A server given no `Options` keeps running, as the
+tests and the latency measurement need.
+
 ## Stopping
 
 `vyne stop` is refused while a buffer with a file has unsaved changes, unless forced. The
@@ -83,6 +101,11 @@ server then ends the sessions, finishes the writes under way, makes a last
 [recovery copy](recovery.md) of what is unsaved, tells each client it is stopping and
 removes its socket. A signal such as `C-c` in its terminal ends it at once, leaving the
 copies of the last round.
+
+## Starting
+
+`serve` gives the server the user's home directory and [init file](configuration.md#the-init-file).
+The file is evaluated before anyone is served, and never keeps the server from starting.
 
 ## The socket
 
@@ -100,7 +123,8 @@ copies of the last round.
 
 - Everyone who connects acts as one user: there are no separate identities or permissions,
   and the socket's directory is the only protection. Peer credentials are not checked.
-- A session lasts until it is ended or the server stops. Nothing expires one, and there is
+- A session lasts until it is ended or the server stops, which by default is when its
+  last client leaves. Nothing expires one, and there is
   no way to list them.
 - A message for a session that no client is attached to is not sent. A client attaching
   later finds the latest in the view, until the session's next input, and all of them in

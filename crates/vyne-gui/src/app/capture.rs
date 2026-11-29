@@ -1,0 +1,126 @@
+//! Drawing to a file, to check what the window would show.
+
+use std::time::{Duration, Instant};
+
+use gpui::{
+    AsyncApp, Keystroke, MouseButton, MouseDownEvent, OperatingSystem, Pixels, PlatformInput,
+    Point, WindowHandle, point,
+};
+
+use super::*;
+
+/// What a step that clicks begins with, before the place: `click:200,640`, in pixels
+/// from the window's top left.
+const CLICK: &str = "click:";
+
+fn place_of(place: &str) -> Result<Point<Pixels>, String> {
+    let parsed = place.split_once(',').and_then(|(x, y)| {
+        let (x, y): (f32, f32) = (x.parse().ok()?, y.parse().ok()?);
+        Some(point(px(x), px(y)))
+    });
+    parsed.ok_or_else(|| format!("not a place to click: {place:?}"))
+}
+
+/// How long the server has to answer each step.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+pub(super) fn start(cx: &mut App, window: WindowHandle<Editor>, capture: Capture) {
+    cx.spawn(async move |cx| {
+        if let Err(why) = take(cx, window, &capture).await {
+            eprintln!("vyne-gui: capture failed: {why}");
+            std::process::exit(1);
+        }
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// Draws the window, which also tells the server its size, until what was sent
+/// has had its effect.
+async fn settle(cx: &mut AsyncApp, window: WindowHandle<Editor>) -> Result<(), String> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        // Drawing renders the editor, so it is only read around it.
+        let settled = cx
+            .update_window(window.into(), |view, window, cx| {
+                let editor = view.downcast::<Editor>().ok()?;
+                let before = editor.read(cx).frontend.sent();
+                window.draw(cx).clear(cx);
+                // Drawing may have sent the size, which has still to take effect.
+                let editor = editor.read(cx);
+                Some(before == editor.frontend.sent() && editor.frontend.settled())
+            })
+            .map_err(|error| error.to_string())?
+            .ok_or("the window shows something else")?;
+        if settled {
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            return Err("the server did not answer in time".to_owned());
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+}
+
+async fn take(
+    cx: &mut AsyncApp,
+    window: WindowHandle<Editor>,
+    capture: &Capture,
+) -> Result<(), String> {
+    settle(cx, window).await?;
+    for key in &capture.keys {
+        // As though typed or clicked, so that it goes the way the real thing does.
+        if let Some(place) = key.strip_prefix(CLICK) {
+            let position = place_of(place)?;
+            cx.update_window(window.into(), |_, window, cx| {
+                let press = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            })
+            .map_err(|error| error.to_string())?;
+        } else {
+            let keystroke = Keystroke::parse_with_os(key, OperatingSystem::Mac)
+                .map_err(|error| error.to_string())?;
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(keystroke, cx);
+            })
+            .map_err(|error| error.to_string())?;
+        }
+        settle(cx, window).await?;
+    }
+    // What can follow a prefix is shown only after a delay.
+    let delay = cx
+        .update_window(window.into(), |view, _, cx| {
+            let editor = view.downcast::<Editor>().ok()?;
+            editor.read(cx).due()
+        })
+        .map_err(|error| error.to_string())?;
+    if let Some(delay) = delay {
+        cx.background_executor()
+            .timer(delay + Duration::from_millis(100))
+            .await;
+    }
+    let image = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    image
+        .save(&capture.path)
+        .map_err(|error| error.to_string())?;
+    println!(
+        "drawn to {} ({}x{})",
+        capture.path.display(),
+        image.width(),
+        image.height()
+    );
+    Ok(())
+}

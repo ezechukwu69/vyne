@@ -354,3 +354,38 @@ fn a_setup_that_fails_answers_jobs_as_stopped() {
     let (_, after) = eval(&thread, "(+ 1 2)");
     assert_eq!(answer(&after), Err(JobError::Stopped));
 }
+
+/// Without Vyne's safepoint patch, a panic in a native function on a second Scheme
+/// thread, while this one assigns globals, crashed, hung or broke the engine in 15 runs
+/// of 1,276. With it, none of 1,276 did. One run proves little: see
+/// `docs/decisions/0011-tasks.md`.
+#[test]
+fn a_panic_on_a_second_thread_leaves_the_engine_working() {
+    let thread = ScriptThread::spawn(|| {
+        let mut engine = Engine::new();
+        engine.register_fn("panic!", || -> () { panic!("a panic on a second thread") });
+        engine
+    })
+    .unwrap();
+    value(
+        &thread,
+        "(define (churn n) (when (> n 0) (let ([b (box n)]) (set-box! b b)) (churn (- n 1))))
+         (define stop (box #f))
+         (define (background) (churn 10000) (unless (unbox stop) (background)))
+         (define worker (spawn-native-thread background))",
+    );
+    value(
+        &thread,
+        "(define table (hash))
+         (define (assign n)
+           (when (> n 0) (set! table (hash-insert table n (list n))) (assign (- n 1))))",
+    );
+    for _ in 0..5 {
+        value(
+            &thread,
+            "(define doomed (spawn-native-thread (lambda () (panic!))))",
+        );
+        value(&thread, "(assign 200) (churn 20000)");
+    }
+    value(&thread, "(set-box! stop #t) (thread-join! worker)");
+}

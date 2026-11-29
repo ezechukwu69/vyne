@@ -144,6 +144,13 @@ and the core in one test process, from invoking it to its outcome being applied.
   candidates as a shared `Vec` rather than a shared slice made that typing about 2% slower.
 - Delays from collecting the lists in Scheme were not measured.
 
+## Earlier answers
+
+Scheme keeps them (`%remember-answer!` in `prelude.scm`, as each command is given an
+answer) and `M-p` and `M-n` (`commands.scm`) replace the input, using `prompt-command` to
+know whose to offer. Where the input stands in the list is found from the input itself, so
+no state follows the prompt, other than what was typed before the first `M-p`.
+
 ## Matching
 
 A candidate matches if it holds every word of the query. A word without capitals ignores
@@ -160,38 +167,85 @@ part up to the last `/` changes, it cancels the listing under way and asks with
 listed. Entries are sorted by name, with `/` after directories. While a listing is pending
 there are no candidates, so accepting takes the input as it is.
 
+### Home
+
+In a file prompt, typing `~` makes the whole input the home directory, ending in `/`. This
+is `self-insert-command` (`commands.rs`), so undo takes it back as it does other typing,
+nothing expands the input again later, and a command that replaces the helper in Scheme
+replaces this too. The listing follows from the new input, as for any other.
+
+| Entered in a file prompt | Input becomes |
+|---|---|
+| `~`, typed or pasted | The home directory |
+| `~/rest`, pasted | The home directory, then `rest` |
+| `/`, when the input is the home directory and the cursor is at its end | Unchanged, so that typing `~/` does not give `//` |
+| `~` with an argument (`M-1 ~`) | As any typing: the way to type one in a name |
+| Anything else holding `~`, such as `a~` or `~name` pasted | As any typing |
+
+The core reads no environment. The server gives it `Options::home` through
+`Editor::set_home`; `serve` takes that from `HOME` when it is absolute. A path that is not
+absolute or not UTF-8 is ignored, and `~` is then only itself.
+
 ## The view
 
 `View::prompt` has the label, input, cursor, a page of `PAGE` candidates around the
 selected one, its number, the number of matches and whether a listing is pending. Long
 strings are cut to `LINE_BYTES`; of a long input, a part ending near the cursor is sent.
 
+A candidate is a text, and optionally a note shown beside it, a **kind** (`command`,
+`directory`, `file` or `buffer`, which clients mark with an icon) and a **key** that does
+what choosing it would. The last two may be absent. Scheme gives them as a list in that
+order. File prompts set the kind, and as the note what the server's `FileStore` found: a
+file's size and how long ago it was changed, or the latter alone for a directory. The
+core keeps no clock, so the age is worked out when the directory is listed. `M-x` gives
+each command's first key, and its category and description, and
+offers those chosen lately first (the last 20, forgotten when the server stops);
+`switch-to-buffer` gives each buffer's file, marked `●` if it has unsaved changes.
+
 ## Limits
 
-- Candidates, if any, are a fixed list or the files of a directory. A command cannot compute them as
-  the input changes, filter or order them itself, preview them or export them.
-- Scheme is given a candidate as its answer alone: not its note, and not the label or the
-  command of the prompt. `prompt-candidates` makes the whole list, even to count it.
-- A command replaced with `define-command` is offered by `M-x`, unlike the helper it replaces.
-- No history, no recent-first order, no queue of prompts, and no way to see where the match
-  is in a candidate.
+- Candidates, if any, are a fixed list or the files of a directory. A command cannot
+  compute them as the input changes, or filter or order them itself.
+- Scheme is given a candidate as its answer alone: not its note, and not the label of the
+  prompt. `prompt-candidates` makes the whole list, even to count it.
+- No history kept between runs of the server, no queue of prompts, and recent-first order
+  only in `M-x`. The view
+  does not say where a candidate matches: the window works it out for itself.
 - A listed prompt always requires one of its candidates. There is no way to suggest
   candidates and also take other text, except for file paths.
 - The command-line client prints `[0/0]` after a prompt for text, as it does when nothing
   matches: the view does not say which it is.
-- Paths are absolute: `~`, variables and relative paths are not expanded.
+- Paths are absolute: variables, relative paths and `~name` are not expanded, and `~` only
+  [as it is entered in a file prompt](#home). A path given to a script or to
+  `Request::Open` is taken as it is.
 - At most `CANDIDATES` (10,000) candidates. Of a larger directory, which entries are kept
   is unspecified.
-- The `minibuffer` keymap is the only named one that applies.
-- Only the command-line client draws prompts.
+- The [graphical client](gui.md) lays a prompt out itself; Scheme does not yet.
 
 ## Testing
 
 | Test | Checks |
 |---|---|
-| `vyne-core/tests/prompt.rs` | Input, matching, selection, accepting, quitting, file listings and their cancellation; what a script is told of a prompt, and its choosing and accepting |
+| `vyne-core/tests/prompt.rs` | Input, matching, selection, accepting, quitting, file listings and their cancellation; `~`; what a script is told of a prompt, and its choosing and accepting |
 | `vyne-core/tests/editor.rs`, `random_events_keep_the_state_sound` | Prompts mixed with everything else: the selection is among the matches, and the listings outstanding are those prompts wait for |
 | `vyne-script/tests/commands.rs` | The three commands, a command asking for itself, keys for prompts |
 | `vyne-script/tests/prompts.rs` | The functions in Scheme; the five keys rewritten in Scheme against the helpers; the user page's example; keys while a script never ends |
 | `vyne-server/tests/` | Listing real directories; stalled and failing listings; paging; a prompt kept across connections |
 | `vyne-cli/tests/cli.rs` | What the client prints |
+
+## Matching, actions and export
+
+The five styles are the Rust `Matching` enum in `prompt.rs`, because matching runs on
+every key and must not wait for Scheme (decision 0009). The `matching-style` setting,
+which the core reads, gives the usual one; `set-matching-style!` overrides it for one
+prompt. A regular expression is compiled on each key, so it is held to 64 KiB compiled,
+far under what searching allows. `QUERY_BYTES` and the limit on candidates apply to
+every style.
+
+An action is an ordinary command bound in the `minibuffer` keymap, which reads the
+candidates and may end the prompt with `close-prompt!`. `minibuffer-export` is written
+so, in Scheme: it exports the answers, without their notes, to `*candidates*`.
+
+Not built: candidate sources that compute candidates as the input changes. They need
+Scheme running beside commands, with cancellation.
+

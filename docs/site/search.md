@@ -1,8 +1,8 @@
 # Searching
 
-**Vyne has no window yet.** Searching can be tried through the
-[command-line client](running.md), which prints what a search has come to and where in the
-lines shown it finds. No client draws the matches yet.
+Searching can be tried in the [window](gui.md), which highlights what a search
+finds, or through the [command-line client](running.md), which prints what it has come to
+and where in the lines shown it finds.
 
 Press `C-s` and type. The cursor moves to the next match as you go.
 

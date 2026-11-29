@@ -1,11 +1,15 @@
 //! A question a session is asked: text to enter, often with candidates to choose among.
 //! It is plain data, and the commands that work on it are ordinary commands.
 
+use std::borrow::Cow;
 use std::sync::Arc;
+
+use regex::RegexBuilder;
 
 use crate::argument::Argument;
 use crate::buffer::Version;
 use crate::editor::{OpenBuffer, RequestId, Window};
+use crate::scan::{NESTING, Syntax, has_capital};
 
 /// The keymap in effect while a prompt is open, above the global one.
 pub const MINIBUFFER: &str = "minibuffer";
@@ -13,6 +17,53 @@ pub const MINIBUFFER: &str = "minibuffer";
 pub const CANDIDATES: usize = 10_000;
 /// A longer query matches nothing: matching runs on every key, and so must stay short.
 const QUERY_BYTES: usize = 1024;
+/// The most memory a regular expression typed in a prompt may compile to, which
+/// bounds the time it takes: it is compiled again on every key.
+const PATTERN_BYTES: usize = 64 * 1024;
+/// The setting that says how prompts match unless a command says otherwise.
+pub const MATCHING_SETTING: &str = "matching-style";
+
+/// How a prompt's input is matched against its candidates. A query without capitals
+/// matches either case.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Matching {
+    /// Every word of the input, anywhere, in any order.
+    #[default]
+    Words,
+    /// The candidate begins with the input.
+    Prefix,
+    /// The candidate holds the input as it is.
+    Substring,
+    /// The input is a regular expression found somewhere in the candidate.
+    Regexp,
+    /// The input's characters, in order, with any others between.
+    Flex,
+}
+
+impl Matching {
+    /// All of them, in the order they are gone through.
+    pub const ALL: [Matching; 5] = [
+        Matching::Words,
+        Matching::Prefix,
+        Matching::Substring,
+        Matching::Regexp,
+        Matching::Flex,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Matching::Words => "words",
+            Matching::Prefix => "prefix",
+            Matching::Substring => "substring",
+            Matching::Regexp => "regexp",
+            Matching::Flex => "flex",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|style| style.name() == name)
+    }
+}
 
 /// One choice a prompt offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -21,6 +72,14 @@ pub struct Candidate {
     pub text: String,
     /// What is shown beside it, if anything.
     pub note: String,
+    /// What sort of thing it is, such as `command`, `file`, `directory` or
+    /// `buffer`, for a client to mark it with. Empty if that is not said.
+    pub kind: String,
+    /// The keys that do what choosing it does, if any. Empty without.
+    pub key: String,
+    /// More about it, in lines, to show beside the list while it is selected. Empty
+    /// without.
+    pub preview: String,
 }
 
 /// What a command run in a prompt is told of its candidates: those that matched the
@@ -33,6 +92,9 @@ pub struct PromptSnapshot {
     /// What an answer has before a candidate's text.
     directory: String,
     selected: Option<usize>,
+    /// The command that the answer is for.
+    command: String,
+    style: Matching,
 }
 
 /// A candidate as a command saw it, to select however the prompt has changed since.
@@ -56,6 +118,16 @@ impl PromptSnapshot {
         self.matching.len()
     }
 
+    /// The command that is run with the answer.
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+
+    /// How the input was matched.
+    pub fn style(&self) -> Matching {
+        self.style
+    }
+
     /// The selected candidate's place among them, if any matched.
     pub fn selected(&self) -> Option<usize> {
         self.selected
@@ -76,6 +148,17 @@ impl PromptSnapshot {
             index,
         })
     }
+}
+
+/// What a file prompt's whole input becomes when `typed` is entered in it, if that
+/// goes to the home directory, which ends in `/`: `typed` is `~` or begins with `~/`.
+/// Another user's `~name` is not looked for.
+pub(crate) fn from_home(typed: &str, home: &str) -> Option<String> {
+    if typed == "~" {
+        return Some(home.to_owned());
+    }
+    let rest = typed.strip_prefix("~/")?;
+    Some(format!("{home}{rest}"))
 }
 
 /// What accepting a candidate answers with, in a prompt that puts `directory` before
@@ -157,6 +240,10 @@ pub struct Prompt {
     pub(crate) selected: usize,
     /// The version of the input that `matching` is for.
     pub(crate) filtered: Option<Version>,
+    /// How a command said to match, in place of the setting.
+    pub(crate) chosen_style: Option<Matching>,
+    /// How `matching` was found.
+    pub(crate) style: Matching,
 }
 
 impl Prompt {
@@ -217,6 +304,8 @@ impl Prompt {
             matching: self.matching.as_slice().into(),
             directory: self.directory().to_owned(),
             selected: self.selected(),
+            command: self.command.clone(),
+            style: self.style,
         }
     }
 
@@ -224,6 +313,19 @@ impl Prompt {
     pub(crate) fn select(&mut self, choice: &Choice) -> bool {
         let directory = self.directory();
         let place = place_of(choice, directory, &self.candidates, &self.matching);
+        if let Some(place) = place {
+            self.selected = place;
+        }
+        place.is_some()
+    }
+
+    /// Selects the candidate a client shows at this place among those matching, if
+    /// it reads as the client has it, or else the first that does.
+    pub(crate) fn select_shown(&mut self, number: usize, text: &str) -> bool {
+        let reads_so = |&index: &usize| self.candidates[index].text == text;
+        let there = self.matching.get(number).is_some_and(reads_so);
+        let place = there.then_some(number);
+        let place = place.or_else(|| self.matching.iter().position(reads_so));
         if let Some(place) = place {
             self.selected = place;
         }
@@ -249,8 +351,10 @@ impl Prompt {
         }
     }
 
-    /// Finds the matching candidates again, and selects the first.
-    pub(crate) fn filter(&mut self) {
+    /// Finds the matching candidates again, in the style a command chose or else
+    /// this one, and selects the first.
+    pub(crate) fn filter(&mut self, usual: Matching) {
+        self.style = self.chosen_style.unwrap_or(usual);
         self.filtered = Some(self.open.buffer.version());
         let query = self.query();
         // Hidden files are offered to whoever begins a name with a dot.
@@ -259,16 +363,18 @@ impl Prompt {
             .candidates
             .iter()
             .map(|candidate| candidate.text.as_str());
-        self.matching = matching(&query, offered, hidden);
+        self.matching = matching(self.style, &query, offered, hidden);
         self.selected = 0;
     }
 }
 
-/// Which candidates match, by their places: those holding every word of the query.
-/// One that is the query itself, a directory's `/` aside, comes first, then those
-/// that begin with the first word, then the rest, each part in the order given. A
-/// word without capitals matches either case.
+/// Which candidates match in a style, by their places. One that is the query itself,
+/// a directory's `/` aside, comes first, then those that begin with it, or for
+/// [`Matching::Words`] with its first word, then the rest, each part in the order
+/// given. [`Matching::Flex`] puts those whose characters lie closest before the
+/// others of their part.
 fn matching<'a>(
+    style: Matching,
     query: &str,
     candidates: impl Iterator<Item = &'a str>,
     skip_hidden: bool,
@@ -276,48 +382,147 @@ fn matching<'a>(
     if query.len() > QUERY_BYTES {
         return Vec::new();
     }
-    let mut words: Vec<(&str, bool)> = Vec::new();
-    for word in query.split_whitespace() {
-        let word = (word, !word.chars().any(char::is_uppercase));
-        // Looking for a word twice finds nothing more.
-        if !words.contains(&word) {
-            words.push(word);
-        }
-    }
+    let Some(sought) = Sought::new(style, query) else {
+        return Vec::new();
+    };
     let (mut exact, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
     for (index, text) in candidates.enumerate() {
         if skip_hidden && text.starts_with('.') {
             continue;
         }
-        let folded = text.to_lowercase();
-        let within = |&(word, fold): &(&str, bool)| {
-            if fold {
-                folded.contains(word)
-            } else {
-                text.contains(word)
-            }
-        };
-        if !words.iter().all(within) {
+        let Some(found) = sought.find(text) else {
             continue;
-        }
-        let begins = words.first().is_some_and(|&(word, fold)| {
-            if fold {
-                folded.starts_with(word)
-            } else {
-                text.starts_with(word)
-            }
-        });
-        if text.strip_suffix('/').unwrap_or(text) == query {
-            exact.push(index);
-        } else if begins {
-            first.push(index);
+        };
+        let part = if text.strip_suffix('/').unwrap_or(text) == query {
+            &mut exact
+        } else if found.begins {
+            &mut first
         } else {
-            rest.push(index);
+            &mut rest
+        };
+        part.push((found.spread, index));
+    }
+    for part in [&mut exact, &mut first, &mut rest] {
+        // Sorting keeps the order given among those spread alike, as all are
+        // unless the style is flex.
+        part.sort_by_key(|&(spread, _)| spread);
+    }
+    let all = exact.into_iter().chain(first).chain(rest);
+    all.map(|(_, index)| index).collect()
+}
+
+/// A query made ready to look for in candidates.
+enum Sought<'a> {
+    /// Words that must all be there, each with whether it matches either case.
+    Words(Vec<(&'a str, bool)>),
+    Prefix(&'a str, bool),
+    Substring(&'a str, bool),
+    Regexp(regex::Regex),
+    Flex(&'a str, bool),
+}
+
+/// How a candidate matched.
+struct Found {
+    /// Whether it begins with what was sought.
+    begins: bool,
+    /// How many bytes the characters found reach over: less is better.
+    spread: usize,
+}
+
+impl<'a> Sought<'a> {
+    /// `None` if nothing can match: a regular expression that does not compile, as
+    /// while it is half typed.
+    fn new(style: Matching, query: &'a str) -> Option<Self> {
+        let folds = |text: &str| !text.chars().any(char::is_uppercase);
+        Some(match style {
+            Matching::Words => {
+                let mut words: Vec<(&str, bool)> = Vec::new();
+                for word in query.split_whitespace() {
+                    let word = (word, folds(word));
+                    // Looking for a word twice finds nothing more.
+                    if !words.contains(&word) {
+                        words.push(word);
+                    }
+                }
+                Sought::Words(words)
+            }
+            Matching::Prefix => Sought::Prefix(query, folds(query)),
+            Matching::Substring => Sought::Substring(query, folds(query)),
+            Matching::Flex => Sought::Flex(query, folds(query)),
+            Matching::Regexp => {
+                let regex = RegexBuilder::new(query)
+                    .case_insensitive(!has_capital(query, Syntax::Regex))
+                    .size_limit(PATTERN_BYTES)
+                    .dfa_size_limit(PATTERN_BYTES)
+                    .nest_limit(NESTING)
+                    .build();
+                Sought::Regexp(regex.ok()?)
+            }
+        })
+    }
+
+    fn find(&self, text: &str) -> Option<Found> {
+        let found = |begins| Found { begins, spread: 0 };
+        let cased = |fold: bool| match fold {
+            true => Cow::Owned(text.to_lowercase()),
+            false => Cow::Borrowed(text),
+        };
+        match self {
+            Sought::Words(words) => {
+                let folded = text.to_lowercase();
+                let within = |&(word, fold): &(&str, bool)| {
+                    if fold {
+                        folded.contains(word)
+                    } else {
+                        text.contains(word)
+                    }
+                };
+                let begins = words.first().is_some_and(|&(word, fold)| {
+                    if fold {
+                        folded.starts_with(word)
+                    } else {
+                        text.starts_with(word)
+                    }
+                });
+                words.iter().all(within).then(|| found(begins))
+            }
+            &Sought::Prefix(query, fold) => cased(fold).starts_with(query).then(|| found(true)),
+            &Sought::Substring(query, fold) => {
+                let at = cased(fold).find(query)?;
+                Some(found(at == 0))
+            }
+            Sought::Regexp(regex) => {
+                let at = regex.find(text)?;
+                Some(found(at.start() == 0))
+            }
+            &Sought::Flex(query, fold) => {
+                let text = cased(fold);
+                let (start, end) = closest(&text, query)?;
+                Some(Found {
+                    begins: start == 0 && text.starts_with(query),
+                    spread: end - start,
+                })
+            }
         }
     }
-    exact.extend(first);
-    exact.extend(rest);
-    exact
+}
+
+/// Where the characters of `query` lie in `text`, in order: from the first place
+/// they can all be found, narrowed to the latest start that still ends there.
+fn closest(text: &str, query: &str) -> Option<(usize, usize)> {
+    let mut rest = text.char_indices();
+    let mut end = 0;
+    for wanted in query.chars() {
+        let (at, found) = rest.find(|&(_, c)| c == wanted)?;
+        end = at + found.len_utf8();
+    }
+    let mut start = end;
+    let mut back = text[..end].char_indices().rev();
+    for wanted in query.chars().rev() {
+        let (at, _) = back.find(|&(_, c)| c == wanted)?;
+        start = at;
+    }
+    Some((start, end))
 }
 
 #[cfg(test)]
@@ -328,7 +533,7 @@ mod tests {
     fn candidates_hold_every_word_and_those_beginning_with_the_first_come_first() {
         let all = ["undo-redo", "redo", "Redraw", "save-buffer", ".hidden"];
         let of = |query: &str, skip: bool| -> Vec<&str> {
-            matching(query, all.into_iter(), skip)
+            matching(Matching::Words, query, all.into_iter(), skip)
                 .into_iter()
                 .map(|index| all[index])
                 .collect()
@@ -344,6 +549,48 @@ mod tests {
     }
 
     #[test]
+    fn each_style_matches_in_its_own_way() {
+        let all = ["save-buffer", "buffer-save", "Save-All", "s-a-v-e", "slave"];
+        let of = |style, query: &str| -> Vec<&str> {
+            matching(style, query, all.into_iter(), false)
+                .into_iter()
+                .map(|index| all[index])
+                .collect()
+        };
+        for style in Matching::ALL {
+            assert_eq!(of(style, ""), all, "{style:?}");
+        }
+        assert_eq!(of(Matching::Prefix, "save"), ["save-buffer", "Save-All"]);
+        assert_eq!(of(Matching::Prefix, "Save"), ["Save-All"]);
+        assert_eq!(
+            of(Matching::Substring, "save"),
+            ["save-buffer", "Save-All", "buffer-save"]
+        );
+        assert!(of(Matching::Substring, "save buffer").is_empty());
+        assert_eq!(
+            of(Matching::Regexp, "^buf|all$"),
+            ["buffer-save", "Save-All"]
+        );
+        assert_eq!(of(Matching::Regexp, "ALL"), [] as [&str; 0]);
+        // Half typed.
+        assert!(of(Matching::Regexp, "(sa").is_empty());
+        // Those that begin with it, then the closest.
+        assert_eq!(
+            of(Matching::Flex, "save"),
+            ["save-buffer", "Save-All", "buffer-save", "slave", "s-a-v-e"]
+        );
+        assert_eq!(of(Matching::Flex, "sb"), ["save-buffer"]);
+    }
+
+    #[test]
+    fn flex_finds_the_closest_characters_that_end_first() {
+        assert_eq!(closest("a-abc", "abc"), Some((2, 5)));
+        assert_eq!(closest("ünï", "üï"), Some((0, 5)));
+        assert_eq!(closest("abc", "ca"), None);
+        assert_eq!(closest("abc", ""), Some((0, 0)));
+    }
+
+    #[test]
     fn a_candidate_typed_in_full_comes_first() {
         let all = [
             "README.md",
@@ -354,7 +601,7 @@ mod tests {
             "sub/",
         ];
         let first = |query: &str| {
-            let found = matching(query, all.into_iter(), false);
+            let found = matching(Matching::Words, query, all.into_iter(), false);
             found.first().map(|&index| all[index])
         };
         assert_eq!(first("readme"), Some("readme"));
@@ -369,6 +616,7 @@ mod tests {
             let candidate = |&text: &&str| Candidate {
                 text: text.to_owned(),
                 note: String::new(),
+                ..Default::default()
             };
             texts.iter().map(candidate).collect()
         };
@@ -392,10 +640,24 @@ mod tests {
     }
 
     #[test]
+    fn only_a_tilde_alone_or_before_a_slash_means_home() {
+        let of = |typed| from_home(typed, "/home/me/");
+        assert_eq!(of("~").as_deref(), Some("/home/me/"));
+        assert_eq!(of("~/").as_deref(), Some("/home/me/"));
+        assert_eq!(of("~/a/~b").as_deref(), Some("/home/me/a/~b"));
+        for other in ["", "a", "~~", "~other", "a~", "/~/x", " ~"] {
+            assert_eq!(of(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
     fn a_very_long_query_matches_nothing() {
         let long = "a ".repeat(QUERY_BYTES / 2);
-        assert_eq!(matching(&long, ["a"].into_iter(), false), [0]);
+        assert_eq!(
+            matching(Matching::Words, &long, ["a"].into_iter(), false),
+            [0]
+        );
         let longer = long + "a";
-        assert!(matching(&longer, ["a"].into_iter(), false).is_empty());
+        assert!(matching(Matching::Words, &longer, ["a"].into_iter(), false).is_empty());
     }
 }

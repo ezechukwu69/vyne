@@ -1,0 +1,208 @@
+//! Running a server as a program, and starting one for a client that finds none.
+//! Shared by the programs that do either.
+
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::recovery::{Recovery, default_recovery_directory};
+use crate::server::{Options, Server};
+use crate::socket::{claim, connect};
+
+/// The exit code of a server program that finds another has its socket.
+pub const TAKEN: u8 = 3;
+
+/// How long a server just started has to listen.
+const STARTING: Duration = Duration::from_secs(30);
+
+/// How often a server copies unsaved text, so that a crash loses no more than this.
+const COPIES: Duration = Duration::from_secs(5);
+
+/// How long to wait before starting another server when one has made way for another
+/// that does not answer.
+const AGAIN: Duration = Duration::from_millis(200);
+
+/// Serves everyone who connects to `socket`, until a client stops the server, or the
+/// last client leaves and the init file has not asked for the server to be kept.
+///
+/// The error is of the kind `AddrInUse` only if another server has the socket; a
+/// program then exits with [`TAKEN`].
+pub fn serve(socket: &Path) -> io::Result<()> {
+    let claim = claim(socket)?;
+    // Past this point no failure means that the socket is another server's.
+    let other = |error: io::Error| io::Error::other(error.to_string());
+    let recovery = default_recovery_directory().map(|directory| Recovery {
+        directory,
+        every: COPIES,
+    });
+    if recovery.is_none() {
+        eprintln!("vyne: no home directory, so unsaved text is not copied for recovery");
+    }
+    let options = Options {
+        recovery,
+        init: init_file(),
+        home: directory("HOME"),
+        quit_when_alone: true,
+        // So that whoever comes next starts a server instead of finding this one.
+        leaving: Some(Box::new({
+            let socket = socket.to_owned();
+            move || {
+                let _ = fs::remove_file(socket);
+            }
+        })),
+        ..Options::default()
+    };
+    let server = Server::start(options).map_err(other)?;
+    let listening = claim.listen(server.connector()).map_err(other)?;
+    eprintln!("vyne: listening on {}", socket.display());
+    let stopped = server.wait().map_err(other);
+    drop(listening);
+    stopped
+}
+
+/// The directory a variable names. A relative path would depend on where the server
+/// happened to be started, so it counts for nothing.
+fn directory(variable: &str) -> Option<PathBuf> {
+    env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+/// The user's init file: `init.scm` in `VYNE_CONFIG_DIR`, else in `vyne` under
+/// `XDG_CONFIG_HOME`, else under `~/.config`. None if `VYNE_NO_INIT` is set to
+/// anything, the way to start when the file leaves the editor unusable.
+fn init_file() -> Option<PathBuf> {
+    if env::var_os("VYNE_NO_INIT").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    let config = directory("VYNE_CONFIG_DIR")
+        .or_else(|| Some(directory("XDG_CONFIG_HOME")?.join("vyne")))
+        .or_else(|| Some(directory("HOME")?.join(".config/vyne")))?;
+    Some(config.join("init.scm"))
+}
+
+/// What a first init file holds: the basic settings at their defaults.
+const STARTER: &str = include_str!("starter-init.scm");
+
+/// Writes a first [init file](init_file) for the user to change, if there is nothing
+/// where it goes and init files are not turned off. Returns where it was written.
+pub fn write_starter_init() -> io::Result<Option<PathBuf>> {
+    match init_file() {
+        Some(path) => Ok(write_starter(&path)?.then_some(path)),
+        None => Ok(None),
+    }
+}
+
+/// Whether the file was written. Nothing already there is touched.
+fn write_starter(path: &Path) -> io::Result<bool> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    file.write_all(STARTER.as_bytes())?;
+    Ok(true)
+}
+
+/// Connects to the server at `socket`. If none is there, starts one first by running
+/// `program server --socket PATH`, where `program` must call [`serve`] for that.
+pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, String> {
+    let failed = |what: &str, error: io::Error| format!("{what}: {error}");
+    match connect(socket) {
+        Ok(stream) => return Ok(stream),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(error) => return Err(failed("cannot connect", error)),
+    }
+    // The server says what goes wrong here, once nobody sees its terminal. Its
+    // directory does not exist the first time, and the server must make it.
+    let log = socket.with_extension("log");
+    let log_file = socket
+        .parent()
+        .filter(|directory| directory.is_dir())
+        .and_then(|_| {
+            let mut options = OpenOptions::new();
+            options.create(true).append(true).mode(0o600);
+            options.open(&log).ok()
+        });
+    let start = || {
+        Command::new(program)
+            .arg("server")
+            .arg("--socket")
+            .arg(socket)
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(
+                log_file
+                    .as_ref()
+                    .and_then(|file| file.try_clone().ok())
+                    .map_or_else(Stdio::null, Stdio::from),
+            )
+            // So that interrupting this program leaves the server running.
+            .process_group(0)
+            .spawn()
+            .map_err(|error| failed("cannot start a server", error))
+    };
+    let mut server = start()?;
+    let mut started = Instant::now();
+    let deadline = Instant::now() + STARTING;
+    loop {
+        // Seen before connecting, so that no server is missed that this one made
+        // way for.
+        let exited = server.try_wait().ok().flatten();
+        let taken = exited.is_some_and(|status| status.code() == Some(TAKEN.into()));
+        let gave_up = exited.is_some() && !taken;
+        if let Ok(stream) = connect(socket) {
+            return Ok(stream);
+        }
+        // The server that had the socket may have been on its way out.
+        if taken && started.elapsed() >= AGAIN && Instant::now() <= deadline {
+            server = start()?;
+            started = Instant::now();
+        }
+        if gave_up || Instant::now() > deadline {
+            let _ = server.kill();
+            let name = program
+                .file_name()
+                .map_or_else(|| "vyne".into(), |name| name.to_string_lossy());
+            return Err(format!(
+                "no server answered at {}; see {} or run `{name} server`",
+                socket.display(),
+                log.display(),
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_first_init_file_is_written_and_never_over_another() {
+        let name = format!("vyne-starter-{}", std::process::id());
+        let directory = env::temp_dir().join(name);
+        let path = directory.join("vyne/init.scm");
+        assert!(write_starter(&path).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), STARTER);
+        fs::write(&path, "mine").unwrap();
+        assert!(!write_starter(&path).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

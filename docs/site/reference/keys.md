@@ -29,3 +29,17 @@ Example:
 ```scheme
 (bind-key-in "minibuffer" "C-j" minibuffer-accept)
 ```
+
+## `read-key-sequence!`
+
+```scheme
+(read-key-sequence! cx command)
+```
+
+Give the next key sequence the user types to the command of a name instead of running what it is bound to. The command's command-data is then a list of the keys and the command they would have run, or an empty string. C-g gives up.
+
+Example:
+
+```scheme
+(read-key-sequence! cx "describe-key")
+```

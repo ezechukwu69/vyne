@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::Directory;
-use vyne_core::{DirEntry, Expect, FileStamp, WriteError};
+use vyne_core::{Expect, FileStamp, WriteError};
 use vyne_server::{Cancel, FileStore, LocalFiles, canonical};
 
 fn read(path: &str) -> Result<(PathBuf, Option<Vec<u8>>), String> {
@@ -80,11 +80,15 @@ fn a_directory_is_listed_with_links_taken_for_what_they_lead_to() {
         ("to-plain", false),
         ("to-sub", true),
     ];
-    let expected = expected.map(|(name, directory)| DirEntry {
-        name: name.to_owned(),
-        directory,
-    });
-    assert_eq!(found, expected);
+    let listed: Vec<(&str, bool)> = (found.iter())
+        .map(|entry| (entry.name.as_str(), entry.directory))
+        .collect();
+    assert_eq!(listed, expected);
+    // Beside a file is its size and age, and beside a directory its age.
+    let note = |name: &str| &found.iter().find(|e| e.name == name).unwrap().note;
+    assert_eq!(note("plain"), "1 B, just now");
+    assert_eq!(note("to-plain"), "1 B, just now");
+    assert_eq!(note("sub"), "just now");
     // A directory yet to be made has nothing in it.
     assert_eq!(list(&d.path("none/")).unwrap(), []);
     assert!(list(&d.path("plain")).is_err());

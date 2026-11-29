@@ -19,7 +19,12 @@ runs it.
 | What a running command is given | `src/context.rs` |
 | The Rust helpers and their documentation | `src/helpers.rs` |
 | Scheme loaded into every engine | `src/prelude.scm` |
-| Vyne's commands and keys | `src/commands.scm` |
+| Vyne's commands, keys and modes | `src/commands.scm` |
+| [Help](help.md) | `src/help.scm` |
+| [Menus](menus.md) | `src/menus.scm` |
+| Commands that ask for arguments (`define-interactive`) | `src/interactive.scm` |
+| [Tasks](tasks.md) | `src/tasks.rs`, `src/tasks.scm` |
+| [Defining a name again](#defining-again) | `src/redefine.rs` |
 | Documentation of the `%` functions | `src/internal.scm` |
 | Documentation records and reference pages | `src/documentation.rs` |
 | Command tests, and the reference check | `tests/commands.rs`, `tests/built_ins.rs`, `tests/bindings.rs`, `tests/reference.rs` |
@@ -60,8 +65,9 @@ A server must give those to its `Editor` before it takes any client.
 
 What a server must keep to:
 
-- The report callback runs on the script thread. It must only queue the event for
-  whoever owns the `Editor`, and never block: use an unbounded queue.
+- The report callback runs on the script thread, and on [task](tasks.md) threads for a
+  task's end. It must only queue the event for whoever owns the `Editor`, and never
+  block: use an unbounded queue.
 - Every source of events (clients, file workers, these reports) must feed one ordered
   queue. `Define` is reported before `ScriptDone`, and a waiting key relies on that
   order, which separate channels could reverse.
@@ -97,6 +103,26 @@ What a server must keep to:
   restores any that had been replaced or rebound.
 - Rust keeps no Scheme values, only strings and the core's types.
 
+### Defining again
+
+A second `define` in Steel makes a new variable, and compiled callers keep the old one
+([decision 0001](../decisions/0001-scheme-runtime.md#redefinition)). `redefine.rs` reads
+code before it is evaluated and edits the text:
+
+- A top-level `define` of a name in `Declared::defined` becomes `set!`, with a `lambda`
+  for a function. The set holds what Vyne's Scheme defines and what user code has defined.
+- Steel refuses to assign some names of its own, such as `round`, even once a user has
+  defined them. For a name that had a value before the user gave it one, `run_code` asks
+  Steel by trying `(set! name name)`; where that fails, the code keeps its `define`.
+- A first definition is followed by `(set! name name)`. Steel then does not write the
+  function's body into callers compiled with it. Vyne's own Scheme is loaded so too, so
+  that users can replace its parts.
+- Such an edit at the end of the code makes its value one not to show.
+
+It applies to `Runtime::evaluate` and to evaluating from a command. Code that cannot be
+read is passed to the engine as it is, to report. The edits move later characters, so a
+column in an error after one, on the same line, is off.
+
 ### Adding a helper
 
 Write a method on `Context`, then add its entry to the `helpers!` list in
@@ -113,7 +139,7 @@ A function written in Scheme documents itself with `%document!`, as `define-comm
 does in the prelude. Those whose names begin with `%` are documented together in
 `internal.scm`, under the category `internal`, whether written in Scheme or registered
 in Rust. `every_function_vyne_defines_is_documented` finds them by reading the Scheme
-sources and the `register_fn` calls in `runtime.rs` and `style.rs`; a function registered
+sources and the `register_fn` calls in `runtime.rs`, `style.rs` and `tasks.rs`; a function registered
 from another file must be added to its list.
 
 ## Rules from decision 0001
@@ -124,9 +150,9 @@ from another file must be added to its list.
 | Wait for work at a safepoint | `work`'s receive loop |
 | Interrupt, and clear the interrupt when the job ends | `interrupt` and `work` |
 | Catch panics | `work` |
-| Start background threads from Scheme | Up to callers; the tests do |
+| Start background threads from Scheme, and replace those that die | `tasks.scm`; a dead worker is found when a task is next started or cancelled |
 | Helpers must be short or cancellable | Up to whoever registers them |
-| Root every Scheme value Rust keeps | Nothing keeps one |
+| Root every Scheme value Rust keeps | Nothing keeps one: task procedures stay in Scheme |
 
 ## Interrupts
 
@@ -154,7 +180,7 @@ ruling it out. The versions are those the M0 spike tested.
 ## The vendored copies
 
 `vendor/steel-core` and `vendor/steel-parser` are the published crates, without their
-lock files, with the four patches in `spikes/steel/` and the licence texts from
+lock files, with the five patches in `spikes/steel/` and the licence texts from
 `vendor/steel-licenses/` (the packages omit them; they were taken from upstream commit
 `11a57adc`). Steel is MIT or Apache-2.0.
 
@@ -167,7 +193,9 @@ Do not edit the vendored copies by hand. Change a patch, run the script, and run
 soak. CI runs the check. To move to a new Steel version, change the version and
 checksums in the script, refit the patches, and rerun `spikes/steel/check-patched.sh`
 as well as the tests. That spike covers the two collector patches; the host tests cover
-the other two.
+the interrupt and parser patches. The tests of the safepoint patch failed in about 1 run
+in 80 without it, so after a change to it,
+[run them many times](../decisions/0011-tasks.md#a-panic-on-a-task-thread).
 
 ## Testing
 
@@ -222,14 +250,14 @@ now tested.
   every job then answers `Stopped`. The server must not start the thread in a directory
   that can disappear.
 - Scheme code has the access Steel gives it, including to files and processes.
-- A Rust helper cannot be interrupted, and an interrupt does not reach background
-  Scheme threads.
+- A Rust helper cannot be interrupted. `C-g` does not reach [tasks](tasks.md), which are
+  cancelled by number.
 - One thread runs all commands. A command that does not end delays every session's
   script commands until its own user presses `C-g`. Nothing times it out.
-- Nothing loads a user's code yet: only `evaluate` does.
-- After a panic, a built-in command that Scheme had replaced is restored only when the
-  next command reports, so one key can be lost to the missing replacement. Loading user
-  code (M2, or sooner) must rerun it for a new engine.
+- A user's code is loaded by the [init file and evaluation](configuration.md). It is not
+  run again for the engine built after a panic, and a built-in command that Scheme had
+  replaced is restored only when the next command reports, so one key can be lost to the
+  missing replacement.
 - The documentation rule holds for helpers in the list and for commands. A function
   made with a plain `define`, or registered on the engine some other way, has none.
 - The soaks are minutes long, on one machine. The risks listed in decision 0001 remain.

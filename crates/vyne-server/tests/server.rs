@@ -162,6 +162,7 @@ fn clients_editing_at_once_end_up_with_the_same_text() {
             client.send(Request::Scroll {
                 lines: i64::MIN,
                 offset: 0,
+                window: None,
             });
             client.settle();
         }
@@ -195,7 +196,11 @@ fn a_window_that_starts_partway_into_a_line_is_sent_one_more() {
     a.send(Request::Resize { rows: 5 });
     a.show(&path);
     let mut at = |lines, offset| {
-        a.send(Request::Scroll { lines, offset });
+        a.send(Request::Scroll {
+            lines,
+            offset,
+            window: None,
+        });
         a.settle();
         let Element::Window(window) = &a.view.as_ref().unwrap().root else {
             panic!("{:?}", a.view);
@@ -305,6 +310,7 @@ fn a_client_can_leave_and_come_back() {
     a.send(Request::Scroll {
         lines: -2,
         offset: 0,
+        window: None,
     });
     a.settle();
     let left = a.view.clone().unwrap();
@@ -357,6 +363,36 @@ fn texts(prompt: &Prompt) -> Vec<&str> {
     candidates
         .map(|candidate| candidate.text.as_str())
         .collect()
+}
+
+#[test]
+fn a_file_under_the_home_directory_is_found_by_beginning_with_a_tilde() {
+    let home = Directory::new();
+    std::fs::create_dir(home.0.join("notes")).unwrap();
+    home.file("notes/today", "from home");
+    let elsewhere = Directory::new();
+    let start = elsewhere.file("start", "start");
+    let server = Server::start(Options {
+        home: Some(home.0.clone()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&start);
+    a.press("C-x C-f");
+    assert_eq!(prompted(&mut a).input, elsewhere.path(""));
+
+    a.press("~");
+    let prompt = prompted(&mut a);
+    assert_eq!(prompt.input, home.path(""));
+    assert_eq!(texts(&prompt), ["notes/"]);
+
+    a.press("/ n o t RET");
+    let prompt = prompted(&mut a);
+    assert_eq!(prompt.input, home.path("notes/"));
+    a.run("RET");
+    a.until(|client| client.window().name == "today");
+    assert_eq!(a.text(), "from home");
 }
 
 #[test]
@@ -478,6 +514,7 @@ impl FileStore for Awkward {
         let entry = |name: &str, directory| DirEntry {
             name: name.to_owned(),
             directory,
+            ..DirEntry::default()
         };
         match path.to_str().unwrap() {
             "/stalls/" => {
@@ -1035,6 +1072,7 @@ fn a_hostile_client_cannot_harm_the_others() {
             Request::Scroll {
                 lines: i64::MIN,
                 offset: 0,
+                window: None,
             },
         ),
         framed(11, Request::Resize { rows: 0 }),
@@ -1224,6 +1262,88 @@ fn scheme_that_does_not_load_stops_the_start() {
         ..Options::default()
     });
     assert!(result.is_err());
+}
+
+/// What the message area of a client says.
+fn told(client: &TestClient) -> String {
+    let view = client.view.as_ref().expect("a view");
+    view.message.clone().unwrap_or_default()
+}
+
+/// A server with this as its init file, and a client of it.
+fn started_with(directory: &Directory, init: &str) -> (Server, TestClient) {
+    let options = Options {
+        init: Some(directory.file("init.scm", init).into()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let client = TestClient::new(&server);
+    (server, client)
+}
+
+#[test]
+fn the_init_file_is_loaded_before_anyone_is_served() {
+    let d = Directory::new();
+    let init = "(define-command \"greet\" \"user\" \"Say hello.\" \"C-t\"
+                  (lambda (cx) (message! cx \"hello\")))
+                (bind-key \"C-t\" \"greet\")";
+    let (_server, mut a) = started_with(&d, init);
+    assert!(a.said.is_empty(), "{:?}", a.said);
+    a.run("C-t");
+    a.hear("hello");
+}
+
+#[test]
+fn an_init_file_s_documented_functions_are_described_and_their_source_shown() {
+    let d = Directory::new();
+    let init = "; my own
+                (define-documented (twice n)
+                  \"user\" \"Double a number.\" \"(twice 2)\"
+                  (* 2 n))";
+    let (_server, mut a) = started_with(&d, init);
+    assert!(a.said.is_empty(), "{:?}", a.said);
+    a.run("C-h f t w i c e RET");
+    assert!(a.text().contains("(twice n)"), "{}", a.text());
+    a.run("s");
+    let shown = a.text();
+    assert!(
+        shown.starts_with("twice is defined in your code, line 2:"),
+        "{shown}"
+    );
+    assert!(shown.contains("(define-documented (twice n)"), "{shown}");
+}
+
+#[test]
+fn an_init_file_that_fails_is_told_of_and_does_not_stop_the_start() {
+    let d = Directory::new();
+    let (server, a) = started_with(&d, "(define ok 1) (no-such-thing)");
+    assert!(told(&a).starts_with("init file failed: "), "{}", told(&a));
+    // Whoever comes later is told too, and the editor works.
+    let mut b = TestClient::new(&server);
+    assert!(told(&b).contains("no-such-thing"), "{}", told(&b));
+    b.run("o k");
+    assert_eq!(b.text(), "ok");
+}
+
+#[test]
+fn an_init_file_that_never_ends_is_stopped() {
+    let d = Directory::new();
+    let (_server, mut a) = started_with(&d, "(define (spin) (spin)) (spin)");
+    assert!(told(&a).contains("took too long"), "{}", told(&a));
+    a.run("M-: 7 RET");
+    a.hear("7");
+}
+
+#[test]
+fn a_view_says_what_can_follow_a_prefix() {
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.run("C-x");
+    let hints = &a.view.as_ref().unwrap().hints;
+    let save = hints.iter().find(|hint| hint.key == "C-s").unwrap();
+    assert_eq!(save.command.as_deref(), Some("save-buffer"));
+    a.run("C-g");
+    assert!(a.view.as_ref().unwrap().hints.is_empty());
 }
 
 /// A server that keeps recovery copies in `directory`.

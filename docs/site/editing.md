@@ -1,6 +1,6 @@
 # Editing
 
-**Vyne has no window yet.** Editing can be tried through the
+Editing can be tried in the [window](gui.md) or through the
 [command-line client](running.md). This page describes how it behaves; see also
 [commands and keys](keys.md) and [Scheme](scheme.md).
 
@@ -17,7 +17,8 @@ seconds and once more as it stops. This is not saving: your file changes only wh
 save. If the server crashes or the machine stops, at most the last few seconds are lost.
 
 When you open such a file again, Vyne says that it has unsaved changes from an earlier
-run. Nothing changes until you choose:
+run, which includes one that ended because its [last client left](running.md#coming-back).
+Nothing changes until you choose:
 
 | To | Press, or `run` in the command-line client |
 |---|---|

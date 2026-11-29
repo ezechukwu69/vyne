@@ -15,6 +15,14 @@ use std::time::{Duration, Instant};
 /// a server and keep it open for as long as that runs.
 fn spawn(command: &mut Command) -> Child {
     static STARTING: Mutex<()> = Mutex::new(());
+    // No test may be changed by the user's own init file.
+    if command
+        .get_envs()
+        .all(|(name, _)| name != "VYNE_CONFIG_DIR")
+    {
+        let config = format!("vyne-c-{}-config", std::process::id());
+        command.env("VYNE_CONFIG_DIR", std::env::temp_dir().join(config));
+    }
     // No test may keep its recovery copies among the user's own.
     if command.get_envs().all(|(name, _)| name != "VYNE_STATE_DIR") {
         let state = format!("vyne-c-{}-state", std::process::id());
@@ -81,6 +89,15 @@ impl Directory {
         Self(fs::canonicalize(path).unwrap())
     }
 
+    /// One whose server stays when its clients have left, as most tests need.
+    fn kept(name: &str) -> Self {
+        let d = Self::new(name);
+        fs::create_dir(d.0.join("config")).unwrap();
+        let init = "(set-setting! \"keep-server-running\" #t)\n";
+        fs::write(d.0.join("config/init.scm"), init).unwrap();
+        d
+    }
+
     fn socket(&self) -> String {
         self.0.join("run/s.sock").to_str().unwrap().to_owned()
     }
@@ -92,8 +109,9 @@ impl Directory {
                 .args(["attach", "--socket", "run/s.sock"])
                 .args(args)
                 .current_dir(&self.0)
-                // A server it starts takes this from it.
-                .env("VYNE_STATE_DIR", self.0.join("state")),
+                // A server it starts takes these from it.
+                .env("VYNE_STATE_DIR", self.0.join("state"))
+                .env("VYNE_CONFIG_DIR", self.0.join("config")),
         )
     }
 
@@ -128,7 +146,7 @@ impl Drop for Directory {
 
 #[test]
 fn a_search_is_printed_with_where_it_found() {
-    let d = Directory::new("search");
+    let d = Directory::kept("search");
     fs::write(d.0.join("notes"), "one two\nTwo\n").unwrap();
     let shown = d.attach(
         &["notes"],
@@ -144,18 +162,21 @@ fn a_search_is_printed_with_where_it_found() {
     );
     // Accepted, nothing is searched for and the cursor stays.
     let last = shown.rsplit_once("notes  line ").unwrap().1;
-    assert!(last.starts_with("2 of 3, column 3\n"), "{shown}");
+    assert!(
+        last.starts_with("2 of 3, column 3  (Fundamental)\n"),
+        "{shown}"
+    );
     assert!(!last.contains("I-search"), "{shown}");
 }
 
 #[test]
 fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
-    let d = Directory::new("session");
+    let d = Directory::kept("session");
     fs::write(d.0.join("notes"), "world\n").unwrap();
     let first = d.attach(&["notes"], "text hello \nkey C-z\nshow\n");
     assert!(first.starts_with("session 1\n"), "{first}");
     assert!(
-        first.contains("notes (modified)  line 1 of 2, column 6\n| hello world\n"),
+        first.contains("notes (modified)  line 1 of 2, column 6  (Fundamental)\n| hello world\n"),
         "{first}"
     );
     // The message area, below the window.
@@ -223,7 +244,7 @@ fn attach_starts_a_server_that_keeps_the_session_until_stopped() {
 
 #[test]
 fn prompts_are_printed_once_their_candidates_are_read() {
-    let d = Directory::new("prompt");
+    let d = Directory::kept("prompt");
     fs::write(d.0.join("notes"), "world\n").unwrap();
     fs::write(d.0.join("other"), "there\n").unwrap();
     // A name that would give the terminal orders.
@@ -238,22 +259,27 @@ fn prompts_are_printed_once_their_candidates_are_read() {
     let directory = d.0.display();
     let asked = format!("Find file: {directory}/  [1/");
     assert!(said.contains(&asked), "{said}");
-    let narrowed = format!("Find file: {directory}/oth  [1/1]\n> other\n");
+    // Beside a file, its size and how long ago it was changed.
+    let narrowed = format!("Find file: {directory}/oth  [1/1]\n> other  -- 6 B, just now\n");
     assert!(said.contains(&narrowed), "{said}");
     assert!(said.contains("| there\n"), "{said}");
+    // A buffer of a file is shown beside the file.
     assert!(
-        said.contains("Switch to buffer:   [1/4]\n> *scratch*\n  *messages*\n  notes\n  other\n"),
+        said.contains("Switch to buffer:   [1/4]\n> *scratch*\n  *messages*\n  notes  -- /"),
         "{said}"
     );
+    assert!(said.contains("/notes\n  other  -- /"), "{said}");
     assert!(
-        said.contains("M-x undo-r  [1/1]\n> undo-redo  -- Redo the change you last undid"),
+        said.contains(
+            "M-x undo-r  [1/1]\n> undo-redo (C-M-_)  -- editing: Redo the change you last undid"
+        ),
         "{said}"
     );
 }
 
 #[test]
 fn a_line_is_gone_to_and_a_buffer_written_to_another_file() {
-    let d = Directory::new("goto");
+    let d = Directory::kept("goto");
     fs::write(d.0.join("notes"), "alpha\nbeta\ngamma\n").unwrap();
     // A prompt for text has no candidates to count.
     let input = "key M-g g\ntext 3\nshow\nkey RET\nshow\n\
@@ -280,13 +306,13 @@ fn a_line_is_gone_to_and_a_buffer_written_to_another_file() {
 
 #[test]
 fn text_is_killed_and_yanked_through_the_client() {
-    let d = Directory::new("kill");
+    let d = Directory::kept("kill");
     fs::write(d.0.join("notes"), "alpha beta\ngamma\ndelta\n").unwrap();
     // The first line goes with its break, and comes back at the end.
     let input = "key C-k C-k\nshow\nkey M-> C-y\nshow\n";
     let printed = d.attach(&["notes"], input);
     assert!(
-        printed.contains("line 1 of 3, column 0\n| gamma\n| delta\n"),
+        printed.contains("line 1 of 3, column 0  (Fundamental)\n| gamma\n| delta\n"),
         "{printed}"
     );
     assert!(
@@ -298,14 +324,14 @@ fn text_is_killed_and_yanked_through_the_client() {
     let printed = d.attach(&["--session", "1"], input);
     // Scrolled a line down, with the word after "delta".
     assert!(
-        printed.contains("line 2 of 4, column 10\n| deltagamma\n| alpha beta\n| \n"),
+        printed.contains("line 2 of 4, column 10  (Fundamental)\n| deltagamma\n| alpha beta\n| \n"),
         "{printed}"
     );
 }
 
 #[test]
 fn clients_that_start_at_once_share_one_server() {
-    let d = Directory::new("race");
+    let d = Directory::kept("race");
     let mut sessions: Vec<String> = thread::scope(|scope| {
         let clients: Vec<_> = (0..4)
             .map(|_| scope.spawn(|| d.attach(&[], "end\n")))
@@ -324,7 +350,7 @@ fn clients_that_start_at_once_share_one_server() {
 
 #[test]
 fn a_server_that_cannot_start_is_reported() {
-    let d = Directory::new("cannot");
+    let d = Directory::kept("cannot");
     // Something other than a directory is where the socket's directory goes.
     fs::write(d.0.join("run"), "").unwrap();
     let output = vyne(&["attach", "--socket", &d.socket()]);
@@ -344,13 +370,14 @@ fn a_server_that_cannot_start_is_reported() {
 
 #[test]
 fn unsaved_text_survives_a_server_that_is_killed() {
-    let d = Directory::new("crash");
+    let d = Directory::kept("crash");
     fs::write(d.0.join("notes"), "world\n").unwrap();
     let start = || {
         let child = spawn(
             Command::new(env!("CARGO_BIN_EXE_vyne"))
                 .args(["server", "--socket", &d.socket()])
-                .env("VYNE_STATE_DIR", d.0.join("state")),
+                .env("VYNE_STATE_DIR", d.0.join("state"))
+                .env("VYNE_CONFIG_DIR", d.0.join("config")),
         );
         let since = Instant::now();
         while UnixStream::connect(d.socket()).is_err() {
@@ -405,4 +432,54 @@ fn unsaved_text_survives_a_server_that_is_killed() {
     }
     assert!(d.stop(false).status.success());
     assert!(server.wait().unwrap().success());
+}
+
+/// Waits for a server's socket to go.
+#[track_caller]
+fn gone(d: &Directory) {
+    let since = Instant::now();
+    while Path::new(&d.socket()).exists() {
+        assert!(since.elapsed() < PATIENCE, "the server stays");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_server_quits_with_its_last_client_and_keeps_what_was_unsaved() {
+    let d = Directory::new("quits");
+    fs::write(d.0.join("notes"), "world\n").unwrap();
+    let first = d.attach(&["notes"], "text hello \n");
+    assert!(first.ends_with("the server is stopping\n"), "{first}");
+    gone(&d);
+    // At once, though the last may still be on its way out.
+    let second = d.attach(&["notes"], "key C-x M-r\nshow\nkey C-x C-c\n");
+    assert!(second.starts_with("session 1\n"), "{second}");
+    assert!(
+        second.contains("notes has unsaved changes from an earlier run"),
+        "{second}"
+    );
+    assert!(second.contains("| hello world\n"), "{second}");
+    gone(&d);
+    assert_eq!(fs::read_to_string(d.0.join("notes")).unwrap(), "world\n");
+}
+
+#[test]
+fn a_server_stays_while_another_client_does() {
+    let d = Directory::new("two");
+    let mut child = d.follow(&[]);
+    let mut stdin = child.stdin.take().unwrap();
+    let news = lines(child.stdout.take().unwrap());
+    stdin.write_all(b"show\n").unwrap();
+    let first = news.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(first, "session 1\n");
+    let other = d.attach(&[], "show\n");
+    assert!(
+        other.ends_with("detached; attach again with --session 2\n"),
+        "{other}"
+    );
+    assert!(UnixStream::connect(d.socket()).is_ok());
+    // Stopping it by name is not a client leaving.
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    gone(&d);
 }

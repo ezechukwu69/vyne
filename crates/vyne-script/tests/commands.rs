@@ -336,6 +336,7 @@ fn every_function_vyne_defines_is_documented() {
     let rust = [
         include_str!("../src/runtime.rs"),
         include_str!("../src/style.rs"),
+        include_str!("../src/tasks.rs"),
     ];
     for source in rust {
         for call in source.split("register_fn(").skip(1) {
@@ -366,7 +367,13 @@ fn every_documented_example_runs() {
     let functions = s.scripts.documentation();
     assert!(functions.len() > 20);
     s.enter(A, "one\ntwo\n");
+    s.define("back-to-the-text", "(display-buffer cx \"*scratch*\")");
     for (number, function) in functions.iter().enumerate() {
+        // It is a form of the top level, not something a command can contain.
+        if function.name == "define-documented" {
+            s.eval(&function.example).unwrap();
+            continue;
+        }
         let name = format!("example-{number}");
         s.define(&name, &function.example);
         s.send(Event::Invoke {
@@ -376,6 +383,12 @@ fn every_documented_example_runs() {
         s.settle();
         // Out of any prompt the example opened, so that the next sees the text.
         s.press(A, "C-g");
+        // And back to the text, from help or whatever else the example showed.
+        s.send(Event::Invoke {
+            session: A,
+            command: "back-to-the-text".to_owned(),
+        });
+        s.settle();
         let failed: Vec<String> = s
             .heard()
             .into_iter()
@@ -416,7 +429,7 @@ fn any_command_offered_to_users_is_run_by_name() {
     };
     assert_eq!(
         note("undo"),
-        Some("Undo your latest change in this buffer.")
+        Some("editing: Undo your latest change in this buffer.")
     );
     // Typing and a prompt's own keys are no use picked from a list.
     assert_eq!(note("self-insert-command"), None);
@@ -458,6 +471,26 @@ fn buffers_are_switched_by_name_the_current_one_offered_last() {
 }
 
 #[test]
+fn a_tilde_goes_home_in_file_prompts_unless_given_an_argument() {
+    let mut s = Server::new();
+    s.editor.set_home(std::path::Path::new("/home/me"));
+    for asking in ["C-x C-f", "C-x C-w"] {
+        s.run(asking);
+        s.run("~ /");
+        assert_eq!(label_and_input(&s).unwrap().1, "/home/me/", "{asking}");
+        // As the user page says to type one.
+        s.run("a M-1 ~");
+        assert_eq!(label_and_input(&s).unwrap().1, "/home/me/a~", "{asking}");
+        s.run("C-u 1 ~");
+        assert_eq!(label_and_input(&s).unwrap().1, "/home/me/a~~", "{asking}");
+        s.run("C-g");
+    }
+    s.run("M-x");
+    s.run("~ /");
+    assert_eq!(label_and_input(&s).unwrap().1, "~/");
+}
+
+#[test]
 fn files_are_found_from_the_directory_of_the_buffer() {
     let mut s = Server::new();
     s.run("C-x C-f");
@@ -477,6 +510,7 @@ fn files_are_found_from_the_directory_of_the_buffer() {
     let entries = vec![DirEntry {
         name: "two".to_owned(),
         directory: false,
+        ..DirEntry::default()
     }];
     s.send(Event::DirectoryListed {
         request,
@@ -513,7 +547,7 @@ fn a_command_asks_with_candidates_of_its_own() {
     s.command(
         "wrong",
         "C-o",
-        "(prompt! cx \"Colour: \" \"colour\" (list (list \"a\" \"b\" \"c\")))",
+        "(prompt! cx \"Colour: \" \"colour\" (list (list \"a\" \"b\" \"c\" \"d\" \"e\" \"f\")))",
     );
     s.run("C-o");
     let heard = s.heard();
@@ -538,4 +572,33 @@ fn keys_are_bound_for_prompts_alone() {
     assert_eq!(s.heard(), Vec::<String>::new());
     let error = s.eval("(bind-key-in \"minibuffer\" \"nonsense\" \"undo\")");
     assert!(error.is_err(), "{error:?}");
+}
+
+#[test]
+fn defining_a_function_again_changes_what_calls_it() {
+    let mut s = Server::new();
+    s.eval("(define (word) \"one\") (define (caller) (word))")
+        .unwrap();
+    s.command("say", "C-t", "(message! cx (caller))");
+    let said = |s: &mut Server| {
+        s.run("C-t");
+        s.heard()
+    };
+    assert_eq!(said(&mut s), ["one"]);
+    s.eval("(define (word) \"two\")").unwrap();
+    assert_eq!(said(&mut s), ["two"]);
+    s.eval("(define (caller) \"three\")").unwrap();
+    assert_eq!(said(&mut s), ["three"]);
+    // A definition that fails leaves what was there.
+    assert!(s.eval("(define caller (car 1))").is_err());
+    assert_eq!(said(&mut s), ["three"]);
+    // Code that fails part of the way keeps what it defined before.
+    assert!(s.eval("(define (word) \"four\") (error \"late\")").is_err());
+    s.eval("(define (caller) (word))").unwrap();
+    assert_eq!(said(&mut s), ["four"]);
+    // Vyne's own functions are replaced in the same way.
+    s.eval("(define (%upcase cx text) \"X\")").unwrap();
+    s.enter(A, "ab");
+    s.run("M-b M-u");
+    assert_eq!(s.text(), "X");
 }

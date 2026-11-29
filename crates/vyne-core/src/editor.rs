@@ -5,6 +5,7 @@
 //! another event. The same events therefore always give the same state.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,26 +14,37 @@ use crate::buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
 use crate::change::{Assoc, ChangeSet, Edit};
-use crate::command::{CommandError, RegisterError, Registry, Run};
+use crate::command::{Command, CommandError, RegisterError, Registry, Run};
 use crate::commands;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::format::{FileFormat, LineEnding};
+use crate::hints::{HINT_SETTING, Hint, Hints, REACH};
 use crate::history::Author;
 use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
 use crate::kill::{Join, KillRing};
+use crate::modes::{BufferModes, FILE_OPENED_HOOK, ModeChange, Modes, mode_hook};
 use crate::prompt::{
-    CANDIDATES, Candidate, Candidates, Choice, Listing, MINIBUFFER, Prompt, PromptRequest,
+    CANDIDATES, Candidate, Candidates, Choice, Listing, MATCHING_SETTING, MINIBUFFER, Matching,
+    Prompt, PromptRequest,
 };
-use crate::script::{Action, Binding, Definition, Previous, ScriptCall, ScriptOutcome, Ticket};
+use crate::script::{
+    Action, Binding, Definition, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
+};
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
-use crate::style::{Style, StyleChange};
+use crate::style::{Setting, Style, StyleChange};
 use crate::text::Text;
 
 /// Closing buffers, and saving one a command was not run in.
 mod buffers;
+mod display;
 mod visit;
+mod windows;
+
+use display::Showing;
+pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules};
+pub use windows::{Divide, Layout, WINDOWS, WindowAction, WindowId};
 
 /// One client's connection to the editor, which may outlive any one link to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,6 +74,10 @@ pub const MESSAGES: &str = "*messages*";
 pub const MESSAGE_LINES: usize = 1000;
 /// The longest message, in bytes. A longer one is cut.
 pub const MESSAGE_BYTES: usize = 16 * 1024;
+/// What a call to run hooks is called.
+const RUN_HOOKS: &str = "run-hooks";
+/// What chooses the selected candidate of a prompt.
+const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -131,10 +147,43 @@ pub enum Event {
     /// cursor where it is.
     Scroll {
         session: SessionId,
+        /// The window to move, or without one the window with the focus.
+        window: Option<WindowId>,
         lines: i64,
         /// How far into the line the window comes to it is to start. It is dropped
         /// if there are not that many lines that way.
         offset: u16,
+    },
+    /// The user chose a window, as with a pointer. A number no window of the
+    /// session has is ignored.
+    Focus {
+        session: SessionId,
+        window: WindowId,
+    },
+    /// The user chose a candidate of the session's prompt, as with a pointer: the one
+    /// at this place among those matching, which reads as `text`. Ignored if there
+    /// is no prompt or nothing in it reads so.
+    Choose {
+        session: SessionId,
+        number: usize,
+        text: String,
+    },
+    /// A task has ended: with the strings its command is to get, or an error.
+    TaskFinished {
+        session: SessionId,
+        command: String,
+        name: String,
+        result: Result<Vec<String>, String>,
+    },
+    /// What the session's client can draw: whether more windows than the one with
+    /// the focus. Assumed until it is said otherwise.
+    Drawing {
+        session: SessionId,
+        splits: bool,
+    },
+    /// A script declares rules for where buffers are shown.
+    DeclareRules {
+        changes: Vec<RuleChange>,
     },
     /// A change computed elsewhere, such as by an agent or a worker.
     Edit {
@@ -145,6 +194,14 @@ pub enum Event {
     Define {
         definitions: Vec<Definition>,
     },
+    /// A script declares modes, what files get them and the hooks it runs.
+    DeclareModes {
+        changes: Vec<ModeChange>,
+    },
+    /// A script says what to show at the cursor in calls of these names.
+    DeclareHints {
+        hints: Vec<Hint>,
+    },
     /// A script binds these keys, replacing what the same sequences ran.
     Bind {
         bindings: Vec<Binding>,
@@ -152,6 +209,11 @@ pub enum Event {
     /// A script changes the themes or settings clients draw with.
     Restyle {
         changes: Vec<StyleChange>,
+    },
+    /// Something everyone is to be told, such as that the init file failed: the
+    /// sessions there are now, and each one that starts afterwards.
+    Notice {
+        text: String,
     },
     /// What the work of an [`Effect::Search`] came to.
     Searched {
@@ -255,6 +317,13 @@ pub struct OpenBuffer {
     /// Whether it is not one of the editor's buffers, such as a prompt's input, whose
     /// changes nobody outside is told of.
     private: bool,
+    modes: BufferModes,
+    /// Whether the major mode was asked for, so that the file's name no longer says.
+    chose_major: bool,
+    /// Hooks to run when a window next shows the buffer.
+    due: Vec<String>,
+    /// The stretches of a text the editor wrote that lead somewhere, in order.
+    links: Vec<Range<usize>>,
 }
 
 /// What this run's recovery copy of a buffer holds.
@@ -292,6 +361,24 @@ impl OpenBuffer {
         self.path.as_deref()
     }
 
+    /// The modes on in the buffer.
+    /// The stretches of the text, in order, that lead somewhere. Only a buffer the
+    /// editor writes has any.
+    pub fn links(&self) -> &[Range<usize>] {
+        &self.links
+    }
+
+    pub fn modes(&self) -> &BufferModes {
+        &self.modes
+    }
+
+    /// Notes that a hook is to be run, once however often it is asked for before
+    /// then.
+    fn owe(&mut self, hook: String) {
+        self.due.retain(|due| *due != hook);
+        self.due.push(hook);
+    }
+
     /// Whether this buffer visits the file and has its copy to replace or remove, and
     /// would not lose track of it by moving on, as it would while another file it left
     /// still has a copy to be removed.
@@ -306,6 +393,7 @@ impl OpenBuffer {
 /// A place showing a buffer, with its own selection there.
 #[derive(Clone, Debug)]
 pub struct Window {
+    pub id: WindowId,
     pub view: ViewId,
     pub buffer: BufferId,
     /// A second view of the buffer, whose cursor marks the first line shown, so
@@ -328,6 +416,16 @@ pub struct Window {
     pub(crate) rings: BTreeMap<BufferId, VecDeque<ViewId>>,
     /// The buffers shown before this one that are still open, the latest last.
     pub(crate) previous: Vec<BufferId>,
+    /// What the window was made for, if a rule made it.
+    made: Option<windows::Made>,
+}
+
+impl Window {
+    /// How far into its first line the window starts, in 65,536ths of a line's
+    /// height. A client that cannot show part of a line ignores it.
+    pub fn offset(&self) -> u16 {
+        self.offsets.get(&self.buffer).copied().unwrap_or(0)
+    }
 }
 
 /// How many earlier marks a window keeps for each buffer.
@@ -400,6 +498,8 @@ struct Running {
     argument: Option<Argument>,
     /// Whether that buffer has been killed since.
     killed: bool,
+    /// Whether the command has a task's result, and so may not take the keyboard.
+    background: bool,
 }
 
 /// Input that arrived while a script ran.
@@ -409,12 +509,30 @@ pub(crate) enum Input {
     Invoke(String),
     /// The command a script asked to be run after it, with the argument it gets.
     Next(String, Option<Argument>),
+    /// The code a script asked to be evaluated after it, for the command named.
+    Evaluate(String, String),
     OpenFile(PathBuf),
+    Focus(WindowId),
+    /// A prompt's candidate chosen: its place among those matching, and its text.
+    Choose(usize, String),
 }
 
 pub struct Session {
     user: u64,
+    /// The window with the focus, which commands act on.
     pub(crate) window: Window,
+    /// The other windows, in no order.
+    others: Vec<Window>,
+    /// Where each window is.
+    layout: Layout,
+    /// The lines of text the session's windows have between them.
+    height: usize,
+    /// Whether the session's client draws only the window with the focus.
+    one_window: bool,
+    /// Whether the file last asked for is to be shown in another window.
+    elsewhere: bool,
+    /// The commands of tasks that have ended, with their results, yet to be run.
+    finished: VecDeque<(String, Vec<String>)>,
     /// The keys of a sequence not yet complete.
     pub(crate) pending: Vec<Key>,
     /// The key that completed the sequence a command is about to be run by.
@@ -432,6 +550,10 @@ pub struct Session {
     pub(crate) search: Option<Box<Search>>,
     /// The strings searched for, latest last.
     pub(crate) searches: Vec<String>,
+    /// The menu whose keys take what is typed.
+    menu: Option<Box<Menu>>,
+    /// The command that the next key sequence is to be given to.
+    reading: Option<String>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
@@ -458,6 +580,11 @@ impl Session {
     /// The universal argument typed for the next command, if any.
     pub fn argument(&self) -> Option<Argument> {
         self.argument
+    }
+
+    /// The menu the session is shown, if any.
+    pub fn menu(&self) -> Option<&Menu> {
+        self.menu.as_deref()
     }
 
     /// The question the session is being asked, if any.
@@ -511,6 +638,8 @@ pub struct Context<'a> {
     group: u64,
     /// Whether the command runs in a prompt's input.
     pub(crate) prompting: bool,
+    /// In a file prompt, what `~` stands for, if that is known.
+    pub(crate) home: Option<&'a str>,
     /// What the editor is to do for the command once it has run.
     pub(crate) then: Option<Then>,
     /// The columns the command before this one was aiming for.
@@ -666,6 +795,37 @@ enum Asked<'a> {
     Answer(&'a str, &'a [String]),
     /// Something the core has found that the command is to deal with.
     About(&'a [String]),
+    /// Code to evaluate in the command's place.
+    Evaluate(&'a str),
+    /// Hooks to run, which no command names.
+    Hooks(&'a [String]),
+    /// What a task came to, for the command that is to have it. Nobody is at the
+    /// keyboard for it, so it must not take it.
+    Task(&'a [String]),
+}
+
+/// Whether doing this would take the keyboard, or what it works on, from the user.
+fn takes_over(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Prompt(_)
+            | Action::Open(_)
+            | Action::Run(_)
+            | Action::Evaluate(_)
+            | Action::Menu(_)
+            | Action::ReadKey(_)
+            | Action::Window(_)
+            | Action::ShowPrevious
+            | Action::Disconnect
+            | Action::WriteTo { .. }
+    )
+}
+
+/// How a script's command ends the prompt it ran in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Accept { input: bool },
+    Close,
 }
 
 /// What a command asks of the open prompt, which needs the whole editor.
@@ -727,6 +887,9 @@ pub struct Editor {
     keymap: Keymap,
     /// The keymaps by name, which apply only where their names say.
     keymaps: BTreeMap<String, Keymap>,
+    hints: Hints,
+    modes: Modes,
+    rules: display::Rules,
     style: Style,
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
@@ -737,7 +900,13 @@ pub struct Editor {
     /// How many of the effects being gathered have had their messages recorded.
     recorded: usize,
     next_buffer: u64,
+    /// What each new session is told.
+    notice: Option<String>,
+    /// The user's home directory, ending in `/`: what `~` stands for in a file
+    /// prompt. The core reads no environment, so whoever runs it says.
+    home: Option<String>,
     pub(crate) next_view: u64,
+    next_window: u64,
     pub(crate) next_request: u64,
     next_group: u64,
     next_ticket: u64,
@@ -757,6 +926,9 @@ impl Editor {
             registry: Registry::default(),
             keymap: Keymap::default(),
             keymaps: BTreeMap::new(),
+            hints: Hints::default(),
+            modes: Modes::default(),
+            rules: display::Rules::default(),
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -767,9 +939,12 @@ impl Editor {
             recorded: 0,
             next_buffer: 0,
             next_view: 0,
+            next_window: 0,
             next_request: 0,
             next_group: 0,
             next_ticket: 0,
+            home: None,
+            notice: None,
         };
         editor.scratch = editor.add_buffer("*scratch*", None, Text::new(), FileFormat::default());
         editor.messages = editor.add_buffer(MESSAGES, None, Text::new(), FileFormat::default());
@@ -785,6 +960,13 @@ impl Editor {
         };
         messages.buffer = Buffer::with_limits(Text::new(), FileFormat::default(), limits);
         editor
+    }
+
+    /// Says where `~` leads in a file prompt. A path that is not absolute, or is
+    /// not UTF-8, is not taken.
+    pub fn set_home(&mut self, home: &Path) {
+        let named = home.to_str().filter(|_| home.is_absolute());
+        self.home = named.map(|home| format!("{}/", home.trim_end_matches('/')));
     }
 
     pub fn registry(&self) -> &Registry {
@@ -830,13 +1012,42 @@ impl Editor {
     }
 
     /// The themes and settings clients are to draw with.
+    /// The modes scripts have declared.
+    pub fn modes(&self) -> &Modes {
+        &self.modes
+    }
+
+    /// What there is to say of the function whose call is being typed at the cursor,
+    /// if anything: its name and a line about it. Nothing while the session is asked
+    /// something, searches or has a menu open, or if [`HINT_SETTING`] is off.
+    pub fn hint(&self, session: SessionId) -> Option<(&str, &str)> {
+        let state = self.sessions.get(&session)?;
+        let off = self.style.setting(HINT_SETTING) == Some(&Setting::Bool(false));
+        if off || state.prompt.is_some() || state.search.is_some() || state.menu.is_some() {
+            return None;
+        }
+        let open = self.buffers.get(&state.window.buffer)?;
+        let mode = open.modes.major.as_deref();
+        // Most modes have nothing to show, and their text need not be read.
+        let mode = mode.filter(|mode| self.hints.any(mode))?;
+        let selection = open.buffer.selection(state.window.view)?;
+        let head = selection.primary().head;
+        let text = open.buffer.text();
+        let from = text.floor_char_boundary(head.saturating_sub(REACH));
+        self.hints.find(mode, &text.slice(from..head)?)
+    }
+
     pub fn style(&self) -> &Style {
         &self.style
     }
 
     /// The first line a session's window shows, counted from zero.
     pub fn first_line(&self, session: SessionId) -> Option<usize> {
-        let window = &self.sessions.get(&session)?.window;
+        self.first_line_of(&self.sessions.get(&session)?.window)
+    }
+
+    /// The first line one of a session's windows shows, counted from zero.
+    pub fn first_line_of(&self, window: &Window) -> Option<usize> {
         let buffer = &self.buffers.get(&window.buffer)?.buffer;
         let anchor = buffer.selection(window.anchor)?.primary().head;
         Some(buffer.text().line_of(anchor))
@@ -845,8 +1056,37 @@ impl Editor {
     /// How far into the first line shown a session's window starts, in 65,536ths of a
     /// line's height. A client that cannot show part of a line ignores it.
     pub fn scroll_offset(&self, session: SessionId) -> Option<u16> {
-        let window = &self.sessions.get(&session)?.window;
-        Some(window.offsets.get(&window.buffer).copied().unwrap_or(0))
+        Some(self.sessions.get(&session)?.window.offset())
+    }
+
+    /// What can follow the keys a session has typed of a sequence not yet complete,
+    /// by the next key, in the keys' order: the command each would run, or `None` if
+    /// more keys would still be wanted. Empty without such keys.
+    pub fn continuations(&self, session: SessionId) -> Vec<(Key, Option<&str>)> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Vec::new();
+        };
+        let typed = state.pending.as_slice();
+        // A menu shows its own keys.
+        if typed.is_empty() || state.menu.is_some() {
+            return Vec::new();
+        }
+        let mut found = BTreeMap::new();
+        let open = self.buffers.get(&state.window.buffer);
+        for map in keymaps_for(state, open, &self.keymaps, &self.keymap) {
+            for (sequence, command) in map.bindings() {
+                let Some(rest) = sequence.strip_prefix(typed) else {
+                    continue;
+                };
+                let Some((&next, after)) = rest.split_first() else {
+                    continue;
+                };
+                // The first keymap that knows a key decides what it does.
+                let command = after.is_empty().then_some(command);
+                found.entry(next).or_insert(command);
+            }
+        }
+        found.into_iter().collect()
     }
 
     /// Takes in an event and returns what the outside world now has to do. Events
@@ -857,13 +1097,23 @@ impl Editor {
         self.dispatch(event, &mut effects);
         self.refresh_prompts(&mut effects);
         self.settle_searches(&mut effects);
+        let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+        for session in sessions {
+            self.settle_hooks(session, &mut effects);
+            self.settle_tasks(session, &mut effects);
+        }
         self.record_messages(&mut effects);
         effects
     }
 
     fn dispatch(&mut self, event: Event, effects: &mut Vec<Effect>) {
         match event {
-            Event::SessionStarted { session, user } => self.start(session, user),
+            Event::SessionStarted { session, user } => {
+                self.start(session, user);
+                if let Some(text) = self.notice.clone() {
+                    effects.push(Effect::Message { session, text });
+                }
+            }
             Event::SessionEnded { session } => self.end(session, effects),
             Event::Key { session, key } => {
                 // C-g does not wait: it is the way out of a script that hangs,
@@ -928,15 +1178,29 @@ impl Editor {
             }
             Event::Viewport { session, rows } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
-                    state.window.rows = rows.clamp(1, MAX_ROWS);
-                    self.follow(session);
+                    state.height = rows.clamp(1, MAX_ROWS);
+                    self.arrange(session);
                 }
             }
             Event::Scroll {
                 session,
+                window,
                 lines,
                 offset,
-            } => self.scroll(session, lines, offset),
+            } => match window {
+                Some(window) => self.in_window(session, window, |editor| {
+                    editor.scroll(session, lines, offset);
+                }),
+                None => self.scroll(session, lines, offset),
+            },
+            Event::Choose {
+                session,
+                number,
+                text,
+            } => self.input(session, Input::Choose(number, text), effects),
+            Event::Focus { session, window } => {
+                self.input(session, Input::Focus(window), effects);
+            }
             Event::Edit {
                 buffer,
                 transaction,
@@ -960,11 +1224,65 @@ impl Editor {
                     }
                 }
             }
+            Event::DeclareHints { hints } => {
+                for hint in hints {
+                    self.hints.declare(hint);
+                }
+            }
+            Event::Drawing { session, splits } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.one_window = !splits;
+                }
+            }
+            Event::TaskFinished {
+                session,
+                command,
+                name,
+                result,
+            } => {
+                let Some(state) = self.sessions.get_mut(&session) else {
+                    return;
+                };
+                match result {
+                    // Run when the session is free: see `settle_tasks`.
+                    Ok(data) => state.finished.push_back((command, data)),
+                    Err(error) => {
+                        let text = format!("task {name} failed: {error}");
+                        effects.push(Effect::Message { session, text });
+                    }
+                }
+            }
+            Event::DeclareRules { changes } => {
+                for change in changes {
+                    self.rules.apply(change);
+                }
+            }
+            Event::DeclareModes { changes } => {
+                let mut rechoose = false;
+                for change in changes {
+                    rechoose |= self.modes.apply(change);
+                }
+                if rechoose {
+                    let buffers: Vec<BufferId> = self.buffers.keys().copied().collect();
+                    for buffer in buffers {
+                        self.choose_mode(buffer);
+                    }
+                }
+            }
             Event::Searched {
                 session,
                 request,
                 report,
             } => self.searched(session, request, report, effects),
+            Event::Notice { text } => {
+                for &session in self.sessions.keys() {
+                    effects.push(Effect::Message {
+                        session,
+                        text: text.clone(),
+                    });
+                }
+                self.notice = Some(text);
+            }
             Event::Restyle { changes } => {
                 let mut restyled = false;
                 for change in changes {
@@ -1030,16 +1348,16 @@ impl Editor {
             .expect("the messages buffer stays");
         let buffer = &mut open.buffer;
         let end = buffer.text().len();
-        let followers: Vec<SessionId> = self
-            .sessions
-            .iter()
-            .filter(|(_, state)| state.window.buffer == id)
-            .filter(|(_, state)| {
-                let selection = buffer.selection(state.window.view);
-                selection.is_some_and(|selection| selection.primary().head == end)
-            })
-            .map(|(&session, _)| session)
-            .collect();
+        // The windows showing the end of the messages, which go on doing so.
+        let mut followers = Vec::new();
+        for (&session, state) in &self.sessions {
+            for window in state.windows().filter(|window| window.buffer == id) {
+                let selection = buffer.selection(window.view);
+                if selection.is_some_and(|selection| selection.primary().head == end) {
+                    followers.push((session, window.id, window.view));
+                }
+            }
+        }
 
         let mut added = String::new();
         for text in said {
@@ -1064,15 +1382,14 @@ impl Editor {
         }
         buffer.mark_saved(&buffer.snapshot());
         let end = buffer.text().len();
-        for session in &followers {
-            let view = self.sessions[session].window.view;
+        for &(_, _, view) in &followers {
             buffer
                 .set_selection(view, buffer.version(), Selection::cursor(end))
                 .expect("the end is within the text");
         }
         // Other windows stay where they were scrolled to.
-        for session in followers {
-            self.follow(session);
+        for (session, window, _) in followers {
+            self.in_window(session, window, |editor| editor.follow(session));
         }
     }
 
@@ -1088,8 +1405,18 @@ impl Editor {
             return;
         }
         // What was said is over once the user goes on. A command still to run for an
-        // earlier one is not the user going on.
-        if !matches!(input, Input::Next(..)) {
+        // earlier one is not the user going on, nor is a client opening the file it
+        // was started with, which would hide what every new session is told.
+        let kept = match &input {
+            Input::Next(..) | Input::Evaluate(..) => true,
+            Input::OpenFile(_) => state.echo == self.notice,
+            Input::Key(_)
+            | Input::Text(_)
+            | Input::Invoke(_)
+            | Input::Focus(_)
+            | Input::Choose(..) => false,
+        };
+        if !kept {
             state.echo = None;
         }
         // A search takes typed text, and ends for anything else that is not its own.
@@ -1103,7 +1430,12 @@ impl Editor {
                 }
                 Input::Invoke(command) | Input::Next(command, _)
                     if self.registry.searching(command) => {}
-                Input::Invoke(_) | Input::Next(..) | Input::OpenFile(_) => {
+                Input::Invoke(_)
+                | Input::Next(..)
+                | Input::Evaluate(..)
+                | Input::OpenFile(_)
+                | Input::Focus(_)
+                | Input::Choose(..) => {
                     self.finish_search(session, effects);
                 }
             }
@@ -1113,8 +1445,36 @@ impl Editor {
         };
         match input {
             Input::Key(key) => self.key(session, key, effects),
-            Input::Text(text) => {
+            Input::Focus(window) => self.focus_window(session, window),
+            Input::Choose(number, text) => {
+                // Against the input as it is, which may have changed while this
+                // waited.
+                self.refresh_prompts(effects);
+                let Some(state) = self.sessions.get_mut(&session) else {
+                    return;
+                };
+                let prompt = state.prompt.as_mut();
+                if !prompt.is_some_and(|prompt| prompt.select_shown(number, &text)) {
+                    return;
+                }
+                state.menu = None;
                 state.pending.clear();
+                state.reading = None;
+                // As RET would, so that what a user has made of that command counts.
+                self.run(session, MINIBUFFER_ACCEPT, Asked::Nothing, effects);
+            }
+            Input::Text(text) => {
+                // A menu takes a character that came as text for its key.
+                let mut characters = text.chars();
+                if state.menu.is_some()
+                    && let (Some(c), None) = (characters.next(), characters.next())
+                {
+                    self.key(session, Key::new(KeyCode::Char(c)), effects);
+                    return;
+                }
+                state.menu = None;
+                state.pending.clear();
+                state.reading = None;
                 // A prompt's input is one line.
                 let text = match state.prompt {
                     Some(_) => text.replace("\r\n", " ").replace(['\r', '\n'], " "),
@@ -1123,7 +1483,9 @@ impl Editor {
                 self.run(session, SELF_INSERT, Asked::Typed(&text), effects);
             }
             Input::Invoke(command) => {
+                state.menu = None;
                 state.pending.clear();
+                state.reading = None;
                 self.run(session, &command, Asked::Nothing, effects);
             }
             Input::Next(command, argument) => {
@@ -1131,10 +1493,15 @@ impl Editor {
                 state.argument = argument;
                 self.run(session, &command, Asked::Nothing, effects);
             }
+            Input::Evaluate(command, code) => {
+                state.pending.clear();
+                self.run(session, &command, Asked::Evaluate(&code), effects);
+            }
             Input::OpenFile(path) => {
+                state.menu = None;
                 state.last = None;
                 state.argument = None;
-                self.open(session, path, effects);
+                self.open(session, path, false, effects);
             }
         }
     }
@@ -1188,10 +1555,18 @@ impl Editor {
 
     /// Takes up what waited, until something has to be waited for again.
     pub(crate) fn take_waiting(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
-        while let Some(state) = self.sessions.get_mut(&session)
-            && !state.blocked()
-            && let Some(input) = state.waiting.pop_front()
-        {
+        loop {
+            // Before the input, which may be meant for what the hooks set up.
+            self.settle_hooks(session, effects);
+            let Some(state) = self.sessions.get_mut(&session) else {
+                return;
+            };
+            if state.blocked() {
+                return;
+            }
+            let Some(input) = state.waiting.pop_front() else {
+                return;
+            };
             self.input(session, input, effects);
         }
     }
@@ -1231,6 +1606,7 @@ impl Editor {
             group,
             argument,
             killed,
+            background: running_in_background,
         } = running;
         let state = self
             .sessions
@@ -1334,11 +1710,29 @@ impl Editor {
         // The buffer may no longer be the one the window shows.
         // What needs the whole editor comes after the rest.
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
+        let mut evaluate = None;
         let mut cursor_row = None;
+        let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
+        let mut menu = None;
+        let mut windows = Vec::new();
+        let mut matched = Vec::new();
         let (mut of_buffers, mut kept) = (Vec::new(), Vec::new());
         let mut target = None;
-        let (mut choice, mut accept) = (None, None);
+        let (mut choice, mut ending) = (None, None);
+        let mut matching_style = None;
+        let mut refused = false;
         for action in actions {
+            // What would take the keyboard is not for a task's command to do.
+            if running_in_background && takes_over(&action) {
+                if !refused {
+                    let text = format!(
+                        "{command}: a task's command cannot ask, open, move between windows or run another command"
+                    );
+                    effects.push(Effect::Message { session, text });
+                    refused = true;
+                }
+                continue;
+            }
             let action = match action {
                 Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
                     of_buffers.push(action);
@@ -1346,6 +1740,56 @@ impl Editor {
                 }
                 Action::PromptData(data) => {
                     kept = data;
+                    continue;
+                }
+                Action::SetText { name, text, links } => {
+                    texts.push((name, text, links));
+                    continue;
+                }
+                Action::ShowPrevious => {
+                    back = true;
+                    continue;
+                }
+                Action::Window(action) => {
+                    windows.push(action);
+                    continue;
+                }
+                Action::Matched(rules) => {
+                    matched = rules;
+                    continue;
+                }
+                Action::Menu(shown) => {
+                    menu = Some(shown);
+                    continue;
+                }
+                Action::ReadKey(command) => {
+                    reading = Some(command);
+                    continue;
+                }
+                Action::SetMajorMode(mode) => {
+                    let set = match prompting {
+                        true => Err("a prompt has no modes".to_owned()),
+                        false => self.modes.set_major(&mut open.modes, &mode),
+                    };
+                    match set {
+                        Ok(hook) => {
+                            open.chose_major = true;
+                            open.owe(hook);
+                        }
+                        Err(text) => effects.push(Effect::Message { session, text }),
+                    }
+                    continue;
+                }
+                Action::SetMinorMode { name, on } => {
+                    let set = match prompting {
+                        true => Err("a prompt has no modes".to_owned()),
+                        false => self.modes.set_minor(&mut open.modes, &name, on),
+                    };
+                    match set {
+                        Ok(Some(hook)) => open.owe(hook),
+                        Ok(None) => {}
+                        Err(text) => effects.push(Effect::Message { session, text }),
+                    }
                     continue;
                 }
                 Action::Show(name) => {
@@ -1362,6 +1806,10 @@ impl Editor {
                 }
                 Action::Run(name) => {
                     next = Some(name);
+                    continue;
+                }
+                Action::Evaluate(code) => {
+                    evaluate = Some(code);
                     continue;
                 }
                 Action::WriteTo { path, ask } => {
@@ -1398,7 +1846,15 @@ impl Editor {
                     continue;
                 }
                 Action::Accept { input } => {
-                    accept = Some(input);
+                    ending = Some(Ending::Accept { input });
+                    continue;
+                }
+                Action::ClosePrompt => {
+                    ending = Some(Ending::Close);
+                    continue;
+                }
+                Action::SetMatching(style) => {
+                    matching_style = Some(style);
                     continue;
                 }
                 action => action,
@@ -1413,6 +1869,7 @@ impl Editor {
                 window: &mut *window,
                 group,
                 prompting,
+                home: None,
                 then: None,
                 previous_goal: None,
                 argument,
@@ -1438,6 +1895,15 @@ impl Editor {
                 | Action::Prompt(_)
                 | Action::Open(_)
                 | Action::Run(_)
+                | Action::Evaluate(_)
+                | Action::SetText { .. }
+                | Action::ShowPrevious
+                | Action::Window(_)
+                | Action::Matched(_)
+                | Action::ReadKey(_)
+                | Action::Menu(_)
+                | Action::SetMajorMode(_)
+                | Action::SetMinorMode { .. }
                 | Action::WriteTo { .. }
                 | Action::Kill { .. }
                 | Action::Copy(_)
@@ -1448,7 +1914,9 @@ impl Editor {
                 | Action::KillBuffer { .. }
                 | Action::PromptData(_)
                 | Action::SelectCandidate(_)
-                | Action::Accept { .. } => unreachable!("taken above"),
+                | Action::Accept { .. }
+                | Action::ClosePrompt
+                | Action::SetMatching(_) => unreachable!("taken above"),
             };
             if let Err(error) = done {
                 context.message(error.0);
@@ -1464,10 +1932,51 @@ impl Editor {
                 _ => unreachable!("only these are kept for here"),
             }
         }
+        if reading.is_some()
+            && let Some(state) = self.sessions.get_mut(&session)
+        {
+            state.reading = reading;
+        }
+        if menu.is_some()
+            && let Some(state) = self.sessions.get_mut(&session)
+        {
+            state.menu = menu;
+            state.pending.clear();
+        }
+        for (name, text, links) in texts {
+            if let Err(text) = self.set_text(&name, &text, links, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        // What is to be shown in another window finds one as it is shown, so that
+        // the display rules say which, and none is made twice.
+        let elsewhere =
+            (shown.is_some() || opened.is_some()) && windows.contains(&WindowAction::UseOther);
+        if elsewhere {
+            windows.retain(|&action| action != WindowAction::UseOther);
+        }
+        // Before showing anything, which is to be in the window they leave focused.
+        for action in windows {
+            self.change_windows(session, action, effects);
+        }
+        if back {
+            self.show_previous(session);
+        }
         if let Some(name) = shown {
             let found = self.buffers.iter().find(|(_, open)| open.name == name);
             match found.map(|(&id, _)| id) {
-                Some(id) => self.show(session, id),
+                Some(id) => {
+                    let how = Showing {
+                        matched: &matched,
+                        elsewhere,
+                        background: running_in_background,
+                        ..Showing::default()
+                    };
+                    if self.display(session, id, how) {
+                        let text = format!("{name} is ready: C-x b shows it");
+                        effects.push(Effect::Message { session, text });
+                    }
+                }
                 None => effects.push(Effect::Message {
                     session,
                     text: format!("no buffer named {name}"),
@@ -1477,10 +1986,26 @@ impl Editor {
         if let Some(path) = opened {
             let path = PathBuf::from(path);
             if path.is_absolute() {
-                self.open(session, path, effects);
+                self.open(session, path, elsewhere, effects);
             } else {
                 let text = format!("{} is not an absolute path", path.display());
                 effects.push(Effect::Message { session, text });
+            }
+        }
+        // For the prompt the command asks, or else the one it runs in.
+        if let Some(style) = matching_style {
+            let state = self.sessions.get_mut(&session);
+            let prompt = state.and_then(|state| state.prompt.as_mut());
+            match prompt.filter(|_| prompting && asked.is_none()) {
+                Some(prompt) => {
+                    prompt.chosen_style = Some(style);
+                    prompt.filtered = None;
+                }
+                None if asked.is_some() => {}
+                None => {
+                    let text = format!("{command}: there is no prompt");
+                    effects.push(Effect::Message { session, text });
+                }
             }
         }
         if let Some(request) = asked {
@@ -1489,6 +2014,7 @@ impl Editor {
                     let state = self.sessions.get_mut(&session);
                     if let Some(prompt) = state.and_then(|state| state.prompt.as_mut()) {
                         prompt.data = kept;
+                        prompt.chosen_style = matching_style;
                     }
                 }
                 Err(text) => effects.push(Effect::Message { session, text }),
@@ -1502,16 +2028,25 @@ impl Editor {
             self.find_target(session, buffer_id, command.clone(), path, ask, effects);
         }
         // Answering closes the prompt, so it comes after all that was done to it.
-        if choice.is_some() || accept.is_some() {
+        if choice.is_some() || ending.is_some() {
             if prompting {
                 let by = Step {
                     command: &command,
                     group,
                 };
-                self.answer_prompt(session, choice, accept, by, effects);
+                self.answer_prompt(session, choice, ending, by, effects);
             } else {
                 let text = format!("{command}: there is no prompt");
                 effects.push(Effect::Message { session, text });
+            }
+        }
+        if let Some(code) = evaluate {
+            match self.sessions.get_mut(&session) {
+                Some(state) if state.blocked() => {
+                    let input = Input::Evaluate(command.clone(), code);
+                    state.waiting.push_front(input);
+                }
+                _ => self.run(session, &command, Asked::Evaluate(&code), effects),
             }
         }
         if let Some(name) = next {
@@ -1537,7 +2072,7 @@ impl Editor {
         &mut self,
         session: SessionId,
         choice: Option<Choice>,
-        mut accept: Option<bool>,
+        mut ending: Option<Ending>,
         by: Step<'_>,
         effects: &mut Vec<Effect>,
     ) {
@@ -1548,7 +2083,8 @@ impl Editor {
             let prompt = state.and_then(|state| state.prompt.as_mut());
             if !prompt.is_some_and(|prompt| prompt.select(&choice)) {
                 // Another candidate is selected, which is not what is to be accepted.
-                let refused = accept.take_if(|input| !*input).is_some();
+                let wanted = Ending::Accept { input: false };
+                let refused = ending.take_if(|ending| *ending == wanted).is_some();
                 let so = if refused {
                     ", so nothing was accepted"
                 } else {
@@ -1558,8 +2094,14 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
         }
-        if let Some(input) = accept {
-            self.act_on_prompt(session, Then::Accept { input }, by, effects);
+        match ending {
+            Some(Ending::Accept { input }) => {
+                self.act_on_prompt(session, Then::Accept { input }, by, effects);
+            }
+            Some(Ending::Close) => {
+                self.close_prompt(session, effects);
+            }
+            None => {}
         }
     }
 
@@ -1567,7 +2109,9 @@ impl Editor {
         if self.sessions.contains_key(&session) {
             return;
         }
+        self.next_window += 1;
         let window = Window {
+            id: WindowId(self.next_window),
             view: ViewId(self.next_view + 1),
             anchor: ViewId(self.next_view + 2),
             mark: ViewId(self.next_view + 3),
@@ -1578,6 +2122,7 @@ impl Editor {
             mark_active: false,
             rings: BTreeMap::new(),
             previous: Vec::new(),
+            made: None,
         };
         self.next_view += 3;
         let scratch = &mut self
@@ -1591,6 +2136,12 @@ impl Editor {
             session,
             Session {
                 user,
+                layout: Layout::Window(window.id),
+                others: Vec::new(),
+                height: DEFAULT_ROWS,
+                one_window: false,
+                elsewhere: false,
+                finished: VecDeque::new(),
                 window,
                 pending: Vec::new(),
                 invoked: None,
@@ -1601,6 +2152,8 @@ impl Editor {
                 waiting: VecDeque::new(),
                 search: None,
                 searches: Vec::new(),
+                menu: None,
+                reading: None,
                 echo: None,
                 prompt: None,
                 kills: KillRing::default(),
@@ -1625,17 +2178,8 @@ impl Editor {
                 request: finding.request,
             });
         }
-        for open in self.buffers.values_mut() {
-            open.buffer.detach_view(state.window.view);
-            open.buffer.detach_view(state.window.anchor);
-            open.buffer.detach_view(state.window.mark);
-        }
-        for (id, ring) in &state.window.rings {
-            if let Some(open) = self.buffers.get_mut(id) {
-                for &view in ring {
-                    open.buffer.detach_view(view);
-                }
-            }
+        for window in std::iter::once(&state.window).chain(&state.others) {
+            self.close_window(window);
         }
         self.cancel_reads(session, effects);
     }
@@ -1659,7 +2203,9 @@ impl Editor {
             candidates,
         } = request;
         self.next_buffer += 1;
+        // Not one of the session's windows, which have numbers from one.
         let window = Window {
+            id: WindowId::default(),
             view: ViewId(self.next_view + 1),
             anchor: ViewId(self.next_view + 2),
             mark: ViewId(self.next_view + 3),
@@ -1670,6 +2216,7 @@ impl Editor {
             mark_active: false,
             rings: BTreeMap::new(),
             previous: Vec::new(),
+            made: None,
         };
         self.next_view += 3;
         let mut buffer = Buffer::new(Text::from(initial.as_str()), FileFormat::default());
@@ -1702,6 +2249,10 @@ impl Editor {
                 recovered: false,
                 copy: RecoveryCopy::default(),
                 private: true,
+                modes: BufferModes::default(),
+                chose_major: false,
+                due: Vec::new(),
+                links: Vec::new(),
             },
             window,
             files,
@@ -1712,6 +2263,8 @@ impl Editor {
             matching: Vec::new(),
             selected: 0,
             filtered: None,
+            chosen_style: None,
+            style: Matching::default(),
         });
         Ok(())
     }
@@ -1731,6 +2284,7 @@ impl Editor {
     /// Brings each prompt's candidates up to date with its input, asking for the
     /// directory a file prompt's input has come to name.
     fn refresh_prompts(&mut self, effects: &mut Vec<Effect>) {
+        let usual = self.usual_matching();
         for state in self.sessions.values_mut() {
             let Some(prompt) = &mut state.prompt else {
                 continue;
@@ -1763,8 +2317,17 @@ impl Editor {
                     });
                 }
             }
-            prompt.filter();
+            prompt.filter(usual);
         }
+    }
+
+    /// How prompts match unless a command says otherwise.
+    fn usual_matching(&self) -> Matching {
+        let set = match self.style.setting(MATCHING_SETTING) {
+            Some(Setting::Text(name)) => Matching::named(name),
+            _ => None,
+        };
+        set.unwrap_or_default()
     }
 
     fn directory_listed(
@@ -1773,6 +2336,7 @@ impl Editor {
         result: Result<Vec<DirEntry>, String>,
         effects: &mut Vec<Effect>,
     ) {
+        let usual = self.usual_matching();
         let found = self.sessions.iter_mut().find_map(|(&session, state)| {
             let prompt = state.prompt.as_mut()?;
             let pending = prompt.listing.as_ref()?.pending;
@@ -1789,9 +2353,12 @@ impl Editor {
                 entries.truncate(CANDIDATES);
                 let candidates = entries.into_iter().map(|entry| {
                     let slash = if entry.directory { "/" } else { "" };
+                    let kind = if entry.directory { "directory" } else { "file" };
                     Candidate {
                         text: entry.name + slash,
-                        note: String::new(),
+                        note: entry.note,
+                        kind: kind.to_owned(),
+                        ..Candidate::default()
                     }
                 });
                 prompt.candidates = candidates.collect();
@@ -1801,7 +2368,7 @@ impl Editor {
                 effects.push(Effect::Message { session, text });
             }
         }
-        prompt.filter();
+        prompt.filter(usual);
     }
 
     /// Does what a command asked of the session's prompt.
@@ -1979,6 +2546,18 @@ impl Editor {
         if key == quit_key() {
             state.pending.clear();
         }
+        if state.menu.is_some() && state.prompt.is_none() {
+            self.menu_key(session, key, effects);
+            return;
+        }
+        if key == quit_key() && state.reading.take().is_some() {
+            state.pending.clear();
+            effects.push(Effect::Message {
+                session,
+                text: "Quit".to_owned(),
+            });
+            return;
+        }
         state.pending.push(key);
         state.invoked = Some(key);
         if state.search.is_some() {
@@ -2017,26 +2596,30 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        // While an argument may be added to, its keys come before all others, and a
-        // prompt's before the global ones.
-        let adding = state.argument.is_some_and(Argument::is_open);
-        let argument = adding.then(|| self.keymaps.get(ARGUMENT_KEYS)).flatten();
-        let prompt = state.prompt.as_ref().and(self.keymaps.get(MINIBUFFER));
-        let found = [argument, prompt]
-            .into_iter()
-            .flatten()
+        let open = self.buffers.get(&state.window.buffer);
+        let found = keymaps_for(state, open, &self.keymaps, &self.keymap)
             .map(|map| map.lookup(&state.pending))
             .find(|found| !matches!(found, Lookup::Unbound))
-            .unwrap_or_else(|| self.keymap.lookup(&state.pending));
+            .unwrap_or(Lookup::Unbound);
         match found {
             Lookup::Prefix => {}
             Lookup::Command(command) => {
                 let command = command.to_owned();
-                state.pending.clear();
+                let keys = std::mem::take(&mut state.pending);
+                if let Some(reader) = state.reading.take() {
+                    self.tell_key(session, &reader, &keys, &command, effects);
+                    return;
+                }
                 self.run(session, &command, Asked::Nothing, effects);
             }
             Lookup::Unbound => {
                 let keys = std::mem::take(&mut state.pending);
+                if let Some(reader) = state.reading.take() {
+                    let typed = key.typed().filter(|_| keys.len() == 1);
+                    let command = typed.map_or("", |_| SELF_INSERT);
+                    self.tell_key(session, &reader, &keys, command, effects);
+                    return;
+                }
                 match key.typed() {
                     Some(c) if keys.len() == 1 => {
                         let mut buffer = [0; 4];
@@ -2059,23 +2642,90 @@ impl Editor {
         }
     }
 
+    /// A key typed while a menu is open.
+    fn menu_key(&mut self, session: SessionId, key: Key, effects: &mut Vec<Effect>) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if key == quit_key() {
+            state.menu = None;
+            state.pending.clear();
+            effects.push(Effect::Message {
+                session,
+                text: "Quit".to_owned(),
+            });
+            return;
+        }
+        state.pending.push(key);
+        let Some(menu) = &state.menu else {
+            return;
+        };
+        let typed = state.pending.as_slice();
+        if let Some(entry) = menu.entries.iter().find(|entry| entry.keys == typed) {
+            let keys: Vec<String> = entry.keys.iter().map(Key::to_string).collect();
+            let menu = state.menu.take().expect("it was just there");
+            state.pending.clear();
+            let mut told = vec![keys.join(" ")];
+            told.extend(menu.data);
+            self.run(session, &menu.command, Asked::About(&told), effects);
+        } else if !menu
+            .entries
+            .iter()
+            .any(|entry| entry.keys.starts_with(typed))
+        {
+            let keys: Vec<String> = state.pending.drain(..).map(|key| key.to_string()).collect();
+            effects.push(Effect::Message {
+                session,
+                text: format!("{} is not in this menu", keys.join(" ")),
+            });
+        }
+    }
+
+    /// Gives a key sequence to the command that waited to hear it.
+    fn tell_key(
+        &mut self,
+        session: SessionId,
+        reader: &str,
+        keys: &[Key],
+        command: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
+        let told = [keys.join(" "), command.to_owned()];
+        self.run(session, reader, Asked::About(&told), effects);
+    }
+
     fn run(&mut self, session: SessionId, name: &str, asked: Asked<'_>, effects: &mut Vec<Effect>) {
         let (input, answer, data) = match asked {
-            Asked::Nothing => (None, None, &[][..]),
+            Asked::Nothing | Asked::Evaluate(_) | Asked::Hooks(_) => (None, None, &[][..]),
             Asked::Typed(text) => (Some(text), None, &[][..]),
             Asked::Answer(text, data) => (None, Some(text), data),
-            Asked::About(data) => (None, None, data),
+            Asked::About(data) | Asked::Task(data) => (None, None, data),
         };
+        let code = match asked {
+            Asked::Evaluate(code) => Some(code),
+            _ => None,
+        };
+        let hooks = match asked {
+            Asked::Hooks(hooks) => hooks.to_vec(),
+            _ => Vec::new(),
+        };
+        // Code and hooks are the script runtime's, whether or not a command of this
+        // name is declared.
+        let direct = code.is_some() || !hooks.is_empty();
         // Only a script is told of the buffers, which takes the whole editor.
-        let script = matches!(
-            self.registry.get(name).map(|command| &command.run),
-            Some(Run::Script)
-        );
+        let script = direct
+            || matches!(
+                self.registry.get(name).map(|command| &command.run),
+                Some(Run::Script)
+            );
         let states = if script {
             self.buffer_states()
         } else {
             Vec::new()
         };
+        let called = script.then(|| self.hint(session)).flatten();
+        let mut called = called.map(|(name, _)| name.to_owned());
         // And of a prompt's candidates, which an earlier input of this same event
         // may have left to be matched again.
         let prompted = |state: &Session| state.prompt.is_some();
@@ -2088,7 +2738,11 @@ impl Editor {
         // An argument is for one command, whether or not it makes anything of it.
         let argument = state.argument.take();
         let key = state.invoked.take();
-        let Some(command) = self.registry.get(name) else {
+        let runs = match self.registry.get(name) {
+            _ if direct => Some(Run::Script),
+            command => command.map(|command| command.run),
+        };
+        let Some(runs) = runs else {
             state.last = None;
             effects.push(Effect::Message {
                 session,
@@ -2099,6 +2753,8 @@ impl Editor {
         // A prompt takes everything while it is open.
         let prompt = state.prompt.as_ref();
         let prompting = prompt.is_some();
+        let files = prompt.is_some_and(|prompt| prompt.files);
+        let home = self.home.as_deref().filter(|_| files);
         let buffer_id = prompt.map_or(state.window.buffer, |prompt| prompt.window.buffer);
         // Typing without interruption is undone a stretch at a time. Longer text,
         // such as a paste, stands alone.
@@ -2127,19 +2783,16 @@ impl Editor {
             |typing| typing.group,
         );
         // Only a script is told of the other buffers and the commands.
-        let (buffers, commands) = match command.run {
-            Run::Script => (
-                self.buffers
-                    .values()
-                    .map(|open| open.name.clone())
-                    .collect(),
-                self.registry
-                    .iter()
-                    .filter(|command| command.interactive)
-                    .map(|command| (command.name.clone(), command.description.clone()))
-                    .collect(),
-            ),
-            Run::Rust(_) => (Vec::new(), Vec::new()),
+        let (buffers, (commands, others)) = if script {
+            let names = self.buffers.values().map(|open| open.name.clone());
+            let shown = self.buffers.get(&state.window.buffer);
+            // The keys as they are with no prompt or argument in the way.
+            let layers = shown.into_iter().flat_map(|open| open.modes.layers());
+            let layers = layers.filter_map(|mode| self.keymaps.get(mode));
+            let keymaps = layers.chain([&self.keymap]);
+            (names.collect(), offered(&self.registry, keymaps))
+        } else {
+            (Vec::new(), (Vec::new(), Vec::new()))
         };
         let candidates = state.prompt.as_ref().filter(|_| script);
         let candidates = candidates.map(Prompt::snapshot);
@@ -2156,7 +2809,7 @@ impl Editor {
         // what the last command did matters only to this one.
         let previous_goal = window.goal.take();
         let previous = state.last.take();
-        let run = match command.run {
+        let run = match runs {
             Run::Rust(run) => run,
             Run::Script => {
                 self.next_ticket += 1;
@@ -2170,6 +2823,7 @@ impl Editor {
                     group,
                     argument,
                     killed: false,
+                    background: matches!(asked, Asked::Task(_)),
                 });
                 effects.push(Effect::RunScript(Box::new(ScriptCall {
                     ticket,
@@ -2188,6 +2842,11 @@ impl Editor {
                         .clone(),
                     buffers,
                     commands,
+                    others,
+                    code: code.map(str::to_owned),
+                    hooks,
+                    called: called.take(),
+                    modes: open.modes.clone(),
                     answer: answer.map(str::to_owned),
                     data: data.to_vec(),
                     states,
@@ -2212,6 +2871,7 @@ impl Editor {
             window,
             group,
             prompting,
+            home,
             then: None,
             previous_goal,
             argument,
@@ -2243,13 +2903,22 @@ impl Editor {
         }
     }
 
-    fn open(&mut self, session: SessionId, path: PathBuf, effects: &mut Vec<Effect>) {
-        if !self.sessions.contains_key(&session) {
+    /// Opens a file for a session, and shows it where the display rules put it,
+    /// `elsewhere` than in the window with the focus if that was asked.
+    fn open(
+        &mut self,
+        session: SessionId,
+        path: PathBuf,
+        elsewhere: bool,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(state) = self.sessions.get_mut(&session) else {
             return;
-        }
+        };
+        state.elsewhere = elsewhere;
         if let Some(id) = self.buffer_of(&path) {
             self.forget_waiting(session);
-            self.show(session, id);
+            self.display_opened(session, id);
             return;
         }
         // Only the latest file a session asked for takes over its window.
@@ -2323,7 +2992,7 @@ impl Editor {
         // The file may be open under another spelling of its path.
         if let Some(id) = self.buffer_of(&path) {
             for session in read.waiting {
-                self.show(session, id);
+                self.display_opened(session, id);
             }
             return;
         }
@@ -2347,12 +3016,13 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
         open.recovery = recovery;
+        open.owe(FILE_OPENED_HOOK.to_owned());
         effects.push(Effect::Opened {
             buffer: id,
             snapshot: self.buffers[&id].buffer.snapshot(),
         });
         for session in read.waiting {
-            self.show(session, id);
+            self.display_opened(session, id);
             for text in note.map(str::to_owned).into_iter().chain(found.clone()) {
                 effects.push(Effect::Message { session, text });
             }
@@ -2417,6 +3087,7 @@ impl Editor {
         });
         if moved {
             self.visit(write.buffer, path, write.snapshot.version, effects);
+            self.choose_mode(write.buffer);
         }
         let open = self
             .buffers
@@ -2627,9 +3298,175 @@ impl Editor {
                 recovered: false,
                 copy: RecoveryCopy::default(),
                 private: false,
+                modes: BufferModes::default(),
+                chose_major: false,
+                due: Vec::new(),
+                links: Vec::new(),
             },
         );
+        self.choose_mode(id);
         id
+    }
+
+    /// Makes the buffer of a name, which only the editor changes, hold this text.
+    fn set_text(
+        &mut self,
+        name: &str,
+        text: &str,
+        links: Vec<Range<usize>>,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), String> {
+        let found = self.buffers.iter().find(|(_, open)| open.name == name);
+        let id = match found {
+            Some((&id, open)) if open.read_only && open.path.is_none() => id,
+            Some(_) => return Err(format!("{name} is not for Vyne to write in")),
+            None => {
+                let id = self.add_buffer(name, None, Text::new(), FileFormat::default());
+                let open = self.buffers.get_mut(&id).expect("it was just added");
+                open.read_only = true;
+                effects.push(Effect::Opened {
+                    buffer: id,
+                    snapshot: open.buffer.snapshot(),
+                });
+                id
+            }
+        };
+        if id == self.messages {
+            return Err(format!("{name} is not for Vyne to write in"));
+        }
+        let open = self.buffers.get_mut(&id).expect("it was just found");
+        let buffer = &mut open.buffer;
+        let text = as_stored(text, buffer.format());
+        let changes = ChangeSet::replace(0..buffer.text().len(), text).expect("the whole text");
+        let origin = Origin::from(Author::Task("help".to_owned()));
+        let transaction = Transaction::new(buffer.version(), changes, origin);
+        let applied = buffer
+            .apply(transaction)
+            .expect("a change made for the text as it is fits");
+        report(id, applied, effects);
+        buffer.mark_saved(&buffer.snapshot());
+        open.links = links;
+        let buffer = &mut open.buffer;
+        // Whoever looks at it starts at the top.
+        let version = buffer.version();
+        let views = self
+            .sessions
+            .values()
+            .flat_map(Session::windows)
+            .flat_map(|window| [window.view, window.anchor]);
+        for view in views {
+            if buffer.selection(view).is_some() {
+                buffer
+                    .set_selection(view, version, Selection::cursor(0))
+                    .expect("the start is within the text");
+            }
+        }
+        let mut showing = Vec::new();
+        for (&session, state) in &self.sessions {
+            let windows = state.windows().filter(|window| window.buffer == id);
+            showing.extend(windows.map(|window| (session, window.id)));
+        }
+        for (session, window) in showing {
+            self.in_window(session, window, |editor| editor.follow(session));
+        }
+        Ok(())
+    }
+
+    /// Shows what a session's window showed before what it shows now.
+    fn show_previous(&mut self, session: SessionId) {
+        let Some(state) = self.sessions.get(&session) else {
+            return;
+        };
+        let open = |id: &&BufferId| self.buffers.contains_key(id) && **id != state.window.buffer;
+        if let Some(&id) = state.window.previous.iter().rev().find(open) {
+            self.show(session, id);
+        }
+    }
+
+    /// Gives a buffer the major mode its file's name calls for, or its own name if it
+    /// has no file, unless one has been asked for.
+    fn choose_mode(&mut self, id: BufferId) {
+        let Some(open) = self.buffers.get_mut(&id) else {
+            return;
+        };
+        if open.chose_major {
+            return;
+        }
+        let name = match &open.path {
+            Some(path) => visit::file_name(path),
+            None => open.name.clone(),
+        };
+        let wanted = self.modes.for_name(&name).map(str::to_owned);
+        if wanted != open.modes.major {
+            if let Some(mode) = &wanted {
+                open.owe(mode_hook(mode));
+            }
+            open.modes.major = wanted;
+        }
+    }
+
+    /// Runs the command that is next to have a task's result, if the session is free
+    /// to: nothing running or waiting, and the user not in the middle of anything.
+    fn settle_tasks(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let midway = !state.pending.is_empty() || state.menu.is_some() || state.reading.is_some();
+        let asking = state.prompt.is_some() || state.search.is_some() || state.argument.is_some();
+        if state.blocked() || !state.waiting.is_empty() || midway || asking {
+            return;
+        }
+        let Some((command, data)) = state.finished.pop_front() else {
+            return;
+        };
+        let runs = self.registry.get(&command).map(|found| found.run);
+        if !matches!(runs, Some(Run::Script)) {
+            let text = format!("no command of a script named {command} takes a task's result");
+            effects.push(Effect::Message { session, text });
+            return;
+        }
+        // As with hooks, the user's own doings are left as they were.
+        let key = state.invoked;
+        let (last, goal) = (state.last, state.window.goal.clone());
+        self.run(session, &command, Asked::Task(&data), effects);
+        if let Some(state) = self.sessions.get_mut(&session) {
+            state.invoked = key;
+            state.last = last;
+            state.window.goal = goal;
+        }
+    }
+
+    /// Runs the hooks due for the buffer a session's window shows, if the session is
+    /// free to. Hooks nothing is to be run for are forgotten.
+    fn settle_hooks(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
+        let Some(state) = self.sessions.get(&session) else {
+            return;
+        };
+        // Nor between the keys of a sequence, or while a menu is open.
+        let midway = !state.pending.is_empty() || state.menu.is_some();
+        if state.blocked() || midway || state.prompt.is_some() || state.search.is_some() {
+            return;
+        }
+        let Some(open) = self.buffers.get_mut(&state.window.buffer) else {
+            return;
+        };
+        let mut hooks = std::mem::take(&mut open.due);
+        hooks.retain(|hook| self.modes.is_hooked(hook));
+        if hooks.is_empty() {
+            return;
+        }
+        // Running them is not the user going on, so what the next command was to
+        // find is left for it.
+        let state = self.sessions.get_mut(&session).expect("it is there");
+        let (argument, key) = (state.argument, state.invoked);
+        let (last, goal) = (state.last, state.window.goal.clone());
+        self.run(session, RUN_HOOKS, Asked::Hooks(&hooks), effects);
+        if let Some(state) = self.sessions.get_mut(&session) {
+            state.argument = argument;
+            state.invoked = key;
+            state.last = last;
+            state.window.goal = goal;
+        }
     }
 }
 
@@ -2659,6 +3496,69 @@ fn no_match(session: SessionId) -> Effect {
         session,
         text: "No match".to_owned(),
     }
+}
+
+/// The keymaps that apply to a session's keys, the one looked in first first. While
+/// an argument may be added to, its keys come before all others. Then come a
+/// prompt's, or without a prompt those of the modes of the buffer `shown`: the minor
+/// ones, then the major one. The global ones are last.
+fn keymaps_for<'a>(
+    state: &Session,
+    shown: Option<&'a OpenBuffer>,
+    named: &'a BTreeMap<String, Keymap>,
+    global: &'a Keymap,
+) -> impl Iterator<Item = &'a Keymap> {
+    let adding = state.argument.is_some_and(Argument::is_open);
+    let argument = adding.then(|| named.get(ARGUMENT_KEYS)).flatten();
+    let prompt = state.prompt.as_ref().and(named.get(MINIBUFFER));
+    let modes = shown.filter(|_| state.prompt.is_none());
+    let modes = modes
+        .into_iter()
+        .flat_map(|open| open.modes.layers())
+        .filter_map(|mode| named.get(mode));
+    argument
+        .into_iter()
+        .chain(prompt)
+        .chain(modes)
+        .chain([global])
+}
+
+/// The commands, with the keys that run them: those of `keymaps`, of which an earlier
+/// one takes a sequence from the later ones. Those a script may offer a user come
+/// first, apart from the rest.
+fn offered<'a>(
+    registry: &Registry,
+    keymaps: impl Iterator<Item = &'a Keymap>,
+) -> (Vec<Offered>, Vec<Offered>) {
+    let mut keys: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut taken: Vec<&[Key]> = Vec::new();
+    for keymap in keymaps {
+        let mut ours = Vec::new();
+        for (sequence, command) in keymap.bindings() {
+            if taken.contains(&sequence) {
+                continue;
+            }
+            ours.push(sequence);
+            let written: Vec<String> = sequence.iter().map(Key::to_string).collect();
+            keys.entry(command).or_default().push(written.join(" "));
+        }
+        taken.extend(ours);
+    }
+    let (offered, others): (Vec<_>, Vec<_>) =
+        registry.iter().partition(|command| command.interactive);
+    let mut told = |commands: Vec<&Command>| {
+        commands
+            .into_iter()
+            .map(|command| Offered {
+                name: command.name.clone(),
+                description: command.description.clone(),
+                category: command.category.clone(),
+                example: command.example.clone(),
+                keys: keys.remove(command.name.as_str()).unwrap_or_default(),
+            })
+            .collect()
+    };
+    (told(offered), told(others))
 }
 
 /// The key that cancels.

@@ -30,18 +30,46 @@ Example:
 (if (prompt-candidates cx) (accept-input! cx) #f)
 ```
 
+## `close-prompt!`
+
+```scheme
+(close-prompt! cx)
+```
+
+Close the prompt the command was run in without answering it, after the command's edits and its other requests, such as showing a buffer. Of this, accept-candidate! and accept-input!, the last asked counts. Running outside a prompt is an error.
+
+Example:
+
+```scheme
+(if (prompt-candidates cx) (close-prompt! cx) #f)
+```
+
 ## `command-data`
 
 ```scheme
 (command-data cx)
 ```
 
-Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer, or the path in the way, for a command that write-file! runs. Otherwise the list is empty.
+Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer; the path in the way, for a command that write-file! runs; or what a task came to, for the command start-task! names. Otherwise the list is empty.
 
 Example:
 
 ```scheme
 (command-data cx)
+```
+
+## `matching-style`
+
+```scheme
+(matching-style cx)
+```
+
+Return how the input of the prompt the command was run in is matched: words, prefix, substring, regexp or flex. Return #f if the command was not run in a prompt.
+
+Example:
+
+```scheme
+(matching-style cx)
 ```
 
 ## `prompt!`
@@ -50,12 +78,13 @@ Example:
 (prompt! cx label command candidates)
 ```
 
-Ask the user to choose among candidates, each a string, or a list of a string and a note shown beside it. When one is chosen the command named is run, and prompt-answer gives it the choice.
+Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. When one is chosen the command named is run, and prompt-answer gives it the choice.
 
 Example:
 
 ```scheme
-(prompt! cx "Colour: " "pick-colour" (list "red" (list "blue" "calm")))
+(prompt! cx "Colour: " "pick-colour"
+  (list "red" (list "blue" "calm") (list "undo" "Undo." "command" "C-/")))
 ```
 
 ## `prompt-answer`
@@ -85,6 +114,20 @@ Example:
 ```scheme
 (let ([offered (prompt-candidates cx)])
   (if offered (message! cx (number->string (length offered))) #f))
+```
+
+## `prompt-command`
+
+```scheme
+(prompt-command cx)
+```
+
+Return the name of the command that gets the answer of the prompt the command was run in, or #f if it was not run in a prompt.
+
+Example:
+
+```scheme
+(prompt-command cx)
 ```
 
 ## `prompt-file!`
@@ -156,4 +199,19 @@ Example:
 
 ```scheme
 (if (prompt-selected cx) (select-candidate! cx 0) #f)
+```
+
+## `set-matching-style!`
+
+```scheme
+(set-matching-style! cx name)
+```
+
+Match the input of a prompt in the way named: words (every word, in any order), prefix, substring, regexp or flex (the characters in order, with any between). It is for the prompt the same command asks, or else the one the command runs in, in place of the matching-style setting. With neither, the command says there is no prompt.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Colour: " "pick-colour" (list "red"))
+       (set-matching-style! cx "flex"))
 ```

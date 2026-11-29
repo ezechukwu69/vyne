@@ -14,9 +14,12 @@ and the differences from Emacs, see [buffers](../site/buffers.md).
 ## What Scheme is told and asks
 
 A script command is given, for each open buffer, its number, name, file, whether it is
-modified and its version (`ScriptCall::states`, read with `buffer-id`,
-`buffer-name-of`, `buffer-file`, `buffer-modified?` and `buffer-version`). All are as
-they were when the command began.
+modified, its version and its text (`ScriptCall::states`, read with `buffer-id`,
+`buffer-name-of`, `buffer-file`, `buffer-modified?`, `buffer-version`,
+`buffer-size-of`, `buffer-substring-of`, `search-text` and `search-regexp`). All are as
+they were when the command began. A text is a rope, whose copy shares its pieces. The two
+searches run on the script's thread with the core's scanner, forward and with capitals
+counting, and `C-g` does not stop one under way.
 
 | Helper | Action |
 |---|---|

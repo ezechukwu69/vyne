@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::fs;
 use std::io;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -14,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use vyne_core::{
     Editor, Effect, Event, Expect, FileFormat, Found, Key, Loaded, LoadedFile, RequestId,
-    SearchJob, SearchReport, SessionId, Snapshot, WriteError, decode, encode,
+    SearchJob, SearchReport, SessionId, Setting, Snapshot, WindowId, WriteError, decode, encode,
 };
 use vyne_protocol::{
-    Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, ServerMessage, VERSION,
-    View, read_frame, write_frame,
+    Attach, Capabilities, ClientFrame, CloseReason, FrameError, Request, SPLIT, ServerMessage,
+    VERSION, View, read_frame, write_frame,
 };
 use vyne_script::Runtime;
 
@@ -54,11 +55,28 @@ pub struct Options {
     /// never hold up saving.
     pub readers: usize,
     pub writers: usize,
-    /// Scheme to evaluate before any client is served.
+    /// Scheme to evaluate before any client is served. A server given code that
+    /// fails does not start.
     pub scheme: Option<String>,
+    /// The user's init file, evaluated before any client is served, if it exists.
+    /// What goes wrong with it is told to each session, and the server starts all
+    /// the same.
+    pub init: Option<PathBuf>,
+    /// The user's home directory, which `~` stands for in a file prompt. Without it
+    /// `~` is only itself.
+    pub home: Option<PathBuf>,
     /// Where copies of unsaved text are kept. Without it none are.
     pub recovery: Option<Recovery>,
+    /// Stops the server when the last client with a session leaves, unless the
+    /// setting `keep-server-running` is on at that moment.
+    pub quit_when_alone: bool,
+    /// Called as the server stops for that reason, before it finishes, so that it can
+    /// stop being found.
+    pub leaving: Option<Box<dyn FnOnce() + Send>>,
 }
+
+/// The setting that keeps a server running when its last client has left.
+const KEEP_RUNNING: &str = "keep-server-running";
 
 impl Default for Options {
     fn default() -> Self {
@@ -67,7 +85,11 @@ impl Default for Options {
             readers: 4,
             writers: 2,
             scheme: None,
+            init: None,
+            home: None,
             recovery: None,
+            quit_when_alone: false,
+            leaving: None,
         }
     }
 }
@@ -255,6 +277,41 @@ impl Connection {
 }
 
 /// A server that is running.
+/// How long the init file may run before it is stopped, so that one that never ends
+/// does not keep the server from serving.
+const INIT_LIMIT: Duration = Duration::from_secs(10);
+/// How long a stopped init file has to end.
+const STOP_LIMIT: Duration = Duration::from_secs(2);
+
+/// Evaluates the init file, if there is one, and says what went wrong, if anything.
+fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
+    let failed = |why: &str| {
+        let why = why.lines().map(str::trim).filter(|line| !line.is_empty());
+        let why = why.collect::<Vec<_>>().join(" ");
+        // What went wrong first, since a long path may not all be in sight.
+        Some(format!("init file failed: {why} ({})", path.display()))
+    };
+    let code = match fs::read_to_string(path) {
+        Ok(code) => code,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(error) => return failed(&error.to_string()),
+    };
+    let (done, evaluated) = mpsc::channel();
+    let job = runtime.evaluate(code, move |result| {
+        let _ = done.send(result);
+    });
+    let result = match evaluated.recv_timeout(INIT_LIMIT) {
+        Ok(result) => result,
+        Err(_) => {
+            runtime.stop(job);
+            // Code that cannot be stopped is not waited for either.
+            let _ = evaluated.recv_timeout(STOP_LIMIT);
+            return failed("it took too long and was stopped");
+        }
+    };
+    result.err().and_then(|error| failed(&error))
+}
+
 pub struct Server {
     connector: Connector,
     core: Option<JoinHandle<()>>,
@@ -277,6 +334,13 @@ impl Server {
                 .recv()
                 .map_err(io::Error::other)?
                 .map_err(io::Error::other)?;
+        }
+        if let Some(path) = options.init.take()
+            && let Some(problem) = load_init(&mut runtime, &path)
+        {
+            eprintln!("vyne: {problem}");
+            // Behind what the file declared before it failed.
+            let _ = inputs.send(Input::Event(Event::Notice { text: problem }));
         }
         let core = Core::new(options, runtime, inputs.clone())?;
         let core = thread::Builder::new()
@@ -348,14 +412,23 @@ struct Core {
     inputs: Sender<Input>,
     /// How many sessions there have been.
     sessions: u64,
+    /// See [`Options::quit_when_alone`].
+    quit_when_alone: bool,
+    leaving: Option<Box<dyn FnOnce() + Send>>,
+    /// Whether a client with a session has left since this was last looked at.
+    left: bool,
     stopping: bool,
 }
 
 impl Core {
     /// `inputs` is where workers report to. `Options::scheme` is the caller's to run.
     fn new(options: Options, runtime: Runtime, inputs: Sender<Input>) -> io::Result<Self> {
+        let mut editor = Editor::new();
+        if let Some(home) = &options.home {
+            editor.set_home(home);
+        }
         Ok(Self {
-            editor: Editor::new(),
+            editor,
             runtime,
             files: options.files,
             readers: Pool::new("read", options.readers)?,
@@ -373,6 +446,9 @@ impl Core {
             connections: BTreeMap::new(),
             inputs,
             sessions: 0,
+            quit_when_alone: options.quit_when_alone,
+            leaving: options.leaving,
+            left: false,
             stopping: false,
         })
     }
@@ -405,6 +481,13 @@ impl Core {
             {
                 self.handle(Event::AutoSave);
                 due = Some(Instant::now() + every);
+            }
+            // After the whole batch, so that a client taking another's place counts.
+            if std::mem::take(&mut self.left) && !self.stopping && self.may_quit(None) {
+                self.stopping = true;
+                if let Some(leaving) = self.leaving.take() {
+                    leaving();
+                }
             }
             if !self.stopping {
                 self.show();
@@ -502,8 +585,13 @@ impl Core {
                 session: SessionId(session),
                 rows: rows as usize,
             }),
-            Request::Scroll { lines, offset } => self.handle(Event::Scroll {
+            Request::Scroll {
+                lines,
+                offset,
+                window,
+            } => self.handle(Event::Scroll {
                 session: SessionId(session),
+                window: window.map(WindowId),
                 lines,
                 offset,
             }),
@@ -533,6 +621,15 @@ impl Core {
                 }
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
+            Request::Focus { window } => Ok(Event::Focus {
+                session,
+                window: WindowId(window),
+            }),
+            Request::Choose { number, text } => Ok(Event::Choose {
+                session,
+                number: usize::try_from(number).unwrap_or(usize::MAX),
+                text,
+            }),
             Request::Command { name } => Ok(Event::Invoke {
                 session,
                 command: name,
@@ -571,6 +668,14 @@ impl Core {
                 session
             }
         };
+        if session != 0 {
+            let draws = self.connections.get(&id);
+            let splits = draws.is_some_and(|found| found.capabilities.draws(SPLIT, 1));
+            self.handle(Event::Drawing {
+                session: SessionId(session),
+                splits,
+            });
+        }
         let Some(connection) = self.connections.get_mut(&id) else {
             return;
         };
@@ -616,9 +721,31 @@ impl Core {
         }
     }
 
+    /// Whether the server would stop if no one but control connections were left,
+    /// leaving `besides` out.
+    fn may_quit(&self, besides: Option<ConnectionId>) -> bool {
+        let alone = self
+            .connections
+            .iter()
+            .all(|(&id, connection)| Some(id) == besides || connection.session == Some(0));
+        let kept = self.editor.style().setting(KEEP_RUNNING) == Some(&Setting::Bool(true));
+        // With nowhere to copy unsaved text to, stopping would lose it.
+        let losing = self.copies.is_none()
+            && self
+                .editor
+                .buffers()
+                .any(|(_, open)| open.path().is_some() && open.buffer().is_modified());
+        self.quit_when_alone && alone && !kept && !losing
+    }
+
     /// Ends a connection, saying why if it can still be told. Its session remains.
-    fn close(&mut self, id: ConnectionId, reason: Option<CloseReason>) {
+    fn close(&mut self, id: ConnectionId, mut reason: Option<CloseReason>) {
+        // A client told it was detached would think it can come back.
+        if reason == Some(CloseReason::Detached) && self.may_quit(Some(id)) {
+            reason = Some(CloseReason::Stopping);
+        }
         if let Some(connection) = self.connections.remove(&id) {
+            self.left |= connection.session.is_some_and(|session| session != 0);
             connection.gate.close();
             match reason {
                 Some(reason) => connection.outbox.close(reason),

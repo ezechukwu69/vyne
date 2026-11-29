@@ -118,6 +118,7 @@ fn asking(initial: &str, candidate: &str) -> Action {
     let candidates = vec![Candidate {
         text: candidate.to_owned(),
         note: String::new(),
+        ..Default::default()
     }];
     Action::Prompt(Box::new(PromptRequest {
         label: "Which: ".to_owned(),
@@ -797,6 +798,7 @@ fn the_start_of_a_key_sequence_and_what_clients_report_end_nothing() {
     });
     e.handle(Event::Scroll {
         session: A,
+        window: None,
         lines: 1,
         offset: 0,
     });

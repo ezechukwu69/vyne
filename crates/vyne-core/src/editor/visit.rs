@@ -1,6 +1,7 @@
 //! Writing a buffer to a file other than the one it visits, which it then visits
 //! instead: `write-file`. See `docs/features/write-file.md`.
 
+use super::display::Showing;
 use super::*;
 
 const GONE: &str = "The buffer is gone, so nothing was written";
@@ -117,7 +118,11 @@ impl Editor {
                     // The question is about the buffer, so it is what must be shown,
                     // though a file read meanwhile may have taken the window.
                     if self.sessions[&session].window.buffer != buffer {
-                        self.show(session, buffer);
+                        let how = Showing {
+                            focus: true,
+                            ..Showing::default()
+                        };
+                        let _ = self.display(session, buffer, how);
                     }
                     match path.into_os_string().into_string() {
                         Ok(path) => self.run(session, command, Asked::About(&[path]), effects),

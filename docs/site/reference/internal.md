@@ -2,6 +2,20 @@
 
 # Scheme functions: internal
 
+## `%about-setting`
+
+```scheme
+(%about-setting name)
+```
+
+Return what help says a setting is.
+
+Example:
+
+```scheme
+(%about-setting "font-size")
+```
+
 ## `%after-recasing`
 
 ```scheme
@@ -30,6 +44,76 @@ Example:
 (%after-removing (list (list 0 2)) 5)
 ```
 
+## `%annotated`
+
+```scheme
+(%annotated cx command)
+```
+
+Return the candidate M-x offers for a command, given as command-list gives it.
+
+Example:
+
+```scheme
+(%annotated cx (list "undo" "Undo."))
+```
+
+## `%apropos`
+
+```scheme
+(%apropos cx part)
+```
+
+Return the page of the commands and functions that mention a text.
+
+Example:
+
+```scheme
+(%apropos cx "undo")
+```
+
+## `%apropos-commands`
+
+```scheme
+(%apropos-commands cx part)
+```
+
+Return the page of the commands that mention a text.
+
+Example:
+
+```scheme
+(%apropos-commands cx "undo")
+```
+
+## `%apropos-line`
+
+```scheme
+(%apropos-line name description)
+```
+
+Return the lines apropos shows for a name.
+
+Example:
+
+```scheme
+(%apropos-line "undo" "Undo your latest change.")
+```
+
+## `%argument`
+
+```scheme
+(%argument values name entry)
+```
+
+Return what a menu entry passes to actions, or #f if it is not set.
+
+Example:
+
+```scheme
+(%argument (list) "help-menu" (car (%entries-of "help-menu")))
+```
+
 ## `%argument-command`
 
 ```scheme
@@ -44,6 +128,34 @@ Example:
 (%argument-command "universal-argument"
   "Give the next command the argument four, four times more each time again; digits typed then give it a number instead."
   "C-u a")
+```
+
+## `%ask`
+
+```scheme
+(%ask cx name reader values)
+```
+
+Ask for the next argument of a command, keeping those typed.
+
+Example:
+
+```scheme
+(%ask cx "greet" (read-text "Name: ") (list))
+```
+
+## `%ask-buffer`
+
+```scheme
+(%ask-buffer cx label command)
+```
+
+Ask which buffer to show, offering the others first, and run the command of a name with the answer.
+
+Example:
+
+```scheme
+(%ask-buffer cx "Switch to buffer: " "switch-to-buffer")
 ```
 
 ## `%ask-to-save`
@@ -130,6 +242,20 @@ Example:
 (%blank? "  ")
 ```
 
+## `%buffer-annotated`
+
+```scheme
+(%buffer-annotated cx name)
+```
+
+Return the candidate offered for a buffer of this name.
+
+Example:
+
+```scheme
+(%buffer-annotated cx "*scratch*")
+```
+
 ## `%built-in`
 
 ```scheme
@@ -174,6 +300,48 @@ Example:
 (%characters cx 0)
 ```
 
+## `%check-apart`
+
+```scheme
+(%check-apart entries)
+```
+
+Report two menu entries whose keys are the same, or of which one starts the other, as an error.
+
+Example:
+
+```scheme
+(%check-apart (%entries-of "help-menu"))
+```
+
+## `%check-groups`
+
+```scheme
+(%check-groups groups)
+```
+
+Report entries of a menu's groups whose keys get in each other's way as an error.
+
+Example:
+
+```scheme
+(%check-groups (list (list "A" (menu-switch "- v" "Say more" "v"))))
+```
+
+## `%check-keys`
+
+```scheme
+(%check-keys keys)
+```
+
+Return a key sequence written the one way keys are shown. One that cannot be read is an error.
+
+Example:
+
+```scheme
+(%check-keys "C-c u")
+```
+
 ## `%command`
 
 ```scheme
@@ -188,6 +356,20 @@ Example:
 (%command "undo")
 ```
 
+## `%command-menu`
+
+```scheme
+(%command-menu cx)
+```
+
+Return the candidates M-x offers: the commands chosen lately first.
+
+Example:
+
+```scheme
+(%command-menu cx)
+```
+
 ## `%command-name`
 
 ```scheme
@@ -200,6 +382,20 @@ Example:
 
 ```scheme
 (%command-name undo)
+```
+
+## `%command-page`
+
+```scheme
+(%command-page cx name)
+```
+
+Return help's page about the command of a name, or #f if there is none.
+
+Example:
+
+```scheme
+(%command-page cx "undo")
 ```
 
 ## `%command?`
@@ -230,6 +426,20 @@ Example:
 (%declare-command! "shout" "editing" "Add an exclamation mark." "(shout cx)")
 ```
 
+## `%declare-display-rule!`
+
+```scheme
+(%declare-display-rule! name kind value places size focus)
+```
+
+Give the core a display rule: see display-rule!. A size of 0 is none.
+
+Example:
+
+```scheme
+(%declare-display-rule! "scratch" "name" "*scratch*" (list "this-window") 0 #t)
+```
+
 ## `%declare-helper-command!`
 
 ```scheme
@@ -243,6 +453,76 @@ Example:
 ```scheme
 (%declare-helper-command! "forward-too" "forward-char" "movement"
   "Move every cursor forward one character." "a C-b M-x forward-too" #t)
+```
+
+## `%declare-hint!`
+
+```scheme
+(%declare-hint! mode name line)
+```
+
+Tell the core the line to show for a name at the cursor in a mode: see documentation-source!.
+
+Example:
+
+```scheme
+(%declare-hint! "toml-mode" "version" "version: text")
+```
+
+## `%declare-hook!`
+
+```scheme
+(%declare-hook! hook)
+```
+
+Tell the core that something is to be run for a hook, which it otherwise would not ask for: see add-hook!.
+
+Example:
+
+```scheme
+(%declare-hook! "file-opened-hook")
+```
+
+## `%declare-mode!`
+
+```scheme
+(%declare-mode! name title description major)
+```
+
+Declare a mode to the core, a major one if major is true, without a command: see define-major-mode and define-minor-mode.
+
+Example:
+
+```scheme
+(%declare-mode! "focus-mode" "Focus" "Keep to the task." #f)
+```
+
+## `%declare-mode-files!`
+
+```scheme
+(%declare-mode-files! pattern mode)
+```
+
+Give files that match a pattern a major mode: see file-mode!.
+
+Example:
+
+```scheme
+(%declare-mode-files! "*.conf" "text-mode")
+```
+
+## `%define-mode`
+
+```scheme
+(%define-mode name title description major)
+```
+
+Declare a mode as %declare-mode! does: define-major-mode and define-minor-mode declare through it.
+
+Example:
+
+```scheme
+(%define-mode "focus-mode" "Focus" "Keep to the task." #f)
 ```
 
 ## `%define-setting!`
@@ -271,6 +551,34 @@ Example:
 
 ```scheme
 (%define-theme! "plain" "dark" (list (list "text" "foreground" "#ffffff")))
+```
+
+## `%describe-at-point`
+
+```scheme
+(%describe-at-point cx)
+```
+
+Show help about the name at the cursor, or say that there is none.
+
+Example:
+
+```scheme
+(%describe-at-point cx)
+```
+
+## `%describe-name`
+
+```scheme
+(%describe-name cx name)
+```
+
+Show help about the command and function of a name, or say that there is none.
+
+Example:
+
+```scheme
+(%describe-name cx "undo")
 ```
 
 ## `%display`
@@ -315,6 +623,34 @@ Example:
 (%downcase cx "Word")
 ```
 
+## `%entries-of`
+
+```scheme
+(%entries-of name)
+```
+
+Return the entries of the menu of a name, in order. A menu there is none of is an error.
+
+Example:
+
+```scheme
+(%entries-of "help-menu")
+```
+
+## `%entry-help`
+
+```scheme
+(%entry-help entry)
+```
+
+Return the line that says what a menu entry is.
+
+Example:
+
+```scheme
+(%entry-help (car (%entries-of "help-menu")))
+```
+
 ## `%file-to-write`
 
 ```scheme
@@ -329,6 +665,62 @@ Example:
 (%file-to-write cx (buffer-directory cx))
 ```
 
+## `%filled`
+
+```scheme
+(%filled text)
+```
+
+Return a text broken into lines of help's width between its words.
+
+Example:
+
+```scheme
+(%filled "A long sentence.")
+```
+
+## `%first-of`
+
+```scheme
+(%first-of names count)
+```
+
+Return the first count of a list, or all of it if it is shorter.
+
+Example:
+
+```scheme
+(%first-of (list "a" "b") 1)
+```
+
+## `%first-sentence`
+
+```scheme
+(%first-sentence text)
+```
+
+Return a text up to the end of its first sentence.
+
+Example:
+
+```scheme
+(%first-sentence "One. Two.")
+```
+
+## `%flag`
+
+```scheme
+(%flag entry)
+```
+
+Return a menu entry with its last part a string.
+
+Example:
+
+```scheme
+(%flag (list "Menu" "?" "Help" "" #f))
+```
+
 ## `%fore`
 
 ```scheme
@@ -341,6 +733,20 @@ Example:
 
 ```scheme
 (%fore "text" "#ffffff" "bold")
+```
+
+## `%function-page`
+
+```scheme
+(%function-page name)
+```
+
+Return help's page about the function of a name, or #f if it has no documentation.
+
+Example:
+
+```scheme
+(%function-page "replace!")
 ```
 
 ## `%goto-line`
@@ -369,6 +775,90 @@ Example:
 
 ```scheme
 (%heads cx)
+```
+
+## `%help-candidate`
+
+```scheme
+(%help-candidate cx name)
+```
+
+Return the candidate a help prompt offers for a name.
+
+Example:
+
+```scheme
+(%help-candidate cx "undo")
+```
+
+## `%help-names`
+
+```scheme
+(%help-names cx)
+```
+
+Return the names of the commands and functions, each once, in order.
+
+Example:
+
+```scheme
+(length (%help-names cx))
+```
+
+## `%help-show`
+
+```scheme
+(%help-show cx text)
+```
+
+Make the *help* buffer hold a text and display it, without keeping it among help's pages: see show-documentation!.
+
+Example:
+
+```scheme
+(%help-show cx "Help")
+```
+
+## `%hooked`
+
+```scheme
+(%hooked hook)
+```
+
+Return what has been added to a hook, as lists of a name and a procedure.
+
+Example:
+
+```scheme
+(%hooked "file-opened-hook")
+```
+
+## `%hooked-but`
+
+```scheme
+(%hooked-but hook name)
+```
+
+Return what has been added to a hook under other names than this one.
+
+Example:
+
+```scheme
+(%hooked-but "file-opened-hook" "greet")
+```
+
+## `%in-name?`
+
+```scheme
+(%in-name? text)
+```
+
+Return whether a character can be part of a name.
+
+Example:
+
+```scheme
+(%in-name? "a")
 ```
 
 ## `%in-prompt`
@@ -401,6 +891,34 @@ Example:
 (%in-search "isearch-delete-char"
   "Take back the latest change to the search: a character, or a move to a match."
   "a b M-< C-s a x DEL RET")
+```
+
+## `%indented`
+
+```scheme
+(%indented text)
+```
+
+Return a text with each line indented by two spaces.
+
+Example:
+
+```scheme
+(%indented "a\nb")
+```
+
+## `%joined`
+
+```scheme
+(%joined parts)
+```
+
+Return strings joined by tabs.
+
+Example:
+
+```scheme
+(%joined (list "a" "b"))
 ```
 
 ## `%kill`
@@ -473,6 +991,132 @@ Example:
 (%kill-words cx 1)
 ```
 
+## `%lines`
+
+```scheme
+(%lines words line lines width)
+```
+
+Return the lines given and the words after them, the line being made first, put in lines no longer than a width where the words allow.
+
+Example:
+
+```scheme
+(%lines (list "one" "two") "" (list) 5)
+```
+
+## `%link`
+
+```scheme
+(%link name)
+```
+
+Return a name marked to be shown as a link in a page of help.
+
+Example:
+
+```scheme
+(%link "undo")
+```
+
+## `%make-entry`
+
+```scheme
+(%make-entry kind keys description what)
+```
+
+Return a menu entry, once its keys and description are in order.
+
+Example:
+
+```scheme
+(%make-entry "switch" "- v" "Say more" "verbose")
+```
+
+## `%matched-rules!`
+
+```scheme
+(%matched-rules! cx names)
+```
+
+Say which display rules that match by a procedure match the buffer this command is showing: see display-buffer.
+
+Example:
+
+```scheme
+(%matched-rules! cx (list))
+```
+
+## `%matching-rules`
+
+```scheme
+(%matching-rules cx name)
+```
+
+Return the names of the display rules whose procedures match the buffer of a name.
+
+Example:
+
+```scheme
+(%matching-rules cx "*scratch*")
+```
+
+## `%mentions?`
+
+```scheme
+(%mentions? text part)
+```
+
+Return whether a text holds another, whatever the case of letters.
+
+Example:
+
+```scheme
+(%mentions? "Undo" "undo")
+```
+
+## `%menu-choose`
+
+```scheme
+(%menu-choose cx command keys stack help values)
+```
+
+Do what choosing the keys of an open menu does.
+
+Example:
+
+```scheme
+(%menu-choose cx "help-menu" "?" (list "help-menu") #f (list))
+```
+
+## `%menu-command`
+
+```scheme
+(%menu-command cx name)
+```
+
+Open the menu of a name, or go on with it after a choice or a value typed.
+
+Example:
+
+```scheme
+(%menu-command cx "help-menu")
+```
+
+## `%menu-open`
+
+```scheme
+(%menu-open cx command stack help values)
+```
+
+Show the menu first in the stack, for a command to go on with.
+
+Example:
+
+```scheme
+(%menu-open cx "help-menu" (list "help-menu") #f (list))
+```
+
 ## `%merged`
 
 ```scheme
@@ -485,6 +1129,48 @@ Example:
 
 ```scheme
 (%merged (list (list 2 3) (list 0 1)))
+```
+
+## `%mode-lines`
+
+```scheme
+(%mode-lines cx name)
+```
+
+Return the lines describe-mode shows for a mode.
+
+Example:
+
+```scheme
+(%mode-lines cx "text-mode")
+```
+
+## `%name-at-point`
+
+```scheme
+(%name-at-point cx)
+```
+
+Return the name around the cursor or just before it, or an empty string.
+
+Example:
+
+```scheme
+(%name-at-point cx)
+```
+
+## `%name-end`
+
+```scheme
+(%name-end cx position limit)
+```
+
+Return where the name from a position ends, no further on than the limit.
+
+Example:
+
+```scheme
+(%name-end cx 0 (buffer-size cx))
 ```
 
 ## `%name-of`
@@ -501,6 +1187,34 @@ Example:
 (%name-of undo)
 ```
 
+## `%name-start`
+
+```scheme
+(%name-start cx position limit)
+```
+
+Return where the name that reaches a position starts, no further back than the limit.
+
+Example:
+
+```scheme
+(%name-start cx (buffer-size cx) 0)
+```
+
+## `%next-style`
+
+```scheme
+(%next-style style)
+```
+
+Return the way of matching that minibuffer-cycle-matching goes to after one.
+
+Example:
+
+```scheme
+(%next-style "words")
+```
+
 ## `%no-region`
 
 ```scheme
@@ -513,6 +1227,48 @@ Example:
 
 ```scheme
 (%no-region cx)
+```
+
+## `%open-menu!`
+
+```scheme
+(%open-menu! cx command title entries data)
+```
+
+Show a menu when the command ends: see define-menu. Each entry is a list of five strings: the heading it is under, its keys, its description, a value shown after that, and anything if it is set or an empty string. Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.
+
+Example:
+
+```scheme
+(%open-menu! cx "help-menu" "Title" (list (list "Group" "a" "An entry" "" "")) (list))
+```
+
+## `%ordered`
+
+```scheme
+(%ordered names)
+```
+
+Return names in order, with those that begin with % after the rest.
+
+Example:
+
+```scheme
+(%ordered (list "%b" "a"))
+```
+
+## `%padded`
+
+```scheme
+(%padded text width)
+```
+
+Return a text with spaces after it up to a width.
+
+Example:
+
+```scheme
+(%padded "C-f" 8)
 ```
 
 ## `%paired`
@@ -529,13 +1285,69 @@ Example:
 (%paired cx (list 0))
 ```
 
+## `%parts`
+
+```scheme
+(%parts text)
+```
+
+Return what tabs separate in a string.
+
+Example:
+
+```scheme
+(%parts "a")
+```
+
+## `%past-answers`
+
+```scheme
+(%past-answers name)
+```
+
+Return the answers given to a command's prompts, the latest first.
+
+Example:
+
+```scheme
+(%past-answers "find-file")
+```
+
+## `%place`
+
+```scheme
+(%place past text)
+```
+
+Return where a text is among past answers, counting from zero, or -1.
+
+Example:
+
+```scheme
+(%place (list "a") "a")
+```
+
+## `%predicates`
+
+```scheme
+(%predicates)
+```
+
+The procedures of the display rules that match by one, by the rule's name.
+
+Example:
+
+```scheme
+(hash-keys->list %predicates)
+```
+
 ## `%prompt!`
 
 ```scheme
 (%prompt! cx label command candidates)
 ```
 
-Ask the user to choose among candidates, each a list of a text and perhaps a note. See prompt!.
+Ask the user to choose among candidates, each a list of a text and then perhaps a note, a kind and a key. See prompt!.
 
 Example:
 
@@ -555,6 +1367,48 @@ Example:
 
 ```scheme
 (%prompt-keep! cx (list "notes.txt"))
+```
+
+## `%read-arguments`
+
+```scheme
+(%read-arguments cx name readers procedure)
+```
+
+Ask for a command's arguments one after another, then call its procedure with them.
+
+Example:
+
+```scheme
+(%read-arguments cx "greet" (list (read-text "Name: ")) message!)
+```
+
+## `%read-value`
+
+```scheme
+(%read-value reader typed)
+```
+
+Return what was typed as the value a reader is for, or #f if it is none.
+
+Example:
+
+```scheme
+(%read-value (read-number "Times: ") "2")
+```
+
+## `%recall!`
+
+```scheme
+(%recall! cx older)
+```
+
+Put in a prompt's input the answer that many places older than the one it holds.
+
+Example:
+
+```scheme
+(%recall! cx 1)
 ```
 
 ## `%recase-region`
@@ -599,6 +1453,34 @@ Example:
 (%region cx)
 ```
 
+## `%remember-answer!`
+
+```scheme
+(%remember-answer! name context)
+```
+
+Keep the answer a command is given, if it is given one.
+
+Example:
+
+```scheme
+(%remember-answer! "find-file" cx)
+```
+
+## `%remove-display-rule!`
+
+```scheme
+(%remove-display-rule! name)
+```
+
+Take a display rule from the core: see remove-display-rule!.
+
+Example:
+
+```scheme
+(%remove-display-rule! "scratch")
+```
+
 ## `%run-command`
 
 ```scheme
@@ -611,6 +1493,34 @@ Example:
 
 ```scheme
 (%run-command "undo" cx)
+```
+
+## `%run-hooks`
+
+```scheme
+(%run-hooks hooks context)
+```
+
+Run each of these hooks with a command's context. The core asks for this when hooks are due.
+
+Example:
+
+```scheme
+(%run-hooks (list "file-opened-hook") cx)
+```
+
+## `%runs`
+
+```scheme
+(%runs name)
+```
+
+Return a menu action's procedure that runs the command of a name.
+
+Example:
+
+```scheme
+(%runs "undo")
 ```
 
 ## `%save-answered`
@@ -627,6 +1537,20 @@ Example:
 (%save-answered cx "q" (list (buffer-id cx "*scratch*")))
 ```
 
+## `%scale-text!`
+
+```scheme
+(%scale-text! cx to)
+```
+
+Set the text scale to a number of steps, held within bounds, and say what it is.
+
+Example:
+
+```scheme
+(%scale-text! cx 0)
+```
+
 ## `%select-at`
 
 ```scheme
@@ -639,6 +1563,34 @@ Example:
 
 ```scheme
 (%select-at cx (list 0))
+```
+
+## `%session`
+
+```scheme
+(%session cx)
+```
+
+Return the number of the session the command was run in.
+
+Example:
+
+```scheme
+(%session cx)
+```
+
+## `%set-linked-text!`
+
+```scheme
+(%set-linked-text! cx name text links)
+```
+
+As set-buffer-text!, with stretches of the text to be shown as links: each a list of a start and an end, counted in bytes, in order and apart.
+
+Example:
+
+```scheme
+(%set-linked-text! cx "*help*" "See undo." (list (list 4 8)))
 ```
 
 ## `%set-setting!`
@@ -697,6 +1649,272 @@ Example:
 (%show-neighbouring-buffer cx 1)
 ```
 
+## `%shown`
+
+```scheme
+(%shown values name heading entry)
+```
+
+Return a menu entry as %open-menu! takes it.
+
+Example:
+
+```scheme
+(%shown (list) "help-menu" "Describe" (car (%entries-of "help-menu")))
+```
+
+## `%source-page`
+
+```scheme
+(%source-page name)
+```
+
+Return the page that shows the source of a name, or #f if there is none.
+
+Example:
+
+```scheme
+(%source-page "display-buffer")
+```
+
+## `%task-cancel!`
+
+```scheme
+(%task-cancel! id)
+```
+
+Drop a task. Return #f if there is none, and otherwise the number of the worker running it, or 0.
+
+Example:
+
+```scheme
+(%task-cancel! 0)
+```
+
+## `%task-clear-dead!`
+
+```scheme
+(%task-clear-dead!)
+```
+
+Forget the workers whose threads have ended, and report their tasks.
+
+Example:
+
+```scheme
+(%task-clear-dead!)
+```
+
+## `%task-done!`
+
+```scheme
+(%task-done! id result)
+```
+
+Report what a task came to, as a list of strings.
+
+Example:
+
+```scheme
+(%task-done! 0 (list))
+```
+
+## `%task-failed!`
+
+```scheme
+(%task-failed! id error)
+```
+
+Report that a task failed.
+
+Example:
+
+```scheme
+(%task-failed! 0 "no")
+```
+
+## `%task-fill!`
+
+```scheme
+(%task-fill!)
+```
+
+Start workers until there are as many as are wanted.
+
+Example:
+
+```scheme
+(%task-ids)
+```
+
+## `%task-ids`
+
+```scheme
+(%task-ids)
+```
+
+Return the numbers of the waiting and running tasks.
+
+Example:
+
+```scheme
+(%task-ids)
+```
+
+## `%task-kept`
+
+```scheme
+(%task-kept)
+```
+
+Return the procedures of the tasks there still are.
+
+Example:
+
+```scheme
+(%task-kept)
+```
+
+## `%task-lost!`
+
+```scheme
+(%task-lost! worker)
+```
+
+Forget a worker whose thread has ended.
+
+Example:
+
+```scheme
+(%task-lost! 0)
+```
+
+## `%task-name`
+
+```scheme
+(%task-name id)
+```
+
+Return a task's name, or #f.
+
+Example:
+
+```scheme
+(%task-name 0)
+```
+
+## `%task-new!`
+
+```scheme
+(%task-new! session name command)
+```
+
+Number a new task: see start-task!.
+
+Example:
+
+```scheme
+(%task-ids)
+```
+
+## `%task-next!`
+
+```scheme
+(%task-next! worker)
+```
+
+Wait for the number of a worker's next task, or #f once the worker is to end.
+
+Example:
+
+```scheme
+(%task-next! 0)
+```
+
+## `%task-ready!`
+
+```scheme
+(%task-ready! id)
+```
+
+Queue a task for a worker.
+
+Example:
+
+```scheme
+(%task-ready! 0)
+```
+
+## `%task-result`
+
+```scheme
+(%task-result value)
+```
+
+Return what a task's procedure returned as the strings its command gets, or raise an error.
+
+Example:
+
+```scheme
+(%task-result "done")
+```
+
+## `%task-run`
+
+```scheme
+(%task-run id procedure)
+```
+
+Run a task's procedure and report what it came to.
+
+Example:
+
+```scheme
+(%task-run 0 (lambda () "done"))
+```
+
+## `%task-work`
+
+```scheme
+(%task-work)
+```
+
+The procedures of the waiting and running tasks, by number.
+
+Example:
+
+```scheme
+(hash-keys->list %task-work)
+```
+
+## `%task-work-loop`
+
+```scheme
+(%task-work-loop worker)
+```
+
+Run tasks as the worker of a number until told to end.
+
+Example:
+
+```scheme
+(%task-work-loop 0)
+```
+
+## `%task-worker!`
+
+```scheme
+(%task-worker!)
+```
+
+Return the number of a new worker, or #f if no more are wanted.
+
+Example:
+
+```scheme
+(%task-ids)
+```
+
 ## `%texts`
 
 ```scheme
@@ -723,6 +1941,34 @@ Example:
 
 ```scheme
 (%transpose cx %characters "Nothing to swap")
+```
+
+## `%typed-command`
+
+```scheme
+(%typed-command name)
+```
+
+Return the key sequence that runs the command of a name by typing it after M-x.
+
+Example:
+
+```scheme
+(%typed-command "undo")
+```
+
+## `%unmarked`
+
+```scheme
+(%unmarked cx page)
+```
+
+Return a page of help without its marks, and where its links are.
+
+Example:
+
+```scheme
+(%unmarked cx (%link "undo"))
 ```
 
 ## `%unsaved`
@@ -753,6 +1999,48 @@ Example:
 (%upcase cx "word")
 ```
 
+## `%value-of`
+
+```scheme
+(%value-of values name keys)
+```
+
+Return the value set for a menu entry, or #f.
+
+Example:
+
+```scheme
+(%value-of (list) "help-menu" "- c")
+```
+
+## `%without`
+
+```scheme
+(%without name names)
+```
+
+Return a list of names without those equal to name.
+
+Example:
+
+```scheme
+(%without "b" (list "a" "b"))
+```
+
+## `%without-value`
+
+```scheme
+(%without-value values name keys)
+```
+
+Return the values set without that of a menu entry.
+
+Example:
+
+```scheme
+(%without-value (list) "help-menu" "- c")
+```
+
 ## `%words`
 
 ```scheme
@@ -765,4 +2053,32 @@ Example:
 
 ```scheme
 (%words cx 0)
+```
+
+## `%workers`
+
+```scheme
+(%workers)
+```
+
+The threads that run tasks, by their numbers.
+
+Example:
+
+```scheme
+(hash-keys->list %workers)
+```
+
+## `%written`
+
+```scheme
+(%written value)
+```
+
+Return a setting's value as Scheme writes it.
+
+Example:
+
+```scheme
+(%written "bar")
 ```

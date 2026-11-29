@@ -1,6 +1,6 @@
 # Going to a line
 
-**Vyne has no window yet.** This can be tried through the
+This can be tried in the [window](gui.md) or through the
 [command-line client](running.md).
 
 Press `M-g g` (or `M-g M-g`), type a line number and press `RET`. Lines count from 1.

@@ -9,7 +9,7 @@ that reason.
 ## Decision
 
 Use Steel (`steel-core` 0.8.3) with the `sync` feature, **one engine shared by all
-Scheme threads**, and **four patches to its threading**:
+Scheme threads**, and **five patches to its threading**:
 
 | Patch (in `spikes/steel/`) | Without it |
 |---|---|
@@ -17,6 +17,7 @@ Scheme threads**, and **four patches to its threading**:
 | `steel-core-0.8.3-redefine-gc.patch` | With two or more Scheme threads, redefining a global frees live data held by other threads |
 | `steel-core-0.8.3-interrupt.patch` (added in M1) | Interrupting a script can hang its thread for good, or let it run during another thread's collection ([details](../features/scheme-runtime.md#interrupts)) |
 | `steel-parser-0.8.3-interner.patch` (added in M1) | Two threads parsing the same new number literal at once can panic |
+| `steel-core-0.8.3-safepoint-panic.patch` (added in M2) | A panic in a function Rust gave Scheme, on one thread, can crash or hang the process once there are others ([details](0011-tasks.md#a-panic-on-a-task-thread)) |
 
 Vyne carries patched copies of `steel-core` and `steel-parser` until upstream has
 equivalent fixes: since M1, in `vendor/`, selected with `[patch.crates-io]`
@@ -93,7 +94,14 @@ a background thread of the same engine allocates:
 Defining a global while a background thread runs took at most 2.5 ms at the 99th
 percentile and 119 ms at worst.
 
-## Redefinition needs work in M2
+## Redefinition
+
+**Done in M2** (`vyne-script/src/redefine.rs`): a user's `define` of a name that Vyne's
+Scheme or the user has defined is evaluated as `set!`, and every first definition is
+followed by `(set! name name)`, without which Steel writes small functions into their
+callers. Steel refuses to assign some names of its own, such as `round`, even after a
+user has defined them, so those stay plain definitions. Both problems below are gone for top-level `define`; `struct` and macros are not
+covered. What was found:
 
 Running `define` again for an existing function does **not** change callers compiled
 earlier, on any thread; they keep calling the old one. `set!` does change them. An
@@ -120,7 +128,7 @@ names in this state.
 
 ## Open risks
 
-1. **There may be more bugs.** Four threading bugs have been found in Steel in a short
+1. **There may be more bugs.** Five threading bugs have been found in Steel in a short
    time. Passing soaks lower the risk but do not remove it. Keep the soak in
    `vyne-script`'s tests and run it after every Steel change.
 2. **Pauses can break the latency budget.** The 99th percentile is far below 16 ms, but

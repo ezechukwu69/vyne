@@ -1,0 +1,201 @@
+//! Major and minor modes: what a buffer is edited as. Scripts declare them; the core
+//! keeps which are on in each buffer, so that looking a key up never waits for a
+//! script. See `docs/features/modes.md`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The hook run for a buffer made for a file that was opened.
+pub const FILE_OPENED_HOOK: &str = "file-opened-hook";
+
+/// The hook run for a buffer when a mode is turned on in it.
+pub fn mode_hook(mode: &str) -> String {
+    format!("{mode}-hook")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeKind {
+    /// One to a buffer: what its text is.
+    Major,
+    /// Any number to a buffer, each on or off.
+    Minor,
+}
+
+/// A mode as a script declares it. Its keys are those of the keymap of its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mode {
+    pub name: String,
+    /// What the status line calls it.
+    pub title: String,
+    pub kind: ModeKind,
+    pub description: String,
+}
+
+/// Something a script declares about modes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModeChange {
+    /// Declares a mode, replacing any of its name.
+    Define(Mode),
+    /// Buffers of files that match `pattern` are edited in this major mode. The
+    /// pattern is a file's whole name, `*` and an ending such as `*.rs`, or `*` for
+    /// whatever nothing else matches.
+    Files { pattern: String, mode: String },
+    /// A script has something to run for this hook.
+    Hooked(String),
+}
+
+/// The modes there are.
+#[derive(Debug, Default)]
+pub struct Modes {
+    modes: BTreeMap<String, Mode>,
+    /// Patterns and their modes, the latest declared last.
+    files: Vec<(String, String)>,
+    hooked: BTreeSet<String>,
+}
+
+impl Modes {
+    pub fn get(&self, name: &str) -> Option<&Mode> {
+        self.modes.get(name)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Mode> {
+        self.modes.values()
+    }
+
+    /// Whether a script has anything to run for a hook.
+    pub fn is_hooked(&self, hook: &str) -> bool {
+        self.hooked.contains(hook)
+    }
+
+    /// Makes this a buffer's major mode, and returns the hook that is then due.
+    pub(crate) fn set_major(&self, on: &mut BufferModes, name: &str) -> Result<String, String> {
+        match self.get(name) {
+            Some(mode) if mode.kind == ModeKind::Major => {
+                on.major = Some(name.to_owned());
+                Ok(mode_hook(name))
+            }
+            _ => Err(format!("no major mode named {name}")),
+        }
+    }
+
+    /// Turns a minor mode on or off in a buffer, or the other way round from how it
+    /// is, and returns the hook that is then due, if it has been turned on.
+    pub(crate) fn set_minor(
+        &self,
+        on: &mut BufferModes,
+        name: &str,
+        wanted: Option<bool>,
+    ) -> Result<Option<String>, String> {
+        let minor = self.get(name).filter(|mode| mode.kind == ModeKind::Minor);
+        if minor.is_none() {
+            return Err(format!("no minor mode named {name}"));
+        }
+        let is = on.minor.iter().any(|mode| mode == name);
+        let wanted = wanted.unwrap_or(!is);
+        if wanted == is {
+            return Ok(None);
+        }
+        if wanted {
+            on.minor.insert(0, name.to_owned());
+            Ok(Some(mode_hook(name)))
+        } else {
+            on.minor.retain(|mode| mode != name);
+            Ok(None)
+        }
+    }
+
+    /// Takes a declaration. Returns whether the mode some file gets may be different.
+    pub(crate) fn apply(&mut self, change: ModeChange) -> bool {
+        match change {
+            ModeChange::Define(mode) => {
+                self.modes.insert(mode.name.clone(), mode);
+                true
+            }
+            ModeChange::Files { pattern, mode } => {
+                let entry = (pattern, mode);
+                self.files.retain(|earlier| *earlier != entry);
+                self.files.push(entry);
+                true
+            }
+            ModeChange::Hooked(hook) => {
+                self.hooked.insert(hook);
+                false
+            }
+        }
+    }
+
+    /// The major mode for the file of this name, or the buffer of this name if it has
+    /// no file. A whole name counts before an ending, a longer ending before a
+    /// shorter one, and of two alike the later declared.
+    pub fn for_name(&self, name: &str) -> Option<&str> {
+        self.files
+            .iter()
+            .filter_map(|(pattern, mode)| {
+                let major = self.get(mode)?.kind == ModeKind::Major;
+                // A whole name may start with `*` too, as `*scratch*` does.
+                let weight = if pattern == name {
+                    usize::MAX
+                } else {
+                    let ending = pattern.strip_prefix('*')?;
+                    name.ends_with(ending).then_some(ending.len())?
+                };
+                major.then_some((weight, mode.as_str()))
+            })
+            .max_by_key(|&(weight, _)| weight)
+            .map(|(_, mode)| mode)
+    }
+}
+
+/// The modes on in a buffer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BufferModes {
+    pub major: Option<String>,
+    /// The minor modes on, the latest turned on first.
+    pub minor: Vec<String>,
+}
+
+impl BufferModes {
+    /// The modes whose keys apply, the one looked in first first.
+    pub fn layers(&self) -> impl Iterator<Item = &str> {
+        self.minor
+            .iter()
+            .chain(self.major.as_ref())
+            .map(String::as_str)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_closest_pattern_chooses_the_mode() {
+        let mut modes = Modes::default();
+        for name in ["any", "text", "notes", "readme", "scratch"] {
+            modes.apply(ModeChange::Define(Mode {
+                name: name.to_owned(),
+                title: name.to_owned(),
+                kind: ModeKind::Major,
+                description: String::new(),
+            }));
+        }
+        for (pattern, mode) in [
+            ("*", "any"),
+            ("*.md", "text"),
+            ("*.notes.md", "notes"),
+            ("README.md", "readme"),
+            ("*scratch*", "scratch"),
+            ("*.none", "missing"),
+        ] {
+            modes.apply(ModeChange::Files {
+                pattern: pattern.to_owned(),
+                mode: mode.to_owned(),
+            });
+        }
+        assert_eq!(modes.for_name("a.rs"), Some("any"));
+        assert_eq!(modes.for_name("a.md"), Some("text"));
+        assert_eq!(modes.for_name("a.notes.md"), Some("notes"));
+        assert_eq!(modes.for_name("README.md"), Some("readme"));
+        assert_eq!(modes.for_name("*scratch*"), Some("scratch"));
+        assert_eq!(modes.for_name("a.none"), Some("any"));
+    }
+}

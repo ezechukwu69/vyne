@@ -48,7 +48,7 @@ pub const REACH: usize = 4 * 1024;
 /// The most memory a compiled pattern may take, and its search cache.
 const PATTERN_BYTES: usize = 1 << 20;
 /// How deeply a regular expression may nest.
-const NESTING: u32 = 32;
+pub(crate) const NESTING: u32 = 32;
 /// How many matches are tried between two polls for cancellation.
 const POLL: usize = 16;
 

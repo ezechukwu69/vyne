@@ -1,9 +1,9 @@
 # Vyne design scheme
 
 Status: agreed direction, 2026-11-28. The colours and the sizes of text, borders, rows
-and the status line are in Vyne's [themes and settings](../features/style.md); no client
-draws with them yet. The project owner's
-design, a set of screens titled "Vyne — initial editor look", is the reference
+and the status line are in Vyne's [themes and settings](../features/style.md), which the
+[basic graphical client](../features/gui.md) draws with. The project owner has not yet
+checked its screens against the design. The project owner's design, a set of screens titled "Vyne — initial editor look", is the reference
 ([plan, section 1.10](../../PLAN.md)). It is kept privately by the owner; this page
 records its values so that the repository is enough to build from. When the two differ,
 the design is right and this page needs updating.
@@ -25,7 +25,9 @@ The design has no screen for the workspace bar, the embedded terminal (M22) or r
 files (M23). Design those from the faces and sizes below and show the owner first.
 
 On first launch the window shows the `*scratch*` buffer in Scheme mode, and the message
-area says: `C-x C-c disconnects this client. The server keeps running.`
+area says: `C-x C-c disconnects this client. The server keeps running.` (The owner has
+since asked for the server to quit with its last client unless
+[kept](../site/running.md#coming-back), so the message needs rewording when it is built.)
 
 ## Principles
 
@@ -66,6 +68,7 @@ area says: `C-x C-c disconnects this client. The server keeps running.`
 | Text area | Window | Gutter: line numbers, diagnostics, version control marks |
 | Status line | Window | Unfocused windows use `muted` text on `surface` |
 | Minibuffer and command menu | Frame | At the bottom; grows upward, up to 10 entries |
+| Key hints | Frame | At the bottom, after a pause in a key sequence: what can follow, in columns |
 | Popups | Near the cursor | Completion and documentation, on `raised` with a `border` |
 
 ## Status line
@@ -96,10 +99,28 @@ tell equal names apart. The active tab uses `bg` with an `accent` underline; oth
 
 ## Command menu
 
-One entry per line: name, keybinding, category, then the first line of the
-description, in aligned columns. Matched characters use `accent`; the selected entry
-uses `selection` and a `▸` mark. Narrow windows drop the description first, then the
-category.
+The first line holds which entry of how many is chosen, what is asked and what has been
+typed, in `prompt`, with its cursor. Each entry below is one line: an icon for the kind
+of thing it is, its name, its keybinding in brackets in `key`, and the first line of its
+description in `subtle`, with names and descriptions in aligned columns. Matched
+characters use `accent`; the chosen entry has `menu-selected` behind it, and its
+description is in `muted`. Narrow windows drop the description.
+
+In a window of 90 columns or more, a list whose entries have more to say gives its right
+45% to the selected entry's preview, in `muted` after a `border` line, ten rows high
+(proposed, not in the owner's design).
+
+| Kind | Icon | Colour |
+|---|---|---|
+| Command | A box | `function` |
+| Directory | A folder | `warning` |
+| Buffer | A window | `success` |
+| Source file | Angle brackets | `keyword` |
+| Text file | A page with lines | `info` |
+| Settings file | Sliders | `type` |
+| Image | A picture | `string` |
+| Other file | A blank page | `muted` |
+| Anything else | A dot | `subtle` |
 
 ## Type and spacing
 
@@ -137,9 +158,13 @@ appearance by default.
 |---|---|---|---|
 | `bg` | `#16191d` | `#fbfaf7` | Editor background |
 | `surface` | `#1f242a` | `#efede6` | Status line, tab line, workspace bar |
-| `raised` | `#272d35` | `#ffffff` | Command menu, popups, completion |
+| `raised` | `#272d35` | `#ffffff` | Popups, completion |
 | `current-line` | `#1e2328` | `#f3f1ea` | Line holding the cursor |
 | `selection` | `#2f4a3a` | `#d3ead7` | Selected text |
+| `menu` | `#121417` | `#ffffff` | Command menu and key hints |
+| `menu-selected` | `#25344a` | `#dce7f7` | The chosen entry of the command menu |
+| `prompt` | `#e5c07b` | `#7f5200` | What a prompt asks, its count and its cursor |
+| `key` | `#f0a875` | `#97460a` | Keys, beside commands and in key hints |
 | `border` | `#333a43` | `#d6d2c7` | Split and popup borders |
 | `text` | `#d6dde4` | `#23272e` | Main text, variables |
 | `muted` | `#9aa5b1` | `#4f5863` | Secondary text, annotations, operators |
@@ -164,6 +189,10 @@ appearance by default.
 | `merge-base` | `#2a2e34` | `#eae8e1` | The common ancestor |
 | `merge-theirs` | `#3a2f4a` | `#e8daf5` | Their side of a conflict |
 | `mention` | `#ff9ecb` | `#94135f` | A person named in a topic or comment, bold |
+
+`menu`, `menu-selected`, `prompt` and `key` were added by Vyne on 2026-11-28 for the
+command menu look the project owner asked for. Their colours are proposed, for the owner
+to accept or change, and are not in the contrast table below.
 
 ### Contrast
 

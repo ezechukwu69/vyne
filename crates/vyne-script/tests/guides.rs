@@ -1,0 +1,131 @@
+//! The code shown to users to copy does what it says.
+
+mod common;
+
+use common::*;
+
+/// The blocks of Scheme in a page.
+fn blocks(page: &str) -> Vec<&str> {
+    page.split("```scheme\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().expect("a block ends"))
+        .collect()
+}
+
+#[test]
+fn the_code_of_the_guide_to_live_changes_runs_as_a_buffer() {
+    let mut s = Server::new();
+    let blocks = blocks(include_str!("../../../docs/site/live.md"));
+    assert!(blocks.len() >= 7, "{blocks:?}");
+    // So that a block that fails would be seen to.
+    s.open(A, "/broken.scm", "(no-such-function)");
+    s.heard();
+    s.run("C-c C-b");
+    let said = s.heard();
+    assert!(said.iter().any(|said| said.starts_with("eval")), "{said:?}");
+    for (number, block) in blocks.into_iter().enumerate() {
+        s.open(A, &format!("/block{number}.scm"), block);
+        s.heard();
+        s.run("C-c C-b");
+        let said = s.heard();
+        assert!(
+            !said.iter().any(|said| said.starts_with("eval")),
+            "{block}\n{said:?}"
+        );
+    }
+}
+
+#[test]
+fn the_starting_init_file_holds_the_defaults_and_its_examples_run() {
+    let file = include_str!("../../vyne-server/src/starter-init.scm");
+    let mut s = Server::new();
+    let expected = file.replace("(set-setting! ", "(%expect ");
+    s.eval(&format!(
+        "(define (%expect name value)
+           (unless (equal? (setting name) value) (error \"not the default:\" name)))
+         {expected}"
+    ))
+    .unwrap();
+    s.eval(file).unwrap();
+    let examples: Vec<&str> = file
+        .lines()
+        .filter_map(|line| line.strip_prefix(";; ("))
+        .collect();
+    assert_eq!(examples.len(), 3);
+    for example in examples {
+        s.eval(&format!("({example}")).unwrap();
+    }
+}
+
+#[test]
+fn the_command_in_the_windows_guide_shows_the_messages_beside() {
+    let mut s = Server::new();
+    for block in blocks(include_str!("../../../docs/site/windows.md")) {
+        s.eval(block).unwrap();
+    }
+    s.heard();
+    s.run("M-x m e s s a g e s - b e s i d e RET");
+    assert_eq!(s.heard(), Vec::<String>::new());
+    let session = s.editor.session(A).unwrap();
+    assert_eq!(session.windows().count(), 2);
+    let shown = s.editor.buffer(session.window().buffer).unwrap();
+    assert_eq!(shown.name(), "*messages*");
+}
+
+#[test]
+fn the_rules_of_the_display_rules_guide_are_taken() {
+    let mut s = Server::new();
+    let page = include_str!("../../../docs/site/display-rules.md");
+    let blocks = blocks(page);
+    assert_eq!(blocks.len(), 2, "{blocks:?}");
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+    s.send(vyne_core::Event::Viewport {
+        session: A,
+        rows: 20,
+    });
+    s.run("C-h b");
+    assert_eq!(s.editor.session(A).unwrap().windows().count(), 2);
+}
+
+#[test]
+fn the_action_in_the_prompts_guide_shows_the_buffer_in_another_window() {
+    let mut s = Server::new();
+    let page = include_str!("../../../docs/site/prompts.md");
+    let code = blocks(page);
+    let action = code
+        .iter()
+        .find(|block| block.contains("candidate-other-window"));
+    s.eval(action.expect("the guide has it")).unwrap();
+    s.heard();
+    s.run("C-x b * m e s s a g e s * C-c o");
+    assert_eq!(s.heard(), Vec::<String>::new());
+    let session = s.editor.session(A).unwrap();
+    assert!(s.editor.session(A).unwrap().prompt().is_none());
+    assert_eq!(session.windows().count(), 2);
+    let shown = s.editor.buffer(session.window().buffer).unwrap();
+    assert_eq!(shown.name(), "*messages*");
+}
+
+#[test]
+fn the_commands_of_the_tasks_guide_work() {
+    let mut s = Server::new();
+    let blocks = blocks(include_str!("../../../docs/site/tasks.md"));
+    assert_eq!(blocks.len(), 3, "{blocks:?}");
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+    s.open(A, "/words", "one two\nthree\n");
+    s.heard();
+    s.run("M-x c o u n t - w o r d s RET");
+    let mut heard = s.heard();
+    while !heard.iter().any(|said| said == "Words: 3") {
+        let report = s.reports.recv_timeout(LIMIT);
+        s.send(report.unwrap_or_else(|_| panic!("nothing is counted: {heard:?}")));
+        s.settle();
+        heard.extend(s.heard());
+    }
+    s.run("M-x c a n c e l - t a s k s RET");
+    assert_eq!(s.heard(), Vec::<String>::new());
+}

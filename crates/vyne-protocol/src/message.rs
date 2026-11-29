@@ -5,6 +5,19 @@ use serde::{Deserialize, Serialize};
 /// The most elements a server sends one inside another, counting the root.
 pub const MAX_ELEMENT_DEPTH: usize = 24;
 
+/// The kind of a [`Node`] that divides its room equally between two children, windows
+/// or further such nodes. Its attribute [`DIVIDE`] says how.
+pub const SPLIT: &str = "split";
+/// The attribute of a [`SPLIT`] node that is [`BELOW`] or [`RIGHT`].
+pub const DIVIDE: &str = "divide";
+/// The attribute of a [`SPLIT`] node with the percent of the room, an integer, that
+/// the second child gets. Without it the two are equal.
+pub const SHARE: &str = "share";
+/// The second child is below the first.
+pub const BELOW: &str = "below";
+/// The second child is to the right of the first.
+pub const RIGHT: &str = "right";
+
 /// The most lists a server sends one inside another in a node's attribute.
 pub const MAX_VALUE_DEPTH: usize = 8;
 
@@ -39,8 +52,20 @@ pub enum Request {
         lines: i64,
         #[serde(default)]
         offset: u16,
+        /// The [`TextWindow::id`] of the window to move, or without one the window
+        /// with the focus.
+        #[serde(default)]
+        window: Option<u64>,
     },
-    /// Closes this connection and keeps the session.
+    /// Gives the window of this [`TextWindow::id`] the focus, as a click in it does.
+    /// A number no window has is ignored.
+    Focus { window: u64 },
+    /// Chooses the prompt's candidate at this place among those that match, as a
+    /// click on it does: see [`Prompt::first`]. The text is the candidate's, so that
+    /// one which has since moved is still the one chosen. Ignored if there is no
+    /// prompt, or nothing in it reads so.
+    Choose { number: u64, text: String },
+    /// Closes this connection. The session lasts as long as the server does.
     Detach,
     /// Ends the session and the connection.
     End,
@@ -189,6 +214,46 @@ pub struct View {
     /// `highlights`.
     #[serde(default)]
     pub search: Option<Search>,
+    /// While `keys` holds the start of a sequence, what can follow it.
+    #[serde(default)]
+    pub hints: Vec<KeyHint>,
+    /// The menu the session is shown, below the windows. While there is one, keys
+    /// choose from it.
+    #[serde(default)]
+    pub menu: Option<Menu>,
+    /// What there is to say of the function whose call is being typed at the cursor,
+    /// to show in the message area when it has nothing else to say.
+    #[serde(default)]
+    pub documentation: Option<String>,
+}
+
+/// Keys to choose from, each with what it does, listed under headings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Menu {
+    pub title: String,
+    /// In order; those of a heading follow one another.
+    pub entries: Vec<MenuEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MenuEntry {
+    pub group: String,
+    /// Written as keys are in requests, separated by spaces.
+    pub keys: String,
+    pub description: String,
+    /// What it stands for or holds, possibly nothing.
+    pub value: String,
+    /// Whether it is set, such as a switch that is on.
+    pub active: bool,
+}
+
+/// A key that can follow those typed of a sequence not yet complete.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyHint {
+    /// Written as keys are in requests.
+    pub key: String,
+    /// The command it would run, or none if more keys would still be wanted.
+    pub command: Option<String>,
 }
 
 /// An incremental search.
@@ -234,6 +299,10 @@ pub struct Prompt {
     pub matches: u64,
     /// Whether candidates are still being read.
     pub loading: bool,
+    /// More about the selected candidate, in lines, to show beside the list. Empty
+    /// without.
+    #[serde(default)]
+    pub preview: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +310,13 @@ pub struct Candidate {
     pub text: String,
     /// What to show beside it, possibly nothing.
     pub note: String,
+    /// What sort of thing it is, such as `command`, `file`, `directory` or
+    /// `buffer`, for a client to mark it with. Empty if that is not said.
+    #[serde(default)]
+    pub kind: String,
+    /// The keys that do what choosing it does, if any. Empty without.
+    #[serde(default)]
+    pub key: String,
 }
 
 /// A part of the interface. Clients draw elements and decide nothing about which
@@ -299,6 +375,13 @@ pub enum Value {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextWindow {
+    /// Tells this window from the session's others, for as long as it is open.
+    #[serde(default)]
+    pub id: u64,
+    /// How many lines of text the window has room for, which the lines of
+    /// [`Request::Resize`] are shared into. Zero from a server that has one window.
+    #[serde(default)]
+    pub rows: u32,
     /// Identifies the buffer shown.
     pub buffer: u64,
     pub name: String,
@@ -328,6 +411,10 @@ pub struct TextWindow {
     /// reach into `lines`, in order and not overlapping.
     #[serde(default)]
     pub highlights: Vec<Highlight>,
+    /// What the buffer's modes are called: the major one first, if it has one, then
+    /// the minor ones.
+    #[serde(default)]
+    pub modes: Vec<String>,
 }
 
 /// A stretch of a buffer to show in a face.
