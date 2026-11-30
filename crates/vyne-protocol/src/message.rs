@@ -80,7 +80,8 @@ pub enum Request {
         close: bool,
     },
     /// Runs what is offered beside a line of the window of this [`TextWindow::id`],
-    /// counting lines from zero, as a click on it does: see [`Note`]. The window
+    /// counting lines from zero, as a click on it does: see [`Note`]. So does a
+    /// click on a heading of a diff or on a place that compiling names. The window
     /// takes the focus.
     Lens { window: u64, line: u64 },
     /// Goes to the workspace of this [`Workspace::id`], as a click on its name does.

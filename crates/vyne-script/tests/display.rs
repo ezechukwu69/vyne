@@ -298,7 +298,7 @@ fn a_rule_that_makes_no_sense_is_refused() {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
     // Only Vyne's own.
-    assert_eq!(s.editor.display_rules().iter().count(), 11);
+    assert_eq!(s.editor.display_rules().iter().count(), 12);
 }
 
 #[test]
@@ -661,6 +661,7 @@ fn a_window_has_a_tab_for_each_buffer_it_has_shown() {
             buffer,
             close,
         });
+        s.settle();
     }
     assert!(
         !tabs(&s).iter().any(|tab| tab.contains('b')),

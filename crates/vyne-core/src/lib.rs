@@ -4,6 +4,7 @@
 //! It does no IO, starts no threads and knows nothing about how clients draw. See
 //! `docs/features/text-model.md` and `docs/features/state-machine.md`.
 
+mod ansi;
 mod argument;
 mod buffer;
 mod change;
@@ -39,6 +40,7 @@ mod text;
 mod vim;
 mod wrap;
 
+pub use ansi::{Ansi, Printed};
 pub use argument::{ARGUMENT_KEYS, Argument};
 pub use buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
@@ -46,7 +48,9 @@ pub use buffer::{
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names};
-pub use editor::{Answered, SAVE_HISTORY_SETTING};
+pub use editor::{
+    Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
+};
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
     MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, PopupPlace, RequestId,
@@ -65,7 +69,7 @@ pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, size_text,
     state_directory,
 };
-pub use fontlock::{LOCKS, Lock, LockChange, Locks};
+pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
@@ -73,10 +77,10 @@ pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
 pub use language::{
-    Answer, CompletionItem, Diagnostic, DocumentJob, FileEdit, FileOperation, Forward, InlayHint,
-    LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated, ProjectSymbol, Query,
-    Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting, ServerSymbol, Severity,
-    SignatureHelp, TextEdit, Token,
+    Answer, CompletionItem, Diagnostic, DocumentJob, FileChange, FileEdit, FileOperation, Forward,
+    InlayHint, LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated, ProjectSymbol,
+    Query, Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting, ServerSymbol,
+    Severity, SignatureHelp, TextEdit, Token,
 };
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{

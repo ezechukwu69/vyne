@@ -10,7 +10,7 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 11] = [
+const ADDED: [(&str, &str); 20] = [
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
@@ -22,6 +22,15 @@ const ADDED: [(&str, &str); 11] = [
     ("diagnostic-warning", "warning"),
     ("diagnostic-info", "info"),
     ("diagnostic-unused", "comment"),
+    ("compile-place", "info"),
+    ("terminal-black", "subtle"),
+    ("terminal-red", "error"),
+    ("terminal-green", "success"),
+    ("terminal-yellow", "warning"),
+    ("terminal-blue", "info"),
+    ("terminal-magenta", "keyword"),
+    ("terminal-cyan", "type"),
+    ("terminal-white", "text"),
 ];
 
 const DESIGN: &str = include_str!("../../../docs/design/design-scheme.md");
@@ -89,7 +98,9 @@ fn the_themes_are_the_colours_of_the_design() {
         let mut theme = chosen(&server, setting);
         assert_eq!((theme.name.as_str(), theme.dark), (name, dark));
         // These give no colour: they are the weight and slant of what Markdown marks.
-        theme.faces.retain(|name, _| !name.starts_with("markdown-"));
+        theme
+            .faces
+            .retain(|name, _| !name.starts_with("markdown-") && name != "terminal-bold");
         let ours: BTreeMap<&str, u32> = theme
             .faces
             .iter()
@@ -110,7 +121,8 @@ fn the_themes_are_the_colours_of_the_design() {
             let underlined = face_name.ends_with("-word")
                 || face_name.starts_with("diagnostic-")
                 || face_name == SEARCH_FACE
-                || face_name == "link";
+                || face_name == "link"
+                || face_name == "compile-place";
             assert_eq!(face.underline, underlined, "{face_name}");
             assert!(!face.italic, "{face_name}");
         }

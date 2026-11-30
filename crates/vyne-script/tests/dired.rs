@@ -85,8 +85,9 @@ fn edited_names_rename_the_files_after_asking() {
     s.run("C-c C-k");
     assert_eq!(s.text(), before);
     // The directory is read again, in case it changed while the names were edited.
-    s.next_report();
-    s.settle();
+    until(&mut s, |s| {
+        s.said.iter().any(|(_, line)| line == "No files renamed")
+    });
     // Two names swapped.
     s.run("M-< n C-x C-q C-e DEL");
     s.enter(A, "y");

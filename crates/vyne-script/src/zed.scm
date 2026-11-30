@@ -35,6 +35,7 @@
     (list "code-lens" "foreground" "syntax.comment")
     (list "inlay-hint" "foreground" "syntax.comment")
     (list "link" "foreground" "syntax.link_uri")
+    (list "compile-place" "foreground" "syntax.link_uri")
     (list "diff-heading" "background" "surface.background")
         (list "symbol-highlight" "background" "editor.document_highlight.read_background")
     (list "diff-added" "background" "created.background")
@@ -169,7 +170,7 @@
                 (if (and (number? weight) (<= 100 weight 900))
                     (string-append " 'weight \"" (number->string (exact (round weight))) "\"")
                     "")
-                (if (equal? name "link") " 'underline" "")
+                (if (member name (list "link" "compile-place")) " 'underline" "")
                 ")")
               (loop (cdr names)))))))
 

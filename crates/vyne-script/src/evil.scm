@@ -27,7 +27,7 @@
 
 ;; The major modes whose own keys matter more than editing. Their motions are j, k
 ;; and the others that no listing has a use of its own for.
-(define %evil-motion-modes (list "dired-mode" "help-mode" "server-changes-mode"))
+(define %evil-motion-modes (list "dired-mode" "help-mode" "server-changes-mode" "compilation-mode"))
 ;; Those whose keys are Vim's already, which are given no state.
 (define %evil-stateless-modes (list "explorer-mode"))
 

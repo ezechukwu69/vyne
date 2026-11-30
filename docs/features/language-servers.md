@@ -175,7 +175,10 @@ it writes what was to be written. `will-save` is the part that can be left out.
 `Event::SemanticTokens`, each kind named as the part of the syntax drawn like it. The
 core keeps them with the buffer's diagnostics and moves them with changes;
 `view.rs` draws those in sight over the grammar's, with the faces `syntax_faces` would
-give. Modifiers, ranges and changes to an earlier answer are not asked for.
+give. A kind whose first part names a face a theme has is drawn in it too (`token_face`),
+except comments, where the grammar's colours mark tags. Of the modifiers `readonly`,
+`defaultLibrary` and `documentation` are asked for and change the kind (`modified`).
+Ranges and changes to an earlier answer are not asked for.
 
 ## Folds and selections
 
@@ -408,8 +411,15 @@ text. `Effect::OperateFiles` runs them on the writing thread through
 `FileStore::operate`, stopping at the first that fails (`failureHandling: abort`), and
 `Event::FilesOperated` has buffers follow: a created file's buffer takes its stamp, a
 renamed one visits the new path, a deleted one is killed. Creating over a file that is
-there leaves it on disk and puts the new text in its buffer. Servers are not told of
-file operations.
+there leaves it on disk and puts the new text in its buffer.
+
+What a user does to files is told the other way. `apply-file-changes` keeps what it did,
+dired and the explorer take it (`take-file-changes`) and give it to
+`tell-servers-of-files!`, which becomes `DocumentJob::FilesChanged`. Each server with the
+ability (`workspace.fileOperations.didCreate`, `didRename`, `didDelete`) hears of the
+files under its root; the filters it registers are not read. `willCreateFiles`,
+`willRenameFiles` and `willDeleteFiles` are not sent, nor is anything said of the
+operations a server itself asked for.
 
 Change annotations that changes or operations are marked with, and that ask for
 confirmation, are listed in `ServerEdit::confirm`. A set with any is held as a preview

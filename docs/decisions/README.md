@@ -30,6 +30,7 @@ the code and output behind them.
 | [0023](0023-servers-that-work-together.md) | Servers that work together are joined by declarations | Accepted |
 | [0024](0024-markdown.md) | Markdown is rendered by a reader of Vyne's own | Accepted |
 | [0025](0025-evil.md) | Evil is Scheme, with states as minor modes | Accepted |
+| [0026](0026-processes.md) | Processes write into buffers, and the server paces them | Accepted |
 
 ## Reproducing the evidence
 

@@ -27,8 +27,8 @@ fn at(marked: &str) -> Server {
 fn cursors(s: &mut Server, at: &[usize]) {
     let ranges: Vec<String> = at.iter().map(|at| format!("(list {at} {at})")).collect();
     let body = format!("(select! cx (list {}) 0)", ranges.join(" "));
-    s.command("cursors", "C-c c", &body);
-    s.run("C-c c");
+    s.command("cursors", "C-c z", &body);
+    s.run("C-c z");
 }
 
 /// The text with a bar where each cursor is.

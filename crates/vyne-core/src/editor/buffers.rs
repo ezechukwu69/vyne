@@ -183,6 +183,7 @@ impl Editor {
             return;
         };
         effects.push(Effect::Closed { buffer: id });
+        self.processes.remove(&id);
         let path = open.path.as_ref().map(|path| path.display().to_string());
         let told = DueHook {
             name: BUFFER_KILLED_HOOK.to_owned(),

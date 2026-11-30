@@ -240,6 +240,20 @@ Example:
 (begin (open-file! cx "/etc/hosts") (show-at-place! cx 2 4))
 ```
 
+## `take-file-changes`
+
+```scheme
+(take-file-changes)
+```
+
+Return what apply-file-changes has done to files since this was last asked, as lists of the path that was, empty for a new file, and the path that is, empty for a deleted one. Give them to tell-servers-of-files! so that language servers hear of them.
+
+Example:
+
+```scheme
+(take-file-changes)
+```
+
 ## `watch-directories!`
 
 ```scheme

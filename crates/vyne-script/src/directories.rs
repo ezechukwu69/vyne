@@ -337,6 +337,8 @@ struct Listings {
     next: u64,
     latest: HashMap<PathBuf, u64>,
     kept: HashMap<u64, Arc<Listing>>,
+    /// What has been done to files and not yet been taken: what each was and is.
+    done: Vec<Vec<String>>,
 }
 
 impl Listings {
@@ -731,6 +733,27 @@ fn apply(listing: &Listing, current: bool, changes: &[Change]) -> Vec<(String, S
     names.zip(outcomes).collect()
 }
 
+/// What was done of changes: for each the path that was, empty for something new, and
+/// the path that is, empty for something gone.
+fn made(directory: &Path, changes: &[Change], outcomes: &[(String, String)]) -> Vec<Vec<String>> {
+    // With a problem in the set nothing is done, and every outcome says why.
+    let done = changes.iter().zip(outcomes);
+    let done = done.filter(|(_, (_, why))| why.is_empty());
+    done.filter_map(|(change, _)| {
+        let path = directory.join(change.name.trim_end_matches('/'));
+        let told = |path: &Path| path.to_str().map(str::to_owned);
+        let (was, is) = match change.op {
+            Op::Move if change.target == path => return None,
+            Op::Move => (told(&path)?, told(&change.target)?),
+            Op::Copy => (String::new(), told(&change.target)?),
+            Op::Create => (String::new(), told(&path)?),
+            Op::Delete => (told(&path)?, String::new()),
+        };
+        Some(vec![was, is])
+    })
+    .collect()
+}
+
 fn is_same_file(a: &Path, b: &Path) -> bool {
     let stamp = |path| fs::symlink_metadata(path).map(|about| Stamp::of(&about));
     matches!((stamp(a), stamp(b)), (Ok(a), Ok(b)) if a.same_file(b))
@@ -891,9 +914,16 @@ pub(crate) fn register(engine: &mut Engine) {
                 }
                 (listing, current)
             };
-            Ok::<_, String>(pairs(apply(&listing, current, &changes)))
+            let outcomes = apply(&listing, current, &changes);
+            let done = made(&listing.directory, &changes, &outcomes);
+            lock(&theirs).done.extend(done);
+            Ok::<_, String>(pairs(outcomes))
         },
     );
+    let theirs = Arc::clone(&listings);
+    engine.register_fn("take-file-changes", move || {
+        std::mem::take(&mut lock(&theirs).done)
+    });
     let theirs = Arc::clone(&listings);
     engine.register_fn("%forget-listing", move |listing: isize| {
         let Ok(number) = number(listing) else {
@@ -905,6 +935,9 @@ pub(crate) fn register(engine: &mut Engine) {
         {
             listings.latest.remove(&listing.directory);
         }
+    });
+    engine.register_fn("regexp-lines", |patterns: Vec<String>, text: String| {
+        vyne_core::regexp_lines(&patterns, &text)
     });
     engine.register_fn("changed-lines", |before: String, after: String| {
         changed_lines(&before, &after)

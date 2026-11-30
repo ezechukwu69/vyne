@@ -1316,6 +1316,12 @@ impl Servers {
                 self.forget(request);
                 Vec::new()
             }
+            DocumentJob::FilesChanged(changes) => {
+                for client in &mut self.clients {
+                    client.files_changed(&changes);
+                }
+                Vec::new()
+            }
             DocumentJob::Restart { buffer } => {
                 let mut out = Vec::new();
                 for client in &mut self.clients {

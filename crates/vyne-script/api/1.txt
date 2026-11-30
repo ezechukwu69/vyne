@@ -12,6 +12,11 @@ command c++-mode
 command c-mode
 command capitalize-word
 command code-actions
+command compilation-mode
+command compilation-next-error
+command compilation-previous-error
+command compile
+command compile-goto-error
 command complete
 command completion-accept
 command completion-accept-chosen
@@ -227,6 +232,7 @@ command json-mode
 command jsonc-mode
 command keyboard-quit
 command kill-buffer
+command kill-compilation
 command kill-line
 command kill-region
 command kill-ring-save
@@ -257,6 +263,7 @@ command next-class
 command next-comment
 command next-diagnostic
 command next-diff
+command next-error
 command next-function
 command next-line
 command next-popup
@@ -267,6 +274,7 @@ command previous-class
 command previous-comment
 command previous-diagnostic
 command previous-diff
+command previous-error
 command previous-function
 command previous-line
 command previous-syntax-capture
@@ -281,6 +289,7 @@ command project-switch-project
 command python-mode
 command quit-window
 command recenter-top-bottom
+command recompile
 command recover-this-file
 command regex-mode
 command rename-symbol
@@ -373,6 +382,7 @@ face bg
 face border
 face code-lens
 face comment
+face compile-place
 face current-line
 face cursor
 face diagnostic-error
@@ -412,6 +422,15 @@ face subtle
 face success
 face surface
 face symbol-highlight
+face terminal-black
+face terminal-blue
+face terminal-bold
+face terminal-cyan
+face terminal-green
+face terminal-magenta
+face terminal-red
+face terminal-white
+face terminal-yellow
 face text
 face type
 face warning
@@ -466,6 +485,7 @@ function (default-directory cx)
 function (define-command name category description example procedure)
 function (define-completion-source! name procedure)
 function (define-documented (name . arguments) category description example body ...)
+function (define-error-pattern! name pattern)
 function (define-face name . attributes)
 function (define-helper-command name helper category description example interactive)
 function (define-interactive name category description example readers procedure)
@@ -519,6 +539,7 @@ function (keymap-bindings cx name)
 function (keys-since cx count)
 function (kill! cx pieces join)
 function (kill-buffer! cx id)
+function (kill-process! cx buffer)
 function (kill-ring-length cx)
 function (kill-ring-ref cx back)
 function (known-projects)
@@ -591,6 +612,7 @@ function (redo! cx)
 function (refresh-buffer-text! cx name text)
 function (refresh-buffer-text-at! cx name text line)
 function (refresh-markdown-text! cx name markdown)
+function (regexp-lines patterns text)
 function (remember-project! root)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
@@ -606,6 +628,7 @@ function (revert! cx)
 function (run-code-action! cx number)
 function (run-code-lens! cx number)
 function (run-command! cx name)
+function (run-compilation! cx command directory)
 function (run-hooks! cx hook)
 function (running-tasks)
 function (save! cx)
@@ -648,7 +671,9 @@ function (show-documentation! cx text)
 function (show-markdown-at-cursor! cx markdown)
 function (show-previous-buffer! cx)
 function (show-signature! cx)
+function (signal-process! cx buffer signal)
 function (split-window! cx side)
+function (start-process! cx buffer command directory then follow)
 function (start-task! cx name command procedure)
 function (step-workspace! cx by)
 function (switch-workspace! cx name)
@@ -660,6 +685,8 @@ function (syntax-grammar cx)
 function (syntax-object cx name inner start end)
 function (syntax-object-names cx)
 function (syntax-query! grammar kind query)
+function (take-file-changes)
+function (tell-servers-of-files! cx changes)
 function (text-size cx text)
 function (theme-names)
 function (toggle-minor-mode! cx name)
@@ -707,6 +734,7 @@ hook universal-argument-exit-hook
 hook universal-argument-hook
 mode c++-mode major
 mode c-mode major
+mode compilation-mode major
 mode completion input
 mode css-mode major
 mode dart-mode major
@@ -754,6 +782,7 @@ setting candidate-rows integer
 setting clipboard boolean
 setting code-lenses boolean
 setting comment-string string
+setting compile-shell string
 setting completion boolean
 setting completion-characters string
 setting completion-documentation boolean

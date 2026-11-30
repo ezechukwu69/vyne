@@ -58,6 +58,20 @@ Example:
 (redo! cx)
 ```
 
+## `regexp-lines`
+
+```scheme
+(regexp-lines patterns text)
+```
+
+Return the lines of a text that one of some regular expressions fits, the first in the list that does counting: for each a list of the line's number from zero, then what the expression's first three groups hold, each empty if it holds nothing. All are strings. At most ten thousand lines are returned.
+
+Example:
+
+```scheme
+(regexp-lines (list "^([a-z]+)=([0-9]+)") "a=1\nb\nc=3")
+```
+
 ## `replace!`
 
 ```scheme

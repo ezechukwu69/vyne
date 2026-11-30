@@ -498,6 +498,22 @@ any other key ends the search and does what it always does.
 | `isearch-ring-retreat` | `M-p` | Search for the string searched for before this one. |
 | `isearch-ring-advance` | `M-n` | Search for the string searched for after this one. |
 
+## Compiling
+
+[Compiling](processes.md) runs a command and goes to the errors it names.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `compile` | `C-x p c` | Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*; from there, where the last one ran. Errors it names can be gone to with next-error. |
+| `recompile` | `g` | Run the last compile command again, in the directory it was run in. |
+| `kill-compilation` | `k` | End the command running in *compilation*, and everything it started. |
+| `next-error` | `M-g e` | Go to the place the next error of *compilation* names. |
+| `previous-error` | `M-g E` | Go to the place the error before in *compilation* names. |
+| `compilation-next-error` | `n` | Move to the next line of *compilation* that names a place. |
+| `compilation-previous-error` | `p` | Move to the line before that names a place in *compilation*. |
+| `compile-goto-error` | `RET` | Go to the place named on this line of *compilation*, or on the first line after it that names one, in another window. |
+| `compilation-mode` |  | Show this buffer as the output of a command, with its errors to go to. |
+
 ## Evil
 
 These work while [Vim's way of editing](evil.md) is on, each in the states that page

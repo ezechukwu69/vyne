@@ -275,6 +275,8 @@
 (define-setting 'project-markers
                 "Cargo.toml,package.json,go.mod,pyproject.toml,pubspec.yaml,.project")
 (define-setting 'project-state-directory "")
+;; The shell that runs compile's command lines.
+(define-setting 'compile-shell "/bin/sh")
 (define-setting 'explorer-follow #t)
 ;; Whether answers to prompts are kept between runs of the server, in a file of the
 ;; state directory.
@@ -364,8 +366,18 @@
         (%back "merge-ours" "#142439")
         (%back "merge-base" "#1d212a")
         (%back "merge-theirs" "#2a2140")
+        (%fore "terminal-black" "#6f788a")
+        (%fore "terminal-red" "#ff7a85")
+        (%fore "terminal-green" "#6ee7a8")
+        (%fore "terminal-yellow" "#f2c97d")
+        (%fore "terminal-blue" "#74b8ff")
+        (%fore "terminal-magenta" "#c7a0ff")
+        (%fore "terminal-cyan" "#5fdccd")
+        (%fore "terminal-white" "#e4e7ee")
+        (list "terminal-bold" "bold")
         (%fore "mention" "#ff9ecf" "bold")
         (%fore "link" "#74b8ff" "underline")
+        (%fore "compile-place" "#74b8ff" "underline")
         (%fore "diagnostic-error" "#ff7a85" "underline")
         (%fore "diagnostic-warning" "#f2c97d" "underline")
         (%fore "diagnostic-info" "#74b8ff" "underline")
@@ -410,8 +422,18 @@
         (%back "merge-ours" "#e5effd")
         (%back "merge-base" "#edeef1")
         (%back "merge-theirs" "#efe5fb")
+        (%fore "terminal-black" "#737c8d")
+        (%fore "terminal-red" "#b4232c")
+        (%fore "terminal-green" "#0f7048")
+        (%fore "terminal-yellow" "#805000")
+        (%fore "terminal-blue" "#1857b0")
+        (%fore "terminal-magenta" "#6f35b0")
+        (%fore "terminal-cyan" "#0a655f")
+        (%fore "terminal-white" "#1a1e27")
+        (list "terminal-bold" "bold")
         (%fore "mention" "#96135f" "bold")
         (%fore "link" "#1857b0" "underline")
+        (%fore "compile-place" "#1857b0" "underline")
         (%fore "diagnostic-error" "#b4232c" "underline")
         (%fore "diagnostic-warning" "#805000" "underline")
         (%fore "diagnostic-info" "#1857b0" "underline")
@@ -568,6 +590,8 @@
                    "Whether the explorer, while on screen, moves to the file you come to.")
 (document-setting! 'project-markers
                    "Files that make their directory a project's root where no version control does, separated by commas.")
+(document-setting! 'compile-shell
+                   "The shell that runs the command lines of compile, by name or by path. It is given -c and the line, as sh, bash, zsh and fish take them.")
 (document-setting! 'project-state-directory
                    "Where the known projects and trusted settings files are kept; empty means with Vyne's state.")
 (document-setting! 'history-order

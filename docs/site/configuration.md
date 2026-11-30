@@ -136,6 +136,7 @@ This changes every window of the server.
 | `self-insert` | `#t` | Whether a key nothing is bound to types its character; Evil turns it off where keys are commands |
 | `project-markers` | `"Cargo.toml,package.json,go.mod,pyproject.toml,pubspec.yaml,.project"` | Files that make [a project's root](projects.md#which-project-a-file-is-in) where no version control does |
 | `project-state-directory` | `""` | Where [known projects](projects.md#where-it-is-kept) are kept; empty is with Vyne's state |
+| `compile-shell` | `"/bin/sh"` | The shell that runs [compile commands](processes.md#running-a-command) |
 | `window-padding` | `4` | Space above and left of the text, in pixels |
 | `margin-width` | `2` | Columns of [the margin](themes.md#the-margin) where signs are shown |
 | `title-bar` | `#t` | Whether [the window](gui.md#how-the-window-looks) has a title bar and its buttons |

@@ -8,6 +8,7 @@ mod launch;
 mod lsp;
 mod outbox;
 mod pool;
+mod processes;
 mod recovery;
 mod server;
 mod socket;

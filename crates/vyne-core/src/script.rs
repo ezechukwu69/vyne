@@ -15,13 +15,13 @@ use vyne_syntax::Tree;
 use crate::argument::Argument;
 use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
-use crate::editor::{BufferId, SessionId, TabAction};
+use crate::editor::{BufferId, Program, SessionId, TabAction};
 use crate::editor::{WindowAction, WindowState, WorkspaceAction, WorkspaceState};
 use crate::format::FileFormat;
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
-use crate::language::{Diagnostic, Lens, Query};
+use crate::language::{Diagnostic, FileChange, Lens, Query};
 use crate::modes::BufferModes;
 use crate::modes::DueHook;
 use crate::prompt::{Choice, MatchStyle, PromptRequest, PromptSnapshot};
@@ -258,6 +258,16 @@ pub enum Action {
     Tab(TabAction),
     /// Give a preview tab to the file this command opens.
     Preview,
+    /// Run a program, with its output going into a buffer.
+    StartProcess(Program),
+    /// Send a signal to the process whose output goes into the buffer of a name, or
+    /// with none end it.
+    SignalProcess {
+        buffer: String,
+        signal: Option<String>,
+    },
+    /// Tell the language servers what was done to files.
+    FilesChanged(Vec<FileChange>),
     /// Stop the language servers of the buffer, and start them again.
     RestartServers,
     /// Ask for the signature of what is being called at the cursor, and show it.

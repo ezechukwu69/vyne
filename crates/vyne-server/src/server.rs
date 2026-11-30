@@ -8,7 +8,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -29,6 +29,7 @@ use crate::history;
 use crate::lsp::{Heard, LocalSpawn, Out, Servers, Spawn};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
+use crate::processes::Processes;
 use crate::recovery::{Copies, Recovery};
 use crate::view::{Wanted, fit, style, view};
 use crate::workspaces;
@@ -135,6 +136,8 @@ enum Input {
     Event(Event),
     /// From a language server, or about one.
     Language(Heard),
+    /// About a program a script runs, and whom to tell that it has been dealt with.
+    Process(Event, SyncSender<()>),
     Connected(ConnectionId, Box<Connection>),
     /// The watched directories as they are now.
     Looked(Vec<(PathBuf, Option<DirectoryStamp>)>),
@@ -465,6 +468,8 @@ struct Core {
     copiers: Pool,
     parsers: Pool,
     languages: Servers,
+    /// The programs whose output goes into buffers.
+    processes: Processes,
     /// Where copies of unsaved text go, and how often.
     copies: Option<Arc<Copies>>,
     /// The file that keeps answers between runs.
@@ -515,9 +520,14 @@ impl Core {
             let _ = report.send(Input::Language(heard));
         });
         let languages = Servers::new(options.spawn, hear)?;
+        let report = inputs.clone();
+        let processes = Processes::new(Arc::new(move |event, taken| {
+            let _ = report.send(Input::Process(event, taken));
+        }));
         Ok(Self {
             editor,
             languages,
+            processes,
             runtime,
             files: options.files,
             readers: Pool::new("read", options.readers)?,
@@ -639,6 +649,11 @@ impl Core {
                     self.searches.remove(request);
                 }
                 self.handle(event);
+            }
+            Input::Process(event, taken) => {
+                self.handle(event);
+                // So that its next words come no faster than they are taken.
+                let _ = taken.send(());
             }
             Input::Looked(found) => self.looked(found),
             Input::Language(heard) => {
@@ -1082,7 +1097,15 @@ impl Core {
                     let _ = self.inputs.send(Input::Event(event));
                 }
             }
-            Effect::Closed { buffer } => self.languages.closed(buffer),
+            Effect::Closed { buffer } => {
+                self.languages.closed(buffer);
+                self.processes.closed(buffer);
+            }
+            Effect::Process(job) => {
+                if let Some(event) = self.processes.job(job) {
+                    self.handle(event);
+                }
+            }
             Effect::EditRejected { buffer, error } => {
                 eprintln!("vyne: an edit of buffer {} was refused: {error}", buffer.0);
             }

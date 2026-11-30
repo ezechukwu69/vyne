@@ -23,6 +23,7 @@ To try a rule without restarting, [run it](live.md) as you would any other Schem
 | [`*documentation*`](language-servers.md), `*file changes*` | A popup at the bottom | Stays |
 | `*server changes*`, `*zed-theme*` | Right of your window, or below; a popup at the bottom if no window can be taken | Moves there |
 | `*markdown preview*` | The same | Stays |
+| [`*compilation*`](processes.md) | A popup at the bottom, 30 percent high | Moves there |
 | [`*explorer*`](explorer.md) | A panel at the left | Moves there |
 | Files, directories, `*scratch*` and all else | The window you are in | Stays with it |
 

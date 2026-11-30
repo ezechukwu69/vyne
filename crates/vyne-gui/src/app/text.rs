@@ -361,7 +361,7 @@ impl Element for TextArea {
                 let origin = point(left - prepared.shift, top);
                 paint_line(&drawn.text, origin, height, window, cx);
                 let marks = drawn.row.marks.iter();
-                let clicked = [layout::LENS, layout::HEADING];
+                let clicked = [layout::LENS, layout::HEADING, layout::PLACE];
                 for mark in marks.filter(|mark| clicked.contains(&mark.face.as_str())) {
                     let offered = block(x(mark.range.start), x(mark.range.end));
                     let hit = offered.intersect(&text_bounds);
@@ -374,6 +374,9 @@ impl Element for TextArea {
                                 let click = Event::Lens { window: id, line };
                                 editor.happened(click, cx);
                             });
+                            // The click focuses the window itself, and what it
+                            // runs may move on from there.
+                            cx.stop_propagation();
                         }
                     });
                 }

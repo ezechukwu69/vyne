@@ -22,6 +22,8 @@ pub const SELECTION: &str = "selection";
 pub const LENS: &str = "code-lens";
 /// The face of a diff's headings, which a click folds and unfolds.
 pub const HEADING: &str = "diff-heading";
+/// The face of a place that compiling names, which a click goes to.
+pub const PLACE: &str = "compile-place";
 /// The face of the character under a cursor.
 pub const CURSOR: &str = "cursor";
 

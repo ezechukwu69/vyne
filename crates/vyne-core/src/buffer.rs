@@ -215,6 +215,14 @@ impl Buffer {
         }
     }
 
+    /// Keeps next to nothing of what is done to the buffer from now on, as one that
+    /// is only added to has no use for it.
+    pub(crate) fn keep_little(&mut self) {
+        self.log_limit = 4;
+        self.history = History::new(self.text.len(), 1);
+        self.saved_state = self.history.state();
+    }
+
     pub fn text(&self) -> &Text {
         &self.text
     }

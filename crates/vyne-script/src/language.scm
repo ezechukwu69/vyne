@@ -197,6 +197,9 @@
                         (list (number->string line)))
      (set-history-order! cx #f)]))
 
+;; What a click on a line does in the buffers that have their own, by buffer name.
+(define %line-clicks (hash))
+
 ;; The line of a click that was on a heading of a diff and nothing offered, or #f.
 (define (%clicked-heading cx data)
   (define line
@@ -218,6 +221,7 @@
        (%choose-place cx "run-code-lens" data "No places found")]
       ;; A click on a diff's heading comes as one on what is offered beside a line.
       [(%clicked-heading cx data) => (lambda (line) (%toggle-diff-section cx line))]
+      [(hash-try-get %line-clicks (buffer-name cx)) => (lambda (click) (click cx data))]
       [else (%choose-lens cx data)])))
 (bind-key "C-c c l" "run-code-lens")
 

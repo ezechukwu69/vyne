@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use vyne_syntax::Tree;
 
+use crate::ansi::Printed;
 use crate::argument::{ARGUMENT_KEYS, Argument};
 use crate::buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
@@ -72,6 +73,7 @@ mod inline;
 mod names;
 mod on_type;
 mod popups;
+mod processes;
 mod questions;
 mod revert;
 mod rewrite;
@@ -81,6 +83,8 @@ pub use tabs::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 mod visit;
 mod windows;
 mod workspaces;
+
+pub use processes::{OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SIGNALS};
 
 pub use clipboard::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 
@@ -344,6 +348,18 @@ pub enum Event {
         server: u64,
         text: Option<String>,
     },
+    /// A part of what the process of a number printed, whose buffer this is.
+    ProcessOutput {
+        buffer: BufferId,
+        process: u64,
+        printed: Printed,
+    },
+    /// That process has ended, and all of its output has come.
+    ProcessEnded {
+        buffer: BufferId,
+        process: u64,
+        end: ProcessEnd,
+    },
     /// What a language server has logged.
     ServerLog {
         text: String,
@@ -533,6 +549,8 @@ pub enum Event {
 /// Something for the outside world to do.
 #[derive(Clone, Debug)]
 pub enum Effect {
+    /// Run, signal or end a program whose output goes into a buffer.
+    Process(ProcessJob),
     /// Read and decode a file, then send [`Event::FileRead`].
     ReadFile { request: RequestId, path: PathBuf },
     /// [`Editor::watched`] has changed: send [`Event::DirectoryChanged`] for those
@@ -1585,6 +1603,9 @@ pub struct Editor {
     languages: Languages,
     /// What scripts have asked language servers and not yet been given.
     questions: BTreeMap<RequestId, questions::Question>,
+    /// The programs whose output goes into buffers, by the buffer of each.
+    processes: BTreeMap<BufferId, processes::Running>,
+    next_process: u64,
     /// Changes servers ask for that wait for files.
     rewrites: Vec<rewrite::Rewrite>,
     /// Changes shown to a user, which wait to be made.
@@ -1657,6 +1678,8 @@ impl Editor {
             progress: BTreeMap::new(),
             languages: Languages::default(),
             questions: BTreeMap::new(),
+            processes: BTreeMap::new(),
+            next_process: 0,
             rewrites: Vec::new(),
             held: None,
             operating: BTreeMap::new(),
@@ -1875,6 +1898,7 @@ impl Editor {
             self.settle_hooks(session, &mut effects);
             self.settle_tasks(session, &mut effects);
             self.settle_questions(session, &mut effects);
+            self.settle_processes(session, &mut effects);
             self.settle_signature(session, &mut effects);
             self.settle_typed(session, &mut effects);
             self.settle_completion(session, &mut effects);
@@ -2094,6 +2118,16 @@ impl Editor {
                     None => self.progress.remove(&server),
                 };
             }
+            Event::ProcessOutput {
+                buffer,
+                process,
+                printed,
+            } => self.process_output(buffer, process, printed, effects),
+            Event::ProcessEnded {
+                buffer,
+                process,
+                end,
+            } => self.process_ended(buffer, process, end, effects),
             Event::ServerLog { text } => self.log_of_server(text, effects),
             Event::ServerSaving { request, edit } => self.server_saving(request, edit, effects),
             Event::TypedFormat { session, edit } => self.typed_format(session, edit, effects),
@@ -2520,10 +2554,39 @@ impl Editor {
     /// Adds lines to a log, dropping the oldest beyond its limit. A window whose
     /// cursor is at the end stays there.
     fn log_to(&mut self, id: BufferId, said: &[String], effects: &mut Vec<Effect>) {
+        let format = self.buffers[&id].buffer.format();
+        let mut added = String::new();
+        for text in said {
+            added.push_str(&as_stored(text, format));
+            added.push('\n');
+        }
+        let end = self.buffers[&id].buffer.text().len();
+        // Every message ends its line, so the last line is empty.
+        let too_many = |text: &Text| {
+            let kept = text.line_count() - 1;
+            match kept > MESSAGE_LINES {
+                true => text.line_range(kept - MESSAGE_LINES).start,
+                false => 0,
+            }
+        };
+        self.extend_log(id, end, added, too_many, effects);
+    }
+
+    /// Puts more in a log in place of what it holds from `from` on, then takes from
+    /// its start what `cut` says is too much, and returns how much that was. A window
+    /// whose cursor is at the end stays there.
+    fn extend_log(
+        &mut self,
+        id: BufferId,
+        from: usize,
+        added: String,
+        cut: impl FnOnce(&Text) -> usize,
+        effects: &mut Vec<Effect>,
+    ) -> usize {
         let open = self.buffers.get_mut(&id).expect("the log is there");
         let buffer = &mut open.buffer;
         let end = buffer.text().len();
-        // The windows showing the end of the messages, which go on doing so.
+        // The windows showing the end of the log, which go on doing so.
         let mut followers = Vec::new();
         for (&session, state) in &self.sessions {
             for window in state.windows().filter(|window| window.buffer == id) {
@@ -2534,11 +2597,6 @@ impl Editor {
             }
         }
 
-        let mut added = String::new();
-        for text in said {
-            added.push_str(&as_stored(text, buffer.format()));
-            added.push('\n');
-        }
         let apply = |buffer: &mut Buffer, changes, effects: &mut Vec<Effect>| {
             let origin = Origin::from(Author::Task("messages".to_owned()));
             let transaction = Transaction::new(buffer.version(), changes, origin);
@@ -2547,11 +2605,10 @@ impl Editor {
                 .expect("a change made for the text as it is fits");
             report(id, applied, effects);
         };
-        apply(buffer, ChangeSet::insert(end, added), effects);
-        // Every message ends its line, so the last line is empty.
-        let kept = buffer.text().line_count() - 1;
-        if kept > MESSAGE_LINES {
-            let cut = buffer.text().line_range(kept - MESSAGE_LINES).start;
+        let changes = ChangeSet::replace(from..end, added).expect("within the text");
+        apply(buffer, changes, effects);
+        let cut = cut(buffer.text());
+        if cut > 0 {
             let changes = ChangeSet::new([Edit::new(0..cut, "")]).expect("one edit");
             apply(buffer, changes, effects);
         }
@@ -2566,6 +2623,7 @@ impl Editor {
         for (session, window, _) in followers {
             self.in_window(session, window, |editor| editor.follow(session));
         }
+        cut
     }
 
     /// Whether a key that nothing is bound to types its character: into a prompt,
@@ -3090,6 +3148,7 @@ impl Editor {
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
         let mut watches = Vec::new();
+        let (mut programs, mut signals) = (Vec::new(), Vec::new());
         let mut menu = None;
         let mut windows = Vec::new();
         let mut tabbed = Vec::new();
@@ -3146,6 +3205,14 @@ impl Editor {
                 }
                 Action::Watch { name, paths } => {
                     watches.push((name, paths));
+                    continue;
+                }
+                Action::StartProcess(program) => {
+                    programs.push(program);
+                    continue;
+                }
+                Action::SignalProcess { buffer, signal } => {
+                    signals.push((buffer, signal));
                     continue;
                 }
                 Action::SetSegment { name, text } => {
@@ -3215,6 +3282,11 @@ impl Editor {
                         buffer: buffer_id,
                         key,
                     };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::FilesChanged(changes) => {
+                    let job = DocumentJob::FilesChanged(changes);
                     effects.push(Effect::Document(Box::new(job)));
                     continue;
                 }
@@ -3458,6 +3530,9 @@ impl Editor {
                 | Action::Tab(_)
                 | Action::Workspace(_)
                 | Action::RestartServers
+                | Action::FilesChanged(_)
+                | Action::StartProcess(_)
+                | Action::SignalProcess { .. }
                 | Action::RunLens { .. }
                 | Action::AnswerServer { .. }
                 | Action::AskWaiting
@@ -3573,6 +3648,17 @@ impl Editor {
         }
         for (name, text, marks, keep_lines, line) in texts {
             if let Err(text) = self.set_text(&name, &text, marks, keep_lines, line, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        // After the texts, which may head the output.
+        for (name, signal) in signals {
+            if let Err(text) = self.signal_process(&name, signal, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        for program in programs {
+            if let Err(text) = self.start_process(session, program, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }

@@ -214,6 +214,13 @@ fn syntax_faces(style: &vyne_core::Style, capture: &str, own: Option<&str>) -> V
     faces
 }
 
+/// The face of Vyne's own that a semantic token is drawn in, if a theme has one.
+/// Comments keep the grammar's colours, which mark tags within them.
+fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
+    let first = kind.split('.').next()?;
+    (first != "comment" && themed(first)).then_some(first)
+}
+
 /// What one of a session's windows shows.
 fn text_window(
     editor: &Editor,
@@ -338,7 +345,8 @@ fn text_window(
     let within = *shown.start()..*shown.end();
     let tokens = coloring.then(|| editor.semantic_tokens(window.buffer, within));
     let tokens = tokens.into_iter().flatten().flat_map(|token| {
-        let faces = syntax_faces(editor.style(), token.kind, None);
+        let own = token_face(token.kind, |name| editor.style().has_face(name));
+        let faces = syntax_faces(editor.style(), token.kind, own);
         faces.into_iter().map(move |face| Highlight {
             start: at(token.range.start),
             end: at(token.range.end),
@@ -1308,6 +1316,14 @@ mod tests {
             style: false,
             clipboard: false,
         }
+    }
+
+    #[test]
+    fn a_semantic_token_is_drawn_in_a_face_a_theme_has() {
+        let themed = |name: &str| ["function", "comment"].contains(&name);
+        assert_eq!(token_face("function.builtin", themed), Some("function"));
+        assert_eq!(token_face("comment.documentation", themed), None);
+        assert_eq!(token_face("variable", themed), None);
     }
 
     #[test]

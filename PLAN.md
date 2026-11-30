@@ -1221,6 +1221,8 @@ A server is told only of what works.
       (started 2026-11-30: a server asked for a trace with set-language-server-trace! has it
       put in the log of server messages, checked with a stand-in server; partial results can
       be done now and are not begun)
+      (started 2026-11-30: partial results touch every question put to a server and are
+      still not begun)
 - [ ] The rest of keeping documents in step: before saving, with edits a server makes
       then, and notebook documents (which wait for Vyne to edit notebooks) (started
       2026-11-30: servers are told before a save and may change the file first, waited for a second
@@ -1253,6 +1255,10 @@ A server is told only of what works.
       and token modifiers can be done now and are not begun; inline values wait for a
       debugger (M7), and colours in a document, which Vue's server offers, for the view to
       carry a colour of its own)
+      (started 2026-11-30: the token modifiers readonly, defaultLibrary and
+      documentation change how a name is drawn, and a server's colouring now shows with
+      the built-in themes, which it did not, checked in tests and not in a window; tokens
+      as changes only and of a range are not begun)
 - [ ] Writing aids: completion with later details and snippets, inline completion,
       signature help, formatting a selection or several and as you type, and checking
       that a rename can be done before asking for the name (started 2026-11-30:
@@ -1276,6 +1282,8 @@ A server is told only of what works.
       through the places of a snippet of three arguments was seen in a window with
       rust-analyzer; text can be drawn within a line now, so inline completion no longer
       waits for that and is not begun)
+      (started 2026-11-30: formatting several ranges waits for a way to select several,
+      which Vyne does not have yet, and is not built)
 - [ ] Diagnostics a server is asked for, for a document or the whole workspace, beside
       those it sends, with related places, tags and formatted messages (started
       2026-11-30: open documents are asked about, checked with a stand-in server; the
@@ -1303,6 +1311,10 @@ A server is told only of what works.
       deletes, which gopls and TypeScript's offer to hear, can be done now and is not begun;
       showing text a server provides is not begun, no installed server having been seen to
       offer it)
+      (started 2026-11-30: servers that ask to hear of files made, renamed or deleted in a
+      directory listing or the explorer are told afterwards, checked with a stand-in
+      server; they are not asked beforehand, so a renamed file's imports are not
+      rewritten)
 - [x] What a server shows: messages, questions, documents to open, progress and its log;
       what it sends as telemetry goes nowhere (started 2026-11-29: errors, warnings and
       questions are read out) (started 2026-11-30: progress is shown on the status
@@ -1407,9 +1419,22 @@ where their items, written before, say that Evil and Helix come with M6.
 **Risk:** fast output can flood the core thread, so it needs batching and
 backpressure.
 
-- [ ] Process API in Scheme: spawn, stream, signal, kill
-- [ ] Compilation mode: streamed output, ANSI colors, error parsing, jump to source,
-      recompile
+- [x] Process API in Scheme: spawn, stream, signal, kill (done 2026-11-30:
+      [`start-process!`, `signal-process!` and
+      `kill-process!`](docs/site/reference/processes.md); output goes into a buffer
+      and a script is told as it comes, if it asks, and when it ends; nothing can
+      be typed to a program; [decision 0026](docs/decisions/0026-processes.md);
+      tested with a flood of output, a signal, and the end of a program with its
+      child)
+- [x] Compilation mode: streamed output, ANSI colors, error parsing, jump to source,
+      recompile (done 2026-11-30: [compiling](docs/site/processes.md) with C-x p c,
+      M-g e and M-g E to go through errors; the output comes up in a popup at the
+      bottom; places are underlined and a click or RET
+      goes to them, and the shell is the compile-shell setting (both asked for by the
+      owner on 2026-11-30); asked for in the output, it runs where the last one ran;
+      checked by tests and in a window; not built: more than one compilation at a
+      time, background colours and those beyond sixteen, directories a tool such as
+      make moves to, and clicking in a terminal client)
 
 **Done when:** a command producing heavy output stays responsive and can be killed
 along with its child processes.

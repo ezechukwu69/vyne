@@ -100,7 +100,11 @@ for unused code, `diagnostic-unused` of the [theme](style.md).
 A server that says what each part of a file is, as `rust-analyzer` and `clangd` do, has
 the text coloured by that over the colours of its [grammar](syntax.md): a type, a
 parameter and a method look as the theme draws those, wherever the grammar could not tell
-them apart. They come a moment after you stop typing. The built-in themes draw variables,
+them apart. Comments keep the grammar's colours, which mark [tags](syntax.md) in them.
+What the server says more of a name counts too: one from the language's own library is
+drawn as built in (`syntax.function.builtin`, `syntax.type.builtin`), one that cannot be
+changed as a constant (`syntax.constant`), and a documentation comment can be given a face
+of its own (`syntax.comment.documentation`). They come a moment after you stop typing. The built-in themes draw variables,
 parameters and properties like other text: [give them a face](themes.md) such as
 `syntax.variable.parameter` or `syntax.property` to set them apart.
 
@@ -303,6 +307,12 @@ of its own. Vyne does these at once on disk, after changing the text:
 With `preview-server-changes` on, the diff begins with a line for each of these, and none
 is done until `C-c C-c`. If one fails on disk, those before it stay done, and Vyne says
 how far it got. **Undo brings back text, not files.**
+
+The other way round, files you make, rename or delete in a [directory
+listing](dired.md) or the [explorer](explorer.md) are told to the servers of those
+files that ask to hear of them, as `gopls` and TypeScript's do, so that what they know
+stays right. They are not asked beforehand, so imports are not rewritten for a file you
+rename.
 
 ### When you save
 

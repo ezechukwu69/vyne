@@ -45,12 +45,37 @@ const KINDS: [(&str, &str); 23] = [
     ("decorator", "attribute"),
 ];
 
+/// What may further be said of a token, as far as it changes what it is drawn as.
+const MODIFIERS: [&str; 3] = ["readonly", "defaultLibrary", "documentation"];
+
+/// What a token of a kind is drawn as, given what is further said of it.
+fn modified(kind: &'static str, said: impl Fn(&str) -> bool) -> &'static str {
+    let kind = match kind {
+        "variable" | "property" if said("readonly") => "constant",
+        "comment" if said("documentation") => return "comment.documentation",
+        kind => kind,
+    };
+    if !said("defaultLibrary") {
+        return kind;
+    }
+    match kind {
+        "constant" => "constant.builtin",
+        "function" => "function.builtin",
+        "function.method" => "function.method.builtin",
+        "function.macro" => "function.macro.builtin",
+        "module" => "module.builtin",
+        "type" => "type.builtin",
+        "variable" => "variable.builtin",
+        kind => kind,
+    }
+}
+
 /// What a client announces it takes.
 pub(super) fn announce() -> Value {
     json!({
         "requests": { "full": true },
         "tokenTypes": KINDS.map(|(kind, _)| kind),
-        "tokenModifiers": [],
+        "tokenModifiers": MODIFIERS,
         "formats": ["relative"],
         // Beside the colours of the grammar, which it does not replace.
         "augmentsSyntaxTokens": true,
@@ -131,7 +156,7 @@ impl Client {
         let (_, version, about) = told.texts.back().filter(|(sent, ..)| *sent == number)?;
         documents.get(&buffer)?;
         let data = message["result"]["data"].as_array()?;
-        let legend = &self.offers["semanticTokensProvider"]["legend"]["tokenTypes"];
+        let legend = &self.offers["semanticTokensProvider"]["legend"];
         let utf8 = self.abilities.is_some_and(|all| all.utf8);
         Some(Out::Event(Event::SemanticTokens {
             buffer,
@@ -159,11 +184,18 @@ fn read(data: &[Value], legend: &Value, about: &Text, utf8: bool) -> Vec<Token> 
             }
             character = character.checked_add(number(1)?)?;
             let end = character.checked_add(number(2)?)?;
-            Some((line, character, end, number(3)?))
+            Some((line, character, end, number(3)?, number(4)?))
         });
-    let tokens = numbers.filter_map(|(line, start, end, kind)| {
-        let named = legend[kind].as_str()?;
+    let modifiers = legend["tokenModifiers"].as_array();
+    let tokens = numbers.filter_map(|(line, start, end, kind, bits)| {
+        let named = legend["tokenTypes"][kind].as_str()?;
         let (_, kind) = KINDS.iter().find(|(known, _)| *known == named)?;
+        // A bit for each modifier of the legend, in its order.
+        let kind = modified(kind, |name| {
+            let mut all = modifiers.into_iter().flatten().take(usize::BITS as usize);
+            all.position(|one| *one == name)
+                .is_some_and(|at| bits & (1 << at) != 0)
+        });
         let start = about.offset_at(line, start, utf8);
         let range = start..about.offset_at(line, end, utf8).max(start);
         Some(Token { range, kind })
@@ -178,8 +210,11 @@ mod tests {
     #[test]
     fn tokens_are_counted_from_the_one_before() {
         let about = Text::from("fn é() {}\n  one");
-        let legend = json!(["keyword", "unheard-of", "function"]);
-        let data = [0, 0, 2, 0, 0, 0, 3, 1, 2, 0, 1, 2, 3, 1, 0, 0, 0, 3, 2, 0];
+        let legend = json!({
+            "tokenTypes": ["keyword", "unheard-of", "function"],
+            "tokenModifiers": ["static", "defaultLibrary"],
+        });
+        let data = [0, 0, 2, 0, 0, 0, 3, 1, 2, 1, 1, 2, 3, 1, 0, 0, 0, 3, 2, 2];
         let data: Vec<Value> = data.iter().map(|&number| json!(number)).collect();
         let found = read(&data, &legend, &about, false);
         let found: Vec<_> = found
@@ -188,7 +223,21 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [(0..2, "keyword"), (3..5, "function"), (13..16, "function")]
+            [
+                (0..2, "keyword"),
+                (3..5, "function"),
+                (13..16, "function.builtin")
+            ]
+        );
+        let said = |all: &'static [&str]| move |name: &str| all.contains(&name);
+        assert_eq!(modified("variable", said(&["readonly"])), "constant");
+        assert_eq!(
+            modified("property", said(&["readonly", "defaultLibrary"])),
+            "constant.builtin"
+        );
+        assert_eq!(
+            modified("comment", said(&["documentation"])),
+            "comment.documentation"
         );
     }
 }

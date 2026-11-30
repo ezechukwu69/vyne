@@ -113,8 +113,9 @@ are under the theme's `syntax`, and `players.` ones under its first player.
 
 The terminal colours are kept as faces too, `terminal-background`,
 `terminal-foreground`, and `terminal-black` to `terminal-white` with their
-`terminal-bright-` forms, from Zed's `terminal.` names. Nothing in Vyne draws with them
-yet, nor with the faces of syntax, which wait for syntax highlighting.
+`terminal-bright-` forms, from Zed's `terminal.` names. The [output of a
+compilation](processes.md) is drawn in `terminal-black` to `terminal-white`, which bright
+colours use too, with `terminal-bold` for bold. The built-in themes give those nine.
 
 ## One face of your own
 

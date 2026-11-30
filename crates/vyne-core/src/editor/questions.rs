@@ -272,7 +272,7 @@ impl Editor {
 
     /// Runs a command with what it is told by other than the user, whose own doings
     /// are left as they were, as with a task's result.
-    fn tell(
+    pub(super) fn tell(
         &mut self,
         session: SessionId,
         command: &str,

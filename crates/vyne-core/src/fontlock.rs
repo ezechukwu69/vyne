@@ -10,8 +10,9 @@ use regex::{Regex, RegexBuilder};
 
 use crate::editor::{BufferMatch, RequestId};
 
-/// The most rules there may be.
-pub const LOCKS: usize = 100;
+/// The most rules there may be, Vyne's own for directory listings and compiling
+/// among them.
+pub const LOCKS: usize = 125;
 /// The longest pattern of a rule, in bytes.
 const PATTERN: usize = 1000;
 /// The most memory one pattern may be compiled into, in bytes.
@@ -23,6 +24,31 @@ const ASKED: usize = 200;
 const REMEMBERED: usize = 4 << 20;
 /// How many runs of a procedure in a row may fail before its rule is removed.
 const FAILURES: u8 = 3;
+
+/// The most lines [`regexp_lines`] finds.
+const FOUND: usize = 10_000;
+
+/// The lines of a text that one of some patterns fits, the first that does counting:
+/// for each the number of the line from zero, then what the first three groups of the
+/// pattern hold, empty for one that holds nothing.
+pub fn regexp_lines(patterns: &[String], text: &str) -> Result<Vec<Vec<String>>, String> {
+    let compiled = patterns.iter().map(|pattern| {
+        if pattern.len() > PATTERN {
+            return Err(format!("a pattern is longer than {PATTERN} bytes"));
+        }
+        let mut builder = RegexBuilder::new(pattern);
+        let built = builder.size_limit(COMPILED).build();
+        built.map_err(|error| error.to_string())
+    });
+    let compiled: Vec<Regex> = compiled.collect::<Result<_, _>>()?;
+    let lines = text.lines().enumerate();
+    let found = lines.filter_map(|(number, line)| {
+        let held = compiled.iter().find_map(|pattern| pattern.captures(line))?;
+        let group = |at| held.get(at).map_or("", |found| found.as_str()).to_owned();
+        Some(vec![number.to_string(), group(1), group(2), group(3)])
+    });
+    Ok(found.take(FOUND).collect())
+}
 
 /// Text in the buffers a rule is about, to be shown in a face.
 #[derive(Clone, Debug)]

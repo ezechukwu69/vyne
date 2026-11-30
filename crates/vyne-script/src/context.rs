@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::{Custom, SteelVal};
@@ -13,10 +14,10 @@ use vyne_core::diff;
 use vyne_core::markdown::{self, Rendered};
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
-    Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest,
-    PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting, TabAction, Text,
-    WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored, enclosing_pair, find_in,
-    fold_lines, word_motion,
+    Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, Program, PromptRequest,
+    PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting,
+    TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored,
+    enclosing_pair, find_in, fold_lines, word_motion,
 };
 use vyne_core::{Query, Severity};
 use vyne_syntax::Tree;
@@ -132,9 +133,12 @@ impl Context {
 
     pub(crate) fn show_buffer(self, name: String) -> Result<(), String> {
         self.with(|run| {
-            let made = run.actions.iter().any(
-                |action| matches!(action, Action::SetText { name: made, .. } if *made == name),
-            );
+            // Made by this command too, by the time it is shown.
+            let made = run.actions.iter().any(|action| match action {
+                Action::SetText { name: made, .. } => *made == name,
+                Action::StartProcess(program) => program.buffer == name,
+                _ => false,
+            });
             if !made && !run.call.buffers.contains(&name) {
                 return Err(format!("there is no buffer named {name}"));
             }
@@ -1247,6 +1251,61 @@ impl Context {
 
     pub(crate) fn show_markdown_at_cursor(self, markdown: String) -> Result<(), String> {
         self.act(Action::ShowAtCursor(markdown))
+    }
+
+    pub(crate) fn start_process(
+        self,
+        buffer: String,
+        command: Vec<String>,
+        directory: String,
+        then: String,
+        follow: bool,
+    ) -> Result<(), String> {
+        if buffer.is_empty() {
+            return Err("a process needs a buffer to write into".to_owned());
+        }
+        if command.is_empty() {
+            return Err("a process needs a program to run".to_owned());
+        }
+        let directory = PathBuf::from(directory);
+        if !directory.is_absolute() {
+            let given = directory.display();
+            return Err(format!("{given} is not a full path"));
+        }
+        self.act(Action::StartProcess(Program {
+            buffer,
+            command,
+            directory,
+            then,
+            follow,
+        }))
+    }
+
+    pub(crate) fn signal_process(self, buffer: String, signal: String) -> Result<(), String> {
+        if !SIGNALS.contains(&signal.as_str()) {
+            let known = SIGNALS.join(", ");
+            return Err(format!("{signal} is not one of the signals {known}"));
+        }
+        let signal = Some(signal);
+        self.act(Action::SignalProcess { buffer, signal })
+    }
+
+    pub(crate) fn kill_process(self, buffer: String) -> Result<(), String> {
+        let signal = None;
+        self.act(Action::SignalProcess { buffer, signal })
+    }
+
+    pub(crate) fn tell_servers_of_files(self, changes: Vec<Vec<String>>) -> Result<(), String> {
+        let path = |said: &String| (!said.is_empty()).then(|| PathBuf::from(said));
+        let changes = changes.iter().map(|change| match change.as_slice() {
+            [was, is] => Ok((path(was), path(is))),
+            _ => Err("a change is a list of the path that was and the path that is".to_owned()),
+        });
+        let changes: Vec<_> = changes.collect::<Result<_, _>>()?;
+        match changes.is_empty() {
+            true => Ok(()),
+            false => self.act(Action::FilesChanged(changes)),
+        }
     }
 
     pub(crate) fn restart_language_servers(self) -> Result<(), String> {

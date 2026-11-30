@@ -474,6 +474,7 @@
 
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)
+  (tell-servers-of-files! cx (take-file-changes))
   (define done (list-ref data 1))
   (define outcomes (%dired-cut (drop data 5) 2))
   (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))
@@ -795,6 +796,18 @@
             "number changes"
             "Make changes to the files of a listing, as check-file-changes describes them, and return a list of each name and what went wrong with it, empty if nothing did. Deleting is for good, and removes a directory with everything in it. Nothing is written over. Only the latest listing of a directory can be applied, and only once; no changes do nothing. It changes the disk: call it in a task (see start-task!)."
             "(apply-file-changes (car (list-directory \"/\")) (list))")
+
+(%document! "take-file-changes"
+            "files"
+            ""
+            "Return what apply-file-changes has done to files since this was last asked, as lists of the path that was, empty for a new file, and the path that is, empty for a deleted one. Give them to tell-servers-of-files! so that language servers hear of them."
+            "(take-file-changes)")
+
+(%document! "regexp-lines"
+            "editing"
+            "patterns text"
+            "Return the lines of a text that one of some regular expressions fits, the first in the list that does counting: for each a list of the line's number from zero, then what the expression's first three groups hold, each empty if it holds nothing. All are strings. At most ten thousand lines are returned."
+            "(regexp-lines (list \"^([a-z]+)=([0-9]+)\") \"a=1\\nb\\nc=3\")")
 
 (%document! "changed-lines"
             "editing"

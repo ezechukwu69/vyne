@@ -310,3 +310,17 @@ Example:
 ```scheme
 (when (language-server-buffer? cx) (show-signature! cx))
 ```
+
+## `tell-servers-of-files!`
+
+```scheme
+(tell-servers-of-files! cx changes)
+```
+
+After the command ends, tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.
+
+Example:
+
+```scheme
+(tell-servers-of-files! cx (take-file-changes))
+```

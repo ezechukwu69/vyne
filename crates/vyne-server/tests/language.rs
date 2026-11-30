@@ -2312,3 +2312,35 @@ fn a_servers_hints_are_written_at_the_ends_of_lines_once_wanted() {
     a.run("M-x t o g g l e - i n l a y - h i n t s RET");
     a.until(|client| written(client).is_empty());
 }
+
+#[test]
+fn a_server_hears_of_files_deleted_in_a_listing() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "let one = 1;\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let asked = fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "workspace": { "fileOperations": { "didDelete": { "filters": [] } } },
+    }));
+    let told = &asked["capabilities"]["workspace"]["fileOperations"];
+    assert_eq!(told["didRename"], true);
+    fake.expect("textDocument/didOpen");
+    a.run("C-x d RET");
+    a.until(|client| client.window().lines.len() > 2);
+    // Down to the second name, which is a.rs.
+    a.run("C-n C-n D");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("y e s RET");
+    let heard = fake.expect_request("workspace/didDeleteFiles");
+    let uri = format!("file://{path}");
+    assert_eq!(heard["params"]["files"], json!([{ "uri": uri }]));
+}

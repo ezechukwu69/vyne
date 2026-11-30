@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vyne_core::{
-    BufferId, Event, FileEdit, FileOperation, Rewriting, ServerEdit, ServerOffer, SessionId,
-    TextEdit, Version, expand_snippet,
+    BufferId, Event, FileChange, FileEdit, FileOperation, Rewriting, ServerEdit, ServerOffer,
+    SessionId, TextEdit, Version, expand_snippet,
 };
 
 use super::{Client, Document, Out, SHUTDOWN, ask, lens, text};
@@ -201,9 +201,54 @@ pub(super) fn announce(workspace: &mut Value) {
         // What was done to files before one that fails stays done.
         "failureHandling": "abort",
     });
+    let told = json!({ "didCreate": true, "didRename": true, "didDelete": true });
+    workspace["fileOperations"] = told;
+}
+
+/// What is said of changes to files under a root: for each notice, by the name of
+/// the ability that asks for it, the files it names.
+fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Vec<Value>); 3] {
+    let (mut made, mut renamed, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    for (was, is) in changes {
+        let mut either = [was, is].into_iter().flatten();
+        if !either.any(|path| path.starts_with(root)) {
+            continue;
+        }
+        let uri = |path: &PathBuf| text::uri(path);
+        match (was, is) {
+            (Some(was), Some(is)) => {
+                renamed.push(json!({ "oldUri": uri(was), "newUri": uri(is) }));
+            }
+            (None, Some(is)) => made.push(json!({ "uri": uri(is) })),
+            (Some(was), None) => deleted.push(json!({ "uri": uri(was) })),
+            (None, None) => {}
+        }
+    }
+    [
+        ("didCreate", made),
+        ("didRename", renamed),
+        ("didDelete", deleted),
+    ]
 }
 
 impl Client {
+    /// Tells the server what was done to files under its root, as far as it asks to
+    /// hear of it.
+    // shortcut: the filters a server registers are not read, so it hears of every
+    // such file and drops those it has no use for; match them if one is troubled.
+    pub(super) fn files_changed(&mut self, changes: &[FileChange]) {
+        let (Some(link), Some(_)) = (&mut self.link, &self.abilities) else {
+            return;
+        };
+        for (method, files) in notices(&self.root, changes) {
+            let offered = &self.offers["workspace"]["fileOperations"];
+            if offered[method].is_object() && !files.is_empty() {
+                let method = format!("workspace/{method}Files");
+                link.notify(&method, json!({ "files": files }));
+            }
+        }
+    }
+
     fn asker(
         &mut self,
         session: SessionId,

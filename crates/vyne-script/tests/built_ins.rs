@@ -211,6 +211,12 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "There is no other window to move the tab to",
             // And in the only workspace.
             "This is the only workspace",
+            // Nothing has been compiled, and the buffer is not the output of it.
+            "Nothing has been compiled yet",
+            "No process is running in *compilation*",
+            "No more errors",
+            "No errors before this one",
+            "This is for the output in *compilation*",
             // And no snippet being filled in.
             "No snippet is being filled in",
             // And has no language server.

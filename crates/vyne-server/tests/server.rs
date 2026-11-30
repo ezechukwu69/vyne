@@ -1580,7 +1580,7 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
     fs::write(&file, &line).unwrap();
     // Enough rules that find nothing to use up what one view may look through, and
     // then one more.
-    // Vyne has five of its own, for directory listings.
+    // Vyne has some of its own too, none of them for this buffer.
     let idle: String = (0..93)
         .map(|n| format!("(font-lock! \"idle{n}\" (list \"any\") \"z\" \"key\")"))
         .collect();

@@ -476,6 +476,10 @@ pub enum FileOperation {
     },
 }
 
+/// A change made to a file: the path that was, none for a new file, and the path
+/// that is, none for one deleted.
+pub type FileChange = (Option<PathBuf>, Option<PathBuf>);
+
 /// What came of a [`FileOperation`] that did not fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operated {
@@ -551,6 +555,8 @@ pub enum DocumentJob {
     /// It is no longer a document. A buffer that is killed is only said to be
     /// [`crate::Effect::Closed`].
     Close { buffer: BufferId },
+    /// Files have been made, renamed or deleted from within Vyne.
+    FilesChanged(Vec<FileChange>),
     /// Stop the servers of this document, and start them again.
     Restart { buffer: BufferId },
     /// Ask a server about a place in a document, in the text of this version. The
