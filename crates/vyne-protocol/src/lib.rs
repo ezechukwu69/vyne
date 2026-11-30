@@ -13,8 +13,9 @@ pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
 pub use message::{
     Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, FLOAT, Face,
     Hello, Highlight, KeyHint, Line, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node,
-    Position, Prompt, RIGHT, Request, SHARE, SPLIT, Search, Selected, ServerMessage, Style,
-    TextWindow, Theme, Value, View,
+    Note, Popup, PopupRow, Position, Prompt, RIGHT, Request, SHARE, SPLIT, Search, Segment,
+    Selected, ServerMessage, Sign, Stretch, Style, TAB_LINE, TAB_ROWS, Tab, TextWindow, Theme,
+    Value, View, Within, Workspace,
 };
 
 /// The version of the protocol. A server serves only clients of its version.

@@ -16,6 +16,20 @@ Example:
 (search-regexp cx (buffer-id cx (buffer-name cx)) "[0-9]+" 0)
 ```
 
+## `search-regexp-backward`
+
+```scheme
+(search-regexp-backward cx id pattern before)
+```
+
+As search-regexp, for the last stretch that begins before a position.
+
+Example:
+
+```scheme
+(search-regexp-backward cx (buffer-id cx (buffer-name cx)) "[0-9]+" (buffer-size cx))
+```
+
 ## `search-text`
 
 ```scheme

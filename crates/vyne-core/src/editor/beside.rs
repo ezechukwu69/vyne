@@ -13,7 +13,8 @@ use crate::history::Author;
 use crate::modes::{
     BESIDE, CURSOR_MOVED_HOOK, DueHook, IDLE_HOOK, POST_COMMAND_HOOK, TEXT_CHANGED_HOOK,
 };
-use crate::script::{ScriptCall, ScriptOutcome, Ticket};
+use crate::script::{Action, ScriptCall, ScriptOutcome, Ticket};
+use crate::status::STATUS_HOOK;
 
 /// How many runs in a row may fail before a hook is switched off.
 const FAILURES: u8 = 3;
@@ -86,6 +87,13 @@ impl Editor {
 
     /// Owes the idle hook to every session whose user has done something since the
     /// pause before.
+    pub(super) fn owe_status(&mut self, session: SessionId) {
+        if let Some(state) = self.sessions.get(&session) {
+            let buffer = state.window.buffer;
+            self.owe_beside(session, STATUS_HOOK, buffer, Vec::new());
+        }
+    }
+
     pub(super) fn paused(&mut self) {
         let typed: Vec<(SessionId, BufferId)> = self
             .sessions
@@ -96,6 +104,7 @@ impl Editor {
             .collect();
         for (session, buffer) in typed {
             self.owe_beside(session, IDLE_HOOK, buffer, Vec::new());
+            self.owe_beside(session, STATUS_HOOK, buffer, Vec::new());
         }
     }
 
@@ -141,6 +150,8 @@ impl Editor {
                 path: open.path.clone(),
                 format: open.buffer.format(),
                 snapshot,
+                tree: open.tree().cloned(),
+                folds: state.window.folds_of(open),
                 selection: selection.clone(),
                 buffers: self
                     .buffers
@@ -150,6 +161,7 @@ impl Editor {
                 commands,
                 others,
                 keymaps: Arc::clone(&self.keymaps),
+                keys: crate::script::KeyLog::default(),
                 code: None,
                 hooks: vec![DueHook {
                     name: hook.to_owned(),
@@ -169,6 +181,18 @@ impl Editor {
                 rows: state.window.rows,
                 windows: self.window_states(session),
                 locals: super::owned(self.locals.of(open)),
+                workspaces: self.workspace_states(session),
+                diagnostics: self
+                    .diagnostics(buffer)
+                    .into_iter()
+                    .map(std::borrow::Cow::into_owned)
+                    .collect(),
+                lenses: self
+                    .lenses(buffer)
+                    .into_iter()
+                    .map(std::borrow::Cow::into_owned)
+                    .collect(),
+                served: self.languages.is_document(buffer),
             };
             if let Some(entry) = self.beside.get_mut(&(hook, session)) {
                 entry.running = Some((ticket, buffer, base));
@@ -178,7 +202,8 @@ impl Editor {
     }
 
     /// Takes in what a run beside typing came to, if the ticket is one's. Only its
-    /// edits and messages are kept, the edits only if the text is as it read it.
+    /// edits, messages and segments of the status line are kept, the edits only if the
+    /// text is as it read it.
     pub(super) fn beside_done(
         &mut self,
         ticket: Ticket,
@@ -198,7 +223,8 @@ impl Editor {
                 for text in outcome.messages.clone() {
                     effects.push(Effect::Message { session, text });
                 }
-                if outcome.actions.is_empty() {
+                let segments = |action| matches!(action, &Action::SetSegment { .. });
+                if outcome.actions.iter().all(segments) {
                     None
                 } else {
                     Some("it asked for what only a command may".to_owned())
@@ -224,6 +250,11 @@ impl Editor {
         let Some(open) = self.buffers.get_mut(&buffer) else {
             return true;
         };
+        for action in &outcome.actions {
+            if let Action::SetSegment { name, text } = action {
+                open.set_segment(name, text);
+            }
+        }
         // The text has moved on, or is not the user's to change.
         if outcome.changes.is_empty() || open.read_only || open.buffer.version() != base {
             return true;

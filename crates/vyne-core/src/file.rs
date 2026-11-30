@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::format::FileFormat;
+use crate::style::Setting;
 use crate::text::Text;
 
 /// Identifies a file's contents, so that a change made by another program can be
@@ -35,6 +36,8 @@ pub struct Loaded {
     pub file: Option<LoadedFile>,
     /// A copy of this file's text that an earlier run kept because it was not saved.
     pub recovery: Option<Text>,
+    /// The settings `.editorconfig` files give it.
+    pub settings: Vec<(String, Setting)>,
 }
 
 /// What is at a path that is to be written to.
@@ -115,6 +118,20 @@ pub fn age_text(since: Duration) -> String {
     };
     let s = if count == 1 { "" } else { "s" };
     format!("{count} {unit}{s} ago")
+}
+
+/// Where Vyne keeps what is its own to keep: `VYNE_STATE_DIR`, else `vyne` under
+/// `XDG_STATE_HOME`, else under the home directory. `None` without any.
+pub fn state_directory() -> Option<PathBuf> {
+    // A relative path would depend on where the program happened to be started.
+    let set = |name| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    set("VYNE_STATE_DIR")
+        .or_else(|| Some(set("XDG_STATE_HOME")?.join("vyne")))
+        .or_else(|| Some(set("HOME")?.join(".local/state/vyne")))
 }
 
 #[cfg(test)]

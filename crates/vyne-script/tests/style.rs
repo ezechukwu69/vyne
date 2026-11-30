@@ -10,10 +10,18 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 3] = [
+const ADDED: [(&str, &str); 11] = [
+    ("diff-heading", "surface"),
+    ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
     (MATCH_FACE, "merge-ours"),
     ("link", "info"),
+    ("code-lens", "comment"),
+    ("inlay-hint", "comment"),
+    ("diagnostic-error", "error"),
+    ("diagnostic-warning", "warning"),
+    ("diagnostic-info", "info"),
+    ("diagnostic-unused", "comment"),
 ];
 
 const DESIGN: &str = include_str!("../../../docs/design/design-scheme.md");
@@ -62,6 +70,8 @@ fn the_themes_are_the_colours_of_the_design() {
         "current-line",
         "selection",
         "cursor",
+        "diff-heading",
+        "symbol-highlight",
         "diff-added",
         "diff-removed",
         "diff-added-word",
@@ -76,8 +86,10 @@ fn the_themes_are_the_colours_of_the_design() {
         (DARK_THEME, 0, "vyne-night", true),
         (LIGHT_THEME, 1, "vyne-day", false),
     ] {
-        let theme = chosen(&server, setting);
+        let mut theme = chosen(&server, setting);
         assert_eq!((theme.name.as_str(), theme.dark), (name, dark));
+        // These give no colour: they are the weight and slant of what Markdown marks.
+        theme.faces.retain(|name, _| !name.starts_with("markdown-"));
         let ours: BTreeMap<&str, u32> = theme
             .faces
             .iter()
@@ -95,8 +107,10 @@ fn the_themes_are_the_colours_of_the_design() {
             assert_eq!(face.background.is_some(), is_behind, "{face_name}");
             assert_eq!(face.bold, face_name == "mention", "{face_name}");
             // What colour alone must not be all that tells.
-            let underlined =
-                face_name.ends_with("-word") || face_name == SEARCH_FACE || face_name == "link";
+            let underlined = face_name.ends_with("-word")
+                || face_name.starts_with("diagnostic-")
+                || face_name == SEARCH_FACE
+                || face_name == "link";
             assert_eq!(face.underline, underlined, "{face_name}");
             assert!(!face.italic, "{face_name}");
         }
@@ -218,9 +232,24 @@ fn a_script_can_define_themes_and_change_settings() {
         underline: true,
         ..Face::default()
     };
+    // Beside them are the looks of faces that themes need not give.
+    let strong = Face {
+        bold: true,
+        ..Face::default()
+    };
+    let emphasis = Face {
+        italic: true,
+        ..Face::default()
+    };
     assert_eq!(
         theme.faces,
-        BTreeMap::from([("text".to_owned(), text), ("bg".to_owned(), bg)])
+        BTreeMap::from([
+            ("text".to_owned(), text),
+            ("bg".to_owned(), bg),
+            ("markdown-emphasis".to_owned(), emphasis),
+            ("markdown-heading".to_owned(), strong),
+            ("markdown-strong".to_owned(), strong),
+        ])
     );
     let setting = |s: &Server, name: &str| s.editor.style().setting(name).cloned();
     assert_eq!(setting(&s, "font-size"), Some(Setting::Integer(18)));
@@ -238,7 +267,8 @@ fn a_script_can_define_themes_and_change_settings() {
     // Replacing a theme replaces all of it.
     s.eval(r#"(define-theme "mine" "dark" (list))"#).unwrap();
     let theme = chosen(&s, LIGHT_THEME);
-    assert!(theme.dark && theme.faces.is_empty());
+    let mut given = theme.faces.keys();
+    assert!(theme.dark && given.all(|name| name.starts_with("markdown-")));
 }
 
 #[test]
@@ -632,4 +662,28 @@ fn a_zed_theme_becomes_code_that_defines_it() {
     s.eval(&written).unwrap();
     s.eval("(unless (member \"dark-error-1\" (theme-names)) (error \"not there\"))")
         .unwrap();
+}
+
+#[test]
+fn indent_guides_are_turned_on_and_off_in_one_buffer() {
+    let mut s = Server::new();
+    s.command(
+        "tell",
+        "C-t",
+        "(message! cx (number->string (buffer-setting cx 'indent-guides)))",
+    );
+    let toggled = |s: &mut Server| {
+        s.run("M-x t o g g l e - i n d e n t - g u i d e s RET");
+        s.heard();
+        s.run("C-t");
+        s.heard()
+    };
+    // None are set, so they are one step of indentation apart.
+    assert_eq!(toggled(&mut s), ["4"]);
+    assert_eq!(toggled(&mut s), ["0"]);
+    s.eval("(set-setting! \"indent-guides\" 2)").unwrap();
+    // They come back as they were, and the setting is left as it is.
+    assert_eq!(toggled(&mut s), ["4"]);
+    let set = s.editor.style().setting("indent-guides").cloned();
+    assert_eq!(set, Some(Setting::Integer(2)));
 }

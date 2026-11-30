@@ -9,7 +9,9 @@ mod buffer;
 mod change;
 mod command;
 mod commands;
+pub mod diff;
 mod editor;
+mod editorconfig;
 mod file;
 mod fontlock;
 mod format;
@@ -19,15 +21,22 @@ mod isearch;
 mod key;
 mod keymap;
 mod kill;
+mod language;
 mod local;
+pub mod markdown;
 mod modes;
+mod pairs;
 mod prompt;
 mod scan;
 mod script;
 mod search;
 mod selection;
+mod snippet;
+mod status;
 mod style;
+mod syntax;
 mod text;
+mod vim;
 mod wrap;
 
 pub use argument::{ARGUMENT_KEYS, Argument};
@@ -45,8 +54,16 @@ pub use editor::{
     WindowId, WindowState, as_stored,
 };
 pub use editor::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
+pub use editor::{COMPLETION_KEYS, Completions};
+pub use editor::{
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
+    Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
+};
+pub use editor::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
+pub use editorconfig::{editorconfig, editorconfig_root};
 pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, size_text,
+    state_directory,
 };
 pub use fontlock::{LOCKS, Lock, LockChange, Locks};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
@@ -55,6 +72,12 @@ pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
+pub use language::{
+    Answer, CompletionItem, Diagnostic, DocumentJob, FileEdit, FileOperation, Forward, InlayHint,
+    LANGUAGE_SERVERS_SETTING, LanguageServer, Lens, Location, Operated, ProjectSymbol, Query,
+    Rewriting, SERVER_FEATURES, ServerEdit, ServerOffer, ServerSetting, ServerSymbol, Severity,
+    SignatureHelp, TextEdit, Token,
+};
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{
     BEFORE_SAVE_HOOK, BUFFER_KILLED_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, CURSOR_MOVED_HOOK,
@@ -64,21 +87,27 @@ pub use modes::{
 };
 pub use prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, MATCHING_SETTING, MINIBUFFER,
-    MatchStyle, Matching, Prompt, PromptRequest, PromptSnapshot,
+    MatchStyle, Matching, Prompt, PromptRequest, PromptSnapshot, match_texts,
 };
 pub use scan::{
     Case, Counted, Direction, MATCHES, Matcher, PatternError, Place, QUERY_BYTES, REACH, Scan,
     Syntax, Tally, count, scan,
 };
 pub use script::{
-    Action, Binding, BufferState, Definition, Menu, MenuEntry, Offered, Previous, Runs, ScriptCall,
-    ScriptOutcome, Ticket,
+    Action, Binding, BufferState, Definition, KeyLog, Menu, MenuEntry, Offered, Previous, Runs,
+    ScriptCall, ScriptOutcome, Ticket,
 };
 pub use search::{
     MARKED, MATCH_FACE, SEARCH_FACE, SEARCH_KEYS, SEARCHES, SearchJob, SearchReport, SearchStatus,
     find_in,
 };
 pub use selection::{Selection, SelectionRange};
+pub use snippet::expand_snippet;
+pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
+pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;
-pub use wrap::{Rows, WRAP_SETTING, WRAPPED_BYTES};
+pub use vim::{WordMotion, enclosing_pair, word_motion};
+/// The syntax of a text, as [`ParseJob::run`] makes it.
+pub use vyne_syntax::Tree;
+pub use wrap::{Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES, columns};

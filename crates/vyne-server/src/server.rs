@@ -14,21 +14,24 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Answered, Editor, Effect, Event, Expect, FileFormat, Found, Key, Loaded, LoadedFile, RequestId,
-    SearchJob, SearchReport, SessionId, Setting, Snapshot, WindowId, WriteError, decode, encode,
+    Answered, BufferId, Editor, Effect, Event, Expect, FileFormat, FileOperation, Found, Key,
+    Loaded, LoadedFile, ParseJob, RequestId, SearchJob, SearchReport, SessionId, Setting, Snapshot,
+    StoredWorkspace, WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
-    ServerMessage, VERSION, View, read_frame, write_frame,
+    ServerMessage, TAB_LINE, VERSION, View, read_frame, write_frame,
 };
 use vyne_script::Runtime;
 
 use crate::files::{Cancel, DirectoryStamp, FileStore, LocalFiles};
 use crate::history;
+use crate::lsp::{Heard, LocalSpawn, Out, Servers, Spawn};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::recovery::{Copies, Recovery};
 use crate::view::{Wanted, fit, style, view};
+use crate::workspaces;
 
 /// Whom every connection acts for. The socket lets in only the server's owner.
 const OWNER: u64 = 1;
@@ -88,6 +91,11 @@ pub struct Options {
     /// The file that keeps the arguments saved as menus' defaults. Without it they
     /// last as long as the server.
     pub defaults: Option<PathBuf>,
+    /// The file that keeps workspaces between runs, if the setting
+    /// `save-workspaces` is on. Without it none are kept.
+    pub workspaces: Option<PathBuf>,
+    /// Runs the processes of language servers.
+    pub spawn: Arc<dyn Spawn>,
     /// Stops the server when the last client with a session leaves, unless the
     /// setting `keep-server-running` is on at that moment.
     pub quit_when_alone: bool,
@@ -111,6 +119,8 @@ impl Default for Options {
             recovery: None,
             history: None,
             defaults: None,
+            workspaces: None,
+            spawn: Arc::new(LocalSpawn),
             quit_when_alone: false,
             leaving: None,
         }
@@ -123,6 +133,8 @@ type ConnectionId = u64;
 enum Input {
     /// From the script runtime and the workers.
     Event(Event),
+    /// From a language server, or about one.
+    Language(Heard),
     Connected(ConnectionId, Box<Connection>),
     /// The watched directories as they are now.
     Looked(Vec<(PathBuf, Option<DirectoryStamp>)>),
@@ -374,7 +386,28 @@ impl Server {
             let result = history::read(path).map_err(|error| error.to_string());
             let _ = inputs.send(Input::Event(Event::DefaultsLoaded { result }));
         }
-        let core = Core::new(options, runtime, inputs.clone())?;
+        let mut kept = Vec::new();
+        if let Some(path) = &options.workspaces {
+            match workspaces::read(path) {
+                Ok(stored) => {
+                    kept.clone_from(&stored);
+                    // Before any client, so that the first finds them.
+                    let _ = inputs.send(Input::Event(Event::RestoreWorkspaces { stored }));
+                }
+                Err(error) => {
+                    let text = format!(
+                        "cannot read the workspaces in {}, which are left as they are: {error}",
+                        path.display()
+                    );
+                    eprintln!("vyne: {text}");
+                    let _ = inputs.send(Input::Event(Event::Notice { text }));
+                    // So that what could not be read is not written over.
+                    options.workspaces = None;
+                }
+            }
+        }
+        let mut core = Core::new(options, runtime, inputs.clone())?;
+        core.kept = kept;
         let core = thread::Builder::new()
             .name("vyne-core".to_owned())
             .spawn(move || core.run(&receiver))?;
@@ -430,12 +463,18 @@ struct Core {
     readers: Pool,
     writers: Pool,
     copiers: Pool,
+    parsers: Pool,
+    languages: Servers,
     /// Where copies of unsaved text go, and how often.
     copies: Option<Arc<Copies>>,
     /// The file that keeps answers between runs.
     history: Option<PathBuf>,
     /// The file that keeps menus' defaults.
     defaults: Option<PathBuf>,
+    /// The file that keeps workspaces.
+    workspaces: Option<PathBuf>,
+    /// What it holds.
+    kept: Vec<StoredWorkspace>,
     every: Option<Duration>,
     /// The reads under way.
     reads: BTreeMap<RequestId, Cancel>,
@@ -471,8 +510,14 @@ impl Core {
         if let Some(home) = &options.home {
             editor.set_home(home);
         }
+        let report = inputs.clone();
+        let hear = Arc::new(move |heard| {
+            let _ = report.send(Input::Language(heard));
+        });
+        let languages = Servers::new(options.spawn, hear)?;
         Ok(Self {
             editor,
+            languages,
             runtime,
             files: options.files,
             readers: Pool::new("read", options.readers)?,
@@ -480,6 +525,8 @@ impl Core {
             // One thread, so that what is done to a copy is done in order, and apart
             // from the writers, so that copying never holds up saving.
             copiers: Pool::new("copy", 1)?,
+            // Two, so that one large text does not hold up every other.
+            parsers: Pool::new("parse", 2)?,
             every: {
                 let recovery = options.recovery.as_ref().map(|r| r.every);
                 // The history is written as often, copies of text or not.
@@ -488,6 +535,8 @@ impl Core {
             },
             history: options.history,
             defaults: options.defaults,
+            workspaces: options.workspaces,
+            kept: Vec::new(),
             copies: options
                 .recovery
                 .map(|recovery| Arc::new(Copies::new(recovery.directory))),
@@ -515,7 +564,9 @@ impl Core {
         while !self.stopping {
             let watch = self.runtime.hooks_running().then(|| Instant::now() + WATCH);
             let look = self.look.filter(|_| !self.looking);
-            let first = match [due, pause, watch, look].into_iter().flatten().min() {
+            let told = self.languages.deadline();
+            let wakes = [due, pause, watch, look, told];
+            let first = match wakes.into_iter().flatten().min() {
                 Some(wake) => inputs.recv_timeout(wake.saturating_duration_since(Instant::now())),
                 None => inputs.recv().map_err(RecvTimeoutError::from),
             };
@@ -547,10 +598,16 @@ impl Core {
             if pause.is_some_and(|at| Instant::now() >= at) && !self.stopping {
                 pause = None;
                 self.handle(Event::Paused);
+                self.keep_workspaces();
             }
             let due_now = |at| Instant::now() >= at;
             if !self.looking && self.look.is_some_and(due_now) && !self.stopping {
                 self.look_at_directories();
+            }
+            let now = Instant::now();
+            if self.languages.deadline().is_some_and(|at| at <= now) && !self.stopping {
+                let out = self.languages.tick(now);
+                self.language_said(out);
             }
             self.runtime.stop_overdue(OVERRUN);
             // After the whole batch, so that a client taking another's place counts.
@@ -584,6 +641,10 @@ impl Core {
                 self.handle(event);
             }
             Input::Looked(found) => self.looked(found),
+            Input::Language(heard) => {
+                let out = self.languages.heard(heard);
+                self.language_said(out);
+            }
             Input::Connected(id, connection) => {
                 self.connections.insert(id, *connection);
             }
@@ -709,6 +770,25 @@ impl Core {
                 session,
                 window: WindowId(window),
             }),
+            Request::Lens { window, line } => Ok(Event::Lens {
+                session,
+                window: WindowId(window),
+                line,
+            }),
+            Request::Tab {
+                window,
+                buffer,
+                close,
+            } => Ok(Event::Tab {
+                session,
+                window: WindowId(window),
+                buffer: BufferId(buffer),
+                close,
+            }),
+            Request::SwitchWorkspace { workspace } => Ok(Event::SwitchWorkspace {
+                session,
+                workspace: WorkspaceId(workspace),
+            }),
             Request::Choose { number, text } => Ok(Event::Choose {
                 session,
                 number: usize::try_from(number).unwrap_or(usize::MAX),
@@ -759,6 +839,7 @@ impl Core {
                 session: SessionId(session),
                 splits,
                 floats: draws.is_some_and(|found| found.capabilities.draws(FLOAT, 1)),
+                tabs: draws.is_some_and(|found| found.capabilities.draws(TAB_LINE, 1)),
                 clipboard: draws.is_some_and(|found| found.capabilities.clipboard),
             });
         }
@@ -854,6 +935,29 @@ impl Core {
         }
     }
 
+    fn language_said(&mut self, out: Vec<Out>) {
+        for said in out {
+            match said {
+                Out::Event(event) => self.handle(event),
+                Out::Say(text) => self.tell_all(text),
+                Out::Refused(text) => {
+                    self.handle(Event::ServerLog { text: text.clone() });
+                    self.tell_all(text);
+                }
+            }
+        }
+    }
+
+    fn tell_all(&self, text: String) {
+        eprintln!("vyne: {text}");
+        for connection in self.connections.values() {
+            if connection.session.is_some_and(|session| session != 0) {
+                let message = ServerMessage::Message { text: text.clone() };
+                connection.outbox.push(message);
+            }
+        }
+    }
+
     fn carry_out(&mut self, effect: Effect) {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
@@ -862,6 +966,7 @@ impl Core {
             Effect::Watch => self.look = Some(Instant::now()),
             Effect::FindFile { request, path } => self.find(request, path),
             Effect::Search(job) => self.search(*job),
+            Effect::Parse(job) => self.parse(*job),
             Effect::CancelSearch { request } => {
                 if let Some(cancel) = self.searches.remove(&request) {
                     cancel.cancel();
@@ -879,6 +984,10 @@ impl Core {
                 format,
                 expect,
             } => self.write(request, path, snapshot, format, expect),
+            Effect::OperateFiles {
+                request,
+                operations,
+            } => self.operate(request, operations),
             Effect::AutoSave {
                 request,
                 path,
@@ -943,14 +1052,37 @@ impl Core {
                 source,
                 input,
             } => self.runtime.complete(request, source, input),
+            Effect::CompleteWord {
+                request,
+                word,
+                mode,
+            } => self.runtime.complete_word(request, word, mode),
             Effect::EndSource { source, pending } => self.runtime.end_source(source, pending),
             Effect::LoadHistory => self.load_history(),
             Effect::KeepHistory { answers } => self.keep_history(answers),
             Effect::RestoreAnswers { answers } => self.runtime.restore_answers(answers),
             Effect::KeepDefaults { session, defaults } => self.keep_defaults(session, defaults),
             Effect::RestoreDefaults { defaults } => self.runtime.restore_defaults(defaults),
-            // Views are taken from the editor's state.
-            Effect::Opened { .. } | Effect::Changed { .. } | Effect::Closed { .. } => {}
+            Effect::Document(job) => {
+                // Opening and restarting say only what went wrong.
+                let out = self.languages.job(*job);
+                self.language_said(out);
+            }
+            // Views are taken from the editor's state, and language servers are told
+            // of the documents they have.
+            Effect::Opened { .. } => {}
+            Effect::Changed { buffer, applied } => {
+                if !self.languages.changed(buffer, &applied) {
+                    eprintln!(
+                        "vyne: a language server's copy of buffer {} was lost",
+                        buffer.0
+                    );
+                    // Said through the queue, since the editor is handling an event.
+                    let event = Event::ReopenDocument { buffer };
+                    let _ = self.inputs.send(Input::Event(event));
+                }
+            }
+            Effect::Closed { buffer } => self.languages.closed(buffer),
             Effect::EditRejected { buffer, error } => {
                 eprintln!("vyne: an edit of buffer {} was refused: {error}", buffer.0);
             }
@@ -1113,6 +1245,26 @@ impl Core {
         });
     }
 
+    /// Creates, renames and deletes files in order, on the thread that writes them,
+    /// until one cannot be.
+    fn operate(&mut self, request: RequestId, operations: Vec<FileOperation>) {
+        let files = Arc::clone(&self.files);
+        let inputs = self.inputs.clone();
+        self.writers.submit(move || {
+            let mut done = Vec::new();
+            let failed = operations.iter().find_map(|operation| {
+                let came = guarded(|| files.operate(operation));
+                let came = came.unwrap_or_else(|| Err("it failed unexpectedly".to_owned()));
+                came.map(|came| done.push(came)).err()
+            });
+            let _ = inputs.send(Input::Event(Event::FilesOperated {
+                request,
+                done,
+                failed,
+            }));
+        });
+    }
+
     /// Gives a search's job to its session's thread for it.
     fn search(&mut self, job: SearchJob) {
         let (session, request) = (job.session, job.request);
@@ -1154,6 +1306,18 @@ impl Core {
                     report,
                 }));
             }
+        });
+    }
+
+    fn parse(&mut self, job: ParseJob) {
+        let inputs = self.inputs.clone();
+        self.parsers.submit(move || {
+            // Answered even if it fails badly, so that the next is asked for.
+            let _ = inputs.send(Input::Event(Event::Parsed {
+                request: job.request,
+                buffer: job.buffer,
+                tree: guarded(|| job.run()).flatten(),
+            }));
         });
     }
 
@@ -1233,6 +1397,29 @@ impl Core {
         });
     }
 
+    /// Writes the workspaces to their file, if they are not what it holds.
+    fn keep_workspaces(&mut self) {
+        let Some(file) = self.workspaces.clone() else {
+            return;
+        };
+        let Some(now) = self.editor.stored_workspaces() else {
+            return;
+        };
+        if now == self.kept {
+            return;
+        }
+        self.kept.clone_from(&now);
+        self.copiers.submit(move || {
+            let written = guarded(|| workspaces::write(&file, &now));
+            if let Some(Err(error)) = written {
+                eprintln!(
+                    "vyne: cannot keep the workspaces in {}: {error}",
+                    file.display()
+                );
+            }
+        });
+    }
+
     /// Sends each client its view, if it is not what the client has.
     fn show(&mut self) {
         // The lines in sight that font lock procedures have not been asked about.
@@ -1258,9 +1445,15 @@ impl Core {
                 session: SessionId(session),
             });
         }
+        // Files held back for language servers are written as they are.
+        let out = self.languages.release_saves();
+        self.language_said(out);
         if self.copies.is_some() || self.history.is_some() {
             self.last_copies(inputs);
         }
+        // As the sessions left them.
+        self.keep_workspaces();
+        self.languages.shutdown();
         // Whether copying was given up on, in which case its thread is not waited for.
         let stuck = self.editor.is_writing();
         let Self {
@@ -1318,6 +1511,34 @@ fn guarded<T>(job: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
 }
 
+/// The longest `.editorconfig` that is read.
+const EDITORCONFIG_BYTES: usize = 64 * 1024;
+
+/// What the `.editorconfig` files from a file's directory up, to the first that is
+/// the root, say of how it is indented. One that cannot be read says nothing.
+fn project_indentation(
+    files: &dyn FileStore,
+    path: &std::path::Path,
+    cancel: &Cancel,
+) -> Vec<(String, vyne_core::Setting)> {
+    let mut found = Vec::new();
+    for directory in path.ancestors().skip(1) {
+        let Ok((_, Some(bytes))) = files.read(&directory.join(".editorconfig"), cancel) else {
+            continue;
+        };
+        if bytes.len() > EDITORCONFIG_BYTES {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let root = vyne_core::editorconfig_root(&text);
+        found.push((directory.to_path_buf(), text));
+        if root {
+            break;
+        }
+    }
+    vyne_core::editorconfig(&found, path)
+}
+
 fn load(
     files: &dyn FileStore,
     copies: Option<&Copies>,
@@ -1350,7 +1571,9 @@ fn load(
             })
         }
     };
+    let settings = project_indentation(files, &path, cancel);
     Ok(Loaded {
+        settings,
         path,
         file,
         recovery,

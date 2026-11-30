@@ -57,6 +57,9 @@
   (%set-linked-text! cx %help-buffer (car plain) (car (cdr plain)))
   (display-buffer cx %help-buffer))
 
+;; Higher than other popups at the bottom, as there is more to read.
+(display-rule! "help" (list "name" %help-buffer) (list "popup-bottom") 40 #t)
+
 (%document! "show-documentation!"
             "help"
             "cx text"
@@ -407,11 +410,85 @@
       (message! cx "No name at the cursor")
       (%describe-name cx name)))
 
+(define %documentation-buffer "*documentation*")
+;; Over the bottom, while the code above keeps the keyboard.
+(display-rule! "documentation" (list "name" %documentation-buffer)
+               (list "popup-bottom") 30 #f)
+
+;; Shows what a language server says of the cursor, which is Markdown: all of it in a
+;; buffer of its own, and the line that says what it is about below the windows.
+(define (%show-told cx told)
+  (define line (markdown-line cx told))
+  (if line
+      (begin
+        (set-markdown-text! cx %documentation-buffer told)
+        (display-buffer cx %documentation-buffer)
+        (message! cx line))
+      (message! cx "Nothing is said of this")))
+
+;; The buffer Markdown is read formatted in, and the number of the one it was last
+;; made from.
+(define %markdown-preview "*markdown preview*")
+(display-rule! "markdown-preview" (list "name" %markdown-preview)
+               (list "split-right" "split-below" "popup-bottom") #f #f)
+(define %previewed #f)
+
+(define-command "markdown-preview" "help"
+  "Show the Markdown of this buffer formatted, in another window, and again each time the buffer is saved."
+  "M-x m a r k d o w n - p r e v i e w RET"
+  (lambda (cx)
+    (set! %previewed (buffer-id cx (buffer-name cx)))
+    (set-markdown-text! cx %markdown-preview (buffer-substring cx 0 (buffer-size cx)))
+    (display-buffer cx %markdown-preview)))
+(bind-key-in "markdown-mode" "C-c C-p" "markdown-preview")
+
+(add-hook! "file-saved-hook" "markdown-preview"
+  (lambda (cx)
+    (when (and (equal? (buffer-id cx (buffer-name cx)) %previewed)
+               (buffer-id cx %markdown-preview))
+      (refresh-markdown-text! cx %markdown-preview
+                              (buffer-substring cx 0 (buffer-size cx))))))
+
 (define-command "describe-symbol-at-point" "help"
-  "Describe the command or function whose name is at the cursor."
+  "Describe the command or function whose name is at the cursor. In a buffer a language server serves, show what the server says of what is at the cursor."
   "u n d o C-h ."
-  (lambda (cx) (%describe-at-point cx)))
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond [(pair? data) (%show-told cx (cadr data))]
+          [(language-server-buffer? cx)
+           (ask-language-server! cx "hover" "describe-symbol-at-point")]
+          [else (%describe-at-point cx)])))
 (bind-key "C-h ." "describe-symbol-at-point")
+
+;; What a language server says of the cursor, beside it.
+(define (%tell-beside cx told)
+  (if (markdown-line cx told)
+      (show-markdown-at-cursor! cx told)
+      (message! cx "Nothing is said of this")))
+
+;; What help knows of the name at the cursor, beside it, as plain text.
+(define (%describe-beside cx)
+  (define name (%name-at-point cx))
+  (define pages
+    (filter (lambda (page) page) (list (%command-page cx name) (%function-page name))))
+  (cond [(equal? name "") (message! cx "No name at the cursor")]
+        [(null? pages) (message! cx (string-append name " has no description"))]
+        [else (show-markdown-at-cursor!
+                cx
+                (string-append "~~~text\n"
+                               (car (%unmarked cx (string-join pages "\n")))
+                               "\n~~~"))]))
+
+(define-command "describe-at-cursor" "help"
+  "Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name."
+  "u n d o C-h p"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond [(pair? data) (%tell-beside cx (cadr data))]
+          [(language-server-buffer? cx)
+           (ask-language-server! cx "hover" "describe-at-cursor")]
+          [else (%describe-beside cx)])))
+(bind-key "C-h p" "describe-at-cursor")
 
 (define-command "describe-call" "help"
   "Describe the function whose call is being typed at the cursor."

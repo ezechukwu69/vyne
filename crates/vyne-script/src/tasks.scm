@@ -175,6 +175,28 @@
   (%task-ready! id)
   (%task-fill!))
 
+;; So are the completions of a word, by every source scripts have defined.
+(define (%completion-ask! request word mode)
+  (%task-clear-dead!)
+  (define id (%source-task-new! request))
+  (define names %completion-source-names)
+  (define sources %completion-sources)
+  (define snippet-names %snippet-source-names)
+  (define snippet-sources %snippet-sources)
+  (define work
+    (lambda ()
+      (define (ask name)
+        (%candidate-list ((hash-ref sources name) word)))
+      (define (ask-snippets name)
+        (map %snippet-candidate ((hash-ref snippet-sources name) word mode)))
+      (%source-found! id
+                      (apply append
+                             (append (map ask names) (map ask-snippets snippet-names))))
+      void))
+  (set! %task-work (hash-insert (%task-kept) id work))
+  (%task-ready! id)
+  (%task-fill!))
+
 ;; Called when the prompt of a source has closed. A request of 0 is none.
 (define (%source-end! source request)
   (set! %sources (hash-remove %sources source))

@@ -156,6 +156,20 @@ Example:
 (recover! cx)
 ```
 
+## `revert!`
+
+```scheme
+(revert! cx)
+```
+
+Read the buffer's file again and put what it holds in place of the text, after the command's own edits. Unsaved changes are replaced; undo brings them back. A text changed while the file is read is left as it is.
+
+Example:
+
+```scheme
+(revert! cx)
+```
+
 ## `save!`
 
 ```scheme
@@ -210,6 +224,20 @@ Example:
 
 ```scheme
 (begin (open-file! cx "/etc/hosts") (show-at-line! cx 2))
+```
+
+## `show-at-place!`
+
+```scheme
+(show-at-place! cx line column)
+```
+
+Like show-at-line!, but put the cursor this many bytes into the line, or at its end if it is shorter.
+
+Example:
+
+```scheme
+(begin (open-file! cx "/etc/hosts") (show-at-place! cx 2 4))
 ```
 
 ## `watch-directories!`

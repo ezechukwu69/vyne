@@ -17,11 +17,18 @@ use vyne_client::menu::Grid;
 use vyne_client::status::Words;
 use vyne_client::{
     CandidateRow, Event, Float, Frame, Frontend, Input, Pane, Panes, Preview, PromptPanel,
-    Renderer, Space, StatusLine, layout, status,
+    Renderer, Space, StatusLine, TabLine, layout, status,
 };
-use vyne_protocol::Menu;
+use vyne_protocol::{Menu, TAB_ROWS, Workspace};
 
 use super::{Editor, TITLE, TextArea, one_line, text_run};
+
+/// The height of the bar of workspaces, where there is one.
+const WORKSPACE_BAR: f32 = 26.;
+
+/// The height of a tab, and how round its corners are, as the design scheme has them.
+const TAB: f32 = 28.;
+const TAB_RADIUS: f32 = 6.;
 
 /// Which edges of the room for text some windows reach.
 #[derive(Clone, Copy)]
@@ -60,10 +67,11 @@ pub(super) struct Drawing<'a> {
 }
 
 /// How many lines of text a window of a height has room for.
-pub(super) fn rows_that_fit(metrics: &Metrics, height: Pixels) -> u32 {
+pub(super) fn rows_that_fit(metrics: &Metrics, height: Pixels, workspaces: bool) -> u32 {
+    let bar = if workspaces { WORKSPACE_BAR } else { 0. };
     let below = metrics.status_line + metrics.message_area + metrics.border;
     let title = if metrics.title_bar { TITLE } else { 0. };
-    let around = title + metrics.padding + below;
+    let around = title + bar + metrics.padding + below;
     let room = height.as_f32() - around;
     (room / metrics.line_height).floor().max(1.) as u32
 }
@@ -77,6 +85,8 @@ pub(super) struct Painter<'a> {
     pub missing: Vec<String>,
     /// The themes asked for that there are none of.
     pub themes: Vec<String>,
+    /// Whether there is a bar of workspaces, which leaves less room for text.
+    pub workspaces: bool,
 }
 
 impl Renderer for Painter<'_> {
@@ -102,7 +112,8 @@ impl Renderer for Painter<'_> {
     }
 
     fn rows(&self) -> u32 {
-        rows_that_fit(self.drawing.metrics, self.drawing.height)
+        let metrics = self.drawing.metrics;
+        rows_that_fit(metrics, self.drawing.height, self.workspaces)
     }
 
     fn notices(&self) -> Vec<Words> {
@@ -139,6 +150,8 @@ impl Renderer for Painter<'_> {
             true => (prompt, None),
             false => (None, prompt),
         };
+        let spaces = frame.workspaces;
+        let bar = (!spaces.is_empty()).then(|| self.workspace_bar(spaces));
         div()
             .size_full()
             .flex()
@@ -149,6 +162,7 @@ impl Renderer for Painter<'_> {
             .text_size(px(metrics.interface_size))
             .line_height(px((metrics.interface_size * 1.4).round()))
             .children(metrics.title_bar.then(|| drawing.title_bar(name)))
+            .children(bar)
             .children(above)
             .child(
                 div()
@@ -280,6 +294,148 @@ impl Painter<'_> {
             )
     }
 
+    /// The workspaces by number and name, the one shown standing out.
+    // shortcut: those there is no room for are cut off; scroll them when someone
+    // keeps more than fit.
+    fn workspace_bar(&self, workspaces: &[Workspace]) -> AnyElement {
+        let Drawing {
+            palette, metrics, ..
+        } = self.drawing;
+        let names = workspaces
+            .iter()
+            .zip(1..)
+            .map(|(workspace, number): (_, usize)| {
+                let id = workspace.id;
+                let editor = self.editor.clone();
+                div()
+                    .flex_none()
+                    .px(px(3. * metrics.spacing))
+                    .rounded(px(TAB_RADIUS))
+                    .border(px(metrics.border))
+                    .border_color(gpui::transparent_black())
+                    .text_color(rgb(palette.foreground("muted")))
+                    .when(workspace.current, |drawn| {
+                        drawn
+                            .bg(rgb(palette.background("raised")))
+                            .border_color(rgb(palette.foreground("accent")))
+                            .text_color(rgb(palette.text()))
+                    })
+                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        editor.update(cx, |editor, cx| {
+                            editor.happened(Event::Workspace(id), cx);
+                        });
+                    })
+                    .child(one_line(&format!("{number} {}", workspace.name)))
+            });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .h(px(WORKSPACE_BAR))
+            .px(px(2. * metrics.spacing))
+            .gap(px(metrics.spacing))
+            .bg(rgb(palette.background("surface")))
+            .border_b(px(metrics.border))
+            .border_color(rgb(palette.foreground("border")))
+            .whitespace_nowrap()
+            .children(names)
+            .into_any_element()
+    }
+
+    /// A window's tab line, as high as the lines the server keeps for it.
+    fn tab_line(&self, line: TabLine<'_>, window: u64) -> AnyElement {
+        let Drawing {
+            palette, metrics, ..
+        } = self.drawing;
+        let high = TAB_ROWS as f32 * metrics.line_height;
+        let tall = TAB.min(high - metrics.spacing);
+        // Everything on the line is a box to click, as high as the tabs.
+        let boxed = move || {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .h(px(tall))
+                .gap(px(2. * metrics.spacing))
+                .rounded(px(TAB_RADIUS))
+                .border(px(metrics.border))
+        };
+        let click = |buffer: u64, close: bool| {
+            let editor = self.editor.clone();
+            move |_: &MouseDownEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
+                // The window's own click would only give it the focus.
+                cx.stop_propagation();
+                editor.update(cx, |editor, cx| {
+                    let clicked = Event::Tab {
+                        window,
+                        buffer,
+                        close,
+                    };
+                    editor.happened(clicked, cx);
+                });
+            }
+        };
+        let more = |buffer: Option<u64>, mark: &'static str| {
+            buffer.map(|buffer| {
+                boxed()
+                    .px(px(metrics.spacing))
+                    .border_color(gpui::transparent_black())
+                    .text_color(rgb(palette.foreground("muted")))
+                    .on_mouse_down(MouseButton::Left, click(buffer, false))
+                    .child(mark)
+            })
+        };
+        let tabs = line.shown.iter().map(|tab| {
+            let buffer = tab.buffer;
+            let (mark, face) = if tab.modified {
+                ("●", "warning")
+            } else {
+                ("×", "subtle")
+            };
+            boxed()
+                .px(px(3. * metrics.spacing))
+                .border_color(gpui::transparent_black())
+                .text_color(rgb(palette.foreground("muted")))
+                .when(tab.active, |drawn| {
+                    // The tab of the window with the focus stands out most.
+                    let (back, edge) = match line.focused {
+                        true => ("raised", "accent"),
+                        false => ("surface", "border"),
+                    };
+                    drawn
+                        .bg(rgb(palette.background(back)))
+                        .border_color(rgb(palette.foreground(edge)))
+                        .when(line.focused, |drawn| drawn.text_color(rgb(palette.text())))
+                })
+                .when(tab.preview, |drawn| drawn.italic())
+                .on_mouse_down(MouseButton::Left, click(buffer, false))
+                .on_mouse_down(MouseButton::Middle, click(buffer, true))
+                .child(one_line(&tab.label))
+                .child(
+                    div()
+                        .text_color(rgb(palette.foreground(face)))
+                        .on_mouse_down(MouseButton::Left, click(buffer, true))
+                        .child(mark),
+                )
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .h(px(high))
+            .px(px(2. * metrics.spacing))
+            .gap(px(metrics.spacing))
+            .border_b(px(metrics.border))
+            .border_color(rgb(palette.foreground("border")))
+            .whitespace_nowrap()
+            .children(more(line.before, "‹"))
+            .children(tabs)
+            .children(more(line.after, "›"))
+            .into_any_element()
+    }
+
     /// One window: its text, then its status line. A click in it gives it the focus.
     fn pane(&self, pane: Pane<'_>, edges: Edges) -> AnyElement {
         let metrics = self.drawing.metrics;
@@ -301,6 +457,7 @@ impl Painter<'_> {
                 .bg(rgb(self.drawing.palette.foreground("subtle")))
         });
         let (clicked, scrolled) = (self.editor.clone(), self.editor.clone());
+        let tabbed = pane.tabs.is_some();
         div()
             .flex_1()
             .min_h(px(0.))
@@ -317,13 +474,14 @@ impl Painter<'_> {
                 });
                 cx.stop_propagation();
             })
+            .children(pane.tabs.map(|line| self.tab_line(line, id)))
             .child(
                 div()
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
                     .relative()
-                    .when(edges.top, |text| text.pt(px(metrics.padding)))
+                    .when(edges.top && !tabbed, |text| text.pt(px(metrics.padding)))
                     // It asks the client for the text itself, once it knows its size.
                     .child(TextArea(self.editor.clone(), id))
                     .children(mark),
@@ -483,7 +641,15 @@ impl Drawing<'_> {
             .map_or(self.width, |preview| self.width * preview.list);
         let columns = prompt.name_columns;
         let candidates = prompt.candidates.into_iter();
-        let candidates = candidates.map(|row| self.candidate(row, columns, editor));
+        let candidates = candidates.flat_map(|mut row| {
+            let heading = row.heading.take().map(|heading| {
+                self.row()
+                    .text_color(rgb(self.palette.foreground("muted")))
+                    .child(SharedString::from(heading))
+            });
+            let candidate = self.candidate(row, columns, editor);
+            heading.into_iter().chain([candidate])
+        });
         let rows = div().flex().flex_col().children(candidates);
         let rows = match prompt.preview {
             Some(preview) => div()
@@ -526,6 +692,19 @@ impl Drawing<'_> {
     /// What there is to say of the selected candidate, beside the list.
     fn preview(&self, preview: Preview<'_>) -> gpui::Div {
         let palette = self.palette;
+        // Returns are left as spaces, which keeps the places of the faces.
+        let text = SharedString::from(preview.text.replace('\r', " "));
+        let runs: Vec<_> = preview
+            .segments()
+            .into_iter()
+            .map(|segment| text_run(segment.len, self.font, palette.look(segment.faces)))
+            .collect();
+        // Plain text is quiet; code is in the colours of its syntax.
+        let code = !runs.is_empty();
+        let shown = match code {
+            true => StyledText::new(text).with_runs(runs).into_any_element(),
+            false => text.into_any_element(),
+        };
         div()
             .flex_1()
             .min_w(px(0.))
@@ -534,8 +713,10 @@ impl Drawing<'_> {
             .border_color(rgb(palette.foreground("border")))
             .px(self.cell)
             .py(px(self.metrics.spacing))
-            .text_color(rgb(palette.foreground("muted")))
-            .child(SharedString::from(preview.text.replace('\r', "")))
+            .when(!code, |shown| {
+                shown.text_color(rgb(palette.foreground("muted")))
+            })
+            .child(shown)
     }
 
     /// What can follow a prefix, in columns.
@@ -715,16 +896,22 @@ impl Drawing<'_> {
         let Self {
             palette, metrics, ..
         } = *self;
-        let name = div()
-            .overflow_hidden()
-            .text_ellipsis()
-            .child(one_line(status.name));
-        let modified = status.modified.then(|| {
-            div()
-                .flex_none()
-                .text_color(rgb(palette.foreground("warning")))
-                .child("●")
-        });
+        let end = |right: bool| {
+            let shown = status.segments.iter().filter(move |one| one.right == right);
+            shown.map(move |one| {
+                let modified = one.modified.then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(rgb(palette.foreground("warning")))
+                        .child("●")
+                });
+                div()
+                    .flex()
+                    .gap(px(2. * metrics.spacing))
+                    .child(SharedString::from(one.text.clone()))
+                    .children(modified)
+            })
+        };
         div()
             .flex_none()
             .flex()
@@ -738,14 +925,16 @@ impl Drawing<'_> {
             .px(px(2. * metrics.spacing))
             .gap(px(4. * metrics.spacing))
             .bg(rgb(palette.background("surface")))
+            .border_t(px(metrics.border))
+            .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
             .child(
                 div()
                     .flex()
                     .min_w(px(0.))
-                    .gap(px(2. * metrics.spacing))
-                    .child(name)
-                    .children(modified),
+                    .overflow_hidden()
+                    .gap(px(4. * metrics.spacing))
+                    .children(end(false)),
             )
             .child(
                 div()
@@ -753,8 +942,7 @@ impl Drawing<'_> {
                     .flex()
                     .gap(px(4. * metrics.spacing))
                     .text_color(rgb(palette.foreground("muted")))
-                    .child(status.position)
-                    .children(status.modes.map(|modes| div().child(modes))),
+                    .children(end(true)),
             )
             .into_any_element()
     }

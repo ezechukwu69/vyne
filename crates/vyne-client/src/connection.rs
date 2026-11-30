@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use vyne_protocol::{
-    Attach, Capabilities, Client, ClientError, FLOAT, Request, SPLIT, ServerMessage,
+    Attach, Capabilities, Client, ClientError, FLOAT, Request, SPLIT, ServerMessage, TAB_LINE,
 };
 
 /// How long one wait for the server lasts before the next begins.
@@ -22,12 +22,13 @@ pub enum Incoming {
 }
 
 /// What this client declares that it draws: text windows, which every client does,
-/// with themes and settings, splits and floating windows, and that it reaches a
+/// with themes and settings, splits, floating windows and tab lines, and that it
+/// reaches a
 /// clipboard, which whoever runs the client answers for: see
 /// [`Frontend::take_clipboard`](crate::Frontend::take_clipboard).
 pub fn capabilities() -> Capabilities {
     Capabilities {
-        elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
+        elements: vec![SPLIT.to_owned(), FLOAT.to_owned(), TAB_LINE.to_owned()],
         style: true,
         clipboard: true,
         ..Capabilities::default()

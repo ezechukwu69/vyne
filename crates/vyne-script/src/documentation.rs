@@ -33,12 +33,33 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 39] = [
+const RETURNED: [(&str, &str); 62] = [
+    ("%buffer-place", "string or #f"),
+    ("%default-state-directory", "string"),
+    ("%kept-projects", "list of strings"),
+    ("%known-candidates", "list of lists of strings"),
+    ("%marked-root", "string or #f"),
+    ("%new-listing!", "integer"),
+    ("%project-candidates", "list of lists of strings"),
+    ("%project-entry", "list or #f"),
+    ("%project-markers", "list of strings"),
+    (
+        "%project-matches",
+        "list of a list of strings, an integer and a boolean",
+    ),
+    ("%project-path", "string"),
+    ("%project-settings-text", "string or #f"),
+    ("%project-source", "procedure"),
+    ("%project-state", "string"),
+    ("%projects-but", "list of strings"),
+    ("%read-settings", "list of lists"),
+    ("%without-slash", "string"),
     ("apply-file-changes", "list of lists of two strings"),
     ("buffer-setting", "boolean, integer, string or symbol"),
     ("cancel-task!", "boolean"),
     ("changed-lines", "list of lists of three strings"),
     ("check-file-changes", "list of lists of two strings"),
+    ("current-project", "string or #f"),
     ("default-directory", "string"),
     ("define-command", "command"),
     ("define-helper-command", "command"),
@@ -54,8 +75,10 @@ const RETURNED: [(&str, &str); 39] = [
     ("display-buffer-function", "procedure"),
     ("function-documentation", "list of strings or #f"),
     ("function-names", "list of strings"),
+    ("grammar-names", "list of strings"),
     ("hook-data", "list of strings"),
     ("ignored-entries", "list of strings"),
+    ("known-projects", "list of strings"),
     ("list-directory", "list of two integers"),
     ("listing-entries", "list of lists of strings"),
     ("listing-entry", "list of strings or #f"),
@@ -63,6 +86,9 @@ const RETURNED: [(&str, &str); 39] = [
     ("menu-option", "menu entry"),
     ("menu-submenu", "menu entry"),
     ("menu-switch", "menu entry"),
+    ("project-buffers", "list of strings"),
+    ("project-name", "string"),
+    ("project-root", "string or #f"),
     ("read-buffer", "reader"),
     ("read-choice", "reader"),
     ("read-file", "reader"),
@@ -94,6 +120,8 @@ fn scheme_type(rust: &str) -> Option<String> {
     match rust {
         "bool" => Some("boolean".to_owned()),
         "String" => Some("string".to_owned()),
+        // One of several kinds.
+        "SteelVal" => Some("value".to_owned()),
         "usize" | "isize" => Some("integer".to_owned()),
         _ => None,
     }

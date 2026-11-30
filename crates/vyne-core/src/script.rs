@@ -5,20 +5,23 @@
 //! the answer comes back as [`Event::ScriptDone`](crate::Event), so that replaying
 //! events needs no script.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use vyne_syntax::Tree;
+
 use crate::argument::Argument;
 use crate::buffer::Snapshot;
 use crate::change::ChangeSet;
-use crate::editor::{BufferId, SessionId};
-use crate::editor::{WindowAction, WindowState};
+use crate::editor::{BufferId, SessionId, TabAction};
+use crate::editor::{WindowAction, WindowState, WorkspaceAction, WorkspaceState};
 use crate::format::FileFormat;
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
+use crate::language::{Diagnostic, Lens, Query};
 use crate::modes::BufferModes;
 use crate::modes::DueHook;
 use crate::prompt::{Choice, MatchStyle, PromptRequest, PromptSnapshot};
@@ -45,8 +48,15 @@ pub struct ScriptCall {
     pub format: FileFormat,
     /// The text when the command was run.
     pub snapshot: Snapshot,
+    /// The keys the session has typed.
+    pub keys: KeyLog,
     /// The window's selection in that text.
     pub selection: Selection,
+    /// The syntax of that text, if a grammar has parsed some of it.
+    pub tree: Option<Tree>,
+    /// What the window folds away of the buffer: each the line some lines are folded
+    /// under and the last of them.
+    pub folds: Vec<(usize, usize)>,
     /// The names of the open buffers, oldest first.
     pub buffers: Vec<String>,
     /// The commands a user may be offered, by name.
@@ -91,6 +101,14 @@ pub struct ScriptCall {
     pub windows: Vec<WindowState>,
     /// The settings that differ in the buffer from what they are elsewhere.
     pub locals: Vec<(String, Setting)>,
+    /// The workspaces, in order.
+    pub workspaces: Vec<WorkspaceState>,
+    /// What language servers say of the buffer, in the order of its text.
+    pub diagnostics: Vec<Diagnostic>,
+    /// What they offer beside its lines, in the order of its text.
+    pub lenses: Vec<Lens>,
+    /// Whether the buffer is a document of a language server.
+    pub served: bool,
 }
 
 /// What a script is told of a command.
@@ -112,10 +130,25 @@ pub struct BufferState {
     pub path: Option<PathBuf>,
     /// Whether its text differs from what was last saved.
     pub modified: bool,
+    /// Whether commands are refused when they would change it.
+    pub read_only: bool,
     /// How many changes its text has had.
     pub version: u64,
     /// Its text as it was when the command began.
     pub text: Text,
+    /// Its major mode, if it has one.
+    pub major: Option<String>,
+}
+
+/// The keys a session has typed, for a script that is to type them again.
+#[derive(Clone, Debug, Default)]
+pub struct KeyLog {
+    /// How many the user has typed in all.
+    pub count: u64,
+    /// The latest of them, the last last.
+    pub recent: VecDeque<Key>,
+    /// Whether the key being taken is one a script fed.
+    pub replaying: bool,
 }
 
 /// What a command did that the next one may build on.
@@ -161,6 +194,9 @@ pub enum Action {
     PopMark,
     /// Scroll so that the cursor's line is this many lines below the window's top.
     ShowCursorAt(usize),
+    /// Make these the window's folds, each the line some are folded under and the last
+    /// of them, in the text as the command leaves it.
+    Fold(Vec<(usize, usize)>),
     /// Say that the command scrolled around the cursor, as this step of its round.
     Recentered(u8),
     /// Save the buffer to its file.
@@ -184,6 +220,8 @@ pub enum Action {
     Recover,
     /// Remove that text.
     DiscardRecovery,
+    /// Read the buffer's file again, in place of its text.
+    Revert,
     /// Ask the user something.
     Prompt(Box<PromptRequest>),
     /// Show the file at this absolute path in the session's window.
@@ -191,6 +229,11 @@ pub enum Action {
     /// Put the cursor at the start of this line, counted from one, of what the command
     /// shows or opens.
     ShowAtLine(usize),
+    /// The same, then this many bytes into the line.
+    ShowAtPlace { line: usize, column: usize },
+    /// Ask the buffer's language server about the cursor, and run this command with
+    /// the answer.
+    AskServer { query: Query, then: String },
     /// Run this command next.
     Run(String),
     /// Evaluate this Scheme next, in the buffer the command was run in, as a call
@@ -204,11 +247,40 @@ pub enum Action {
         name: String,
         text: String,
         links: Vec<Range<usize>>,
+        /// The faces of stretches of the text, in bytes, a later one over an earlier.
+        faces: crate::markdown::Faces,
         /// Whether each cursor in it stays on its line instead.
         keep_lines: bool,
         /// The line, counted from zero, that every cursor in it goes to instead.
         line: Option<usize>,
     },
+    /// Do something to the tabs of the window with the focus.
+    Tab(TabAction),
+    /// Give a preview tab to the file this command opens.
+    Preview,
+    /// Stop the language servers of the buffer, and start them again.
+    RestartServers,
+    /// Ask for the signature of what is being called at the cursor, and show it.
+    ShowSignature,
+    /// Show this Markdown beside the cursor, until the session's next key.
+    ShowAtCursor(String),
+    /// Have a server carry out what the code lens of this key offers in the buffer.
+    RunLens { key: u64 },
+    /// Tell a server which of what it offered with a question was chosen.
+    AnswerServer { token: u64, title: String },
+    /// Be asked a server's question that waits for an answer.
+    AskWaiting,
+    /// Have a server give what is at the cursor this name.
+    Rename { name: String },
+    /// Have a server lay out the buffer, or what is selected.
+    Format,
+    /// Have a server carry out the code action of this key.
+    RunAction { key: u64 },
+    /// Do something about workspaces.
+    Workspace(WorkspaceAction),
+    /// Make a [segment](crate::Segment) of the status line read this for the
+    /// command's buffer. Nothing takes it off the line.
+    SetSegment { name: String, text: String },
     /// Let the user type in the command's buffer, or not. Before any
     /// [`Action::SetText`] of the same command.
     SetReadOnly(bool),
@@ -239,12 +311,24 @@ pub enum Action {
     Menu(Box<Menu>),
     /// Give the next key sequence typed to this command, as the strings it is told
     /// of: the keys, and the command they would have run or an empty string.
-    ReadKey(String),
+    /// With `true`, a single key is given, whatever would follow it as bound.
+    ReadKey(String, bool),
     /// Edit the buffer in this major mode.
     SetMajorMode(String),
     /// Turn a minor mode on or off in the buffer, or without `on` the other way
     /// round from how it is.
     SetMinorMode { name: String, on: Option<bool> },
+    /// Turn a minor mode on or off in some buffer.
+    SetMinorModeOf {
+        buffer: BufferId,
+        name: String,
+        on: bool,
+    },
+    /// Take these keys, after the command, as if they were typed.
+    FeedKeys(Vec<Key>),
+    /// From this command on, have what changes the buffer undone as one step, or
+    /// with false no longer after it.
+    JoinUndo(bool),
     /// Keep text that was removed, a piece for each cursor.
     Kill { pieces: Vec<String>, join: Join },
     /// Keep a copy of text, as a kill of its own that more killing does not join.
@@ -261,6 +345,9 @@ pub enum Action {
     },
     /// Hand these back with the answer to the prompt asked for beside it.
     PromptData(Vec<String>),
+    /// Have the prompt asked for beside it list, after its own candidates, the
+    /// symbols of the project that a language server finds for the input.
+    PromptSearch,
     /// Select this candidate of the prompt the command ran in, after its edits.
     SelectCandidate(Choice),
     /// Answer the prompt the command ran in, after all else it did to it: with the

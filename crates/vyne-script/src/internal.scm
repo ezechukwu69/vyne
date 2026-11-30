@@ -698,6 +698,54 @@
             "Start a task that finds a source's candidates for an input."
             "(%source-ask! 0 0 \"\")")
 
+(%document! "%completion-sources"
+            "internal"
+            ""
+            "The procedures of the completion sources scripts have defined, by name."
+            "(hash-keys->list %completion-sources)")
+
+(%document! "%completion-source-names"
+            "internal"
+            ""
+            "The names of those completion sources, in the order first defined."
+            "(length %completion-source-names)")
+
+(%document! "%completion-ask!"
+            "internal"
+            "request word mode"
+            "Start a task that asks each completion source and snippet source about a word of a buffer in a major mode."
+            "(%completion-ask! 0 \"ab\" \"text-mode\")")
+
+(%document! "%snippet-sources"
+            "internal"
+            ""
+            "The procedures of the snippet sources, by name."
+            "(hash-keys->list %snippet-sources)")
+
+(%document! "%snippet-source-names"
+            "internal"
+            ""
+            "The names of the snippet sources, in the order first defined."
+            "(length %snippet-source-names)")
+
+(%document! "%snippet-candidate"
+            "internal"
+            "snippet"
+            "Turn a snippet, as a source gives it, into the candidate the core takes."
+            "(%snippet-candidate (list \"fn\" \"fn $0\"))")
+
+(%document! "%declare-completion-source!"
+            "internal"
+            ""
+            "Tell the core that there is a source of completions to ask: see define-completion-source!."
+            "(%declare-completion-source!)")
+
+(%document! "%in-completion"
+            "internal"
+            "name description example keys"
+            "Define one of the commands of the list of completions, which a Rust helper of its name runs, and bind it to keys there."
+            "(%in-completion \"completion-close\" \"Stop offering completions.\" \"a b c SPC a b C-g\" (list \"C-g\"))")
+
 (%document! "%source-end!"
             "internal"
             "source request"
@@ -857,7 +905,7 @@
 (%document! "%define-input-mode"
             "internal"
             "name title description"
-            "Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch or universal-argument. No other name is taken."
+            "Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch, universal-argument or completion. No other name is taken."
             "(%define-input-mode \"isearch\" \"Isearch\" \"Search as you type.\")")
 
 (%document! "%declare-pasting!"
@@ -1285,3 +1333,531 @@
             "text"
             "Return the Scheme that defines the themes of a Zed theme file."
             "(%zed-import \"{\\\"themes\\\": [{\\\"name\\\": \\\"A\\\", \\\"style\\\": {}}]}\")")
+
+(%document! "%comment-sides"
+            "internal"
+            "cx"
+            "Return what comes before and after the %s of the buffer's comment-string, or #f if it has no comment syntax."
+            "(%comment-sides cx)")
+
+(%document! "%lines-between"
+            "internal"
+            "first last"
+            "Return the numbers of the lines from the first to the last."
+            "(%lines-between 0 2)")
+
+(%document! "%comment-lines"
+            "internal"
+            "cx"
+            "Return the numbers of the lines toggle-comment is for: those the argument counts, those of the region, or those of the cursors."
+            "(%comment-lines cx)")
+
+(%document! "%indentation-length"
+            "internal"
+            "text"
+            "Return how many characters of white space a text begins with."
+            "(%indentation-length \"  a\")")
+
+(%document! "%toggle-comments"
+            "internal"
+            "cx lines before after"
+            "Take the comment off the lines of those numbers if each is one, and otherwise make each one."
+            "(%toggle-comments cx (list 0) \";; \" \"\")")
+
+(%document! "%language-mode"
+            "internal"
+            "name title grammar comment files"
+            "Define the major mode of a language, with its grammar, how its comments are written and the names of its files."
+            "(%language-mode \"sql-mode\" \"SQL\" \"\" \"-- %s\" (list \"*.sql\"))")
+
+(%document! "%grammar-directory"
+            "internal"
+            ""
+            "Return where grammars of your own are built."
+            "(%grammar-directory)")
+
+(%document! "%install-beside"
+            "internal"
+            "cx name source"
+            "Build a grammar from its source in a task, which says when it is there."
+            "(lambda () (%install-beside cx \"zig\" (list \"/tmp/tree-sitter-zig\" \"\" \"\")))")
+
+(%document! "%install-wanted-grammars"
+            "internal"
+            "cx"
+            "Build the declared grammars that have not been built, each once."
+            "(%install-wanted-grammars cx)")
+
+(%document! "%labelled-symbols"
+            "internal"
+            "symbols"
+            "Return each symbol with the text that offers it in imenu."
+            "(%labelled-symbols (list))")
+
+(%document! "%symbol-preview"
+            "internal"
+            "cx symbol"
+            "Return the first lines of a symbol and where they begin."
+            "(%symbol-preview cx (list \"a\" \"fn\" 0 0 1 0))")
+
+(%document! "%symbol-candidate"
+            "internal"
+            "cx entry grouped"
+            "Return the candidate imenu offers for a symbol, narrowed to by its kind, and under a heading of it if grouped."
+            "(%symbol-candidate cx (list \"a\" (list \"a\" \"fn\" 0 0 1 0)) #f)")
+
+(%document! "%syntax-move"
+            "internal"
+            "cx position"
+            "Move to a position, extending the selection if the mark is active."
+            "(%syntax-move cx 0)")
+
+(%document! "%buffer-symbols"
+            "internal"
+            "cx data"
+            "Return the labelled symbols of the buffer, a language server's if the data holds any and else the grammar's, or #f if it has neither."
+            "(%buffer-symbols cx (list))")
+
+(%document! "%no-symbols"
+            "internal"
+            "data"
+            "Return why a buffer has no symbols to choose among, given what a language server answered."
+            "(%no-symbols (list \"failed\" \"no language server is running\"))")
+
+(%document! "%project-place"
+            "internal"
+            "cx answer"
+            "Return the place that a symbol found in the project reads as, a list of its path, line and column, or #f if the text does not read as one."
+            "(%project-place cx \"main  src/a.rs:3:4\")")
+
+(%document! "%told-symbols"
+            "internal"
+            "data"
+            "Return the symbols in a language server's answer, as %syntax-symbols gives them but each starting where its name does, or none if it is not such an answer."
+            "(%told-symbols (list \"symbols\" \"a\" \"function\" \"0\" \"0\" \"1\" \"0\"))")
+
+(%document! "%choose-symbol"
+            "internal"
+            "cx answer data"
+            "Go to the symbol named by the answer, or ask which of the symbols to go to."
+            "(%choose-symbol cx #f (list))")
+
+(%document! "%syntax-head"
+            "internal"
+            "cx"
+            "Return where the primary cursor is."
+            "(%syntax-head cx)")
+
+(%document! "%syntax-go"
+            "internal"
+            "cx name backward"
+            "Move to the next part of a name, or to the previous one."
+            "(%syntax-go cx \"function\" #f)")
+
+(%document! "%syntax-motion"
+            "internal"
+            "command name backward keys"
+            "Define a command that moves between the parts of a name, and bind it."
+            "(lambda () (%syntax-motion \"next-string\" \"string\" #f \"M-g s\"))")
+
+(%document! "%with-name"
+            "internal"
+            "cx command label names use"
+            "Ask for one of the names, then call a procedure with it."
+            "(%with-name cx \"imenu\" \"Name: \" (list \"a\") (lambda (name) name))")
+
+(%document! "%syntax-capture-motion"
+            "internal"
+            "command backward keys"
+            "Define a command that moves between the parts of a chosen name, and bind it."
+            "(lambda () (%syntax-capture-motion \"next-part\" #f \"M-g p\"))")
+
+(%document! "%syntax-select"
+            "internal"
+            "cx name inner"
+            "Select the part of a name at the cursor or else the next, or what is within it."
+            "(%syntax-select cx \"function\" #f)")
+
+(%document! "%syntax-selecting"
+            "internal"
+            "name inner keys"
+            "Define a command that selects the part of a name, and bind it."
+            "(lambda () (%syntax-selecting \"string\" #f \"M-s a s\"))")
+
+(%document! "%syntax-selecting-named"
+            "internal"
+            "command inner keys"
+            "Define a command that selects a part chosen by name, and bind it."
+            "(lambda () (%syntax-selecting-named \"select-part\" #f \"M-s a p\"))")
+
+(%document! "%expanded"
+            "internal"
+            "cx range"
+            "Return a selection grown to the part of the syntax around it."
+            "(%expanded cx (list 0 0))")
+
+(%document! "%marked-root"
+            "internal"
+            "path markers"
+            "Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in, or else that holds one of the markers, or #f."
+            "(%marked-root \"/home/ada/notes.txt\" (list \"Cargo.toml\"))")
+
+(%document! "%new-listing!"
+            "internal"
+            ""
+            "Return a number for a listing of a project that is yet to be made."
+            "(%new-listing!)")
+
+(%document! "%project-matches"
+            "internal"
+            "number root directories input style limit"
+            "Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked."
+            "(lambda () (%project-matches (%new-listing!) \"/home/ada/work\" #f \"\" \"words\" 10))")
+
+(%document! "%default-state-directory"
+            "internal"
+            ""
+            "Return the directory of Vyne's state, or an empty string."
+            "(%default-state-directory)")
+
+(%document! "%kept-projects"
+            "internal"
+            "directory"
+            "Return the roots kept in a directory, in order; none for a directory that is not a whole path."
+            "(%kept-projects \"\")")
+
+(%document! "%keep-projects!"
+            "internal"
+            "directory roots"
+            "Keep these roots in a directory, in place of those kept there."
+            "(lambda () (%keep-projects! \"/tmp/vyne\" (list \"/tmp\")))")
+
+(%document! "%project-settings-text"
+            "internal"
+            "root"
+            "Return what the .vyne-settings file of a root holds, or #f if there is none."
+            "(%project-settings-text \"/nowhere\")")
+
+(%document! "%read-settings"
+            "internal"
+            "text"
+            "Return the settings a settings file's text names, each a list of a name and a value. Nothing in it is evaluated."
+            "(%read-settings \"line-numbers off\")")
+
+(%document! "%settings-trusted?"
+            "internal"
+            "directory root held"
+            "Whether settings that hold this have been agreed to for the root."
+            "(%settings-trusted? \"\" \"/tmp\" \"line-numbers off\")")
+
+(%document! "%trust-settings!"
+            "internal"
+            "directory root held"
+            "Agree to the settings of a root for as long as its file holds this."
+            "(lambda () (%trust-settings! \"/tmp/vyne\" \"/tmp\" \"line-numbers off\"))")
+
+(%document! "%distrust-settings!"
+            "internal"
+            "directory root"
+            "Agree no longer to any settings of a root."
+            "(lambda () (%distrust-settings! \"/tmp/vyne\" \"/tmp\"))")
+
+(%document! "%project-entry"
+            "internal"
+            "entries name"
+            "Return the one of a list of lists that begins with a name, or #f."
+            "(%project-entry (list (list \"a\" 1)) \"a\")")
+
+(%document! "%project-markers"
+            "internal"
+            ""
+            "Return the names the project-markers setting holds."
+            "(%project-markers)")
+
+(%document! "%without-slash"
+            "internal"
+            "path"
+            "Return a directory's path without a / at its end, but for the root of all."
+            "(%without-slash \"/tmp/\")")
+
+(%document! "%project-path"
+            "internal"
+            "root name"
+            "Return the path of a name within a directory; a whole path is itself."
+            "(%project-path \"/tmp\" \"notes.txt\")")
+
+(%document! "%buffer-place"
+            "internal"
+            "cx name"
+            "Return the file of the buffer of a name, or the directory it lists, or #f."
+            "(%buffer-place cx \"*scratch*\")")
+
+(%document! "%project-state"
+            "internal"
+            ""
+            "Return the directory known projects are kept in."
+            "(%project-state)")
+
+(%document! "%projects-but"
+            "internal"
+            "root known"
+            "Return the roots but for one."
+            "(%projects-but \"/tmp\" (list \"/tmp\" \"/srv\"))")
+
+(%document! "%project-candidates"
+            "internal"
+            "found kind"
+            "Return what %project-matches found as a prompt's candidates of a kind, the first saying if not all are shown."
+            "(%project-candidates (list (list \"a\") 2 #f) \"file\")")
+
+(%document! "%project-source"
+            "internal"
+            "cx root directories"
+            "Return the source of a prompt for a project's files, or its directories."
+            "(%project-source cx \"/home/ada/work\" #f)")
+
+(%document! "%ask-project-path"
+            "internal"
+            "cx root label command directories"
+            "Ask for a file or directory of a project, for a command that is given the root as its data."
+            "(lambda () (%ask-project-path cx \"/tmp\" \"Find in \" \"project-find-file\" #f))")
+
+(%document! "%ask-project-file"
+            "internal"
+            "cx root"
+            "Ask for a file of a project to open."
+            "(lambda () (%ask-project-file cx \"/tmp\"))")
+
+(%document! "%ask-project-directory"
+            "internal"
+            "cx root"
+            "Ask for a directory of a project to list."
+            "(lambda () (%ask-project-directory cx \"/tmp\"))")
+
+(%document! "%ask-project-buffer"
+            "internal"
+            "cx root"
+            "Ask for a buffer of a project to show, or say there is none."
+            "(lambda () (%ask-project-buffer cx \"/tmp\"))")
+
+(%document! "%project-show-dired"
+            "internal"
+            "cx root"
+            "List a directory, beside the explorer if you are in it."
+            "(lambda () (%project-show-dired cx \"/tmp\"))")
+
+(%document! "%ask-project-kill"
+            "internal"
+            "cx root"
+            "Ask whether to close a project's buffers."
+            "(lambda () (%ask-project-kill cx \"/tmp\"))")
+
+(%document! "%project-kill"
+            "internal"
+            "cx root"
+            "Close a project's buffers, keeping those with unsaved changes."
+            "(lambda () (%project-kill cx \"/tmp\"))")
+
+(%document! "%in-project"
+            "internal"
+            "cx procedure"
+            "Call a procedure with the context and the current project's root, or say there is no project."
+            "(lambda () (%in-project cx %ask-project-file))")
+
+(%document! "%known-candidates"
+            "internal"
+            "known"
+            "Return the known projects as a prompt's candidates."
+            "(%known-candidates (list \"/tmp\"))")
+
+(%document! "%project-settings-drop!"
+            "internal"
+            "root"
+            "Take back the settings a project gave."
+            "(%project-settings-drop! \"/nowhere\")")
+
+(%document! "%project-set!"
+            "internal"
+            "cx root name value"
+            "Give a setting a value in a project's files, and return whether it could be, saying why not."
+            "(lambda () (%project-set! cx \"/tmp\" \"line-numbers\" \"off\"))")
+
+(%document! "%project-settings-apply!"
+            "internal"
+            "cx root held"
+            "Give the settings a settings file's text names to the files of a root, in place of those it gave before."
+            "(lambda () (%project-settings-apply! cx \"/tmp\" \"line-numbers off\"))")
+
+(%document! "%ask-project-settings"
+            "internal"
+            "cx root held"
+            "Ask whether to apply a project's settings, showing the file."
+            "(lambda () (%ask-project-settings cx \"/tmp\" \"line-numbers off\"))")
+
+(%document! "%project-check-settings!"
+            "internal"
+            "cx root again"
+            "Bring a project's settings to what its file holds, asking first unless that has been agreed to; with again true, ask about what was declined too."
+            "(%project-check-settings! cx \"/nowhere\" #f)")
+
+(%document! "%project-settings-answered"
+            "internal"
+            "cx answer root held"
+            "Act on the answer to whether to apply a project's settings."
+            "(%project-settings-answered cx \"no\" \"/tmp\" \"\")")
+
+(%document! "%project-file-opened"
+            "internal"
+            "cx"
+            "Remember the project of the file just opened and bring its settings."
+            "(lambda () (%project-file-opened cx))")
+
+(%document! "%ask-another-project"
+            "internal"
+            "cx"
+            "Ask for the path of a project that is not among those known."
+            "(lambda () (%ask-another-project cx))")
+
+(%document! "%ask-project-command"
+            "internal"
+            "cx root"
+            "Remember a project and ask what to do in it."
+            "(lambda () (%ask-project-command cx \"/tmp\"))")
+
+(%document! "%declare-segment!"
+            "internal"
+            "name right priority"
+            "Declare a segment of the status line, at the right end if right is #t."
+            "(lambda () (%declare-segment! \"words\" #t 5))")
+
+(%document! "%remove-segment!"
+            "internal"
+            "name"
+            "Take a declared segment off the status line."
+            "(lambda () (%remove-segment! \"words\"))")
+
+(%document! "%segment-text"
+            "internal"
+            "name procedure cx"
+            "Return what the procedure of the segment of a name says, or words that it failed."
+            "(lambda () (%segment-text \"words\" (lambda (cx) \"3 words\") cx))")
+
+(%document! "%declare-language-server!"
+            "internal"
+            "name command modes roots files options"
+            "Declare a language server: see define-language-server!."
+            "(lambda () (%declare-language-server! \"zls\" (list \"zls\") (list (list \"zig-mode\" \"zig\")) (list) \"\" \"\"))")
+
+(%document! "%override-language-server-settings!"
+            "languages"
+            "name settings"
+            "Tell the core what is set over a declared language server's settings: see override-language-server-settings!."
+            "(lambda () (%override-language-server-settings! \"gopls\" \"\"))")
+
+(%document! "%set-language-server-trace!"
+            "languages"
+            "name level"
+            "Tell the core how much a declared language server is to report of its working: see set-language-server-trace!."
+            "(lambda () (%set-language-server-trace! \"gopls\" \"\"))")
+
+(%document! "%disable-language-server-features!"
+            "languages"
+            "name features"
+            "Tell the core what a declared language server goes without: see disable-language-server-features!."
+            "(lambda () (%disable-language-server-features! \"gopls\" (list)))")
+
+(%document! "%set-language-server-settings!"
+            "languages"
+            "name settings"
+            "Tell the core what is set for a declared language server: see set-language-server-settings!."
+            "(lambda () (%set-language-server-settings! \"gopls\" \"\"))")
+
+(%document! "%forward-server-requests!"
+            "internal"
+            "name notification partner command reply"
+            "Have another server answer what a declared one cannot: see forward-server-requests!."
+            "(lambda () (%forward-server-requests! \"vue\" \"x/request\" \"typescript-vue\" \"run\" \"x/response\"))")
+
+(%document! "%choose-lens"
+            "internal"
+            "cx data"
+            "Run the code lens on the cursor's line, or on the line the data names, asking which if there are several."
+            "(%choose-lens cx (list))")
+
+(%document! "%choose-place"
+            "internal"
+            "cx command data none"
+            "Go to the only place that the data of a language server's answer names, or ask the command to choose among several, or say none."
+            "(%choose-place cx \"find-references\" (list \"places\") \"No references found\")")
+
+(%document! "%to-diagnostic"
+            "internal"
+            "cx found later?"
+            "Go to the first of these diagnostics that is past the cursor as later? has it, or round to the first, and show it."
+            "(%to-diagnostic cx (diagnostics cx) >)")
+
+(%document! "%diagnostic-line"
+            "internal"
+            "one"
+            "Return a diagnostic on one line: how bad it is and the first line of what it says."
+            "(%diagnostic-line (list 0 1 \"error\" \"no\" \"\" \"\"))")
+
+(%document! "%show-told"
+            "internal"
+            "cx told"
+            "Show what a language server says: all of it in the *documentation* buffer and its first line below the windows."
+            "(%show-told cx \"a function\")")
+
+(%document! "%here"
+            "internal"
+            "cx"
+            "Return where the cursor is: the buffer's path or #f, the line counted from one and the bytes into it."
+            "(%here cx)")
+
+(%document! "%go-to-found"
+            "internal"
+            "cx place"
+            "Go to a place a language server named, opening a library's file read-only if read-only-libraries says so."
+            "(%go-to-found cx (list \"/etc/hosts\" 1 0))")
+
+(%document! "%go-to-place"
+            "internal"
+            "cx place"
+            "Go to a place, a list of a path, line and column, keeping where the cursor was for go-back."
+            "(%go-to-place cx (list \"/etc/hosts\" 1 0))")
+
+(%document! "%show-place"
+            "internal"
+            "cx place"
+            "Show a place, a list of a path, line and column."
+            "(%show-place cx (list \"/etc/hosts\" 1 0))")
+
+(%document! "%offers"
+            "internal"
+            "strings"
+            "Return what is offered in the strings of a language server's answer, each a list of its title, number, kind and note."
+            "(%offers (list \"3\" \"Fix it\" \"fix\" \"preferred\"))")
+
+(%document! "%offer-candidate"
+            "internal"
+            "offer"
+            "Return the candidate a menu lists an offer of a language server as: under a heading for its kind, with its note."
+            "(%offer-candidate (list \"Fix it\" 3 \"fix\" \"preferred\"))")
+
+(%document! "%places"
+            "internal"
+            "strings"
+            "Return the places in the strings of a language server's answer, each a list of path, line, column and what the line reads."
+            "(%places (list \"/etc/hosts\" \"1\" \"0\" \"x\"))")
+
+(%document! "%place-label"
+            "internal"
+            "cx place"
+            "Return what a place is offered as."
+            "(%place-label cx (list \"/etc/hosts\" 1 0 \"x\"))")
+
+(%document! "%going"
+            "internal"
+            "question command none"
+            "Return what a command does that asks a language server for places, goes to the only one and has one chosen of several. None is said if there is none."
+            "(%going \"definition\" \"go-to-definition\" \"No definition found\")")

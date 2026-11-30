@@ -44,6 +44,20 @@ Example:
 (%add-font-lock-procedure! "todo" "any" "" "prompt")
 ```
 
+## `%add-syntax-query!`
+
+```scheme
+(%add-syntax-query! name kind query)
+```
+
+Add patterns to a grammar's query of a kind: see syntax-query!.
+
+Example:
+
+```scheme
+(%add-syntax-query! "rust" "highlights" "(identifier) @name")
+```
+
 ## `%after-recasing`
 
 ```scheme
@@ -172,6 +186,20 @@ Example:
 (%ask cx "greet" (read-text "Name: ") (list))
 ```
 
+## `%ask-another-project`
+
+```scheme
+(%ask-another-project cx)
+```
+
+Ask for the path of a project that is not among those known.
+
+Example:
+
+```scheme
+(lambda () (%ask-another-project cx))
+```
+
 ## `%ask-buffer`
 
 ```scheme
@@ -184,6 +212,104 @@ Example:
 
 ```scheme
 (%ask-buffer cx "Switch to buffer: " "switch-to-buffer")
+```
+
+## `%ask-project-buffer`
+
+```scheme
+(%ask-project-buffer cx root)
+```
+
+Ask for a buffer of a project to show, or say there is none.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-buffer cx "/tmp"))
+```
+
+## `%ask-project-command`
+
+```scheme
+(%ask-project-command cx root)
+```
+
+Remember a project and ask what to do in it.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-command cx "/tmp"))
+```
+
+## `%ask-project-directory`
+
+```scheme
+(%ask-project-directory cx root)
+```
+
+Ask for a directory of a project to list.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-directory cx "/tmp"))
+```
+
+## `%ask-project-file`
+
+```scheme
+(%ask-project-file cx root)
+```
+
+Ask for a file of a project to open.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-file cx "/tmp"))
+```
+
+## `%ask-project-kill`
+
+```scheme
+(%ask-project-kill cx root)
+```
+
+Ask whether to close a project's buffers.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-kill cx "/tmp"))
+```
+
+## `%ask-project-path`
+
+```scheme
+(%ask-project-path cx root label command directories)
+```
+
+Ask for a file or directory of a project, for a command that is given the root as its data.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-path cx "/tmp" "Find in " "project-find-file" #f))
+```
+
+## `%ask-project-settings`
+
+```scheme
+(%ask-project-settings cx root held)
+```
+
+Ask whether to apply a project's settings, showing the file.
+
+Example:
+
+```scheme
+(lambda () (%ask-project-settings cx "/tmp" "line-numbers off"))
 ```
 
 ## `%ask-to-save`
@@ -326,6 +452,20 @@ Example:
 (%buffer-modes-page cx)
 ```
 
+## `%buffer-place`
+
+```scheme
+(%buffer-place cx name)
+```
+
+Return the file of the buffer of a name, or the directory it lists, or #f.
+
+Example:
+
+```scheme
+(%buffer-place cx "*scratch*")
+```
+
 ## `%buffer-setting`
 
 ```scheme
@@ -338,6 +478,20 @@ Example:
 
 ```scheme
 (%buffer-setting cx "font-size")
+```
+
+## `%buffer-symbols`
+
+```scheme
+(%buffer-symbols cx data)
+```
+
+Return the labelled symbols of the buffer, a language server's if the data holds any and else the grammar's, or #f if it has neither.
+
+Example:
+
+```scheme
+(%buffer-symbols cx (list))
 ```
 
 ## `%built-in`
@@ -440,6 +594,48 @@ Example:
 (%check-keys "C-c u")
 ```
 
+## `%choose-lens`
+
+```scheme
+(%choose-lens cx data)
+```
+
+Run the code lens on the cursor's line, or on the line the data names, asking which if there are several.
+
+Example:
+
+```scheme
+(%choose-lens cx (list))
+```
+
+## `%choose-place`
+
+```scheme
+(%choose-place cx command data none)
+```
+
+Go to the only place that the data of a language server's answer names, or ask the command to choose among several, or say none.
+
+Example:
+
+```scheme
+(%choose-place cx "find-references" (list "places") "No references found")
+```
+
+## `%choose-symbol`
+
+```scheme
+(%choose-symbol cx answer data)
+```
+
+Go to the symbol named by the answer, or ask which of the symbols to go to.
+
+Example:
+
+```scheme
+(%choose-symbol cx #f (list))
+```
+
 ## `%command`
 
 ```scheme
@@ -510,6 +706,76 @@ Example:
 (%command? undo)
 ```
 
+## `%comment-lines`
+
+```scheme
+(%comment-lines cx)
+```
+
+Return the numbers of the lines toggle-comment is for: those the argument counts, those of the region, or those of the cursors.
+
+Example:
+
+```scheme
+(%comment-lines cx)
+```
+
+## `%comment-sides`
+
+```scheme
+(%comment-sides cx)
+```
+
+Return what comes before and after the %s of the buffer's comment-string, or #f if it has no comment syntax.
+
+Example:
+
+```scheme
+(%comment-sides cx)
+```
+
+## `%completion-ask!`
+
+```scheme
+(%completion-ask! request word mode)
+```
+
+Start a task that asks each completion source and snippet source about a word of a buffer in a major mode.
+
+Example:
+
+```scheme
+(%completion-ask! 0 "ab" "text-mode")
+```
+
+## `%completion-source-names`
+
+```scheme
+(%completion-source-names)
+```
+
+The names of those completion sources, in the order first defined.
+
+Example:
+
+```scheme
+(length %completion-source-names)
+```
+
+## `%completion-sources`
+
+```scheme
+(%completion-sources)
+```
+
+The procedures of the completion sources scripts have defined, by name.
+
+Example:
+
+```scheme
+(hash-keys->list %completion-sources)
+```
+
 ## `%declare-command!`
 
 ```scheme
@@ -522,6 +788,20 @@ Example:
 
 ```scheme
 (%declare-command! "shout" "editing" "Add an exclamation mark." "(shout cx)")
+```
+
+## `%declare-completion-source!`
+
+```scheme
+(%declare-completion-source!)
+```
+
+Tell the core that there is a source of completions to ask: see define-completion-source!.
+
+Example:
+
+```scheme
+(%declare-completion-source!)
 ```
 
 ## `%declare-display-rule!`
@@ -595,6 +875,20 @@ Example:
 (%declare-input-mode! "isearch" "Isearch" "Search as you type.")
 ```
 
+## `%declare-language-server!`
+
+```scheme
+(%declare-language-server! name command modes roots files options)
+```
+
+Declare a language server: see define-language-server!.
+
+Example:
+
+```scheme
+(lambda () (%declare-language-server! "zls" (list "zls") (list (list "zig-mode" "zig")) (list) "" ""))
+```
+
 ## `%declare-matching-style!`
 
 ```scheme
@@ -651,6 +945,48 @@ Example:
 (%declare-pasting! "yank")
 ```
 
+## `%declare-segment!`
+
+```scheme
+(%declare-segment! name right priority)
+```
+
+Declare a segment of the status line, at the right end if right is #t.
+
+Example:
+
+```scheme
+(lambda () (%declare-segment! "words" #t 5))
+```
+
+## `%default-grammar-directory`
+
+```scheme
+(%default-grammar-directory)
+```
+
+Return where grammars are built unless grammar-directory says otherwise.
+
+Example:
+
+```scheme
+(%default-grammar-directory)
+```
+
+## `%default-state-directory`
+
+```scheme
+(%default-state-directory)
+```
+
+Return the directory of Vyne's state, or an empty string.
+
+Example:
+
+```scheme
+(%default-state-directory)
+```
+
 ## `%default-values`
 
 ```scheme
@@ -685,7 +1021,7 @@ Example:
 (%define-input-mode name title description)
 ```
 
-Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch or universal-argument. No other name is taken.
+Declare one of the modes the core puts a session's keys in for a while: minibuffer, isearch, universal-argument or completion. No other name is taken.
 
 Example:
 
@@ -763,6 +1099,20 @@ Example:
 (%describe-name cx "undo")
 ```
 
+## `%diagnostic-line`
+
+```scheme
+(%diagnostic-line one)
+```
+
+Return a diagnostic on one line: how bad it is and the first line of what it says.
+
+Example:
+
+```scheme
+(%diagnostic-line (list 0 1 "error" "no" "" ""))
+```
+
 ## `%dired-put-away!`
 
 ```scheme
@@ -819,6 +1169,20 @@ Example:
 (%display cx "*scratch*")
 ```
 
+## `%distrust-settings!`
+
+```scheme
+(%distrust-settings! directory root)
+```
+
+Agree no longer to any settings of a root.
+
+Example:
+
+```scheme
+(lambda () (%distrust-settings! "/tmp/vyne" "/tmp"))
+```
+
 ## `%document!`
 
 ```scheme
@@ -873,6 +1237,20 @@ Example:
 
 ```scheme
 (%entry-help (car (%entries-of "help-menu")))
+```
+
+## `%expanded`
+
+```scheme
+(%expanded cx range)
+```
+
+Return a selection grown to the part of the syntax around it.
+
+Example:
+
+```scheme
+(%expanded cx (list 0 0))
 ```
 
 ## `%explorer-directory`
@@ -1043,6 +1421,20 @@ Example:
 (%forget-listing 0)
 ```
 
+## `%forward-server-requests!`
+
+```scheme
+(%forward-server-requests! name notification partner command reply)
+```
+
+Have another server answer what a declared one cannot: see forward-server-requests!.
+
+Example:
+
+```scheme
+(lambda () (%forward-server-requests! "vue" "x/request" "typescript-vue" "run" "x/response"))
+```
+
 ## `%function-page`
 
 ```scheme
@@ -1057,6 +1449,48 @@ Example:
 (%function-page "replace!")
 ```
 
+## `%go-to-found`
+
+```scheme
+(%go-to-found cx place)
+```
+
+Go to a place a language server named, opening a library's file read-only if read-only-libraries says so.
+
+Example:
+
+```scheme
+(%go-to-found cx (list "/etc/hosts" 1 0))
+```
+
+## `%go-to-place`
+
+```scheme
+(%go-to-place cx place)
+```
+
+Go to a place, a list of a path, line and column, keeping where the cursor was for go-back.
+
+Example:
+
+```scheme
+(%go-to-place cx (list "/etc/hosts" 1 0))
+```
+
+## `%going`
+
+```scheme
+(%going question command none)
+```
+
+Return what a command does that asks a language server for places, goes to the only one and has one chosen of several. None is said if there is none.
+
+Example:
+
+```scheme
+(%going "definition" "go-to-definition" "No definition found")
+```
+
 ## `%goto-line`
 
 ```scheme
@@ -1069,6 +1503,20 @@ Example:
 
 ```scheme
 (%goto-line cx 2)
+```
+
+## `%grammar-directory`
+
+```scheme
+(%grammar-directory)
+```
+
+Return where grammars of your own are built.
+
+Example:
+
+```scheme
+(%grammar-directory)
 ```
 
 ## `%heads`
@@ -1127,6 +1575,20 @@ Example:
 (%help-show cx "Help")
 ```
 
+## `%here`
+
+```scheme
+(%here cx)
+```
+
+Return where the cursor is: the buffer's path or #f, the line counted from one and the bytes into it.
+
+Example:
+
+```scheme
+(%here cx)
+```
+
 ## `%history-name`
 
 ```scheme
@@ -1183,6 +1645,20 @@ Example:
 (%hooked-but "file-opened-hook" "greet")
 ```
 
+## `%in-completion`
+
+```scheme
+(%in-completion name description example keys)
+```
+
+Define one of the commands of the list of completions, which a Rust helper of its name runs, and bind it to keys there.
+
+Example:
+
+```scheme
+(%in-completion "completion-close" "Stop offering completions." "a b c SPC a b C-g" (list "C-g"))
+```
+
 ## `%in-name?`
 
 ```scheme
@@ -1195,6 +1671,20 @@ Example:
 
 ```scheme
 (%in-name? "a")
+```
+
+## `%in-project`
+
+```scheme
+(%in-project cx procedure)
+```
+
+Call a procedure with the context and the current project's root, or say there is no project.
+
+Example:
+
+```scheme
+(lambda () (%in-project cx %ask-project-file))
 ```
 
 ## `%in-prompt`
@@ -1229,6 +1719,20 @@ Example:
   "a b M-< C-s a x DEL RET")
 ```
 
+## `%indentation-length`
+
+```scheme
+(%indentation-length text)
+```
+
+Return how many characters of white space a text begins with.
+
+Example:
+
+```scheme
+(%indentation-length "  a")
+```
+
 ## `%indented`
 
 ```scheme
@@ -1241,6 +1745,48 @@ Example:
 
 ```scheme
 (%indented "a\nb")
+```
+
+## `%install-beside`
+
+```scheme
+(%install-beside cx name source)
+```
+
+Build a grammar from its source in a task, which says when it is there.
+
+Example:
+
+```scheme
+(lambda () (%install-beside cx "zig" (list "/tmp/tree-sitter-zig" "" "")))
+```
+
+## `%install-grammar!`
+
+```scheme
+(%install-grammar! directory name from revision subdirectory)
+```
+
+Fetch, compile and load a grammar, which takes as long as git and the compiler do: see install-grammar.
+
+Example:
+
+```scheme
+(lambda () (%install-grammar! "/tmp/grammars" "zig" "/tmp/tree-sitter-zig" "" ""))
+```
+
+## `%install-wanted-grammars`
+
+```scheme
+(%install-wanted-grammars cx)
+```
+
+Build the declared grammars that have not been built, each once.
+
+Example:
+
+```scheme
+(%install-wanted-grammars cx)
 ```
 
 ## `%joined`
@@ -1269,6 +1815,34 @@ Example:
 
 ```scheme
 (%keep-answer! "find-file" "/tmp/a")
+```
+
+## `%keep-projects!`
+
+```scheme
+(%keep-projects! directory roots)
+```
+
+Keep these roots in a directory, in place of those kept there.
+
+Example:
+
+```scheme
+(lambda () (%keep-projects! "/tmp/vyne" (list "/tmp")))
+```
+
+## `%kept-projects`
+
+```scheme
+(%kept-projects directory)
+```
+
+Return the roots kept in a directory, in order; none for a directory that is not a whole path.
+
+Example:
+
+```scheme
+(%kept-projects "")
 ```
 
 ## `%kill`
@@ -1341,6 +1915,48 @@ Example:
 (%kill-words cx 1)
 ```
 
+## `%known-candidates`
+
+```scheme
+(%known-candidates known)
+```
+
+Return the known projects as a prompt's candidates.
+
+Example:
+
+```scheme
+(%known-candidates (list "/tmp"))
+```
+
+## `%labelled-symbols`
+
+```scheme
+(%labelled-symbols symbols)
+```
+
+Return each symbol with the text that offers it in imenu.
+
+Example:
+
+```scheme
+(%labelled-symbols (list))
+```
+
+## `%language-mode`
+
+```scheme
+(%language-mode name title grammar comment files)
+```
+
+Define the major mode of a language, with its grammar, how its comments are written and the names of its files.
+
+Example:
+
+```scheme
+(%language-mode "sql-mode" "SQL" "" "-- %s" (list "*.sql"))
+```
+
 ## `%leave-explorer!`
 
 ```scheme
@@ -1369,6 +1985,20 @@ Example:
 (%lines (list "one" "two") "" (list) 5)
 ```
 
+## `%lines-between`
+
+```scheme
+(%lines-between first last)
+```
+
+Return the numbers of the lines from the first to the last.
+
+Example:
+
+```scheme
+(%lines-between 0 2)
+```
+
 ## `%link`
 
 ```scheme
@@ -1381,6 +2011,34 @@ Example:
 
 ```scheme
 (%link "undo")
+```
+
+## `%load-built-grammar!`
+
+```scheme
+(%load-built-grammar! directory name from revision subdirectory)
+```
+
+Load the grammar built before under a directory from this source, and return whether there was one: see grammar-source!.
+
+Example:
+
+```scheme
+(lambda () (%load-built-grammar! "/tmp/grammars" "zig" "/tmp/tree-sitter-zig" "" ""))
+```
+
+## `%load-grammar!`
+
+```scheme
+(%load-grammar! name library queries symbol)
+```
+
+Load a grammar from a compiled library: see load-grammar!.
+
+Example:
+
+```scheme
+(lambda () (%load-grammar! "zig" "/tmp/zig.dylib" "/tmp/queries" ""))
 ```
 
 ## `%local-kind`
@@ -1451,6 +2109,20 @@ Example:
 
 ```scheme
 (%make-entry "switch" "- v" "Say more" "verbose")
+```
+
+## `%marked-root`
+
+```scheme
+(%marked-root path markers)
+```
+
+Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in, or else that holds one of the markers, or #f.
+
+Example:
+
+```scheme
+(%marked-root "/home/ada/notes.txt" (list "Cargo.toml"))
 ```
 
 ## `%matched-rules!`
@@ -1705,6 +2377,20 @@ Example:
 (%named-mode-page cx "help-mode")
 ```
 
+## `%new-listing!`
+
+```scheme
+(%new-listing!)
+```
+
+Return a number for a listing of a project that is yet to be made.
+
+Example:
+
+```scheme
+(%new-listing!)
+```
+
 ## `%next-style`
 
 ```scheme
@@ -1731,6 +2417,48 @@ Example:
 
 ```scheme
 (%no-region cx)
+```
+
+## `%no-symbols`
+
+```scheme
+(%no-symbols data)
+```
+
+Return why a buffer has no symbols to choose among, given what a language server answered.
+
+Example:
+
+```scheme
+(%no-symbols (list "failed" "no language server is running"))
+```
+
+## `%offer-candidate`
+
+```scheme
+(%offer-candidate offer)
+```
+
+Return the candidate a menu lists an offer of a language server as: under a heading for its kind, with its note.
+
+Example:
+
+```scheme
+(%offer-candidate (list "Fix it" 3 "fix" "preferred"))
+```
+
+## `%offers`
+
+```scheme
+(%offers strings)
+```
+
+Return what is offered in the strings of a language server's answer, each a list of its title, number, kind and note.
+
+Example:
+
+```scheme
+(%offers (list "3" "Fix it" "fix" "preferred"))
 ```
 
 ## `%open-menu!`
@@ -1845,6 +2573,20 @@ Example:
 (%place (list "a") "a")
 ```
 
+## `%place-label`
+
+```scheme
+(%place-label cx place)
+```
+
+Return what a place is offered as.
+
+Example:
+
+```scheme
+(%place-label cx (list "/etc/hosts" 1 0 "x"))
+```
+
 ## `%place-of`
 
 ```scheme
@@ -1859,6 +2601,20 @@ Example:
 (%place-of "b" (list "a" "b"))
 ```
 
+## `%places`
+
+```scheme
+(%places strings)
+```
+
+Return the places in the strings of a language server's answer, each a list of path, line, column and what the line reads.
+
+Example:
+
+```scheme
+(%places (list "/etc/hosts" "1" "0" "x"))
+```
+
 ## `%predicates`
 
 ```scheme
@@ -1871,6 +2627,258 @@ Example:
 
 ```scheme
 (hash-keys->list %predicates)
+```
+
+## `%project-candidates`
+
+```scheme
+(%project-candidates found kind)
+```
+
+Return what %project-matches found as a prompt's candidates of a kind, the first saying if not all are shown.
+
+Example:
+
+```scheme
+(%project-candidates (list (list "a") 2 #f) "file")
+```
+
+## `%project-check-settings!`
+
+```scheme
+(%project-check-settings! cx root again)
+```
+
+Bring a project's settings to what its file holds, asking first unless that has been agreed to; with again true, ask about what was declined too.
+
+Example:
+
+```scheme
+(%project-check-settings! cx "/nowhere" #f)
+```
+
+## `%project-entry`
+
+```scheme
+(%project-entry entries name)
+```
+
+Return the one of a list of lists that begins with a name, or #f.
+
+Example:
+
+```scheme
+(%project-entry (list (list "a" 1)) "a")
+```
+
+## `%project-file-opened`
+
+```scheme
+(%project-file-opened cx)
+```
+
+Remember the project of the file just opened and bring its settings.
+
+Example:
+
+```scheme
+(lambda () (%project-file-opened cx))
+```
+
+## `%project-kill`
+
+```scheme
+(%project-kill cx root)
+```
+
+Close a project's buffers, keeping those with unsaved changes.
+
+Example:
+
+```scheme
+(lambda () (%project-kill cx "/tmp"))
+```
+
+## `%project-markers`
+
+```scheme
+(%project-markers)
+```
+
+Return the names the project-markers setting holds.
+
+Example:
+
+```scheme
+(%project-markers)
+```
+
+## `%project-matches`
+
+```scheme
+(%project-matches number root directories input style limit)
+```
+
+Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked.
+
+Example:
+
+```scheme
+(lambda () (%project-matches (%new-listing!) "/home/ada/work" #f "" "words" 10))
+```
+
+## `%project-path`
+
+```scheme
+(%project-path root name)
+```
+
+Return the path of a name within a directory; a whole path is itself.
+
+Example:
+
+```scheme
+(%project-path "/tmp" "notes.txt")
+```
+
+## `%project-place`
+
+```scheme
+(%project-place cx answer)
+```
+
+Return the place that a symbol found in the project reads as, a list of its path, line and column, or #f if the text does not read as one.
+
+Example:
+
+```scheme
+(%project-place cx "main  src/a.rs:3:4")
+```
+
+## `%project-set!`
+
+```scheme
+(%project-set! cx root name value)
+```
+
+Give a setting a value in a project's files, and return whether it could be, saying why not.
+
+Example:
+
+```scheme
+(lambda () (%project-set! cx "/tmp" "line-numbers" "off"))
+```
+
+## `%project-settings-answered`
+
+```scheme
+(%project-settings-answered cx answer root held)
+```
+
+Act on the answer to whether to apply a project's settings.
+
+Example:
+
+```scheme
+(%project-settings-answered cx "no" "/tmp" "")
+```
+
+## `%project-settings-apply!`
+
+```scheme
+(%project-settings-apply! cx root held)
+```
+
+Give the settings a settings file's text names to the files of a root, in place of those it gave before.
+
+Example:
+
+```scheme
+(lambda () (%project-settings-apply! cx "/tmp" "line-numbers off"))
+```
+
+## `%project-settings-drop!`
+
+```scheme
+(%project-settings-drop! root)
+```
+
+Take back the settings a project gave.
+
+Example:
+
+```scheme
+(%project-settings-drop! "/nowhere")
+```
+
+## `%project-settings-text`
+
+```scheme
+(%project-settings-text root)
+```
+
+Return what the .vyne-settings file of a root holds, or #f if there is none.
+
+Example:
+
+```scheme
+(%project-settings-text "/nowhere")
+```
+
+## `%project-show-dired`
+
+```scheme
+(%project-show-dired cx root)
+```
+
+List a directory, beside the explorer if you are in it.
+
+Example:
+
+```scheme
+(lambda () (%project-show-dired cx "/tmp"))
+```
+
+## `%project-source`
+
+```scheme
+(%project-source cx root directories)
+```
+
+Return the source of a prompt for a project's files, or its directories.
+
+Example:
+
+```scheme
+(%project-source cx "/home/ada/work" #f)
+```
+
+## `%project-state`
+
+```scheme
+(%project-state)
+```
+
+Return the directory known projects are kept in.
+
+Example:
+
+```scheme
+(%project-state)
+```
+
+## `%projects-but`
+
+```scheme
+(%projects-but root known)
+```
+
+Return the roots but for one.
+
+Example:
+
+```scheme
+(%projects-but "/tmp" (list "/tmp" "/srv"))
 ```
 
 ## `%prompt!`
@@ -1901,6 +2909,20 @@ Example:
 (%prompt-keep! cx (list "notes.txt"))
 ```
 
+## `%prompt-search-symbols!`
+
+```scheme
+(%prompt-search-symbols! cx)
+```
+
+Have the prompt the same command asks for list, after its own candidates, the symbols of the project that a language server of the buffer finds for what is typed. Each reads as its name, two spaces and its path, line and column.
+
+Example:
+
+```scheme
+(%prompt-search-symbols! cx)
+```
+
 ## `%prompt-source!`
 
 ```scheme
@@ -1927,6 +2949,20 @@ Example:
 
 ```scheme
 (%read-arguments cx "greet" (list (read-text "Name: ")) message!)
+```
+
+## `%read-settings`
+
+```scheme
+(%read-settings text)
+```
+
+Return the settings a settings file's text names, each a list of a name and a value. Nothing in it is evaluated.
+
+Example:
+
+```scheme
+(%read-settings "line-numbers off")
 ```
 
 ## `%read-value`
@@ -2069,6 +3105,20 @@ Example:
 (%remove-font-lock! "todo")
 ```
 
+## `%remove-segment!`
+
+```scheme
+(%remove-segment! name)
+```
+
+Take a declared segment off the status line.
+
+Example:
+
+```scheme
+(lambda () (%remove-segment! "words"))
+```
+
 ## `%restore-answers!`
 
 ```scheme
@@ -2193,6 +3243,20 @@ Example:
 
 ```scheme
 (%scale-text! cx 0)
+```
+
+## `%segment-text`
+
+```scheme
+(%segment-text name procedure cx)
+```
+
+Return what the procedure of the segment of a name says, or words that it failed.
+
+Example:
+
+```scheme
+(lambda () (%segment-text "words" (lambda (cx) "3 words") cx))
 ```
 
 ## `%select-at`
@@ -2322,6 +3386,20 @@ Example:
 (%setting "font-size")
 ```
 
+## `%settings-trusted?`
+
+```scheme
+(%settings-trusted? directory root held)
+```
+
+Whether settings that hold this have been agreed to for the root.
+
+Example:
+
+```scheme
+(%settings-trusted? "" "/tmp" "line-numbers off")
+```
+
 ## `%show-buffer!`
 
 ```scheme
@@ -2350,6 +3428,34 @@ Example:
 (%show-neighbouring-buffer cx 1)
 ```
 
+## `%show-place`
+
+```scheme
+(%show-place cx place)
+```
+
+Show a place, a list of a path, line and column.
+
+Example:
+
+```scheme
+(%show-place cx (list "/etc/hosts" 1 0))
+```
+
+## `%show-told`
+
+```scheme
+(%show-told cx told)
+```
+
+Show what a language server says: all of it in the \*documentation\* buffer and its first line below the windows.
+
+Example:
+
+```scheme
+(%show-told cx "a function")
+```
+
 ## `%shown`
 
 ```scheme
@@ -2362,6 +3468,48 @@ Example:
 
 ```scheme
 (%shown (list) "help-menu" "Describe" (car (%entries-of "help-menu")))
+```
+
+## `%snippet-candidate`
+
+```scheme
+(%snippet-candidate snippet)
+```
+
+Turn a snippet, as a source gives it, into the candidate the core takes.
+
+Example:
+
+```scheme
+(%snippet-candidate (list "fn" "fn $0"))
+```
+
+## `%snippet-source-names`
+
+```scheme
+(%snippet-source-names)
+```
+
+The names of the snippet sources, in the order first defined.
+
+Example:
+
+```scheme
+(length %snippet-source-names)
+```
+
+## `%snippet-sources`
+
+```scheme
+(%snippet-sources)
+```
+
+The procedures of the snippet sources, by name.
+
+Example:
+
+```scheme
+(hash-keys->list %snippet-sources)
 ```
 
 ## `%source-ask!`
@@ -2502,6 +3650,160 @@ Example:
 
 ```scheme
 (function? %style-match!)
+```
+
+## `%symbol-candidate`
+
+```scheme
+(%symbol-candidate cx entry grouped)
+```
+
+Return the candidate imenu offers for a symbol, narrowed to by its kind, and under a heading of it if grouped.
+
+Example:
+
+```scheme
+(%symbol-candidate cx (list "a" (list "a" "fn" 0 0 1 0)) #f)
+```
+
+## `%symbol-preview`
+
+```scheme
+(%symbol-preview cx symbol)
+```
+
+Return the first lines of a symbol and where they begin.
+
+Example:
+
+```scheme
+(%symbol-preview cx (list "a" "fn" 0 0 1 0))
+```
+
+## `%syntax-capture-motion`
+
+```scheme
+(%syntax-capture-motion command backward keys)
+```
+
+Define a command that moves between the parts of a chosen name, and bind it.
+
+Example:
+
+```scheme
+(lambda () (%syntax-capture-motion "next-part" #f "M-g p"))
+```
+
+## `%syntax-go`
+
+```scheme
+(%syntax-go cx name backward)
+```
+
+Move to the next part of a name, or to the previous one.
+
+Example:
+
+```scheme
+(%syntax-go cx "function" #f)
+```
+
+## `%syntax-head`
+
+```scheme
+(%syntax-head cx)
+```
+
+Return where the primary cursor is.
+
+Example:
+
+```scheme
+(%syntax-head cx)
+```
+
+## `%syntax-motion`
+
+```scheme
+(%syntax-motion command name backward keys)
+```
+
+Define a command that moves between the parts of a name, and bind it.
+
+Example:
+
+```scheme
+(lambda () (%syntax-motion "next-string" "string" #f "M-g s"))
+```
+
+## `%syntax-move`
+
+```scheme
+(%syntax-move cx position)
+```
+
+Move to a position, extending the selection if the mark is active.
+
+Example:
+
+```scheme
+(%syntax-move cx 0)
+```
+
+## `%syntax-select`
+
+```scheme
+(%syntax-select cx name inner)
+```
+
+Select the part of a name at the cursor or else the next, or what is within it.
+
+Example:
+
+```scheme
+(%syntax-select cx "function" #f)
+```
+
+## `%syntax-selecting`
+
+```scheme
+(%syntax-selecting name inner keys)
+```
+
+Define a command that selects the part of a name, and bind it.
+
+Example:
+
+```scheme
+(lambda () (%syntax-selecting "string" #f "M-s a s"))
+```
+
+## `%syntax-selecting-named`
+
+```scheme
+(%syntax-selecting-named command inner keys)
+```
+
+Define a command that selects a part chosen by name, and bind it.
+
+Example:
+
+```scheme
+(lambda () (%syntax-selecting-named "select-part" #f "M-s a p"))
+```
+
+## `%syntax-symbols`
+
+```scheme
+(%syntax-symbols cx)
+```
+
+Return the symbols of the buffer, each its name, kind, depth, start, end and where its name begins, or #f without syntax: see imenu.
+
+Example:
+
+```scheme
+(%syntax-symbols cx)
 ```
 
 ## `%task-cancel!`
@@ -2784,6 +4086,48 @@ Example:
 (%texts cx (list (list 0 0)))
 ```
 
+## `%to-diagnostic`
+
+```scheme
+(%to-diagnostic cx found later?)
+```
+
+Go to the first of these diagnostics that is past the cursor as later? has it, or round to the first, and show it.
+
+Example:
+
+```scheme
+(%to-diagnostic cx (diagnostics cx) >)
+```
+
+## `%toggle-comments`
+
+```scheme
+(%toggle-comments cx lines before after)
+```
+
+Take the comment off the lines of those numbers if each is one, and otherwise make each one.
+
+Example:
+
+```scheme
+(%toggle-comments cx (list 0) ";; " "")
+```
+
+## `%told-symbols`
+
+```scheme
+(%told-symbols data)
+```
+
+Return the symbols in a language server's answer, as %syntax-symbols gives them but each starting where its name does, or none if it is not such an answer.
+
+Example:
+
+```scheme
+(%told-symbols (list "symbols" "a" "function" "0" "0" "1" "0"))
+```
+
 ## `%transpose`
 
 ```scheme
@@ -2796,6 +4140,20 @@ Example:
 
 ```scheme
 (%transpose cx %characters "Nothing to swap")
+```
+
+## `%trust-settings!`
+
+```scheme
+(%trust-settings! directory root held)
+```
+
+Agree to the settings of a root for as long as its file holds this.
+
+Example:
+
+```scheme
+(lambda () (%trust-settings! "/tmp/vyne" "/tmp" "line-numbers off"))
 ```
 
 ## `%typed-command`
@@ -2896,6 +4254,20 @@ Example:
 (%value-of (list) "help-menu" "- c")
 ```
 
+## `%with-name`
+
+```scheme
+(%with-name cx command label names use)
+```
+
+Ask for one of the names, then call a procedure with it.
+
+Example:
+
+```scheme
+(%with-name cx "imenu" "Name: " (list "a") (lambda (name) name))
+```
+
 ## `%without`
 
 ```scheme
@@ -2908,6 +4280,20 @@ Example:
 
 ```scheme
 (%without "b" (list "a" "b"))
+```
+
+## `%without-slash`
+
+```scheme
+(%without-slash path)
+```
+
+Return a directory's path without a / at its end, but for the root of all.
+
+Example:
+
+```scheme
+(%without-slash "/tmp/")
 ```
 
 ## `%without-value`

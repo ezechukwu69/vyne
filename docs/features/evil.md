@@ -1,0 +1,60 @@
+# Evil
+
+Vim's keys over Vyne's editor. What it does for the user is in
+[the user page](../site/evil.md), and why it is built so in
+[decision 0025](../decisions/0025-evil.md).
+
+## Where things are
+
+| Part | Holds |
+|---|---|
+| `vyne-script/src/evil.scm` | The states, motions, operators, text objects, registers, macros and keys |
+| `vyne-core/src/vim.rs` | Where words begin and end, and which brackets hold a place |
+| `vyne-core/src/editor.rs` | The keys typed lately, keys fed by a script, one key read, typing turned off, undo held |
+| `vyne-server/tests/evil.rs` | A script of keys with the text and cursor they leave |
+
+## States
+
+Each state is a minor mode, so its keymap is looked in before the major mode's and the
+global one, and anything it does not bind keeps its usual meaning. `%evil-enter` leaves
+the others and turns one on; a command calls it once, since `minor-modes` shows the
+buffer as it was when the command began.
+
+Hooks give a buffer its state as it is come to: `session-started-hook`,
+`buffer-switched-hook`, `file-opened-hook` and the hooks of the listing modes. Hooks
+run before the next key is taken. `evil-mode` also sets every buffer at once with
+`set-minor-mode-of!`.
+
+Nothing is typed in a state where keys are commands because its mode sets `self-insert`
+to `#f`.
+
+## Motions and operators
+
+A motion is a procedure from the cursor and a count to a place and a kind:
+`'exclusive`, `'inclusive` or `'line`. `%evil-go` moves there, extends the selection in
+visual state, or gives the stretch to the operator waiting. Operator state is a keymap of
+its own: the operators in it take lines, `i` and `a` read a text object, and keys that
+mean nothing there give the operator up.
+
+A command reads the text as it was when it began, and its edits are in that text's
+positions, so every place is worked out before a `replace!`. `select!` takes positions in
+the new text.
+
+`f`, `r`, `q`, `@`, `"` and text objects read one key with `read-key!`, which gives the
+key whatever is bound after it, and `evil-take-key` passes it to the procedure waiting.
+
+## Repeating
+
+The core keeps the last 2048 keys typed and counts them. A change notes the count before
+its first key; once it is over, `keys-since` gives its keys, and `.` feeds them back with
+`feed-keys!`. A macro is the same between two `q`s. Fed keys are not kept, and at most
+10,000 are fed before the user types again.
+
+`join-undo!` holds an undo group open, so a change and what is typed in insert state undo
+as one.
+
+## Limits
+
+State between keys is held in the engine, not for each session. Search patterns are
+Rust's regular expressions. `%evil-word-char?` counts every character beyond ASCII as a
+letter, where the word motions use Unicode's test.

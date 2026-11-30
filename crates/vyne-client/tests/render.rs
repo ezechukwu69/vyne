@@ -43,7 +43,10 @@ impl Renderer for Characters {
             }
             let focus = if status.focused { "--" } else { "  " };
             let id = text.window.id;
-            lines.push(format!("{focus} {} {} #{id}", status.name, status.position));
+            // The first on the right says where the cursor is.
+            let position = status.segments.iter().find(|one| one.right);
+            let position = position.map_or("", |one| &one.text);
+            lines.push(format!("{focus} {} {position} #{id}", status.name));
         }
         if let Some(prompt) = &frame.prompt {
             lines.push(format!(

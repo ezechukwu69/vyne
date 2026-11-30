@@ -1,7 +1,6 @@
 //! Copies of unsaved text, kept so that it outlives a server that ends badly. The
 //! user's files are never touched here.
 
-use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -10,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use vyne_core::state_directory;
 
 use crate::socket::private;
 
@@ -31,21 +31,6 @@ pub fn default_recovery_directory() -> Option<PathBuf> {
 }
 
 /// Where Vyne keeps what lasts between runs and is not the user's configuration:
-/// `VYNE_STATE_DIR`, else `vyne` under `XDG_STATE_HOME`, else under the home
-/// directory. `None` without any.
-pub(crate) fn state_directory() -> Option<PathBuf> {
-    // A relative path would depend on where the server happened to be started.
-    let set = |name| {
-        env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let state = set("VYNE_STATE_DIR")
-        .or_else(|| Some(set("XDG_STATE_HOME")?.join("vyne")))
-        .or_else(|| Some(set("HOME")?.join(".local/state/vyne")))?;
-    Some(state)
-}
-
 /// The copies of one run of a server. Each run writes under a name of its own, so
 /// that it never overwrites what an earlier one left.
 pub(crate) struct Copies {
@@ -172,6 +157,7 @@ fn gone(removed: io::Result<()>) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
     use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
 

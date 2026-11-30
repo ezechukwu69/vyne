@@ -179,7 +179,7 @@ package and cannot be used, so Vyne builds its own widgets. Keep all GPUI types 
 |---|---|
 | Text storage | `ropey` 2 ([0003](docs/decisions/0003-text-rope.md)) |
 | Syntax | `tree-sitter` |
-| LSP types | `lsp-types` |
+| LSP types | Written over `serde_json` for now ([0022](docs/decisions/0022-language-servers.md)); `lsp-types` if the owner prefers it |
 | Git and JJ | Call the `git` and `jj` binaries, so user config and hooks apply |
 | Wire format | Length-prefixed MessagePack with field names ([0004](docs/decisions/0004-wire-protocol.md)) |
 
@@ -263,6 +263,7 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M18 | Status line, tab line and workspaces | L | M2, M19, M24 |
 | M4 | Tree-sitter | M | M2 |
 | M5 | LSP | L | M2, M4, M19 |
+| M29 | Evil keybindings | L | M2, M4, M5 |
 | M7 | Processes and compilation mode | M | M2 |
 | M27 | Basic Git: change indicators | M | M2, M7, M24 |
 | M8 | Package manager | M | M2, M7 |
@@ -274,7 +275,7 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M28 | Built-in interface on the UI framework | L | M3, M18, M20 |
 | M22 | Embedded terminal | L | M2, M7, M24 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
-| M26 | Feature packages: M6 Evil and Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
+| M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
@@ -284,8 +285,10 @@ allow, work can overlap: M3, M4 and M7 need only M2.
 [M26](#m26--feature-packages) comes last, after every other milestone. M6, M9, M11, M15,
 M16 and M21 are its parts: they were milestones of their own until the owner decided on
 2026-11-29 that features which can be packages are built last, as packages. Basic Git is
-not among them ([M27](#m27--basic-git)). Where another milestone mentions something that
-is a part's, such as version control status in a project's commands, it arrives with the
+not among them ([M27](#m27--basic-git)). Neither is Evil, once part of M6, which the owner
+decided on 2026-11-30 to have built straight after M5, as [M29](#m29--evil-keybindings),
+and turned into a package with M8. Where another milestone mentions something that is a
+part's, such as version control status in a project's commands, it arrives with the
 package.
 
 **Tracking:** these tasks are also shown in a GitHub project, which
@@ -623,6 +626,24 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
       procedure; `C-g` or `q` puts it away, and keys bring it back or go on to the next
       without killing its buffer (done: [popups](docs/site/display-rules.md#popups);
       tested by scripts and seen in drawn images, not tried by hand)
+- [x] Placement rules for the buffers Vyne writes (asked for by the owner on
+      2026-11-30, passed on by another session): a rule for each known kind of buffer, a
+      split to the right or below unless it suits a popup; showing a buffer comes to two
+      windows at most unless set otherwise; and the leftmost window is a main one, whose
+      buffer showing another never replaces (done: [where Vyne's buffers
+      go](docs/site/display-rules.md#where-vynes-buffers-go) and the [`window-limit`
+      setting](docs/site/display-rules.md#how-many-windows); files stay in the window you
+      are in, and splitting and `C-x 4` are not limited; tested by scripts)
+- [x] Windows that only inform for a while, such as help, documentation and lists, open
+      as popups (asked for by the owner on 2026-11-30) (done 2026-11-30: help,
+      documentation, messages, the server log, candidates and file changes come up at
+      the bottom; changes to apply, the Markdown preview and an imported theme stay in
+      splits)
+- [x] The sections of a diff fold away and back from the arrows of its headings, and a
+      diff can be made compact (asked for by the owner on 2026-11-30) (done 2026-11-30:
+      [a click on a heading or TAB](docs/site/diffs.md#folding-a-diff), and C-c C-f for
+      all of them; tested by scripts, the keys seen in a window, the click not tried by
+      hand)
 - [x] Interactive marking, like Emacs `(interactive)`: a function declares that users
       can call it and how to read each argument (buffer, file, number, choice and so
       on). Unmarked functions stay callable from Scheme but are not offered to users
@@ -704,6 +725,9 @@ renderer can be [swapped](docs/features/client.md), with behaviour kept in
 - [x] API version number
 - [x] Which-key: after a prefix, the window shows each key that can follow and what it
       runs, after a delay that can be set or turned off (asked for by the owner)
+- [x] Reverting a buffer: read its file again in place of its text, asking before
+      unsaved changes are replaced (asked for by the owner on 2026-11-29) (done
+      2026-11-29: [`C-x x g`](docs/site/editing.md#reverting))
 
 **Done when:** every function can be found and described from `C-h`, and one without a
 description or without an example that runs fails CI; choosing an entry of a help list,
@@ -751,6 +775,9 @@ or feels right.
 - [x] Key press to paint is measured against the budget of section 2 (done: [measured on
       2026-11-29](docs/features/gui.md#timing-keys): 22 ms at the 99th percentile, so the
       budget of 16 ms is not met; most of the time is the wait for the window's next frame)
+- [ ] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
+      with the mouse, resize panels and popups, give widths in columns as well as
+      percent, and even windows out with one command
 - [ ] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
       draws it (added 2026-11-29): a panel set in from the window's sides and bottom,
       rows with rounded corners, and keys as keycaps
@@ -867,6 +894,21 @@ terminal client, and a bad configuration can leave the editor unusable.
       drawn image)
 - [ ] A documented terminal behaviour for each setting (a terminal chooses its own
       font)
+- [x] The margin beside the text, with its marks and line numbers, as wide as a setting
+      says, and wider where what is set would not fit them (asked for by the owner on
+      2026-11-30) (done 2026-11-30: the setting margin-width; seen in a window at 0,
+      with a sign, and at 6)
+- [x] An outline round the popups beside the cursor that stands out from what is behind
+      them (asked for by the owner on 2026-11-30) (done 2026-11-30: the face
+      popup-border, else subtle)
+- [x] Indent guides turned on and off in a buffer by a command, beside the setting that
+      says how far apart they are drawn (asked for by the owner on 2026-11-30)
+      (started: the setting indent-guides draws them, for all buffers or some; there is
+      no command yet) (done 2026-11-30: M-x toggle-indent-guides, which has no key)
+- [x] The columns between tab stops, and whether indenting inserts spaces and how many,
+      as settings, with a file's EditorConfig files counting before what is set for its
+      mode (asked for by the owner on 2026-11-30) (done 2026-11-30: tab-width, and
+      indent-unit, with which TAB now inserts spaces; of EditorConfig only indentation)
 
 The server owns the settings and each client applies the ones it supports. Defaults
 come from the [design scheme](docs/design/design-scheme.md).
@@ -922,17 +964,30 @@ operations ask for confirmation; partial failures are reported per file.
 **Risk:** detecting the wrong root misleads search, language servers and builds, and
 project-local configuration can run untrusted code.
 
-- [ ] Project detection from version control roots and marker files, with nested
+- [x] Project detection from version control roots and marker files, with nested
       projects and manual overrides
-- [ ] Known-projects list: add, switch, forget
-- [ ] Find file, find directory and switch buffer within the project, respecting
+      (done 2026-11-29: version control directories and `.vyne-project`, then the
+      `project-markers` files; the nearest wins)
+- [x] Known-projects list: add, switch, forget
+      (done 2026-11-29: opening a file remembers its project; `C-x p p` switches,
+      `project-forget-project` forgets)
+- [x] Find file, find directory and switch buffer within the project, respecting
       ignore files, indexed on workers
+      (done 2026-11-29: `C-x p f`, `C-x p d` and `C-x p b`; git's global excludes are
+      not read)
 - [ ] Project commands: open the root in the directory editor, shell, run command,
       compile (M7), search and replace (M17), version control status (M9), kill all
       project buffers
+      (started 2026-11-29: listing the root (`C-x p D`) and killing the project's
+      buffers (`C-x p k`); the rest waits on M7, M17 and M9)
 - [ ] One project API used by language servers, formatters, debugging and the status line
-- [ ] Project-local settings, with a trust prompt before running anything from them
-- [ ] Extensible detection and command list from Scheme
+      (started 2026-11-29: `project-root`, `current-project` and `project-buffers` are
+      there; none of those to use them is yet)
+- [x] Project-local settings, with a trust prompt before running anything from them
+      (done 2026-11-29: `.vyne-settings` is read as data, nothing in it is run, and it
+      applies only once agreed to; decision 0020)
+- [x] Extensible detection and command list from Scheme
+      (done 2026-11-29: `add-project-finder!` and `define-project-command!`)
 
 **Done when:** opening any file in a repository finds the right root; finding a file in
 a large project stays responsive; nothing from an untrusted project runs without
@@ -950,24 +1005,42 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 
 - [ ] Status line per window, made of Scheme segments with a side and a priority;
       defaults for editing state, buffer, position, mode, diagnostics, version
-      control, language server and task progress
-- [ ] Segments update from events and cached values, never by doing work while painting
-- [ ] Tab line per window: open, close, reorder, move to another window, modified
-      mark, distinct names, preview tabs, overflow scrolling
-- [ ] Tabs as the [modernised design](docs/design/design-scheme.md#tab-line) draws them
+      control, language server and task progress (started 2026-11-29: segments with a
+      side and a priority, and those of the buffer, position, modes, project, running
+      tasks and encoding; editing state, diagnostics, version control and language
+      server wait for what they report)
+- [x] Segments update from events and cached values, never by doing work while painting
+      (done 2026-11-29: procedures run beside typing and the text is kept by buffer; a
+      test holds one in a loop while keys are handled)
+- [x] Tab line per window: open, close, reorder, move to another window, modified
+      mark, distinct names, preview tabs, overflow scrolling (done 2026-11-29:
+      reordering and moving by command, not by dragging; previews come from the
+      explorer and a function for commands)
+- [x] Tabs as the [modernised design](docs/design/design-scheme.md#tab-line) draws them
       (added 2026-11-29): rounded outlines, with the focused window's active tab
-      edged in the accent colour
+      edged in the accent colour (done 2026-11-29, checked in a captured window)
 - [ ] The branch and diagnostics in the status line drawn as labels, as in the
       [modernised design](docs/design/design-scheme.md#type-and-spacing) (added
       2026-11-29)
-- [ ] Workspaces: create, rename, switch, close and reorder; each keeps its window
+- [x] Workspaces: create, rename, switch, close and reorder; each keeps its window
       layout, buffer list and working directory; move a buffer between workspaces
-- [ ] A workspace per project (M19) on demand, and a workspace bar
-- [ ] Buffer display rules (M2) can send a buffer to a named workspace
-- [ ] Save and restore workspaces across server restarts, tolerating missing files
-- [ ] Each client chooses its workspace; define what two clients on one workspace see
+      (done 2026-11-29: reordering by command, not by dragging; a workspace keeps no
+      folds or marked places, as [decision 0021](docs/decisions/0021-workspaces.md)
+      says)
+- [x] A workspace per project (M19) on demand, and a workspace bar
+      (done 2026-11-29: `C-x t P`; the bar shows once there are two, checked in a
+      captured window)
+- [x] Buffer display rules (M2) can send a buffer to a named workspace
+      (done 2026-11-29: a place written `workspace:NAME`)
+- [x] Save and restore workspaces across server restarts, tolerating missing files
+      (done 2026-11-29: checked by stopping and starting a server)
+- [x] Each client chooses its workspace; define what two clients on one workspace see
+      (done 2026-11-29: each has its own windows, built from the workspace as it was
+      last left)
 - [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
       terminal behaviour
+      (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
+      M13)
 
 **Done when:** switching workspaces restores layout and buffers in both clients (the
 terminal client from M13); workspaces survive a restart; a slow segment does not delay
@@ -980,17 +1053,59 @@ typing.
 **Risk:** grammars are native code that must be built and loaded, and their quality
 and versions vary.
 
-- [ ] Incremental parsing on workers, against snapshots
-- [ ] Highlighting, indentation, folding, structural selection
-- [ ] Grammar configuration in Scheme
+- [x] Incremental parsing on workers, against snapshots (done 2026-11-29: see
+      [how syntax works](docs/features/syntax.md))
+- [x] Highlighting, indentation, folding, structural selection (done 2026-11-29:
+      [highlighting, and moving over and selecting parts](docs/site/syntax.md),
+      [indentation](docs/site/syntax.md#indentation) in thirteen languages and
+      [folding](docs/site/syntax.md#folding); Scheme, YAML and Markdown are among
+      those without rules of indentation, and Markdown's headings do not fold)
+- [x] Grammar configuration in Scheme (done 2026-11-29: the `grammar` setting,
+      `syntax-query!`, and [grammars of your own](docs/site/syntax.md#grammars-of-your-own))
 - [ ] Grammars connected to major modes: a mode names its grammar, and a rule can also
       link one to files by a regular expression over their names, for some of a mode's
       files or whatever their mode (asked for by the owner on 2026-11-29). The same two
-      ways of linking serve language servers (M5) and debug adapters (M16)
-- [ ] Imenu: list the code symbols of the buffer (functions, types, headings and so
+      ways of linking serve language servers (M5) and debug adapters (M16) (started:
+      both ways link grammars; not yet: language servers and debug adapters, with
+      their milestones)
+- [x] Imenu: list the code symbols of the buffer (functions, types, headings and so
       on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
       preview while moving through entries, and jump on selection; symbol queries per
-      language are configurable
+      language are configurable (done 2026-11-29:
+      [`M-g i`](docs/site/syntax.md#symbols), with C-u to list those of each kind
+      under a heading, for the grammars that have a query for symbols)
+- [x] A major mode for every grammar built in, Dart's among them (asked for by the
+      owner on 2026-11-29) (done 2026-11-29: [the list](docs/site/syntax.md#grammars-there-are);
+      the grammars only used within others have none)
+- [x] Parsers of one's own: a language Vyne has no parser for can be given one, as a
+      compiled library with its queries (asked for by the owner on 2026-11-29) (done
+      2026-11-29: `load-grammar!`, see
+      [the decision](docs/decisions/0019-loading-grammars.md))
+- [x] Parsers fetched and compiled from a directory or a version control address
+      (asked for by the owner on 2026-11-29) (done 2026-11-29: `grammar-source!` and
+      `install-grammar`, with Git; tried from a directory and a local repository, not
+      over a network)
+- [x] Moving by captures and selecting around and inside parts (asked for by the owner
+      on 2026-11-29) (done 2026-11-29: see
+      [moving over and selecting parts](docs/site/syntax.md#moving-over-and-selecting-parts))
+- [x] Faces for the parts a grammar captures, to be styled as one likes (asked for by
+      the owner on 2026-11-29) (done 2026-11-29: [`syntax.` faces](docs/site/syntax.md#colours))
+- [x] Tags such as TODO within comments, with tree-sitter-comment (asked for by the
+      owner on 2026-11-29) (done 2026-11-29: see
+      [tags in comments](docs/site/syntax.md#tags-in-comments))
+- [x] Commenting lines and uncommenting them, as `gcc` does in Neovim (asked for by
+      the owner on 2026-11-29) (done 2026-11-29: [`M-;`](docs/site/syntax.md#comments);
+      the form follows the buffer, not the language at the cursor)
+
+- [x] Brackets and quotes typed in pairs: the closing one is added and typed over, both
+      are deleted together and a selection is wrapped, as a setting per mode says (asked
+      for by the owner on 2026-11-30) (done 2026-11-30: brackets in strings and comments
+      count as others do)
+- [x] Smart indentation: new lines are indented where a grammar has no rules or there is
+      no grammar, a line is indented again as a closing bracket is typed on it, and a
+      line broken between a pair of brackets leaves the closing one on its own line
+      (asked for by the owner on 2026-11-30) (done 2026-11-30: where a grammar has no
+      rules, brackets decide)
 
 **Done when:** typing in a large file never waits for a parse, and highlights from
 old versions are discarded or adjusted.
@@ -1002,31 +1117,288 @@ old versions are discarded or adjusted.
 **Risk:** servers differ in behaviour, and keeping document versions and position
 encodings in step with concurrent edits is error-prone.
 
-- [ ] Client with process supervision and restart
-- [ ] Default configs for common languages, overridable and extendable in Scheme
-- [ ] Diagnostics, completion, hover, go to definition, references, rename,
-      formatting, code actions
-- [ ] Completion in Vyne's own Scheme without a language server: where a symbol names a
-      setting, face, command, mode or hook, offer those there are (proposed)
-- [ ] Several servers per buffer
-- [ ] Servers connected to major modes, with the optional link by a file name regular
-      expression that grammars have (M4) (asked for by the owner on 2026-11-29)
-- [ ] Servers that work together on one buffer, as Vue's language server does with a
+The owner asked on 2026-11-29 for this work to be brought forward: it is what is built
+next, ahead of what is still open in the milestones above.
+
+- [x] Client with process supervision and restart (done 2026-11-29: one process for each
+      declaration and project root, started again after 1, 4 and 16 seconds; tested with
+      a server written in the tests)
+- [x] Documents kept in step by sending only what changed as it is typed, and the whole
+      text only to a server that asks for that (asked for by the owner on 2026-11-29) (done 2026-11-29: positions in
+      UTF-8 or UTF-16 as agreed, tested with random changes, and a server that takes
+      only whole documents gets one when typing pauses)
+- [ ] Default configs for common languages, overridable and extendable in Scheme (started 2026-11-29:
+      Rust, TypeScript and JavaScript, Python, Go, C and C++, Dart and shell; only
+      rust-analyzer, gopls and clangd have been run; Vue, web and data formats are not
+      there) (started 2026-11-30: Vue's is there, and was run with TypeScript's; web and
+      data formats are not) (started 2026-11-30: HTML, CSS, JSON, YAML and TOML are
+      declared, none of those five run yet) (started 2026-11-30: Dart's, TypeScript's
+      and those of JSON, YAML and TOML each found a mistake in a small project, as
+      rust-analyzer, gopls and clangd do; those of Python, shell, HTML and CSS are not
+      installed here and have not been run)
+      (started 2026-11-30: running those of Python, shell, HTML and CSS waits on the owner
+      agreeing to install them)
+- [x] Diagnostics, completion, hover, go to definition, references, rename,
+      formatting, code actions (started 2026-11-29: diagnostics a server
+      sends, marked, shown at the cursor and gone through with M-g n and M-g p) (started
+      2026-11-30: going to definitions with M-., references with M-?, back with M-, and
+      what a server says of a name with C-h .) (done 2026-11-30: rename with C-c r,
+      formatting with C-c f and code actions with C-c a, all three seen working with
+      clangd; changes to several files are made all together or not at all)
+- [x] Completion in Vyne's own Scheme without a language server: where a symbol names a
+      setting, face, command, mode or hook, offer those there are (proposed) (done
+      2026-11-30: offered in scheme-mode for the calls that take such a name, tested in
+      a whole server; names within a theme's faces are not)
+- [x] Several servers per buffer (done 2026-11-30: each declared server that serves a
+      file is given it, their diagnostics are shown together and a question goes to one
+      that answers it; tried with two servers written in a test)
+- [x] Servers connected to major modes, with the optional link by a file name regular
+      expression that grammars have (M4) (asked for by the owner on 2026-11-29) (done 2026-11-29:
+      define-language-server! takes the modes and, if wanted, the expression)
+- [x] Servers that work together on one buffer, as Vue's language server does with a
       TypeScript server (asked for by the owner on 2026-11-29): options for one server
       that load another's plugin, messages of a server's own passed to its partner and
       the answers passed back, each request sent to the servers able to answer it, and
       their completions and diagnostics combined. What Vue needs is to be confirmed
-      against the versions there are when this is built
-- [ ] Imenu uses the language server's symbols when available and falls back to
-      tree-sitter; the same menu searches symbols across the project
-- [ ] Eldoc source from hover and signature help: one line in the message area and
+      against the versions there are when this is built (done 2026-11-30: seen in a
+      window with vue-language-server 3.3.6, typescript-language-server 5.3.0 and
+      TypeScript 6.0.3; template types and renaming between script and template need
+      the project to have the vue package, and were seen with 3.3.4)
+- [x] A symbol beside each line a diagnostic is on, one for each severity, in theme
+      faces and changeable in Scheme (asked for by the owner on 2026-11-30) (done
+      2026-11-30: four settings, drawn in the window's margin and seen there with
+      clangd; the command-line client draws no margin)
+- [ ] Code lenses: what a server offers above or beside a line is shown, run from the
+      keyboard and the mouse, and shown or hidden by a setting and a command (asked for
+      by the owner on 2026-11-30) (started 2026-11-30: shown at the end of the line,
+      run with C-c l or a click where the server runs them, checked with a stand-in
+      server; lenses the editor is to carry out are not, so rust-analyzer shows none,
+      nor are the edits a command may ask for made) (started 2026-11-30: the edits a
+      command asks for are now made) (started 2026-11-30: lenses that list places are
+      carried out, seen in the window going from a trait to its implementation with
+      rust-analyzer; run and debug lenses wait for the processes of M7)
+- [x] Completion as you type, shown at the cursor, from language servers and from
+      other sources such as words in open buffers, file names and what Scheme adds,
+      with a setting to turn it off (asked for by the owner on 2026-11-30) (done
+      2026-11-30: C-M-i asks for it, and the setting completion turns off offering as
+      you type; seen in a window with clangd, the other sources checked by tests)
+- [x] Diagnostics written in the text at the line they are about, on several lines where
+      they need them, shown or hidden by a setting and a command (asked for by the
+      owner on 2026-11-30) (done 2026-11-30: briefly at the end of each line, in full
+      under the cursor's line, seen in a window with clangd; a setting, asked for the
+      same day, keeps it to the cursor's line)
+- [x] The signature of the function being called, in eldoc as you type its arguments,
+      also asked for by a command, and in a popup at the cursor (asked for by the
+      owner on 2026-11-30) (done 2026-11-30: seen in a window with clangd; C-c s asks
+      for it, and the setting signature-help turns off asking as you type)
+- [x] Imenu uses the language server's symbols when available and falls back to
+      tree-sitter; the same menu searches symbols across the project (started
+      2026-11-30: M-g i lists the buffer's symbols as the server gives them, or else
+      the grammar's) (done 2026-11-30: what is typed in that list is also searched for
+      in the project, seen in a window with clangd)
+- [x] Eldoc source from hover and signature help: one line in the message area and
       full text in the documentation buffer, updated after a short idle delay,
-      discarding replies for an old cursor position
+      discarding replies for an old cursor position (done 2026-11-30: hover at a pause
+      seen in a window with clangd, and the documentation buffer following it; the
+      whole of a signature there checked by a test. The buffer is written once C-h .
+      has opened it)
+
+The owner asked on 2026-11-29 for the whole Language Server Protocol, including what is
+new in it. These items cover version 3.18, the current one, beside what is listed above.
+A server is told only of what works.
+
+- [ ] Protocol basics: cancelled requests, progress and partial results, capabilities
+      registered and dropped while running, settings and their changes, workspace
+      folders, watched files and traces (started 2026-11-29: workspace folders
+      are given, and requests for settings answered with none set) (started 2026-11-30:
+      settings given in Scheme are told to a server and answered when asked, changing
+      them starts it again, seen with the JSON server; cancelled requests are sent;
+      progress is not shown, and watched files are not followed) (started 2026-11-30:
+      the work a server reports is shown on the status line) (started 2026-11-30: watched
+      files, and with them registering capabilities while running, wait on a way to watch
+      a project's files, which needs a dependency to be agreed; traces are not asked
+      for)
+      (started 2026-11-30: a server asked for a trace with set-language-server-trace! has it
+      put in the log of server messages, checked with a stand-in server; partial results can
+      be done now and are not begun)
+- [ ] The rest of keeping documents in step: before saving, with edits a server makes
+      then, and notebook documents (which wait for Vyne to edit notebooks) (started
+      2026-11-30: servers are told before a save and may change the file first, waited for a second
+      at most; notebook documents are not begun)
+- [x] Going about code: declaration, type definition, implementation, highlights of a
+      symbol, links in a document, call and type hierarchies, symbols across the
+      workspace with their details, and monikers (started
+      2026-11-30: declaration, type definition and implementation) (started
+      2026-11-30: symbols across the workspace are searched, without later details)
+      (started 2026-11-30: the other uses of a name are marked at a pause) (started
+      2026-11-30: links to files are followed, calls and types are listed one step up
+      or down, and monikers are shown, checked with a stand-in server; the later
+      details of workspace symbols are not asked for) (done 2026-11-30: searches note what a symbol is
+      within and whether it is deprecated; resolving a symbol later is left to servers
+      to do for themselves, as Vyne does not say it can ask, so each place comes with
+      the list)
+- [ ] Reading aids: semantic tokens (whole, changes only and a range), inlay hints,
+      inline values, code lenses, folding and selection ranges, editing linked names
+      together and colours in a document (started 2026-11-30: whole documents are
+      coloured by their semantic tokens, seen in a window with rust-analyzer; changes
+      only, ranges, token modifiers and the other aids are not begun) (started
+      2026-11-30: in a buffer without a grammar the server says what folds and what a
+      selection grows to, tried with a server written for the test) (started
+      2026-11-30: a command selects the names edited together, so that typing changes
+      them all, checked with a stand-in server) (started 2026-11-30: inlay hints are
+      written at the ends of their lines rather than within them, where a setting
+      turns them on, seen in a window with rust-analyzer) (started 2026-11-30: inlay
+      hints are drawn within lines where they belong, in windows that do not wrap)
+      (started 2026-11-30: tokens as changes only, which clangd offers, tokens of a range
+      and token modifiers can be done now and are not begun; inline values wait for a
+      debugger (M7), and colours in a document, which Vue's server offers, for the view to
+      carry a colour of its own)
+- [ ] Writing aids: completion with later details and snippets, inline completion,
+      signature help, formatting a selection or several and as you type, and checking
+      that a rename can be done before asking for the name (started 2026-11-30:
+      signature help, one signature at a time, and completion without later details,
+      snippets or inline completion) (started 2026-11-30: formatting a selection, and
+      checking that a rename can be done) (started 2026-11-30: the further edits a server
+      gives only on resolving a completion, such as an import, are made, checked with a
+      stand-in server) (started 2026-11-30: snippets are taken as completions, with the
+      first of their places selected, checked with a stand-in server; moving between
+      places, inline completion, several signatures, formatting as you type and of
+      several ranges are not begun) (started 2026-11-30: formatting as you type is
+      done where a setting turns it on, checked with a stand-in server) (started
+      2026-11-30: asking again steps through the signatures of a name)
+      (started 2026-11-30: a completion with a snippet was seen in a window with
+      rust-analyzer; moving between the places of a snippet and laying out several ranges at
+      once, which clangd offers, can be done now and are not begun; inline completion waits
+      for text to be drawn within a line) (started 2026-11-30: TAB and M-TAB move between
+      the places of a snippet, checked with a stand-in server; places that repeat a name
+      are not edited together) (started 2026-11-30: snippets of your own, from a source
+      that needs no server, are offered as completions) (started 2026-11-30: stepping
+      through the places of a snippet of three arguments was seen in a window with
+      rust-analyzer; text can be drawn within a line now, so inline completion no longer
+      waits for that and is not begun)
+- [ ] Diagnostics a server is asked for, for a document or the whole workspace, beside
+      those it sends, with related places, tags and formatted messages (started
+      2026-11-30: open documents are asked about, checked with a stand-in server; the
+      whole workspace, related places, tags and formatted messages are not; of the
+      servers installed here only rust-analyzer says it is to be asked, and its
+      answers were seen in a window beside what it sends) (started 2026-11-30: related
+      places are written under a diagnostic, unused code is faded and messages in
+      Markdown are read; deprecated code is not marked, and the whole workspace is not
+      asked about)
+      (started 2026-11-30: asking about the whole workspace waits for a list to show it in,
+      the result lists of M28, and marking deprecated code for a face that can strike text
+      through, which faces cannot yet)
+- [ ] Changes a server asks for: edits across files with files made, renamed and
+      deleted, snippets and notes on edits, commands run on the server, telling servers
+      of file operations and showing text a server provides (started
+      2026-11-30: edits to files that are there, across files, and commands run on the
+      server) (started 2026-11-30: files are created, renamed and deleted within the
+      project, never losing unsaved changes, checked with a stand-in server; snippets,
+      notes on edits, telling servers of file operations and showing text a server
+      provides are not begun) (started 2026-11-30: changes noted as ones to agree to
+      are shown before they are made, all of them taken or none, checked in the core's
+      tests)
+      (started 2026-11-30: a snippet in a change goes in as its text, with no place
+      selected, checked with a stand-in server; telling servers of files Vyne renames or
+      deletes, which gopls and TypeScript's offer to hear, can be done now and is not begun;
+      showing text a server provides is not begun, no installed server having been seen to
+      offer it)
+- [x] What a server shows: messages, questions, documents to open, progress and its log;
+      what it sends as telemetry goes nowhere (started 2026-11-29: errors, warnings and
+      questions are read out) (started 2026-11-30: progress is shown on the status
+      line) (started 2026-11-30: what servers log is kept in a buffer of its own)
+      (started 2026-11-30: a file asked for while a user's command runs is opened;
+      nothing outside Vyne is) (started 2026-11-30: what a question asked then offers
+      is chosen from a list; one asked at another time is only read out) (done
+      2026-11-30: a question asked at any time can be answered with
+      answer-language-server, checked with a stand-in server)
+- [x] Documentation written in Markdown is shown formatted rather than as its marks, in
+      the signature popup, the documentation buffer and the line beside them, so that it
+      is read at a glance, and one renderer serves them all (asked for by the owner on
+      2026-11-30) (done 2026-11-30: tables are shown as written)
+- [x] The documentation of a completion shown with it, turned on by a setting (asked for
+      by the owner on 2026-11-30) (done 2026-11-30: the setting
+      completion-documentation; what a server adds on resolving, such as an import, is
+      not applied) (done 2026-11-30: what a server adds on resolving is now applied)
+- [x] A diff of what a code action or another edit from a server would change, shown to
+      be applied or discarded before anything is changed, turned on by a setting (asked
+      for by the owner on 2026-11-30) (done 2026-11-30: the setting
+      preview-server-changes; one diff waits at a time)
+- [x] Code actions listed under their kinds, each with a symbol and what it puts right
+      (asked for by the owner on 2026-11-30) (done 2026-11-30: the preferred ones first;
+      quick fixes seen in a window with clangd, refactorings only in a test)
+- [x] One writer of diffs that other features can use, with the lines around what
+      differs coloured by their syntax (asked for by the owner on 2026-11-30) (done
+      2026-11-30: set-diff-text!, and the preview of server changes; seen in a window
+      with C)
+- [x] Diffs drawn as the design has them: headings for the file and each changed part in
+      place of @@ lines, a coloured mark in a gutter in place of + and -, the line's
+      number in each text, and rows coloured across the window (asked for by the owner
+      on 2026-11-30) (done 2026-11-30: seen in a window; the marks and numbers are text
+      of the buffer, and are copied with it)
+- [x] Commands that go to the next and the previous changed part of a diff (asked for by
+      the owner on 2026-11-30) (done 2026-11-30: next-diff and previous-diff, M-n and
+      M-p in .diff files and in the server's changes)
+- [x] A symbol for the kind of each completion in its popup, turned off by a setting
+      (asked for by the owner on 2026-11-30) (done 2026-11-30: the setting
+      completion-icons)
+- [x] A server that refuses a feature, by an error or by stopping, is started or asked
+      again without it, and says so in its log (asked for by the owner on 2026-11-30)
+      (started 2026-11-30: errors, and stopping while starting or over a request;
+      stopping over a notification is not told apart) (done 2026-11-30: a server that
+      stops twice having said nothing since it was told of its settings or of a saved
+      file is no longer told, and what one goes without is logged; checked with a
+      stand-in server)
+- [x] Settings of one server that override those it was declared with, and features
+      turned off for one server (asked for by the owner on 2026-11-30) (done 2026-11-30:
+      tried with a server written in the tests; the project settings file's way only as
+      it is read)
+- [x] Markdown files read formatted, with the same renderer (asked for by the owner on
+      2026-11-30) (done 2026-11-30: markdown-preview, C-c C-p; tables are shown as
+      written)
+- [x] A library's file reached by going to a definition, or to another place a server
+      names, opened read-only, with a command that lets it be changed and a setting to
+      turn it off (asked for by the owner on 2026-11-30) (done 2026-11-30: the setting
+      read-only-libraries and C-x C-q, checked with a stand-in server)
+- [x] What is at the cursor shown in a popup beside it rather than in the documentation
+      buffer (asked for by the owner on 2026-11-30) (done 2026-11-30:
+      describe-at-cursor, C-h p; it cannot be scrolled)
 
 **Done when:** rust-analyzer and at least two other servers work from default
 configs; a Vue file gets answers from Vue's server and the TypeScript server together; a
 hung server does not affect editing; edits computed from stale versions
 are rejected.
+
+### M29 — Evil keybindings
+
+**Goal:** let users choose Evil editing beside Emacs's.
+
+The owner asked on 2026-11-30 for Evil to be built straight after M5. This is an
+exception to the decision of 2026-11-29 that features which can be packages are built
+last: Evil is Scheme that comes with Vyne and uses only the public API, with Rust
+helpers where needed, and it becomes a package once the package manager (M8) exists.
+Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
+
+**Risk:** Evil has a large behaviour surface. Publish the supported subset.
+
+- [x] Evil: states, operators, motions, text objects, registers, macros (done
+      2026-11-30: [the supported subset](docs/site/evil.md), with what is left out:
+      marks, H M L, selecting a block, replace state, command-line commands and numbers
+      before i, a and o; [Scheme over the public API](docs/features/evil.md), tested by
+      a script of keys)
+- [x] Evil chosen or left while the editor runs, everywhere, with Emacs's keys as the
+      other choice (split from M6's presets on 2026-11-30) (done 2026-11-30: the command
+      evil-mode, the setting evil, and C-z for one buffer; tested while a server runs
+      and seen in drawn windows, not tried by hand)
+- [x] Evil bindings for every mode there is by then (split from M6's mode-specific
+      bindings on 2026-11-30) (done 2026-11-30: text modes and editable listings get
+      normal state; directory listings, help and a server's changes get motions beside
+      their own keys; the explorer keeps its keys, which are Vim's; prompts, searching,
+      completion and menus keep theirs)
+
+**Done when:** Evil switches on and off at runtime and passes a scripted editing
+suite. Milestones after this one ship Evil bindings along with Emacs ones, including
+where their items, written before, say that Evil and Helix come with M6.
 
 ### M7 — Processes and compilation mode
 
@@ -1080,6 +1452,8 @@ earlier than is comfortable.
 - [ ] Install, update, remove, rollback
 - [ ] Dependency resolution, load order, API version compatibility check
 - [ ] Clear warning that packages run arbitrary code
+- [ ] Evil, which comes with Vyne until then (M29), turned into a package (asked for by
+      the owner on 2026-11-30)
 
 **Done when:** a lockfile reproduces the same setup on a clean machine, and a broken
 package can be disabled from a safe start mode.
@@ -1332,7 +1706,8 @@ typing.
 **Goal:** build the features that need no part of the editor to themselves as Steel
 packages, installed with M8's package manager. The owner decided on 2026-11-29 that Org is
 a package rather than built in, and that every feature which can be a package is done
-last, here, after all the other milestones.
+last, here, after all the other milestones. Evil is the exception: it is built earlier,
+as [M29](#m29--evil-keybindings) (decided by the owner on 2026-11-30).
 
 **What belongs here (proposed, apart from Org):** a feature that can be written in Scheme
 over the public API, with nothing of its own in the protocol or the clients, and that no
@@ -1355,19 +1730,22 @@ editing of outlines needs M4 and M7, as before.
 
 #### M6 — Evil and Helix keybindings
 
-**Goal:** let users choose Emacs, Evil or Helix editing.
+**Goal:** add Helix editing, so that users choose among Emacs, Evil and Helix. Evil is
+built earlier, in [M29](#m29--evil-keybindings) (decided by the owner on 2026-11-30);
+the presets and the mode-specific bindings below are finished here, once there is
+Helix's too.
 
 **Risk:** Evil and Helix have large behaviour surfaces and opposite selection
 models. Publish the supported subset.
 
 - [ ] Selectable presets: Emacs, Evil, Helix
-- [ ] Evil: states, operators, motions, text objects, registers, macros
 - [ ] Helix: selection-first editing, multiple cursors, tree-sitter selections
 - [ ] Mode-specific bindings for each preset
 
 **Done when:** presets switch at runtime and each passes a scripted editing suite.
-This part adds Evil and Helix bindings for every mode there is by then, and parts after
-it ship them too. Until it, milestones bind Emacs's keys only, which grow in every one.
+This part adds Helix bindings for every mode there is by then, and parts after it ship
+them too. Until it, milestones bind Emacs's keys, and from M29 Evil's, which grow in
+every one.
 
 #### M15 — Linting and formatting
 
@@ -1386,7 +1764,9 @@ tools configured by a project can execute that project's code.
 - [ ] Run linters on workers on save, on idle or on demand
 - [ ] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them
-- [ ] Respect project configuration files, including EditorConfig
+- [ ] Respect project configuration files, including EditorConfig (started 2026-11-30:
+      how a file is indented is read from its .editorconfig files; not line endings,
+      charset, the final newline or trailing spaces, nor other tools' files)
 - [ ] Ask before running tools from a project the user has not trusted
 
 **Done when:** Rust and at least two other languages lint and format from default
@@ -1517,7 +1897,7 @@ and list the supported syntax explicitly.
 | Package manager from source control | M8 |
 | Compilation mode | M7 |
 | Major and minor modes with keybindings | M2 |
-| Evil, Emacs, Helix keybindings | M1 (basic Emacs), M26 (part M6) |
+| Evil, Emacs, Helix keybindings | M1 (basic Emacs), M29 (Evil), M26 (part M6, Helix) |
 | Git and JJ | M27 (basic Git, such as change indicators); M26 (part M9, the Magit-like interface) |
 | Features and modes in Scheme over a Rust core (added) | M1 onwards (section 1.9) |
 | Merge editor (added) | M26 (part M9) |
@@ -1540,7 +1920,7 @@ and list the supported syntax explicitly.
 | Recently used order in the minibuffer (added) | M2 |
 | Prompt history saved between runs (added) | M2 |
 | Icons for kinds of entry in the minibuffer (added) | M2 |
-| Incremental search with `C-s` and `C-r` (added) | M1; preset bindings in M26 (part M6) |
+| Incremental search with `C-s` and `C-r` (added) | M1; preset bindings in M29 (Evil) and M26 (part M6, Helix) |
 | Imenu symbols in the command menu (added) | M4, M5 |
 | Eldoc-like documentation buffer (added) | M2, M5 |
 | Message area and messages buffer (added) | M1, M25, M2, M24 |

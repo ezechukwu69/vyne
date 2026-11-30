@@ -174,6 +174,7 @@ fn the_server_sends_every_face_and_setting_the_window_draws_with() {
         "text-scale",
         "cursor-shape",
         "window-padding",
+        "margin-width",
         "title-bar",
         "scrollbar",
         "wrap",
@@ -197,6 +198,31 @@ fn the_server_sends_every_face_and_setting_the_window_draws_with() {
         style.settings.get("font-size"),
         Some(&Value::Integer(palette(true).metrics().font_size as i64))
     );
+}
+
+#[test]
+fn the_margin_is_widened_to_fit_the_signs_set() {
+    let margin = |scheme: &str| {
+        let server = Server::start(Options {
+            scheme: Some(scheme.to_owned()),
+            ..Options::default()
+        })
+        .unwrap();
+        let window = Window::attach(&server, Attach::New);
+        let style = &window.model.style;
+        Palette::new(style, false).metrics().margin
+    };
+    assert_eq!(margin("(set-setting! 'margin-width 5)"), 5);
+    // The signs it starts with are a column wide.
+    assert_eq!(margin("(set-setting! 'margin-width 0)"), 2);
+    assert_eq!(
+        margin("(set-setting! 'margin-width 1) (set-setting! 'diagnostic-error-sign \"!!\")"),
+        3
+    );
+    let none = "(set-setting! 'margin-width 0)
+        (set-setting! 'diagnostic-error-sign \"\") (set-setting! 'diagnostic-warning-sign \"\")
+        (set-setting! 'diagnostic-info-sign \"\") (set-setting! 'diagnostic-hint-sign \"\")";
+    assert_eq!(margin(none), 0);
 }
 
 #[test]

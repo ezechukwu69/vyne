@@ -9,17 +9,16 @@
 ;; Typing is not offered in the command menu: picked there, it would insert nothing.
 (define-helper-command "self-insert-command" "self-insert-command"
   "editing"
-  "Insert the typed text at every cursor, replacing selections."
+  "Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection."
   "a"
   #f)
 
 (%built-in "newline" "editing"
   "Break the line at every cursor."
-  "a RET b")
-(bind-key "RET" "newline")
+  "M-x n e w l i n e RET")
 
 (%built-in "delete-backward-char" "editing"
-  "Delete the character before every cursor, or the selections."
+  "Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both."
   "a b DEL")
 (bind-key "DEL" "delete-backward-char")
 
@@ -175,11 +174,41 @@
   (lambda (cx) (recover! cx)))
 (bind-key "C-x M-r" "recover-this-file")
 
+(define-command "revert-buffer" "files"
+  "Read the buffer's file again, in place of its text. With unsaved changes it asks first, unless given an argument. Undo brings back what there was."
+  "C-x x g"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (define id (buffer-id cx (buffer-name cx)))
+    (cond
+      [answer
+       (cond
+         [(not (equal? answer "yes")) #f]
+         ;; Another may have changed it, or it is another buffer by now.
+         [(equal? data (list (to-string id) (to-string (buffer-version cx id))))
+          (revert! cx)]
+         [else (message! cx "The buffer changed since the question; revert it again")])]
+      [(not (buffer-file cx id)) (message! cx "This buffer visits no file")]
+      [(and (buffer-modified? cx id) (not (prefix-argument cx)))
+       (prompt-with-data!
+        cx
+        (string-append "Discard the changes to " (buffer-name cx) "? ")
+        "revert-buffer"
+        ;; Refusing comes first, so that RET alone loses nothing.
+        (list "no" "yes")
+        (list (to-string id) (to-string (buffer-version cx id))))
+       (set-history-order! cx #f)]
+      [else (revert! cx)])))
+(bind-key "C-x x g" "revert-buffer")
+
 (define-command "discard-recovery-data" "files"
   "Remove the unsaved changes an earlier run of the server kept for this file."
   "C-x M-k"
   (lambda (cx) (discard-recovery! cx)))
 (bind-key "C-x M-k" "discard-recovery-data")
+
+(display-rule! "messages" (list "name" "*messages*") (list "popup-bottom") #f #t)
 
 (define-command "view-echo-area-messages" "buffers"
   "Show the messages buffer, which keeps what the message area has said."
@@ -293,6 +322,34 @@
         (evaluate! cx (buffer-substring cx (min anchor head) (max anchor head))))))
 (bind-key "C-c C-r" "eval-region")
 
+;; How far apart each buffer's indent guides were as they were turned off.
+(define %guides-put-away (hash))
+
+(define-command "toggle-indent-guides" "editing"
+  "Draw lines through this buffer's indentation, or stop. They come back as far apart as they were, else as the setting indent-guides says, else one step of indentation apart."
+  "M-x t o g g l e - i n d e n t - g u i d e s RET"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define shown (buffer-setting cx 'indent-guides))
+    (define before (hash-try-get %guides-put-away name))
+    ;; One step of the buffer's indentation, in columns: a tab takes eight.
+    (define unit (buffer-setting cx 'indent-unit))
+    (define step (if (starts-with? unit "\t")
+                     (buffer-setting cx 'tab-width)
+                     (max 1 (min 16 (string-length unit)))))
+    (define wanted
+      (cond
+        [(> shown 0) 0]
+        [before before]
+        [(> (setting "indent-guides") 0) (setting "indent-guides")]
+        [else step]))
+    (when (> shown 0)
+      (set! %guides-put-away (hash-insert %guides-put-away name shown)))
+    (set-setting-for! (list 'buffer name) 'indent-guides wanted)
+    (message! cx (if (= wanted 0)
+                     "Indent guides off"
+                     (string-append "Indent guides every " (number->string wanted) " columns")))))
+
 ;; Showing text larger or smaller. Each step is a tenth.
 (define %text-scale-limit 10)
 
@@ -332,10 +389,23 @@
 
 (define (%ask-buffer cx label command)
   (define here (buffer-name cx))
-  ;; The others first, so that RET alone goes to another buffer.
+  ;; With several workspaces, those of this one are listed apart from the rest.
+  (define space (and (not (null? (cdr (workspace-names cx)))) (workspace-name cx)))
+  (define members (if space (workspace-buffers cx space) (list)))
+  (define others (filter (lambda (name) (not (equal? name here))) (buffer-names cx)))
+  (define (member? name) (member name members))
+  ;; The others first, so that RET alone goes to another buffer: of them those of the
+  ;; workspace, whose heading is then the first.
   (prompt! cx label command
-           (map (lambda (name) (%buffer-annotated cx name))
-                (append (filter (lambda (name) (not (equal? name here))) (buffer-names cx))
+           (map (lambda (name)
+                  (define entry (%buffer-annotated cx name))
+                  (if space
+                      (append entry
+                              (list "" "" ""
+                                    (if (member name members) space "Other buffers")))
+                      entry))
+                (append (filter member? others)
+                        (filter (lambda (name) (not (member? name))) others)
                         (list here)))))
 
 (define-command "switch-to-buffer" "buffers"
@@ -433,6 +503,50 @@
   "C-x w n"
   (lambda (cx) (next-popup! cx)))
 (bind-key "C-x w n" "next-popup")
+
+(define-command "tab-next" "tabs"
+  "Show the buffer of the next tab of this window, going round at the end."
+  "C-<next>"
+  (lambda (cx) (select-tab! cx (or (prefix-argument cx) 1))))
+(bind-key "C-<next>" "tab-next")
+(bind-key "C-x w <right>" "tab-next")
+
+(define-command "tab-previous" "tabs"
+  "Show the buffer of the tab before this one, going round at the start."
+  "C-<prior>"
+  (lambda (cx) (select-tab! cx (- 0 (or (prefix-argument cx) 1)))))
+(bind-key "C-<prior>" "tab-previous")
+(bind-key "C-x w <left>" "tab-previous")
+
+(define-command "tab-move-right" "tabs"
+  "Move the tab shown to the right."
+  "C-x w f"
+  (lambda (cx) (move-tab! cx (or (prefix-argument cx) 1))))
+(bind-key "C-x w f" "tab-move-right")
+
+(define-command "tab-move-left" "tabs"
+  "Move the tab shown to the left."
+  "C-x w b"
+  (lambda (cx) (move-tab! cx (- 0 (or (prefix-argument cx) 1)))))
+(bind-key "C-x w b" "tab-move-left")
+
+(define-command "tab-close" "tabs"
+  "Take the tab shown off the line, and show its neighbour. The buffer stays open."
+  "C-x w k"
+  (lambda (cx) (close-tab! cx)))
+(bind-key "C-x w k" "tab-close")
+
+(define-command "tab-move-to-other-window" "tabs"
+  "Move the tab shown to the next window, and go there with it."
+  "C-x w o"
+  (lambda (cx) (move-tab-to-other-window! cx)))
+(bind-key "C-x w o" "tab-move-to-other-window")
+
+(define-command "tab-keep" "tabs"
+  "Make a preview tab one that stays."
+  "C-x w RET"
+  (lambda (cx) (keep-tab! cx)))
+(bind-key "C-x w RET" "tab-keep")
 
 (define-command "switch-to-buffer-other-window" "windows"
   "Show a buffer chosen by name in another window, and move the keyboard there."
@@ -694,6 +808,9 @@
     (message! cx (if on
                      "Prompts list recently used choices first"
                      "Prompts list choices in their usual order"))))
+
+(display-rule! "candidates" (list "name" "*candidates*")
+               (list "popup-bottom") #f #t)
 
 (define-command "minibuffer-export" "prompts"
   "Close the prompt and show the candidates that match in a buffer, one to a line."
@@ -1141,6 +1258,131 @@
   (lambda (cx) (%recase-region cx %downcase)))
 (bind-key "C-x C-l" "downcase-region")
 
+;; Comments.
+
+;; What comes before and after the %s of the buffer's comment-string, or #f if it
+;; has none.
+(define (%comment-sides cx)
+  (define sides (split-many (buffer-setting cx 'comment-string) "%s"))
+  (and (= (length sides) 2) (not (%blank? (car sides))) sides))
+
+;; The lines from one to another.
+(define (%lines-between first last)
+  (if (> first last) (list) (cons first (%lines-between (+ first 1) last))))
+
+;; The lines a command about comments is for, in order: as many from each cursor as
+;; the argument says, those of the region, or those of the cursors.
+(define (%comment-lines cx)
+  (define argument (prefix-argument cx))
+  ;; A mark that is off marks no region: it stays behind after one has been used.
+  (define selected?
+    (or (mark-active? cx)
+        (not (null? (filter (lambda (s) (not (= (car s) (cadr s)))) (selections cx))))))
+  (define region (and (not argument) selected? (%region cx)))
+  (define (of-range range)
+    (define first (line-at cx (car range)))
+    (define last (line-at cx (cadr range)))
+    ;; A region that ends where a line starts has nothing of that line.
+    (if (and (> last first) (= (cadr range) (line-start cx last)))
+        (%lines-between first (- last 1))
+        (%lines-between first last)))
+  (define (from at)
+    (define first (line-at cx at))
+    (%lines-between first
+                    (min (- (line-count cx) 1)
+                         (+ first (max 0 (- (or argument 1) 1))))))
+  (let loop ([left (sort (apply append
+                                (if region (map of-range region) (map from (%heads cx))))
+                         <)]
+             [found (list)])
+    (cond
+      [(null? left) (reverse found)]
+      [(and (pair? found) (= (car left) (car found))) (loop (cdr left) found)]
+      [else (loop (cdr left) (cons (car left) found))])))
+
+(define (%indentation-length text)
+  (- (string-length text) (string-length (trim-start text))))
+
+;; Takes the comment off the lines if each is one, and otherwise makes each one,
+;; where the least indented of them starts. Blank lines among others are left alone.
+(define (%toggle-comments cx lines before after)
+  (define opened (trim before))
+  (define closed (trim after))
+  ;; Each line's start and text.
+  (define entries
+    (map (lambda (line)
+           (define start (line-start cx line))
+           (list start (buffer-substring cx start (line-end cx line))))
+         lines))
+  (define filled (filter (lambda (entry) (not (%blank? (cadr entry)))) entries))
+  (define chosen (if (null? filled) entries filled))
+  (define (commented? entry)
+    (define text (trim (cadr entry)))
+    (and (starts-with? text opened)
+         (ends-with? text closed)
+         (>= (string-length text) (+ (string-length opened) (string-length closed)))))
+  (define (uncomment entry)
+    (define indentation (%indentation-length (cadr entry)))
+    (define at (+ (car entry) indentation))
+    (define body (trim-end (substring (cadr entry) indentation)))
+    ;; With the space beside it, if it is there.
+    (define head (string-length (if (starts-with? body before) before opened)))
+    (define rest (substring body head))
+    (define tail (string-length (if (ends-with? rest after) after closed)))
+    (define end (+ at (text-size cx body)))
+    (replace! cx at (+ at head) "")
+    (when (> tail 0) (replace! cx (- end tail) end "")))
+  (define indentation
+    (apply min (map (lambda (entry) (%indentation-length (cadr entry))) chosen)))
+  (define (comment entry)
+    (define at (+ (car entry) indentation))
+    (define end (+ (car entry) (text-size cx (cadr entry))))
+    (replace! cx at at before)
+    (when (> (string-length after) 0) (replace! cx end end after)))
+  (for-each
+    (if (null? (filter (lambda (entry) (not (commented? entry))) chosen))
+        uncomment
+        comment)
+    chosen)
+  (set-mark-active! cx #f))
+
+(define-command "toggle-read-only" "editing"
+  "Stop this buffer's text being changed, or let it be changed again."
+  "C-x C-q"
+  (lambda (cx)
+    (define on (not (buffer-read-only? cx (buffer-id cx (buffer-name cx)))))
+    (set-buffer-read-only! cx on)
+    (message! cx (if on "This buffer is read-only" "This buffer can be changed"))))
+(bind-key "C-x C-q" "toggle-read-only")
+
+(define-command "toggle-comment" "editing"
+  "Make the lines of the cursors, or of the region, comments, or take their comments off if all of them are. With an argument, do so for that many lines from each cursor. The setting comment-string says how a comment is written."
+  "a M-;"
+  (lambda (cx)
+    (define sides (%comment-sides cx))
+    (if sides
+        (%toggle-comments cx (%comment-lines cx) (car sides) (cadr sides))
+        (message! cx "This buffer has no comment syntax"))))
+(bind-key "M-;" "toggle-comment")
+(bind-key "C-x C-;" "toggle-comment")
+
+(%built-in "apply-server-changes" "languages"
+  "Make the changes of a language server that were shown to you, in the buffer *server changes*, if the text is still as it was."
+  "M-x a p p l y - s e r v e r - c h a n g e s RET")
+(%built-in "discard-server-changes" "languages"
+  "Drop the changes of a language server that were shown to you."
+  "M-x d i s c a r d - s e r v e r - c h a n g e s RET")
+
+(%built-in "newline-and-indent" "editing"
+  "Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline."
+  "a RET b")
+(bind-key "RET" "newline-and-indent")
+
+(%built-in "indent-for-tab" "editing"
+  "Indent the lines of the cursors, or of the region, by the syntax; a cursor in its line's indentation goes to the end of it. Where the syntax says nothing of the line, insert one step of indentation. In a buffer without rules of indentation, insert a tab, or where a step of indent-unit is spaces, spaces up to the next step. With an argument, this is insert-tab."
+  "TAB")
+(bind-key "TAB" "indent-for-tab")
+
 ;; Moving by words and by windows, and inserting a tab, run directly in the core.
 (%built-in "forward-word" "movement"
   "Move every cursor to the end of the word after it." "a C-a M-f")
@@ -1162,8 +1404,7 @@
 (bind-key "<prior>" "scroll-down-command")
 
 (%built-in "insert-tab" "editing"
-  "Insert a tab at every cursor." "TAB")
-(bind-key "TAB" "insert-tab")
+  "Insert a tab at every cursor." "M-x i n s e r t - t a b RET")
 
 (define-command "recenter-top-bottom" "movement"
   "Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative."
@@ -1303,13 +1544,130 @@
   "a SPC b M-< C-s a RET C-s b RET M-< C-s M-p M-p M-n RET")
 (bind-key-in "isearch" "M-n" "isearch-ring-advance")
 
+;; Completion of the word at the cursor, which the core offers as it is typed. These
+;; run Rust helpers, so that no key waits for Scheme.
+(%define-input-mode "completion" "Completion"
+  "Choose among the completions of a word. Its keys apply while some are offered.")
+
+(%built-in "complete" "completion"
+  "Offer what can complete the word or file name before the cursor."
+  "a b c SPC a C-M-i C-g")
+(bind-key "C-M-i" "complete")
+
+(define (%in-completion name description example keys)
+  (define-helper-command name name "completion-list" description example #f)
+  (for-each (lambda (key) (bind-key-in "completion" key name)) keys))
+
+(%in-completion "completion-next"
+  "Choose the next completion."
+  "a b c SPC a b d SPC a b C-n C-g"
+  (list "C-n" "<down>"))
+(%in-completion "completion-previous"
+  "Choose the completion before."
+  "a b c SPC a b d SPC a b C-p C-g"
+  (list "C-p" "<up>"))
+(%in-completion "completion-accept"
+  "Put the chosen completion in place of what was typed."
+  "a b c SPC a b TAB"
+  (list "TAB"))
+(%in-completion "completion-accept-chosen"
+  "Take the chosen completion, which is the first until you move to another; where it is what you have typed already, do what the key always does."
+  "a b c SPC a C-M-i RET"
+  (list "RET"))
+(%in-completion "completion-close"
+  "Stop offering completions."
+  "a b c SPC a b C-g"
+  (list "C-g"))
+
+;; A snippet taken from the completions has places to fill in, and these keys go
+;; between them while the cursor is in it.
+(%built-in "snippet-next-place" "editing"
+  "Select the next place of the snippet being filled in; at the last one it is done with. A snippet comes with a completion, and is left once the cursor goes out of it."
+  "M-x s n i p p e t - n e x t - p l a c e RET")
+(bind-key-in "snippet" "TAB" "snippet-next-place")
+
+(%built-in "snippet-previous-place" "editing"
+  "Select the place before this one in the snippet being filled in."
+  "M-x s n i p p e t - p r e v i o u s - p l a c e RET")
+(bind-key-in "snippet" "M-TAB" "snippet-previous-place")
+
 ;; Modes. Keys of a mode are bound in the keymap of its name.
 
 (define-major-mode "fundamental-mode" "Fundamental"
   "Edit this buffer with no language in mind." (list "*"))
 (define-major-mode "text-mode" "Text" "Edit this buffer as plain text."
-  (list "*.txt" "*.md"))
-(define-major-mode "scheme-mode" "Scheme" "Edit this buffer as Scheme."
-  (list "*.scm" "*scratch*"))
-(define-major-mode "rust-mode" "Rust" "Edit this buffer as Rust." (list "*.rs"))
+  (list "*.txt"))
+
+;; A mode for the files of a language, whose text a grammar parses.
+(define (%language-mode name title grammar comment files)
+  (define-major-mode name title (string-append "Edit this buffer as " title ".") files)
+  (set-setting-for! (list 'mode (string->symbol name)) 'grammar grammar)
+  (set-setting-for! (list 'mode (string->symbol name)) 'comment-string comment))
+
+(%language-mode "scheme-mode" "Scheme" "scheme" ";; %s" (list "*.scm" "*scratch*"))
+(%language-mode "rust-mode" "Rust" "rust" "// %s" (list "*.rs"))
+(%language-mode "c-mode" "C" "c" "// %s" (list "*.c"))
+(%language-mode "c++-mode" "C++" "cpp" "// %s"
+  (list "*.cc" "*.cpp" "*.cxx" "*.c++" "*.hh" "*.hpp" "*.hxx" "*.h++" "*.h" "*.ipp"
+        "*.inl" "*.ino" "*.cu" "*.cuh"))
+(%language-mode "css-mode" "CSS" "css" "/* %s */" (list "*.css" "*.postcss" "*.pcss"))
+(%language-mode "dart-mode" "Dart" "dart" "// %s" (list "*.dart"))
+(%language-mode "diff-mode" "Diff" "diff" "" (list "*.diff" "*.patch"))
+(%language-mode "env-mode" "Environment" "env" "# %s" (list "*.env" ".env"))
+(%language-mode "git-commit-mode" "Git Commit" "gitcommit" "# %s"
+  (list "TAG_EDITMSG" "MERGE_MSG" "COMMIT_EDITMSG" "NOTES_EDITMSG" "EDIT_DESCRIPTION"))
+(%language-mode "go-mode" "Go" "go" "// %s" (list "*.go"))
+(%language-mode "go-mod-mode" "Go Module" "gomod" "// %s" (list "go.mod"))
+(%language-mode "go-work-mode" "Go Workspace" "gowork" "// %s" (list "go.work"))
+(%language-mode "javascript-mode" "JavaScript" "javascript" "// %s"
+  (list "*.js" "*.jsx" "*.mjs" "*.cjs"))
+;; Mostly found within comments, so no file's name asks for it.
+(%language-mode "jsdoc-mode" "JSDoc" "jsdoc" "" (list))
+(%language-mode "json-mode" "JSON" "json" ""
+  (list "*.json" "*.geojson" "*.topojson" "*.json.dist" ".prettierrc" "flake.lock"
+        "deno.lock"))
+(%language-mode "jsonc-mode" "JSON with Comments" "jsonc" "// %s"
+  (list "*.jsonc" "tsconfig.json" "devcontainer.json" "pyrightconfig.json" "bun.lock"
+        ".babelrc" ".eslintrc" ".jshintrc" ".luaurc" ".stylelintrc" ".swcrc"))
+(%language-mode "markdown-mode" "Markdown" "markdown" "<!-- %s -->"
+  (list "*.md" "*.mdx" "*.markdown" "*.mdwn" "*.mkd"))
+(%language-mode "python-mode" "Python" "python" "# %s" (list "*.py" "*.pyi" "*.mpy"))
+;; Mostly found within other languages, as JSDoc is.
+(%language-mode "regex-mode" "Regular Expression" "regex" "" (list))
+(%language-mode "sh-mode" "Shell" "bash" "# %s"
+  (list "*.sh" "*.bash" "*.zsh" "*.bats" "*.ebuild" ".bashrc" ".bash_aliases"
+        ".bash_login" ".bash_logout" ".bash_profile" ".envrc" ".profile" ".zlogin"
+        ".zprofile" ".zsh_profile" ".zshenv" ".zshrc" "APKBUILD" "PKGBUILD"))
+(%language-mode "tsx-mode" "TSX" "tsx" "// %s" (list "*.tsx"))
+(%language-mode "typescript-mode" "TypeScript" "typescript" "// %s"
+  (list "*.ts" "*.cts" "*.mts"))
+(%language-mode "yaml-mode" "YAML" "yaml" "# %s" (list "*.yml" "*.yaml" "*.bst" ".clang-format" ".clangd" "pixi.lock"))
+;; Where changes a language server asks for are shown before they are made.
+(%language-mode "server-changes-mode" "Changes" "" "" (list))
+(bind-key-in "server-changes-mode" "C-c C-c" "apply-server-changes")
+(bind-key-in "server-changes-mode" "C-c C-k" "discard-server-changes")
+;; A diff numbers its lines itself.
+(set-setting-for! (list 'mode 'server-changes-mode) 'line-numbers 'off)
+(display-rule! "server-changes" (list "name" "*server changes*")
+               (list "split-right" "split-below" "popup-bottom") #f #t)
+;; No grammar built in parses these; they are for their language servers.
+(%language-mode "html-mode" "HTML" "" "<!-- %s -->" (list "*.html" "*.htm"))
+(%language-mode "toml-mode" "TOML" "" "# %s" (list "*.toml"))
+(%language-mode "vue-mode" "Vue" "" "<!-- %s -->" (list "*.vue"))
+
+;; Where one step of indentation is not four spaces.
+(for-each
+  (lambda (mode) (set-setting-for! (list 'mode mode) 'indent-unit "  "))
+  (list 'css-mode 'html-mode 'javascript-mode 'json-mode 'jsonc-mode 'tsx-mode
+        'typescript-mode 'vue-mode))
+(set-setting-for! (list 'mode 'go-mode) 'indent-unit "\t")
+;; Where more is typed in pairs than brackets and double quotes.
+(for-each
+  (lambda (mode) (set-setting-for! (list 'mode mode) 'auto-pairs "()[]{}\"\"''``"))
+  (list 'javascript-mode 'sh-mode 'tsx-mode 'typescript-mode))
+(set-setting-for! (list 'mode 'python-mode) 'auto-pairs "()[]{}\"\"''")
+(set-setting-for! (list 'mode 'markdown-mode) 'auto-pairs "()[]{}\"\"``")
+;; Where words have more in them than letters, digits and underscores.
+(set-setting-for! (list 'mode 'scheme-mode) 'completion-characters "_-!?*<>=+/")
+(set-setting-for! (list 'mode 'css-mode) 'completion-characters "_-")
 (bind-key-in "scheme-mode" "C-c C-c" "eval-buffer")

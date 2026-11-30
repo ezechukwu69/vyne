@@ -19,7 +19,7 @@ pub mod status;
 
 pub use frame::{
     CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine,
-    TextArea,
+    TabLine, TextArea,
 };
 pub use frontend::{Clipboard, Event, Frontend, PASTE};
 pub use render::{Renderer, drive};

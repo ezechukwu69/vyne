@@ -30,6 +30,20 @@ Example:
 (changed-lines "one\ntwo" "one\n2")
 ```
 
+## `join-undo!`
+
+```scheme
+(join-undo! cx on)
+```
+
+With on true, have the changes of this command and of those after it in this buffer undone as one step, until a command calls this with #f, whose changes are the last of the step.
+
+Example:
+
+```scheme
+(join-undo! cx #t)
+```
+
 ## `redo!`
 
 ```scheme

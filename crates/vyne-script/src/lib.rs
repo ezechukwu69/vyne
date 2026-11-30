@@ -8,10 +8,12 @@ mod directories;
 mod documentation;
 mod helpers;
 mod host;
+mod projects;
 mod redefine;
 mod runtime;
 mod sources;
 mod style;
+mod syntax;
 mod tasks;
 
 pub use documentation::{Documentation, reference, returns};

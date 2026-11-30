@@ -22,6 +22,14 @@ the code and output behind them.
 | [0015](0015-directory-explorer.md) | The directory explorer: a tree in a buffer, filtered by reading keys | Accepted |
 | [0016](0016-procedure-font-lock.md) | Font lock procedures are asked about single lines, beside typing | Accepted |
 | [0017](0017-wrapping.md) | The server wraps long lines, at the width the client reports | Accepted |
+| [0018](0018-tree-sitter.md) | Tree-sitter, with the grammars compiled in and Zed's queries copied | Accepted |
+| [0019](0019-loading-grammars.md) | Users' grammars are native libraries, opened by one crate with unsafe code | Accepted (chosen by the project owner) |
+| [0020](0020-project-settings.md) | Project settings are data, agreed to by their contents | Accepted |
+| [0021](0021-workspaces.md) | A workspace is a description that sessions build windows from | Accepted |
+| [0022](0022-language-servers.md) | The core says which documents language servers see; the server process talks to them | Accepted |
+| [0023](0023-servers-that-work-together.md) | Servers that work together are joined by declarations | Accepted |
+| [0024](0024-markdown.md) | Markdown is rendered by a reader of Vyne's own | Accepted |
+| [0025](0025-evil.md) | Evil is Scheme, with states as minor modes | Accepted |
 
 ## Reproducing the evidence
 

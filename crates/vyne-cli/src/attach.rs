@@ -113,10 +113,40 @@ fn window(window: &TextWindow) -> String {
         let (part, line) = (window.offset, window.first_line + 1);
         shown.push_str(&format!(", from {part}/65536 into line {line}"));
     }
-    for line in &window.lines {
+    let mut number = window.first_line;
+    for (index, line) in window.lines.iter().enumerate() {
         let before = if line.start > 0 { "…" } else { "" };
         let after = if line.cut { "…" } else { "" };
-        shown.push_str(&format!("\n| {before}{}{after}", printable(&line.text)));
+        let folded = if line.folded > 0 { " ⋯" } else { "" };
+        let text = printable(&line.text);
+        shown.push_str(&format!("\n| {before}{text}{after}{folded}"));
+        // What is written about a line goes with its last row.
+        let next = window.lines.get(index + 1);
+        if next.is_some_and(|next| next.continues) {
+            continue;
+        }
+        for note in window.notes.iter().filter(|note| note.line == number) {
+            let said = printable(&note.text);
+            match note.below {
+                true => shown.push_str(&format!("\n|   {said}")),
+                false => shown.push_str(&format!("  [{said}]")),
+            }
+        }
+        number += 1 + line.folded;
+    }
+    for (at, row) in window
+        .popup
+        .iter()
+        .flat_map(|popup| popup.rows.iter().enumerate())
+    {
+        let chosen = window.popup.as_ref().and_then(|popup| popup.selected);
+        let mark = if chosen == Some(at as u64) { '>' } else { ':' };
+        let (text, detail) = (printable(&row.text), printable(&row.detail));
+        let icon = match row.icon.as_str() {
+            "" => String::new(),
+            icon => format!("{} ", printable(icon)),
+        };
+        shown.push_str(&format!("\n{mark} {icon}{text}  {detail}"));
     }
     shown
 }
@@ -239,7 +269,12 @@ fn screen(view: &View) -> String {
             let at = prompt.selected.map_or(0, |selected| selected + 1);
             shown.push_str(&format!("  [{at}/{}]", prompt.matches));
         }
+        let mut above = "";
         for (number, candidate) in (prompt.first..).zip(&prompt.candidates) {
+            if candidate.group != above && !candidate.group.is_empty() {
+                shown.push_str(&format!("\n  [{}]", printable(&candidate.group)));
+            }
+            above = &candidate.group;
             let mark = if prompt.selected == Some(number) {
                 '>'
             } else {
@@ -520,6 +555,7 @@ mod tests {
                     text: format!("in {name}"),
                     cut: false,
                     continues: false,
+                    folded: 0,
                 }],
                 cursor: Position::default(),
                 selections: Vec::new(),
@@ -527,8 +563,13 @@ mod tests {
                 offset: 0,
                 highlights: Vec::new(),
                 font_lock: Vec::new(),
+                signs: Vec::new(),
+                notes: Vec::new(),
+                popup: None,
                 settings: Default::default(),
                 modes: Vec::new(),
+                status: Vec::new(),
+                tabs: Vec::new(),
             })
         };
         let node = |kind: &str, children| {

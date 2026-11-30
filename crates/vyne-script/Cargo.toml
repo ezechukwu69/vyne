@@ -14,6 +14,7 @@ steel-core = { version = "=0.8.3", features = ["sync"] }
 # To read users' definitions before they are evaluated.
 steel-parser = "=0.8.3"
 vyne-core = { path = "../vyne-core" }
+vyne-syntax = { path = "../vyne-syntax" }
 
 [dev-dependencies]
 # The soak counts collections from Steel's log.

@@ -492,6 +492,40 @@ fn a_file_changed_elsewhere_is_not_overwritten_unasked() {
     assert_eq!(fs::read(&path).unwrap(), b"abmine\r\n");
 }
 
+#[test]
+fn a_buffer_is_reverted_to_its_file_when_asked_to() {
+    let d = Directory::new();
+    let path = d.file("f", "one\ntwo\nthree\n");
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("C-n C-f x");
+    fs::write(&path, "one\r\ntwo, theirs\r\nthree\r\n").unwrap();
+    // Refused by RET alone, which loses nothing.
+    a.run("C-x x g RET");
+    assert!(a.window().modified);
+    assert!(a.text().contains("txwo"), "{}", a.text());
+    a.run("C-x x g y e s RET");
+    a.hear("Reverted f");
+    a.until(|a| !a.window().modified && a.text().contains("two, theirs"));
+    let cursor = a.window().cursor;
+    assert_eq!((cursor.line, cursor.column), (1, 2));
+    // Undo brings back what there was, which is then unsaved.
+    a.run("C-/");
+    a.until(|a| a.window().modified && a.text().contains("txwo"));
+    // Saving the reverted text keeps the file's new line endings.
+    a.run("C-u C-x x g");
+    a.hear("Reverted f");
+    a.until(|a| !a.window().modified);
+    a.run("y C-x C-s");
+    a.hear("Wrote");
+    let written = fs::read(&path).unwrap();
+    assert_eq!(written, b"one\r\ntwyo, theirs\r\nthree\r\n");
+    fs::remove_file(&path).unwrap();
+    a.run("C-x x g");
+    a.hear("is gone");
+}
+
 /// Files whose reading or writing waits to be let go, or fails badly.
 #[derive(Default)]
 struct Awkward {
@@ -1613,7 +1647,8 @@ fn each_window_of_a_view_says_what_settings_differ_in_it() {
     let server = Server::start(options).unwrap();
     let mut a = TestClient::new(&server);
     a.send(Request::Resize { rows: 20 });
-    assert!(a.window().settings.is_empty());
+    // The scratch buffer's mode has settings of its own, but not this one.
+    assert_eq!(a.window().settings.get("line-numbers"), None);
     a.show(&file);
     let off = vyne_protocol::Value::Text("off".to_owned());
     assert_eq!(a.window().settings.get("line-numbers"), Some(&off));

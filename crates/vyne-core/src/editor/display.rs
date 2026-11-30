@@ -3,15 +3,32 @@
 //! a script. See `docs/features/display-rules.md`.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
 use super::popups::PopupPlace;
 use super::windows::{Divide, Edge, HALF, WindowId};
-use super::{BufferId, Editor, OpenBuffer, SessionId};
+use super::{BufferId, Editor, Effect, OpenBuffer, SessionId};
 use crate::fontlock::Lock;
 use crate::selection::Selection;
 use crate::style::Setting;
+
+/// The most windows, panels and popups aside, that showing a buffer comes to.
+const LIMIT_SETTING: &str = "window-limit";
+
+/// What a showing may take.
+#[derive(Clone, Copy)]
+struct Taking {
+    /// It is to be in another window than the one with the focus.
+    elsewhere: bool,
+    /// The window with the focus is not to be given it: the buffer is to be
+    /// elsewhere, or the keyboard stays on what it is on.
+    keeps: bool,
+    /// Nobody asked for another window, so the first is left to the user, and there
+    /// is a limit to the windows made.
+    spare: bool,
+}
 
 /// Which buffers a rule is about.
 #[derive(Clone, Debug)]
@@ -21,6 +38,8 @@ pub enum BufferMatch {
     Name(String),
     /// Buffers whose names this matches somewhere.
     Pattern(Regex),
+    /// Buffers of files in this directory or below it.
+    Under(PathBuf),
     /// Buffers edited in this major mode, or with this minor mode on.
     Mode(String),
     /// Whatever a script's procedure says, which is asked only when a script shows a
@@ -61,6 +80,12 @@ impl BufferMatch {
                 let pattern = Regex::new(value).map_err(|error| error.to_string())?;
                 valued(BufferMatch::Pattern(pattern))
             }
+            "under" => {
+                if !Path::new(value).is_absolute() {
+                    return Err(format!("under takes a whole path, not \"{value}\""));
+                }
+                valued(BufferMatch::Under(value.into()))
+            }
             "predicate" => Ok(BufferMatch::Predicate),
             _ => Err(format!(
                 "a rule matches by any, name, pattern or mode, not {kind}"
@@ -76,7 +101,15 @@ impl BufferMatch {
         match self {
             BufferMatch::Any => true,
             BufferMatch::Name(name) => open.name() == name,
-            BufferMatch::Pattern(pattern) => pattern.is_match(open.name()),
+            // A file's own name counts too, as its buffer may be called more.
+            BufferMatch::Pattern(pattern) => {
+                let path = open.path().and_then(|path| path.file_name());
+                let file = path.and_then(|name| name.to_str());
+                pattern.is_match(open.name()) || file.is_some_and(|name| pattern.is_match(name))
+            }
+            BufferMatch::Under(directory) => {
+                open.path().is_some_and(|path| path.starts_with(directory))
+            }
             BufferMatch::Mode(mode) => open.modes().layers().any(|on| on == mode),
             BufferMatch::Predicate => false,
         }
@@ -124,6 +157,8 @@ pub struct Rule {
     pub size: Option<u8>,
     /// Whether the window the buffer is shown in gets the focus.
     pub focus: bool,
+    /// The workspace the buffer is shown in, if not whichever the session is on.
+    pub workspace: Option<String>,
 }
 
 /// Something a script declares about rules.
@@ -189,7 +224,7 @@ impl Editor {
     }
 
     /// The settings that differ in a buffer from what they are elsewhere.
-    pub fn local_settings<'a>(&'a self, open: &OpenBuffer) -> BTreeMap<&'a str, &'a Setting> {
+    pub fn local_settings<'a>(&'a self, open: &'a OpenBuffer) -> BTreeMap<&'a str, &'a Setting> {
         self.locals.of(open)
     }
 
@@ -215,12 +250,24 @@ impl Editor {
     /// Shows a buffer to a session, where the rules put it. Returns whether it is
     /// left unshown, which only a showing in the background can be.
     #[must_use]
-    pub(super) fn display(&mut self, session: SessionId, id: BufferId, how: Showing) -> bool {
+    pub(super) fn display(
+        &mut self,
+        session: SessionId,
+        id: BufferId,
+        how: Showing,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
         let rule = self.rule(id, how.matched);
+        let workspace = rule.and_then(|rule| rule.workspace.clone());
         let (mut places, size, mut focus) = match rule {
             Some(rule) => (rule.places.clone(), rule.size, rule.focus || how.focus),
             None => (Vec::new(), None, how.focus),
         };
+        if let Some(name) = workspace
+            && !self.send_to_workspace(session, id, &name, how.background, effects)
+        {
+            return true;
+        }
         let away = how.elsewhere || how.background;
         if away {
             places.retain(|&place| place != Placement::ThisWindow);
@@ -234,7 +281,12 @@ impl Editor {
             if place == Placement::ThisWindow {
                 break;
             }
-            let found = self.window_for(session, id, place, size, away);
+            let taking = Taking {
+                elsewhere: away,
+                keeps: away || !focus,
+                spare: !how.elsewhere,
+            };
+            let found = self.window_for(session, id, place, size, taking);
             let Some(window) = found else {
                 continue;
             };
@@ -260,7 +312,12 @@ impl Editor {
     }
 
     /// Shows the file a session last asked to open.
-    pub(super) fn display_opened(&mut self, session: SessionId, id: BufferId) {
+    pub(super) fn display_opened(
+        &mut self,
+        session: SessionId,
+        id: BufferId,
+        effects: &mut Vec<Effect>,
+    ) {
         let state = self.sessions.get_mut(&session);
         let elsewhere = state.is_some_and(|state| std::mem::take(&mut state.elsewhere));
         let how = Showing {
@@ -269,7 +326,17 @@ impl Editor {
         };
         let state = self.sessions.get_mut(&session);
         let line = state.and_then(|state| state.line.take());
-        let _ = self.display(session, id, how);
+        let _ = self.display(session, id, how, effects);
+        if let Some(state) = self.sessions.get_mut(&session) {
+            if std::mem::take(&mut state.preview) {
+                state.previewing = Some(id);
+            } else {
+                // Opened in earnest, so that its tab stays.
+                for window in state.windows_mut() {
+                    window.preview.take_if(|preview| *preview == id);
+                }
+            }
+        }
         if let Some(line) = line {
             self.go_to_line(session, id, line);
         }
@@ -278,7 +345,12 @@ impl Editor {
     /// Puts the cursor at the start of a line of a buffer, counted from one, in the
     /// session's window that shows it, the one with the keyboard before others. A line
     /// past the end is the last.
-    pub(super) fn go_to_line(&mut self, session: SessionId, id: BufferId, line: usize) {
+    pub(super) fn go_to_line(
+        &mut self,
+        session: SessionId,
+        id: BufferId,
+        (line, column): (usize, usize),
+    ) {
         let state = self.sessions.get(&session);
         let view = state.and_then(|state| {
             let mut windows = state.windows();
@@ -292,10 +364,12 @@ impl Editor {
         let snapshot = open.buffer.snapshot();
         let last = snapshot.text.line_count() - 1;
         let line = line.saturating_sub(1).min(last);
-        let at = snapshot.text.line_range(line).start;
+        let within = snapshot.text.line_range(line);
+        let at = within.start.saturating_add(column).min(within.end);
+        let at = snapshot.text.floor_char_boundary(at);
         open.buffer
             .set_selection(view, snapshot.version, Selection::cursor(at))
-            .expect("a line's start is a place in the text");
+            .expect("it is a place in the text");
     }
 
     /// The window a place comes to for a buffer, making it if need be.
@@ -305,8 +379,17 @@ impl Editor {
         id: BufferId,
         place: Placement,
         size: Option<u8>,
-        elsewhere: bool,
+        taking: Taking,
     ) -> Option<WindowId> {
+        let Taking {
+            elsewhere,
+            keeps,
+            spare,
+        } = taking;
+        let limit = match self.style.setting(LIMIT_SETTING) {
+            Some(&Setting::Integer(most)) => usize::try_from(most).unwrap_or(1),
+            _ => 2,
+        };
         let state = self.sessions.get(&session)?;
         // A client that draws one window would not see what is shown in another.
         if state.one_window {
@@ -323,15 +406,28 @@ impl Editor {
             return showing;
         }
         let share = size.unwrap_or(HALF);
+        // At the limit, a window there is serves in place of one more.
+        let full = spare && state.main_windows() >= limit;
         match place {
             Placement::ThisWindow | Placement::ReuseWindow => None,
-            Placement::OtherWindow => state.next_main().or_else(|| {
+            Placement::OtherWindow => {
+                let there = match spare {
+                    // Another window, so not the one with the focus.
+                    true => state.spare(true),
+                    false => state.next_main(),
+                };
+                if there.is_some() || full {
+                    return there;
+                }
                 // A window too short to divide is divided the other way.
                 [Divide::Below, Divide::Right]
                     .into_iter()
                     .find_map(|divide| self.make_window(session, divide, share, id))
-            }),
+            }
             Placement::Split(divide) => {
+                if full {
+                    return state.spare(keeps);
+                }
                 if !state.is_aside(focused) {
                     return self.make_window(session, divide, share, id);
                 }

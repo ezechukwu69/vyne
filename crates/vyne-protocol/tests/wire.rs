@@ -51,6 +51,7 @@ fn requests() -> Vec<Request> {
             window: Some(u64::MAX),
         },
         Request::Focus { window: u64::MAX },
+        Request::SwitchWorkspace { workspace: 3 },
         Request::Choose {
             number: u64::MAX,
             text: "é".to_owned(),
@@ -78,12 +79,14 @@ fn messages() -> Vec<ServerMessage> {
                 text: "line".into(),
                 cut: true,
                 continues: false,
+                folded: 0,
             },
             Line {
                 start: 9,
                 text: "more".into(),
                 cut: false,
                 continues: true,
+                folded: 0,
             },
         ],
         cursor: at(4, 6),
@@ -95,11 +98,16 @@ fn messages() -> Vec<ServerMessage> {
         focused: true,
         offset: u16::MAX,
         modes: vec!["Scheme".into()],
+        status: Vec::new(),
+        tabs: Vec::new(),
         font_lock: vec![Highlight {
             start: at(4, 0),
             end: at(4, 2),
             face: "keyword".into(),
         }],
+        signs: Vec::new(),
+        notes: Vec::new(),
+        popup: None,
         settings: BTreeMap::from([("line-numbers".into(), Value::Text("off".into()))]),
         highlights: vec![Highlight {
             start: at(4, 5),
@@ -148,17 +156,20 @@ fn messages() -> Vec<ServerMessage> {
                 label: "M-x ".into(),
                 input: "un".into(),
                 cursor: 2,
+                narrowed: 0,
                 candidates: vec![Candidate {
                     text: "undo".into(),
                     note: "Undo.".into(),
                     kind: "file".to_owned(),
                     key: "C-x".to_owned(),
+                    group: String::new(),
                 }],
                 first: 0,
                 selected: Some(0),
                 matches: 1,
                 loading: false,
                 preview: String::new(),
+                preview_faces: Vec::new(),
             }),
             search: Some(Search {
                 query: "é".into(),
@@ -187,6 +198,11 @@ fn messages() -> Vec<ServerMessage> {
             hints: vec![KeyHint {
                 key: "C-s".into(),
                 command: Some("save-buffer".into()),
+            }],
+            workspaces: vec![Workspace {
+                id: u64::MAX,
+                name: "é".into(),
+                current: true,
             }],
         })),
         ServerMessage::View(Box::new(viewing(Element::Node(Node {
@@ -297,6 +313,7 @@ fn viewing(root: Element) -> View {
         hints: Vec::new(),
         menu: None,
         documentation: None,
+        workspaces: Vec::new(),
     }
 }
 

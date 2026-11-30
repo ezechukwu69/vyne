@@ -142,6 +142,20 @@ Example:
 (keymap-bindings cx "help-mode")
 ```
 
+## `markdown-line`
+
+```scheme
+(markdown-line cx markdown)
+```
+
+Return the one line of Markdown that says what it is about, formatted: the first declaration it quotes as code, or else the first line that says something. Return #f if there is none.
+
+Example:
+
+```scheme
+(markdown-line cx "## A **bold** title")
+```
+
 ## `setting-names`
 
 ```scheme
@@ -168,6 +182,20 @@ Example:
 
 ```scheme
 (show-documentation! cx "shout adds an exclamation mark.")
+```
+
+## `show-markdown-at-cursor!`
+
+```scheme
+(show-markdown-at-cursor! cx markdown)
+```
+
+After the command ends, show Markdown formatted in a box beside the cursor, in up to half the window's lines, until the next key or until the cursor or the text changes. C-g only puts it away. Where there is more than fits, the last line ends in an ellipsis.
+
+Example:
+
+```scheme
+(show-markdown-at-cursor! cx "Press **RET** to go on.")
 ```
 
 ## `vyne-source`

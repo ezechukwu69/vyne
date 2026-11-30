@@ -32,7 +32,11 @@
     (list "string" "foreground" "syntax.string")
     (list "number" "foreground" "syntax.number")
     (list "comment" "foreground" "syntax.comment")
+    (list "code-lens" "foreground" "syntax.comment")
+    (list "inlay-hint" "foreground" "syntax.comment")
     (list "link" "foreground" "syntax.link_uri")
+    (list "diff-heading" "background" "surface.background")
+        (list "symbol-highlight" "background" "editor.document_highlight.read_background")
     (list "diff-added" "background" "created.background")
     (list "diff-removed" "background" "deleted.background")
     (list "diff-added-word" "background" "version_control.word_added")
@@ -40,6 +44,10 @@
     (list "merge-ours" "background" "version_control.conflict_marker.ours")
     (list "merge-theirs" "background" "version_control.conflict_marker.theirs")
     (list "isearch" "background" "search.active_match_background")
+    (list "diagnostic-error" "foreground" "error")
+    (list "diagnostic-warning" "foreground" "warning")
+    (list "diagnostic-info" "foreground" "info")
+    (list "diagnostic-unused" "foreground" "syntax.comment")
     (list "lazy-highlight" "background" "search.match_background")
     (list "terminal-background" "background" "terminal.background")
     (list "terminal-foreground" "foreground" "terminal.foreground")
@@ -247,6 +255,9 @@
         (apply append (map %zed-theme themes)))
       "\n")
     "\n"))
+
+(display-rule! "zed-theme" (list "name" "*zed-theme*")
+               (list "split-right" "split-below" "popup-bottom") #f #t)
 
 (define-command "import-zed-theme" "style"
   "Turn the Zed theme file in this buffer into Vyne themes, shown as Scheme in another buffer to read, evaluate and save."

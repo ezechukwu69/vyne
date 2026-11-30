@@ -151,7 +151,7 @@ Example:
 (set-setting-for! where name value)
 ```
 
-Give a setting another value in some buffers: where is (list "mode" mode), (list "buffer" buffer) or (list "pattern" regexp) for buffers whose names match. A buffer's rule counts before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor and line-numbers can differ; any setting you define can, and buffer-setting reads it.
+Give a setting another value in some buffers: where is (list "mode" mode), (list "buffer" buffer) or (list "pattern" regexp) for buffers whose names match, or (list "under" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, format-on-type, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it.
 
 Example:
 

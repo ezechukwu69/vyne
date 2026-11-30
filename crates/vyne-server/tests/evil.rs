@@ -1,0 +1,326 @@
+//! Evil, Vim's way of editing, through a running server: a script of keys and what
+//! they leave behind.
+
+mod common;
+
+use std::fs;
+
+use common::*;
+use vyne_protocol::{Request, Value};
+use vyne_server::{Options, Server};
+
+/// What a text holds, the keys pressed with the cursor at its start, and what it
+/// holds then, with `|` where the cursor is.
+const SCRIPT: &[(&str, &str, &str)] = &[
+    // Motions, with counts.
+    ("one two three four", "3 w", "one two three |four"),
+    ("0123456789abc", "1 0 l", "0123456789|abc"),
+    (
+        "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl",
+        "1 0 j",
+        "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n|k\nl",
+    ),
+    ("one two", "w 0", "|one two"),
+    ("one two", "$", "one tw|o"),
+    ("abc", "l l h", "a|bc"),
+    ("abc", "9 l", "ab|c"),
+    (
+        "long line\na\nlong line",
+        "$ j j",
+        "long line\na\nlong lin|e",
+    ),
+    ("a\nb\nc", "j j k", "a\n|b\nc"),
+    ("one two.x end", "e e", "one tw|o.x end"),
+    ("one two.x end", "w E", "one two.|x end"),
+    ("one two three", "w w b", "one |two three"),
+    ("one two", "e w g e", "on|e two"),
+    ("  indented", "^", "  |indented"),
+    ("one\ntwo\nthree", "G", "one\ntwo\n|three"),
+    ("one\ntwo\nthree", "G g g", "|one\ntwo\nthree"),
+    ("one\ntwo\nthree", "2 G", "one\n|two\nthree"),
+    ("one\ntwo\n\nthree", "}", "one\ntwo\n|\nthree"),
+    ("f(a, (b), c) x", "%", "f(a, (b), c|) x"),
+    ("f(a, (b), c) x", "% %", "f|(a, (b), c) x"),
+    ("a.b.c.d", "f .", "a|.b.c.d"),
+    ("a.b.c.d", "f . ;", "a.b|.c.d"),
+    ("a.b.c.d", "f . ; ,", "a|.b.c.d"),
+    ("a.b.c.d", "2 f .", "a.b|.c.d"),
+    ("a.b.c.d", "t d", "a.b.c|.d"),
+    (
+        "alpha beta alpha beta",
+        "/ b e t a RET",
+        "alpha |beta alpha beta",
+    ),
+    (
+        "alpha beta alpha beta",
+        "/ b e t a RET n",
+        "alpha beta alpha |beta",
+    ),
+    (
+        "alpha beta alpha beta",
+        "/ b e t a RET n N",
+        "alpha |beta alpha beta",
+    ),
+    ("alpha beta alpha beta", "*", "alpha beta |alpha beta"),
+    ("alpha beta alpha beta", "#", "alpha beta |alpha beta"),
+    // Operators over motions.
+    ("one two three", "d w", "|two three"),
+    ("one two three four", "d 3 w", "|four"),
+    ("one two three four", "3 d w", "|four"),
+    ("one two three four five six seven", "2 d 3 w", "|seven"),
+    ("one two\nthree", "w d w", "one| \nthree"),
+    ("one two", "d $", "|"),
+    ("one two", "w D", "one| "),
+    ("one two", "w d 0", "|two"),
+    ("a.b.c", "d f .", "|b.c"),
+    ("a.b.c", "d t .", "|.b.c"),
+    ("one\ntwo\nthree\n", "j d d", "one\n|three\n"),
+    ("one\ntwo\nthree", "G d d", "one\n|two"),
+    ("a\nb\nc\nd", "2 d d", "|c\nd"),
+    ("a\nb\nc\nd", "d j", "|c\nd"),
+    ("a\nb\nc", "j d G", "|a"),
+    ("one two", "c w X Y ESC", "X|Y two"),
+    ("one two", "w c w X ESC", "one |X"),
+    ("  one\n  two", "c c n e w ESC", "  ne|w\n  two"),
+    ("one two", "w C X ESC", "one |X"),
+    ("abc", "s Z ESC", "|Zbc"),
+    ("  abc\nd", "S x y ESC", "  x|y\nd"),
+    ("one two", "y y p", "one two\n|one two"),
+    ("a\nb", "j y y P", "a\n|b\nb"),
+    ("one two", "y w $ p", "one twoone| "),
+    ("ab", "x p", "b|a"),
+    ("abc", "3 x", "|"),
+    ("abc", "l l X", "a|c"),
+    ("abc", "r z", "|zbc"),
+    ("abc", "3 r z", "zz|z"),
+    ("abc", "~ ~", "AB|c"),
+    ("one\n  two\nthree", "J", "one| two\nthree"),
+    ("one\ntwo", "> >", "    |one\ntwo"),
+    ("one\ntwo\nthree", "2 > >", "    |one\n    two\nthree"),
+    ("    one", "< <", "|one"),
+    ("one\ntwo\nthree", "> j", "    |one\n    two\nthree"),
+    ("One Two", "g U w", "|ONE Two"),
+    ("One Two", "g u $", "|one two"),
+    ("One Two", "g ~ w", "|oNE Two"),
+    ("abc def", "g U U", "|ABC DEF"),
+    // Insert state.
+    ("one", "i X ESC", "|Xone"),
+    ("one two", "$ a ! ESC", "one two|!"),
+    ("  one", "I X ESC", "  |Xone"),
+    ("one", "A ! ESC", "one|!"),
+    ("one\nthree", "o t w o ESC", "one\ntw|o\nthree"),
+    ("two", "O o n e ESC", "on|e\ntwo"),
+    // Text objects.
+    ("one two three", "w d i w", "one | three"),
+    ("one two three", "w d a w", "one |three"),
+    ("say \"hi there\" now", "d i \"", "say \"|\" now"),
+    ("say \"hi\" now", "d a \"", "say | now"),
+    ("f(one, two) x", "f o d i (", "f(|) x"),
+    ("f(one) x", "f o d a )", "f| x"),
+    ("[a [b] c]", "f b d i [", "[a [|] c]"),
+    ("{\n    a\n    b\n}", "j d i {", "{\n|}"),
+    ("one\ntwo\n\nthree", "d a p", "|three"),
+    ("one two", "w c i w X ESC", "one |X"),
+    // Visual state.
+    ("one two", "v e d", "| two"),
+    ("one two", "w v $ y 0 P", "tw|oone two"),
+    ("a\nb\nc", "V j d", "|c"),
+    ("one two", "v l U", "|ONe two"),
+    ("abcdef", "l l v l o h d", "a|ef"),
+    ("one two", "w v i w d", "one| "),
+    ("one two", "v l ESC x", "o|e two"),
+    // Registers.
+    ("one two", "\" a y w $ \" a p", "one twoone| "),
+    ("one two", "\" a y w w \" A y w \" a P", "one one tw|otwo"),
+    ("a\nb", "y y j \" _ d d p", "a\n|a"),
+    // The last change again.
+    ("abc", "x .", "|c"),
+    ("one two three", "d w .", "|three"),
+    ("a b c d e", "d w 2 .", "|d e"),
+    ("one two", "c w X ESC w .", "X |X"),
+    ("x", "i a b ESC .", "aa|bbx"),
+    ("abc", "r z l .", "z|zc"),
+    ("a", "o b ESC .", "a\nb\n|b"),
+    ("one two three", "d i w .", "|two three"),
+    // Macros.
+    ("a\nb\nc\nd", "q q I - ESC j q 2 @ q", "-a\n-b\n-c\n|d"),
+    ("a\nb\nc", "q q x j q @ q @ @", "\n\n|"),
+    // Undo: a change with what was typed is one step.
+    ("one two", "c w X Y Z ESC u", "|one two"),
+    ("one", "o a b c ESC u", "|one"),
+    ("abc", "x x u", "|bc"),
+    ("one two", "d w u C-r", "|two"),
+    // An operator given up leaves the keys as they were.
+    ("one two", "d ESC x", "|ne two"),
+    ("one two", "d q x", "|ne two"),
+    ("one two", "d H x", "|ne two"),
+    ("one two", "d C-g x", "|ne two"),
+    ("one two", "v l C-g x", "o|e two"),
+    // Selecting lines keeps the column.
+    ("abc\ndef", "l V j ESC", "abc\nd|ef"),
+    ("abc\ndef\nghi", "l V j j o ESC", "a|bc\ndef\nghi"),
+];
+
+/// The text of the window, with `|` where the cursor is.
+fn shown(client: &TestClient) -> String {
+    let window = client.window();
+    let mut text = client.text();
+    let before: usize = window
+        .lines
+        .iter()
+        .take((window.cursor.line - window.first_line) as usize)
+        .map(|line| line.text.len() + 1)
+        .sum();
+    text.insert(before + window.cursor.column as usize, '|');
+    text
+}
+
+fn in_state(client: &TestClient, state: &str) -> bool {
+    client.window().modes.iter().any(|mode| mode == state)
+}
+
+const TOGGLE: &str = "M-x e v i l - m o d e RET";
+
+#[test]
+fn the_script_of_edits_leaves_what_vim_would() {
+    let d = Directory::new();
+    let server = Server::start(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+
+    let mut wrong = Vec::new();
+    for (number, (text, keys, expected)) in SCRIPT.iter().enumerate() {
+        client.show(&d.file(&format!("case{number}"), text));
+        client.said.clear();
+        // C-g stops a command still running, so it is sent once the others are done.
+        for (part, keys) in keys.split("C-g").enumerate() {
+            if part > 0 {
+                client.run("C-g");
+            }
+            client.run(keys);
+        }
+        let found = shown(&client);
+        if found != *expected || !in_state(&client, "Normal") {
+            wrong.push(format!(
+                "{number}: {text:?} {keys:?}\n  expected {expected:?}\n  found    {found:?} {:?} {:?}",
+                client.window().modes,
+                client.said,
+            ));
+            // So that the next case starts afresh.
+            client.run("ESC ESC");
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    server.stop().unwrap();
+}
+
+#[test]
+fn evil_set_in_the_init_file_is_on_from_the_start() {
+    let d = Directory::new();
+    let init = d.file("init.scm", "(set-setting! 'evil #t)\n");
+    let server = Server::start(Options {
+        init: Some(init.into()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    client.until(|client| in_state(client, "Normal"));
+    client.show(&d.file("first", "abc"));
+    client.run("x");
+    assert_eq!(shown(&client), "|bc");
+    server.stop().unwrap();
+}
+
+#[test]
+fn evil_switches_on_and_off_while_the_editor_runs() {
+    let d = Directory::new();
+    let server = Server::start(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    let first = d.file("first", "abc");
+    client.show(&first);
+    assert!(!in_state(&client, "Normal"));
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    assert!(in_state(&client, "Normal"), "{:?}", client.window().modes);
+
+    // Nothing is typed in normal state, and Emacs's prefixes still work.
+    client.run("Q x C-x C-s");
+    client.hear("Wrote ");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "bc");
+    let cursor = |client: &TestClient| client.window().settings.get("cursor-shape").cloned();
+    client.run("i");
+    assert!(in_state(&client, "Insert"));
+    assert_eq!(cursor(&client), Some(Value::Text("bar".to_owned())));
+    client.run("y ESC");
+    assert_eq!(shown(&client), "|ybc");
+    assert_ne!(cursor(&client), Some(Value::Text("bar".to_owned())));
+
+    // A character that comes as text, as a dead key's does, is its key.
+    client.send(Request::Text {
+        text: "x".to_owned(),
+    });
+    client.settle();
+    assert_eq!(shown(&client), "|bc");
+    client.run("i y ESC");
+
+    // Who attaches later is in normal state too.
+    let other = TestClient::new(&server);
+    other.window();
+    assert!(in_state(&other, "Normal"), "{:?}", other.window().modes);
+
+    // C-z gives one buffer Emacs's keys, and gives Evil's back.
+    client.run("C-z j C-f");
+    assert!(in_state(&client, "Emacs"));
+    assert_eq!(shown(&client), "jy|bc");
+    client.run("C-z x");
+    assert_eq!(shown(&client), "jy|c");
+
+    // Off: every key is Emacs's again, in this buffer and the others.
+    client.run(TOGGLE);
+    client.hear("Evil off");
+    assert!(!in_state(&client, "Normal"));
+    client.run("C-a j C-f x");
+    assert_eq!(shown(&client), "jjx|yc");
+    client.show(&d.file("second", "ab"));
+    client.run("j");
+    assert_eq!(shown(&client), "j|ab");
+
+    // And on again, in the buffer at hand and in one visited before.
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    client.run("0 x");
+    assert_eq!(shown(&client), "|ab");
+    client.show(&first);
+    client.run("0 x");
+    assert_eq!(shown(&client), "|jxyc");
+
+    // A macro that plays itself is stopped.
+    client.show(&d.file("loop", "ab"));
+    client.run("q a @ a q @ a");
+    client.hear("Stopped replaying keys");
+
+    // Text objects of the syntax come from the grammar.
+    client.show(&d.file("one.rs", "fn a() {\n    1\n}\n"));
+    client.run("j d a f");
+    assert_eq!(shown(&client), "|\n");
+
+    // Help keeps its own keys, l among them, beside Vim's motions.
+    client.run("C-h f e v i l - m o d e RET");
+    client.until(|client| in_state(client, "Motion"));
+    client.settle();
+
+    // A directory listing keeps its own keys beside Vim's motions.
+    client.run("C-x d RET");
+    client.until(|client| in_state(client, "Motion"));
+    client.settle();
+    let line = client.window().cursor.line;
+    client.run("j");
+    assert_eq!(client.window().cursor.line, line + 1);
+    server.stop().unwrap();
+}

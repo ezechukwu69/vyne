@@ -1,16 +1,31 @@
 # What version 1 of Vyne's Scheme interface keeps. Names are only added.
 # See docs/decisions/0012-api-stability.md.
+command answer-language-server
+command apply-server-changes
 command apropos
 command apropos-command
 command backward-char
 command backward-kill-word
 command backward-word
 command beginning-of-buffer
+command c++-mode
+command c-mode
 command capitalize-word
+command code-actions
+command complete
+command completion-accept
+command completion-accept-chosen
+command completion-close
+command completion-next
+command completion-previous
+command contract-selection
+command css-mode
+command dart-mode
 command delete-backward-char
 command delete-char
 command delete-other-windows
 command delete-window
+command describe-at-cursor
 command describe-bindings
 command describe-call
 command describe-command
@@ -19,6 +34,7 @@ command describe-key
 command describe-mode
 command describe-symbol-at-point
 command describe-variable
+command diff-mode
 command digit-argument
 command dired
 command dired-do-copy
@@ -40,16 +56,102 @@ command dired-unmark-all-marks
 command dired-unmark-backward
 command dired-up-directory
 command discard-recovery-data
+command discard-server-changes
 command downcase-region
 command downcase-word
 command end-of-buffer
 command enlarge-window
 command enlarge-window-horizontally
+command env-mode
 command eval-buffer
 command eval-expression
 command eval-region
+command evil-append
+command evil-append-line
+command evil-backward-big-word
+command evil-backward-big-word-end
+command evil-backward-char
+command evil-backward-paragraph
+command evil-backward-word
+command evil-backward-word-end
+command evil-big-word-end
+command evil-cancel
+command evil-change
+command evil-change-to-end
+command evil-delete
+command evil-delete-char
+command evil-delete-char-backward
+command evil-delete-to-end
+command evil-emacs-mode
+command evil-escape
+command evil-exchange-ends
+command evil-find-char
+command evil-find-char-backward
+command evil-first-line
+command evil-first-nonblank
+command evil-forward-big-word
+command evil-forward-char
+command evil-forward-paragraph
+command evil-forward-word
+command evil-half-page-down
+command evil-half-page-up
+command evil-indent
+command evil-inner-object
+command evil-insert
+command evil-insert-line
+command evil-insert-mode
+command evil-invert-char
+command evil-join
+command evil-last-line
+command evil-leave-insert
+command evil-line-end
+command evil-line-start
+command evil-lowercase
+command evil-matching-bracket
+command evil-mode
+command evil-motion-mode
+command evil-next-line
+command evil-next-line-start
+command evil-normal-mode
+command evil-open-above
+command evil-open-below
+command evil-operator-mode
+command evil-outdent
+command evil-outer-object
+command evil-paste-after
+command evil-paste-before
+command evil-play-macro
+command evil-previous-line
+command evil-record-macro
+command evil-refresh
+command evil-repeat
+command evil-repeat-find
+command evil-replace-char
+command evil-reverse-find
+command evil-search-backward
+command evil-search-forward
+command evil-search-next
+command evil-search-previous
+command evil-search-word-backward
+command evil-search-word-forward
+command evil-substitute
+command evil-substitute-line
+command evil-switch-case
+command evil-take-key
+command evil-till-char
+command evil-till-char-backward
+command evil-uppercase
+command evil-use-emacs-keys
+command evil-use-register
+command evil-visual
+command evil-visual-line
+command evil-visual-mode
+command evil-word-end
+command evil-yank
+command evil-yank-line
 command exchange-point-and-mark
 command execute-extended-command
+command expand-selection
 command explorer
 command explorer-add
 command explorer-close-folder
@@ -68,14 +170,32 @@ command explorer-set-root
 command explorer-toggle-hidden
 command explorer-toggle-ignored
 command explorer-up
+command find-callees
+command find-callers
 command find-directory
 command find-file
 command find-file-other-window
+command find-references
+command find-subtypes
+command find-supertypes
+command fold-all
+command follow-document-link
 command forget-history
+command format-buffer
 command forward-char
 command forward-word
 command fundamental-mode
+command git-commit-mode
+command go-back
+command go-mod-mode
+command go-mode
+command go-to-declaration
+command go-to-definition
+command go-to-implementation
+command go-to-type-definition
+command go-work-mode
 command goto-line
+command grammar-installed
 command help-back
 command help-follow
 command help-forward
@@ -85,8 +205,12 @@ command help-open-source
 command help-quit
 command help-source
 command history-order-mode
+command html-mode
+command imenu
 command import-zed-theme
+command indent-for-tab
 command insert-tab
+command install-grammar
 command isearch-backward
 command isearch-backward-regexp
 command isearch-delete-char
@@ -97,6 +221,10 @@ command isearch-ring-advance
 command isearch-ring-retreat
 command isearch-toggle-case-fold
 command isearch-toggle-regexp
+command javascript-mode
+command jsdoc-mode
+command json-mode
+command jsonc-mode
 command keyboard-quit
 command kill-buffer
 command kill-line
@@ -104,7 +232,10 @@ command kill-region
 command kill-ring-save
 command kill-word
 command load-theme
+command lsp-restart
 command mark-whole-buffer
+command markdown-mode
+command markdown-preview
 command minibuffer-accept
 command minibuffer-accept-input
 command minibuffer-backward-delete
@@ -120,15 +251,41 @@ command move-beginning-of-line
 command move-end-of-line
 command negative-argument
 command newline
+command newline-and-indent
 command next-buffer
+command next-class
+command next-comment
+command next-diagnostic
+command next-diff
+command next-function
 command next-line
 command next-popup
+command next-syntax-capture
 command other-window
 command previous-buffer
+command previous-class
+command previous-comment
+command previous-diagnostic
+command previous-diff
+command previous-function
 command previous-line
+command previous-syntax-capture
+command project-dired
+command project-find-dir
+command project-find-file
+command project-forget-project
+command project-kill-buffers
+command project-reload-settings
+command project-switch-buffer
+command project-switch-project
+command python-mode
 command quit-window
 command recenter-top-bottom
 command recover-this-file
+command regex-mode
+command rename-symbol
+command revert-buffer
+command run-code-lens
 command rust-mode
 command save-buffer
 command save-buffer-anyway
@@ -137,51 +294,108 @@ command save-some-buffers
 command scheme-mode
 command scroll-down-command
 command scroll-up-command
+command select-around
+command select-around-class
+command select-around-comment
+command select-around-function
+command select-inner
+command select-inner-class
+command select-inner-comment
+command select-inner-function
+command select-linked-names
 command self-insert-command
+command server-changes-mode
 command set-mark-command
+command sh-mode
+command show-moniker
 command shrink-window-horizontally
+command signature-help
+command snippet-next-place
+command snippet-previous-place
 command split-window-below
 command split-window-right
 command switch-to-buffer
 command switch-to-buffer-other-window
+command tab-close
+command tab-keep
+command tab-move-left
+command tab-move-right
+command tab-move-to-other-window
+command tab-next
+command tab-previous
 command text-mode
 command text-scale-decrease
 command text-scale-increase
 command text-scale-reset
+command toggle-code-lenses
+command toggle-comment
+command toggle-diff-compact
+command toggle-diff-section
+command toggle-fold
+command toggle-indent-guides
+command toggle-inlay-hints
+command toggle-inline-diagnostics
 command toggle-popup
+command toggle-read-only
+command toml-mode
 command transpose-chars
 command transpose-words
+command tsx-mode
+command typescript-mode
 command undo
 command undo-redo
+command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
 command view-echo-area-messages
+command view-language-server-log
+command vue-mode
 command wdired-abort-changes
 command wdired-change-to-wdired-mode
 command wdired-finish-edit
 command wdired-mode
+command workspace-close
+command workspace-for-project
+command workspace-move
+command workspace-move-buffer
+command workspace-new
+command workspace-next
+command workspace-previous
+command workspace-rename
+command workspace-switch
 command write-file
+command yaml-mode
 command yank
 command yank-pop
 face accent
 face bg
 face border
+face code-lens
 face comment
 face current-line
 face cursor
+face diagnostic-error
+face diagnostic-info
+face diagnostic-unused
+face diagnostic-warning
 face diff-added
 face diff-added-word
+face diff-heading
 face diff-removed
 face diff-removed-word
 face error
 face function
 face info
+face inlay-hint
 face isearch
 face key
 face keyword
 face lazy-highlight
 face link
+face markdown-emphasis
+face markdown-heading
+face markdown-strong
 face mention
 face menu
 face menu-selected
@@ -197,6 +411,7 @@ face string
 face subtle
 face success
 face surface
+face symbol-highlight
 face text
 face type
 face warning
@@ -204,17 +419,23 @@ function (accept-candidate! cx)
 function (accept-input! cx)
 function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
+function (add-project-finder! name procedure)
+function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
+function (ask-language-server! cx question command)
+function (ask-language-server-question! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
 function (buffer-directory cx)
 function (buffer-file cx id)
 function (buffer-id cx name)
+function (buffer-major-mode cx id)
 function (buffer-modified? cx id)
 function (buffer-name cx)
 function (buffer-name-of cx id)
 function (buffer-names cx)
 function (buffer-path cx)
+function (buffer-read-only? cx id)
 function (buffer-setting cx name)
 function (buffer-size cx)
 function (buffer-size-of cx id)
@@ -227,6 +448,9 @@ function (capitalized cx text)
 function (changed-lines before after)
 function (check-file-changes number changes)
 function (close-prompt! cx)
+function (close-tab! cx)
+function (close-workspace! cx)
+function (code-lenses cx)
 function (command-category cx name)
 function (command-data cx)
 function (command-documentation cx name)
@@ -236,24 +460,32 @@ function (command-name cx)
 function (command-names cx)
 function (command-reads-clipboard! name)
 function (copy! cx pieces)
+function (current-project cx)
 function (current-window cx)
 function (default-directory cx)
 function (define-command name category description example procedure)
+function (define-completion-source! name procedure)
 function (define-documented (name . arguments) category description example body ...)
 function (define-face name . attributes)
 function (define-helper-command name helper category description example interactive)
 function (define-interactive name category description example readers procedure)
+function (define-language-server! name command modes roots [files options])
 function (define-major-mode name title description files)
 function (define-matching-style name procedure)
 function (define-menu name title description groups)
 function (define-minor-mode name title description)
+function (define-project-command! name description procedure)
 function (define-setting name value)
+function (define-snippet-source! name procedure)
+function (define-status-segment! name side priority . procedure)
 function (define-theme name appearance faces)
 function (definition-place name)
 function (definition-source name)
 function (delete-other-windows! cx)
 function (delete-window! cx)
 function (derive-theme name base faces)
+function (diagnostics cx)
+function (disable-language-server-features! name features)
 function (discard-buffer! cx id version)
 function (discard-recovery! cx)
 function (disconnect! cx)
@@ -262,21 +494,35 @@ function (display-buffer-function)
 function (display-rule! name match places size focus)
 function (document-setting! name description)
 function (documentation-source! mode entries)
+function (enclosing-pair cx position open close)
 function (evaluate! cx code)
+function (feed-keys! cx keys)
 function (file-mode! pattern mode)
+function (folds cx)
 function (font-lock! name where pattern face . group)
+function (forget-project! root)
+function (format-with-server! cx)
+function (forward-server-requests! name notification partner command reply)
 function (function-documentation name)
 function (function-names)
+function (grammar-names)
+function (grammar-source! name from . revision-and-subdirectory)
 function (history-order cx)
 function (hook-data cx)
 function (ignored-entries number)
 function (inhibit-read-only! cx)
+function (join-undo! cx on)
+function (keep-tab! cx)
 function (key-bindings cx)
+function (key-count cx)
 function (keymap-bindings cx name)
+function (keys-since cx count)
 function (kill! cx pieces join)
 function (kill-buffer! cx id)
 function (kill-ring-length cx)
 function (kill-ring-ref cx back)
+function (known-projects)
+function (language-server-buffer? cx)
 function (last-command-killed? cx)
 function (last-command-recentered cx)
 function (last-command-yanked cx)
@@ -287,9 +533,11 @@ function (line-start cx line)
 function (list-directory path)
 function (listing-entries number)
 function (listing-entry number index)
+function (load-grammar! name library queries . symbol)
 function (major-mode cx)
 function (mark cx)
 function (mark-active? cx)
+function (markdown-line cx markdown)
 function (matching-style cx)
 function (menu-action keys description procedure)
 function (menu-option keys description argument)
@@ -297,18 +545,28 @@ function (menu-submenu keys description name)
 function (menu-switch keys description argument)
 function (message! cx text)
 function (minor-modes cx)
+function (move-buffer-to-workspace! cx name)
+function (move-tab! cx by)
+function (move-tab-to-other-window! cx)
+function (move-workspace! cx by)
+function (new-workspace! cx name directory)
 function (next-grapheme cx position)
 function (next-popup! cx)
 function (next-word cx position)
 function (open-file! cx path)
 function (other-window! cx count)
+function (override-language-server-settings! name settings)
 function (plain-prefix-argument? cx)
 function (pop-mark! cx)
 function (prefix-argument cx)
+function (preview-tab! cx)
 function (preview-themes! cx)
 function (previous-grapheme cx position)
 function (previous-word cx position)
 function (primary-selection cx)
+function (project-buffers cx root)
+function (project-name root)
+function (project-root path)
 function (prompt! cx label command candidates)
 function (prompt-answer cx)
 function (prompt-candidates cx)
@@ -323,6 +581,7 @@ function (quit-window! cx)
 function (read-buffer label)
 function (read-choice label choices)
 function (read-file label)
+function (read-key! cx command)
 function (read-key-sequence! cx command)
 function (read-number label)
 function (read-text label)
@@ -331,11 +590,21 @@ function (recover! cx)
 function (redo! cx)
 function (refresh-buffer-text! cx name text)
 function (refresh-buffer-text-at! cx name text line)
+function (refresh-markdown-text! cx name markdown)
+function (remember-project! root)
 function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)
+function (remove-status-segment! name)
+function (rename-symbol! cx name)
+function (rename-workspace! cx name)
 function (replace! cx start end text)
+function (replaying-keys? cx)
 function (resize-window! cx side amount)
+function (restart-language-servers! cx)
+function (revert! cx)
+function (run-code-action! cx number)
+function (run-code-lens! cx number)
 function (run-command! cx name)
 function (run-hooks! cx hook)
 function (running-tasks)
@@ -343,32 +612,54 @@ function (save! cx)
 function (save-anyway! cx)
 function (save-buffer-by-id! cx id)
 function (search-regexp cx id pattern from)
+function (search-regexp-backward cx id pattern before)
 function (search-text cx id text from)
 function (select! cx selections primary)
 function (select-candidate! cx index)
+function (select-tab! cx by)
 function (select-window! cx window)
 function (selections cx)
 function (set-buffer-read-only! cx on)
 function (set-buffer-text! cx name text)
+function (set-diff-text! cx name file old new grammar context)
 function (set-display-buffer-function! procedure)
 function (set-face! name . attributes)
+function (set-folds! cx folds)
 function (set-history-order! cx on)
+function (set-language-server-settings! name settings)
+function (set-language-server-trace! name level)
 function (set-major-mode! cx name)
 function (set-mark! cx positions)
 function (set-mark-active! cx active)
+function (set-markdown-text! cx name markdown)
 function (set-matching-style! cx name)
 function (set-minor-mode! cx name on)
+function (set-minor-mode-of! cx id name on)
+function (set-segment! cx name text)
 function (set-setting! name value)
 function (set-setting-for! where name value)
 function (setting name)
 function (setting-documentation name)
 function (setting-names)
 function (show-at-line! cx line)
+function (show-at-place! cx line column)
 function (show-cursor-at! cx line)
 function (show-documentation! cx text)
+function (show-markdown-at-cursor! cx markdown)
 function (show-previous-buffer! cx)
+function (show-signature! cx)
 function (split-window! cx side)
 function (start-task! cx name command procedure)
+function (step-workspace! cx by)
+function (switch-workspace! cx name)
+function (syntax-capture-names cx)
+function (syntax-captures cx name)
+function (syntax-enclosing cx start end)
+function (syntax-folds cx)
+function (syntax-grammar cx)
+function (syntax-object cx name inner start end)
+function (syntax-object-names cx)
+function (syntax-query! grammar kind query)
 function (text-size cx text)
 function (theme-names)
 function (toggle-minor-mode! cx name)
@@ -384,6 +675,11 @@ function (window-buffer cx window)
 function (window-height cx window)
 function (window-ids cx)
 function (window-lines cx)
+function (word-boundary cx position motion big)
+function (workspace-buffers cx name)
+function (workspace-directory cx name)
+function (workspace-name cx)
+function (workspace-names cx)
 function (write-file! cx path command)
 function (write-file-anyway! cx path)
 function (yanked! cx back)
@@ -392,6 +688,8 @@ hook <mode>-hook
 hook before-save-hook
 hook buffer-killed-hook
 hook buffer-switched-hook
+hook completion-exit-hook
+hook completion-hook
 hook cursor-moved-hook
 hook directory-changed-hook
 hook file-opened-hook
@@ -403,29 +701,74 @@ hook minibuffer-exit-hook
 hook minibuffer-hook
 hook post-command-hook
 hook session-started-hook
+hook status-hook
 hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
+mode c++-mode major
+mode c-mode major
+mode completion input
+mode css-mode major
+mode dart-mode major
+mode diff-mode major
 mode dired-mode major
+mode env-mode major
+mode evil-emacs-mode minor
+mode evil-insert-mode minor
+mode evil-motion-mode minor
+mode evil-normal-mode minor
+mode evil-operator-mode minor
+mode evil-visual-mode minor
 mode explorer-mode major
 mode fundamental-mode major
+mode git-commit-mode major
+mode go-mod-mode major
+mode go-mode major
+mode go-work-mode major
 mode help-mode major
+mode html-mode major
 mode isearch input
+mode javascript-mode major
+mode jsdoc-mode major
+mode json-mode major
+mode jsonc-mode major
+mode markdown-mode major
 mode minibuffer input
+mode python-mode major
+mode regex-mode major
 mode rust-mode major
 mode scheme-mode major
+mode server-changes-mode major
+mode sh-mode major
 mode text-mode major
+mode toml-mode major
+mode tsx-mode major
+mode typescript-mode major
 mode universal-argument input
+mode vue-mode major
 mode wdired-mode major
+mode yaml-mode major
+setting auto-pairs string
 setting border-width integer
 setting candidate-rows integer
 setting clipboard boolean
+setting code-lenses boolean
+setting comment-string string
+setting completion boolean
+setting completion-characters string
+setting completion-documentation boolean
+setting completion-icons boolean
 setting cursor-blink boolean
 setting cursor-shape string
 setting cursorline string
 setting cursorline-unfocused boolean
+setting diagnostic-error-sign string
+setting diagnostic-hint-sign string
+setting diagnostic-info-sign string
+setting diagnostic-warning-sign string
 setting directory-view string
 setting documentation-at-cursor boolean
+setting evil boolean
 setting explorer-follow boolean
 setting font-fallbacks string
 setting font-family string
@@ -433,25 +776,46 @@ setting font-features string
 setting font-size integer
 setting font-style string
 setting font-weight integer
+setting format-on-type boolean
+setting grammar string
+setting grammar-directory string
 setting history-order boolean
 setting indent-guides integer
+setting indent-unit string
+setting inlay-hints boolean
+setting inline-diagnostics boolean
+setting inline-diagnostics-lines string
 setting interface-font-family string
 setting interface-font-size integer
 setting keep-server-running boolean
+setting language-servers boolean
 setting ligatures boolean
 setting line-height integer
 setting line-numbers string
+setting margin-width integer
 setting matching-style string
 setting menu-row-height integer
 setting message-area-height integer
 setting popup-radius integer
+setting preview-server-changes boolean
+setting project-markers string
+setting project-state-directory string
 setting prompt-position string
+setting read-only-libraries boolean
 setting save-history boolean
+setting save-workspaces boolean
 setting scroll-margin integer
 setting scrollbar boolean
+setting self-insert boolean
+setting semantic-highlighting boolean
 setting show-whitespace boolean
+setting signature-help boolean
+setting smart-indent boolean
 setting spacing integer
 setting status-line-height integer
+setting symbol-highlights boolean
+setting tab-line boolean
+setting tab-width integer
 setting text-rendering string
 setting text-scale integer
 setting theme-dark string
@@ -461,6 +825,7 @@ setting which-key boolean
 setting which-key-delay integer
 setting window-blur boolean
 setting window-height integer
+setting window-limit integer
 setting window-opacity integer
 setting window-padding integer
 setting window-width integer

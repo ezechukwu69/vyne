@@ -1,0 +1,312 @@
+<!-- Generated from the functions' documentation; do not edit. -->
+
+# Scheme functions: languages
+
+## `%disable-language-server-features!`
+
+```scheme
+(%disable-language-server-features! name features)
+```
+
+Tell the core what a declared language server goes without: see disable-language-server-features!.
+
+Example:
+
+```scheme
+(lambda () (%disable-language-server-features! "gopls" (list)))
+```
+
+## `%override-language-server-settings!`
+
+```scheme
+(%override-language-server-settings! name settings)
+```
+
+Tell the core what is set over a declared language server's settings: see override-language-server-settings!.
+
+Example:
+
+```scheme
+(lambda () (%override-language-server-settings! "gopls" ""))
+```
+
+## `%set-language-server-settings!`
+
+```scheme
+(%set-language-server-settings! name settings)
+```
+
+Tell the core what is set for a declared language server: see set-language-server-settings!.
+
+Example:
+
+```scheme
+(lambda () (%set-language-server-settings! "gopls" ""))
+```
+
+## `%set-language-server-trace!`
+
+```scheme
+(%set-language-server-trace! name level)
+```
+
+Tell the core how much a declared language server is to report of its working: see set-language-server-trace!.
+
+Example:
+
+```scheme
+(lambda () (%set-language-server-trace! "gopls" ""))
+```
+
+## `answer-language-server!`
+
+```scheme
+(answer-language-server! cx number title)
+```
+
+After the command ends, tell the language server that asked the question of this number which of what it offered was chosen: nothing, if it offered no such title. The command answer-language-server is given the number.
+
+Example:
+
+```scheme
+(unless (null? (command-data cx)) (answer-language-server! cx (string->number (car (command-data cx))) "Reload"))
+```
+
+## `ask-language-server!`
+
+```scheme
+(ask-language-server! cx question command)
+```
+
+After the command ends, ask this buffer's language server about the cursor, and later run a command with the answer, without anything waiting. The question is "definition", "declaration", "type-definition", "implementation", "references", "hover", "highlights", "prepare-rename", "code-actions", "incoming-calls", "outgoing-calls", "supertypes", "subtypes", "document-link", "moniker", "folds", "selections" or "linked-ranges". The calls, the types and a link are places. For a moniker it is "told" and the name, or an empty string. For highlights it is "ranges" and then, for each use, the positions in the buffer where it starts and ends. Folds are "ranges" too, from where the first line of each part starts to where its last one does, and so are selections: what is at the cursor, then each larger part around it. Linked ranges are what is edited along with what is at the cursor, itself among them. For places the command's command-data is "places" and then, for each, its path, its line counted from one, the bytes into the line and what the line reads. For hover it is "told" and what the server says. For prepare-rename it is "told" and the name that would be changed. For code-actions it is "actions" and then, for each thing offered, its number, what it reads, its kind, which is "fix", "refactor", "source" or "other", and a note, which may be empty. The answer is dropped if the text or the cursor has changed meanwhile, and asking again drops what was asked before.
+
+Example:
+
+```scheme
+(ask-language-server! cx "definition" "go-to-definition")
+```
+
+## `ask-language-server-question!`
+
+```scheme
+(ask-language-server-question! cx)
+```
+
+After the command ends, have the command answer-language-server run with the latest question of a language server that is yet to be answered, or say that none is asking.
+
+Example:
+
+```scheme
+(ask-language-server-question! cx)
+```
+
+## `code-lenses`
+
+```scheme
+(code-lenses cx)
+```
+
+Return what language servers offer beside the lines of this buffer, such as running a test, in the order of its text: each a list of its line, counted from zero, what it reads, and the number run-code-lens! knows it by.
+
+Example:
+
+```scheme
+(message! cx (number->string (length (code-lenses cx))))
+```
+
+## `define-language-server!`
+
+```scheme
+(define-language-server! name command modes roots [files options])
+```
+
+Declare a language server, in place of any of its name. The command is a list of the program and its arguments; an empty list takes the server away. Modes is a list of lists, each a major mode's name and what the protocol calls its language. Roots lists the files that mark a project's root, the first found above a file winning. Files, if given and not empty, is a regular expression a file's whole path must match. Options are the server's initialization options, written in JSON, in which ${package-of:program} stands for the directory of the package that a program on the path is part of. A server runs with all of your permissions, and may run a project's own code.
+
+Example:
+
+```scheme
+(define-language-server! "zls" (list "zls") (list (list "zig-mode" "zig")) (list "build.zig"))
+```
+
+## `diagnostics`
+
+```scheme
+(diagnostics cx)
+```
+
+Return what language servers say is wrong in this buffer, in the order of its text: each a list of where it starts, where it ends, how bad it is ("error", "warning", "information" or "hint"), the message, what found it and its code, the last two empty where not said.
+
+Example:
+
+```scheme
+(unless (null? (diagnostics cx)) (message! cx (list-ref (car (diagnostics cx)) 3)))
+```
+
+## `disable-language-server-features!`
+
+```scheme
+(disable-language-server-features! name features)
+```
+
+Have a language server go without parts of the protocol, in place of any given before: a list of experimental, progress, configuration, workspace-folders, diagnostics, code-lens, completion, signature-help, hover, highlights, code-action, rename, format, commands, definition, declaration, type-definition, implementation, references, symbols, did-save, call-hierarchy, type-hierarchy, document-links, monikers, pull-diagnostics, will-save, semantic-tokens, folding-ranges, selection-ranges, on-type-formatting, linked-editing and inlay-hints. An empty list brings all back. The server is started again.
+
+Example:
+
+```scheme
+(disable-language-server-features! "gopls" (list "code-lens"))
+```
+
+## `format-with-server!`
+
+```scheme
+(format-with-server! cx)
+```
+
+After the command ends, have the language server lay out the buffer, or what is selected, with the indentation the setting indent-unit says. Nothing is changed if the text has changed meanwhile.
+
+Example:
+
+```scheme
+(when (language-server-buffer? cx) (format-with-server! cx))
+```
+
+## `forward-server-requests!`
+
+```scheme
+(forward-server-requests! name notification partner command reply)
+```
+
+Have another server answer what a declared one cannot. When the server named sends the notification, holding a list of one list of a number, a command and its argument, run the partner's command with the last two, and send the server the reply with the number and the body of what came of it, or with nothing if the partner cannot say. Declaring the server again ends this.
+
+Example:
+
+```scheme
+(forward-server-requests! "vue" "tsserver/request" "typescript-vue" "typescript.tsserverRequest" "tsserver/response")
+```
+
+## `language-server-buffer?`
+
+```scheme
+(language-server-buffer? cx)
+```
+
+Return whether a language server serves this buffer.
+
+Example:
+
+```scheme
+(if (language-server-buffer? cx) (ask-language-server! cx "hover" "show-it"))
+```
+
+## `override-language-server-settings!`
+
+```scheme
+(override-language-server-settings! name settings)
+```
+
+Set some of a language server's settings over what is set for it, as JSON: objects are gone into, and everything else replaces. They stay if the server is declared or its settings set again; an empty string takes them away. The server is started again.
+
+Example:
+
+```scheme
+(override-language-server-settings! "gopls" "{\"gopls\": {\"gofumpt\": true}}")
+```
+
+## `rename-symbol!`
+
+```scheme
+(rename-symbol! cx name)
+```
+
+After the command ends, have the language server give what is at the cursor this name, in every file it finds it. The changes are made all together or not at all, and files are left unsaved. A message says what was done, or why nothing was.
+
+Example:
+
+```scheme
+(when (language-server-buffer? cx) (rename-symbol! cx "total"))
+```
+
+## `restart-language-servers!`
+
+```scheme
+(restart-language-servers! cx)
+```
+
+After the command ends, stop the language servers of this buffer and start them again.
+
+Example:
+
+```scheme
+(restart-language-servers! cx)
+```
+
+## `run-code-action!`
+
+```scheme
+(run-code-action! cx number)
+```
+
+After the command ends, have the language server do what it offered under this number, in answer to the question "code-actions": make its changes, all together or not at all, and run its command. A message says what was done, or why it was not.
+
+Example:
+
+```scheme
+(when (pair? (command-data cx))
+  (run-code-action! cx (string->number (cadr (command-data cx)))))
+```
+
+## `run-code-lens!`
+
+```scheme
+(run-code-lens! cx number)
+```
+
+After the command ends, have the language server carry out what the code lens of this number offers: see code-lenses. A message says why if it cannot.
+
+Example:
+
+```scheme
+(unless (null? (code-lenses cx)) (run-code-lens! cx (list-ref (car (code-lenses cx)) 2)))
+```
+
+## `set-language-server-settings!`
+
+```scheme
+(set-language-server-settings! name settings)
+```
+
+Set what a declared language server is told is set, written in JSON as the server's own documentation names the settings, in place of anything set before; an empty string sets nothing. The server is given it as it starts and whenever it asks, and one that is running is started again. Declare the server first: declaring it again drops its settings.
+
+Example:
+
+```scheme
+(set-language-server-settings! "gopls" "{\"gopls\": {\"staticcheck\": true}}")
+```
+
+## `set-language-server-trace!`
+
+```scheme
+(set-language-server-trace! name level)
+```
+
+Ask a declared language server to report its working, which goes into the log of what servers say: the level is messages, or verbose for more with each; an empty string asks for nothing. The server is started again. It stays if the server is declared again.
+
+Example:
+
+```scheme
+(set-language-server-trace! "gopls" "messages")
+```
+
+## `show-signature!`
+
+```scheme
+(show-signature! cx)
+```
+
+After the command ends, ask the language server for the signature of the function being called at the cursor, and show it until the cursor leaves the call. A message says if no server serves the buffer or none is known there.
+
+Example:
+
+```scheme
+(when (language-server-buffer? cx) (show-signature! cx))
+```

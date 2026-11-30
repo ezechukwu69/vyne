@@ -3,14 +3,15 @@
 // Each test program uses a different part of this.
 #![allow(dead_code)]
 
-use std::fs;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use vyne_protocol::*;
-use vyne_server::{Options, Server};
+use vyne_server::{Options, Process, Server, Spawn};
 
 /// Generous, so that a slow machine does not fail a test.
 pub const LIMIT: Duration = Duration::from_secs(30);
@@ -47,7 +48,25 @@ impl Drop for Directory {
 }
 
 pub fn server() -> Server {
-    Server::start(Options::default()).unwrap()
+    Server::start(Options {
+        spawn: Arc::new(Silent),
+        ..Options::default()
+    })
+    .unwrap()
+}
+
+/// Language servers that say nothing, so that no test runs one of this machine's.
+pub struct Silent;
+
+impl Spawn for Silent {
+    fn spawn(&self, _command: &[String], _directory: &Path) -> io::Result<Process> {
+        let (output, held) = UnixStream::pair()?;
+        Ok(Process {
+            input: Box::new(io::sink()),
+            output: Box::new(output),
+            end: Box::new(move |_| drop(held)),
+        })
+    }
 }
 
 pub fn stream(server: &Server) -> UnixStream {

@@ -1,0 +1,89 @@
+# Workspaces
+
+A **workspace** keeps a set of windows and buffers for one task, so that you can put them
+away and take up another. You begin with one, called `main`. Once there are two or more,
+a bar above the windows lists them.
+
+| Keys | Do |
+|---|---|
+| `C-x t 2` | `workspace-new`: make a workspace and go to it |
+| `C-x t RET` | `workspace-switch`: go to one chosen by name |
+| `C-x t o`, `C-x t O` | `workspace-next`, `workspace-previous` |
+| `C-x t r` | `workspace-rename` |
+| `C-x t m` | `workspace-move`: move it right in the bar, or left with a negative number |
+| `C-x t 0` | `workspace-close`: do away with it |
+| `C-x t M` | `workspace-move-buffer`: move the buffer shown to another workspace |
+| `C-x t P` | `workspace-for-project`: the workspace of the current [project](projects.md) |
+
+These are the keys Emacs gives its tab bar. With the mouse, click a name in the bar.
+
+## What a workspace keeps
+
+- How its windows are split, what each shows, where its cursor is, how far it is
+  scrolled, and its [tabs](tabs.md).
+- Its buffers: those a window has shown there. `C-x b` lists them first, under the
+  workspace's name, and the rest under *Other buffers*. Showing one of those adds it.
+- A directory, if it was made for one. File names are asked in it from a buffer that is
+  of no file.
+
+A new workspace begins with what your window shows. Closing a workspace closes no
+buffer, and the last one stays.
+
+[Panels](display-rules.md#panels), such as the explorer, stay where they are as you
+switch. [Popups](display-rules.md#popups) are put away. Folded lines and marked places
+are forgotten when you leave a workspace.
+
+## A workspace for each project
+
+`C-x t P` goes to the workspace of the project you are in, making one the first time,
+named after the project, and asks for a file of it.
+
+## Sending buffers to a workspace
+
+A [display rule](display-rules.md) can name the workspace a buffer is shown in:
+
+```scheme
+(display-rule! 'logs (list 'pattern "\\.log$") (list "workspace:logs") #f #t)
+```
+
+Showing such a buffer takes you to that workspace, which is made if there is none.
+Output that appears without your asking is only added to it.
+
+## Two windows on one server
+
+Each window of Vyne chooses its workspace. Two on the same workspace each have their own
+windows, so splitting one changes nothing in the other. A workspace is as the last one
+to leave it had it.
+
+## Between runs
+
+Workspaces, with their windows and files, are there again the next time Vyne runs. A
+file that has gone is left out. Buffers with no file, such as `*scratch*`, and unsaved
+changes are not part of this: [recovery](buffers.md) looks after unsaved text.
+
+The paths are written to `workspaces/workspaces.json` in Vyne's state directory, which
+only you can read. Only the server on the usual socket keeps them, so that a second one
+does not write over them. To start afresh every time:
+
+```scheme
+(set-setting! 'save-workspaces #f)
+```
+
+## From Scheme
+
+```scheme
+(define-command "notes" "workspaces" "Go to the notes."
+  "M-x n o t e s RET"
+  (lambda (cx)
+    (if (member "notes" (workspace-names cx))
+        (switch-workspace! cx "notes")
+        (new-workspace! cx "notes" ""))))
+```
+
+The [reference](reference/workspaces.md) lists the rest.
+
+## Limits
+
+- The graphical client alone draws the bar: the terminal client is not there yet.
+- There is room for 64 workspaces. Names the bar has no room for are cut off.
+- A workspace cannot be dragged along the bar.

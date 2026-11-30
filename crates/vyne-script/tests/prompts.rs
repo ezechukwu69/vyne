@@ -598,24 +598,6 @@ fn exporting_lists_the_matches_in_a_buffer_and_closes_the_prompt() {
     assert_eq!(s.text(), "/d/same\n/d/sub/\n");
 }
 
-/// Takes reports until the prompt's source has answered for the input as it is.
-fn found(s: &mut Server) -> Vec<String> {
-    let loading = |s: &Server| {
-        let prompt = s.editor.session(A).unwrap().prompt();
-        prompt.expect("a prompt is open").is_loading()
-    };
-    while loading(s) {
-        let report = s.reports.recv_timeout(LIMIT).expect("the source answers");
-        s.send(report);
-        s.settle();
-    }
-    let prompt = s.editor.session(A).unwrap().prompt().unwrap();
-    let candidates = prompt.candidates_from(0);
-    candidates
-        .map(|candidate| format!("{} {}", candidate.text, candidate.note))
-        .collect()
-}
-
 #[test]
 fn a_source_finds_the_candidates_of_each_input() {
     let mut s = Server::new();

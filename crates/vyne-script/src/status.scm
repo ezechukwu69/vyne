@@ -1,0 +1,62 @@
+;; The status line of a window. Segments are declared here and kept by Rust, which
+;; draws them; what a procedure says is worked out beside typing and kept until it is
+;; asked again, so that drawing never waits for it.
+
+(%document! "define-status-segment!"
+            "status"
+            "name side priority . procedure"
+            "Declare a segment of every window's status line, in the place of any of its name, or after those there are. The side is 'left or 'right. The priority is a number from 1 to 255: where there is too little room, the segment of the highest is shortened or left out first. A procedure is given a command's context and returns the text to show for that buffer, or #f to show nothing. It is run beside typing, as the hook status-hook, when your window turns to another buffer, once you pause and when a task of yours ends, so what it said last stays until then. Without a procedure the segment reads what set-segment! gives it; \"buffer\", \"position\", \"modes\", \"progress\" and \"encoding\" are written by Vyne while nothing else is."
+            "(define-status-segment! \"lines\" 'right 5\n  (lambda (cx) (string-append (number->string (line-count cx)) \" lines\")))")
+
+(define (define-status-segment! name side priority . procedure)
+  (define called (%name name))
+  (define right
+    (cond
+      [(equal? (%name side) "right") #t]
+      [(equal? (%name side) "left") #f]
+      [else (error "a segment stands on the left or the right, not" side)]))
+  (unless (or (null? procedure) (function? (car procedure)))
+    (error "define-status-segment! needs a procedure for" name))
+  (%declare-segment! called right priority)
+  (if (null? procedure)
+      (remove-hook! "status-hook" called)
+      (add-hook! "status-hook" called
+                 (lambda (cx)
+                   (set-segment! cx called (%segment-text called (car procedure) cx))))))
+
+;; What a segment's procedure says. One that fails says so on the line, and leaves the
+;; others their turn.
+(define (%segment-text name procedure cx)
+  (with-handler (lambda (failure) (string-append name ": failed"))
+                (let ([said (procedure cx)])
+                  (cond
+                    [(string? said) said]
+                    [(not said) ""]
+                    [else (string-append name ": not text")]))))
+
+(%document! "remove-status-segment!"
+            "status"
+            "name"
+            "Take the segment of a name off every status line. If there is none, nothing happens."
+            "(remove-status-segment! \"project\")")
+
+(define (remove-status-segment! name)
+  (%remove-segment! (%name name))
+  (remove-hook! "status-hook" (%name name)))
+
+(define-status-segment! "buffer" 'left 1)
+(define-status-segment! "project" 'left 4
+  (lambda (cx)
+    (define root (current-project cx))
+    (and root (project-name root))))
+(define-status-segment! "position" 'right 2)
+(define-status-segment! "modes" 'right 6)
+(define-status-segment! "tasks" 'right 7
+  (lambda (cx)
+    (define tasks (running-tasks))
+    (cond
+      [(null? tasks) #f]
+      [(null? (cdr tasks)) (string-append (car (cdr (car tasks))) "…")]
+      [else (string-append (number->string (length tasks)) " tasks…")])))
+(define-status-segment! "progress" 'right 9)
+(define-status-segment! "encoding" 'right 8)

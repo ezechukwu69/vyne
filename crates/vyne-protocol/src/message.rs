@@ -17,6 +17,11 @@ pub const SHARE: &str = "share";
 pub const BELOW: &str = "below";
 /// The second child is to the right of the first.
 pub const RIGHT: &str = "right";
+/// What a client that draws [tab lines](TextWindow::tabs) names among the elements it
+/// declares.
+pub const TAB_LINE: &str = "tab-line";
+/// The lines of text a tab line takes the place of.
+pub const TAB_ROWS: u32 = 2;
 /// The kind of a [`Node`] whose second child, a window, floats over its first. Its
 /// attribute [`SHARE`] is the percent of the lines it gets.
 pub const FLOAT: &str = "float";
@@ -66,6 +71,21 @@ pub enum Request {
     /// Gives the window of this [`TextWindow::id`] the focus, as a click in it does.
     /// A number no window has is ignored.
     Focus { window: u64 },
+    /// Shows the buffer of a tab of the window of this [`TextWindow::id`], or takes
+    /// the tab off the line, as a click on it does. Ignored if there is no such tab.
+    Tab {
+        window: u64,
+        buffer: u64,
+        #[serde(default)]
+        close: bool,
+    },
+    /// Runs what is offered beside a line of the window of this [`TextWindow::id`],
+    /// counting lines from zero, as a click on it does: see [`Note`]. The window
+    /// takes the focus.
+    Lens { window: u64, line: u64 },
+    /// Goes to the workspace of this [`Workspace::id`], as a click on its name does.
+    /// A number no workspace has is ignored.
+    SwitchWorkspace { workspace: u64 },
     /// Chooses the prompt's candidate at this place among those that match, as a
     /// click on it does: see [`Prompt::first`]. The text is the candidate's, so that
     /// one which has since moved is still the one chosen. Ignored if there is no
@@ -254,6 +274,20 @@ pub struct View {
     /// to show in the message area when it has nothing else to say.
     #[serde(default)]
     pub documentation: Option<String>,
+    /// The workspaces, in order, if there is more than one.
+    #[serde(default)]
+    pub workspaces: Vec<Workspace>,
+}
+
+/// A set of windows and buffers kept for a task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// What tells it from the others for as long as it lasts.
+    pub id: u64,
+    pub name: String,
+    /// Whether the session's windows are of it.
+    #[serde(default)]
+    pub current: bool,
 }
 
 /// Keys to choose from, each with what it does, listed under headings.
@@ -318,6 +352,10 @@ pub struct Prompt {
     pub input: String,
     /// The cursor's place in `input`, in bytes.
     pub cursor: u64,
+    /// How many bytes at the start of `input` narrow the list to a heading, and are
+    /// not matched against candidates.
+    #[serde(default)]
+    pub narrowed: u64,
     /// The candidates from number `first` on of those that match, a page of them.
     pub candidates: Vec<Candidate>,
     /// Counting from zero.
@@ -332,6 +370,19 @@ pub struct Prompt {
     /// without.
     #[serde(default)]
     pub preview: String,
+    /// Stretches of `preview` to show in a face. They may overlap, each to be drawn
+    /// over those before it.
+    #[serde(default)]
+    pub preview_faces: Vec<Stretch>,
+}
+
+/// A stretch of a prompt's preview to show in a face, counted in bytes of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stretch {
+    pub start: u64,
+    pub end: u64,
+    /// The name of a face of the theme.
+    pub face: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,11 +397,17 @@ pub struct Candidate {
     /// The keys that do what choosing it does, if any. Empty without.
     #[serde(default)]
     pub key: String,
+    /// A heading it is listed under, which those next to it may share. Empty
+    /// without.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 /// A part of the interface. Clients draw elements and decide nothing about which
 /// there are. New kinds are sent only to clients that declare them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+// Nearly every element is a window, so boxing it would only add to the work.
+#[allow(clippy::large_enum_variant)]
 pub enum Element {
     /// Lines of a buffer, with the cursor and selections. Every client draws these.
     Window(TextWindow),
@@ -449,10 +506,129 @@ pub struct TextWindow {
     /// `highlights`.
     #[serde(default)]
     pub font_lock: Vec<Highlight>,
+    /// Symbols to show beside lines, at most one a line, in the order of the lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<Sign>,
+    /// Text to write among the lines which is no part of the buffer, in the order of
+    /// the lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
+    /// A few rows a client draws over the text at the cursor, if there are any to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup: Option<Popup>,
     /// Settings that differ in this window from those of the [`Style`], by name. A
     /// client draws the window by these where it knows them.
     #[serde(default)]
     pub settings: BTreeMap<String, Value>,
+    /// The parts of the window's status line, those of each end in order. A client
+    /// draws its own line from the rest of this where there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status: Vec<Segment>,
+    /// The window's tab line, which only a client that declares [`TAB_LINE`] is sent.
+    /// Where there is one it takes [`TAB_ROWS`] lines above the text, which `rows`
+    /// does not count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<Tab>,
+}
+
+/// A symbol shown beside a line, such as for what a language server finds in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sign {
+    pub line: u64,
+    pub text: String,
+    pub face: String,
+}
+
+/// Text about a line that a client writes there, such as what a language server says
+/// of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub line: u64,
+    pub text: String,
+    pub face: String,
+    /// Whether it takes a row of its own, after the line's rows and any such before
+    /// it. Otherwise it follows the text of the line's last row.
+    #[serde(default)]
+    pub below: bool,
+    /// Where a client that can write within a line writes it instead, and in what
+    /// words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<Within>,
+}
+
+/// A note's place in its line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Within {
+    /// In bytes from the start of the line: the note goes before what is there.
+    pub column: u64,
+    pub text: String,
+}
+
+/// Rows drawn over a window's text, beside its primary cursor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Popup {
+    pub rows: Vec<PopupRow>,
+    /// Whether it goes above the cursor's row where there is room, and not below.
+    #[serde(default)]
+    pub above: bool,
+    /// How many characters before the cursor its text begins.
+    #[serde(default)]
+    pub back: u64,
+    /// The row that is chosen, counting from zero, if one is.
+    #[serde(default)]
+    pub selected: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PopupRow {
+    pub text: String,
+    /// The bytes of the text that stand out, from the first up to the second.
+    #[serde(default)]
+    pub mark: Option<(u64, u64)>,
+    /// What is said beside it, quietly.
+    #[serde(default)]
+    pub detail: String,
+    /// Whether the text itself is to be quiet.
+    #[serde(default)]
+    pub quiet: bool,
+    /// The faces of stretches of the text, in bytes, a later one over an earlier.
+    #[serde(default)]
+    pub faces: Vec<Stretch>,
+    /// A symbol drawn before the text, in a column that rows share, and its face.
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub icon_face: String,
+}
+
+/// A tab of a window's tab line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tab {
+    /// Identifies the buffer, as [`TextWindow::buffer`] does.
+    pub buffer: u64,
+    pub label: String,
+    #[serde(default)]
+    pub modified: bool,
+    /// Whether the next preview takes its place.
+    #[serde(default)]
+    pub preview: bool,
+    /// Whether the window shows it.
+    #[serde(default)]
+    pub active: bool,
+}
+
+/// A part of a window's status line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub name: String,
+    /// What it reads. Empty for `buffer`, `position` and `modes`, which a client
+    /// writes from the window unless there is text here.
+    pub text: String,
+    /// Whether it stands at the right end of the line.
+    #[serde(default)]
+    pub right: bool,
+    /// The higher, the sooner it is shortened or left out where room is short.
+    pub priority: u8,
 }
 
 /// A stretch of a buffer to show in a face.
@@ -462,6 +638,10 @@ pub struct Highlight {
     pub end: Position,
     /// The name of a face of the theme.
     pub face: String,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// A line of text without its line break, or a part of a very long one.
@@ -476,6 +656,10 @@ pub struct Line {
     /// lines. In the first line of a window, of a line that begins above it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues: bool,
+    /// How many lines after this one are folded away: the next row is of the line
+    /// that follows them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub folded: u64,
 }
 
 /// A place in a buffer.

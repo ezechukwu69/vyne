@@ -30,6 +30,62 @@ Example:
 (bind-key-in 'minibuffer "C-j" minibuffer-accept)
 ```
 
+## `feed-keys!`
+
+```scheme
+(feed-keys! cx keys)
+```
+
+Take keys, written as bind-key reads them, after the command as if the user typed them. Scripts that feed more than ten thousand between two keys of the user's are stopped.
+
+Example:
+
+```scheme
+(feed-keys! cx "C-a C-k")
+```
+
+## `key-count`
+
+```scheme
+(key-count cx)
+```
+
+Return how many keys the user had typed when the command was run, its own among them. Keys fed by feed-keys! are not counted.
+
+Example:
+
+```scheme
+(key-count cx)
+```
+
+## `keys-since`
+
+```scheme
+(keys-since cx count)
+```
+
+Return the keys the user typed after the first so many, written as bind-key reads them, or #f if so many are no longer kept. A session keeps about its last two thousand.
+
+Example:
+
+```scheme
+(keys-since cx (key-count cx))
+```
+
+## `read-key!`
+
+```scheme
+(read-key! cx command)
+```
+
+Give the next key the user types to the command of a name, as read-key-sequence! gives a sequence, but one key alone, even where keys bound would go on after it. The command's command-data is then a list of the key and an empty string. C-g gives up.
+
+Example:
+
+```scheme
+(read-key! cx "evil-take-key")
+```
+
 ## `read-key-sequence!`
 
 ```scheme
@@ -42,4 +98,18 @@ Example:
 
 ```scheme
 (read-key-sequence! cx "describe-key")
+```
+
+## `replaying-keys?`
+
+```scheme
+(replaying-keys? cx)
+```
+
+Return whether the key that led to this command was one fed by feed-keys!, not typed.
+
+Example:
+
+```scheme
+(replaying-keys? cx)
 ```

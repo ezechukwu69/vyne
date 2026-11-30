@@ -71,6 +71,7 @@ pub fn find_in(
     pattern: &str,
     from: usize,
     regex: bool,
+    forward: bool,
 ) -> Result<Option<Range<usize>>, String> {
     let query = Query {
         text: pattern.to_owned(),
@@ -79,15 +80,12 @@ pub fn find_in(
     };
     let matcher = query.matcher()?;
     let mut place = text.floor_char_boundary(from).into();
+    let direction = match forward {
+        true => Direction::Forward,
+        false => Direction::Backward,
+    };
     loop {
-        let step = scan::scan(
-            text,
-            &matcher,
-            place,
-            Direction::Forward,
-            BUDGET,
-            &mut || false,
-        );
+        let step = scan::scan(text, &matcher, place, direction, BUDGET, &mut || false);
         match step {
             Scan::Found(found) => return Ok(Some(found)),
             Scan::NotFound | Scan::Cancelled => return Ok(None),

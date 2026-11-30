@@ -65,6 +65,9 @@ design's, with three Vyne adds: two for [searching](search.md) and one for
 | `lazy-highlight` | The other matches near it | The design's `merge-ours` |
 | `link` | A name that leads to its help | The design's `info`, underlined |
 
+[Diffs](diffs.md) add `diff-heading`, drawn behind their headings in the design's
+`surface`.
+
 These three are the project owner's to accept or change. A view names them in a window's
 `highlights`. The other faces a client applies to what it draws as follows.
 

@@ -5,8 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::argument::ARGUMENT_KEYS;
+use crate::editor::COMPLETION_KEYS;
 use crate::prompt::MINIBUFFER;
 use crate::search::SEARCH_KEYS;
+use crate::status::STATUS_HOOK;
 
 /// The hook run for a buffer that the user is saving, before it is written.
 pub const BEFORE_SAVE_HOOK: &str = "before-save-hook";
@@ -39,15 +41,16 @@ pub const POST_COMMAND_HOOK: &str = "post-command-hook";
 /// and the directory.
 pub const DIRECTORY_CHANGED_HOOK: &str = "directory-changed-hook";
 /// Those that follow typing, and run beside it.
-pub(crate) const BESIDE: [&str; 4] = [
+pub(crate) const BESIDE: [&str; 5] = [
     TEXT_CHANGED_HOOK,
     CURSOR_MOVED_HOOK,
     POST_COMMAND_HOOK,
     IDLE_HOOK,
+    STATUS_HOOK,
 ];
 
 /// The hooks there are besides those of modes ([`mode_hook`] and [`exit_hook`]).
-pub const HOOKS: [&str; 11] = [
+pub const HOOKS: [&str; 12] = [
     TEXT_CHANGED_HOOK,
     CURSOR_MOVED_HOOK,
     POST_COMMAND_HOOK,
@@ -59,6 +62,7 @@ pub const HOOKS: [&str; 11] = [
     BEFORE_SAVE_HOOK,
     FILE_SAVED_HOOK,
     DIRECTORY_CHANGED_HOOK,
+    STATUS_HOOK,
 ];
 
 /// A hook that is to run, with what it is about.
@@ -91,7 +95,7 @@ pub fn exit_hook(mode: &str) -> String {
 
 /// The input modes there are: what a session's keys go to for a while, whatever buffer
 /// it is on. Each is named as its keymap is.
-pub const INPUT_MODES: [&str; 3] = [MINIBUFFER, SEARCH_KEYS, ARGUMENT_KEYS];
+pub const INPUT_MODES: [&str; 4] = [MINIBUFFER, SEARCH_KEYS, ARGUMENT_KEYS, COMPLETION_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeKind {

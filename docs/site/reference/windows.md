@@ -50,7 +50,7 @@ Example:
 (display-rule! name match places size focus)
 ```
 
-Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list "any"), (list "name" name), (list "pattern" regular-expression), (list "mode" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: "this-window", "reuse-window" (one already showing the buffer), "other-window", "split-below" and "split-right"; the last three use a window already showing the buffer if there is one. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window.
+Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list "any"), (list "name" name), (list "pattern" regular-expression), (list "mode" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: "this-window", "reuse-window" (one already showing the buffer), "other-window", "split-below" and "split-right"; the last three use a window already showing the buffer if there is one. Besides those, one place may be "workspace:NAME": the buffer is then shown in the workspace of that name, which is made if there is none, and you are taken to it; a buffer nobody asked for just then is only added to that workspace. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window.
 
 Example:
 

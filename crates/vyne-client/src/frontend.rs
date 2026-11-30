@@ -57,9 +57,19 @@ pub enum Event {
     },
     /// The window of this [`TextWindow::id`] was chosen, as with a click.
     Focus(u64),
+    /// What is offered beside a line of this window was clicked.
+    Lens { window: u64, line: u64 },
     /// The prompt's candidate at this place among those that match was chosen, as
     /// with a click. The text is the candidate's.
     Choose { number: u64, text: String },
+    /// A window's tab for a buffer was clicked, to show it or to take it off.
+    Tab {
+        window: u64,
+        buffer: u64,
+        close: bool,
+    },
+    /// The workspace of this number was clicked in the bar of them.
+    Workspace(u64),
     /// There is room for this many lines of text.
     Resize(u32),
     /// The window of this [`TextWindow::id`] has room for this many columns of text.
@@ -187,7 +197,20 @@ impl Frontend {
                     self.send(Request::Focus { window });
                 }
             }
+            Event::Lens { window, line } => self.send(Request::Lens { window, line }),
             Event::Choose { number, text } => self.send(Request::Choose { number, text }),
+            Event::Tab {
+                window,
+                buffer,
+                close,
+            } => self.send(Request::Tab {
+                window,
+                buffer,
+                close,
+            }),
+            Event::Workspace(workspace) => {
+                self.send(Request::SwitchWorkspace { workspace });
+            }
             Event::Columns(window, columns) => {
                 if self.columns.insert(window, columns) != Some(columns) {
                     self.connection.send(Request::Columns { window, columns });

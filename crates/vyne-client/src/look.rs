@@ -115,6 +115,8 @@ pub struct Metrics {
     /// How many columns apart the lines through a line's indentation are; 0 for none.
     pub indent_guides: usize,
     pub line_numbers: LineNumbers,
+    /// The columns of the margin before the numbers, where signs are shown.
+    pub margin: usize,
     /// How long after a prefix to show what can follow it, in milliseconds. None:
     /// not at all.
     pub which_key: Option<u64>,
@@ -411,6 +413,7 @@ impl<'a> Palette<'a> {
             cursor: CursorShape::written(self.written("cursor-shape")),
             cursor_line: CursorLine::written(self.written("cursorline")),
             cursor_line_unfocused: self.switch("cursorline-unfocused", false),
+            margin: self.size("margin-width", 2., 0., 64.) as usize,
             line_numbers: LineNumbers::written(self.written("line-numbers")),
             cursor_blink: self.switch("cursor-blink", false),
             whitespace: self.switch("show-whitespace", false),

@@ -229,6 +229,7 @@ fn a_tasks_command_shows_without_taking_the_keyboard() {
         session: A,
         splits: false,
         floats: false,
+        tabs: false,
         clipboard: false,
     });
     s.define(

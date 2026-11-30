@@ -1,17 +1,21 @@
 //! What a session's client is to show, taken from the editor's state, and what of it
 //! a client can be sent.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
+use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
-    DARK_THEME, Divide, Editor, LIGHT_THEME, LOCAL_NAMES, Layout, MATCH_FACE, Rows, SEARCH_FACE,
-    SearchStatus, Session, SessionId, Setting, Text, WRAPPED_BYTES, Window,
+    BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, Session, SessionId, Setting, Severity,
+    TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES, Window, columns,
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, DIVIDE, Element, FLOAT, Face, Highlight, KeyHint, Line,
-    MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Position, Prompt, RIGHT, SHARE,
-    SPLIT, Search, Selected, Style, TextWindow, Theme, Value, View,
+    MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup, PopupRow, Position,
+    Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch, Style, Tab, TextWindow,
+    Theme, Value, View, Within, Workspace,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -24,6 +28,8 @@ const LOCKED: usize = 5_000;
 /// The most text looked through for font lock, in bytes counted once for each rule
 /// and line, shared among the windows. Past it, the later rules are left out.
 const LOOKED: usize = 2 << 20;
+/// The most stretches that syntax gives faces.
+const PARSED: usize = 10_000;
 /// How many lines a view may hold, over all its windows, before each is sent in
 /// shorter parts than [`LINE_BYTES`], so that the view still fits in one message.
 const LINES: usize = 1001;
@@ -70,15 +76,54 @@ pub fn style(editor: &Editor) -> Style {
                 .collect(),
         })
     };
+    let mut settings: BTreeMap<_, _> = style
+        .settings()
+        .map(|(name, value)| (name.to_owned(), setting(value)))
+        .collect();
+    // The margin is never narrower than the widest sign set and a column after it.
+    let signs = SIGNS.iter().filter_map(|name| match style.setting(name) {
+        Some(Setting::Text(sign)) if !sign.is_empty() => Some(columns(sign) as i64 + 1),
+        _ => None,
+    });
+    let least = signs.max().unwrap_or(0);
+    if let Some(Value::Integer(width)) = settings.get_mut(MARGIN) {
+        *width = (*width).max(least);
+    }
     Style {
         light: theme(LIGHT_THEME),
         dark: theme(DARK_THEME),
-        settings: style
-            .settings()
-            .map(|(name, value)| (name.to_owned(), setting(value)))
-            .collect(),
+        settings,
     }
 }
+
+/// The settings a window draws with that are not those of every window.
+fn window_settings(editor: &Editor, open: &OpenBuffer, window: &Window) -> BTreeMap<String, Value> {
+    let mut settings: BTreeMap<String, Value> = editor
+        .local_settings(open)
+        .into_iter()
+        // Clients draw with none of a script's own.
+        .filter(|(name, _)| LOCAL_NAMES.contains(name))
+        .map(|(name, value)| (name.to_owned(), setting(value)))
+        .collect();
+    // A client lays out a window's tabs knowing nothing of its buffer.
+    let tab = editor.tab_width(window);
+    if tab != TAB_WIDTH {
+        let tab = Value::Integer(i64::try_from(tab).unwrap_or_default());
+        settings.insert(TAB_WIDTH_SETTING.to_owned(), tab);
+    }
+    settings
+}
+
+/// How many columns the margin where signs are shown takes.
+const MARGIN: &str = "margin-width";
+
+/// The settings that say what sign is shown for each severity, from the worst.
+const SIGNS: [&str; 4] = [
+    "diagnostic-error-sign",
+    "diagnostic-warning-sign",
+    "diagnostic-info-sign",
+    "diagnostic-hint-sign",
+];
 
 /// A setting's value as a client is told of it.
 fn setting(value: &Setting) -> Value {
@@ -96,6 +141,7 @@ struct Share {
     selections: usize,
     locked: usize,
     looked: usize,
+    parsed: usize,
 }
 
 impl Share {
@@ -107,6 +153,7 @@ impl Share {
             selections: SELECTIONS / session.windows().count(),
             locked: LOCKED / session.windows().count(),
             looked: LOOKED / session.windows().count(),
+            parsed: PARSED / session.windows().count(),
         }
     }
 }
@@ -155,6 +202,18 @@ fn tree(
     })
 }
 
+/// The faces a part of the syntax is drawn in, each over those before it: Vyne's
+/// own for names beginning as its does, then `syntax.` and each beginning of the
+/// name that a theme or the user gives a look, from the shortest.
+fn syntax_faces(style: &vyne_core::Style, capture: &str, own: Option<&str>) -> Vec<String> {
+    let mut faces: Vec<String> = own.into_iter().map(str::to_owned).collect();
+    let ends = capture.match_indices('.').map(|(at, _)| at);
+    let named = ends.chain([capture.len()]);
+    let named = named.map(|end| format!("syntax.{}", &capture[..end]));
+    faces.extend(named.filter(|face| style.has_face(face)));
+    faces
+}
+
 /// What one of a session's windows shows.
 fn text_window(
     editor: &Editor,
@@ -174,21 +233,29 @@ fn text_window(
     // A window that starts partway into a line reaches into one more.
     let last = (first + window.rows + usize::from(offset > 0)).min(text.line_count());
 
-    // A window that wraps its lines is filled with rows of them instead.
+    // A window that wraps its lines or folds some away is filled with rows instead.
+    // Either way, `whole` is each line they are of, by number.
     let (lines, whole) = match editor.wrapping(window) {
         Some(columns) => {
-            let rows = Rows { text, columns };
+            let hidden = editor.hidden(window);
+            let rows = Rows {
+                text,
+                columns,
+                hidden: &hidden,
+                tab: editor.tab_width(window),
+            };
             let top = rows.start(editor.top_of(window)?);
             let most = window.rows + usize::from(offset > 0);
-            let (lines, whole) = wrapped(rows, top, most, head, share.line_bytes);
-            (lines, Some(whole))
+            wrapped(rows, top, most, head, share.line_bytes)
         }
         None => {
             let lines = (first..last).map(|line| part(text, line, head, share.line_bytes));
-            (lines.collect::<Vec<Line>>(), None)
+            let lines: Vec<Line> = lines.collect();
+            let whole = (first..).zip(lines.iter().cloned()).collect();
+            (lines, whole)
         }
     };
-    let last = whole.as_ref().map_or(last, |whole| first + whole.len());
+    let last = whole.last().map_or(last, |&(number, _)| number + 1);
     let shown = text.line_range(first).start..=text.line_range(last - 1).end;
     let at = |offset: usize| {
         let line = text.line_of(offset);
@@ -230,13 +297,62 @@ fn text_window(
         })
         .collect();
 
+    // What syntax says lies under the rules of font lock.
+    // Lines that follow one another are asked about together, so that what is folded
+    // away between them is not.
+    let runs = whole.chunk_by(|(above, _), (below, _)| above + 1 == *below);
+    let parsed = open.tree().into_iter().flat_map(|tree| {
+        runs.clone().flat_map(move |run| {
+            // From the first byte sent to the last, as a long line is sent in part.
+            let sent = |(number, line): &(usize, Line)| {
+                let start = text.line_range(*number).start + line.start as usize;
+                start..start + line.text.len()
+            };
+            let from = run.first().map_or(0, |line| sent(line).start);
+            let to = run.last().map_or(0, |line| sent(line).end);
+            // A tree not yet parsed again may part a character.
+            let floor = |at: usize| text.floor_char_boundary(at);
+            let read = |range: Range<usize>| {
+                let read = text.slice(floor(range.start)..floor(range.end));
+                read.unwrap_or_default()
+            };
+            let found = tree.highlights(from..to, read);
+            found.into_iter().flat_map(move |found| {
+                let start = floor(found.range.start.max(from));
+                let end = floor(found.range.end.min(to));
+                let faces = match start < end {
+                    true => syntax_faces(editor.style(), found.capture, found.face),
+                    false => Vec::new(),
+                };
+                faces.into_iter().map(move |face| Highlight {
+                    start: at(start),
+                    end: at(end),
+                    face,
+                })
+            })
+        })
+    });
+
+    // What a language server knows of the parts is drawn over what the grammar says.
+    let coloring = editor.style().setting(SEMANTIC_SETTING) != Some(&Setting::Bool(false));
+    let within = *shown.start()..*shown.end();
+    let tokens = coloring.then(|| editor.semantic_tokens(window.buffer, within));
+    let tokens = tokens.into_iter().flatten().flat_map(|token| {
+        let faces = syntax_faces(editor.style(), token.kind, None);
+        faces.into_iter().map(move |face| Highlight {
+            start: at(token.range.start),
+            end: at(token.range.end),
+            face,
+        })
+    });
+
     // Each rule over all the lines in turn, so that a later one is drawn over.
     let mut left = share.looked;
-    let font_lock = editor
+    let locked = editor
         .locks_of(open)
         .flat_map(|lock| {
-            let lines = (first..).zip(whole.as_deref().unwrap_or(&lines));
-            lines.map(move |(number, line)| (lock, number, line))
+            let lines = whole.iter();
+            lines.map(move |(number, line)| (lock, *number, line))
         })
         .take_while(|(_, _, line)| {
             // One more for the line itself, so that empty ones count too.
@@ -265,7 +381,60 @@ fn text_window(
                     face: lock.face.clone(),
                 })
         })
-        .take(share.locked)
+        .take(share.locked);
+    // What language servers say lies over all of that.
+    let mut said = editor.diagnostics(window.buffer);
+    // The worst is drawn last, over the rest.
+    said.sort_by_key(|one| Reverse(one.severity));
+    let said = said
+        .into_iter()
+        .filter(|one| one.range.start <= *shown.end() && one.range.end >= *shown.start())
+        .take(DIAGNOSTICS)
+        .map(|one| {
+            let mut range = one.range.clone();
+            // One of no length is shown on the character it is at.
+            if range.is_empty() {
+                range.end = text.next_grapheme_boundary(range.start);
+            }
+            Highlight {
+                start: at(range.start),
+                end: at(range.end),
+                face: diagnostic_face(one.severity, one.unused).to_owned(),
+            }
+        });
+    let signs = signs(editor, window.buffer, text, first..first + lines.len());
+    let notes = notes(editor, session, window, &whole);
+    let popup = focused
+        .then(|| popup(editor, session, (window.rows, window.columns)))
+        .flatten();
+    // The other uses of what is at the cursor of the window with the keyboard.
+    let uses = focused.then(|| editor.symbol_highlights(session));
+    let uses = uses
+        .unwrap_or_default()
+        .iter()
+        .filter(|range| range.start <= *shown.end() && range.end >= *shown.start())
+        .take(DIAGNOSTICS)
+        .map(|range| Highlight {
+            start: at(range.start),
+            end: at(range.end),
+            face: HIGHLIGHT_FACE.to_owned(),
+        });
+    // The faces of a text the editor wrote take the place of what syntax says.
+    let written = open.faces().iter();
+    let written = written
+        .filter(|(range, _)| range.start <= *shown.end() && range.end >= *shown.start())
+        .map(|(range, face)| Highlight {
+            start: at(range.start),
+            end: at(range.end),
+            face: (*face).to_owned(),
+        });
+    let font_lock = written
+        .chain(parsed)
+        .chain(tokens)
+        .take(share.parsed)
+        .chain(locked)
+        .chain(uses)
+        .chain(said)
         .collect();
 
     Some(TextWindow {
@@ -284,13 +453,10 @@ fn text_window(
         offset,
         highlights,
         font_lock,
-        settings: editor
-            .local_settings(open)
-            .into_iter()
-            // Clients draw with none of a script's own.
-            .filter(|(name, _)| LOCAL_NAMES.contains(name))
-            .map(|(name, value)| (name.to_owned(), setting(value)))
-            .collect(),
+        signs,
+        notes,
+        popup,
+        settings: window_settings(editor, open, window),
         modes: open
             .modes()
             .major
@@ -299,7 +465,62 @@ fn text_window(
             .filter_map(|name| editor.modes().get(name))
             .map(|mode| mode.title.clone())
             .collect(),
+        status: status(editor, open),
+        tabs: tabs(editor, window),
     })
+}
+
+// What a tab line takes is the same to the editor and to clients.
+const _: () = assert!(vyne_core::TAB_ROWS as u32 == vyne_protocol::TAB_ROWS);
+
+/// The tabs of a window that has a tab line.
+fn tabs(editor: &Editor, window: &Window) -> Vec<Tab> {
+    if !window.tab_line {
+        return Vec::new();
+    }
+    let tabs = editor.tabs(window).into_iter();
+    tabs.map(|tab| Tab {
+        buffer: tab.buffer.0,
+        label: tab.label,
+        modified: tab.modified,
+        preview: tab.preview,
+        active: tab.active,
+    })
+    .collect()
+}
+
+/// The status line of a window on a buffer, without the segments that read nothing.
+fn status(editor: &Editor, open: &OpenBuffer) -> Vec<Segment> {
+    let segments = editor.segments().iter();
+    segments
+        .filter_map(|segment| {
+            let name = segment.name.as_str();
+            let text = match open.segment(name) {
+                Some(text) => text.to_owned(),
+                None if name == "encoding" => encoding(open.buffer().format()),
+                None if name == "progress" => editor.progress()?.to_owned(),
+                None if ["buffer", "position", "modes"].contains(&name) => String::new(),
+                None => return None,
+            };
+            Some(Segment {
+                name: segment.name.clone(),
+                text,
+                right: segment.right,
+                priority: segment.priority,
+            })
+        })
+        .collect()
+}
+
+/// How a buffer's file is written.
+fn encoding(format: FileFormat) -> String {
+    let marked = if format.byte_order_mark { " BOM" } else { "" };
+    let ending = match format.line_ending {
+        LineEnding::Lf => "LF",
+        LineEnding::CrLf => "CRLF",
+        LineEnding::Mixed => "mixed",
+    };
+    format!("UTF-8{marked} {ending}")
 }
 
 /// `seen` is the number of the last request taken from the client. What procedures of
@@ -333,9 +554,11 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
         running: state.running_command().map(str::to_owned),
         keys: keys.join(" "),
         message: state.echo().map(str::to_owned),
-        prompt: state
-            .prompt()
-            .map(|prompt| prompt_view(prompt, page(editor))),
+        prompt: state.prompt().map(|prompt| {
+            let mut view = prompt_view(prompt, page(editor));
+            view.preview_faces = preview_faces(editor, state, prompt, &view.preview);
+            view
+        }),
         opening: editor
             .opening(session)
             .map(|path| path.display().to_string()),
@@ -350,9 +573,14 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
             })
             .collect(),
         menu: state.menu().map(menu_view),
-        documentation: editor
-            .hint(session)
-            .map(|(_, line)| line[..line.floor_char_boundary(LINE_BYTES)].to_owned()),
+        // The call being written comes before what is wrong at the cursor, and that
+        // before what a server says of it.
+        documentation: signature_line(editor, session)
+            .or_else(|| diagnostic_at_cursor(editor, session))
+            .or_else(|| editor.hovered(session).map(str::to_owned))
+            .or_else(|| editor.hint(session).map(|(_, line)| line.to_owned()))
+            .map(|line| line[..line.floor_char_boundary(LINE_BYTES)].to_owned()),
+        workspaces: workspaces(editor, session),
     })
 }
 
@@ -377,6 +605,365 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
             .collect(),
     }
 }
+
+/// The most diagnostics marked in a window.
+const DIAGNOSTICS: usize = 500;
+/// Whether text is coloured by what a language server says its parts are.
+const SEMANTIC_SETTING: &str = "semantic-highlighting";
+
+fn diagnostic_face(severity: Severity, unused: bool) -> &'static str {
+    match severity {
+        // An error or a warning matters more than that nothing uses it.
+        Severity::Information | Severity::Hint if unused => "diagnostic-unused",
+        Severity::Error => "diagnostic-error",
+        Severity::Warning => "diagnostic-warning",
+        Severity::Information | Severity::Hint => "diagnostic-info",
+    }
+}
+
+/// A symbol for each of these lines that something a language server says begins on:
+/// that of the worst, as the settings have it. An empty one shows none.
+fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) -> Vec<Sign> {
+    let mut worst = BTreeMap::new();
+    for one in editor.diagnostics(buffer) {
+        let line = text.line_of(one.range.start);
+        if lines.contains(&line) {
+            let kept = worst.entry(line).or_insert(one.severity);
+            *kept = one.severity.min(*kept);
+        }
+    }
+    let signs = worst.into_iter().filter_map(|(line, severity)| {
+        let setting = match severity {
+            Severity::Error => SIGNS[0],
+            Severity::Warning => SIGNS[1],
+            Severity::Information => SIGNS[2],
+            Severity::Hint => SIGNS[3],
+        };
+        let Some(Setting::Text(sign)) = editor.style().setting(setting) else {
+            return None;
+        };
+        (!sign.is_empty()).then(|| Sign {
+            line: line as u64,
+            text: sign.clone(),
+            face: diagnostic_face(severity, false).to_owned(),
+        })
+    });
+    signs.collect()
+}
+
+/// What is written in a window of what language servers say of the lines shown: what
+/// they offer at the end of its line, and what is wrong, in full under the cursor's line, where the core has rows for it, and otherwise the
+/// first line of the worst at the end of each line that has any.
+fn notes(
+    editor: &Editor,
+    session: SessionId,
+    window: &Window,
+    whole: &[(usize, Line)],
+) -> Vec<Note> {
+    let Some(open) = editor.buffer(window.buffer) else {
+        return Vec::new();
+    };
+    let text = open.buffer().text();
+    let shown = |line: usize| {
+        let found = whole.binary_search_by_key(&line, |&(number, _)| number);
+        found.is_ok()
+    };
+    // What is said of the code comes first, and what is offered before what is
+    // wrong, which may be long.
+    // A hint is written where it belongs, unless the window wraps its lines, whose
+    // rows leave no room for more.
+    // shortcut: wrapped rows keep hints at their ends; count their width in the
+    // wrapping to write them within.
+    let within = editor.wrapping(window).is_none();
+    let mut hinted: BTreeMap<usize, Vec<Note>> = BTreeMap::new();
+    for one in editor.inlay_hints(window.buffer) {
+        let line = text.line_of(one.offset);
+        if !shown(line) {
+            continue;
+        }
+        let said = |text: &str| text[..text.floor_char_boundary(NOTE_BYTES)].to_owned();
+        let column = one.offset.saturating_sub(text.line_range(line).start);
+        let notes = hinted.entry(line).or_default();
+        match notes.last_mut() {
+            // At the end of a line they are one note.
+            Some(last) if !within => {
+                last.text = said(&format!("{}  {}", last.text, one.text));
+            }
+            _ => notes.push(Note {
+                line: line as u64,
+                text: said(&one.text),
+                face: HINT_FACE.to_owned(),
+                below: false,
+                within: within.then(|| Within {
+                    column: column as u64,
+                    text: said(&one.inline),
+                }),
+            }),
+        }
+    }
+    let hinted = hinted.into_values().flatten();
+    let mut offered: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    let lenses = editor.lenses_shown(window.buffer);
+    for one in &lenses {
+        let line = text.line_of(one.offset);
+        if shown(line) {
+            offered.entry(line).or_default().push(&one.title);
+        }
+    }
+    let offered = offered.into_iter().map(|(line, titles)| Note {
+        line: line as u64,
+        text: titles.join(" | "),
+        face: LENS_FACE.to_owned(),
+        below: false,
+        within: None,
+    });
+    let mut notes: Vec<Note> = hinted.chain(offered).collect();
+    if !editor.writes_diagnostics(window.buffer) {
+        return notes;
+    }
+    let selection = open.buffer().selection(window.view);
+    let cursor = selection.map(|all| text.line_of(all.primary().head));
+    let under = editor.rows_under(session, window);
+    let expanded = cursor.filter(|_| !under.is_empty());
+    let note = |line: usize, severity, said: String, below| Note {
+        line: line as u64,
+        text: said,
+        face: diagnostic_face(severity, false).to_owned(),
+        below,
+        within: None,
+    };
+    let only = editor.writes_diagnostics_at_cursor_only(window.buffer);
+    let mut ends: BTreeMap<usize, (Severity, &str, usize)> = BTreeMap::new();
+    let said = editor.diagnostics(window.buffer);
+    for one in &said {
+        let line = text.line_of(one.range.start);
+        let left_out = only && cursor != Some(line);
+        if !shown(line) || expanded == Some(line) || left_out {
+            continue;
+        }
+        let message = one.message.lines().next().unwrap_or_default();
+        let found = ends.entry(line).or_insert((one.severity, message, 0));
+        found.2 += 1;
+        if one.severity < found.0 {
+            (found.0, found.1) = (one.severity, message);
+        }
+    }
+    let ends = ends.into_iter().map(|(line, (severity, message, count))| {
+        let message = &message[..message.floor_char_boundary(NOTE_BYTES)];
+        let more = match count {
+            1 => String::new(),
+            _ => format!(" (+{})", count - 1),
+        };
+        note(line, severity, format!("{message}{more}"), false)
+    });
+    notes.extend(ends);
+    if let Some(line) = expanded {
+        let under = under.into_iter();
+        notes.extend(under.map(|(severity, said)| note(line, severity, said, true)));
+    }
+    // Those of a line stay in the order they were put.
+    notes.sort_by_key(|note| note.line);
+    notes
+}
+
+/// What a language server says of the text at the cursor, the worst first, in one
+/// line.
+fn diagnostic_at_cursor(editor: &Editor, session: SessionId) -> Option<String> {
+    let window = editor.session(session)?.window();
+    let buffer = editor.buffer(window.buffer)?.buffer();
+    let head = buffer.selection(window.view)?.primary().head;
+    let here = editor.diagnostics(window.buffer).into_iter();
+    let here = here.filter(|one| {
+        one.range.contains(&head) || (one.range.is_empty() && one.range.start == head)
+    });
+    let worst = here.min_by_key(|one| one.severity)?;
+    let message = worst.message.lines().next().unwrap_or_default();
+    let named: Vec<_> = [&worst.source, &worst.code]
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .map(String::as_str)
+        .collect();
+    Some(match named.is_empty() {
+        true => message.to_owned(),
+        false => format!("{} [{}]", message, named.join(" ")),
+    })
+}
+
+/// The most bytes of a message written at the end of a line.
+const NOTE_BYTES: usize = 300;
+
+/// A signature in one line, naming the argument being written.
+fn signature_line(editor: &Editor, session: SessionId) -> Option<String> {
+    let help = editor.signature(session)?;
+    let active = help.active.clone().and_then(|at| help.label.get(at));
+    Some(match active {
+        Some(argument) => format!("{}  [{argument}]", help.label),
+        None => help.label.clone(),
+    })
+}
+
+/// The candidates for the word at the cursor, as many as fit in half the window,
+/// with the chosen one among them.
+fn completion_popup(editor: &Editor, session: SessionId, high: usize) -> Option<Popup> {
+    let offered = editor.completion(session)?;
+    // What is said of the chosen one takes rows from the candidates.
+    let documentation = editor.style().setting("completion-documentation");
+    let chosen = offered.items.get(offered.selected);
+    let said = chosen.filter(|_| documentation == Some(&Setting::Bool(true)));
+    let said = said.map(|(item, _)| markdown::render(&item.documentation));
+    let said = said.map_or_else(Vec::new, |said| {
+        said.opening(DOCUMENTED.0, DOCUMENTED.1.min(high / 4))
+    });
+    let room = (high / 2).saturating_sub(said.len() + usize::from(!said.is_empty()));
+    let rows = page(editor).min(room).max(1);
+    let first = offered.selected.saturating_sub(rows - 1);
+    let part = |text: &str, most: usize| text[..text.floor_char_boundary(most)].to_owned();
+    let items = offered.items.iter().skip(first).take(rows);
+    let setting = editor.style().setting("completion-icons");
+    let icons = setting != Some(&Setting::Bool(false));
+    let rows = items.map(|&(item, marked)| {
+        let text = part(&item.label, 120);
+        let marked = marked.min(text.len());
+        let (icon, icon_face) = match icons {
+            true => icon(item.kind),
+            false => ("", ""),
+        };
+        PopupRow {
+            icon: icon.to_owned(),
+            icon_face: icon_face.to_owned(),
+            mark: (marked > 0).then_some((0, marked as u64)),
+            detail: part(&item.detail, 80),
+            text,
+            quiet: false,
+            faces: Vec::new(),
+        }
+    });
+    let mut rows: Vec<_> = rows.collect();
+    if !said.is_empty() {
+        let rule = StyledLine {
+            text: "┄".repeat(8),
+            faces: Vec::new(),
+        };
+        let lines = std::iter::once(&rule).chain(&said);
+        rows.extend(lines.map(|line| said_row(line, true)));
+    }
+    Some(Popup {
+        rows,
+        above: false,
+        back: offered.back as u64,
+        selected: Some((offered.selected - first) as u64),
+    })
+}
+
+/// How wide, in characters, and how many rows of what is said of a candidate are.
+const DOCUMENTED: (usize, usize) = (60, 6);
+
+/// A row of a popup that says something, quietly or not.
+fn said_row(line: &StyledLine, quiet: bool) -> PopupRow {
+    let faces = line.faces.iter().map(|(at, face)| Stretch {
+        start: at.start as u64,
+        end: at.end as u64,
+        face: (*face).to_owned(),
+    });
+    PopupRow {
+        text: line.text.clone(),
+        mark: None,
+        detail: String::new(),
+        quiet,
+        faces: faces.collect(),
+        icon: String::new(),
+        icon_face: String::new(),
+    }
+}
+
+/// The symbol and face a completion of a kind is shown with, a blank one for what
+/// has no kind.
+fn icon(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        "function" | "method" | "constructor" => ("ƒ", "function"),
+        "variable" | "value" | "unit" => ("▫", "link"),
+        "field" | "property" => ("◦", "link"),
+        "constant" | "enum member" => ("π", "number"),
+        "class" | "struct" | "enum" => ("◆", "type"),
+        "interface" | "type parameter" => ("◇", "type"),
+        "module" | "folder" => ("▤", "keyword"),
+        "keyword" | "operator" => ("§", "keyword"),
+        "snippet" => ("…", "string"),
+        "reference" => ("→", "link"),
+        "event" => ("↯", "number"),
+        "color" => ("●", "string"),
+        "file" => ("▯", "comment"),
+        "text" => ("≡", "comment"),
+        _ => (" ", "comment"),
+    }
+}
+
+/// How wide, in characters, what a command shows beside the cursor is at most.
+const BESIDE: usize = 80;
+
+/// How many lines and columns a window has.
+type Size = (usize, usize);
+
+/// What a command shows beside the cursor, in as many rows as fit in half the window.
+fn shown_popup(editor: &Editor, session: SessionId, (high, wide): Size) -> Option<Popup> {
+    let said = editor.shown_at_cursor(session)?;
+    // A client that has not said how wide its window is has no columns.
+    let columns = match wide {
+        0 => BESIDE,
+        wide => wide.clamp(20, BESIDE),
+    };
+    let rows = said.rows(columns, (high / 2).max(1));
+    Some(Popup {
+        rows: rows.iter().map(|line| said_row(line, false)).collect(),
+        above: false,
+        back: 0,
+        selected: None,
+    })
+}
+
+/// What is drawn at the cursor of the window a session's keys go to: the candidates
+/// of completion, or else what a command shows there, or else a signature.
+fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
+    let over =
+        completion_popup(editor, session, size.0).or_else(|| shown_popup(editor, session, size));
+    if over.is_some() {
+        return over;
+    }
+    let help = editor.signature(session)?;
+    let mut rows = vec![PopupRow {
+        text: help.label.clone(),
+        mark: help
+            .active
+            .as_ref()
+            .map(|at| (at.start as u64, at.end as u64)),
+        detail: String::new(),
+        quiet: false,
+        faces: Vec::new(),
+        icon: String::new(),
+        icon_face: String::new(),
+    }];
+    // What is said of the argument being written stands out from the rest.
+    let argument = help.argument.iter().map(|line| (line, false));
+    let about = help.about.iter().map(|line| (line, true));
+    rows.extend(
+        argument
+            .chain(about)
+            .map(|(line, quiet)| said_row(line, quiet)),
+    );
+    Some(Popup {
+        rows,
+        above: true,
+        back: 0,
+        selected: None,
+    })
+}
+
+/// The face of what a language server offers beside a line.
+const LENS_FACE: &str = "code-lens";
+const HINT_FACE: &str = "inlay-hint";
+
+/// The face of the other uses of what is at the cursor.
+const HIGHLIGHT_FACE: &str = "symbol-highlight";
 
 /// The face of what leads somewhere.
 const LINK_FACE: &str = "link";
@@ -510,6 +1097,7 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
         label: cut(prompt.label()),
         input: cut(&input[start..]),
         cursor: (cursor - start) as u64,
+        narrowed: prompt.narrowed().saturating_sub(start) as u64,
         candidates: prompt
             .candidates_from(first)
             .take(page)
@@ -518,6 +1106,7 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
                 note: cut(&candidate.note),
                 kind: cut(&candidate.kind),
                 key: cut(&candidate.key),
+                group: cut(&candidate.group),
             })
             .collect(),
         first: first as u64,
@@ -529,7 +1118,54 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
             .and_then(|selected| prompt.candidates_from(selected).next())
             .map(|candidate| cut(&candidate.preview))
             .unwrap_or_default(),
+        preview_faces: Vec::new(),
     }
+}
+
+/// The faces of a preview that is text of the buffer asked from, by its syntax.
+fn preview_faces(
+    editor: &Editor,
+    session: &Session,
+    prompt: &vyne_core::Prompt,
+    preview: &str,
+) -> Vec<Stretch> {
+    let candidate = prompt
+        .selected()
+        .and_then(|selected| prompt.candidates_from(selected).next());
+    let from = candidate.and_then(|candidate| candidate.preview_at);
+    let open = editor.buffer(session.window().buffer);
+    let (Some(from), Some(open)) = (from, open) else {
+        return Vec::new();
+    };
+    let Some(tree) = open.tree() else {
+        return Vec::new();
+    };
+    let text = open.buffer().text();
+    let to = from.saturating_add(preview.len());
+    // Only while the buffer still holds what is previewed there.
+    if preview.is_empty() || text.slice(from..to).as_deref() != Some(preview) {
+        return Vec::new();
+    }
+    let floor = |at: usize| text.floor_char_boundary(at);
+    let read = |range: Range<usize>| {
+        let read = text.slice(floor(range.start)..floor(range.end));
+        read.unwrap_or_default()
+    };
+    let found = tree.highlights(from..to, read).into_iter();
+    let stretches = found.flat_map(|found| {
+        let start = floor(found.range.start.clamp(from, to)) - from;
+        let end = floor(found.range.end.clamp(from, to)) - from;
+        let faces = match start < end {
+            true => syntax_faces(editor.style(), found.capture, found.face),
+            false => Vec::new(),
+        };
+        faces.into_iter().map(move |face| Stretch {
+            start: start as u64,
+            end: end as u64,
+            face,
+        })
+    });
+    stretches.take(PARSED).collect()
 }
 
 /// A line, or if it is very long a part of it: the one holding `head`, or else its
@@ -552,27 +1188,35 @@ fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
         text: text.slice(start..end).expect("within the line"),
         cut: end < range.end,
         continues: false,
+        folded: 0,
     }
 }
 
-/// The rows of a window that wraps its lines, from the one at `top`, and the part of
-/// each line they are of, which is what rules of font lock are matched against.
+/// The rows of a window that wraps or folds its lines, from the one at `top`, and
+/// the part of each line they are of, which is what rules of font lock are matched
+/// against, with the line's number.
 fn wrapped(
     rows: Rows<'_>,
     top: usize,
     most: usize,
     head: usize,
     line_bytes: usize,
-) -> (Vec<Line>, Vec<Line>) {
+) -> (Vec<Line>, Vec<(usize, Line)>) {
     let text = rows.text;
     let (mut shown, mut whole) = (Vec::new(), Vec::new());
     let mut line = text.line_of(top);
     while shown.len() < most && line < text.line_count() {
         let range = text.line_range(line);
         let starts = rows.of(line);
-        // A line too long to be parted is shown as it is where none are wrapped.
-        if range.len() > WRAPPED_BYTES {
-            shown.push(part(text, line, head, line_bytes));
+        let after = line + 1;
+        let after = rows.hidden.holding(after).map_or(after, |held| held.end);
+        let folded = (after - line - 1) as u64;
+        // A line too long to be parted is shown as it is where none are wrapped, as
+        // every line of a window that only folds is.
+        if rows.columns == usize::MAX || range.len() > WRAPPED_BYTES {
+            let mut row = part(text, line, head, line_bytes);
+            row.folded = folded;
+            shown.push(row);
         } else {
             let ends = starts.iter().skip(1).copied().chain([range.end]);
             let found = starts.iter().zip(ends).enumerate();
@@ -584,13 +1228,30 @@ fn wrapped(
                     text: text.slice(start..end).expect("a row of the line"),
                     cut: false,
                     continues: index > 0,
+                    folded: if index + 1 == starts.len() { folded } else { 0 },
                 });
             shown.extend(found);
         }
-        whole.push(part(text, line, head, line_bytes));
-        line += 1;
+        whole.push((line, part(text, line, head, line_bytes)));
+        line = after;
     }
     (shown, whole)
+}
+
+/// The bar of workspaces, which one alone needs none of.
+fn workspaces(editor: &Editor, session: SessionId) -> Vec<Workspace> {
+    let all = editor.workspaces();
+    if all.len() < 2 {
+        return Vec::new();
+    }
+    let here = editor.workspace_of(session);
+    all.iter()
+        .map(|workspace| Workspace {
+            id: workspace.id.0,
+            name: workspace.name.clone(),
+            current: here == Some(workspace.id),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -618,8 +1279,13 @@ mod tests {
             offset: 0,
             highlights: Vec::new(),
             font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
             settings: Default::default(),
             modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
         })
     }
 
@@ -769,6 +1435,7 @@ mod tests {
             hints: Vec::new(),
             menu: None,
             documentation: None,
+            workspaces: Vec::new(),
         }));
         let bytes = encode(&message).unwrap();
         assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);

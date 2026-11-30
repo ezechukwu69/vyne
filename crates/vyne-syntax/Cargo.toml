@@ -1,0 +1,41 @@
+[package]
+name = "vyne-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# See docs/decisions/0018-tree-sitter.md. Every Tree-sitter type stays in this crate.
+streaming-iterator = "0.1.9"
+tree-sitter = "=0.27.2"
+# The grammars, at the versions the queries in `queries/` were written for: those of
+# the Zed commit the workspace builds GPUI from.
+tree-sitter-bash = "=0.25.1"
+tree-sitter-c = "=0.24.1"
+# Tags such as TODO within the comments of every language. MIT.
+tree-sitter-comment = "=0.3.0"
+tree-sitter-cpp = { git = "https://github.com/tree-sitter/tree-sitter-cpp", rev = "5cb9b693cfd7bfacab1d9ff4acac1a4150700609" }
+tree-sitter-css = "=0.23.2"
+# Not among Zed's either: MIT, and its highlight query comes with it.
+tree-sitter-dart = "=0.3.0"
+tree-sitter-diff = "=0.1.0"
+tree-sitter-gitcommit = { git = "https://github.com/zed-industries/tree-sitter-git-commit", rev = "88309716a69dd13ab83443721ba6e0b491d37ee9" }
+tree-sitter-go = { git = "https://github.com/zed-industries/tree-sitter-go", rev = "6862a49e3c5a7567a6c576420e9a8f944e198a85" }
+tree-sitter-go-mod = { git = "https://github.com/camdencheek/tree-sitter-go-mod", rev = "2e886870578eeba1927a2dc4bd2e2b3f598c5f9a", package = "tree-sitter-gomod" }
+tree-sitter-gowork = { git = "https://github.com/zed-industries/tree-sitter-go-work", rev = "acb0617bf7f4fda02c6217676cc64acb89536dc7" }
+tree-sitter-jsdoc = "=0.23.2"
+tree-sitter-json = "=0.24.8"
+tree-sitter-md = { git = "https://github.com/zed-industries/tree-sitter-markdown", rev = "b596e737286780d7bfa9fcddceaeeb754574b352" }
+tree-sitter-python = "=0.25.0"
+tree-sitter-regex = "=0.24.3"
+tree-sitter-rust = "=0.24.2"
+# Not among Zed's: its licence is MIT, and its queries come with it.
+tree-sitter-scheme = "=0.25.0"
+tree-sitter-typescript = { git = "https://github.com/zed-industries/tree-sitter-typescript", rev = "e2c53597d6a5d9cf7bbe8dccde576fe1e46c5899" }
+tree-sitter-yaml = { git = "https://github.com/zed-industries/tree-sitter-yaml", rev = "baff0b51c64ef6a1fb1f8390f3ad6015b83ec13a" }
+vyne-grammar-loader = { path = "../vyne-grammar-loader" }
+tree-sitter-language = "0.1.9"
+
+[lints]
+workspace = true

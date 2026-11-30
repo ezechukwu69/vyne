@@ -55,6 +55,9 @@ helpers! {
     Context::buffer_modified => "buffer-modified?", "buffers", "cx id",
         "Return whether the buffer of a number had changes not saved when the command began, or #f if it is not open. A buffer without a file counts as changed once typed in.",
         "(buffer-modified? cx (buffer-id cx \"*scratch*\"))";
+    Context::buffer_read_only => "buffer-read-only?", "buffers", "cx id",
+        "Return whether the text of the buffer of a number could not be changed by typing when the command began, or #f if it is not open.",
+        "(buffer-read-only? cx (buffer-id cx \"*scratch*\"))";
     Context::buffer_size_of => "buffer-size-of", "buffers", "cx id",
         "Return the length in bytes of the text of the buffer of a number, as it was when the command began, or #f if it was not open.",
         "(buffer-size-of cx (buffer-id cx \"*scratch*\"))";
@@ -106,6 +109,36 @@ helpers! {
     Context::line_end => "line-end", "buffers", "cx line",
         "Return the position where a line ends, before its line break.",
         "(buffer-substring cx (line-start cx 0) (line-end cx 0))";
+    Context::syntax_grammar => "syntax-grammar", "syntax", "cx",
+        "Return the name of the grammar that parsed the buffer's text, or #f if none has.",
+        "(or (syntax-grammar cx) \"no grammar\")";
+    Context::syntax_symbols => "%syntax-symbols", "internal", "cx",
+        "Return the symbols of the buffer, each its name, kind, depth, start, end and where its name begins, or #f without syntax: see imenu.",
+        "(%syntax-symbols cx)";
+    Context::syntax_folds => "syntax-folds", "syntax", "cx",
+        "Return the parts of the buffer that may be folded away, in order, each a list of the line it starts on and the last line to fold under that one, or #f if the buffer has no syntax. Lines count from zero.",
+        "(syntax-folds cx)";
+    Context::folds => "folds", "display", "cx",
+        "Return what the window folds away of the buffer, in order, each a list of a line and the last of the lines folded under it. Lines count from zero.",
+        "(folds cx)";
+    Context::set_folds => "set-folds!", "display", "cx folds",
+        "Fold lines away in the window, in place of what was folded, after the command's edits: a list of folds, each a list of a line and the last of the lines to fold under it. An empty list shows every line. A cursor in what is folded goes to the end of the line it is under, and moving one into a fold opens it. A fold that would hide nothing is left out.",
+        "(set-folds! cx (list))";
+    Context::syntax_captures => "syntax-captures", "syntax", "cx name",
+        "Return the stretches of a name in the buffer, in order, each its start and end, or #f if the buffer has no syntax. The name is a part such as function, class or comment, or any capture of the grammar's queries: see syntax-capture-names.",
+        "(syntax-captures cx \"function\")";
+    Context::syntax_object => "syntax-object", "syntax", "cx name inner start end",
+        "Return the start and end of the part of a name to select when those positions are selected: the smallest that holds them and is not them, or else the next. With inner true it is what is within the part, such as a function's body. Return #f if there is none, or no syntax.",
+        "(syntax-object cx \"function\" #f 0 0)";
+    Context::syntax_enclosing => "syntax-enclosing", "syntax", "cx start end",
+        "Return the start and end of the smallest part of the syntax that holds the stretch between two positions and more, or #f if there is none, or no syntax.",
+        "(syntax-enclosing cx 0 0)";
+    Context::syntax_capture_names => "syntax-capture-names", "syntax", "cx",
+        "Return the names syntax-captures takes in this buffer, or #f if it has no syntax.",
+        "(syntax-capture-names cx)";
+    Context::syntax_object_names => "syntax-object-names", "syntax", "cx",
+        "Return the names of the parts syntax-object takes in this buffer, such as function, or #f if it has no syntax.",
+        "(syntax-object-names cx)";
     Context::selections => "selections", "selections", "cx",
         "Return the selections as a list of lists, each an anchor and a head. A cursor has both at one position.",
         "(map (lambda (range) (car (cdr range))) (selections cx))";
@@ -133,6 +166,9 @@ helpers! {
     Context::recover => "recover!", "files", "cx",
         "Replace the buffer's text with the text an earlier run kept for its file and never saved, after the command's own edits. The file is not written.",
         "(recover! cx)";
+    Context::revert => "revert!", "files", "cx",
+        "Read the buffer's file again and put what it holds in place of the text, after the command's own edits. Unsaved changes are replaced; undo brings them back. A text changed while the file is read is left as it is.",
+        "(revert! cx)";
     Context::discard_recovery => "discard-recovery!", "files", "cx",
         "Remove the text an earlier run kept for the buffer's file.",
         "(discard-recovery! cx)";
@@ -208,12 +244,18 @@ helpers! {
     Context::keep_with_prompt => "%prompt-keep!", "internal", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
         "(%prompt-keep! cx (list \"notes.txt\"))";
+    Context::search_with_prompt => "%prompt-search-symbols!", "internal", "cx",
+        "Have the prompt the same command asks for list, after its own candidates, the symbols of the project that a language server of the buffer finds for what is typed. Each reads as its name, two spaces and its path, line and column.",
+        "(%prompt-search-symbols! cx)";
     Context::open_file => "open-file!", "files", "cx path",
         "Show the file at an absolute path in the window, after the command's edits and its other requests. If a command asks twice, the last one counts.",
         "(open-file! cx \"/etc/hosts\")";
     Context::show_at_line => "show-at-line!", "files", "cx line",
         "Put the cursor at the start of a line, counted from one, of what the command shows with display-buffer or opens with open-file!, once it is shown. A line past the end is the last. A command that shows and opens nothing is not moved.",
         "(begin (open-file! cx \"/etc/hosts\") (show-at-line! cx 2))";
+    Context::show_at_place => "show-at-place!", "files", "cx line column",
+        "Like show-at-line!, but put the cursor this many bytes into the line, or at its end if it is shorter.",
+        "(begin (open-file! cx \"/etc/hosts\") (show-at-place! cx 2 4))";
     Context::buffer_directory => "buffer-directory", "files", "cx",
         "Return the directory of the buffer's file, ending with /, or / if it has no file.",
         "(buffer-directory cx)";
@@ -316,6 +358,21 @@ helpers! {
     Context::set_text => "set-buffer-text!", "buffers", "cx name text",
         "Make the buffer of a name, one that only Vyne writes in, hold a text, after the command's edits, with every cursor in it at the start. The buffer is made if there is none, and display-buffer in the same command shows it. A buffer the user edits, a file's or *messages* is refused with a message.",
         "(begin (set-buffer-text! cx \"*notes*\" \"Hello\") (display-buffer cx \"*notes*\"))";
+    Context::refresh_markdown_text => "refresh-markdown-text!", "buffers", "cx name markdown",
+        "As set-markdown-text!, keeping each cursor on its line.",
+        "(refresh-markdown-text! cx \"*notes*\" \"# Notes\")";
+    Context::set_markdown_text => "set-markdown-text!", "buffers", "cx name markdown",
+        "As set-buffer-text!, with Markdown shown formatted: its marks are left out, headings, emphasis, links and code are drawn in faces, and a block of code is set in and coloured by the grammar of the language it names. What language servers write is understood, not all of Markdown.",
+        "(begin (set-markdown-text! cx \"*notes*\" \"# Title\\n\\nSome `code`.\") (display-buffer cx \"*notes*\"))";
+    Context::set_diff_text => "set-diff-text!", "buffers", "cx name file old new grammar context",
+        "As set-buffer-text!, with how the text new differs from the text old: a heading that names file and counts the lines that come and go, then each changed part under a heading with the lines it shows, among as many unchanged lines on either side as context says. Each line has a mark in a gutter and its number in the old text and in the new, and is in the faces of diffs. grammar names the grammar both are coloured by, such as \"rust\", or is empty for none; a name that no grammar has is an error.",
+        "(begin (set-diff-text! cx \"*diff*\" \"main.rs\" \"fn a() {}\" \"fn b() {}\" \"rust\" 3) (display-buffer cx \"*diff*\"))";
+    Context::show_markdown_at_cursor => "show-markdown-at-cursor!", "help", "cx markdown",
+        "After the command ends, show Markdown formatted in a box beside the cursor, in up to half the window's lines, until the next key or until the cursor or the text changes. C-g only puts it away. Where there is more than fits, the last line ends in an ellipsis.",
+        "(show-markdown-at-cursor! cx \"Press **RET** to go on.\")";
+    Context::markdown_line => "markdown-line", "help", "cx markdown",
+        "Return the one line of Markdown that says what it is about, formatted: the first declaration it quotes as code, or else the first line that says something. Return #f if there is none.",
+        "(markdown-line cx \"## A **bold** title\")";
     Context::called_name => "called-name", "help", "cx",
         "Return the name of the function whose call is being typed at the cursor, if documentation-source! or its documentation gives a line for it in the buffer's major mode, and #f otherwise.",
         "(message! cx (or (called-name cx) \"No call here\"))";
@@ -370,6 +427,96 @@ helpers! {
     Context::watch => "watch-directories!", "files", "cx name paths",
         "Watch the directories at these full paths for the buffer of a name, in place of those it watched; none stops watching. When a file is added to one, removed from it or renamed, directory-changed-hook runs while a window shows the buffer, or when one next does, and hook-data gives the buffer's name and the directory. Changes to what is in a file are not told. The buffer must be there once the command's text has been set.",
         "(begin (set-buffer-text! cx \"*list*\" \"\") (watch-directories! cx \"*list*\" (list \"/\")))";
+    Context::select_tab => "select-tab!", "tabs", "cx by",
+        "After the command ends, show the buffer of the tab this many to the right of the one the window shows, or to the left if negative, going round at the ends of its tab line.",
+        "(select-tab! cx 1)";
+    Context::move_tab => "move-tab!", "tabs", "cx by",
+        "After the command ends, move the tab the window shows this many places to the right, or to the left if negative, as far as the ends.",
+        "(move-tab! cx -1)";
+    Context::close_tab => "close-tab!", "tabs", "cx",
+        "After the command ends, take the tab the window shows off its tab line and show the one to its right, or else to its left. The buffer stays open. The only tab stays, and there is a message.",
+        "(close-tab! cx)";
+    Context::tab_to_other_window => "move-tab-to-other-window!", "tabs", "cx",
+        "After the command ends, move the tab the window shows to the next window, which shows it and gets the keyboard. Panels and popups are not among those. The only tab stays, and there is a message, as there is if there is no other window.",
+        "(move-tab-to-other-window! cx)";
+    Context::keep_tab => "keep-tab!", "tabs", "cx",
+        "After the command ends, make the tab the window shows one that stays, if it is a preview.",
+        "(keep-tab! cx)";
+    Context::preview_tab => "preview-tab!", "tabs", "cx",
+        "Give a preview tab to the file this command opens with open-file!: one that the next preview in the window takes the place of, unless it has been typed in, kept or opened some other way first. The buffer stays open. A file that has a tab there already keeps it.",
+        "(preview-tab! cx)";
+    Context::diagnostics => "diagnostics", "languages", "cx",
+        "Return what language servers say is wrong in this buffer, in the order of its text: each a list of where it starts, where it ends, how bad it is (\"error\", \"warning\", \"information\" or \"hint\"), the message, what found it and its code, the last two empty where not said.",
+        "(unless (null? (diagnostics cx)) (message! cx (list-ref (car (diagnostics cx)) 3)))";
+    Context::code_lenses => "code-lenses", "languages", "cx",
+        "Return what language servers offer beside the lines of this buffer, such as running a test, in the order of its text: each a list of its line, counted from zero, what it reads, and the number run-code-lens! knows it by.",
+        "(message! cx (number->string (length (code-lenses cx))))";
+    Context::ask_waiting_question => "ask-language-server-question!", "languages", "cx",
+        "After the command ends, have the command answer-language-server run with the latest question of a language server that is yet to be answered, or say that none is asking.",
+        "(ask-language-server-question! cx)";
+    Context::answer_language_server => "answer-language-server!", "languages", "cx number title",
+        "After the command ends, tell the language server that asked the question of this number which of what it offered was chosen: nothing, if it offered no such title. The command answer-language-server is given the number.",
+        "(unless (null? (command-data cx)) (answer-language-server! cx (string->number (car (command-data cx))) \"Reload\"))";
+    Context::run_code_lens => "run-code-lens!", "languages", "cx number",
+        "After the command ends, have the language server carry out what the code lens of this number offers: see code-lenses. A message says why if it cannot.",
+        "(unless (null? (code-lenses cx)) (run-code-lens! cx (list-ref (car (code-lenses cx)) 2)))";
+    Context::rename_symbol => "rename-symbol!", "languages", "cx name",
+        "After the command ends, have the language server give what is at the cursor this name, in every file it finds it. The changes are made all together or not at all, and files are left unsaved. A message says what was done, or why nothing was.",
+        "(when (language-server-buffer? cx) (rename-symbol! cx \"total\"))";
+    Context::format_with_server => "format-with-server!", "languages", "cx",
+        "After the command ends, have the language server lay out the buffer, or what is selected, with the indentation the setting indent-unit says. Nothing is changed if the text has changed meanwhile.",
+        "(when (language-server-buffer? cx) (format-with-server! cx))";
+    Context::run_code_action => "run-code-action!", "languages", "cx number",
+        "After the command ends, have the language server do what it offered under this number, in answer to the question \"code-actions\": make its changes, all together or not at all, and run its command. A message says what was done, or why it was not.",
+        "(when (pair? (command-data cx))\n  (run-code-action! cx (string->number (cadr (command-data cx)))))";
+    Context::show_signature => "show-signature!", "languages", "cx",
+        "After the command ends, ask the language server for the signature of the function being called at the cursor, and show it until the cursor leaves the call. A message says if no server serves the buffer or none is known there.",
+        "(when (language-server-buffer? cx) (show-signature! cx))";
+    Context::restart_language_servers => "restart-language-servers!", "languages", "cx",
+        "After the command ends, stop the language servers of this buffer and start them again.",
+        "(restart-language-servers! cx)";
+    Context::language_server_buffer => "language-server-buffer?", "languages", "cx",
+        "Return whether a language server serves this buffer.",
+        "(if (language-server-buffer? cx) (ask-language-server! cx \"hover\" \"show-it\"))";
+    Context::ask_language_server => "ask-language-server!", "languages", "cx question command",
+        "After the command ends, ask this buffer's language server about the cursor, and later run a command with the answer, without anything waiting. The question is \"definition\", \"declaration\", \"type-definition\", \"implementation\", \"references\", \"hover\", \"highlights\", \"prepare-rename\", \"code-actions\", \"incoming-calls\", \"outgoing-calls\", \"supertypes\", \"subtypes\", \"document-link\", \"moniker\", \"folds\", \"selections\" or \"linked-ranges\". The calls, the types and a link are places. For a moniker it is \"told\" and the name, or an empty string. For highlights it is \"ranges\" and then, for each use, the positions in the buffer where it starts and ends. Folds are \"ranges\" too, from where the first line of each part starts to where its last one does, and so are selections: what is at the cursor, then each larger part around it. Linked ranges are what is edited along with what is at the cursor, itself among them. For places the command's command-data is \"places\" and then, for each, its path, its line counted from one, the bytes into the line and what the line reads. For hover it is \"told\" and what the server says. For prepare-rename it is \"told\" and the name that would be changed. For code-actions it is \"actions\" and then, for each thing offered, its number, what it reads, its kind, which is \"fix\", \"refactor\", \"source\" or \"other\", and a note, which may be empty. The answer is dropped if the text or the cursor has changed meanwhile, and asking again drops what was asked before.",
+        "(ask-language-server! cx \"definition\" \"go-to-definition\")";
+    Context::workspace_names => "workspace-names", "workspaces", "cx",
+        "Return the names of the workspaces, in the order of the bar.",
+        "(message! cx (car (workspace-names cx)))";
+    Context::workspace_name => "workspace-name", "workspaces", "cx",
+        "Return the name of the workspace your windows are of.",
+        "(message! cx (workspace-name cx))";
+    Context::workspace_directory => "workspace-directory", "workspaces", "cx name",
+        "Return the directory of the workspace of a name, where file names are asked in from a buffer of no file, or #f if it has none or there is no such workspace.",
+        "(workspace-directory cx (workspace-name cx))";
+    Context::workspace_buffers => "workspace-buffers", "workspaces", "cx name",
+        "Return the names of the open buffers of the workspace of a name, in the order they came to it: those a window has shown there and that have not been moved out. A workspace that is not there has none.",
+        "(workspace-buffers cx (workspace-name cx))";
+    Context::new_workspace => "new-workspace!", "workspaces", "cx name directory",
+        "After the command ends, make a workspace after yours and go to it. It begins with what the window shows. An empty name stands for the last part of the directory, or without one a number; a name that is taken gets <2> and so on. An empty directory gives it none. What the command opens is opened there.",
+        "(new-workspace! cx \"notes\" \"\")";
+    Context::switch_workspace => "switch-workspace!", "workspaces", "cx name",
+        "After the command ends, go to the workspace of a name: your windows become as it was last left, and panels stay. If there is none, there is a message. What the command shows or opens is shown there.",
+        "(switch-workspace! cx \"main\")";
+    Context::step_workspace => "step-workspace!", "workspaces", "cx by",
+        "After the command ends, go to the workspace this many after yours in the bar, or before it if negative, going round at the ends.",
+        "(step-workspace! cx 1)";
+    Context::close_workspace => "close-workspace!", "workspaces", "cx",
+        "After the command ends, do away with your workspace and go to a neighbour, as does anyone else who is on it. Its buffers stay open. The only workspace stays, and there is a message.",
+        "(close-workspace! cx)";
+    Context::rename_workspace => "rename-workspace!", "workspaces", "cx name",
+        "After the command ends, give your workspace this name, with <2> and so on if it is taken. A blank name is refused with a message.",
+        "(rename-workspace! cx \"scratchpad\")";
+    Context::move_workspace => "move-workspace!", "workspaces", "cx by",
+        "After the command ends, move your workspace this many places along the bar, left if negative, as far as the ends.",
+        "(move-workspace! cx -1)";
+    Context::move_buffer_to_workspace => "move-buffer-to-workspace!", "workspaces", "cx name",
+        "After the command ends, move the buffer the window shows from your workspace to the one of a name, which is made if there is none. Your windows that showed it show what they showed before. The scratch buffer belongs everywhere and is not moved. A blank name is an error.",
+        "(move-buffer-to-workspace! cx \"notes\")";
+    Context::set_segment => "set-segment!", "status", "cx name text",
+        "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
+        "(set-segment! cx \"words\" \"3 words\")";
     Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
         "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
         "(set-buffer-read-only! cx #f)";
@@ -397,6 +544,9 @@ helpers! {
     Context::read_key => "read-key-sequence!", "keys", "cx command",
         "Give the next key sequence the user types to the command of a name instead of running what it is bound to. The command's command-data is then a list of the keys and the command they would have run, or an empty string. C-g gives up.",
         "(read-key-sequence! cx \"describe-key\")";
+    Context::read_one_key => "read-key!", "keys", "cx command",
+        "Give the next key the user types to the command of a name, as read-key-sequence! gives a sequence, but one key alone, even where keys bound would go on after it. The command's command-data is then a list of the key and an empty string. C-g gives up.",
+        "(read-key! cx \"evil-take-key\")";
     Context::open_menu => "%open-menu!", "internal", "cx command title entries data",
         "Show a menu when the command ends: see define-menu. Each entry is a list of five strings: the heading it is under, its keys, its description, a value shown after that, and anything if it is set or an empty string. Choosing an entry closes the menu and runs the command named, whose command-data is the keys followed by the data.",
         "(%open-menu! cx \"help-menu\" \"Title\" (list (list \"Group\" \"a\" \"An entry\" \"\" \"\")) (list))";
@@ -415,6 +565,36 @@ helpers! {
     Context::toggle_minor_mode => "toggle-minor-mode!", "modes", "cx name",
         "Turn the minor mode of a name on in the buffer if it is off, and off if it is on, as set-minor-mode! does.",
         "(begin\n  (define-minor-mode 'focus-mode \"Focus\" \"Keep to the task.\")\n  (toggle-minor-mode! cx 'focus-mode))";
+    Context::word_boundary => "word-boundary", "buffers", "cx position motion big",
+        "Return where a motion over words goes from a position, as Vim counts words: runs of letters, digits and _, runs of other marks, and empty lines. The motion is \"next\" for the start of the next word, \"previous\" for the start of this one or the one before, \"end\" for the last character of this word or the next, and \"previous-end\" for the last character of the one before. With big true, anything not blank is of one word.",
+        "(word-boundary cx 0 \"next\" #f)";
+    Context::enclosing_pair => "enclosing-pair", "buffers", "cx position open close",
+        "Return the start and end of the smallest pair of brackets that holds a position, either bracket included, or #f if none does. Open and close are each one punctuation character. Brackets in strings and comments count too.",
+        "(enclosing-pair cx 0 \"(\" \")\")";
+    Context::search_regexp_backward => "search-regexp-backward", "searching", "cx id pattern before",
+        "As search-regexp, for the last stretch that begins before a position.",
+        "(search-regexp-backward cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" (buffer-size cx))";
+    Context::key_count => "key-count", "keys", "cx",
+        "Return how many keys the user had typed when the command was run, its own among them. Keys fed by feed-keys! are not counted.",
+        "(key-count cx)";
+    Context::keys_since => "keys-since", "keys", "cx count",
+        "Return the keys the user typed after the first so many, written as bind-key reads them, or #f if so many are no longer kept. A session keeps about its last two thousand.",
+        "(keys-since cx (key-count cx))";
+    Context::replaying_keys => "replaying-keys?", "keys", "cx",
+        "Return whether the key that led to this command was one fed by feed-keys!, not typed.",
+        "(replaying-keys? cx)";
+    Context::feed_keys => "feed-keys!", "keys", "cx keys",
+        "Take keys, written as bind-key reads them, after the command as if the user typed them. Scripts that feed more than ten thousand between two keys of the user's are stopped.",
+        "(feed-keys! cx \"C-a C-k\")";
+    Context::join_undo => "join-undo!", "editing", "cx on",
+        "With on true, have the changes of this command and of those after it in this buffer undone as one step, until a command calls this with #f, whose changes are the last of the step.",
+        "(join-undo! cx #t)";
+    Context::buffer_major_mode => "buffer-major-mode", "modes", "cx id",
+        "Return the name of the major mode of the buffer of a number, or #f if it has none or is not open.",
+        "(buffer-major-mode cx (buffer-id cx \"*scratch*\"))";
+    Context::set_minor_mode_of => "set-minor-mode-of!", "modes", "cx id name on",
+        "As set-minor-mode!, in the buffer of a number, whether it is shown or not.",
+        "(begin\n  (define-minor-mode 'focus-mode \"Focus\" \"Keep to the task.\")\n  (set-minor-mode-of! cx (buffer-id cx \"*scratch*\") \"focus-mode\" #t))";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

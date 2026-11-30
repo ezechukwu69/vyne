@@ -3,9 +3,10 @@
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun,
-    Window, fill, outline, point, px, relative, rgb, size,
+    App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
+    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, Point,
+    ShapedLine, SharedString, TextAlign, TextRun, Window, fill, outline, point, px, relative, rgb,
+    size,
 };
 
 use vyne_client::Event;
@@ -13,6 +14,8 @@ use vyne_client::layout::{self, Row};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 
 use super::{Editor, editor_font, text_run};
+
+mod popup;
 
 /// How thick a bar or underline cursor is, in pixels.
 const LINE: f32 = 2.;
@@ -29,7 +32,10 @@ pub(super) struct TextArea(
 struct Drawn {
     row: Row,
     number: ShapedLine,
+    sign: Option<ShapedLine>,
     text: ShapedLine,
+    /// What is behind the row from one side of the window to the other.
+    behind: Option<u32>,
 }
 
 /// The text area ready to draw.
@@ -39,6 +45,8 @@ pub(super) struct Prepared {
     /// The width of one column.
     cell: Pixels,
     gutter: Pixels,
+    /// How far in the gutter's marks start.
+    margin: Pixels,
     /// How far into the gutter the numbers start.
     indent: Pixels,
     /// How far the text is moved left, so that the cursor is in sight.
@@ -62,6 +70,7 @@ pub(super) struct Prepared {
     composing_behind: u32,
     /// The background of each face that marks something, in the rows' order.
     marks: Vec<Vec<Option<u32>>>,
+    popup: Option<popup::Drawn>,
 }
 
 impl TextArea {
@@ -93,25 +102,46 @@ impl TextArea {
             .rows(metrics.cursor_line_unfocused)
             .into_iter()
             .map(|row| {
+                let mut at = 0;
                 let runs: Vec<TextRun> = layout::segments(&row)
                     .into_iter()
                     .map(|segment| {
                         let faces = segment.faces.into_iter();
                         let faces = faces.filter(|&face| covered || face != layout::CURSOR);
-                        text_run(segment.len, &font, palette.look(faces))
+                        let mut look = palette.look(faces);
+                        // A note is not underlined as the text it is about is.
+                        look.underline &= row.note.is_none_or(|from| at < from);
+                        at += segment.len;
+                        text_run(segment.len, &font, look)
                     })
                     .collect();
                 let text = shape(window, row.text.clone().into(), &runs);
                 let number = area.number(&row);
                 let runs = [text_run(number.len(), &font, subtle)];
                 let number = shape(window, number.into(), &runs);
+                let sign = area.sign(&row).map(|sign| {
+                    let look = Look {
+                        underline: false,
+                        ..palette.look([sign.face.as_str()])
+                    };
+                    let runs = [text_run(sign.text.len(), &font, look)];
+                    shape(window, sign.text.clone().into(), &runs)
+                });
                 marks.push(
                     row.marks
                         .iter()
                         .map(|mark| palette.look([mark.face.as_str()]).background)
                         .collect(),
                 );
-                Drawn { row, number, text }
+                let behind = row.filled();
+                let behind = behind.and_then(|face| palette.look([face]).background);
+                Drawn {
+                    behind,
+                    row,
+                    number,
+                    sign,
+                    text,
+                }
             })
             .collect();
         // Far enough that the primary cursor ends within the width.
@@ -133,11 +163,17 @@ impl TextArea {
             shape(window, text, &runs)
         });
         let raised = px(metrics.line_height) * (f32::from(shown.offset) / 65_536.);
+        let popup = shown
+            .popup
+            .as_ref()
+            .map(|popup| popup::prepare(popup, palette, &metrics, &font, cell, window));
         Some(Prepared {
+            popup,
             rows,
             cell,
             gutter,
             indent: px(metrics.padding) + cell * area.marks as f32,
+            margin: px(metrics.padding),
             shift,
             raised,
             current_line: palette.background("current-line"),
@@ -241,8 +277,17 @@ impl Element for TextArea {
                 let line = Bounds::new(point(from, top), size(to - from, height));
                 window.paint_quad(fill(line, rgb(prepared.current_line)));
             }
+            if let Some(behind) = drawn.behind {
+                let across =
+                    Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
+                window.paint_quad(fill(across, rgb(behind)));
+            }
             let number = point(bounds.left() + prepared.indent, top);
             paint_line(&drawn.number, number, height, window, cx);
+            if let Some(sign) = &drawn.sign {
+                let beside = point(bounds.left() + prepared.margin, top);
+                paint_line(sign, beside, height, window, cx);
+            }
             let mask = gpui::ContentMask {
                 bounds: text_bounds,
             };
@@ -260,7 +305,8 @@ impl Element for TextArea {
                 let apart = prepared.metrics.indent_guides;
                 if apart > 0 {
                     // Through the indentation of a line that has text after it.
-                    let text = &drawn.row.text;
+                    let own = drawn.row.note.unwrap_or(drawn.row.text.len());
+                    let text = &drawn.row.text[..own];
                     let indent = text.len() - text.trim_start_matches(' ').len();
                     let indent = if indent == text.len() { 0 } else { indent };
                     for column in (0..indent).step_by(apart) {
@@ -314,12 +360,33 @@ impl Element for TextArea {
                 }
                 let origin = point(left - prepared.shift, top);
                 paint_line(&drawn.text, origin, height, window, cx);
+                let marks = drawn.row.marks.iter();
+                let clicked = [layout::LENS, layout::HEADING];
+                for mark in marks.filter(|mark| clicked.contains(&mark.face.as_str())) {
+                    let offered = block(x(mark.range.start), x(mark.range.end));
+                    let hit = offered.intersect(&text_bounds);
+                    let (editor, id) = (self.0.clone(), self.1);
+                    let line = drawn.row.number;
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                        let left = event.button == MouseButton::Left;
+                        if phase == DispatchPhase::Bubble && left && hit.contains(&event.position) {
+                            editor.update(cx, |editor, cx| {
+                                let click = Event::Lens { window: id, line };
+                                editor.happened(click, cx);
+                            });
+                        }
+                    });
+                }
             });
         }
         if let (Some(composing), Some(at)) = (&prepared.composing, cursor_at) {
             let behind = Bounds::new(at.origin, size(composing.width, height));
             window.paint_quad(fill(behind, rgb(prepared.composing_behind)));
             paint_line(composing, at.origin, height, window, cx);
+        }
+        // An input method's own text is not to be covered.
+        if let (Some(popup), Some(at), None) = (&prepared.popup, cursor_at, &prepared.composing) {
+            popup.paint(at, cell, &prepared.metrics, bounds, window, cx);
         }
         if prepared.focused {
             self.0.update(cx, |editor, _| {

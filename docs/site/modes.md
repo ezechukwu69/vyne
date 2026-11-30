@@ -9,13 +9,21 @@ their names.
 | Mode | For | Command |
 |---|---|---|
 | Fundamental | Anything else | `fundamental-mode` |
-| Text | `.txt`, `.md` | `text-mode` |
+| Text | `.txt` | `text-mode` |
 | Scheme | `.scm`, `*scratch*` | `scheme-mode` |
 | Rust | `.rs` | `rust-mode` |
+| HTML | `.html`, `.htm` | `html-mode` |
+| TOML | `.toml` | `toml-mode` |
+| Vue | `.vue` | `vue-mode` |
+
+There is a mode for each language Vyne has a grammar for: see
+[the list](syntax.md#grammars-there-are). HTML, TOML and Vue have none yet, so their
+files are not coloured; [their servers](language-servers.md) work all the same.
 
 A file gets its mode from its name. To change a buffer's mode, press `M-x` and type the
-mode's command; the buffer then keeps it. The built-in modes do not yet colour or indent
-anything. In a Scheme buffer, `C-c C-c` evaluates the buffer.
+mode's command; the buffer then keeps it. A language's mode names its
+[grammar](syntax.md), which colours the buffer, and says how its comments are written;
+no mode indents yet. In a Scheme buffer, `C-c C-c` evaluates the buffer.
 
 To edit other files in a mode, put this in your [init file](configuration.md):
 
@@ -24,7 +32,7 @@ To edit other files in a mode, put this in your [init file](configuration.md):
 (file-mode! "Justfile" 'text-mode) ; by whole name
 ```
 
-Three more are **input modes**: Vyne puts your keys in one for a while, whatever buffer you
+Four more are **input modes**: Vyne puts your keys in one for a while, whatever buffer you
 are on.
 
 | Mode | While | Keymap and hooks named |
@@ -32,6 +40,7 @@ are on.
 | Prompt | A [prompt](prompts.md) is open | `minibuffer` |
 | Isearch | You are [searching](search.md) | `isearch` |
 | Argument | `C-u` or digits can still add to a command's argument | `universal-argument` |
+| Completion | [Completions](completion.md) are offered for the word you are typing | `completion` |
 
 You cannot turn them on, off or define others. `C-u C-h m` describes them.
 
@@ -53,7 +62,7 @@ those of a mode you name.
 ## A mode of your own
 
 ```scheme
-(define-major-mode 'toml-mode "TOML" "Edit this buffer as TOML." (list "*.toml"))
+(define-major-mode 'ini-mode "INI" "Edit this buffer as an INI file." (list "*.ini"))
 
 (define-minor-mode 'shout-mode "Shout" "Keys for shouting.")
 (define-command 'shout 'user "Add an exclamation mark." "C-c !"
@@ -61,7 +70,7 @@ those of a mode you name.
 (bind-key-in 'shout-mode "C-c !" 'shout)
 ```
 
-Defining a mode also makes its command: `M-x toml-mode` uses the major mode, and
+Defining a mode also makes its command: `M-x ini-mode` uses the major mode, and
 `M-x shout-mode` turns the minor mode on or off in the buffer.
 
 In your code, `(major-mode cx)` and `(minor-modes cx)` say what is on, and
@@ -83,11 +92,12 @@ and nothing else has to call it.
 | `cursor-moved-hook` | After your cursor moves, or your window shows another buffer | |
 | `post-command-hook` | [After a command you gave has finished](#hooks-that-follow-your-typing) | The last command's name |
 | `idle-hook` | When you pause for half a second | |
+| `status-hook` | For the [status line](status-line.md): when your window turns to another buffer, you pause or a task of yours ends | |
 | `file-opened-hook` | When a file has been opened | |
 | `before-save-hook` | [Before the buffer you are in is saved](#before-saving) | |
 | `file-saved-hook` | When a buffer has been written to its file | |
 | `directory-changed-hook` | When a file is added to, removed from or renamed in a directory a buffer [watches](reference/files.md), while a window shows the buffer, or when one next does | The buffer's name, and the directory |
-| `minibuffer-hook`, `isearch-hook`, `universal-argument-hook` | [On coming into an input mode](#prompts-searches-and-arguments) | |
+| `minibuffer-hook`, `isearch-hook`, `universal-argument-hook`, `completion-hook` | [On coming into an input mode](#prompts-searches-and-arguments) | |
 | The same ending `-exit-hook`, such as `isearch-exit-hook` | After leaving it | |
 
 `hook-data` gives a list of strings, empty where the table says nothing. A string in it is
@@ -196,6 +206,8 @@ prompt's input, and `(prompt-command cx)` says which command is asking:
   the answer. It sees the buffer you are then in. Several leavings before that run it once.
 - What you type meanwhile waits for the hook, so keep these hooks short. `C-g` while one
   runs stops the hook and drops the waiting keys; the prompt or search stays.
+- `completion-hook` runs each time a list of completions opens, which can be at any word
+  you type, and keys wait for it too.
 
 See the [mode functions](reference/modes.md).
 
@@ -205,5 +217,5 @@ See the [mode functions](reference/modes.md).
 - Killing a buffer does not run the `-exit-hook` of its modes.
 - Switching away and back before anything else happens can pass unnoticed.
 - A buffer that no window shows runs its hooks when one first does.
-- A mode cannot yet have its own settings, colours or indentation, and no mode makes
-  another's behaviour its own.
+- A mode cannot yet have its own indentation, and no mode makes another's behaviour
+  its own.

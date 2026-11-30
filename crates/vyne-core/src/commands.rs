@@ -1,19 +1,24 @@
 //! The commands written in Rust, which Scheme declares and binds to keys.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+
+use vyne_syntax::Tree;
 
 use crate::argument::Argument;
 use crate::buffer::{Applied, ApplyError};
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{CommandError, CommandFn};
-use crate::editor::{self, Context, Effect, SELF_INSERT, Then};
+use crate::editor::{self, Chosen, CompletionOp, Context, Effect, SELF_INSERT, Snippet, Then};
 use crate::history::Author;
 use crate::key::KeyCode;
+use crate::pairs;
 use crate::prompt;
 use crate::search::SearchOp;
 use crate::selection::{Selection, SelectionRange};
+use crate::syntax;
 use crate::text::Text;
-use crate::wrap::Rows;
+use crate::wrap::{self, Hidden, Rows};
 
 /// This file's text, which help shows to those who ask where a command is defined.
 pub const SOURCE: &str = include_str!("commands.rs");
@@ -21,9 +26,21 @@ pub const SOURCE: &str = include_str!("commands.rs");
 /// The commands Rust can run itself, by the name scripts ask for them with. Which
 /// commands exist, what they are called and the keys that run them are decided in
 /// Scheme (`vyne-script`'s `commands.scm`).
-const HELPERS: [(&str, CommandFn); 42] = [
+const HELPERS: [(&str, CommandFn); 54] = [
+    ("apply-server-changes", apply_changes),
+    ("discard-server-changes", discard_changes),
+    ("complete", complete),
+    ("completion-next", completion_next),
+    ("completion-previous", completion_previous),
+    ("completion-accept", completion_accept),
+    (ACCEPT_CHOSEN, completion_accept),
+    ("completion-close", completion_close),
+    ("snippet-next-place", snippet_next_place),
+    ("snippet-previous-place", snippet_previous_place),
     (SELF_INSERT, self_insert),
     ("newline", newline),
+    ("newline-and-indent", newline_and_indent),
+    ("indent-for-tab", indent_for_tab),
     ("delete-backward-char", delete_backward),
     ("delete-char", delete_forward),
     ("undo", undo),
@@ -174,6 +191,140 @@ fn search_later(context: &mut Context<'_>) -> Result<(), CommandError> {
     search(context, SearchOp::Recall(false))
 }
 
+/// The helper that takes a candidate only once one is meant, and whose key does
+/// what it usually does otherwise.
+pub(crate) const ACCEPT_CHOSEN: &str = "completion-accept-chosen";
+
+fn apply_changes(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then = Some(Then::Changes { make: true });
+    Ok(())
+}
+
+fn discard_changes(context: &mut Context<'_>) -> Result<(), CommandError> {
+    context.then = Some(Then::Changes { make: false });
+    Ok(())
+}
+
+fn completion(context: &mut Context<'_>, op: CompletionOp) -> Result<(), CommandError> {
+    context.then = Some(Then::Completion(op));
+    Ok(())
+}
+
+fn complete(context: &mut Context<'_>) -> Result<(), CommandError> {
+    completion(context, CompletionOp::Ask)
+}
+
+fn completion_next(context: &mut Context<'_>) -> Result<(), CommandError> {
+    completion_moved(context, 1)
+}
+
+fn completion_previous(context: &mut Context<'_>) -> Result<(), CommandError> {
+    completion_moved(context, -1)
+}
+
+fn completion_moved(context: &mut Context<'_>, way: i64) -> Result<(), CommandError> {
+    let by = times(context).saturating_mul(way);
+    let by = isize::try_from(by).unwrap_or(0);
+    completion(context, CompletionOp::Move(by))
+}
+
+fn completion_close(context: &mut Context<'_>) -> Result<(), CommandError> {
+    completion(context, CompletionOp::Close)
+}
+
+/// Takes the chosen candidate, in place of the word at the cursor.
+fn completion_accept(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let Some(chosen) = context.chosen.take() else {
+        return Err(CommandError("Nothing is offered here".to_owned()));
+    };
+    let Chosen {
+        range,
+        text,
+        mut stops,
+        also,
+    } = chosen;
+    let length = text.len();
+    // Where the cursor ends up, past whatever else changes before it.
+    let mut after = range.start + text.len();
+    for (before, new) in &also {
+        after = (after + new.len()).saturating_sub(before.len());
+    }
+    let mut changes = also;
+    changes.push((range, text));
+    changes.sort_by_key(|(range, _)| (range.start, range.end));
+    if changes.windows(2).any(|two| two[1].0.start < two[0].0.end) {
+        return Err(CommandError("Its changes lie across each other".to_owned()));
+    }
+    stops.retain(|stop| stop.start <= stop.end && stop.end <= length);
+    let start = after - length;
+    for stop in &mut stops {
+        *stop = start + stop.start..start + stop.end;
+    }
+    let selection = match stops.first() {
+        Some(stop) => selected(stop),
+        None => Selection::cursor(after),
+    };
+    replace_each(context, changes, selection)?;
+    // One with nowhere further to go leaves the snippet around it, if any, as it is.
+    if stops.len() > 1 {
+        context.window.snippet = Some(Snippet {
+            buffer: context.buffer_id,
+            version: context.buffer().version(),
+            stops,
+            at: 0,
+        });
+    }
+    completion(context, CompletionOp::Close)
+}
+
+fn selected(stop: &Range<usize>) -> Selection {
+    let range = SelectionRange::new(stop.start, stop.end);
+    Selection::new(vec![range], 0).expect("one range is there")
+}
+
+fn snippet_next_place(context: &mut Context<'_>) -> Result<(), CommandError> {
+    snippet_moved(context, true)
+}
+
+fn snippet_previous_place(context: &mut Context<'_>) -> Result<(), CommandError> {
+    snippet_moved(context, false)
+}
+
+/// Selects the place of the snippet after the one gone to last, or before it. At
+/// the last of them the snippet is filled in.
+fn snippet_moved(context: &mut Context<'_>, onward: bool) -> Result<(), CommandError> {
+    let cursor = context.selection().primary().head;
+    let buffer = context.buffer_id;
+    let kept = context.window.snippet.take();
+    let mut kept = kept.filter(|snippet| snippet.buffer == buffer);
+    let in_it = kept
+        .as_mut()
+        .is_some_and(|snippet| snippet.follow(context.buffer(), cursor));
+    let Some(mut snippet) = kept.filter(|_| in_it) else {
+        return Err(CommandError("No snippet is being filled in".to_owned()));
+    };
+    let to = match onward {
+        true => Some(snippet.at + 1),
+        false => snippet.at.checked_sub(1),
+    };
+    let Some(to) = to.filter(|&to| to < snippet.stops.len()) else {
+        context.window.snippet = Some(snippet);
+        return Err(CommandError("This is the snippet's first place".to_owned()));
+    };
+    snippet.at = to;
+    let selection = selected(&snippet.stops[to]);
+    if to + 1 < snippet.stops.len() {
+        context.window.snippet = Some(snippet);
+    }
+    context.select(selection)
+}
+
+/// Whether running this helper leaves completion standing: those of completion, and
+/// those that change the word being typed.
+pub(crate) fn completes(helper: &str) -> bool {
+    helper.starts_with("completion-") || helper == SELF_INSERT || helper == "delete-backward-char"
+}
+
 /// The helper of this name.
 pub(crate) fn helper(name: &str) -> Option<CommandFn> {
     HELPERS
@@ -273,11 +424,236 @@ fn self_insert(context: &mut Context<'_>) -> Result<(), CommandError> {
             return Ok(());
         }
     }
+    let mut characters = text.chars();
+    let one = characters.next().filter(|_| characters.next().is_none());
+    let plain = context.argument.is_none() && !context.prompting;
+    if let Some(c) = one.filter(|_| plain)
+        && pairs::typed(context, c)?
+    {
+        return Ok(());
+    }
     insert_times(context, &text)
 }
 
 fn newline(context: &mut Context<'_>) -> Result<(), CommandError> {
     insert_times(context, "\n")
+}
+
+/// The syntax to indent by, unless the buffer has no rules for it or an argument
+/// asks for the plain key.
+fn indenting(context: &mut Context<'_>) -> Option<Tree> {
+    let tree = context.open.current_tree().filter(Tree::indents)?;
+    let plain = context.argument.is_some();
+    (!plain).then(|| syntax::caught_up(tree, context.buffer().text()))
+}
+
+/// Replaces each stretch, in order and apart from each other, with its own text.
+fn replace_each(
+    context: &mut Context<'_>,
+    changes: Vec<(Range<usize>, String)>,
+    selection: Selection,
+) -> Result<(), CommandError> {
+    let text = context.buffer().text();
+    let edits: Vec<Edit> = changes
+        .into_iter()
+        .filter(|(range, new)| text.slice(range.clone()).as_ref() != Some(new))
+        .map(|(range, new)| Edit::new(range, new))
+        .collect();
+    if edits.is_empty() {
+        return context.select(selection);
+    }
+    let changes = ChangeSet::new(edits).map_err(|error| CommandError(error.to_string()))?;
+    context.apply(changes, Some(selection))
+}
+
+/// Where a position is once stretches have been replaced: one in a stretch, or at an
+/// end of it, is at the end of what replaced it.
+fn moved_by(changes: &[(Range<usize>, String)], at: usize) -> usize {
+    let (mut added, mut removed) = (0, 0);
+    for (range, new) in changes {
+        if at < range.start {
+            break;
+        }
+        if at <= range.end {
+            return range.start + added + new.len() - removed;
+        }
+        added += new.len();
+        removed += range.len();
+    }
+    at + added - removed
+}
+
+/// Breaks the line at every cursor and indents the new one: by the syntax, and else,
+/// where the buffer's lines are indented as it is typed, as the line was, a step
+/// further after a bracket left open. Between a pair of brackets the closing one is
+/// given a line of its own.
+fn newline_and_indent(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let tree = indenting(context);
+    let smart = context.smart_indent && context.argument.is_none();
+    if tree.is_none() && !smart {
+        return newline(context);
+    }
+    let yaml = context.open.modes().major.as_deref() == Some("yaml-mode");
+    let text = context.buffer().text().clone();
+    let selection = context.selection();
+    let mut changes: Vec<(Range<usize>, String)> = Vec::new();
+    // How far before the end of each change its cursor goes.
+    let mut back = Vec::new();
+    for chosen in selection.ranges() {
+        let (start, end) = (chosen.start(), chosen.end());
+        // The spaces and tabs on each side go with the break.
+        let line = text.line_range(text.line_of(start)).start;
+        let before = text.slice(line..start).unwrap_or_default();
+        let from = line + before.trim_end_matches([' ', '\t']).len();
+        let rest = text.slice(end..text.line_range(text.line_of(end)).end);
+        let to = end + syntax::leading(&rest.unwrap_or_default()).len();
+        // Cursors close enough for their stretches to meet only break the line.
+        if changes.last().is_some_and(|(last, _)| from <= last.end) {
+            return newline(context);
+        }
+        let held = text.slice(line..from).unwrap_or_default();
+        let after = text.slice(to..text.line_range(text.line_of(to)).end);
+        let own = syntax::leading(&before);
+        if smart && pairs::parts(&held, &after.unwrap_or_default()) {
+            let inner = format!("{own}{}", context.indent_unit);
+            back.push(own.len() + 1);
+            changes.push((from..to, format!("\n{inner}\n{own}")));
+            continue;
+        }
+        let indentation = match &tree {
+            Some(tree) => {
+                let made = BTreeMap::new();
+                let by = (&made, context.indent_unit.as_str());
+                let found = syntax::indentation(tree, &text, [start, to], true, by);
+                let Some(found) = found.map_err(CommandError)? else {
+                    return newline(context);
+                };
+                found
+            }
+            None if pairs::deepens(&held, yaml) => format!("{own}{}", context.indent_unit),
+            None => own.to_owned(),
+        };
+        back.push(0);
+        changes.push((from..to, format!("\n{indentation}")));
+    }
+    let cursors = selection.ranges().iter().zip(back);
+    let cursors =
+        cursors.map(|(range, back)| SelectionRange::cursor(moved_by(&changes, range.end()) - back));
+    let selection = Selection::new(cursors.collect(), selection.primary_index());
+    replace_each(context, changes, selection.expect("one cursor per range"))
+}
+
+/// The lines of the cursors, or of the region, and whether there is a region.
+fn chosen_lines(context: &mut Context<'_>) -> (BTreeSet<usize>, bool) {
+    let selection = context.selection();
+    let mut ranges: Vec<Range<usize>> = selection
+        .ranges()
+        .iter()
+        .map(|range| range.start()..range.end())
+        .collect();
+    let mut region = ranges.iter().any(|range| !range.is_empty());
+    let marked = context.window.mark_active && !region;
+    let mark = context.window.mark;
+    if let Some(mark) = context.buffer().selection(mark).filter(|_| marked) {
+        let ends = mark.ranges().iter().zip(&mut ranges);
+        for (mark, range) in ends {
+            let at = range.start;
+            *range = at.min(mark.head)..at.max(mark.head);
+        }
+        region = true;
+    }
+    let text = context.buffer().text();
+    let mut lines = BTreeSet::new();
+    for range in ranges {
+        let first = text.line_of(range.start);
+        let mut last = text.line_of(range.end);
+        // A region that ends where a line starts has nothing of that line.
+        if last > first && range.end == text.line_range(last).start {
+            last -= 1;
+        }
+        lines.extend(first..=last);
+    }
+    (lines, region)
+}
+
+/// Inserts spaces at every cursor, up to the next step of indentation.
+fn insert_to_step(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let step = context.indent_unit.len();
+    let text = context.buffer().text().clone();
+    let selection = context.selection();
+    // The line last typed on, and how far what it gained has moved what is further on.
+    let mut moved = (0, 0_isize);
+    let changes: Vec<(Range<usize>, String)> = selection
+        .ranges()
+        .iter()
+        .map(|chosen| {
+            let line = text.line_range(text.line_of(chosen.start())).start;
+            if moved.0 != line {
+                moved = (line, 0);
+            }
+            let columns = |to| {
+                let before = text.slice(line..to).unwrap_or_default();
+                wrap::columns_with(&before.to_string(), context.tab_width)
+            };
+            let column = columns(chosen.start());
+            let spaces = step - column.saturating_add_signed(moved.1) % step;
+            let replaced = columns(chosen.end()).saturating_sub(column);
+            moved.1 += spaces as isize - replaced as isize;
+            (chosen.start()..chosen.end(), " ".repeat(spaces))
+        })
+        .collect();
+    let cursors = selection.ranges().iter();
+    let cursors = cursors.map(|range| SelectionRange::cursor(moved_by(&changes, range.end())));
+    let selection = Selection::new(cursors.collect(), selection.primary_index());
+    replace_each(context, changes, selection.expect("one cursor per range"))
+}
+
+/// Indents the lines of the cursors, or of the region, by the syntax.
+fn indent_for_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let Some(tree) = indenting(context) else {
+        // An argument asks for tabs themselves, as insert-tab does.
+        let spaces = context.argument.is_none() && context.indent_unit.starts_with(' ');
+        return match spaces {
+            true => insert_to_step(context),
+            false => insert_tab(context),
+        };
+    };
+    let (lines, region) = chosen_lines(context);
+    let text = context.buffer().text().clone();
+    let mut made = BTreeMap::new();
+    let mut changes = Vec::new();
+    for line in lines {
+        let range = text.line_range(line);
+        let held = text.slice(range.clone()).unwrap_or_default();
+        let first = range.start + syntax::leading(&held).len();
+        let by = (&made, context.indent_unit.as_str());
+        let places = [range.start, first];
+        let found = syntax::indentation(&tree, &text, places, false, by).map_err(CommandError)?;
+        if let Some(found) = &found {
+            made.insert(line, found.clone());
+        }
+        // The blank lines of a region are emptied.
+        let blank = region && first == range.end;
+        if let Some(new) = blank.then(String::new).or(found) {
+            changes.push((range.start..first, new));
+        }
+    }
+    if changes.is_empty() {
+        if region {
+            return Ok(());
+        }
+        // Nothing is certain: a step is added, as where there are no rules.
+        let unit = context.indent_unit.clone();
+        return insert(context, &unit);
+    }
+    let selection = context.selection();
+    let ranges = selection.ranges().iter().map(|range| {
+        let anchor = moved_by(&changes, range.anchor);
+        SelectionRange::new(anchor, moved_by(&changes, range.head))
+    });
+    let selection = Selection::new(ranges.collect(), selection.primary_index());
+    context.window.mark_active = false;
+    replace_each(context, changes, selection.expect("one for each there was"))
 }
 
 /// Takes `step` up to `count` times from a position, while it still leads somewhere.
@@ -326,6 +702,11 @@ fn delete(context: &mut Context<'_>, forward: bool) -> Result<(), CommandError> 
 }
 
 fn delete_backward(context: &mut Context<'_>) -> Result<(), CommandError> {
+    let plain = context.argument.is_none() && !context.prompting;
+    let selection = context.selection();
+    if let Some(ranges) = pairs::emptied(context, &selection).filter(|_| plain) {
+        return replace(context, ranges, selection.primary_index(), "");
+    }
     delete(context, false)
 }
 
@@ -488,17 +869,21 @@ const NEXT_WORD: (Step, &str) = (Text::next_word_end, "End of buffer");
 const PREVIOUS_WORD: (Step, &str) = (Text::prev_word_start, "Beginning of buffer");
 
 /// The line `by` lines on from another, as far as the text goes.
-fn line_from(text: &Text, line: usize, by: i64) -> usize {
-    let by = isize::try_from(by).expect("an argument is small");
-    line.saturating_add_signed(by).min(text.line_count() - 1)
+fn line_from(text: &Text, hidden: &Hidden, line: usize, by: i64) -> usize {
+    let often = usize::try_from(by.unsigned_abs()).expect("an argument is small");
+    match by < 0 {
+        true => hidden.back(line, often),
+        false => hidden.forward(line, often, text.line_count()),
+    }
 }
 
 /// Moves every cursor to an end of its line, or of the line one less than the
 /// argument on from it.
 fn line_edge(context: &mut Context<'_>, end: bool) -> Result<(), CommandError> {
     let by = times(context) - 1;
+    let hidden = context.hidden.clone();
     move_each(context, |text, head, _| {
-        let range = text.line_range(line_from(text, text.line_of(head), by));
+        let range = text.line_range(line_from(text, &hidden, text.line_of(head), by));
         if end { range.end } else { range.start }
     })?;
     Ok(())
@@ -620,8 +1005,15 @@ fn page_rows(
     let whole = context.argument.is_none();
     let head = context.selection().primary().head;
     let top = context.top();
+    let hidden = context.hidden.clone();
+    let tab = context.tab_width;
     let text = context.buffer().text();
-    let wrapped = Rows { text, columns };
+    let wrapped = Rows {
+        text,
+        columns,
+        hidden: &hidden,
+        tab,
+    };
     let top = wrapped.start(top);
     let to = if !down {
         wrapped.back(top, step)
@@ -661,7 +1053,12 @@ fn page_rows(
         return Ok(());
     }
     move_each(context, |text, head, _| {
-        let wrapped = Rows { text, columns };
+        let wrapped = Rows {
+            text,
+            columns,
+            hidden: &hidden,
+            tab,
+        };
         let row = wrapped.start(head);
         let across = text.boundaries_after(row).take_while(|&next| next <= head);
         let across = across.count();
@@ -725,9 +1122,10 @@ fn vertical(context: &mut Context<'_>, down: bool) -> Result<(), CommandError> {
     };
     let count = times(context);
     let by = if down { count } else { -count };
+    let hidden = context.hidden.clone();
     let after = move_each(context, |text, head, index| {
         let line = text.line_of(head);
-        let target = line_from(text, line, by);
+        let target = line_from(text, &hidden, line, by);
         // On the first or last line there is nowhere to go.
         if target == line {
             head

@@ -575,7 +575,9 @@ impl Render for Editor {
         }
         self.blink(&metrics, window, cx);
         let viewport = window.viewport_size();
-        let rows = panels::rows_that_fit(&metrics, viewport.height);
+        let view = self.frontend.model().view.as_ref();
+        let workspaces = view.is_some_and(|view| !view.workspaces.is_empty());
+        let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces);
         self.frontend.handle(Event::Resize(rows), Instant::now());
         let palette = Palette::new(&self.frontend.model().style, dark);
         let font = editor_font(&metrics, &metrics.interface_font);
@@ -597,6 +599,7 @@ impl Render for Editor {
             editor: cx.entity(),
             missing,
             themes,
+            workspaces,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
         painter

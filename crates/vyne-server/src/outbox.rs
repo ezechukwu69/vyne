@@ -143,8 +143,13 @@ mod tests {
             offset: 0,
             highlights: Vec::new(),
             font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
             settings: Default::default(),
             modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
         };
         ServerMessage::View(Box::new(View {
             seen,
@@ -158,6 +163,7 @@ mod tests {
             hints: Vec::new(),
             menu: None,
             documentation: None,
+            workspaces: Vec::new(),
         }))
     }
 

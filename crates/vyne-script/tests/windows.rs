@@ -179,6 +179,7 @@ fn windows_stay_sound_whatever_is_done_to_them() {
 #[test]
 fn each_window_returns_to_what_it_showed_before_a_killed_buffer() {
     let mut s = Server::new();
+    s.eval(r#"(remove-display-rule! "messages")"#).unwrap();
     s.run("C-x 4 b * m e s s a g e s * M-RET");
     s.open(A, "/f", "text\n");
     s.run("C-x o C-x b f M-RET");

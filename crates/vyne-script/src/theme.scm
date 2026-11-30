@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match. A buffer's rule counts before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor and line-numbers can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, format-on-type, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 (define (set-setting-for! where name value)
@@ -214,13 +214,41 @@
 (define-setting 'scroll-margin 0)
 ;; Space around the text, in pixels.
 (define-setting 'window-padding 4)
+;; The columns before the line numbers, where signs are shown; never narrower than the
+;; widest sign and a column after it.
+(define-setting 'margin-width 2)
 ;; The window: whether it has a title bar, how opaque it is behind the text in percent,
 ;; whether what shows through is blurred, and its size as it opens, 0 for the usual one.
 (define-setting 'title-bar #t)
 ;; Whether a window marks where in its buffer it is, and where a prompt is shown.
 (define-setting 'scrollbar #f)
+;; Whether each window has a line of tabs above its text.
+(define-setting 'tab-line #t)
 ;; Whether lines longer than a window is wide go on to further rows.
 (define-setting 'wrap #f)
+;; The grammar a buffer's text is parsed by, for its syntax; none if empty.
+(define-setting 'grammar "")
+;; Where grammars of your own are built; empty means a directory with Vyne's state.
+(define-setting 'grammar-directory "")
+;; How a comment is written, with %s for what it holds; none if empty.
+(define-setting 'comment-string "")
+;; What one step of indentation is made of.
+(define-setting 'indent-unit "    ")
+;; How many columns apart tab stops are.
+(define-setting 'tab-width 8)
+;; The characters typed in pairs, two by two, and whether lines are indented around
+;; brackets and where a grammar has no rules.
+(define-setting 'auto-pairs "()[]{}\"\"")
+(define-setting 'smart-indent #t)
+;; Whether Vim's keys are used, as Evil provides them, and whether a key nothing is
+;; bound to types its character.
+(define-setting 'evil #f)
+(define-setting 'self-insert #t)
+;; Whether what is said of the chosen completion is shown under the candidates.
+(define-setting 'completion-documentation #f)
+;; Whether changes a language server asks for are shown before they are made.
+(define-setting 'preview-server-changes #f)
+(define-setting 'semantic-highlighting #t)
 (define-setting 'prompt-position 'bottom)
 (define-setting 'window-opacity 100)
 (define-setting 'window-blur #f)
@@ -230,6 +258,8 @@
 (define-setting 'keep-server-running #f)
 ;; Whether the signature of the function being typed is shown in the message area.
 (define-setting 'documentation-at-cursor #t)
+;; Whether the other uses of what is at the cursor are marked as you pause.
+(define-setting 'symbol-highlights #t)
 ;; Whether the keys that can follow a prefix are shown, and how long after it, in
 ;; milliseconds.
 (define-setting 'which-key #t)
@@ -239,10 +269,41 @@
 ;; Whether prompts list what was chosen before first, the latest first.
 (define-setting 'history-order #f)
 (define-setting 'directory-view 'dired)
+;; The files that make a directory the root of a project where no version control
+;; does, separated by commas, and where the projects known are kept, empty meaning
+;; with Vyne's state.
+(define-setting 'project-markers
+                "Cargo.toml,package.json,go.mod,pyproject.toml,pubspec.yaml,.project")
+(define-setting 'project-state-directory "")
 (define-setting 'explorer-follow #t)
 ;; Whether answers to prompts are kept between runs of the server, in a file of the
 ;; state directory.
 (define-setting 'save-history #f)
+;; Whether language servers run for the files they serve.
+(define-setting 'language-servers #t)
+;; Whether what a language server says is written in the text, not only marked.
+(define-setting 'inline-diagnostics #t)
+(define-setting 'inline-diagnostics-lines 'all)
+;; Whether what a language server offers beside lines is shown.
+(define-setting 'code-lenses #t)
+(define-setting 'inlay-hints #f)
+;; Whether the signature of a function is asked for as its arguments are typed.
+(define-setting 'signature-help #t)
+(define-setting 'format-on-type #f)
+;; Whether completions are offered as a word is typed, and what words are made of
+;; beside letters and digits.
+(define-setting 'completion #t)
+(define-setting 'completion-characters "_")
+;; Whether each completion has a symbol for what it is.
+(define-setting 'completion-icons #t)
+;; Whether a library's file that is jumped to is opened read-only.
+(define-setting 'read-only-libraries #t)
+;; What is shown beside a line a language server says something of, for each severity.
+(define-setting 'diagnostic-error-sign "✖")
+(define-setting 'diagnostic-warning-sign "▲")
+(define-setting 'diagnostic-info-sign "●")
+(define-setting 'diagnostic-hint-sign "·")
+(define-setting 'save-workspaces #t)
 ;; Whether killing, copying and yanking reach the system's clipboard.
 (define-setting 'clipboard #t)
 (define-setting 'spacing 4)
@@ -253,6 +314,8 @@
 (define-setting 'menu-row-height 28)
 ;; How many candidates of a prompt are shown at a time.
 (define-setting 'candidate-rows 10)
+;; The most windows that showing a buffer comes to, panels and popups aside.
+(define-setting 'window-limit 2)
 
 ;; The last two faces of each theme are not in the design: the current match of a
 ;; search and the others near it, in colours the design has for merges.
@@ -290,6 +353,10 @@
         (%fore "string" "#bfe085")
         (%fore "number" "#ffab7a")
         (%fore "comment" "#868fa2")
+        (%fore "code-lens" "#868fa2")
+        (%fore "inlay-hint" "#868fa2")
+        (%back "diff-heading" "#151821")
+        (%back "symbol-highlight" "#1e2637")
         (%back "diff-added" "#132b22")
         (%back "diff-removed" "#331c24")
         (%back "diff-added-word" "#1f4a37" "underline")
@@ -299,6 +366,10 @@
         (%back "merge-theirs" "#2a2140")
         (%fore "mention" "#ff9ecf" "bold")
         (%fore "link" "#74b8ff" "underline")
+        (%fore "diagnostic-error" "#ff7a85" "underline")
+        (%fore "diagnostic-warning" "#f2c97d" "underline")
+        (%fore "diagnostic-info" "#74b8ff" "underline")
+        (%fore "diagnostic-unused" "#868fa2" "underline")
         (%back "isearch" "#2a2140" "underline")
         (%back "lazy-highlight" "#142439")))
 
@@ -328,6 +399,10 @@
         (%fore "string" "#43650a")
         (%fore "number" "#9a420a")
         (%fore "comment" "#5a6272")
+        (%fore "code-lens" "#5a6272")
+        (%fore "inlay-hint" "#5a6272")
+        (%back "diff-heading" "#f5f6f8")
+        (%back "symbol-highlight" "#e3ecfd")
         (%back "diff-added" "#dff3e6")
         (%back "diff-removed" "#fbe3e4")
         (%back "diff-added-word" "#aadfbd" "underline")
@@ -337,8 +412,17 @@
         (%back "merge-theirs" "#efe5fb")
         (%fore "mention" "#96135f" "bold")
         (%fore "link" "#1857b0" "underline")
+        (%fore "diagnostic-error" "#b4232c" "underline")
+        (%fore "diagnostic-warning" "#805000" "underline")
+        (%fore "diagnostic-info" "#1857b0" "underline")
+        (%fore "diagnostic-unused" "#5a6272" "underline")
         (%back "isearch" "#efe5fb" "underline")
         (%back "lazy-highlight" "#e5effd")))
+
+;; What Markdown marks, where it is shown formatted: see set-markdown-text!.
+(define-face 'markdown-heading 'bold)
+(define-face 'markdown-strong 'bold)
+(define-face 'markdown-emphasis 'italic)
 
 (document-setting! 'theme-light
                    "The theme used when the system's appearance is light.")
@@ -386,12 +470,26 @@
                    "How many lines a window keeps above and below the cursor as it moves, as far as the window is high and the text goes.")
 (document-setting! 'window-padding
                    "The space above and left of the text, in pixels.")
+(document-setting! 'margin-width
+                   "How many columns the margin before the line numbers takes, where signs such as diagnostics' are shown, from 0 to 16. It is never narrower than the widest sign set and a column after it.")
 (document-setting! 'title-bar
                    "Whether the window has a title bar with its buttons.")
+(document-setting! 'grammar
+                   "The grammar the text of a buffer is parsed by, such as \"rust\", which colours it by its syntax. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
+(document-setting! 'grammar-directory
+                   "The directory where grammars of your own are fetched and built, by its whole path. Empty means the grammars directory where Vyne keeps its state.")
+(document-setting! 'indent-unit
+                   "What one step of indentation is made of: spaces, as many as are written, or a tab. With spaces, TAB inserts them rather than a tab. A file's .editorconfig counts before what is set for its mode.")
+(document-setting! 'tab-width
+                   "How many columns apart tab stops are, from 1 to 16, which is how wide a tab is shown. A file's .editorconfig counts before what is set for its mode.")
+(document-setting! 'comment-string
+                   "How a comment is written, with %s for what it holds, such as \"// %s\" or \"/* %s */\": what toggle-comment adds and takes away. It is meant to differ by mode or buffer, with set-setting-for!; empty means none.")
 (document-setting! 'wrap
                    "Whether a line longer than its window is wide goes on to further rows, parted after a space where it can be. It can differ by mode or buffer.")
 (document-setting! 'scrollbar
                    "Whether a window with more lines than it shows marks at its right edge which of them are shown. The mark cannot be dragged.")
+(document-setting! 'tab-line
+                   "Whether each window has a line of tabs above its text, one for each buffer it has shown, in a client that draws them.")
 (document-setting! 'prompt-position
                    "Where a prompt and its candidates are shown: bottom, below the windows, or top, above them.")
 (document-setting! 'window-opacity
@@ -404,8 +502,10 @@
                    "How high a window opens, in pixels; 0 for the usual height.")
 (document-setting! 'keep-server-running
                    "Whether the server goes on running, with your sessions, after the last client leaves.")
+(document-setting! 'symbol-highlights
+                   "Whether, as you pause, the other places in the buffer that use what is at the cursor are marked, where a language server says them.")
 (document-setting! 'documentation-at-cursor
-                   "Whether the function being typed in a call is described in the message area.")
+                   "Whether the message area describes what is at the cursor: the function being typed in a Scheme call, and what a language server says where you pause.")
 (document-setting! 'which-key
                    "Whether the keys that can follow a prefix are listed after a pause.")
 (document-setting! 'which-key-delay
@@ -416,10 +516,60 @@
                    "Whether killing, copying and yanking reach the system's clipboard, in a window.")
 (document-setting! 'save-history
                    "Whether answers to prompts are saved, and are there the next time Vyne runs.")
+(document-setting! 'diagnostic-error-sign
+                   "The symbol beside a line a language server finds an error on. An empty string shows none.")
+(document-setting! 'diagnostic-warning-sign
+                   "The symbol beside a line with a warning. An empty string shows none.")
+(document-setting! 'diagnostic-info-sign
+                   "The symbol beside a line with a note. An empty string shows none.")
+(document-setting! 'diagnostic-hint-sign
+                   "The symbol beside a line with a hint. An empty string shows none.")
+(document-setting! 'language-servers
+                   "Whether language servers run for the files they serve. A server may run a project's own code.")
+(document-setting! 'inline-diagnostics
+                   "Whether what a language server says is written in the text: briefly at the end of each line, and in full under the cursor's line.")
+(document-setting! 'inline-diagnostics-lines
+                   "Which lines inline diagnostics are written on: all, each briefly and the cursor's in full, or current, the cursor's only.")
+(document-setting! 'inlay-hints
+                   "Whether what a language server would say of the code, such as the types of names and the names of arguments, is written within the lines, or in a window that wraps them at their ends. The command toggle-inlay-hints turns it on and off for one buffer.")
+(document-setting! 'code-lenses
+                   "Whether what a language server offers beside lines, such as running a test there, is shown at their ends.")
+(document-setting! 'format-on-type
+                   "Whether a language server lays out what you have just typed, after the characters it names, such as a new line or a closing bracket. Its changes are undone on their own.")
+(document-setting! 'signature-help
+                   "Whether the signature of a function is shown as its arguments are typed, where a language server gives it. The command signature-help asks for it either way.")
+(document-setting! 'completion
+                   "Whether completions of the word at the cursor are offered as it is typed. The command complete offers them either way.")
+(document-setting! 'auto-pairs
+                   "The characters typed in pairs, each opening one followed by its closing one: typing the first adds the second, or goes around a selection, typing the second goes over one that is there, and Backspace between them takes both. Empty for none. It can differ by mode or buffer.")
+(document-setting! 'smart-indent
+                   "Whether a line is indented again as a closing bracket is typed at its start, a line broken between brackets gives the closing one its own line, and Return indents where a grammar has no rules. It can differ by mode or buffer.")
+(document-setting! 'evil
+                   "Whether Vim's way of editing is used, in the buffers visited from then on. The command evil-mode turns it on or off in every buffer at once.")
+(document-setting! 'self-insert
+                   "Whether a key that nothing is bound to types its character into the buffer. Evil turns it off in the states whose keys are commands. It can differ by mode or buffer.")
+(document-setting! 'read-only-libraries
+                   "Whether a file a language server has you go to is opened read-only when it is a library's: one a package manager or a toolchain keeps, or one outside the project you came from. toggle-read-only, C-x C-q, lets it be changed.")
+(document-setting! 'completion-documentation
+                   "Whether what a language server says of the chosen completion is shown under the candidates, formatted, in a few rows.")
+(document-setting! 'preview-server-changes
+                   "Whether the changes a language server asks for, as in renaming, formatting and code actions, are shown as a diff and made only once you say so.")
+(document-setting! 'semantic-highlighting
+                   "Whether text is coloured by what a language server says each part of it is, over the colours of its grammar.")
+(document-setting! 'completion-icons
+                   "Whether each completion in the list at the cursor has a symbol before it that says what it is, such as a function or a file.")
+(document-setting! 'completion-characters
+                   "The characters beside letters and digits that the words offered as completions are made of.")
+(document-setting! 'save-workspaces
+                   "Whether workspaces, with their windows and files, are there again the next time Vyne runs.")
 (document-setting! 'directory-view
                    "What opening a directory shows: dired, a listing, or explorer, a tree in a panel.")
 (document-setting! 'explorer-follow
                    "Whether the explorer, while on screen, moves to the file you come to.")
+(document-setting! 'project-markers
+                   "Files that make their directory a project's root where no version control does, separated by commas.")
+(document-setting! 'project-state-directory
+                   "Where the known projects and trusted settings files are kept; empty means with Vyne's state.")
 (document-setting! 'history-order
                    "Whether prompts list the choices made before first, the latest first.")
 (document-setting! 'spacing
@@ -436,3 +586,5 @@
                    "The height of a row in lists and menus, in pixels.")
 (document-setting! 'candidate-rows
                    "How many choices a prompt shows at a time, from 1 to 100.")
+(document-setting! 'window-limit
+                   "How many windows showing a buffer comes to at most, panels and popups aside, from 1 to 16. At that many, a buffer meant for a window of its own takes one there is, never the first, at the left or the top. Windows you split off or ask for are not limited.")

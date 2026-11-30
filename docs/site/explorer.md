@@ -29,7 +29,7 @@ These keys work in the explorer.
 | Press | To |
 |---|---|
 | `n` or `j`, `p` or `k` | Move down or up |
-| `RET` or `l` | Open the file in the window beside, or open or close the folder |
+| `RET` or `l` | Open the file in the window beside, in a [preview tab](tabs.md#preview-tabs), or open or close the folder |
 | `h` | Close the folder, or the one the file is in |
 | `^` or `DEL` | Show the folder above |
 | `.` | Put the folder at the cursor at the top |

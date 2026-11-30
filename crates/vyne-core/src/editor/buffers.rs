@@ -34,9 +34,11 @@ impl Editor {
                 id,
                 path: open.path.clone(),
                 modified: open.buffer.is_modified(),
+                read_only: open.read_only,
                 version: open.buffer.version().number(),
                 // A rope's copy shares its pieces, so this costs next to nothing.
                 text: open.buffer.text().clone(),
+                major: open.modes.major.clone(),
             })
             .collect()
     }
@@ -222,6 +224,7 @@ impl Editor {
                 window.offsets.remove(&id);
                 // The views of the marks kept there went with the buffer.
                 window.rings.remove(&id);
+                window.folds.remove(&id);
                 window.previous.retain(|&earlier| earlier != id);
                 if window.buffer == id {
                     let panel = panels.contains(&window.id);

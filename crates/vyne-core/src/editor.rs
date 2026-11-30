@@ -4,10 +4,13 @@
 //! the outside world is returned as an [`Effect`], and its outcome comes back as
 //! another event. The same events therefore always give the same state.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use vyne_syntax::Tree;
 
 use crate::argument::{ARGUMENT_KEYS, Argument};
 use crate::buffer::{
@@ -20,12 +23,21 @@ use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
 use crate::format::{FileFormat, LineEnding};
 use crate::hints::{HINT_SETTING, Hint, Hints, REACH};
-use crate::history::Author;
+use crate::history::{Author, HELD};
 use crate::key::{Key, KeyCode};
 use crate::keymap::{BindError, Keymap, Lookup};
 use crate::kill::{Join, KillRing};
-use crate::local::SCROLL_MARGIN_SETTING;
+use crate::language::{
+    Answer, CompletionItem, Diagnostic, DocumentJob, FileOperation, Forward, InlayHint,
+    LANGUAGE_SERVERS_SETTING, LanguageServer, Languages, Lens, Location, Operated, ProjectSymbol,
+    ServerEdit, ServerSetting, SignatureHelp, Token,
+};
+use crate::local::{
+    AUTO_PAIRS_SETTING, INLAY_HINTS_SETTING, SCROLL_MARGIN_SETTING, SELF_INSERT_SETTING,
+    SMART_INDENT_SETTING,
+};
 use crate::local::{LocalChange, Locals};
+use crate::markdown;
 use crate::modes::{
     BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DueHook, FILE_OPENED_HOOK,
     FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK, exit_hook, mode_hook,
@@ -35,31 +47,55 @@ use crate::prompt::{
     MINIBUFFER, MatchStyle, Prompt, PromptRequest, Source, Usual,
 };
 use crate::script::{
-    Action, Binding, Definition, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
+    Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
 };
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
+use crate::status::{Segment, SegmentChange};
 use crate::style::{Setting, Style, StyleChange};
+use crate::syntax::{GRAMMAR_SETTING, ParseJob, Parsing};
 use crate::text::Text;
-use crate::wrap::{Rows, WRAP_SETTING};
+use crate::wrap::{Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING};
 
 /// Closing buffers, and saving one a command was not run in.
 mod answers;
 mod beside;
 mod buffers;
 mod clipboard;
+mod completion;
 mod display;
+mod folds;
+mod found;
+pub(crate) use found::ProjectSearch;
+mod hover;
+mod inline;
+mod names;
+mod on_type;
 mod popups;
+mod questions;
+mod revert;
+mod rewrite;
+mod signature;
+mod tabs;
+pub use tabs::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 mod visit;
 mod windows;
+mod workspaces;
 
 pub use clipboard::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 
 pub use answers::{Answered, SAVE_HISTORY_SETTING};
+use completion::SNIPPET_KEYS;
+pub use completion::{COMPLETION_KEYS, Completions};
+pub(crate) use completion::{Chosen, CompletionOp, Snippet};
 use display::Showing;
 pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules};
 pub use popups::PopupPlace;
 pub use windows::{Divide, Edge, Layout, WINDOWS, WindowAction, WindowId, WindowState};
+pub use workspaces::{
+    FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
+    Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
+};
 
 /// One client's connection to the editor, which may outlive any one link to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,6 +107,12 @@ pub struct BufferId(pub u64);
 /// Matches a file effect with the event that reports its outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RequestId(pub u64);
+
+/// The most of a session's typed keys kept for a script to replay.
+const KEPT_KEYS: usize = 2048;
+
+/// The most keys scripts may feed a session between two the user types.
+const FED_KEYS: usize = 10_000;
 
 /// The command that typing runs.
 pub const SELF_INSERT: &str = "self-insert-command";
@@ -91,6 +133,8 @@ const MAX_COLUMNS: usize = 10_000;
 
 /// The buffer that keeps what the message area has said.
 pub const MESSAGES: &str = "*messages*";
+/// The buffer of what language servers log.
+const SERVER_LOG: &str = "*language-server-log*";
 /// How many lines of it are kept.
 pub const MESSAGE_LINES: usize = 1000;
 /// The longest message, in bytes. A longer one is cut.
@@ -103,6 +147,8 @@ const RUN_HOOKS: &str = "run-hooks";
 const HOOK_CHAIN: u8 = 16;
 /// What chooses the selected candidate of a prompt.
 const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
+/// The command a click on a code lens runs, told the line.
+const RUN_LENS: &str = "run-code-lens";
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -155,12 +201,55 @@ pub enum Event {
         request: RequestId,
         result: Result<Found, String>,
     },
+    /// The places that a code lens run for a session names, to be shown to it.
+    ServerPlaces {
+        session: SessionId,
+        places: Vec<Location>,
+    },
+    /// The outcome of [`Effect::OperateFiles`]: what came of those done, in order,
+    /// and why the next could not be.
+    FilesOperated {
+        request: RequestId,
+        done: Vec<Operated>,
+        failed: Option<String>,
+    },
+    /// What language servers would have changed before a file is written, for
+    /// [`DocumentJob::Saving`], if any of them would change something.
+    ServerSaving {
+        request: RequestId,
+        edit: Option<ServerEdit>,
+    },
+    /// What a language server would lay out differently after a
+    /// [`DocumentJob::TypedFormat`].
+    TypedFormat {
+        session: SessionId,
+        edit: ServerEdit,
+    },
+    /// What a language server found for a [`DocumentJob::Search`].
+    ProjectSymbols {
+        request: RequestId,
+        symbols: Vec<ProjectSymbol>,
+    },
     /// The outcome of [`Effect::ListDirectory`].
     DirectoryListed {
         request: RequestId,
         result: Result<Vec<DirEntry>, String>,
     },
-    /// The outcome of [`Effect::Complete`].
+    /// What a language server offers for [`DocumentJob::Complete`]: its candidates
+    /// and whether it has more to say, or nothing if it was not asked.
+    ServerCompletions {
+        request: RequestId,
+        answer: Option<(Vec<CompletionItem>, bool)>,
+    },
+    /// What a language server says of a candidate, for [`DocumentJob::Explain`].
+    ServerExplained {
+        request: RequestId,
+        /// As Markdown.
+        documentation: String,
+        /// Further changes it makes, in text before the word, such as an import.
+        also: Vec<(Range<usize>, String)>,
+    },
+    /// The outcome of [`Effect::Complete`], and of [`Effect::CompleteWord`].
     Completed {
         request: RequestId,
         result: Result<Vec<Candidate>, String>,
@@ -229,6 +318,110 @@ pub enum Event {
         number: usize,
         text: String,
     },
+    /// A user clicked a window's tab for a buffer, to show it or to take it off.
+    Tab {
+        session: SessionId,
+        window: WindowId,
+        buffer: BufferId,
+        close: bool,
+    },
+    /// A user asked to go to a workspace, as by clicking it in a bar of them.
+    SwitchWorkspace {
+        session: SessionId,
+        workspace: WorkspaceId,
+    },
+    /// Language servers a script has declared. One takes the place of any of its
+    /// name, and one with no command takes it away.
+    DeclareLanguageServers {
+        servers: Vec<LanguageServer>,
+        /// What servers, by name, have another answer for them, taken after those.
+        forwards: Vec<(String, Forward)>,
+        /// What is set about servers, by name.
+        settings: Vec<(String, ServerSetting)>,
+    },
+    /// What a language server is busy with, or None once it no longer is.
+    ServerProgress {
+        server: u64,
+        text: Option<String>,
+    },
+    /// What a language server has logged.
+    ServerLog {
+        text: String,
+    },
+    /// The outside world's copy of a document is no longer the buffer's text: give
+    /// it again.
+    ReopenDocument {
+        buffer: BufferId,
+    },
+    /// What came of a [`DocumentJob::Ask`].
+    ServerAnswered {
+        request: RequestId,
+        answer: Answer,
+    },
+    /// All that a language server would now write beside the lines of a buffer.
+    InlayHints {
+        buffer: BufferId,
+        server: String,
+        version: Version,
+        hints: Vec<InlayHint>,
+    },
+    /// All that a server now says the parts of a buffer are, found in its text of a
+    /// version.
+    SemanticTokens {
+        buffer: BufferId,
+        server: String,
+        version: Version,
+        tokens: Vec<Token>,
+    },
+    /// All the code lenses a server now offers for a buffer, found in its text of a
+    /// version.
+    CodeLenses {
+        buffer: BufferId,
+        server: String,
+        version: Version,
+        lenses: Vec<Lens>,
+    },
+    /// What came of a [`DocumentJob::Signature`]: none if there is none to show.
+    SignatureHelp {
+        request: RequestId,
+        help: Option<SignatureHelp>,
+    },
+    /// A session clicked what is offered beside a line of one of its windows,
+    /// counting lines from zero.
+    Lens {
+        session: SessionId,
+        window: WindowId,
+        line: u64,
+    },
+    /// Changes a server asks for, or why there are none, to be made for a session
+    /// and answered with [`DocumentJob::Edited`] of the same number.
+    ServerEdit {
+        session: SessionId,
+        token: u64,
+        /// The command they are for.
+        command: String,
+        edit: Result<ServerEdit, String>,
+    },
+    /// A server asks a session to choose among what it offers, to be answered with
+    /// [`DocumentJob::Chosen`] of the same number.
+    ServerQuestion {
+        session: SessionId,
+        token: u64,
+        /// What it says, after its name.
+        text: String,
+        titles: Vec<String>,
+    },
+    /// All that a server now says of a buffer, found in its text of a version.
+    Diagnostics {
+        buffer: BufferId,
+        server: String,
+        version: Version,
+        diagnostics: Vec<Diagnostic>,
+    },
+    /// The workspaces of an earlier run, to be sent before any session begins.
+    RestoreWorkspaces {
+        stored: Vec<StoredWorkspace>,
+    },
     /// A task has ended: with the strings its command is to get, or an error.
     TaskFinished {
         session: SessionId,
@@ -243,9 +436,13 @@ pub enum Event {
         splits: bool,
         /// Whether it draws a window floating over the others.
         floats: bool,
+        /// Whether it draws tab lines.
+        tabs: bool,
         /// Whether it reaches a clipboard.
         clipboard: bool,
     },
+    /// A script has a source of completions, which is to be asked about words.
+    DeclareCompletionSources,
     /// A script says which commands read the clipboard before they run.
     DeclarePasting {
         commands: Vec<String>,
@@ -259,6 +456,10 @@ pub enum Event {
     /// A script declares rules for where buffers are shown.
     DeclareRules {
         changes: Vec<RuleChange>,
+    },
+    /// A script declares or removes segments of the status line.
+    DeclareSegments {
+        changes: Vec<SegmentChange>,
     },
     /// A script declares or removes rules of [font lock](crate::Lock).
     DeclareLocks {
@@ -315,6 +516,13 @@ pub enum Event {
         request: RequestId,
         report: SearchReport,
     },
+    /// What the work of an [`Effect::Parse`] came to: nothing if it was stopped or
+    /// the text could not be parsed.
+    Parsed {
+        request: RequestId,
+        buffer: BufferId,
+        tree: Option<Tree>,
+    },
     /// The outcome of [`Effect::RunScript`]. An error is words for the message area.
     ScriptDone {
         ticket: Ticket,
@@ -330,6 +538,11 @@ pub enum Effect {
     /// [`Editor::watched`] has changed: send [`Event::DirectoryChanged`] for those
     /// that change from now on.
     Watch,
+    /// Create, rename and delete files, in order, stopping at one that cannot be.
+    OperateFiles {
+        request: RequestId,
+        operations: Vec<FileOperation>,
+    },
     /// Encode and write a file, then send [`Event::FileWritten`].
     WriteFile {
         request: RequestId,
@@ -380,6 +593,14 @@ pub enum Effect {
         source: u64,
         input: String,
     },
+    /// Ask the sources scripts have for completion what completes a word, then send
+    /// [`Event::Completed`].
+    CompleteWord {
+        request: RequestId,
+        word: String,
+        /// The major mode of the buffer the word is in, empty without one.
+        mode: String,
+    },
     /// The source's prompt has closed: forget it, and stop the question under way,
     /// whose outcome will be ignored.
     EndSource {
@@ -416,6 +637,11 @@ pub enum Effect {
     Search(Box<SearchJob>),
     /// Nobody wants that job's outcome any more. It will be ignored.
     CancelSearch { request: RequestId },
+    /// Parse a buffer's text off the editor's thread and send what comes of it as
+    /// [`Event::Parsed`].
+    Parse(Box<ParseJob>),
+    /// Tell language servers of a document.
+    Document(Box<DocumentJob>),
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
@@ -460,6 +686,8 @@ pub struct OpenBuffer {
     doomed: Option<buffers::Doomed>,
     /// Whether only the editor itself changes the text.
     read_only: bool,
+    /// The syntax of the text, if the buffer has a grammar.
+    parsing: Parsing,
     /// Text an earlier run kept for the file, neither saved nor discarded since.
     recovery: Option<Text>,
     /// Whether it has been put back, so that the next save is the end of it.
@@ -478,10 +706,16 @@ pub struct OpenBuffer {
     seen: Option<Version>,
     /// The stretches of a text the editor wrote that lead somewhere, in order.
     links: Vec<Range<usize>>,
+    /// The faces of a text the editor wrote, and the version of it they are of.
+    faces: Option<(Version, markdown::Faces)>,
     /// The directories whose changes the buffer's hook is told of.
     watched: Vec<PathBuf>,
     /// Those that have changed, and no session has been told of yet.
+    /// The settings `.editorconfig` files give its file.
+    pub(crate) file_settings: Vec<(String, Setting)>,
     changed: BTreeSet<PathBuf>,
+    /// The text that segments of the status line were last given, by name.
+    segments: BTreeMap<String, String>,
 }
 
 /// What this run's recovery copy of a buffer holds.
@@ -507,8 +741,34 @@ struct Pending {
 }
 
 impl OpenBuffer {
+    /// The syntax of the text as it is now, once a grammar has parsed some of it.
+    pub fn tree(&self) -> Option<&Tree> {
+        self.parsing.tree()
+    }
+
+    /// The syntax moved along to the text as it is, as keys may come faster than the
+    /// trees are settled.
+    pub(crate) fn current_tree(&mut self) -> Option<Tree> {
+        self.parsing.catch_up(&self.buffer);
+        self.parsing.tree().cloned()
+    }
+
     pub fn buffer(&self) -> &Buffer {
         &self.buffer
+    }
+
+    /// What a segment of the status line was last given to read here.
+    pub fn segment(&self, name: &str) -> Option<&str> {
+        self.segments.get(name).map(String::as_str)
+    }
+
+    fn set_segment(&mut self, name: &str, text: &str) {
+        if text.is_empty() {
+            self.segments.remove(name);
+        } else {
+            let text = crate::status::text(text);
+            self.segments.insert(name.to_owned(), text);
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -524,6 +784,14 @@ impl OpenBuffer {
     /// editor writes has any.
     pub fn links(&self) -> &[Range<usize>] {
         &self.links
+    }
+
+    /// The faces of the stretches of a text the editor wrote, while it holds that
+    /// text.
+    pub fn faces(&self) -> &[(Range<usize>, &'static str)] {
+        let now = self.buffer.version();
+        let held = self.faces.as_ref().filter(|(version, _)| *version == now);
+        held.map_or(&[], |(_, faces)| faces)
     }
 
     pub fn modes(&self) -> &BufferModes {
@@ -584,16 +852,32 @@ pub struct Window {
     pub(crate) mark: ViewId,
     /// Whether moving selects from the mark.
     pub(crate) mark_active: bool,
+    /// The snippet whose places are being filled in here.
+    pub(crate) snippet: Option<Snippet>,
     /// Views whose cursors are the places marked before, latest first, for each
     /// buffer that has any. See [`MARKS`].
     pub(crate) rings: BTreeMap<BufferId, VecDeque<ViewId>>,
+    /// For each buffer that has lines folded away here, a view whose selection holds
+    /// them. See the `folds` module.
+    pub(crate) folds: BTreeMap<BufferId, ViewId>,
     /// The buffers shown before this one that are still open, the latest last.
     pub(crate) previous: Vec<BufferId>,
+    /// The buffers of the window's tab line, in order. See the `tabs` module.
+    pub(crate) tabs: Vec<BufferId>,
+    /// The buffer whose tab the next preview takes the place of.
+    pub(crate) preview: Option<BufferId>,
+    /// Whether a tab line takes some of the window's lines.
+    pub tab_line: bool,
     /// What the window was made for, if a rule made it.
     made: Option<windows::Made>,
 }
 
 impl Window {
+    /// The lines the window takes of the session's: those of text, and of its tab line.
+    pub(crate) fn lines_taken(&self) -> usize {
+        self.rows + if self.tab_line { TAB_ROWS } else { 0 }
+    }
+
     /// How far into its first line the window starts, in 65,536ths of a line's
     /// height. A client that cannot show part of a line ignores it.
     pub fn offset(&self) -> u16 {
@@ -683,6 +967,8 @@ struct Running {
 /// Input that arrived while a script ran.
 pub(crate) enum Input {
     Key(Key),
+    /// A key a script has typed again.
+    Fed(Key),
     Text(String),
     Invoke(String),
     /// The command a script asked to be run after it, with the argument it gets.
@@ -691,8 +977,18 @@ pub(crate) enum Input {
     Evaluate(String, String),
     OpenFile(PathBuf),
     Focus(WindowId),
+    /// A tab clicked: its window and buffer, and whether to take it off.
+    Tab(WindowId, BufferId, bool),
+    /// A workspace to go to.
+    Workspace(WorkspaceId),
+    /// What is offered beside a line of a window clicked: the window and the line.
+    Lens(WindowId, u64),
     /// A prompt's candidate chosen: its place among those matching, and its text.
     Choose(usize, String),
+    /// The places a language server names, to be gone to.
+    Places(Vec<Location>),
+    /// A language server's question: its number, text and what it offers.
+    Question(u64, String, Vec<String>),
 }
 
 pub struct Session {
@@ -709,14 +1005,24 @@ pub struct Session {
     popups: popups::Popups,
     /// Whether the session's client draws a window floating over others.
     floats: bool,
+    /// Whether its client draws tab lines.
+    tab_lines: bool,
+    /// The workspace its windows are of.
+    workspace: WorkspaceId,
+    /// What windows are to show once files being read for their workspace are.
+    awaited: BTreeMap<WindowId, Pane>,
+    /// Whether the file being opened is to have a preview tab.
+    preview: bool,
+    /// The buffer just shown that is to have one.
+    previewing: Option<BufferId>,
     /// The lines of text the session's windows have between them.
     height: usize,
     /// Whether the session's client draws only the window with the focus.
     one_window: bool,
     /// Whether the file last asked for is to be shown in another window.
     elsewhere: bool,
-    /// The line to put the cursor on once that file is shown.
-    line: Option<usize>,
+    /// The line to put the cursor on once that file is shown, and the bytes into it.
+    line: Option<(usize, usize)>,
     /// The commands of tasks that have ended, with their results, yet to be run.
     finished: VecDeque<(String, Vec<String>)>,
     /// The keys of a sequence not yet complete.
@@ -736,6 +1042,10 @@ pub struct Session {
     shown_buffer: BufferId,
     /// How many runs of hooks there have been with nothing from the user between them.
     hook_runs: u8,
+    /// What is offered for the word at the cursor.
+    completing: completion::Completer,
+    /// What a language server says of where the cursor came to rest.
+    hover: hover::Hovered,
     /// The buffer and cursor the hook for movement last saw, once one is added.
     cursor_seen: Option<(BufferId, usize)>,
     /// Whether the user has done something since the last pause.
@@ -747,11 +1057,23 @@ pub struct Session {
     /// Whether what it holds has just been taken in for the command about to run.
     pasted: bool,
     pub(crate) typing: Option<Typing>,
+    /// The keys typed, and whether the last one taken was a script's.
+    keys: KeyLog,
+    /// How many keys scripts have fed since the user typed one.
+    fed: usize,
+    /// The buffer a script holds an undo step open in, and the step.
+    joined: Option<(BufferId, u64)>,
+    signing: signature::Signing,
+    /// The character typed since a server was last asked to lay out after one.
+    formatting: Option<char>,
     running: Option<Running>,
     /// The path being looked at before the buffer is written there.
     finding: Option<visit::Finding>,
-    /// What waits for `running`, for `finding` or for a search that is looking, in
-    /// order. Empty without any.
+    /// The question to a language server whose answer opens a prompt, and the command
+    /// that asked.
+    listing: Option<(RequestId, String)>,
+    /// What waits for `running`, for `finding`, for `listing` or for a search that is
+    /// looking, in order. Empty without any.
     pub(crate) waiting: VecDeque<Input>,
     /// The incremental search under way.
     pub(crate) search: Option<Box<Search>>,
@@ -760,7 +1082,8 @@ pub struct Session {
     /// The menu whose keys take what is typed.
     menu: Option<Box<Menu>>,
     /// The command that the next key sequence is to be given to.
-    reading: Option<String>,
+    /// The command the next keys are for, and whether it takes a single one.
+    reading: Option<(String, bool)>,
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
@@ -809,10 +1132,19 @@ impl Session {
         self.waiting.len()
     }
 
+    /// Whether a command can be run that the user did not just give: nothing running
+    /// or waiting, and the user not in the middle of anything.
+    fn free(&self) -> bool {
+        let midway = !self.pending.is_empty() || self.menu.is_some() || self.reading.is_some();
+        let asked = self.prompt.is_some() || self.search.is_some() || self.argument.is_some();
+        !self.blocked() && self.waiting.is_empty() && !midway && !asked
+    }
+
     /// Whether input has to wait.
     fn blocked(&self) -> bool {
         let looking = self.search.as_ref().is_some_and(|s| s.pending.is_some());
-        let waiting = self.running.is_some() || self.finding.is_some();
+        let answering = self.finding.is_some() || self.listing.is_some();
+        let waiting = self.running.is_some() || answering;
         waiting || self.pasting.is_some() || looking
     }
 
@@ -822,7 +1154,12 @@ impl Session {
         let running = self.running.as_ref().map(|running| &running.command);
         let finding = self.finding.as_ref().map(|finding| &finding.command);
         let pasting = self.pasting.as_ref().map(|pasting| &pasting.command);
-        running.or(finding).or(pasting).map(String::as_str)
+        let listing = self.listing.as_ref().map(|(_, command)| command);
+        running
+            .or(finding)
+            .or(pasting)
+            .or(listing)
+            .map(String::as_str)
     }
 }
 
@@ -852,8 +1189,75 @@ fn wrap_columns(
     (asked && columns > 0).then_some(columns)
 }
 
+/// The setting that holds one step of indentation.
+const INDENT_SETTING: &str = "indent-unit";
+
+/// The grammar a buffer's text is to be parsed by, if one is named and known.
+fn grammar(
+    locals: &Locals,
+    style: &Style,
+    open: &OpenBuffer,
+) -> Option<&'static vyne_syntax::Language> {
+    let own = locals.of(open).get(GRAMMAR_SETTING).copied();
+    match own.or_else(|| style.setting(GRAMMAR_SETTING)) {
+        Some(Setting::Text(name)) => vyne_syntax::language(name),
+        _ => None,
+    }
+}
+
+/// How many columns apart a buffer's tab stops are.
+fn tab_width(locals: &Locals, style: &Style, open: &OpenBuffer) -> usize {
+    let own = locals.of(open).get(TAB_WIDTH_SETTING).copied();
+    match own.or_else(|| style.setting(TAB_WIDTH_SETTING)) {
+        Some(&Setting::Integer(apart)) => usize::try_from(apart.clamp(1, 16)).unwrap_or(TAB_WIDTH),
+        _ => TAB_WIDTH,
+    }
+}
+
+/// One step of indentation in a buffer.
+fn indent_unit(locals: &Locals, style: &Style, open: &OpenBuffer) -> String {
+    let own = locals.of(open).get(INDENT_SETTING).copied();
+    match own.or_else(|| style.setting(INDENT_SETTING)) {
+        Some(Setting::Text(unit)) => unit.clone(),
+        _ => "    ".to_owned(),
+    }
+}
+
+/// What is typed in pairs in a buffer, and whether its lines are indented as it is
+/// typed.
+fn typing_help(locals: &Locals, style: &Style, open: &OpenBuffer) -> (String, bool) {
+    let own = locals.of(open);
+    let held = |name| own.get(name).copied().or_else(|| style.setting(name));
+    let pairs = match held(AUTO_PAIRS_SETTING) {
+        Some(Setting::Text(pairs)) => pairs.clone(),
+        _ => String::new(),
+    };
+    let smart = matches!(held(SMART_INDENT_SETTING), Some(&Setting::Bool(true)));
+    (pairs, smart)
+}
+
+/// How a window's rows are counted: by how many columns, if its lines are not each a
+/// row in turn, and without which lines.
+fn rows_of(
+    locals: &Locals,
+    style: &Style,
+    open: &OpenBuffer,
+    window: &Window,
+) -> (Option<usize>, Hidden) {
+    let hidden = window.hidden_of(open);
+    let wrap = wrap_columns(locals, style, open, window.columns);
+    let columns = wrap.or_else(|| (!hidden.is_empty()).then_some(usize::MAX));
+    (columns, hidden)
+}
+
 /// What a command works on. Nothing about "the current buffer" is global.
 pub struct Context<'a> {
+    /// One step of indentation in the buffer.
+    pub(crate) indent_unit: String,
+    /// The characters typed in pairs there, two by two.
+    pub(crate) pairs: String,
+    /// Whether lines are indented around brackets, and where no rules say how.
+    pub(crate) smart_indent: bool,
     pub session: SessionId,
     /// Whose change it is, if the command makes one.
     pub author: Author,
@@ -877,12 +1281,18 @@ pub struct Context<'a> {
     pub(crate) margin: usize,
     /// How many columns the window wraps lines at, if it does.
     pub(crate) wrap: Option<usize>,
+    /// The lines the window folds away.
+    pub(crate) hidden: Hidden,
+    /// How many columns apart tab stops are.
+    pub(crate) tab_width: usize,
     /// Whether the prompt asks for a file.
     pub(crate) files: bool,
     /// In a file prompt, what `~` stands for, if that is known.
     pub(crate) home: Option<&'a str>,
     /// What the editor is to do for the command once it has run.
     pub(crate) then: Option<Then>,
+    /// What taking the candidate chosen for completion would do.
+    pub(crate) chosen: Option<Chosen>,
     /// Whether saving is to run something first.
     before_save: bool,
     /// The columns the command before this one was aiming for.
@@ -976,7 +1386,8 @@ impl Context<'_> {
     pub(crate) fn first_line(&self) -> usize {
         let anchor = self.open.buffer.selection(self.window.anchor);
         let anchor = anchor.expect("a window's views are attached to its buffer");
-        self.open.buffer.text().line_of(anchor.primary().head)
+        let line = self.open.buffer.text().line_of(anchor.primary().head);
+        self.hidden.shown(line)
     }
 
     /// The offset at which the window starts.
@@ -1061,11 +1472,23 @@ fn takes_over(action: &Action) -> bool {
         Action::Prompt(_)
             | Action::Open(_)
             | Action::ShowAtLine(_)
+            | Action::ShowAtPlace { .. }
+            | Action::AskServer { .. }
+            | Action::RunLens { .. }
+            | Action::AskWaiting
+            | Action::Rename { .. }
+            | Action::Format
+            | Action::RunAction { .. }
+            | Action::ShowSignature
+            | Action::ShowAtCursor(_)
             | Action::Run(_)
             | Action::Evaluate(_)
             | Action::Menu(_)
-            | Action::ReadKey(_)
+            | Action::ReadKey(..)
+            | Action::FeedKeys(_)
             | Action::Window(_)
+            | Action::Tab(_)
+            | Action::Workspace(_)
             | Action::ShowPrevious
             | Action::Disconnect
             | Action::WriteTo { .. }
@@ -1094,6 +1517,10 @@ pub(crate) enum Then {
     Argument(Option<Argument>),
     /// Run what is to run before the buffer is saved, then save it.
     Save { overwrite: bool },
+    /// Carry out a completion command.
+    Completion(CompletionOp),
+    /// Make the changes shown to the user, or drop them.
+    Changes { make: bool },
 }
 
 /// The command a change is part of, and what it is undone together with.
@@ -1128,6 +1555,10 @@ pub(crate) struct Write {
     /// Whether hooks asked for it, so that saving runs none: a hook that saves
     /// would otherwise run for ever.
     quiet: bool,
+    /// Whether language servers have been asked about it, and the writing itself
+    /// while they have yet to answer.
+    asked: bool,
+    held_back: Option<Box<Effect>>,
 }
 
 /// A read under way, and who is waiting to see the file.
@@ -1148,9 +1579,29 @@ pub struct Editor {
     modes: Modes,
     rules: display::Rules,
     locks: Locks,
+    segments: Vec<Segment>,
+    /// What language servers are busy with, by each one's number.
+    progress: BTreeMap<u64, String>,
+    languages: Languages,
+    /// What scripts have asked language servers and not yet been given.
+    questions: BTreeMap<RequestId, questions::Question>,
+    /// Changes servers ask for that wait for files.
+    rewrites: Vec<rewrite::Rewrite>,
+    /// Changes shown to a user, which wait to be made.
+    held: Option<rewrite::Held>,
+    /// Changes whose files are being made, renamed or deleted.
+    operating: BTreeMap<RequestId, rewrite::Operating>,
+    /// The workspaces in order: there is always one.
+    workspaces: Vec<Workspace>,
+    /// The last workspace given a number.
+    next_workspace: u64,
+    /// Where a new session starts.
+    last_workspace: WorkspaceId,
     locals: Locals,
     /// The commands that read the clipboard before they run.
     pasting: BTreeSet<String>,
+    /// Whether any script has a source of completions to ask.
+    scripts_complete_words: bool,
     /// The runs of the hooks that follow typing, and how many of each hook's runs in
     /// a row have failed.
     beside: BTreeMap<(&'static str, SessionId), beside::Beside>,
@@ -1159,6 +1610,8 @@ pub struct Editor {
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
     reads: BTreeMap<RequestId, Read>,
+    /// The files being read to revert buffers.
+    reverting: BTreeMap<RequestId, revert::Reverting>,
     writes: BTreeMap<RequestId, Write>,
     scratch: BufferId,
     messages: BufferId,
@@ -1200,13 +1653,25 @@ impl Editor {
             modes: Modes::default(),
             rules: display::Rules::default(),
             locks: Locks::default(),
+            segments: Vec::new(),
+            progress: BTreeMap::new(),
+            languages: Languages::default(),
+            questions: BTreeMap::new(),
+            rewrites: Vec::new(),
+            held: None,
+            operating: BTreeMap::new(),
+            workspaces: vec![Workspace::first()],
+            next_workspace: 0,
+            last_workspace: WorkspaceId(0),
             locals: Locals::default(),
             pasting: BTreeSet::new(),
+            scripts_complete_words: false,
             beside: BTreeMap::new(),
             failures: BTreeMap::new(),
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            reverting: BTreeMap::new(),
             reads: BTreeMap::new(),
             writes: BTreeMap::new(),
             scratch: BufferId(0),
@@ -1225,18 +1690,7 @@ impl Editor {
             notice: None,
         };
         editor.scratch = editor.add_buffer("*scratch*", None, Text::new(), FileFormat::default());
-        editor.messages = editor.add_buffer(MESSAGES, None, Text::new(), FileFormat::default());
-        let messages = editor
-            .buffers
-            .get_mut(&editor.messages)
-            .expect("just added");
-        messages.read_only = true;
-        // Nothing in it is undone, so it keeps no history to speak of.
-        let limits = Limits {
-            undo: 1,
-            ..Limits::default()
-        };
-        messages.buffer = Buffer::with_limits(Text::new(), FileFormat::default(), limits);
+        editor.messages = editor.add_log(MESSAGES);
         editor
     }
 
@@ -1289,6 +1743,16 @@ impl Editor {
         self.buffers.iter().map(|(&id, buffer)| (id, buffer))
     }
 
+    /// What a language server is busy with, if any says it is.
+    pub fn progress(&self) -> Option<&str> {
+        self.progress.values().next().map(String::as_str)
+    }
+
+    /// The segments of the status line, in the order declared.
+    pub fn segments(&self) -> &[Segment] {
+        &self.segments
+    }
+
     /// The themes and settings clients are to draw with.
     /// The modes scripts have declared.
     pub fn modes(&self) -> &Modes {
@@ -1330,9 +1794,11 @@ impl Editor {
 
     /// The first line one of a session's windows shows, counted from zero.
     pub fn first_line_of(&self, window: &Window) -> Option<usize> {
-        let buffer = &self.buffers.get(&window.buffer)?.buffer;
+        let open = self.buffers.get(&window.buffer)?;
+        let buffer = &open.buffer;
         let anchor = buffer.selection(window.anchor)?.primary().head;
-        Some(buffer.text().line_of(anchor))
+        let line = buffer.text().line_of(anchor);
+        Some(window.hidden_of(open).shown(line))
     }
 
     /// The offset in the text at which one of a session's windows starts: where its
@@ -1342,10 +1808,17 @@ impl Editor {
         Some(buffer.selection(window.anchor)?.primary().head)
     }
 
-    /// How many columns a window wraps its lines at, if it does.
+    /// How many columns apart the tab stops of a window's buffer are.
+    pub fn tab_width(&self, window: &Window) -> usize {
+        let open = self.buffers.get(&window.buffer);
+        open.map_or(TAB_WIDTH, |open| tab_width(&self.locals, &self.style, open))
+    }
+
+    /// How many columns a window's rows are counted by, if its lines are not each a
+    /// row in turn: those it wraps at, or no bound where it only folds lines away.
     pub fn wrapping(&self, window: &Window) -> Option<usize> {
         let open = self.buffers.get(&window.buffer)?;
-        wrap_columns(&self.locals, &self.style, open, window.columns)
+        rows_of(&self.locals, &self.style, open, window).0
     }
 
     /// How far into the first line shown a session's window starts, in 65,536ths of a
@@ -1392,6 +1865,8 @@ impl Editor {
         self.dispatch(event, &mut effects);
         self.want_history(&mut effects);
         self.refresh_prompts(&mut effects);
+        self.questions
+            .retain(|_, question| self.sessions.contains_key(&question.session));
         self.settle_searches(&mut effects);
         self.settle_preview(&mut effects);
         let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
@@ -1399,10 +1874,107 @@ impl Editor {
             self.settle_watches(session);
             self.settle_hooks(session, &mut effects);
             self.settle_tasks(session, &mut effects);
+            self.settle_questions(session, &mut effects);
+            self.settle_signature(session, &mut effects);
+            self.settle_typed(session, &mut effects);
+            self.settle_completion(session, &mut effects);
             self.settle_beside(session, &mut effects);
+            self.settle_tabs(session);
+            self.settle_workspace(session);
         }
         self.record_messages(&mut effects);
+        self.settle_syntax(&mut effects);
+        self.settle_documents(&mut effects);
+        self.hold_writes(&mut effects);
         effects
+    }
+
+    /// Holds back the writing of a document until its language servers have had
+    /// their say.
+    fn hold_writes(&mut self, effects: &mut [Effect]) {
+        for effect in effects {
+            let Effect::WriteFile { request, .. } = effect else {
+                continue;
+            };
+            let request = *request;
+            let Some(write) = self.writes.get_mut(&request) else {
+                continue;
+            };
+            // Servers know a document by the file it visits, not by another that it
+            // is written to.
+            let theirs = write.to.is_none() && self.languages.is_document(write.buffer);
+            if write.asked || !theirs {
+                continue;
+            }
+            let job = DocumentJob::Saving {
+                request,
+                buffer: write.buffer,
+                version: write.snapshot.version,
+            };
+            write.asked = true;
+            let asking = Effect::Document(Box::new(job));
+            write.held_back = Some(Box::new(std::mem::replace(effect, asking)));
+        }
+    }
+
+    /// What language servers say of a buffer, in the order of its text.
+    pub fn diagnostics(&self, buffer: BufferId) -> Vec<Cow<'_, Diagnostic>> {
+        let open = self.buffers.get(&buffer);
+        open.map_or_else(Vec::new, |open| {
+            self.languages.diagnostics(buffer, &open.buffer)
+        })
+    }
+
+    /// What language servers say the parts within a stretch of a buffer are.
+    pub fn semantic_tokens(
+        &self,
+        buffer: BufferId,
+        within: Range<usize>,
+    ) -> impl Iterator<Item = &Token> {
+        let open = self.buffers.get(&buffer).into_iter();
+        open.flat_map(move |open| self.languages.tokens(buffer, &open.buffer, within.clone()))
+    }
+
+    /// What language servers would write beside the lines of a buffer, if it is to
+    /// be shown, in the order of its text.
+    pub fn inlay_hints(&self, buffer: BufferId) -> Vec<Cow<'_, InlayHint>> {
+        let open = self.buffers.get(&buffer);
+        open.map_or_else(Vec::new, |open| self.languages.hints(buffer, &open.buffer))
+    }
+
+    /// What language servers offer in a buffer, in the order of its text.
+    fn lenses(&self, buffer: BufferId) -> Vec<Cow<'_, Lens>> {
+        let open = self.buffers.get(&buffer);
+        open.map_or_else(Vec::new, |open| self.languages.lenses(buffer, &open.buffer))
+    }
+
+    /// Says which buffers have become documents of language servers, or are no
+    /// longer, and brings what those said up to the text.
+    fn settle_documents(&mut self, effects: &mut Vec<Effect>) {
+        let buffers = &self.buffers;
+        self.languages.retain(|id| buffers.contains_key(&id));
+        // Working out a buffer's own settings costs more than this is worth where
+        // none of them is this one.
+        let local = self.locals.names(LANGUAGE_SERVERS_SETTING);
+        let hinting = self.locals.names(INLAY_HINTS_SETTING);
+        for (&id, open) in buffers {
+            let own = local.then(|| self.locals.of(open));
+            let own = own.and_then(|own| own.get(LANGUAGE_SERVERS_SETTING).copied());
+            let wanted = own.or_else(|| self.style.setting(LANGUAGE_SERVERS_SETTING));
+            let enabled = !matches!(wanted, Some(Setting::Bool(false)));
+            let mode = open.modes.major.as_deref();
+            let path = open.path.as_deref();
+            // As with the servers, a buffer's own setting is only worked out where
+            // there is one.
+            let own = hinting.then(|| self.locals.of(open));
+            let own = own.and_then(|own| own.get(INLAY_HINTS_SETTING).copied());
+            let hinted = own.or_else(|| self.style.setting(INLAY_HINTS_SETTING));
+            let hinted = matches!(hinted, Some(Setting::Bool(true)));
+            let jobs = self
+                .languages
+                .settle(id, &open.buffer, path, mode, enabled, hinted);
+            effects.extend(jobs.map(|job| Effect::Document(Box::new(job))));
+        }
     }
 
     /// Draws with the theme a prompt is on, for as long as it is.
@@ -1417,13 +1989,24 @@ impl Editor {
     fn dispatch(&mut self, event: Event, effects: &mut Vec<Effect>) {
         match event {
             Event::SessionStarted { session, user } => {
-                self.start(session, user);
+                self.start(session, user, effects);
                 if let Some(text) = self.notice.clone() {
                     effects.push(Effect::Message { session, text });
                 }
             }
             Event::SessionEnded { session } => self.end(session, effects),
             Event::Key { session, key } => {
+                // What is shown beside the cursor goes with the next key, and C-g
+                // does no more than that.
+                let beside = self.shown_at_cursor(session).is_some();
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.hover.beside = None;
+                }
+                if beside && key == quit_key() {
+                    let text = "Quit".to_owned();
+                    effects.push(Effect::Message { session, text });
+                    return;
+                }
                 // C-g does not wait: it is the way out of a script that hangs,
                 // and of a file that is slow to open.
                 if key == quit_key() {
@@ -1440,7 +2023,8 @@ impl Editor {
                     self.cancel_reads(session, effects);
                     let quit = self.quit_script(session, effects)
                         || self.quit_finding(session, effects)
-                        || self.quit_pasting(session, effects);
+                        || self.quit_pasting(session, effects)
+                        || self.quit_listing(session, effects);
                     if quit {
                         return;
                     }
@@ -1480,6 +2064,112 @@ impl Editor {
                 self.input(session, Input::OpenFile(path), effects);
             }
             Event::FileRead { request, result } => self.file_read(request, result, effects),
+            Event::DeclareLanguageServers {
+                servers,
+                forwards,
+                settings,
+            } => {
+                for server in servers {
+                    self.languages.declare(server);
+                }
+                let mut unknown = Vec::new();
+                for (name, forward) in forwards {
+                    if !self.languages.forward(&name, forward) {
+                        unknown.push(name);
+                    }
+                }
+                for (name, settings) in settings {
+                    if !self.languages.set(&name, settings) {
+                        unknown.push(name);
+                    }
+                }
+                for name in unknown {
+                    let text = format!("there is no language server named {name}");
+                    self.log_messages(&[text], effects);
+                }
+            }
+            Event::ServerProgress { server, text } => {
+                match text {
+                    Some(text) => self.progress.insert(server, crate::status::text(&text)),
+                    None => self.progress.remove(&server),
+                };
+            }
+            Event::ServerLog { text } => self.log_of_server(text, effects),
+            Event::ServerSaving { request, edit } => self.server_saving(request, edit, effects),
+            Event::TypedFormat { session, edit } => self.typed_format(session, edit, effects),
+            Event::FilesOperated {
+                request,
+                done,
+                failed,
+            } => self.files_operated(request, done, failed, effects),
+            Event::ReopenDocument { buffer } => self.languages.decide_again(buffer),
+            Event::ServerAnswered { request, answer } => self.answered(request, answer, effects),
+            Event::ServerEdit {
+                session,
+                token,
+                command,
+                edit,
+            } => self.server_edit(session, token, command, edit, effects),
+            Event::ServerQuestion {
+                session,
+                token,
+                text,
+                titles,
+            } => self.server_question(session, token, text, titles, effects),
+            Event::CodeLenses {
+                buffer,
+                server,
+                version,
+                lenses,
+            } => {
+                if let Some(open) = self.buffers.get(&buffer) {
+                    let text = &open.buffer;
+                    self.languages
+                        .report_lenses(buffer, text, server, version, lenses);
+                }
+            }
+            Event::InlayHints {
+                buffer,
+                server,
+                version,
+                hints,
+            } => {
+                if let Some(open) = self.buffers.get(&buffer) {
+                    let text = &open.buffer;
+                    self.languages
+                        .report_hints(buffer, text, server, version, hints);
+                }
+            }
+            Event::SemanticTokens {
+                buffer,
+                server,
+                version,
+                tokens,
+            } => {
+                if let Some(open) = self.buffers.get(&buffer) {
+                    let text = &open.buffer;
+                    self.languages
+                        .report_tokens(buffer, text, server, version, tokens);
+                }
+            }
+            Event::SignatureHelp { request, help } => self.signed(request, help, effects),
+            Event::Lens {
+                session,
+                window,
+                line,
+            } => self.input(session, Input::Lens(window, line), effects),
+            Event::Diagnostics {
+                buffer,
+                server,
+                version,
+                diagnostics,
+            } => {
+                if let Some(open) = self.buffers.get(&buffer) {
+                    let text = &open.buffer;
+                    self.languages
+                        .report(buffer, text, server, version, diagnostics);
+                }
+            }
             Event::FileWritten { request, result } => {
                 self.file_written(request, result, effects);
             }
@@ -1490,7 +2180,11 @@ impl Editor {
                     self.keep_copy(buffer, effects);
                 }
             }
-            Event::Paused => self.paused(),
+            Event::Paused => {
+                self.paused();
+                self.ask_hovers(effects);
+                self.ask_highlights(effects);
+            }
             Event::DirectoryChanged { path } => self.directory_changed(&path),
             Event::AutoSaved { request, result } => self.auto_saved(request, result, effects),
             Event::HistoryLoaded { result } => self.history_loaded(result, effects),
@@ -1546,6 +2240,19 @@ impl Editor {
                 number,
                 text,
             } => self.input(session, Input::Choose(number, text), effects),
+            Event::Tab {
+                session,
+                window,
+                buffer,
+                close,
+            } => {
+                let clicked = Input::Tab(window, buffer, close);
+                self.input(session, clicked, effects);
+            }
+            Event::SwitchWorkspace { session, workspace } => {
+                self.input(session, Input::Workspace(workspace), effects);
+            }
+            Event::RestoreWorkspaces { stored } => self.restore_workspaces(stored, effects),
             Event::Focus { session, window } => {
                 self.input(session, Input::Focus(window), effects);
             }
@@ -1578,6 +2285,7 @@ impl Editor {
                 }
             }
             Event::DeclarePasting { commands } => self.pasting.extend(commands),
+            Event::DeclareCompletionSources => self.scripts_complete_words = true,
             Event::ClipboardRead {
                 session,
                 request,
@@ -1587,24 +2295,45 @@ impl Editor {
                 session,
                 splits,
                 floats,
+                tabs,
                 clipboard,
             } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.clipboard = clipboard;
                     state.one_window = !splits;
                     state.floats = floats;
+                    // Arranging scrolls to the cursor, so only where lines change.
+                    let changed = std::mem::replace(&mut state.tab_lines, tabs) != tabs;
                     if !floats && state.floating().is_some() {
                         self.hide_popup(session);
+                    }
+                    if changed {
+                        self.arrange(session);
                     }
                 }
             }
             Event::Completed { request, result } => self.completed(request, result, effects),
+            Event::ServerPlaces { session, places } => {
+                self.show_places(session, places, effects);
+            }
+            Event::ProjectSymbols { request, symbols } => {
+                self.project_searched(request, symbols);
+            }
+            Event::ServerCompletions { request, answer } => {
+                self.server_completes(request, answer, effects);
+            }
+            Event::ServerExplained {
+                request,
+                documentation,
+                also,
+            } => self.explained(request, documentation, also),
             Event::TaskFinished {
                 session,
                 command,
                 name,
                 result,
             } => {
+                self.owe_status(session);
                 let Some(state) = self.sessions.get_mut(&session) else {
                     return;
                 };
@@ -1620,6 +2349,19 @@ impl Editor {
             Event::DeclareRules { changes } => {
                 for change in changes {
                     self.rules.apply(change);
+                }
+            }
+            Event::DeclareSegments { changes } => {
+                for change in changes {
+                    // What it read before is not what it reads now.
+                    for open in self.buffers.values_mut() {
+                        open.segments.remove(change.name());
+                    }
+                    crate::status::apply(&mut self.segments, change);
+                }
+                let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+                for session in sessions {
+                    self.owe_status(session);
                 }
             }
             Event::DeclareLocks { changes } => {
@@ -1671,6 +2413,15 @@ impl Editor {
                     }
                 }
             }
+            Event::Parsed {
+                request,
+                buffer,
+                tree,
+            } => {
+                if let Some(open) = self.buffers.get_mut(&buffer) {
+                    open.parsing.arrived(&open.buffer, request, tree);
+                }
+            }
             Event::Searched {
                 session,
                 request,
@@ -1686,12 +2437,20 @@ impl Editor {
                 self.notice = Some(text);
             }
             Event::Restyle { changes } => {
+                let tabbed = self.tab_lines_wanted();
                 let mut restyled = false;
                 for change in changes {
                     restyled |= self.style.apply(change);
                 }
                 if restyled {
                     effects.push(Effect::Restyled);
+                }
+                // A setting may give windows tab lines, or take them away.
+                if self.tab_lines_wanted() != tabbed {
+                    let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+                    for session in sessions {
+                        self.arrange(session);
+                    }
                 }
             }
             Event::Bind { bindings } => {
@@ -1740,14 +2499,28 @@ impl Editor {
         self.recorded = effects.len();
     }
 
-    /// Adds lines to the messages buffer, dropping the oldest beyond its limit. A
-    /// window whose cursor is at the end stays there.
+    /// Adds lines to the messages buffer.
     fn log_messages(&mut self, said: &[String], effects: &mut Vec<Effect>) {
-        let id = self.messages;
-        let open = self
-            .buffers
-            .get_mut(&id)
-            .expect("the messages buffer stays");
+        self.log_to(self.messages, said, effects);
+    }
+
+    /// Adds a line to what language servers have logged, which is a buffer from the
+    /// first one on.
+    fn log_of_server(&mut self, mut text: String, effects: &mut Vec<Effect>) {
+        text.truncate(text.floor_char_boundary(MESSAGE_BYTES));
+        let mut all = self.buffers.iter();
+        let found = all.find(|(_, open)| open.read_only && open.name == SERVER_LOG);
+        let id = match found {
+            Some((&id, _)) => id,
+            None => self.add_log(SERVER_LOG),
+        };
+        self.log_to(id, &[text], effects);
+    }
+
+    /// Adds lines to a log, dropping the oldest beyond its limit. A window whose
+    /// cursor is at the end stays there.
+    fn log_to(&mut self, id: BufferId, said: &[String], effects: &mut Vec<Effect>) {
+        let open = self.buffers.get_mut(&id).expect("the log is there");
         let buffer = &mut open.buffer;
         let end = buffer.text().len();
         // The windows showing the end of the messages, which go on doing so.
@@ -1795,6 +2568,21 @@ impl Editor {
         }
     }
 
+    /// Whether a key that nothing is bound to types its character: into a prompt,
+    /// or into a buffer whose `self-insert` is not off.
+    fn self_inserts(&self, session: SessionId) -> bool {
+        self.sessions.get(&session).is_none_or(|state| {
+            let open = self.buffers.get(&state.window.buffer);
+            state.prompt.is_some()
+                || open.is_none_or(|open| {
+                    let own = self.locals.of(open);
+                    let held = own.get(SELF_INSERT_SETTING).copied();
+                    let held = held.or_else(|| self.style.setting(SELF_INSERT_SETTING));
+                    !matches!(held, Some(&Setting::Bool(false)))
+                })
+        })
+    }
+
     /// Takes a session's input now, or after the script it is waiting for.
     fn input(&mut self, session: SessionId, input: Input, effects: &mut Vec<Effect>) {
         // So that nothing said before this input outlasts it in the message area.
@@ -1806,30 +2594,57 @@ impl Editor {
             state.waiting.push_back(input);
             return;
         }
+        // A character that came as text, as a dead key's does, is its key where
+        // keys are commands, so that it does not type.
+        let input = match input {
+            Input::Text(text) if state.search.is_none() && !self.self_inserts(session) => {
+                let mut characters = text.chars();
+                match (characters.next(), characters.next()) {
+                    (Some(c), None) => Input::Key(Key::new(KeyCode::Char(c))),
+                    _ => Input::Text(text),
+                }
+            }
+            other => other,
+        };
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         // What was said is over once the user goes on. A command still to run for an
         // earlier one is not the user going on, nor is a client opening the file it
         // was started with, which would hide what every new session is told.
         let kept = match &input {
-            Input::Next(..) | Input::Evaluate(..) => true,
+            Input::Next(..) | Input::Evaluate(..) | Input::Places(_) | Input::Question(..) => true,
             Input::OpenFile(_) => state.echo == self.notice,
             Input::Key(_)
+            | Input::Fed(_)
             | Input::Text(_)
             | Input::Invoke(_)
             | Input::Focus(_)
+            | Input::Tab(..)
+            | Input::Workspace(_)
+            | Input::Lens(..)
             | Input::Choose(..) => false,
         };
         if !kept {
             state.echo = None;
         }
         // The user, not the editor or a script, is doing something.
-        if !matches!(input, Input::Next(..) | Input::Evaluate(..)) {
+        if !matches!(
+            input,
+            Input::Next(..) | Input::Evaluate(..) | Input::Places(_) | Input::Question(..)
+        ) {
             state.hook_runs = 0;
             state.typed = true;
+            state.keys.replaying = matches!(input, Input::Fed(_));
+            if !state.keys.replaying {
+                state.fed = 0;
+            }
         }
         // A search takes typed text, and ends for anything else that is not its own.
         if state.search.is_some() {
             match &input {
-                Input::Key(_) => {}
+                // What a server says does not end a search, and is dropped for one.
+                Input::Key(_) | Input::Fed(_) | Input::Places(_) | Input::Question(..) => {}
                 Input::Text(text) => {
                     state.pending.clear();
                     self.search_for(session, text, effects);
@@ -1842,6 +2657,9 @@ impl Editor {
                 | Input::Evaluate(..)
                 | Input::OpenFile(_)
                 | Input::Focus(_)
+                | Input::Tab(..)
+                | Input::Workspace(_)
+                | Input::Lens(..)
                 | Input::Choose(..) => {
                     self.finish_search(session, effects);
                 }
@@ -1851,8 +2669,43 @@ impl Editor {
             return;
         };
         match input {
-            Input::Key(key) => self.key(session, key, effects),
+            Input::Key(key) => {
+                state.keys.count += 1;
+                state.keys.recent.push_back(key);
+                if state.keys.recent.len() > KEPT_KEYS {
+                    state.keys.recent.pop_front();
+                }
+                self.key(session, key, effects);
+            }
+            Input::Fed(key) => self.key(session, key, effects),
             Input::Focus(window) => self.focus_window(session, window),
+            Input::Places(places) => self.go_to_places(session, places, effects),
+            Input::Question(token, text, titles) => {
+                self.put_question(session, token, text, titles, effects);
+            }
+            Input::Lens(window, line) => {
+                self.focus_window(session, window);
+                // A prompt keeps the keyboard, and a window gone takes no click.
+                let state = self.sessions.get_mut(&session);
+                let there =
+                    |state: &&mut Session| state.window.id == window && state.prompt.is_none();
+                let Some(state) = state.filter(there) else {
+                    return;
+                };
+                state.menu = None;
+                state.pending.clear();
+                state.reading = None;
+                let line = [line.to_string()];
+                self.run(session, RUN_LENS, Asked::About(&line), effects);
+            }
+            Input::Tab(window, buffer, close) => {
+                self.click_tab(session, window, buffer, close, effects);
+            }
+            Input::Workspace(id) => {
+                // A question asked in one workspace is not left open over another.
+                self.close_prompt(session, effects);
+                self.switch_workspace(session, id, effects);
+            }
             Input::Choose(number, text) => {
                 // Against the input as it is, which may have changed while this
                 // waited.
@@ -1908,8 +2761,28 @@ impl Editor {
                 state.menu = None;
                 state.last = None;
                 state.argument = None;
-                self.open(session, path, false, None, effects);
+                self.open(session, path, (false, None, false), effects);
             }
+        }
+    }
+
+    /// Has keys taken next, as if typed, unless scripts have fed too many since the
+    /// user typed one: keys that feed themselves would never end.
+    fn feed(&mut self, session: SessionId, keys: Vec<Key>, effects: &mut Vec<Effect>) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        state.fed = state.fed.saturating_add(keys.len());
+        if state.fed > FED_KEYS {
+            state
+                .waiting
+                .retain(|input| !matches!(input, Input::Fed(_)));
+            let text = "Stopped replaying keys, which went on too long".to_owned();
+            effects.push(Effect::Message { session, text });
+            return;
+        }
+        for key in keys.into_iter().rev() {
+            state.waiting.push_front(Input::Fed(key));
         }
     }
 
@@ -2021,6 +2894,25 @@ impl Editor {
         }
     }
 
+    /// Brings the syntax trees of the buffers in sight up to their text, and asks
+    /// for them to be parsed again where it has changed.
+    fn settle_syntax(&mut self, effects: &mut Vec<Effect>) {
+        let windows = self.sessions.values().flat_map(Session::windows);
+        let shown: BTreeSet<BufferId> = windows.map(|window| window.buffer).collect();
+        for id in shown {
+            let Some(open) = self.buffers.get_mut(&id) else {
+                continue;
+            };
+            let language = grammar(&self.locals, &self.style, open);
+            let request = RequestId(self.next_request + 1);
+            let job = open.parsing.settle(&open.buffer, language, request, id);
+            if let Some(job) = job {
+                self.next_request += 1;
+                effects.push(Effect::Parse(Box::new(job)));
+            }
+        }
+    }
+
     /// Ends the searches of windows that have turned to other buffers, and brings the
     /// rest up to date with their text.
     fn settle_searches(&mut self, effects: &mut Vec<Effect>) {
@@ -2085,6 +2977,7 @@ impl Editor {
             },
         };
         let prompting = open.private;
+        let mut group = group;
         let ScriptOutcome {
             changes,
             selection,
@@ -2096,12 +2989,28 @@ impl Editor {
             edit_read_only,
         } = outcome;
         let allowed = edit_read_only && !prompting && buffer_id != log;
+        // Hooks that did no more than say something leave the window where it was
+        // scrolled to meanwhile.
+        let untouched =
+            self.in_hooks && changes.is_empty() && selection.is_none() && actions.is_empty();
         if open.read_only && !allowed && !changes.is_empty() {
             effects.push(Effect::Message {
                 session,
                 text: format!("{command} did nothing: {}", ApplyError::ReadOnly),
             });
             return;
+        }
+        // Whether the command opens an undo step to be held, or ends one.
+        let join = actions.iter().rev().find_map(|action| match action {
+            Action::JoinUndo(on) => Some(*on),
+            _ => None,
+        });
+        if join == Some(true) && state.joined.is_none_or(|(at, _)| at != buffer_id) {
+            group |= HELD;
+            state.joined = Some((buffer_id, group));
+        }
+        if join == Some(false) {
+            state.joined = None;
         }
         if !changes.is_empty() || selection.is_some() || mark.is_some() {
             // Changing the text ends selecting from the mark, unless the command
@@ -2169,23 +3078,35 @@ impl Editor {
         // The buffer may no longer be the one the window shows.
         // What needs the whole editor comes after the rest.
         let (mut shown, mut asked, mut opened, mut next) = (None, None, None, None);
+        let mut folding = None;
+        let mut revert = false;
         let mut at_line = None;
+        let mut question = None;
+        let mut signature = false;
+        let mut at_cursor = None;
+        let mut rewriting = None;
+        let mut preview = false;
         let mut evaluate = None;
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
         let mut watches = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
+        let mut tabbed = Vec::new();
+        let mut spaces = Vec::new();
         let mut matched = Vec::new();
         let (mut of_buffers, mut kept) = (Vec::new(), Vec::new());
         let mut target = None;
         let (mut choice, mut ending) = (None, None);
         let (mut matching_style, mut history_order) = (None, None);
         let mut preview_themes = false;
+        let mut searching = false;
         let mut forget = false;
         // Whether text has been killed or copied, for the clipboard to have.
         let mut copied = false;
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
+        // Minor modes of other buffers, and keys to be taken next.
+        let (mut modes_of, mut feed) = (Vec::new(), Vec::new());
         // Whether the buffer is to be saved after what runs before saving.
         let mut save_later = None;
         let mut refused = false;
@@ -2216,14 +3137,19 @@ impl Editor {
                     name,
                     text,
                     links,
+                    faces,
                     keep_lines,
                     line,
                 } => {
-                    texts.push((name, text, links, keep_lines, line));
+                    texts.push((name, text, (links, faces), keep_lines, line));
                     continue;
                 }
                 Action::Watch { name, paths } => {
                     watches.push((name, paths));
+                    continue;
+                }
+                Action::SetSegment { name, text } => {
+                    open.set_segment(&name, &text);
                     continue;
                 }
                 Action::SetReadOnly(on) => {
@@ -2243,6 +3169,60 @@ impl Editor {
                     windows.push(action);
                     continue;
                 }
+                Action::Tab(action) => {
+                    tabbed.push(action);
+                    continue;
+                }
+                Action::Workspace(action) => {
+                    spaces.push(action);
+                    continue;
+                }
+                Action::ShowSignature => {
+                    signature = true;
+                    continue;
+                }
+                Action::ShowAtCursor(source) => {
+                    at_cursor = Some(source);
+                    continue;
+                }
+                action @ (Action::Rename { .. } | Action::Format) => {
+                    rewriting = Some(action);
+                    continue;
+                }
+                Action::RunAction { key } => {
+                    let job = DocumentJob::RunAction {
+                        session,
+                        buffer: buffer_id,
+                        key,
+                    };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::AnswerServer { token, title } => {
+                    let title = Some(title);
+                    let job = DocumentJob::Chosen { token, title };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::AskWaiting => {
+                    let job = DocumentJob::Waiting { session };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::RunLens { key } => {
+                    let job = DocumentJob::RunLens {
+                        session,
+                        buffer: buffer_id,
+                        key,
+                    };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::RestartServers => {
+                    let job = DocumentJob::Restart { buffer: buffer_id };
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
                 Action::Matched(rules) => {
                     matched = rules;
                     continue;
@@ -2251,8 +3231,8 @@ impl Editor {
                     menu = Some(shown);
                     continue;
                 }
-                Action::ReadKey(command) => {
-                    reading = Some(command);
+                Action::ReadKey(command, one) => {
+                    reading = Some((command, one));
                     continue;
                 }
                 Action::SetMajorMode(mode) => {
@@ -2272,6 +3252,15 @@ impl Editor {
                     }
                     continue;
                 }
+                Action::SetMinorModeOf { buffer, name, on } => {
+                    modes_of.push((buffer, name, on));
+                    continue;
+                }
+                Action::FeedKeys(keys) => {
+                    feed.extend(keys);
+                    continue;
+                }
+                Action::JoinUndo(_) => continue,
                 Action::SetMinorMode { name, on } => {
                     let set = match prompting {
                         true => Err("a prompt has no modes".to_owned()),
@@ -2297,8 +3286,24 @@ impl Editor {
                     opened = Some(path);
                     continue;
                 }
+                Action::Revert => {
+                    revert = true;
+                    continue;
+                }
+                Action::Preview => {
+                    preview = true;
+                    continue;
+                }
                 Action::ShowAtLine(line) => {
-                    at_line = Some(line);
+                    at_line = Some((line, 0));
+                    continue;
+                }
+                Action::ShowAtPlace { line, column } => {
+                    at_line = Some((line, column));
+                    continue;
+                }
+                Action::AskServer { query, then } => {
+                    question = Some((query, then));
                     continue;
                 }
                 Action::Run(name) => {
@@ -2340,6 +3345,15 @@ impl Editor {
                     cursor_row = Some(row);
                     continue;
                 }
+                Action::Fold(folds) => {
+                    if prompting || window.buffer != buffer_id {
+                        let text = format!("{command} cannot fold this buffer");
+                        effects.push(Effect::Message { session, text });
+                    } else {
+                        folding = Some(folds);
+                    }
+                    continue;
+                }
                 Action::SelectCandidate(chosen) => {
                     choice = Some(chosen);
                     continue;
@@ -2358,6 +3372,10 @@ impl Editor {
                 }
                 Action::SetHistoryOrder(recent) => {
                     history_order = Some(recent);
+                    continue;
+                }
+                Action::PromptSearch => {
+                    searching = true;
                     continue;
                 }
                 Action::PreviewThemes => {
@@ -2379,10 +3397,18 @@ impl Editor {
                 action => action,
             };
             let margin = scroll_margin(&self.locals, &self.style, open, window.rows);
-            let wrap = wrap_columns(&self.locals, &self.style, open, window.columns);
+            let (wrap, hidden) = rows_of(&self.locals, &self.style, open, window);
+            let indent_unit = indent_unit(&self.locals, &self.style, open);
+            let (pairs, smart_indent) = typing_help(&self.locals, &self.style, open);
+            let tab_width = tab_width(&self.locals, &self.style, open);
             let mut context = Context {
+                indent_unit,
+                tab_width,
+                pairs,
+                smart_indent,
                 margin,
                 wrap,
+                hidden,
                 session,
                 author: Author::User(state.user),
                 command: &command,
@@ -2395,6 +3421,7 @@ impl Editor {
                 files: false,
                 home: None,
                 then: None,
+                chosen: None,
                 before_save: self.modes.is_hooked(BEFORE_SAVE_HOOK) && !self.in_hooks,
                 previous_goal: None,
                 argument,
@@ -2419,25 +3446,45 @@ impl Editor {
                 Action::Show(_)
                 | Action::Prompt(_)
                 | Action::Open(_)
+                | Action::Revert
                 | Action::ShowAtLine(_)
+                | Action::ShowAtPlace { .. }
+                | Action::AskServer { .. }
                 | Action::Run(_)
                 | Action::Evaluate(_)
                 | Action::SetText { .. }
                 | Action::ShowPrevious
                 | Action::Window(_)
+                | Action::Tab(_)
+                | Action::Workspace(_)
+                | Action::RestartServers
+                | Action::RunLens { .. }
+                | Action::AnswerServer { .. }
+                | Action::AskWaiting
+                | Action::Rename { .. }
+                | Action::Format
+                | Action::RunAction { .. }
+                | Action::ShowSignature
+                | Action::ShowAtCursor(_)
+                | Action::Preview
                 | Action::Matched(_)
-                | Action::ReadKey(_)
+                | Action::ReadKey(..)
                 | Action::Menu(_)
                 | Action::SetMajorMode(_)
                 | Action::SetReadOnly(_)
+                | Action::SetSegment { .. }
                 | Action::Watch { .. }
                 | Action::SetMinorMode { .. }
+                | Action::SetMinorModeOf { .. }
+                | Action::FeedKeys(_)
+                | Action::JoinUndo(_)
                 | Action::WriteTo { .. }
                 | Action::Kill { .. }
                 | Action::Copy(_)
                 | Action::Yanked(_)
                 | Action::Recentered(_)
                 | Action::ShowCursorAt(_)
+                | Action::Fold(_)
                 | Action::SaveBuffer(_)
                 | Action::KillBuffer { .. }
                 | Action::PromptData(_)
@@ -2447,6 +3494,7 @@ impl Editor {
                 | Action::SetMatching(_)
                 | Action::SetHistoryOrder(_)
                 | Action::PreviewThemes
+                | Action::PromptSearch
                 | Action::ForgetHistory
                 | Action::Remember { .. }
                 | Action::SaveDefaults { .. } => unreachable!("taken above"),
@@ -2457,6 +3505,20 @@ impl Editor {
             if let Some(Then::Save { overwrite }) = context.then.take() {
                 save_later = Some(save_later.unwrap_or(false) || overwrite);
             }
+        }
+        for (buffer, name, on) in modes_of {
+            let Some(open) = self.buffers.get_mut(&buffer) else {
+                continue;
+            };
+            match self.modes.set_minor(&mut open.modes, &name, Some(on)) {
+                Ok(Some(true)) => open.came_into(&name),
+                Ok(Some(false)) => open.left_mode(&name),
+                Ok(None) => {}
+                Err(text) => effects.push(Effect::Message { session, text }),
+            }
+        }
+        if !feed.is_empty() {
+            self.feed(session, feed, effects);
         }
         if forget {
             self.forget_history(effects);
@@ -2485,6 +3547,10 @@ impl Editor {
                 _ => unreachable!("only these are kept for here"),
             }
         }
+        // After the command's own edits.
+        if revert {
+            self.revert_file(session, buffer_id, effects);
+        }
         if copied {
             self.offer_clipboard(session, effects);
         }
@@ -2505,8 +3571,8 @@ impl Editor {
             state.menu = menu;
             state.pending.clear();
         }
-        for (name, text, links, keep_lines, line) in texts {
-            if let Err(text) = self.set_text(&name, &text, links, keep_lines, line, effects) {
+        for (name, text, marks, keep_lines, line) in texts {
+            if let Err(text) = self.set_text(&name, &text, marks, keep_lines, line, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }
@@ -2523,9 +3589,16 @@ impl Editor {
         if elsewhere {
             windows.retain(|&action| action != WindowAction::UseOther);
         }
+        // What follows is done in the workspace the command goes to.
+        for action in spaces {
+            self.change_workspaces(session, action, effects);
+        }
         // Before showing anything, which is to be in the window they leave focused.
         for action in windows {
             self.change_windows(session, action, effects);
+        }
+        for action in tabbed {
+            self.change_tabs(session, action, effects);
         }
         if back {
             self.show_previous(session);
@@ -2540,7 +3613,7 @@ impl Editor {
                         background: running_in_background,
                         ..Showing::default()
                     };
-                    if self.display(session, id, how) {
+                    if self.display(session, id, how, effects) {
                         let text = format!("{name} is ready: C-x b shows it");
                         effects.push(Effect::Message { session, text });
                     }
@@ -2557,11 +3630,25 @@ impl Editor {
         if let Some(path) = opened {
             let path = PathBuf::from(path);
             if path.is_absolute() {
-                self.open(session, path, elsewhere, at_line, effects);
+                self.open(session, path, (elsewhere, at_line, preview), effects);
             } else {
                 let text = format!("{} is not an absolute path", path.display());
                 effects.push(Effect::Message { session, text });
             }
+        }
+        // Once the cursor is where the command leaves it.
+        if let Some((query, then)) = question {
+            self.ask_server(session, buffer_id, query, then, argument, effects);
+        }
+        if signature {
+            self.ask_signature_now(session, effects);
+        }
+        if let Some(source) = at_cursor {
+            self.show_at_cursor(session, &source);
+        }
+        if let Some(action) = rewriting {
+            let command = command.clone();
+            self.ask_rewrite(session, buffer_id, command, action, effects);
         }
         // For the prompt the command asks, or else the one it runs in.
         if matching_style.is_some() || history_order.is_some() || preview_themes {
@@ -2590,13 +3677,26 @@ impl Editor {
                         prompt.chosen_style = matching_style.clone();
                         prompt.chosen_recent = history_order;
                         prompt.themes = preview_themes;
+                        let listed = prompt.candidates.len();
+                        let search = ProjectSearch::new(buffer_id, listed);
+                        prompt.search = searching.then_some(search);
                     }
                 }
                 Err(text) => effects.push(Effect::Message { session, text }),
             }
         }
+        // After the edits, whose lines these are.
+        if let Some(folds) = folding
+            && self
+                .sessions
+                .get(&session)
+                .is_some_and(|state| state.window.buffer == buffer_id)
+        {
+            self.set_folds(session, &folds);
+        }
         match cursor_row {
             Some(row) => self.show_cursor_at(session, row),
+            None if untouched => {}
             None => self.follow(session),
         }
         if let Some((path, ask)) = target {
@@ -2683,7 +3783,7 @@ impl Editor {
         }
     }
 
-    fn start(&mut self, session: SessionId, user: u64) {
+    fn start(&mut self, session: SessionId, user: u64, effects: &mut Vec<Effect>) {
         if self.sessions.contains_key(&session) {
             return;
         }
@@ -2699,8 +3799,13 @@ impl Editor {
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
+            snippet: None,
             rings: BTreeMap::new(),
+            folds: BTreeMap::new(),
             previous: Vec::new(),
+            tabs: Vec::new(),
+            preview: None,
+            tab_line: false,
             made: None,
         };
         self.next_view += 3;
@@ -2716,9 +3821,14 @@ impl Editor {
             Session {
                 user,
                 layout: Layout::Window(window.id),
+                workspace: self.last_workspace,
+                awaited: BTreeMap::new(),
                 panels: BTreeMap::new(),
                 popups: popups::Popups::default(),
                 floats: true,
+                tab_lines: false,
+                preview: false,
+                previewing: None,
                 others: Vec::new(),
                 height: DEFAULT_ROWS,
                 one_window: false,
@@ -2734,12 +3844,20 @@ impl Editor {
                 later: Vec::new(),
                 shown_buffer: self.scratch,
                 hook_runs: 0,
+                completing: completion::Completer::default(),
+                hover: hover::Hovered::default(),
                 cursor_seen: None,
                 typed: false,
                 clipboard: false,
                 pasting: None,
                 pasted: false,
+                listing: None,
                 typing: None,
+                keys: KeyLog::default(),
+                fed: 0,
+                joined: None,
+                signing: signature::Signing::default(),
+                formatting: None,
                 running: None,
                 finding: None,
                 waiting: VecDeque::new(),
@@ -2753,12 +3871,22 @@ impl Editor {
                 last: None,
             },
         );
+        // As the workspace was last left, if it has been.
+        if self.workspace_left(self.last_workspace) {
+            self.enter_workspace(session, self.last_workspace, effects);
+        }
         self.owe_session(session, DueHook::plain(SESSION_STARTED_HOOK));
+        self.owe_status(session);
     }
 
     fn end(&mut self, session: SessionId, effects: &mut Vec<Effect>) {
+        self.end_signature(session, effects);
+        self.end_completion(session, effects);
+        self.end_rewrites(session, effects);
         self.close_prompt(session, effects);
         self.end_search(session, effects);
+        self.settle_workspace(session);
+        self.leave_workspace(session);
         let Some(state) = self.sessions.remove(&session) else {
             return;
         };
@@ -2811,8 +3939,13 @@ impl Editor {
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
+            snippet: None,
             rings: BTreeMap::new(),
+            folds: BTreeMap::new(),
             previous: Vec::new(),
+            tabs: Vec::new(),
+            preview: None,
+            tab_line: false,
             made: None,
         };
         self.next_view += 3;
@@ -2851,6 +3984,7 @@ impl Editor {
                 writing: None,
                 doomed: None,
                 read_only: false,
+                parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
                 copy: RecoveryCopy::default(),
@@ -2860,7 +3994,10 @@ impl Editor {
                 due: Vec::new(),
                 seen: None,
                 links: Vec::new(),
+                faces: None,
                 watched: Vec::new(),
+                segments: BTreeMap::new(),
+                file_settings: Vec::new(),
                 changed: BTreeSet::new(),
             },
             window,
@@ -2876,6 +4013,7 @@ impl Editor {
             chosen_style: None,
             chosen_recent: None,
             themes: false,
+            search: None,
             recent: false,
             style: MatchStyle::default(),
             styled: None,
@@ -2892,6 +4030,10 @@ impl Editor {
         if let Some(request) = prompt.listing.and_then(|listing| listing.pending) {
             effects.push(Effect::CancelRead { request });
         }
+        if let Some((request, _)) = prompt.search.and_then(|search| search.asked) {
+            let job = DocumentJob::Forget { request };
+            effects.push(Effect::Document(Box::new(job)));
+        }
         if let Some(source) = prompt.source {
             effects.push(Effect::EndSource {
                 source: source.number,
@@ -2904,6 +4046,7 @@ impl Editor {
     /// Brings each prompt's candidates up to date with its input, asking for the
     /// directory a file prompt's input has come to name.
     fn refresh_prompts(&mut self, effects: &mut Vec<Effect>) {
+        self.search_projects(effects);
         let usual = self.usual();
         for state in self.sessions.values_mut() {
             let Some(prompt) = &mut state.prompt else {
@@ -2983,6 +4126,9 @@ impl Editor {
         result: Result<Vec<Candidate>, String>,
         effects: &mut Vec<Effect>,
     ) {
+        if self.scripts_complete(request, &result, effects) {
+            return;
+        }
         let usual = self.usual();
         let found = self.sessions.iter_mut().find_map(|(&session, state)| {
             let prompt = state.prompt.as_mut()?;
@@ -3057,6 +4203,9 @@ impl Editor {
         result: Result<Vec<DirEntry>, String>,
         effects: &mut Vec<Effect>,
     ) {
+        if self.listing_completes(request, &result, effects) {
+            return;
+        }
         let usual = self.usual();
         let found = self.sessions.iter_mut().find_map(|(&session, state)| {
             let prompt = state.prompt.as_mut()?;
@@ -3104,6 +4253,14 @@ impl Editor {
             self.search_command(session, op, effects);
             return;
         }
+        if let Then::Completion(op) = then {
+            self.completion_command(session, op, effects);
+            return;
+        }
+        if let Then::Changes { make } = then {
+            self.held_changes(session, make, effects);
+            return;
+        }
         // The same event may have changed the input since it was last matched.
         self.refresh_prompts(effects);
         let Some(state) = self.sessions.get_mut(&session) else {
@@ -3116,7 +4273,11 @@ impl Editor {
         let count = prompt.matches();
         let chosen = prompt.chosen();
         match then {
-            Then::Search(_) | Then::Argument(_) | Then::Save { .. } => {
+            Then::Search(_)
+            | Then::Argument(_)
+            | Then::Save { .. }
+            | Then::Completion(_)
+            | Then::Changes { .. } => {
                 unreachable!("taken before")
             }
             Then::Select(by) => {
@@ -3191,6 +4352,8 @@ impl Editor {
     /// Moves what a window shows as little as brings the cursor wholly into view, with
     /// the lines [`SCROLL_MARGIN_SETTING`] asks for around it, as far as the text goes.
     pub(crate) fn follow(&mut self, session: SessionId) {
+        // A cursor is never left out of sight.
+        self.reveal(session);
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
             return;
         };
@@ -3206,16 +4369,30 @@ impl Editor {
             .expect("a window's view is attached to its buffer")
             .primary()
             .head;
-        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
+        let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
+        // Rows written under the cursor's line are to be in view too.
+        let under = self.rows_under(session, window).len();
+        if let Some(columns) = columns {
             let text = buffer.text();
-            let wrapped = Rows { text, columns };
+            let wrapped = Rows {
+                text,
+                columns,
+                hidden: &hidden,
+                tab: tab_width(&self.locals, &self.style, open),
+            };
             let top = buffer
                 .selection(window.anchor)
                 .expect("a window's view is attached to its buffer");
             let top = wrapped.start(top.primary().head);
             let cursor = wrapped.start(head);
             // The same bounds as for whole lines below, in rows.
-            let below = wrapped.forward(cursor, margin).1;
+            let mut below = wrapped.forward(cursor, margin).1;
+            if under > 0 {
+                let parts = wrapped.of(text.line_of(cursor));
+                let rest = parts.iter().filter(|&&row| row > cursor).count();
+                // As far as leaves the cursor clear of the margin above.
+                below = below.max((rest + under).min(rows.saturating_sub(1 + margin)));
+            }
             let lowest = wrapped.back(cursor, rows.saturating_sub(1 + below));
             let highest = wrapped.back(cursor, margin);
             // On the first row too, which may be partly out of view.
@@ -3232,7 +4409,11 @@ impl Editor {
         if line <= first || line < first + margin {
             self.show_from(session, line.saturating_sub(margin));
         } else {
-            let top = ((line + margin).min(last) + 1).saturating_sub(rows);
+            let mut top = ((line + margin).min(last) + 1).saturating_sub(rows);
+            if under > 0 {
+                let clear = (line + 1 + under).saturating_sub(rows);
+                top = top.max(clear.min(line.saturating_sub(margin)));
+            }
             if top > first {
                 self.show_from(session, top);
             }
@@ -3253,9 +4434,16 @@ impl Editor {
             .head;
         let row = row.min(window.rows.saturating_sub(1));
         let open = &self.buffers[&window.buffer];
-        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
+        let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
+        if let Some(columns) = columns {
             let text = buffer.text();
-            let top = Rows { text, columns }.back(head, row);
+            let wrapped = Rows {
+                text,
+                columns,
+                hidden: &hidden,
+                tab: tab_width(&self.locals, &self.style, open),
+            };
+            let top = wrapped.back(head, row);
             self.show_at(session, top);
             return;
         }
@@ -3273,10 +4461,16 @@ impl Editor {
         let id = window.buffer;
         let open = &self.buffers[&id];
         let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
-        if let Some(columns) = wrap_columns(&self.locals, &self.style, open, window.columns) {
-            // Where lines are wrapped, it is rows that are moved by.
+        let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
+        if let Some(columns) = columns {
+            // Where lines are wrapped or folded, it is rows that are moved by.
             let text = open.buffer.text();
-            let wrapped = Rows { text, columns };
+            let wrapped = Rows {
+                text,
+                columns,
+                hidden: &hidden,
+                tab: tab_width(&self.locals, &self.style, open),
+            };
             let top = self.top_of(window).expect("a window shows an open buffer");
             let top = wrapped.start(top);
             let (to, whole) = if lines < 0 {
@@ -3346,10 +4540,19 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        // C-g always gets out of a sequence.
+        // C-g always gets out of a sequence, and puts a signature away, with what
+        // completion is still looking for. Candidates on show have the key bound.
         if key == quit_key() {
             state.pending.clear();
+            let shown = state.completing.shown();
+            self.end_signature(session, effects);
+            if !shown {
+                self.end_completion(session, effects);
+            }
         }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         if state.menu.is_some() && state.prompt.is_none() {
             self.menu_key(session, key, effects);
             return;
@@ -3360,6 +4563,13 @@ impl Editor {
                 session,
                 text: "Quit".to_owned(),
             });
+            return;
+        }
+        // One key as it is, though keys bound would go on after it.
+        if let Some((reader, _)) = state.reading.take_if(|(_, one)| *one) {
+            state.pending.clear();
+            state.invoked = Some(key);
+            self.tell_key(session, &reader, &[key], "", effects);
             return;
         }
         state.pending.push(key);
@@ -3400,6 +4610,23 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        // Where taking the chosen candidate would change nothing, the key that takes
+        // it does what it always does.
+        if state.completing.shown() {
+            let within = self.keymaps.get(COMPLETION_KEYS);
+            let found = within.map_or(Lookup::Unbound, |map| map.lookup(&state.pending));
+            let takes =
+                matches!(found, Lookup::Command(command) if command == commands::ACCEPT_CHOSEN);
+            if takes && self.completion_is_typed(session) {
+                self.end_completion(session, effects);
+            }
+        }
+        self.follow_snippet(session);
+        // Whether a key that nothing is bound to goes into the text.
+        let typing = self.self_inserts(session);
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         let open = self.buffers.get(&state.window.buffer);
         let found = keymaps_for(state, open, &self.keymaps, &self.keymap)
             .map(|map| map.lookup(&state.pending))
@@ -3410,7 +4637,7 @@ impl Editor {
             Lookup::Command(command) => {
                 let command = command.to_owned();
                 let keys = std::mem::take(&mut state.pending);
-                if let Some(reader) = state.reading.take() {
+                if let Some((reader, _)) = state.reading.take() {
                     self.tell_key(session, &reader, &keys, &command, effects);
                     return;
                 }
@@ -3418,14 +4645,14 @@ impl Editor {
             }
             Lookup::Unbound => {
                 let keys = std::mem::take(&mut state.pending);
-                if let Some(reader) = state.reading.take() {
+                if let Some((reader, _)) = state.reading.take() {
                     let typed = key.typed().filter(|_| keys.len() == 1);
                     let command = typed.map_or("", |_| SELF_INSERT);
                     self.tell_key(session, &reader, &keys, command, effects);
                     return;
                 }
                 match key.typed() {
-                    Some(c) if keys.len() == 1 => {
+                    Some(c) if keys.len() == 1 && typing => {
                         let mut buffer = [0; 4];
                         let text = c.encode_utf8(&mut buffer);
                         self.run(session, SELF_INSERT, Asked::Typed(text), effects);
@@ -3503,6 +4730,13 @@ impl Editor {
         if self.wait_for_clipboard(session, name, &asked, effects) {
             return;
         }
+        // What is taken is what is on show now. A command that is not one of
+        // completion's ends it; what runs unasked leaves it be.
+        let chosen = self.chosen_completion(session);
+        let unasked = matches!(asked, Asked::Hooks(_) | Asked::Task(_));
+        if !(unasked || self.registry.completing(name)) {
+            self.end_completion(session, effects);
+        }
         let (input, answer, data) = match asked {
             Asked::Nothing | Asked::Evaluate(_) | Asked::Hooks(_) => (None, None, &[][..]),
             Asked::Typed(text) => (Some(text), None, &[][..]),
@@ -3530,6 +4764,11 @@ impl Editor {
             (self.buffer_states(), self.window_states(session))
         } else {
             (Vec::new(), Vec::new())
+        };
+        let spaces = if script {
+            self.workspace_states(session)
+        } else {
+            Vec::new()
         };
         let called = script.then(|| self.hint(session)).flatten();
         let mut called = called.map(|(name, _)| name.to_owned());
@@ -3581,14 +4820,24 @@ impl Editor {
             }
         });
         state.typing = typing;
+        if typing.is_some() && !prompting {
+            state.signing.typed = input.and_then(|text| text.chars().next());
+            state.completing.typed = state.signing.typed;
+            state.formatting = state.signing.typed;
+        }
+        // A new line is typed too, though not as itself.
+        if !prompting && matches!(name, "newline" | "newline-and-indent") {
+            state.formatting = Some('\n');
+        }
         // One command is one undo step, however many changes it makes.
-        let group = typing.map_or_else(
-            || {
-                self.next_group += 1;
-                self.next_group
-            },
-            |typing| typing.group,
-        );
+        // A step a script holds open takes them all.
+        let held = state.joined.filter(|&(at, _)| at == buffer_id);
+        let group = held.map(|(_, group)| group);
+        let group = group.or_else(|| typing.map(|typing| typing.group));
+        let group = group.unwrap_or_else(|| {
+            self.next_group += 1;
+            self.next_group
+        });
         // Only a script is told of the other buffers and the commands.
         let (buffers, (commands, others)) = if script {
             let names = self.buffers.values().map(|open| open.name.clone());
@@ -3622,6 +4871,7 @@ impl Editor {
                 self.next_ticket += 1;
                 let ticket = Ticket(self.next_ticket);
                 let snapshot = open.buffer.snapshot();
+                let tree = open.current_tree();
                 state.running = Some(Running {
                     ticket,
                     command: name.to_owned(),
@@ -3644,6 +4894,7 @@ impl Editor {
                     path: open.path.clone(),
                     format: open.buffer.format(),
                     snapshot,
+                    tree,
                     selection: open
                         .buffer
                         .selection(window.view)
@@ -3652,6 +4903,7 @@ impl Editor {
                     buffers,
                     commands,
                     others,
+                    keys: state.keys.clone(),
                     keymaps: Arc::clone(&self.keymaps),
                     code: code.map(str::to_owned),
                     hooks,
@@ -3668,16 +4920,37 @@ impl Editor {
                     argument,
                     rows: window.rows,
                     windows,
+                    folds: window.folds_of(open),
                     locals: owned(self.locals.of(open)),
+                    workspaces: spaces,
+                    diagnostics: self
+                        .diagnostics(buffer_id)
+                        .into_iter()
+                        .map(Cow::into_owned)
+                        .collect(),
+                    lenses: self
+                        .lenses(buffer_id)
+                        .into_iter()
+                        .map(Cow::into_owned)
+                        .collect(),
+                    served: self.languages.is_document(buffer_id),
                 })));
                 return;
             }
         };
         let margin = scroll_margin(&self.locals, &self.style, open, window.rows);
-        let wrap = wrap_columns(&self.locals, &self.style, open, window.columns);
+        let (wrap, hidden) = rows_of(&self.locals, &self.style, open, window);
+        let indent_unit = indent_unit(&self.locals, &self.style, open);
+        let (pairs, smart_indent) = typing_help(&self.locals, &self.style, open);
+        let tab_width = tab_width(&self.locals, &self.style, open);
         let mut context = Context {
+            indent_unit,
+            tab_width,
+            pairs,
+            smart_indent,
             margin,
             wrap,
+            hidden,
             session,
             author: Author::User(state.user),
             command: name,
@@ -3690,6 +4963,7 @@ impl Editor {
             files,
             home,
             then: None,
+            chosen,
             before_save: self.modes.is_hooked(BEFORE_SAVE_HOOK) && !self.in_hooks,
             previous_goal,
             argument,
@@ -3730,22 +5004,25 @@ impl Editor {
 
     /// Opens a file for a session, and shows it where the display rules put it,
     /// `elsewhere` than in the window with the focus if that was asked.
+    /// `how` says whether to show it in another window, at which line, and with a
+    /// preview tab.
     fn open(
         &mut self,
         session: SessionId,
         path: PathBuf,
-        elsewhere: bool,
-        line: Option<usize>,
+        how: (bool, Option<(usize, usize)>, bool),
         effects: &mut Vec<Effect>,
     ) {
+        let (elsewhere, line, preview) = how;
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
         state.elsewhere = elsewhere;
         state.line = line;
+        state.preview = preview;
         if let Some(id) = self.buffer_of(&path) {
             self.forget_waiting(session);
-            self.display_opened(session, id);
+            self.display_opened(session, id, effects);
             return;
         }
         // Only the latest file a session asked for takes over its window.
@@ -3777,9 +5054,18 @@ impl Editor {
     /// path and, if it was asked for elsewhere than in the window with the focus,
     /// the word "other".
     fn directory_found(&mut self, request: RequestId, path: &Path, effects: &mut Vec<Effect>) {
+        // A file to revert to may have become a directory.
+        if let Some(reverting) = self.reverting.remove(&request) {
+            let error = format!("{} is a directory", path.display());
+            return self.reverted(reverting, Err(error), effects);
+        }
+        if self.rewrite_found_directory(request, path, effects) {
+            return;
+        }
         let Some(read) = self.reads.remove(&request) else {
             return;
         };
+        self.file_arrived(&read.path);
         for session in read.waiting {
             let Some(state) = self.sessions.get_mut(&session) else {
                 continue;
@@ -3803,6 +5089,12 @@ impl Editor {
         result: Result<Loaded, String>,
         effects: &mut Vec<Effect>,
     ) {
+        if let Some(reverting) = self.reverting.remove(&request) {
+            return self.reverted(reverting, result, effects);
+        }
+        let Some(result) = self.read_for_rewrite(request, result, effects) else {
+            return;
+        };
         let Some(read) = self.reads.remove(&request) else {
             return;
         };
@@ -3818,6 +5110,7 @@ impl Editor {
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(error) => {
+                self.file_arrived(&read.path);
                 for session in read.waiting {
                     effects.push(Effect::Message {
                         session,
@@ -3835,18 +5128,33 @@ impl Editor {
             self.reads.insert(request, read);
             return;
         }
+        // The file may be open under another spelling of its path.
+        if let Some(id) = self.buffer_of(&loaded.path) {
+            self.file_arrived(&read.path);
+            for session in read.waiting {
+                self.display_opened(session, id, effects);
+            }
+            return;
+        }
+        let (id, notes) = self.add_loaded(loaded, effects);
+        self.file_arrived(&read.path);
+        for session in read.waiting {
+            self.display_opened(session, id, effects);
+            for text in notes.clone() {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+    }
+
+    /// Makes a buffer of a file that has been read, and gives what is to be said
+    /// of it to whoever wanted it.
+    fn add_loaded(&mut self, loaded: Loaded, effects: &mut Vec<Effect>) -> (BufferId, Vec<String>) {
         let Loaded {
             path,
             file,
             recovery,
+            settings,
         } = loaded;
-        // The file may be open under another spelling of its path.
-        if let Some(id) = self.buffer_of(&path) {
-            for session in read.waiting {
-                self.display_opened(session, id);
-            }
-            return;
-        }
         let name = visit::file_name(&path);
         let (text, format, stamp, note) = match file {
             Some(file) => (file.text, file.format, Some(file.stamp), None),
@@ -3867,17 +5175,14 @@ impl Editor {
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.stamp = stamp;
         open.recovery = recovery;
+        open.file_settings = settings;
         open.owe(FILE_OPENED_HOOK.to_owned());
         effects.push(Effect::Opened {
             buffer: id,
             snapshot: self.buffers[&id].buffer.snapshot(),
         });
-        for session in read.waiting {
-            self.display_opened(session, id);
-            for text in note.map(str::to_owned).into_iter().chain(found.clone()) {
-                effects.push(Effect::Message { session, text });
-            }
-        }
+        let notes = note.map(str::to_owned).into_iter().chain(found);
+        (id, notes.collect())
     }
 
     fn buffer_of(&self, path: &Path) -> Option<BufferId> {
@@ -3931,6 +5236,12 @@ impl Editor {
                 format!("cannot write {}: {error}", path.display())
             }
         };
+        if written && !moved && self.languages.is_document(write.buffer) {
+            let job = DocumentJob::Saved {
+                buffer: write.buffer,
+            };
+            effects.push(Effect::Document(Box::new(job)));
+        }
         let told = effects.len();
         effects.push(Effect::Message {
             session: write.session,
@@ -4164,6 +5475,20 @@ impl Editor {
     }
 
     /// Adds a buffer under `name`, or `name<2>` and so on if that is taken.
+    /// Makes a buffer that only lines are added to.
+    fn add_log(&mut self, name: &str) -> BufferId {
+        let id = self.add_buffer(name, None, Text::new(), FileFormat::default());
+        let log = self.buffers.get_mut(&id).expect("just added");
+        log.read_only = true;
+        // Nothing in it is undone, so it keeps no history to speak of.
+        let limits = Limits {
+            undo: 1,
+            ..Limits::default()
+        };
+        log.buffer = Buffer::with_limits(Text::new(), FileFormat::default(), limits);
+        id
+    }
+
     fn add_buffer(
         &mut self,
         name: &str,
@@ -4184,6 +5509,7 @@ impl Editor {
                 writing: None,
                 doomed: None,
                 read_only: false,
+                parsing: Parsing::default(),
                 recovery: None,
                 recovered: false,
                 copy: RecoveryCopy::default(),
@@ -4193,7 +5519,10 @@ impl Editor {
                 due: Vec::new(),
                 seen: None,
                 links: Vec::new(),
+                faces: None,
                 watched: Vec::new(),
+                segments: BTreeMap::new(),
+                file_settings: Vec::new(),
                 changed: BTreeSet::new(),
             },
         );
@@ -4206,7 +5535,7 @@ impl Editor {
         &mut self,
         name: &str,
         text: &str,
-        links: Vec<Range<usize>>,
+        (links, faces): (Vec<Range<usize>>, markdown::Faces),
         keep_lines: bool,
         to: Option<usize>,
         effects: &mut Vec<Effect>,
@@ -4258,6 +5587,7 @@ impl Editor {
         report(id, applied, effects);
         buffer.mark_saved(&buffer.snapshot());
         open.links = links;
+        open.faces = Some((buffer.version(), faces));
         let buffer = &mut open.buffer;
         // Whoever looks at it starts at the top, or on the line they were on.
         let version = buffer.version();
@@ -4321,9 +5651,7 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
-        let midway = !state.pending.is_empty() || state.menu.is_some() || state.reading.is_some();
-        let asking = state.prompt.is_some() || state.search.is_some() || state.argument.is_some();
-        if state.blocked() || !state.waiting.is_empty() || midway || asking {
+        if !state.free() {
             return;
         }
         let Some((command, data)) = state.finished.pop_front() else {
@@ -4359,6 +5687,10 @@ impl Editor {
     /// leaves to run.
     fn note_changes(&mut self, session: SessionId) {
         self.note_typing(session);
+        let state = self.sessions.get(&session);
+        if state.is_some_and(|state| state.shown_buffer != state.window.buffer) {
+            self.owe_status(session);
+        }
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -4381,6 +5713,7 @@ impl Editor {
             state.prompt.is_some(),
             state.search.is_some(),
             state.argument.is_some(),
+            state.completing.shown(),
         ];
         for (at, mode) in INPUT_MODES.into_iter().enumerate() {
             if now[at] == state.inputs[at] {
@@ -4503,6 +5836,10 @@ fn keymaps_for<'a>(
     let adding = state.argument.is_some_and(Argument::is_open);
     let argument = adding.then(|| named.get(ARGUMENT_KEYS)).flatten();
     let prompt = state.prompt.as_ref().and(named.get(MINIBUFFER));
+    let offered = state.prompt.is_none() && state.completing.shown();
+    let completion = offered.then(|| named.get(COMPLETION_KEYS)).flatten();
+    let filling = state.prompt.is_none() && state.window.snippet.is_some();
+    let snippet = filling.then(|| named.get(SNIPPET_KEYS)).flatten();
     let modes = shown.filter(|_| state.prompt.is_none());
     let modes = modes
         .into_iter()
@@ -4511,6 +5848,8 @@ fn keymaps_for<'a>(
     argument
         .into_iter()
         .chain(prompt)
+        .chain(completion)
+        .chain(snippet)
         .chain(modes)
         .chain([global])
 }
@@ -4695,6 +6034,8 @@ fn start_write(
             to,
             held: Vec::new(),
             quiet: false,
+            asked: false,
+            held_back: None,
         },
     );
 }

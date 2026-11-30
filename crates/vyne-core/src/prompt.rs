@@ -9,7 +9,7 @@ use regex::RegexBuilder;
 
 use crate::argument::Argument;
 use crate::buffer::Version;
-use crate::editor::{OpenBuffer, RequestId, Window};
+use crate::editor::{OpenBuffer, ProjectSearch, RequestId, Window};
 use crate::scan::{NESTING, Syntax, has_capital};
 
 /// The keymap in effect while a prompt is open, above the global one.
@@ -144,6 +144,24 @@ pub struct Candidate {
     /// More about it, in lines, to show beside the list while it is selected. Empty
     /// without.
     pub preview: String,
+    /// Where in the buffer asked from the preview begins, if it is text of that
+    /// buffer, which is then shown in the colours of its syntax.
+    pub preview_at: Option<usize>,
+    /// A heading it is listed under, with the others that have the same. Empty
+    /// without.
+    pub group: String,
+    /// What it is narrowed to by, in a list that shows no headings: see
+    /// [`Prompt::narrowed`]. The heading serves if this is empty.
+    pub narrow: String,
+}
+
+impl Candidate {
+    fn narrows_to(&self, letter: char) -> bool {
+        let words = [&self.narrow, &self.group];
+        let word = words.into_iter().find(|word| !word.is_empty());
+        let first = word.and_then(|word| word.chars().next());
+        first.is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))
+    }
 }
 
 /// What a command run in a prompt is told of its candidates: those that matched the
@@ -344,6 +362,8 @@ pub struct Prompt {
     pub(crate) themes: bool,
     /// Whether `matching` lists them first.
     pub(crate) recent: bool,
+    /// The search of the project that adds candidates for the input, if one does.
+    pub(crate) search: Option<ProjectSearch>,
 }
 
 impl Prompt {
@@ -444,8 +464,10 @@ impl Prompt {
     pub fn is_loading(&self) -> bool {
         let listing = self.listing.as_ref();
         let source = self.source.as_ref();
+        let search = self.search.as_ref();
         listing.is_some_and(|listing| listing.pending.is_some())
             || source.is_some_and(|source| source.asked.is_some())
+            || search.is_some_and(|search| search.asked.is_some())
             || self.styled.as_ref().is_some_and(|own| own.asked.is_some())
     }
 
@@ -455,8 +477,11 @@ impl Prompt {
         let version = Some(self.open.buffer.version());
         let source = self.source.as_ref();
         let own = self.styled.as_ref();
+        let search = self.search.as_ref();
         source.is_some_and(|source| source.answered != version)
             || own.is_some_and(|own| own.answered != version)
+            // With nothing to take, what a search may find is waited for.
+            || self.matching.is_empty() && search.is_some_and(|one| one.asked.is_some())
     }
 
     /// What a style of a script's own is to be asked now, if anything: its name, what
@@ -466,16 +491,27 @@ impl Prompt {
         request: RequestId,
     ) -> Option<(String, String, Vec<String>)> {
         let version = self.open.buffer.version();
-        let query = self.query();
+        let mut query = self.query();
+        query.drain(..self.narrowed());
         let hidden = self.files && !query.starts_with('.');
+        let listed = self.own();
         let own = self.styled.as_mut()?;
         if own.asked.is_some() || own.answered == Some(version) {
             return None;
         }
         own.asked = Some((request, version));
-        let texts = self.candidates.iter().map(|candidate| &candidate.text);
+        let texts = self.candidates.iter().take(listed);
+        let texts = texts.map(|candidate| &candidate.text);
         let texts = texts.filter(|text| !(hidden && text.starts_with('.')));
         Some((own.name.to_string(), query, texts.cloned().collect()))
+    }
+
+    /// How many candidates, the first of them, are matched against the input. What a
+    /// search found has been matched by who found it.
+    fn own(&self) -> usize {
+        let all = self.candidates.len();
+        let search = self.search.as_ref();
+        search.map_or(all, |search| search.listed.min(all))
     }
 
     /// Whether a style was asked this and has yet to answer.
@@ -524,6 +560,26 @@ impl Prompt {
         }
     }
 
+    /// The letter the input narrows the list to, if it begins with one and a space
+    /// and some candidate's heading begins with that letter, and how many bytes of
+    /// the input that takes. A source is given all of the input instead.
+    fn narrowing(&self, query: &str) -> Option<(char, usize)> {
+        if self.source.is_some() {
+            return None;
+        }
+        let mut chars = query.chars();
+        let letter = chars.next().filter(|letter| letter.is_alphabetic())?;
+        let there =
+            chars.next() == Some(' ') && self.candidates.iter().any(|one| one.narrows_to(letter));
+        there.then_some((letter, letter.len_utf8() + 1))
+    }
+
+    /// How many bytes at the start of the input narrow the list, and are not matched
+    /// against candidates.
+    pub fn narrowed(&self) -> usize {
+        self.narrowing(&self.query()).map_or(0, |(_, taken)| taken)
+    }
+
     /// Finds the matching candidates again, as a command chose or else as is usual,
     /// and selects the first, or none in a file prompt whose input is a directory, so
     /// that accepting takes the directory itself. `answers` are those given to the
@@ -538,16 +594,20 @@ impl Prompt {
         if self.source.is_some() {
             self.styled = None;
             self.matching = (0..self.candidates.len()).collect();
-            self.put_recent_first(answers, None);
+            self.order(answers, None);
             return;
         }
-        let query = self.query();
+        let mut query = self.query();
+        let narrowed = self.narrowing(&query);
+        if let Some((_, taken)) = narrowed {
+            query.drain(..taken);
+        }
         match &self.style {
             &MatchStyle::Built(style) => {
                 self.styled = None;
                 // Hidden files are offered to whoever begins a name with a dot.
                 let hidden = self.files && !query.starts_with('.');
-                let offered = self.candidates.iter();
+                let offered = self.candidates.iter().take(self.own());
                 let offered = offered.map(|candidate| candidate.text.as_str());
                 self.matching = matching(style, &query, offered, hidden);
             }
@@ -570,7 +630,34 @@ impl Prompt {
                 self.matching = found.unwrap_or_default();
             }
         }
-        self.put_recent_first(answers, Some(&query));
+        let found = self.own()..self.candidates.len();
+        self.matching.extend(found);
+        if let Some((letter, _)) = narrowed {
+            let candidates = &self.candidates;
+            self.matching
+                .retain(|&index| candidates[index].narrows_to(letter));
+        }
+        self.order(answers, Some(&query));
+    }
+
+    /// Puts the matches in the order they are listed: those that were answers before
+    /// first if that is wanted, and then those under one heading together, the
+    /// headings as their first candidates were given.
+    fn order(&mut self, answers: &[String], query: Option<&str>) {
+        self.put_recent_first(answers, query);
+        let candidates = &self.candidates;
+        if candidates
+            .iter()
+            .all(|candidate| candidate.group.is_empty())
+        {
+            return;
+        }
+        let mut firsts = HashMap::new();
+        for (index, candidate) in candidates.iter().enumerate() {
+            firsts.entry(candidate.group.as_str()).or_insert(index);
+        }
+        let first = |&index: &usize| firsts[candidates[index].group.as_str()];
+        self.matching.sort_by_key(first);
     }
 
     /// If wanted, moves the candidates that were answers before ahead of the others,
@@ -603,6 +690,16 @@ impl Prompt {
         });
         self.matching = ordered;
     }
+}
+
+/// Which texts match an input in a style, by their places, the best first, as the
+/// candidates of a prompt do. For those who find a prompt's candidates themselves.
+pub fn match_texts<'a>(
+    style: Matching,
+    input: &str,
+    texts: impl Iterator<Item = &'a str>,
+) -> Vec<usize> {
+    matching(style, input, texts, false)
 }
 
 /// Which candidates match in a style, by their places. One that is the query itself,

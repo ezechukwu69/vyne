@@ -1,0 +1,48 @@
+# Status line
+
+How the status line works inside Vyne. What it does for the user is in
+[the user page](../site/status-line.md).
+
+## Where things are
+
+| Part | Holds |
+|---|---|
+| `vyne-script/src/status.scm` | `define-status-segment!` and the segments Vyne declares |
+| `vyne-core/src/status.rs` | The segments declared, in order |
+| `vyne-core` `OpenBuffer` | The text each segment was last given for a buffer |
+| `vyne-server/src/view.rs` | The segments sent with each window, `encoding` and `progress` |
+| `vyne-client/src/status.rs` | What the client writes itself, and fitting to the width |
+| `vyne-gui/src/app/panels.rs` | Drawing |
+
+## Values
+
+A segment's procedure runs as an entry of `status-hook`, one of the hooks that run beside
+typing ([decision 0013](../decisions/0013-hooks.md)). It ends in `Action::SetSegment`,
+the one action such a run may ask for; a command may ask for it too. The core keeps the
+text by buffer and name, so building a view runs no script. Declaring or removing a
+segment forgets what was kept under its name.
+
+The hook is owed to a session when it starts, when its buffer changes, when it pauses
+after doing something, when a task of its own ends and when segments are declared. It is
+a hook of its own, not an entry of `idle-hook`, so that a stuck segment turns off only
+the status line's procedures.
+
+Only the buffer a session is on is worked out. Another window keeps what was said when
+its buffer was last current.
+
+## Protocol
+
+`TextWindow.status` is a list of `Segment { name, text, right, priority }`, left out when
+empty. `progress` is the same in every window: the first of the pieces of work a
+language server says it is doing. `buffer`, `position` and `modes` are sent with no text, and the client writes them
+from the window, so that they are right with every key. A client sent no segments shows
+those three. Segments that read nothing are not sent.
+
+## Fitting
+
+`status::segments` in `vyne-client` takes the window's width in columns, which
+`Frontend::frame` shares out along splits. While the segments and two columns between
+each are wider than that, the one of the highest priority number (the later of equals)
+is cut to what fits, or dropped if fewer than four characters would be left. The width
+is an estimate: characters are counted, not measured, and the graphical client clips
+what still does not fit.

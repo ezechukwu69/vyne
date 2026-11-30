@@ -10,6 +10,18 @@ Editing can be tried in the [window](gui.md) or through the
 - Line endings and a byte order mark are kept. A file that mixes LF and CRLF is left
   exactly as it is.
 
+## Reverting
+
+`C-x x g` (`revert-buffer`) reads the buffer's file again and puts what it holds in
+place of the text: for a file another program has changed, or to drop your changes. With
+unsaved changes it asks first; `C-u C-x x g` does not ask. The cursor keeps its line
+and column.
+
+Reverting is an ordinary change: undo brings back what there was, as unsaved changes,
+and saving then writes it over the file. A file that is gone leaves the buffer as it is,
+as does a text that changes while the file is being read. Vyne does not notice by itself
+that a file has changed; it tells you when you [save](write-file.md) over one.
+
 ## Recovery
 
 While the server runs, it keeps a copy of each file's unsaved changes, made every five
@@ -49,6 +61,41 @@ people.
 
 Each cursor has its own mark, and keeps its own piece of what is killed: see
 [killing and yanking](killing.md).
+
+## Brackets and quotes in pairs
+
+Typing `(`, `[`, `{` or `"` adds the closing one after the cursor. Then:
+
+- Typing the closing one where it already stands goes over it. Typed first on a line
+  above one that is already there, with every bracket matched, it goes to that one
+  and takes the empty line with it (with `smart-indent` on).
+- `DEL` between the two, with nothing in them, takes both.
+- With text selected, or a region marked, the pair goes around it and it stays
+  selected.
+- No second one is added before a word, and no second quote after a letter, a digit,
+  `_`, a backslash or another such quote, so an apostrophe or a closing quote is typed
+  alone.
+
+The setting `auto-pairs` holds the pairs, each opening character followed by its
+closing one. Python, JavaScript, TypeScript, TSX and Shell add `''`; JavaScript,
+TypeScript, TSX, Shell and Markdown add a pair of backquotes. To change a mode's, or to
+turn pairs off:
+
+`(set-setting-for! (list 'mode 'rust-mode) 'auto-pairs "()[]{}")`, or
+`(set-setting! 'auto-pairs "")`.
+
+Pairs are not made in prompts, nor with an argument (`C-u 3 (` types three), nor by
+pasting. Brackets are counted as text, so one in a string or a comment counts too.
+
+## Reading Markdown
+
+In a Markdown file, `C-c C-p` (`markdown-preview`) shows the text formatted in another
+window, in the buffer `*markdown preview*`, and writes it again each time the file is
+saved. There is one preview: it follows the file it was last asked for.
+
+Headings, lists, quotations, emphasis, links, rules and code are formatted. Tables are
+shown as written, emphasis is found only within one line, and the file itself is shown
+as it is: nothing in it is hidden while you edit.
 
 ## Undo and redo
 

@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use crate::history::{default_defaults_file, default_history_file};
 use crate::recovery::{Recovery, default_recovery_directory};
 use crate::server::{Options, Server};
-use crate::socket::{claim, connect};
+use crate::socket::{claim, connect, default_socket};
+use crate::workspaces::default_workspaces_file;
 
 /// The exit code of a server program that finds another has its socket.
 pub const TAKEN: u8 = 3;
@@ -50,6 +51,9 @@ pub fn serve(socket: &Path) -> io::Result<()> {
         recovery,
         history: default_history_file(),
         defaults: default_defaults_file(),
+        // The server on the usual socket alone, so that a second one does not write
+        // over what it keeps.
+        workspaces: default_workspaces_file().filter(|_| socket == default_socket()),
         init: init_file(),
         home: directory("HOME"),
         quit_when_alone: true,

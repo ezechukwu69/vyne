@@ -118,6 +118,30 @@ fn entries(request: RequestId, names: &[&str]) -> Event {
 }
 
 #[test]
+fn a_letter_and_a_space_narrow_to_the_headings_that_begin_with_it() {
+    let mut e = asking();
+    let candidates = || {
+        let each = [("run", "function"), ("Ran", "struct"), ("a run", "")];
+        let each = each.map(|(text, group)| Candidate {
+            text: text.to_owned(),
+            group: group.to_owned(),
+            ..Default::default()
+        });
+        Candidates::Listed(each.to_vec())
+    };
+    ask(&mut e, A, candidates(), "");
+    typed(&mut e, A, "F ");
+    assert_eq!(shown(&e, A), ["run"]);
+    assert_eq!(prompt(&e, A).narrowed(), 2);
+    typed(&mut e, A, "ran");
+    assert!(shown(&e, A).is_empty());
+    // No heading begins with this one, so it is a word like any other.
+    ask(&mut e, B, candidates(), "a ");
+    assert_eq!(shown(&e, B), ["Ran", "a run"]);
+    assert_eq!(prompt(&e, B).narrowed(), 0);
+}
+
+#[test]
 fn input_goes_to_the_prompt_and_narrows_its_candidates() {
     let mut e = asking();
     typed(&mut e, A, "text");

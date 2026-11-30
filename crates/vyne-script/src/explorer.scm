@@ -324,6 +324,7 @@
         ;; Reading a pipe or a socket would never end.
         [(equal? (cadr row) "other") (message! cx "Not a file Vyne can open")]
         [else (use-other-window! cx)
+              (preview-tab! cx)
               ;; A link may lead to a directory, which is then shown as is usual.
               (%dired-wanted? cx)
               (open-file! cx (car row))]))))

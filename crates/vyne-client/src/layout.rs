@@ -4,16 +4,24 @@
 
 use std::ops::Range;
 
-use vyne_protocol::{Line, Position, TextWindow};
+use vyne_protocol::{Line, Note, Position, TextWindow, Value};
 
-/// How far apart tab stops are, in characters.
+/// How far apart tab stops are in a window that does not say.
 const TAB_WIDTH: usize = 8;
 
 /// Shows where part of a very long line was left out.
 const MORE: char = '…';
 
+/// Follows a line that others are folded away under.
+const FOLDED: &str = " ⋯";
+const FOLDED_FACE: &str = "comment";
+
 /// The face of selected text.
 pub const SELECTION: &str = "selection";
+/// The face of what is offered beside a line, which a click runs.
+pub const LENS: &str = "code-lens";
+/// The face of a diff's headings, which a click folds and unfolds.
+pub const HEADING: &str = "diff-heading";
 /// The face of the character under a cursor.
 pub const CURSOR: &str = "cursor";
 
@@ -33,6 +41,25 @@ pub struct Row {
     /// Where in the text the line's own spaces and tabs are shown, in order, and
     /// whether each is a tab.
     pub blanks: Vec<(usize, bool)>,
+    /// Where text that is no part of the buffer begins, if the row has any: a note
+    /// about its line.
+    pub note: Option<usize>,
+}
+
+/// The faces whose background goes on across the window where they cover a line.
+const LINE_FACES: [&str; 3] = ["diff-added", "diff-removed", "diff-heading"];
+
+impl Row {
+    /// The face to have behind all of the row, past its text too, if it has one.
+    pub fn filled(&self) -> Option<&str> {
+        let whole = |mark: &&Mark| {
+            mark.range.start == 0
+                && mark.range.end >= self.text.len()
+                && LINE_FACES.contains(&mark.face.as_str())
+        };
+        let found = self.marks.iter().rev().find(whole);
+        found.map(|mark| mark.face.as_str())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,10 +99,17 @@ struct Shown {
     /// Whether a further row of the line follows, which has the places after this
     /// part and the line break.
     goes_on: bool,
+    /// Whether the mark of folded lines follows the text.
+    folded: bool,
+    /// The stretches of `text` written within the line that are no part of it, in
+    /// order, each with its face.
+    within: Vec<(Range<usize>, String)>,
 }
 
 impl Shown {
-    fn new(line: &Line, goes_on: bool) -> Self {
+    /// A line with its tab stops `tab` columns apart, and the notes written within
+    /// it, those of a column in the order given.
+    fn new(line: &Line, goes_on: bool, tab: usize, notes: &[&Note]) -> Self {
         let mut text = String::new();
         // What came before a further row is on the rows above, not left out.
         if line.start > 0 && !line.continues {
@@ -84,14 +118,36 @@ impl Shown {
         let mut places = Vec::new();
         let mut blanks = Vec::new();
         let mut column = 0;
+        let mut within = Vec::new();
+        let mut notes: Vec<(u64, &str, &str)> = notes
+            .iter()
+            .filter_map(|note| {
+                let at = note.within.as_ref()?;
+                // One before this part of the line, or after it, is of another row.
+                let byte = at.column.checked_sub(line.start)?;
+                let after = u64::from(!goes_on && !line.cut);
+                let here = byte < line.text.len() as u64 + after;
+                here.then_some((byte, at.text.as_str(), note.face.as_str()))
+            })
+            .collect();
+        notes.sort_by_key(|&(byte, ..)| byte);
+        let mut notes = notes.into_iter().peekable();
+        let write = |said: &str, face: &str, text: &mut String| {
+            let start = text.len();
+            text.extend(said.chars().map(|c| if c.is_control() { ' ' } else { c }));
+            (start..text.len(), face.to_owned())
+        };
         for (byte, c) in line.text.char_indices() {
+            while let Some((_, said, face)) = notes.next_if(|&(at, ..)| at <= byte as u64) {
+                within.push(write(said, face, &mut text));
+            }
             places.push((byte, text.len()));
             if matches!(c, ' ' | '\t') {
                 blanks.push((text.len(), c == '\t'));
             }
             match c {
                 '\t' => {
-                    let width = TAB_WIDTH - column % TAB_WIDTH;
+                    let width = tab - column % tab;
                     text.extend(std::iter::repeat_n(' ', width));
                     column += width;
                     continue;
@@ -111,8 +167,15 @@ impl Shown {
             column += 1;
         }
         let end = text.len();
+        // What belongs after the last character: a cursor there stays before it.
+        for (_, said, face) in notes {
+            within.push(write(said, face, &mut text));
+        }
         if line.cut {
             text.push(MORE);
+        }
+        if line.folded > 0 {
+            text.push_str(FOLDED);
         }
         Self {
             text,
@@ -122,6 +185,8 @@ impl Shown {
             end,
             start: line.start,
             goes_on,
+            folded: line.folded > 0,
+            within,
         }
     }
 
@@ -157,7 +222,14 @@ impl Shown {
             .map(|&(_, shown)| shown)
             .find(|&shown| shown > start)
             .unwrap_or(self.end);
-        let end = if self.text[start..after].starts_with(' ') {
+        // Nor what is written between it and the next.
+        let mut written = self.within.iter().map(|(range, _)| range.start);
+        let after = written
+            .find(|&at| at >= start && at < after)
+            .unwrap_or(after);
+        // At the end of a folded line, it is on the space before the mark.
+        let end = if self.text[start..after].starts_with(' ') || (self.folded && start == self.end)
+        {
             start + 1
         } else {
             after
@@ -176,7 +248,13 @@ impl Shown {
             0
         };
         let end = if number == to.line {
-            self.at(to.column)
+            let end = self.at(to.column);
+            // A stretch that ends where something is written ends before that.
+            let before = self.within.iter().rev();
+            before.fold(end, |end, (range, _)| match range.end == end {
+                true => range.start,
+                false => end,
+            })
         } else {
             self.text.len()
         };
@@ -189,18 +267,48 @@ impl Shown {
     }
 }
 
+/// The lines sent of a window, each with the number of the line it is of.
+pub(crate) fn numbered(window: &TextWindow) -> impl Iterator<Item = (u64, &Line)> {
+    // The number the next line has if it is not a further row, and what is folded
+    // away before it.
+    let (mut next, mut folded) = (window.first_line, 0);
+    window.lines.iter().enumerate().map(move |(index, line)| {
+        // Further rows of a line have its number.
+        let number = match index > 0 && line.continues {
+            true => next - 1,
+            false => next + folded,
+        };
+        (next, folded) = (number + 1, line.folded);
+        (number, line)
+    })
+}
+
 /// The rows of a text window, in order.
 pub fn rows(window: &TextWindow) -> Vec<Row> {
-    let mut next = window.first_line;
-    let lines = window.lines.iter().enumerate();
-    lines
-        .map(|(index, line)| {
-            // Further rows of a line have its number.
-            let number = next - u64::from(index > 0 && line.continues);
-            next = number + 1;
+    let tab = match window.settings.get("tab-width") {
+        Some(&Value::Integer(apart)) => usize::try_from(apart.clamp(1, 16)).unwrap_or(TAB_WIDTH),
+        _ => TAB_WIDTH,
+    };
+    let rows = numbered(window)
+        .enumerate()
+        .map(|(index, (number, line))| {
             let goes_on = window.lines.get(index + 1);
             let goes_on = goes_on.is_some_and(|line| line.continues);
-            let shown = Shown::new(line, goes_on);
+            // A diff's heading says with its arrow that lines are folded under it: the
+            // mark of folds would stop its background short.
+            // The faces of a text the editor wrote come as font lock does.
+            let mut faces = window.font_lock.iter();
+            let heading = faces.any(|one| one.start.line == number && one.face == HEADING);
+            let turned = heading && line.folded > 0 && line.text.starts_with('▾');
+            let unmarked = turned.then(|| Line {
+                text: line.text.replacen('▾', "▸", 1),
+                folded: 0,
+                ..line.clone()
+            });
+            let from = window.notes.partition_point(|note| note.line < number);
+            let notes = window.notes[from..].iter();
+            let notes: Vec<&Note> = notes.take_while(|note| note.line == number).collect();
+            let shown = Shown::new(unmarked.as_ref().unwrap_or(line), goes_on, tab, &notes);
             let selected = window.selections.iter().filter_map(|selection| {
                 let (anchor, head) = (selection.anchor, selection.head);
                 let (from, to) = (anchor.min(head), anchor.max(head));
@@ -214,7 +322,19 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 .font_lock
                 .iter()
                 .filter_map(|locked| shown.mark(number, locked.start, locked.end, &locked.face));
-            let marks = locked.chain(selected).chain(highlighted).collect();
+            let folded = shown.folded.then(|| Mark {
+                range: shown.text.len() - FOLDED.len()..shown.text.len(),
+                face: FOLDED_FACE.to_owned(),
+                line_break: false,
+            });
+            let marks = folded.into_iter().chain(locked).chain(selected);
+            // Over the rest, so that it keeps its own face.
+            let written = shown.within.iter().map(|(range, face)| Mark {
+                range: range.clone(),
+                face: face.clone(),
+                line_break: false,
+            });
+            let marks: Vec<Mark> = marks.chain(highlighted).chain(written).collect();
             let current = window.cursor.line == number;
             // The primary cursor is the window's, which is sent even when the
             // selections past a limit are not.
@@ -240,9 +360,72 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                 marks,
                 cursors,
                 current,
+                note: None,
             }
         })
-        .collect()
+        .collect();
+    noted(rows, window)
+}
+
+/// Rows with the window's notes written among them, as far as the window is high.
+fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
+    if window.notes.is_empty() {
+        return rows;
+    }
+    // A server that says nothing of the height sends only what there is room for.
+    let most = match window.rows {
+        0 => usize::MAX,
+        high => high as usize + usize::from(window.offset > 0),
+    };
+    let mut all = Vec::with_capacity(rows.len() + window.notes.len());
+    let mut rows = rows.into_iter().peekable();
+    while let Some(mut row) = rows.next() {
+        let number = row.number;
+        if rows.peek().is_some_and(|next| next.number == number) {
+            all.push(row);
+            continue;
+        }
+        let from = window.notes.partition_point(|note| note.line < number);
+        let notes = window.notes[from..].iter();
+        let notes = notes.take_while(|note| note.line == number);
+        // Those written within the line are there already.
+        let notes = notes.filter(|note| note.within.is_none());
+        let mark = |range, face: &str| Mark {
+            range,
+            face: face.to_owned(),
+            line_break: false,
+        };
+        let mut below = Vec::new();
+        for note in notes {
+            let text: String = note
+                .text
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            if note.below {
+                below.push(Row {
+                    number,
+                    continues: true,
+                    blanks: Vec::new(),
+                    marks: vec![mark(0..text.len(), &note.face)],
+                    cursors: Vec::new(),
+                    current: false,
+                    note: Some(0),
+                    text,
+                });
+            } else {
+                row.note.get_or_insert(row.text.len());
+                row.text.push_str("  ");
+                let start = row.text.len();
+                row.text.push_str(&text);
+                row.marks.push(mark(start..row.text.len(), &note.face));
+            }
+        }
+        all.push(row);
+        all.extend(below);
+    }
+    all.truncate(most);
+    all
 }
 
 /// A row's text cut wherever its faces change, in order.
@@ -282,9 +465,48 @@ pub fn segments(row: &Row) -> Vec<Segment<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use vyne_protocol::{Highlight, Selected};
+    use vyne_protocol::{Highlight, Selected, Within};
 
     use super::*;
+
+    #[test]
+    fn a_row_is_filled_by_a_face_of_lines_over_all_of_it() {
+        let filled = |marks: &[(Range<usize>, &str)]| {
+            let mut window = window(0, &["abc"], at(0, 0));
+            window.highlights = marks
+                .iter()
+                .map(|(range, face)| Highlight {
+                    start: at(0, range.start as u64),
+                    end: at(0, range.end as u64),
+                    face: (*face).to_owned(),
+                })
+                .collect();
+            rows(&window)[0].filled().map(str::to_owned)
+        };
+        // Over the whole row, whatever else is in it.
+        let found = filled(&[(0..3, "diff-added"), (1..2, "string")]);
+        assert_eq!(found.as_deref(), Some("diff-added"));
+        // Not over a part, and not another face over all of it.
+        assert_eq!(filled(&[(1..3, "diff-added")]), None);
+        assert_eq!(filled(&[(0..3, SELECTION)]), None);
+    }
+
+    #[test]
+    fn the_arrow_of_a_diffs_heading_turns_while_it_is_folded() {
+        let shown = |folded, face: &str| {
+            let mut window = window(0, &["▾ a"], at(0, 0));
+            window.lines[0].folded = folded;
+            window.font_lock = vec![Highlight {
+                start: at(0, 0),
+                end: at(0, 5),
+                face: face.to_owned(),
+            }];
+            rows(&window)[0].text.clone()
+        };
+        assert_eq!(shown(2, HEADING), "▸ a");
+        assert_eq!(shown(0, HEADING), "▾ a");
+        assert_eq!(shown(2, "string"), "▾ a ⋯");
+    }
 
     fn line(text: &str) -> Line {
         Line {
@@ -292,6 +514,7 @@ mod tests {
             text: text.to_owned(),
             cut: false,
             continues: false,
+            folded: 0,
         }
     }
 
@@ -316,8 +539,13 @@ mod tests {
             offset: 0,
             highlights: Vec::new(),
             font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
             settings: Default::default(),
             modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
         }
     }
 
@@ -335,9 +563,79 @@ mod tests {
             start: 0,
             cut: false,
             continues: false,
+            folded: 0,
         };
         // The tab is shown as seven spaces, and is one blank.
-        assert_eq!(Shown::new(&line, false).blanks, [(1, true), (9, false)]);
+        assert_eq!(
+            Shown::new(&line, false, TAB_WIDTH, &[]).blanks,
+            [(1, true), (9, false)]
+        );
+    }
+
+    #[test]
+    fn notes_follow_their_lines_as_far_as_the_window_is_high() {
+        let mut shown = window(0, &["a", "b", "c"], at(1, 0));
+        shown.rows = 4;
+        let note = |line, text: &str, below| Note {
+            line,
+            text: text.to_owned(),
+            face: "diagnostic-error".to_owned(),
+            below,
+            within: None,
+        };
+        shown.notes = vec![
+            note(0, "ends", false),
+            note(1, "under", true),
+            note(1, "more", true),
+        ];
+        let found = rows(&shown);
+        let texts: Vec<&str> = found.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["a  ends", "b", "under", "more"]);
+        assert_eq!(found[0].note, Some(1));
+        assert_eq!(found[0].marks[0].range, 3..7);
+        assert!(found[2].continues && found[2].cursors.is_empty());
+        assert_eq!(found[2].number, 1);
+    }
+
+    #[test]
+    fn a_note_within_a_line_moves_what_comes_after_it() {
+        let mut shown = window(0, &["let a = b;"], at(0, 5));
+        let note = |column, text: &str| Note {
+            line: 0,
+            text: format!("end {text}"),
+            face: "inlay-hint".to_owned(),
+            below: false,
+            within: Some(Within {
+                column,
+                text: text.to_owned(),
+            }),
+        };
+        shown.notes = vec![note(5, ": u8"), note(10, " //")];
+        let found = rows(&shown);
+        assert_eq!(found[0].text, "let a: u8 = b; //");
+        // The cursor is on the character it is at, after what is written before it.
+        assert_eq!(found[0].cursors, [cursor(9..10)]);
+        let written = |mark: &Mark| mark.range.clone();
+        let hints: Vec<_> = found[0].marks.iter().map(written).collect();
+        assert_eq!(hints, [5..9, 14..17]);
+        // At the end it stays before what follows the line.
+        shown.cursor = at(0, 10);
+        assert_eq!(rows(&shown)[0].cursors, [cursor(14..14)]);
+        // The character before covers itself alone.
+        shown.cursor = at(0, 4);
+        assert_eq!(rows(&shown)[0].cursors, [cursor(4..5)]);
+    }
+
+    #[test]
+    fn a_folded_line_is_marked_and_what_follows_has_its_own_number() {
+        let mut shown = window(2, &["fn f() {", "}", "g"], at(2, 8));
+        shown.lines[0].folded = 5;
+        let found = rows(&shown);
+        let numbers: Vec<_> = found.iter().map(|row| row.number).collect();
+        assert_eq!(numbers, [2, 8, 9]);
+        assert_eq!(found[0].text, "fn f() { ⋯");
+        assert_eq!(found[0].cursors, [cursor(8..9)]);
+        assert!(found[1].cursors.is_empty());
     }
 
     #[test]
@@ -499,6 +797,7 @@ mod tests {
             text: "abc".to_owned(),
             cut: true,
             continues: false,
+            folded: 0,
         }];
         window.highlights = vec![Highlight {
             start: at(0, 50),
@@ -539,6 +838,7 @@ mod tests {
             ],
             cursors: vec![cursor(3..4)],
             current: true,
+            note: None,
         };
         let cut: Vec<_> = segments(&row)
             .into_iter()

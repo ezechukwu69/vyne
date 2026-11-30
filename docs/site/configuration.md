@@ -125,20 +125,54 @@ This changes every window of the server.
 | `indent-guides` | `0` | Columns between [lines through indentation](themes.md#blanks-and-indentation); 0 draws none |
 | `scroll-margin` | `0` | [Lines kept around the cursor](themes.md#scrolling) |
 | `wrap` | `#f` | Whether [long lines](themes.md#long-lines) go on to further rows |
+| `grammar` | `""` | The [grammar](syntax.md#choosing-a-buffers-grammar) a buffer is parsed by; set it by mode or pattern |
+| `grammar-directory` | `""` | Where [your own grammars](syntax.md#grammars-of-your-own) are built; empty is with Vyne's state |
+| `comment-string` | `""` | How [a comment is written](syntax.md#comments), such as `"// %s"`; set it by mode or pattern |
+| `indent-unit` | `"    "` | One step of [indentation](syntax.md#indentation): spaces or a tab; set it by mode or pattern |
+| `tab-width` | `8` | Columns between [tab stops](syntax.md#tabs-and-spaces), 1 to 16 |
+| `auto-pairs` | `"()[]{}\"\""` | The characters [typed in pairs](editing.md#brackets-and-quotes-in-pairs); set it by mode or pattern |
+| `smart-indent` | `#t` | Whether [lines are indented as you type](syntax.md#indentation), with a grammar or without |
+| `evil` | `#f` | Whether [Vim's way of editing](evil.md) is used; `evil-mode` switches it while Vyne runs |
+| `self-insert` | `#t` | Whether a key nothing is bound to types its character; Evil turns it off where keys are commands |
+| `project-markers` | `"Cargo.toml,package.json,go.mod,pyproject.toml,pubspec.yaml,.project"` | Files that make [a project's root](projects.md#which-project-a-file-is-in) where no version control does |
+| `project-state-directory` | `""` | Where [known projects](projects.md#where-it-is-kept) are kept; empty is with Vyne's state |
 | `window-padding` | `4` | Space above and left of the text, in pixels |
+| `margin-width` | `2` | Columns of [the margin](themes.md#the-margin) where signs are shown |
 | `title-bar` | `#t` | Whether [the window](gui.md#how-the-window-looks) has a title bar and its buttons |
 | `scrollbar` | `#f` | Whether a window [marks which lines it shows](gui.md#scrollbars-dividers-and-prompts) |
+| `tab-line` | `#t` | Whether each window has a [line of tabs](tabs.md) |
 | `prompt-position` | `'bottom` | Where [prompts are](gui.md#scrollbars-dividers-and-prompts): `'bottom` or `'top` |
 | `window-opacity` | `100` | How opaque the window is behind the text, in percent, from 20 |
 | `window-blur` | `#f` | Whether what shows through is blurred |
+| `window-limit` | `2` | How many windows [showing a buffer comes to](display-rules.md#how-many-windows) at most |
 | `window-width`, `window-height` | `0`, `0` | The size a window opens at, in pixels; 0 is the usual |
 | `which-key` | `#t` | Whether [the keys that can follow](which-key.md) are shown |
 | `which-key-delay` | `500` | How long after a prefix, in milliseconds |
-| `documentation-at-cursor` | `#t` | Whether [the function being typed](help.md#at-the-cursor) is described |
+| `documentation-at-cursor` | `#t` | Whether [what is at the cursor](help.md#at-the-cursor) is described |
 | `keep-server-running` | `#f` | Whether [the server stays](running.md#coming-back) when its last client leaves |
 | `directory-view` | `"dired"` | What opening a directory shows: a [listing](dired.md), `"dired"`, or the [explorer](explorer.md), `"explorer"` |
 | `explorer-follow` | `#t` | Whether [the explorer moves](explorer.md#staying-up-to-date) to the file you come to |
 | `save-history` | `#f` | Whether [answers to prompts are saved](prompts.md#saved-history) for the next run |
+| `language-servers` | `#t` | Whether [language servers](language-servers.md) run for the files they serve. A server may run a project's own code |
+| `symbol-highlights` | `#t` | Whether [the other uses of what is at the cursor](language-servers.md#other-uses-of-a-name) are marked |
+| `inlay-hints` | `#f` | Whether [types and argument names](language-servers.md#inlay-hints) are written in the text |
+| `code-lenses` | `#t` | Whether what a language server [offers beside lines](language-servers.md#code-lenses) is shown |
+| `format-on-type` | `#f` | Whether a language server [lays out what you type](language-servers.md#as-you-type) |
+| `signature-help` | `#t` | Whether [a function's signature](language-servers.md#signatures) is shown as its arguments are typed |
+| `completion` | `#t` | Whether [completions](completion.md) are offered as a word is typed |
+| `completion-characters` | `"_"` | What words [are made of](completion.md#what-a-word-is) beside letters and digits |
+| `semantic-highlighting` | `#t` | Whether text is [coloured by what a language server knows](language-servers.md#colours) of it |
+| `preview-server-changes` | `#f` | Whether [a server's changes are shown](language-servers.md#seeing-changes-first) before they are made |
+| `completion-documentation` | `#f` | Whether [what is said of the chosen completion](completion.md#documentation) is shown |
+| `read-only-libraries` | `#t` | Whether [a library's file you jump to](language-servers.md#libraries) is opened read-only |
+| `completion-icons` | `#t` | Whether [each completion has a symbol](completion.md#symbols) for what it is |
+| `inline-diagnostics` | `#t` | Whether what a language server says is [written in the text](language-servers.md#diagnostics) |
+| `inline-diagnostics-lines` | `"all"` | Which lines have it written: `"all"`, or `"current"` for the cursor's only |
+| `diagnostic-error-sign` | `"✖"` | The symbol [beside a line](language-servers.md#diagnostics) with an error; `""` shows none |
+| `diagnostic-warning-sign` | `"▲"` | The symbol beside a line with a warning |
+| `diagnostic-info-sign` | `"●"` | The symbol beside a line with a note |
+| `diagnostic-hint-sign` | `"·"` | The symbol beside a line with a hint |
+| `save-workspaces` | `#t` | Whether [workspaces](workspaces.md#between-runs), with their windows and files, are there again the next time Vyne runs |
 | `clipboard` | `#t` | Whether killing and yanking [reach the system's clipboard](killing.md#the-systems-clipboard) |
 
 Colours and the other sizes are in [themes and settings](themes.md).

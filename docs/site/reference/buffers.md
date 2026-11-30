@@ -100,6 +100,20 @@ Example:
 (or (buffer-path cx) "no file")
 ```
 
+## `buffer-read-only?`
+
+```scheme
+(buffer-read-only? cx id)
+```
+
+Return whether the text of the buffer of a number could not be changed by typing when the command began, or #f if it is not open.
+
+Example:
+
+```scheme
+(buffer-read-only? cx (buffer-id cx "*scratch*"))
+```
+
 ## `buffer-size`
 
 ```scheme
@@ -210,6 +224,20 @@ Example:
 
 ```scheme
 (display-buffer-function)
+```
+
+## `enclosing-pair`
+
+```scheme
+(enclosing-pair cx position open close)
+```
+
+Return the start and end of the smallest pair of brackets that holds a position, either bracket included, or #f if none does. Open and close are each one punctuation character. Brackets in strings and comments count too.
+
+Example:
+
+```scheme
+(enclosing-pair cx 0 "(" ")")
 ```
 
 ## `inhibit-read-only!`
@@ -380,6 +408,20 @@ Example:
 (refresh-buffer-text-at! cx "*list*" "one\ntwo" 1)
 ```
 
+## `refresh-markdown-text!`
+
+```scheme
+(refresh-markdown-text! cx name markdown)
+```
+
+As set-markdown-text!, keeping each cursor on its line.
+
+Example:
+
+```scheme
+(refresh-markdown-text! cx "*notes*" "# Notes")
+```
+
 ## `set-buffer-read-only!`
 
 ```scheme
@@ -408,6 +450,20 @@ Example:
 (begin (set-buffer-text! cx "*notes*" "Hello") (display-buffer cx "*notes*"))
 ```
 
+## `set-diff-text!`
+
+```scheme
+(set-diff-text! cx name file old new grammar context)
+```
+
+As set-buffer-text!, with how the text new differs from the text old: a heading that names file and counts the lines that come and go, then each changed part under a heading with the lines it shows, among as many unchanged lines on either side as context says. Each line has a mark in a gutter and its number in the old text and in the new, and is in the faces of diffs. grammar names the grammar both are coloured by, such as "rust", or is empty for none; a name that no grammar has is an error.
+
+Example:
+
+```scheme
+(begin (set-diff-text! cx "*diff*" "main.rs" "fn a() {}" "fn b() {}" "rust" 3) (display-buffer cx "*diff*"))
+```
+
 ## `set-display-buffer-function!`
 
 ```scheme
@@ -424,6 +480,20 @@ Example:
     (lambda (cx name)
       (message! cx name)
       (show cx name))))
+```
+
+## `set-markdown-text!`
+
+```scheme
+(set-markdown-text! cx name markdown)
+```
+
+As set-buffer-text!, with Markdown shown formatted: its marks are left out, headings, emphasis, links and code are drawn in faces, and a block of code is set in and coloured by the grammar of the language it names. What language servers write is understood, not all of Markdown.
+
+Example:
+
+```scheme
+(begin (set-markdown-text! cx "*notes*" "# Title\n\nSome `code`.") (display-buffer cx "*notes*"))
 ```
 
 ## `show-previous-buffer!`
@@ -452,4 +522,18 @@ Example:
 
 ```scheme
 (text-size cx "é")
+```
+
+## `word-boundary`
+
+```scheme
+(word-boundary cx position motion big)
+```
+
+Return where a motion over words goes from a position, as Vim counts words: runs of letters, digits and \_, runs of other marks, and empty lines. The motion is "next" for the start of the next word, "previous" for the start of this one or the one before, "end" for the last character of this word or the next, and "previous-end" for the last character of the one before. With big true, anything not blank is of one word.
+
+Example:
+
+```scheme
+(word-boundary cx 0 "next" #f)
 ```

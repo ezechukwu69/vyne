@@ -140,6 +140,7 @@ fn a_procedure_matches_what_a_command_shows() {
         ]
     );
     // It matches no other.
+    rule(&mut s, r#"(remove-display-rule! "help")"#);
     s.run("C-x 1 C-h b");
     assert_eq!(shown(&s), [window("*help*", 20, true)]);
 }
@@ -167,6 +168,7 @@ fn where_a_rule_cannot_be_followed_the_next_place_or_this_window_serves() {
         session: A,
         splits: false,
         floats: false,
+        tabs: false,
         clipboard: false,
     });
     rule(&mut s, HELP_BELOW);
@@ -192,6 +194,7 @@ fn later_rules_come_first_and_a_rule_replaced_keeps_its_place() {
     rule(
         &mut s,
         r#"(remove-display-rule! "help")
+           (remove-display-rule! "messages")
            (display-rule! "default" (list "any") (list "other-window") #f #f)"#,
     );
     s.run("C-x 1 C-h e");
@@ -217,6 +220,7 @@ fn a_rule_can_match_a_mode() {
 fn another_window_is_another_whatever_the_rule_says() {
     // Vyne's own rule keeps to this window: asked for another, one is made.
     let mut s = server(20);
+    rule(&mut s, r#"(remove-display-rule! "messages")"#);
     s.run("C-x 4 b * m e s s a g e s * M-RET");
     assert_eq!(
         shown(&s),
@@ -252,6 +256,7 @@ fn another_window_is_another_whatever_the_rule_says() {
     s.send(Event::FileRead {
         request: request.expect("the file is asked for"),
         result: Ok(Loaded {
+            settings: Vec::new(),
             path: "/b".into(),
             recovery: None,
             file: None,
@@ -292,8 +297,61 @@ fn a_rule_that_makes_no_sense_is_refused() {
     ] {
         assert!(s.eval(wrong).is_err(), "{wrong}");
     }
-    // Only Vyne's own three.
-    assert_eq!(s.editor.display_rules().iter().count(), 3);
+    // Only Vyne's own.
+    assert_eq!(s.editor.display_rules().iter().count(), 11);
+}
+
+#[test]
+fn buffers_come_to_two_windows_and_the_first_is_left_to_the_user() {
+    let mut s = server(20);
+    rule(
+        &mut s,
+        r#"(display-rule! "help" (list "name" "*help*") (list "split-right") #f #t)"#,
+    );
+    s.open(A, "/a", "");
+    // Help is to be beside the file, with the keyboard.
+    s.run("C-h b");
+    assert_eq!(
+        shown(&s),
+        [window("a", 20, false), window("*help*", 20, true)]
+    );
+    // At two windows, one meant to be below takes the right one.
+    rule(
+        &mut s,
+        r#"(display-rule! "logs" (list "pattern" "\\.log$")
+             (list "split-below" "popup-bottom") #f #f)"#,
+    );
+    s.run("C-x o");
+    s.open(A, "/b.log", "");
+    assert_eq!(
+        shown(&s),
+        [window("a", 20, true), window("b.log", 20, false)]
+    );
+    // From there, neither window may be taken without the keyboard: it floats.
+    s.run("C-x o");
+    s.open(A, "/c.log", "");
+    assert_eq!(
+        shown(&s)[..2].iter().map(|w| &w.0).collect::<Vec<_>>(),
+        ["a", "b.log"]
+    );
+    assert_eq!(shown(&s)[2].0, "c.log");
+    // One that takes the keyboard takes the window it is in.
+    s.run("C-g C-h b");
+    assert_eq!(
+        shown(&s),
+        [window("a", 20, false), window("*help*", 20, true)]
+    );
+    // Opening a file in the first window fills it, and splitting is not limited.
+    s.run("C-x o");
+    s.open(A, "/d", "");
+    assert_eq!(shown(&s)[0], window("d", 20, true));
+    s.run("C-x 3");
+    assert_eq!(shown(&s).len(), 3);
+    // More windows where more are allowed.
+    rule(&mut s, "(set-setting! 'window-limit 3)");
+    s.run("C-x 1 C-h b C-x o");
+    s.open(A, "/e.log", "");
+    assert_eq!(shown(&s).len(), 3, "{:?}", shown(&s));
 }
 
 /// A server of this many lines whose *help* is kept in a panel at an edge.
@@ -548,8 +606,111 @@ fn a_client_that_floats_nothing_has_the_popup_at_the_bottom() {
         session: A,
         splits: true,
         floats: false,
+        tabs: false,
         clipboard: false,
     });
     s.run("C-h b");
     assert_eq!(names(&s), ["*scratch*", "*help*"]);
+}
+
+/// The labels of the tabs of the window with the focus, the one shown in brackets and
+/// a preview marked.
+fn tabs(s: &Server) -> Vec<String> {
+    let window = s.editor.session(A).unwrap().window();
+    let tabs = s.editor.tabs(window).into_iter();
+    tabs.map(|tab| {
+        let preview = if tab.preview { "?" } else { "" };
+        match tab.active {
+            true => format!("[{}{preview}]", tab.label),
+            false => format!("{}{preview}", tab.label),
+        }
+    })
+    .collect()
+}
+
+#[test]
+fn a_window_has_a_tab_for_each_buffer_it_has_shown() {
+    let mut s = server(21);
+    for name in ["a", "b", "c"] {
+        s.open(A, &format!("/t/{name}"), name);
+    }
+    assert_eq!(tabs(&s), ["*scratch*", "a", "b", "[c]"]);
+    s.run("C-<prior> C-x w b");
+    assert_eq!(tabs(&s), ["*scratch*", "[b]", "a", "c"]);
+    s.run("C-x w k");
+    assert_eq!(tabs(&s), ["*scratch*", "[a]", "c"]);
+    // Going round, and the buffer taken off is still open.
+    s.run("C-u 2 C-<next>");
+    assert_eq!(tabs(&s), ["[*scratch*]", "a", "c"]);
+    s.run("C-x b b RET");
+    assert_eq!(tabs(&s), ["*scratch*", "a", "c", "[b]"]);
+    // A window split off has the same line, and a tab can go over to it.
+    s.run("C-x 3 C-x w o");
+    assert_eq!(tabs(&s), ["*scratch*", "a", "c", "[b]"]);
+    s.run("C-x o");
+    assert_eq!(tabs(&s), ["*scratch*", "a", "[c]"]);
+    // A click shows a tab's buffer, and takes the tab off.
+    let state = s.editor.session(A).unwrap();
+    let here = state.window().id;
+    let other = state.windows().find(|window| window.id != here).unwrap();
+    let (other, buffer) = (other.id, other.buffer);
+    for close in [false, true] {
+        s.send(Event::Tab {
+            session: A,
+            window: other,
+            buffer,
+            close,
+        });
+    }
+    assert!(
+        !tabs(&s).iter().any(|tab| tab.contains('b')),
+        "{:?}",
+        tabs(&s)
+    );
+}
+
+#[test]
+fn a_preview_gives_its_tab_to_the_next_until_it_is_typed_in_or_kept() {
+    let mut s = server(21);
+    s.eval(
+        r#"(define-command "peek" "test" "Look." "C-t"
+             (lambda (cx)
+               (preview-tab! cx)
+               (open-file! cx (string-append "/t/" (number->string (prefix-argument cx))))))
+           (bind-key "C-t" "peek")"#,
+    )
+    .unwrap();
+    let peek = |s: &mut Server, name: &str| {
+        s.run(&format!("C-u {name} C-t"));
+        loaded_file(s, &format!("/t/{name}"));
+    };
+    peek(&mut s, "1");
+    peek(&mut s, "2");
+    assert_eq!(tabs(&s), ["*scratch*", "[2?]"]);
+    s.run("x");
+    assert_eq!(tabs(&s), ["*scratch*", "[2]"]);
+    peek(&mut s, "3");
+    s.run("C-x w RET");
+    peek(&mut s, "4");
+    assert_eq!(tabs(&s), ["*scratch*", "2", "3", "[4?]"]);
+}
+
+#[test]
+fn a_tab_line_takes_two_lines_of_a_window_that_has_one() {
+    let mut s = server(21);
+    s.send(Event::Drawing {
+        session: A,
+        splits: true,
+        floats: true,
+        tabs: true,
+        clipboard: false,
+    });
+    assert_eq!(shown(&s), [window("*scratch*", 19, true)]);
+    // A popup has none.
+    s.run("C-h e");
+    let state = s.editor.session(A).unwrap();
+    assert!(!state.window().tab_line && state.popup() == Some(state.window().id));
+    s.run("C-g");
+    s.eval("(set-setting! 'tab-line #f)").unwrap();
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
 }

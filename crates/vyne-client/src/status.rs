@@ -1,10 +1,9 @@
 //! The words of the lines below the text: the status line, the message area and the
 //! count of a prompt.
-//!
-//! The status line is a stand-in: the plan has Scheme lay it out (M18, M24), and
-//! the server describes none yet.
 
-use vyne_protocol::{Prompt, Search, TextWindow, View};
+use vyne_protocol::{Prompt, Search, Segment, TextWindow, View};
+
+use crate::layout::numbered;
 
 /// Text that stays on one line.
 pub fn one_line(text: &str) -> String {
@@ -30,11 +29,9 @@ fn words(text: impl Into<String>, face: &'static str) -> Words {
 /// that is not shown whole it cannot be known, and bytes are counted.
 pub fn position(window: &TextWindow) -> String {
     let cursor = window.cursor;
-    let column = cursor
-        .line
-        .checked_sub(window.first_line)
-        .and_then(|index| window.lines.get(usize::try_from(index).ok()?))
-        .filter(|line| line.start == 0)
+    let column = numbered(window)
+        .find(|&(number, line)| number == cursor.line && line.start == 0)
+        .map(|(_, line)| line)
         .and_then(|line| line.text.get(..usize::try_from(cursor.column).ok()?))
         .map_or(cursor.column, |before| before.chars().count() as u64);
     let mut shown = format!("{}:{}", cursor.line + 1, column + 1);
@@ -139,6 +136,88 @@ pub fn modes(window: &TextWindow) -> Option<String> {
     (!modes.is_empty()).then(|| modes.replace(['\r', '\n'], " "))
 }
 
+/// A segment of a status line as it is to be drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub text: String,
+    /// Whether it stands at the right end of the line.
+    pub right: bool,
+    /// Whether to mark it as having unsaved changes.
+    pub modified: bool,
+}
+
+/// The columns left between two segments.
+const BETWEEN: usize = 2;
+/// The columns the mark of unsaved changes takes after a segment.
+const MARK: usize = 2;
+/// The fewest columns it is worth shortening a segment to.
+const LEAST: usize = 4;
+
+/// The segments of a window's status line that there is room for in so many columns,
+/// those of each end in order. Where there is too little, the one of the highest
+/// priority number is shortened, or left out once little of it would be left.
+pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
+    let usual = |name: &str, right, priority| Segment {
+        name: name.to_owned(),
+        text: String::new(),
+        right,
+        priority,
+    };
+    // What to show of a server that says nothing of the line.
+    let own = [
+        usual("buffer", false, 1),
+        usual("position", true, 2),
+        usual("modes", true, 6),
+    ];
+    let said = if window.status.is_empty() {
+        &own[..]
+    } else {
+        &window.status
+    };
+    let mut shown: Vec<(u8, Shown)> = said
+        .iter()
+        .filter_map(|segment| {
+            let name = segment.name.as_str();
+            let modified = name == "buffer" && window.modified;
+            let text = match name {
+                _ if !segment.text.is_empty() => one_line(&segment.text),
+                "buffer" => one_line(&window.name),
+                "position" => position(window),
+                "modes" => modes(window)?,
+                _ => return None,
+            };
+            let right = segment.right;
+            let one = Shown {
+                text,
+                right,
+                modified,
+            };
+            Some((segment.priority, one))
+        })
+        .collect();
+    let wide = |one: &Shown| one.text.chars().count() + if one.modified { MARK } else { 0 };
+    loop {
+        let between = BETWEEN * shown.len().saturating_sub(1);
+        let used = shown.iter().map(|(_, one)| wide(one)).sum::<usize>() + between;
+        let over = used.saturating_sub(columns);
+        let least = shown.iter().enumerate().max_by_key(|(_, one)| one.0);
+        let Some((at, _)) = least.filter(|_| over > 0) else {
+            break;
+        };
+        let one = &mut shown[at].1;
+        let kept = one.text.chars().count().saturating_sub(over);
+        if kept < LEAST && shown.len() > 1 {
+            shown.remove(at);
+            continue;
+        }
+        let one = &mut shown[at].1;
+        let start = one.text.chars().take(kept.saturating_sub(1));
+        one.text = start.chain(['…']).collect();
+        break;
+    }
+    shown.into_iter().map(|(_, one)| one).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use vyne_protocol::{Element, Line, Position, Selected};
@@ -160,6 +239,7 @@ mod tests {
                 text: "héllo".to_owned(),
                 cut: false,
                 continues: false,
+                folded: 0,
             }],
             cursor: Position { line: 2, column: 3 },
             selections: Vec::new(),
@@ -167,9 +247,40 @@ mod tests {
             offset: 0,
             highlights: Vec::new(),
             font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
             settings: Default::default(),
             modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_least_important_segment_gives_way_first() {
+        let segment = |name: &str, text: &str, priority| Segment {
+            name: name.to_owned(),
+            text: text.to_owned(),
+            right: false,
+            priority,
+        };
+        let mut window = window();
+        window.status = vec![
+            segment("buffer", "", 1),
+            segment("long", "abcdefghij", 8),
+            segment("position", "", 2),
+        ];
+        window.modified = true;
+        let texts = |columns| {
+            let shown = segments(&window, columns);
+            shown.into_iter().map(|one| one.text).collect::<Vec<_>>()
+        };
+        // "a" and its mark, ten more and "3:3", with two between each.
+        assert_eq!(texts(20), ["a", "abcdefghij", "3:3"]);
+        assert_eq!(texts(17), ["a", "abcdef…", "3:3"]);
+        assert_eq!(texts(13), ["a", "3:3"]);
+        assert_eq!(texts(5), ["a"]);
     }
 
     #[test]
@@ -214,6 +325,7 @@ mod tests {
             hints: Vec::new(),
             menu: None,
             documentation: None,
+            workspaces: Vec::new(),
         };
         assert_eq!(message_area(&view, None, ""), []);
         view.documentation = Some("(f x): Do.".to_owned());
@@ -259,12 +371,14 @@ mod tests {
             label: String::new(),
             input: String::new(),
             cursor: 0,
+            narrowed: 0,
             candidates: Vec::new(),
             first: 0,
             selected: Some(2),
             matches: 128,
             loading: false,
             preview: String::new(),
+            preview_faces: Vec::new(),
         };
         assert_eq!(count(&prompt), "3/128");
         prompt.selected = None;

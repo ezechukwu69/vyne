@@ -131,6 +131,10 @@ In a window of 90 columns or more, a list whose entries have more to say gives i
 | Other file | A blank page | `muted` |
 | Anything else | A dot | `subtle` |
 
+A language server's code actions are listed under headings, each with an icon for its
+kind (proposed, not in the owner's design): a bulb in `warning` for a quick fix, two
+arrows in `keyword` for a refactoring and sliders in `type` for a source action.
+
 ## Type and spacing
 
 | Setting | Default |

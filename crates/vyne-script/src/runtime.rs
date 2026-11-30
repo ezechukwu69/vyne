@@ -11,9 +11,10 @@ use steel::rvals::{IntoSteelVal, SteelVal};
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{
-    Answered, Binding, BufferMatch, Definition, Event, Hint, INPUT_MODES, Key, LOCKS, LocalChange,
-    LocalKey, Lock, LockChange, Mode, ModeChange, ModeKind, Placement, RequestId, Rule, RuleChange,
-    Runs, ScriptCall, Setting, StyleChange, Ticket,
+    Answered, Binding, BufferMatch, Definition, Event, Forward, Hint, INPUT_MODES, Key, LOCKS,
+    LanguageServer, LocalChange, LocalKey, Lock, LockChange, Mode, ModeChange, ModeKind, Placement,
+    RequestId, Rule, RuleChange, Runs, SEGMENTS, SERVER_FEATURES, ScriptCall, Segment,
+    SegmentChange, ServerSetting, Setting, StyleChange, Ticket,
 };
 
 use crate::context::Context;
@@ -27,7 +28,7 @@ use crate::tasks::{self, Tasks};
 
 /// What every engine loads, in order: what Scheme defines things with, then Vyne's
 /// own themes and settings, then its commands and keys.
-const SOURCES: [(&str, &str); 11] = [
+const SOURCES: [(&str, &str); 17] = [
     ("prelude.scm", include_str!("prelude.scm")),
     ("tasks.scm", include_str!("tasks.scm")),
     ("theme.scm", include_str!("theme.scm")),
@@ -38,6 +39,12 @@ const SOURCES: [(&str, &str); 11] = [
     ("dired.scm", include_str!("dired.scm")),
     ("explorer.scm", include_str!("explorer.scm")),
     ("zed.scm", include_str!("zed.scm")),
+    ("syntax.scm", include_str!("syntax.scm")),
+    ("projects.scm", include_str!("projects.scm")),
+    ("status.scm", include_str!("status.scm")),
+    ("workspaces.scm", include_str!("workspaces.scm")),
+    ("language.scm", include_str!("language.scm")),
+    ("evil.scm", include_str!("evil.scm")),
     ("internal.scm", include_str!("internal.scm")),
 ];
 
@@ -63,12 +70,22 @@ pub(crate) struct Declared {
     bindings: Vec<Binding>,
     /// What about modes the core has not been told of.
     modes: Vec<ModeChange>,
+    /// Language servers the core has not been told of.
+    languages: Vec<LanguageServer>,
+    forwards: Vec<(String, Forward)>,
+    server_settings: Vec<(String, ServerSetting)>,
     /// What about display rules the core has not been told of.
     rules: Vec<RuleChange>,
+    /// What about the status line the core has not been told of.
+    segments: Vec<SegmentChange>,
+    /// The names of the segments of the status line there are.
+    segment_names: BTreeSet<String>,
     /// What about font lock the core has not been told of.
     locks: Vec<LockChange>,
     /// The commands said to read the clipboard that the core has not been told of.
     pub(crate) pasting: Vec<String>,
+    /// Whether a source of completions has been defined since it was last told.
+    pub(crate) completes: bool,
     /// What about settings in some buffers the core has not been told of.
     pub(crate) locals: Vec<LocalChange>,
     /// The rules of settings in some buffers there are.
@@ -269,6 +286,30 @@ impl Runtime {
         );
     }
 
+    /// Asks the completion sources of scripts about a word, for
+    /// [`Effect::CompleteWord`](vyne_core::Effect). Their [`Event::Completed`]
+    /// follows, from a thread that runs tasks.
+    pub fn complete_word(&mut self, request: RequestId, word: String, mode: String) {
+        let report = Arc::clone(&self.report);
+        self.thread.submit(
+            move |engine| {
+                let given = vec![number(request.0), word.into(), mode.into()];
+                let asked = engine.call_function_by_name_with_args("%completion-ask!", given);
+                asked.map(|_| ()).map_err(|error| error.to_string())
+            },
+            move |answer| {
+                // Asking failed, so no task will say anything.
+                let error = match answer {
+                    Ok(Ok(())) => return,
+                    Ok(Err(error)) => error,
+                    Err(error) => format!("{error:?}"),
+                };
+                let result = Err(error);
+                report(Event::Completed { request, result });
+            },
+        );
+    }
+
     /// Asks the procedure of a font lock rule about some lines, for
     /// [`Effect::MatchLines`](vyne_core::Effect). [`Event::Matched`] follows, from a
     /// thread that runs tasks.
@@ -443,7 +484,28 @@ fn number(number: u64) -> SteelVal {
 /// Tells the core of what was declared since it was last told: commands, keys, and
 /// changes to themes and settings.
 fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
-    let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting) = {
+    let completes = std::mem::take(&mut lock(declared).completes);
+    if completes {
+        report(Event::DeclareCompletionSources);
+    }
+    let (servers, forwards, settings) = {
+        let mut declared = lock(declared);
+        let servers = std::mem::take(&mut declared.languages);
+        let forwards = std::mem::take(&mut declared.forwards);
+        (
+            servers,
+            forwards,
+            std::mem::take(&mut declared.server_settings),
+        )
+    };
+    if !(servers.is_empty() && forwards.is_empty() && settings.is_empty()) {
+        report(Event::DeclareLanguageServers {
+            servers,
+            forwards,
+            settings,
+        });
+    }
+    let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting, segments) = {
         let mut declared = lock(declared);
         (
             std::mem::take(&mut declared.commands),
@@ -455,6 +517,7 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
             std::mem::take(&mut declared.locks),
             std::mem::take(&mut declared.locals),
             std::mem::take(&mut declared.pasting),
+            std::mem::take(&mut declared.segments),
         )
     };
     if !changes.is_empty() {
@@ -465,6 +528,9 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     }
     if !modes.is_empty() {
         report(Event::DeclareModes { changes: modes });
+    }
+    if !segments.is_empty() {
+        report(Event::DeclareSegments { changes: segments });
     }
     if !rules.is_empty() {
         report(Event::DeclareRules { changes: rules });
@@ -590,8 +656,11 @@ fn engine(
     register_help(&mut engine, declared);
     register_display(&mut engine, declared);
     register_locks(&mut engine, declared);
+    register_languages(&mut engine, declared);
     tasks::register(&mut engine, tasks);
     crate::directories::register(&mut engine);
+    crate::projects::register(&mut engine);
+    crate::syntax::register(&mut engine);
 
     extend(&mut engine);
     for (file, source) in SOURCES {
@@ -610,6 +679,9 @@ fn engine(
     engine
 }
 
+/// What begins a place of a display rule that names a workspace.
+const WORKSPACE_PLACE: &str = "workspace:";
+
 /// The functions with which Scheme declares where buffers are shown.
 fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
     let theirs = Arc::clone(declared);
@@ -623,6 +695,22 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
               focus: bool| {
             if name.trim().is_empty() {
                 return Err("a display rule needs a name".to_owned());
+            }
+            // A place may instead name the workspace the buffer is shown in.
+            let (spaces, mut places): (Vec<String>, Vec<String>) = places
+                .into_iter()
+                .partition(|place| place.starts_with(WORKSPACE_PLACE));
+            let workspace = spaces.first().map(|place| &place[WORKSPACE_PLACE.len()..]);
+            if spaces.len() > 1 {
+                return Err(format!("the rule {name} names more than one workspace"));
+            }
+            if workspace.is_some_and(|w| w.trim().is_empty() || w.chars().any(char::is_control)) {
+                return Err(format!("the rule {name} names no workspace"));
+            }
+            let workspace = workspace.map(str::to_owned);
+            // One that only names a workspace shows the buffer in the window there.
+            if workspace.is_some() && places.is_empty() {
+                places.push("this-window".to_owned());
             }
             let places: Vec<Placement> = places
                 .iter()
@@ -644,6 +732,7 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
                 places,
                 size,
                 focus,
+                workspace,
             }));
             Ok::<(), String>(())
         },
@@ -652,6 +741,99 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
     engine.register_fn("%remove-display-rule!", move |name: String| {
         lock(&theirs).rules.push(RuleChange::Remove(name));
     });
+}
+
+/// The function with which Scheme declares language servers.
+fn register_languages(engine: &mut Engine, declared: &Shared<Declared>) {
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-language-server!",
+        move |name: String,
+              command: Vec<String>,
+              modes: Vec<Vec<String>>,
+              roots: Vec<String>,
+              files: String,
+              options: String| {
+            if name.trim().is_empty() {
+                return Err("a language server needs a name".to_owned());
+            }
+            let modes = modes.into_iter().map(|pair| match pair.as_slice() {
+                [mode, language] => Ok((mode.clone(), language.clone())),
+                _ => Err(format!(
+                    "each mode of {name} is a list of a major mode and a language"
+                )),
+            });
+            let modes = modes.collect::<Result<_, _>>()?;
+            let server = LanguageServer::new(name, command, modes, &files, roots, options)?;
+            lock(&theirs).languages.push(server);
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%forward-server-requests!",
+        move |name: String,
+              notification: String,
+              partner: String,
+              command: String,
+              reply: String| {
+            let said = [&notification, &partner, &command, &reply];
+            if said.iter().any(|one| one.trim().is_empty()) {
+                return Err("forwarding needs every name".to_owned());
+            }
+            let forward = Forward {
+                notification,
+                partner,
+                command,
+                reply,
+            };
+            lock(&theirs).forwards.push((name, forward));
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%set-language-server-settings!",
+        move |name: String, settings: String| {
+            let setting = ServerSetting::Settings(settings);
+            lock(&theirs).server_settings.push((name, setting));
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%override-language-server-settings!",
+        move |name: String, settings: String| {
+            let setting = ServerSetting::Override(settings);
+            lock(&theirs).server_settings.push((name, setting));
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%set-language-server-trace!",
+        move |name: String, level: String| {
+            if !["", "messages", "verbose"].contains(&level.as_str()) {
+                return Err(format!("{level} is not messages or verbose"));
+            }
+            lock(&theirs)
+                .server_settings
+                .push((name, ServerSetting::Trace(level)));
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%disable-language-server-features!",
+        move |name: String, features: Vec<String>| {
+            let known = |one: &&String| !SERVER_FEATURES.contains(&one.as_str());
+            if let Some(unknown) = features.iter().find(known) {
+                let known = SERVER_FEATURES.join(", ");
+                return Err(format!("{unknown} is none of a server's features: {known}"));
+            }
+            let setting = ServerSetting::Disabled(features);
+            lock(&theirs).server_settings.push((name, setting));
+            Ok::<(), String>(())
+        },
+    );
 }
 
 /// The functions with which Scheme declares font lock.
@@ -725,6 +907,10 @@ fn register_pasting(engine: &mut Engine, declared: &Shared<Declared>) {
     engine.register_fn("%declare-pasting!", move |command: String| {
         lock(&theirs).pasting.push(command);
     });
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%declare-completion-source!", move || {
+        lock(&theirs).completes = true;
+    });
 }
 
 /// The functions with which Scheme declares modes and hooks.
@@ -786,6 +972,34 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
             lock(&theirs).modes.push(change);
         },
     );
+    let theirs = Arc::clone(declared);
+    engine.register_fn(
+        "%declare-segment!",
+        move |name: String, right: bool, priority: isize| {
+            let priority = u8::try_from(priority).ok().filter(|&n| n > 0);
+            let priority = priority.ok_or("a segment's priority is a number from 1 to 255")?;
+            if name.trim().is_empty() {
+                return Err("a segment needs a name".to_owned());
+            }
+            let mut declared = lock(&theirs);
+            if declared.segment_names.len() >= SEGMENTS && !declared.segment_names.contains(&name) {
+                return Err(format!("there are {SEGMENTS} segments, which is the most"));
+            }
+            declared.segment_names.insert(name.clone());
+            declared.segments.push(SegmentChange::Add(Segment {
+                name,
+                right,
+                priority,
+            }));
+            Ok::<(), String>(())
+        },
+    );
+    let theirs = Arc::clone(declared);
+    engine.register_fn("%remove-segment!", move |name: String| {
+        let mut declared = lock(&theirs);
+        declared.segment_names.remove(&name);
+        declared.segments.push(SegmentChange::Remove(name));
+    });
     let theirs = Arc::clone(declared);
     engine.register_fn("%declare-hook!", move |hook: String| {
         lock(&theirs).modes.push(ModeChange::Hooked(hook));

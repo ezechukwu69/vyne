@@ -100,6 +100,8 @@ are under the theme's `syntax`, and `players.` ones under its first player.
 | `number` | foreground | `syntax.number` |
 | `comment` | foreground | `syntax.comment` |
 | `link` | foreground | `syntax.link_uri` |
+| `diff-heading` | background | `surface.background` |
+| `symbol-highlight` | background | `editor.document_highlight.read_background` |
 | `diff-added` | background | `created.background` |
 | `diff-removed` | background | `deleted.background` |
 | `diff-added-word` | background | `version_control.word_added` |
@@ -126,7 +128,31 @@ It then looks so in every theme, light and dark, including those declared afterw
 attributes are those of `define-theme`. `(set-face! 'current-line)`, with none, gives
 the face back to the themes.
 
-To colour the text a pattern matches, see [colouring text](font-lock.md).
+To colour the text a pattern matches, see [colouring text](font-lock.md). To colour
+the parts a grammar finds more finely than these faces do, give a face a name beginning
+`syntax.`: see [syntax colours](syntax.md#colours).
+
+## Markdown
+
+Where Markdown is shown formatted, as [what a language server
+says](language-servers.md#what-is-at-the-cursor) is, headings are drawn in
+`markdown-heading`, strong text in `markdown-strong` and emphasised text in
+`markdown-emphasis`: bold, bold and italic in a theme that gives them no look. Code within
+a line is in `string`, links in `link`, rules and quotations in `comment`, and blocks of
+code in the faces of their language. To read a file of your own so, see [reading
+Markdown](editing.md#reading-markdown).
+
+## The outline of popups
+
+The list and the text drawn beside the cursor, such as completions and a signature, have
+an outline in the colour of the face `subtle`, which line numbers are drawn in, or of the
+face `popup-border` where a theme or you give it one. For a colour of your own in every
+theme:
+
+`(set-face! 'popup-border 'foreground "#6ee7a8")`
+
+Its width is the setting `border-width`, at least one pixel, and `popup-radius` rounds
+its corners.
 
 ## The cursor's line
 
@@ -168,6 +194,15 @@ cursor's, which keeps its own number: the figure to give `C-u` before moving up 
 that far. `"off"` shows none and keeps no room for them, and `"absolute"`, the start,
 numbers every line. It can [differ by mode or buffer](#settings-for-some-buffers).
 
+## The margin
+
+Left of the line numbers is a margin for signs, such as those of
+[diagnostics](language-servers.md). `(set-setting! 'margin-width 4)` makes it four
+columns wide, from 0 to 16; it starts at 2. It is never narrower than the widest of the
+signs set and a column after it, so `0` makes it as narrow as the signs allow, and with
+every sign set to `""` it takes no room at all. It is the same in every window. The
+command-line client draws no margin.
+
 ## Scrolling
 
 A window scrolls as little as keeps the cursor in view. `(set-setting! 'scroll-margin 3)`
@@ -204,6 +239,10 @@ tab, in the colour of the face `subtle`.
 `(set-setting! 'indent-guides 4)` draws a line through indentation every four columns, in
 the colour of the face `border`. Empty lines have none. 0, the start, draws none.
 
+`M-x toggle-indent-guides` draws them in this buffer only, or stops. Turned on again, they
+are as far apart as they were; the first time, as the setting says, or one step of the
+buffer's indentation apart if that is 0.
+
 Both, and `cursor-blink`, can [differ by mode or buffer](#settings-for-some-buffers):
 
 ```scheme
@@ -220,14 +259,19 @@ Both, and `cursor-blink`, can [differ by mode or buffer](#settings-for-some-buff
 (set-setting-for! (list 'pattern "\\.log$") 'line-numbers 'relative)
 ```
 
-Where several apply to one buffer, a rule for the buffer's name counts first, then one for
-a minor mode, then the major mode's, then a pattern's; of two alike, the later. What no
+A rule can also be for the files in a directory or below it, as
+`(list 'under "/home/ada/work")`; [projects](projects.md#settings-of-a-project) use
+these. Where several apply to one buffer, a rule for the buffer's name counts first, then
+one for a directory (the deepest first), then one for
+a minor mode, then the major mode's, then a pattern's; of two alike, the later. For
+`grammar`, a pattern counts before either mode's. What no
 rule says is as `set-setting!` has it. `(unset-setting-for! where 'line-numbers)` takes a
 rule back.
 
-Of Vyne's settings, only `cursor-blink`, `cursor-shape`, `cursorline`,
-`cursorline-unfocused`, `documentation-at-cursor`, `indent-guides`, `line-numbers`,
-`scroll-margin`, `show-whitespace` and `wrap` can differ. Fonts and sizes are the same in
+Of Vyne's settings, only `comment-string`, `cursor-blink`, `cursor-shape`, `cursorline`,
+`cursorline-unfocused`, `documentation-at-cursor`, `grammar`, `indent-guides`,
+`indent-unit`, `language-servers`, `line-numbers`, `scroll-margin`, `show-whitespace` and
+`wrap` can differ. Fonts and sizes are the same in
 every window. A setting you define yourself can differ too: a command reads its value in
 its own buffer with `buffer-setting`.
 
@@ -268,11 +312,12 @@ such as text for a number, stops the file as any error does.
 | `scroll-margin` | `0` | [Lines kept around the cursor](#scrolling) |
 | `wrap` | `#f` | Whether [long lines](#long-lines) go on to further rows |
 | `window-padding` | `4` | In pixels |
+| `margin-width` | `2` | [Columns for signs](#the-margin), left of the line numbers |
 | `title-bar`, `window-opacity`, `window-blur` | `#t`, `100`, `#f` | [How the window looks](gui.md#how-the-window-looks) |
 | `scrollbar`, `prompt-position` | `#f`, `'bottom` | [Scrollbars, dividers and where prompts are](gui.md#scrollbars-dividers-and-prompts) |
 | `window-width`, `window-height` | `0`, `0` | The size it opens at |
 | `which-key`, `which-key-delay` | `#t`, `500` | [What can follow a key](which-key.md) |
-| `documentation-at-cursor` | `#t` | [The function being typed](help.md#at-the-cursor) |
+| `documentation-at-cursor` | `#t` | [What is said of the cursor](help.md#at-the-cursor) |
 | `clipboard` | `#t` | Whether killing and yanking [reach the system's clipboard](killing.md#the-systems-clipboard) |
 | `keep-server-running` | `#f` | [Whether the server outlives its clients](running.md#coming-back) |
 | `directory-view`, `explorer-follow` | `"dired"`, `#t` | [The explorer](explorer.md) |

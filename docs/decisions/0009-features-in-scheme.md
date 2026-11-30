@@ -91,6 +91,10 @@ and the [runtime](../features/scheme-runtime.md#running-commands), and run by th
   delayed as any Scheme command can. Latency of both kinds is [measured below](#latency).
 - Also in Rust, for the same reason: keeping the cursor in view, which follows every
   command.
+- Also in Rust, being key presses: [indenting](../features/syntax.md#indentation) as
+  `RET` and `TAB` do. A step of it that changes the text cannot be late. Where a tree
+  is behind a text of up to 256 KB, it is parsed again on the editor's thread, for at
+  most 20 ms. A longer text is not ([timed](../features/syntax.md#timing)).
 - Also in Rust, being key presses: moving by word and page and inserting a tab. The
   [kill ring](../features/killing.md) is data in the core, and every command using it is
   Scheme.

@@ -5,11 +5,12 @@
 use std::ops::Range;
 
 use vyne_protocol::{
-    Candidate, DIVIDE, Element, FLOAT, Menu, Prompt, RIGHT, SHARE, SPLIT, TextWindow, Value,
+    Candidate, DIVIDE, Element, FLOAT, Menu, Prompt, RIGHT, SHARE, SPLIT, Sign, Stretch, TAB_ROWS,
+    Tab, TextWindow, Value, Workspace,
 };
 
 use crate::frontend::Frontend;
-use crate::layout::{self, Row};
+use crate::layout::{self, Row, Segment};
 use crate::look::{LineNumbers, Palette};
 use crate::menu::{self, Grid};
 use crate::status::{self, Words, one_line};
@@ -25,8 +26,7 @@ const LIST: f32 = 0.55;
 const PREVIEW_ROWS: usize = 10;
 /// The most rows of what can follow a prefix.
 const HINT_ROWS: usize = 10;
-/// The gutter's columns before and after the line number, and the fewest for it.
-const MARKS: usize = 2;
+/// The gutter's columns after the line number, and the fewest for it.
 const AFTER_NUMBER: usize = 2;
 const NUMBER: usize = 4;
 
@@ -46,6 +46,9 @@ pub struct Space {
 /// Everything to draw.
 #[derive(Debug)]
 pub struct Frame<'a> {
+    /// The workspaces to list in a bar above the windows: none unless there is more
+    /// than one.
+    pub workspaces: &'a [Workspace],
     /// The windows of text as they are laid out, if the server has said what to show.
     pub panes: Option<Panes<'a>>,
     /// A window to draw over those.
@@ -84,8 +87,22 @@ pub struct Float<'a> {
 /// A window of text with the line that says what it shows, which is beneath it.
 #[derive(Debug)]
 pub struct Pane<'a> {
+    /// Its tab line, if it has one, which is above it.
+    pub tabs: Option<TabLine<'a>>,
     pub text: TextArea<'a>,
     pub status: StatusLine<'a>,
+}
+
+/// The tabs of a window that there is room for.
+#[derive(Debug)]
+pub struct TabLine<'a> {
+    /// Whether its window has the focus.
+    pub focused: bool,
+    /// Those to draw, the one shown among them.
+    pub shown: &'a [Tab],
+    /// The buffers of the tabs just before and after those, if there are any.
+    pub before: Option<u64>,
+    pub after: Option<u64>,
 }
 
 impl<'a> Panes<'a> {
@@ -93,7 +110,10 @@ impl<'a> Panes<'a> {
     /// those of text, and of the status lines above others.
     pub fn rows(&self) -> u32 {
         match self {
-            Panes::Window(pane) => pane.text.window.rows,
+            Panes::Window(pane) => {
+                let tabs = if pane.tabs.is_some() { TAB_ROWS } else { 0 };
+                pane.text.window.rows + tabs
+            }
             Panes::Split {
                 right,
                 first,
@@ -151,6 +171,13 @@ impl TextArea<'_> {
         rows
     }
 
+    /// The symbol to show beside a row: a line's goes beside its first.
+    pub fn sign(&self, row: &Row) -> Option<&Sign> {
+        let signs = &self.window.signs;
+        let at = signs.binary_search_by_key(&row.number, |sign| sign.line);
+        at.ok().filter(|_| !row.continues).map(|at| &signs[at])
+    }
+
     /// What the gutter shows for a line, as wide as its place there.
     pub fn number(&self, row: &Row) -> String {
         let cursor = self.window.cursor.line;
@@ -171,9 +198,8 @@ pub struct StatusLine<'a> {
     /// Whether its window has the focus.
     pub focused: bool,
     pub name: &'a str,
-    pub modified: bool,
-    pub position: String,
-    pub modes: Option<String>,
+    /// Those there is room for, those of each end in order.
+    pub segments: Vec<status::Shown>,
 }
 
 /// A question being asked, with its choices.
@@ -202,6 +228,8 @@ pub struct Input {
 
 #[derive(Debug)]
 pub struct CandidateRow<'a> {
+    /// The heading to put above it: its group's, where a group or the list begins.
+    pub heading: Option<String>,
     pub candidate: &'a Candidate,
     /// Its place among those that match, to choose it by.
     pub number: u64,
@@ -218,10 +246,45 @@ pub struct CandidateRow<'a> {
 #[derive(Debug)]
 pub struct Preview<'a> {
     pub text: &'a str,
+    /// Stretches of the text in a face, later ones over earlier ones.
+    faces: &'a [Stretch],
     /// The part of the width that the list takes.
     pub list: f32,
     /// How many of the list's rows high it is, however few choices there are.
     pub rows: usize,
+}
+
+impl Preview<'_> {
+    /// The text cut wherever its faces change, in order, or nothing if it has none.
+    pub fn segments(&self) -> Vec<Segment<'_>> {
+        if self.faces.is_empty() {
+            return Vec::new();
+        }
+        // What is not a place between characters of the text is moved to one.
+        let place = |at: u64| {
+            let at = usize::try_from(at).unwrap_or(usize::MAX);
+            self.text.floor_char_boundary(at)
+        };
+        let faces: Vec<(Range<usize>, &str)> = self
+            .faces
+            .iter()
+            .map(|found| (place(found.start)..place(found.end), found.face.as_str()))
+            .collect();
+        let mut cuts = vec![0, self.text.len()];
+        cuts.extend(faces.iter().flat_map(|(range, _)| [range.start, range.end]));
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2)
+            .map(|pair| Segment {
+                len: pair[1] - pair[0],
+                faces: faces
+                    .iter()
+                    .filter(|(range, _)| range.contains(&pair[0]))
+                    .map(|&(_, face)| face)
+                    .collect(),
+            })
+            .collect()
+    }
 }
 
 fn input(prompt: &Prompt, composing: &str, room: usize) -> Input {
@@ -254,6 +317,7 @@ fn prompt<'a>(prompt: &'a Prompt, composing: &str, space: Space) -> PromptPanel<
     let wide = space.columns >= PREVIEWED;
     let preview = (wide && !prompt.preview.is_empty()).then_some(Preview {
         text: &prompt.preview,
+        faces: &prompt.preview_faces,
         list: LIST,
         rows: PREVIEW_ROWS,
     });
@@ -264,21 +328,38 @@ fn prompt<'a>(prompt: &'a Prompt, composing: &str, space: Space) -> PromptPanel<
     let room = (list * 0.6) as usize;
     let name_columns = menu::name_columns(names).min(room.max(NOTE));
     let noted = list - (space.icon + name_columns as f32) >= NOTE as f32;
-    let candidates = (prompt.first..)
+    let typed = prompt.input.get(prompt.narrowed as usize..);
+    let typed = typed.unwrap_or(&prompt.input);
+    let mut above = "";
+    let candidates: Vec<CandidateRow<'_>> = (prompt.first..)
         .zip(&prompt.candidates)
         .map(|(number, candidate)| {
+            let begins = candidate.group != above;
+            above = &candidate.group;
+            let heading = (begins && !above.is_empty()).then(|| one_line(above));
             let name = one_line(&candidate.text);
             let files = matches!(candidate.kind.as_str(), "file" | "directory");
             CandidateRow {
+                heading,
                 candidate,
                 number,
-                found: menu::matched(&prompt.input, &name, files),
+                found: menu::matched(typed, &name, files),
                 name,
                 chosen: prompt.selected == Some(number),
                 noted,
             }
         })
         .collect();
+    // Headings take rows of the list too, and the preview beside it is as high as
+    // what the list may need, if that is more than usual.
+    let headings = candidates
+        .iter()
+        .filter(|row| row.heading.is_some())
+        .count();
+    let preview = preview.map(|preview| Preview {
+        rows: preview.rows.max(candidates.len() + headings),
+        ..preview
+    });
     PromptPanel {
         count,
         label: one_line(&prompt.label),
@@ -302,6 +383,7 @@ impl Frontend {
         let view = self.model().view.as_ref();
         let style = &self.model().style;
         let metrics = Palette::new(style, false).metrics();
+        let margin = metrics.margin;
         let numbers = metrics.in_window(&window.settings).line_numbers;
         let (digits, after) = match numbers {
             LineNumbers::Off => (0, 0),
@@ -317,9 +399,9 @@ impl Frontend {
             .filter(|composing| !composing.is_empty());
         TextArea {
             window,
-            marks: MARKS,
+            marks: margin,
             digits,
-            gutter: MARKS + digits + after,
+            gutter: margin + digits + after,
             numbers,
             composing,
         }
@@ -327,17 +409,17 @@ impl Frontend {
 
     /// The windows of an element and those inside it. Of a node of a kind not known,
     /// which the server was not told may be sent, the first window there is.
-    fn panes<'a>(&'a self, element: &'a Element) -> Option<Panes<'a>> {
+    fn panes<'a>(&'a self, element: &'a Element, columns: usize) -> Option<Panes<'a>> {
         let node = match element {
             Element::Window(window) => {
                 return Some(Panes::Window(Box::new(Pane {
+                    tabs: tab_line(window, columns),
                     text: self.area(window),
                     status: StatusLine {
                         focused: window.focused,
                         name: &window.name,
-                        modified: window.modified,
-                        position: status::position(window),
-                        modes: status::modes(window),
+                        // Less the margins at the line's ends.
+                        segments: status::segments(window, columns.saturating_sub(2)),
                     },
                 })));
             }
@@ -347,24 +429,30 @@ impl Frontend {
             [first, second] if node.kind == SPLIT => {
                 let right = Value::Text(RIGHT.to_owned());
                 let share = percent(node.attributes.get(SHARE));
+                let right = node.attributes.get(DIVIDE) == Some(&right);
+                let mut widths = [columns; 2];
+                if right {
+                    let second = columns * usize::from(share) / 100;
+                    widths = [columns.saturating_sub(second), second];
+                }
                 Some(Panes::Split {
                     share,
-                    right: node.attributes.get(DIVIDE) == Some(&right),
-                    first: Box::new(self.panes(first)?),
-                    second: Box::new(self.panes(second)?),
+                    right,
+                    first: Box::new(self.panes(first, widths[0])?),
+                    second: Box::new(self.panes(second, widths[1])?),
                 })
             }
-            children => children.iter().find_map(|child| self.panes(child)),
+            children => children.iter().find_map(|child| self.panes(child, columns)),
         }
     }
 
     /// The window that floats over those of an element, if one does.
-    fn float<'a>(&'a self, element: &'a Element) -> Option<Float<'a>> {
+    fn float<'a>(&'a self, element: &'a Element, columns: usize) -> Option<Float<'a>> {
         let Element::Node(node) = element else {
             return None;
         };
         match &node.children[..] {
-            [_, over] if node.kind == FLOAT => match self.panes(over)? {
+            [_, over] if node.kind == FLOAT => match self.panes(over, columns)? {
                 Panes::Window(pane) => Some(Float {
                     pane,
                     share: percent(node.attributes.get(SHARE)),
@@ -406,8 +494,9 @@ impl Frontend {
         let reaches = asked.is_some() && !metrics.prompt_on_top;
         let messages = (!reaches || !words.is_empty()).then_some(words);
         Frame {
-            panes: view.and_then(|view| self.panes(&view.root)),
-            float: view.and_then(|view| self.float(&view.root)),
+            workspaces: view.map_or(&[], |view| &view.workspaces),
+            panes: view.and_then(|view| self.panes(&view.root, space.columns as usize)),
+            float: view.and_then(|view| self.float(&view.root, space.columns as usize)),
             menu: view
                 .and_then(|view| view.menu.as_ref())
                 .filter(|_| asked.is_none()),
@@ -434,11 +523,135 @@ fn find(element: &Element, id: u64) -> Option<&TextWindow> {
     }
 }
 
+/// The columns a tab takes besides its label, with the space to the next.
+const AROUND_LABEL: usize = 6;
+/// The columns the marks of tabs before and after those shown take.
+const MORE: usize = 6;
+
+/// The tabs of a window there is room for in so many columns: all of them, or a run
+/// with the one shown, as far along as it takes.
+fn tab_line(window: &TextWindow, columns: usize) -> Option<TabLine<'_>> {
+    let tabs = &window.tabs[..];
+    if tabs.is_empty() {
+        return None;
+    }
+    let wide = |tab: &Tab| tab.label.chars().count() + AROUND_LABEL;
+    let all: usize = tabs.iter().map(wide).sum();
+    let room = if all <= columns {
+        all
+    } else {
+        columns.saturating_sub(MORE)
+    };
+    let active = tabs.iter().position(|tab| tab.active).unwrap_or(0);
+    let (mut start, mut end) = (active, active + 1);
+    let mut used = wide(&tabs[active]);
+    while start > 0 && used + wide(&tabs[start - 1]) <= room {
+        start -= 1;
+        used += wide(&tabs[start]);
+    }
+    while end < tabs.len() && used + wide(&tabs[end]) <= room {
+        used += wide(&tabs[end]);
+        end += 1;
+    }
+    let buffer = |tab: Option<&Tab>| tab.map(|tab| tab.buffer);
+    Some(TabLine {
+        focused: window.focused,
+        shown: &tabs[start..end],
+        before: buffer(tabs[..start].last()),
+        after: buffer(tabs.get(end)),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use vyne_protocol::{Position, TextWindow};
 
     use super::*;
+
+    #[test]
+    fn a_preview_is_cut_where_its_faces_change() {
+        let stretch = |start, end, face: &str| Stretch {
+            start,
+            end,
+            face: face.to_owned(),
+        };
+        // The latter two end past the text and partway into a character, as no
+        // server should send.
+        let faces = [
+            stretch(0, 2, "keyword"),
+            stretch(0, 99, "mine"),
+            stretch(4, 5, "x"),
+        ];
+        let preview = Preview {
+            text: "fn é",
+            faces: &faces,
+            list: LIST,
+            rows: PREVIEW_ROWS,
+        };
+        let found: Vec<_> = preview
+            .segments()
+            .into_iter()
+            .map(|one| (one.len, one.faces))
+            .collect();
+        let expected = [
+            (2, vec!["keyword", "mine"]),
+            (1, vec!["mine"]),
+            (2, vec!["mine", "x"]),
+        ];
+        assert_eq!(found, expected);
+        let plain = Preview {
+            faces: &[],
+            ..preview
+        };
+        assert!(plain.segments().is_empty());
+    }
+
+    #[test]
+    fn the_tabs_shown_hold_the_one_the_window_shows() {
+        let mut window = TextWindow {
+            id: 0,
+            rows: 0,
+            buffer: 0,
+            name: String::new(),
+            modified: false,
+            revision: 0,
+            first_line: 0,
+            line_count: 1,
+            lines: Vec::new(),
+            cursor: Position::default(),
+            selections: Vec::new(),
+            focused: true,
+            offset: 0,
+            highlights: Vec::new(),
+            font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
+            settings: Default::default(),
+            modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
+        };
+        // Each takes ten columns.
+        window.tabs = (0..5)
+            .map(|buffer| Tab {
+                buffer,
+                label: "abcd".to_owned(),
+                modified: false,
+                preview: false,
+                active: buffer == 3,
+            })
+            .collect();
+        let seen = |columns| {
+            let line = tab_line(&window, columns).unwrap();
+            let shown: Vec<u64> = line.shown.iter().map(|tab| tab.buffer).collect();
+            (line.before, shown, line.after)
+        };
+        assert_eq!(seen(50), (None, vec![0, 1, 2, 3, 4], None));
+        assert_eq!(seen(30), (Some(1), vec![2, 3], Some(4)));
+        // The one shown is drawn however little room there is.
+        assert_eq!(seen(1), (Some(2), vec![3], Some(4)));
+    }
 
     #[test]
     fn the_gutter_numbers_lines_as_the_setting_says() {
@@ -458,13 +671,18 @@ mod tests {
             offset: 0,
             highlights: Vec::new(),
             modes: Vec::new(),
+            status: Vec::new(),
+            tabs: Vec::new(),
             font_lock: Vec::new(),
+            signs: Vec::new(),
+            notes: Vec::new(),
+            popup: None,
             settings: Default::default(),
         };
         let shown = |numbers| {
             let area = TextArea {
                 window: &window,
-                marks: MARKS,
+                marks: 2,
                 digits: 3,
                 gutter: 0,
                 numbers,
@@ -479,9 +697,38 @@ mod tests {
                     marks: Vec::new(),
                     cursors: Vec::new(),
                     current: number == 9,
+                    note: None,
                 })
             })
         };
+        // A sign goes beside the first row of its line only.
+        let mut marked = window.clone();
+        marked.signs = vec![Sign {
+            line: 9,
+            text: "!".to_owned(),
+            face: "diagnostic-error".to_owned(),
+        }];
+        let area = TextArea {
+            window: &marked,
+            marks: 2,
+            digits: 3,
+            gutter: 0,
+            numbers: LineNumbers::Off,
+            composing: None,
+        };
+        let row = |number, continues| Row {
+            continues,
+            blanks: Vec::new(),
+            number,
+            text: String::new(),
+            marks: Vec::new(),
+            cursors: Vec::new(),
+            current: false,
+            note: None,
+        };
+        assert!(area.sign(&row(9, false)).is_some());
+        assert!(area.sign(&row(9, true)).is_none());
+        assert!(area.sign(&row(8, false)).is_none());
         assert_eq!(shown(LineNumbers::Absolute), ["  9", " 10", " 13"]);
         assert_eq!(shown(LineNumbers::Relative), ["  1", " 10", "  3"]);
         assert_eq!(shown(LineNumbers::Off), ["", "", ""]);

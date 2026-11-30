@@ -99,6 +99,23 @@ never waits for it:
   candidates it was given, each once, the prompt says so and goes on matching by `words`.
 - It shares the three threads of tasks, so three long tasks hold it up.
 
+## Narrowing to a kind
+
+In a list with headings, type a heading's first letter and a space to keep only what is
+under it. What you type next is matched among those. In `M-g i`, which narrows by the kind
+of symbol whether or not it shows headings, `f ` leaves the functions and `f par` the
+functions that match `par`. In `C-x b` with [workspaces](workspaces.md), `o ` leaves the
+other buffers.
+
+- Upper and lower case count as the same here.
+- Kinds that begin with the same letter, such as `struct` and `static`, stay together.
+- If no heading begins with the letter, it is matched as usual.
+- Delete the space to see everything again.
+- A list [found as you type](#candidates-found-as-you-type) is left to whatever finds it.
+
+A command of your own gets this by giving candidates a heading, or, as the eighth part of
+a candidate, a word to narrow by.
+
 ## Recently used first
 
 A prompt can list what you chose before ahead of everything else: the commands you ran in

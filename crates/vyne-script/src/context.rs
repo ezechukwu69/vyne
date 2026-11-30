@@ -8,25 +8,31 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use steel::rvals::Custom;
+use steel::rvals::{Custom, SteelVal};
+use vyne_core::diff;
+use vyne_core::markdown::{self, Rendered};
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
     Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, PromptRequest,
-    PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting, WindowAction,
-    WindowId, as_stored, find_in,
+    PromptSnapshot, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting, TabAction, Text,
+    WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored, enclosing_pair, find_in,
+    fold_lines, word_motion,
 };
+use vyne_core::{Query, Severity};
+use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
 
 /// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
-/// a kind, a key and a preview.
+/// a kind, a key, a preview, where in the buffer that begins and a heading.
 pub(crate) fn candidates(listed: Vec<Vec<String>>) -> Result<Vec<Candidate>, String> {
     listed
         .into_iter()
         .map(|parts| {
-            if parts.is_empty() || parts.len() > 5 {
+            if parts.is_empty() || parts.len() > 8 {
                 return Err("a candidate is a text, or a list of a text and perhaps a \
-                            note, a kind, a key and a preview"
+                            note, a kind, a key, a preview, its position, a heading and \
+                            a word to narrow by"
                     .to_owned());
             }
             let mut parts = parts.into_iter();
@@ -37,6 +43,9 @@ pub(crate) fn candidates(listed: Vec<Vec<String>>) -> Result<Vec<Candidate>, Str
                 kind: next(),
                 key: next(),
                 preview: next(),
+                preview_at: next().parse().ok(),
+                group: next(),
+                narrow: next(),
             })
         })
         .collect()
@@ -160,6 +169,11 @@ impl Context {
         self.with(|run| Ok(listed(run, id).is_some_and(|(_, state)| state.modified)))
     }
 
+    pub(crate) fn buffer_read_only(self, id: isize) -> Result<bool, String> {
+        let id = unsigned(id)?;
+        self.with(|run| Ok(listed(run, id).is_some_and(|(_, state)| state.read_only)))
+    }
+
     pub(crate) fn buffer_version(self, id: isize) -> Result<Option<usize>, String> {
         let id = unsigned(id)?;
         self.with(|run| {
@@ -234,6 +248,10 @@ impl Context {
         })
     }
 
+    pub(crate) fn search_with_prompt(self) -> Result<(), String> {
+        self.act(Action::PromptSearch)
+    }
+
     pub(crate) fn keep_with_prompt(self, data: Vec<String>) -> Result<(), String> {
         self.act(Action::PromptData(data))
     }
@@ -291,7 +309,7 @@ impl Context {
         pattern: String,
         from: usize,
     ) -> Result<Option<Vec<usize>>, String> {
-        self.search(id, &pattern, from, false)
+        self.search(id, &pattern, from, false, true)
     }
 
     pub(crate) fn search_regexp(
@@ -300,7 +318,16 @@ impl Context {
         pattern: String,
         from: usize,
     ) -> Result<Option<Vec<usize>>, String> {
-        self.search(id, &pattern, from, true)
+        self.search(id, &pattern, from, true, true)
+    }
+
+    pub(crate) fn search_regexp_backward(
+        self,
+        id: u64,
+        pattern: String,
+        before: usize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.search(id, &pattern, before, true, false)
     }
 
     fn search(
@@ -309,13 +336,133 @@ impl Context {
         pattern: &str,
         from: usize,
         regex: bool,
+        forward: bool,
     ) -> Result<Option<Vec<usize>>, String> {
         let Some(text) = self.other(id)? else {
             return Ok(None);
         };
         // Outside the lock, which a long search is not to hold.
-        let found = find_in(&text, pattern, from, regex)?;
+        let found = find_in(&text, pattern, from, regex, forward)?;
         Ok(found.map(|found| vec![found.start, found.end]))
+    }
+
+    pub(crate) fn syntax_grammar(self) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let tree = run.call.tree.as_ref();
+            Ok(tree.map(|tree| tree.language().name().to_owned()))
+        })
+    }
+
+    /// Asks something of the syntax of the buffer's text, if a grammar has parsed
+    /// it, outside the lock, which a long query is not to hold.
+    fn syntax<T>(
+        self,
+        ask: impl FnOnce(&Tree, &Text, &dyn Fn(Range<usize>) -> String) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let found = self.with(|run| {
+            let tree = run.call.tree.clone();
+            Ok(tree.map(|tree| (tree, run.call.snapshot.text.clone())))
+        })?;
+        let Some((tree, text)) = found else {
+            return Ok(None);
+        };
+        // A tree not yet parsed again may part a character.
+        let read = |range: Range<usize>| {
+            let range = text.floor_char_boundary(range.start)..text.floor_char_boundary(range.end);
+            text.slice(range).unwrap_or_default()
+        };
+        ask(&tree, &text, &read).map(Some)
+    }
+
+    pub(crate) fn syntax_symbols(self) -> Result<Option<Vec<Vec<SteelVal>>>, String> {
+        self.syntax(|tree, text, read| {
+            let symbols = tree.symbols(None, read)?;
+            let number = |at: usize| SteelVal::IntV(isize::try_from(at).unwrap_or(isize::MAX));
+            let place = |at| number(text.floor_char_boundary(at));
+            let words = |word: String| SteelVal::StringV(word.into());
+            Ok(symbols
+                .into_iter()
+                .map(|symbol| {
+                    vec![
+                        words(symbol.name),
+                        words(symbol.kind),
+                        number(symbol.depth),
+                        place(symbol.range.start),
+                        place(symbol.range.end),
+                        place(symbol.at),
+                    ]
+                })
+                .collect())
+        })
+    }
+
+    pub(crate) fn syntax_folds(self) -> Result<Option<Vec<Vec<usize>>>, String> {
+        self.syntax(|tree, text, read| {
+            let folds = fold_lines(text, &tree.folds(read)?);
+            Ok(folds
+                .into_iter()
+                .map(|(under, last)| vec![under, last])
+                .collect())
+        })
+    }
+
+    pub(crate) fn folds(self) -> Result<Vec<Vec<usize>>, String> {
+        self.with(|run| {
+            let folds = run.call.folds.iter();
+            Ok(folds.map(|&(under, last)| vec![under, last]).collect())
+        })
+    }
+
+    pub(crate) fn set_folds(self, folds: Vec<Vec<isize>>) -> Result<(), String> {
+        let folds = folds
+            .iter()
+            .map(|lines| match lines[..] {
+                [under, last] => Ok((unsigned(under)?, unsigned(last)?)),
+                _ => Err("a fold is a list of a line and the last one under it".to_owned()),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.act(Action::Fold(folds))
+    }
+
+    pub(crate) fn syntax_captures(self, name: String) -> Result<Option<Vec<Vec<usize>>>, String> {
+        self.syntax(|tree, text, read| {
+            let found = tree.captures(&name, read)?;
+            Ok(found.into_iter().map(|range| ends(text, range)).collect())
+        })
+    }
+
+    pub(crate) fn syntax_object(
+        self,
+        name: String,
+        inner: bool,
+        start: isize,
+        end: isize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        let selection = self.with(|run| Ok(position_in(run, start)?..position_in(run, end)?))?;
+        let found = self.syntax(|tree, text, read| {
+            let found = tree.object(&name, inner, selection, read)?;
+            Ok(found.map(|range| ends(text, range)))
+        })?;
+        Ok(found.flatten())
+    }
+
+    pub(crate) fn syntax_enclosing(
+        self,
+        start: isize,
+        end: isize,
+    ) -> Result<Option<Vec<usize>>, String> {
+        let selection = self.with(|run| Ok(position_in(run, start)?..position_in(run, end)?))?;
+        let found = self
+            .syntax(|tree, text, _| Ok(tree.enclosing(selection).map(|range| ends(text, range))))?;
+        Ok(found.flatten())
+    }
+
+    pub(crate) fn syntax_capture_names(self) -> Result<Option<Vec<String>>, String> {
+        self.syntax(|tree, _, _| Ok(tree.capture_names()))
+    }
+
+    pub(crate) fn syntax_object_names(self) -> Result<Option<Vec<String>>, String> {
+        self.syntax(|tree, _, _| Ok(tree.object_names()))
     }
 
     pub(crate) fn selections(self) -> Result<Vec<Vec<usize>>, String> {
@@ -532,6 +679,91 @@ impl Context {
         })
     }
 
+    pub(crate) fn word_boundary(
+        self,
+        position: isize,
+        motion: String,
+        big: bool,
+    ) -> Result<usize, String> {
+        let motion = match motion.as_str() {
+            "next" => WordMotion::Next,
+            "previous" => WordMotion::Previous,
+            "end" => WordMotion::End,
+            "previous-end" => WordMotion::PreviousEnd,
+            _ => {
+                return Err(format!(
+                    "{motion} is not next, previous, end or previous-end"
+                ));
+            }
+        };
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            Ok(word_motion(&run.call.snapshot.text, at, motion, big))
+        })
+    }
+
+    pub(crate) fn enclosing_pair(
+        self,
+        position: isize,
+        open: String,
+        close: String,
+    ) -> Result<Option<Vec<usize>>, String> {
+        let bracket = |one: &str| match one.as_bytes() {
+            &[byte] if byte.is_ascii_punctuation() => Ok(byte),
+            _ => Err(format!("{one} is not one bracket")),
+        };
+        let (open, close) = (bracket(&open)?, bracket(&close)?);
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            let found = enclosing_pair(&run.call.snapshot.text, at, open, close);
+            Ok(found.map(|pair| vec![pair.start, pair.end]))
+        })
+    }
+
+    pub(crate) fn key_count(self) -> Result<usize, String> {
+        self.with(|run| Ok(usize::try_from(run.call.keys.count).unwrap_or(usize::MAX)))
+    }
+
+    /// The keys typed after so many, if as many are still kept.
+    pub(crate) fn keys_since(self, count: isize) -> Result<Option<String>, String> {
+        let count = unsigned(count)? as u64;
+        self.with(|run| {
+            let log = &run.call.keys;
+            let wanted = log.count.saturating_sub(count);
+            let wanted = usize::try_from(wanted).unwrap_or(usize::MAX);
+            Ok(log.recent.len().checked_sub(wanted).map(|from| {
+                let keys = log.recent.iter().skip(from).map(Key::to_string);
+                keys.collect::<Vec<_>>().join(" ")
+            }))
+        })
+    }
+
+    pub(crate) fn replaying_keys(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.keys.replaying))
+    }
+
+    pub(crate) fn feed_keys(self, keys: String) -> Result<(), String> {
+        if keys.trim().is_empty() {
+            return Ok(());
+        }
+        let keys = Key::sequence(&keys).map_err(|error| error.to_string())?;
+        self.act(Action::FeedKeys(keys))
+    }
+
+    pub(crate) fn join_undo(self, on: bool) -> Result<(), String> {
+        self.act(Action::JoinUndo(on))
+    }
+
+    pub(crate) fn buffer_major_mode(self, id: isize) -> Result<Option<String>, String> {
+        let id = unsigned(id)?;
+        self.with(|run| Ok(listed(run, id).and_then(|(_, state)| state.major.clone())))
+    }
+
+    pub(crate) fn set_minor_mode_of(self, id: isize, name: String, on: bool) -> Result<(), String> {
+        let buffer = BufferId(unsigned(id)? as u64);
+        self.act(Action::SetMinorModeOf { buffer, name, on })
+    }
+
     pub(crate) fn text_size(self, text: String) -> Result<usize, String> {
         self.with(|_| Ok(text.len()))
     }
@@ -572,6 +804,10 @@ impl Context {
 
     pub(crate) fn recover(self) -> Result<(), String> {
         self.act(Action::Recover)
+    }
+
+    pub(crate) fn revert(self) -> Result<(), String> {
+        self.act(Action::Revert)
     }
 
     pub(crate) fn discard_recovery(self) -> Result<(), String> {
@@ -773,6 +1009,10 @@ impl Context {
         self.act(Action::ShowAtLine(line))
     }
 
+    pub(crate) fn show_at_place(self, line: usize, column: usize) -> Result<(), String> {
+        self.act(Action::ShowAtPlace { line, column })
+    }
+
     pub(crate) fn run_command(self, name: String) -> Result<(), String> {
         self.act(Action::Run(name))
     }
@@ -860,6 +1100,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            faces: Vec::new(),
             keep_lines: false,
             line: None,
         })
@@ -870,6 +1111,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            faces: Vec::new(),
             keep_lines: true,
             line: None,
         })
@@ -885,6 +1127,7 @@ impl Context {
             name,
             text,
             links: Vec::new(),
+            faces: Vec::new(),
             keep_lines: true,
             line: Some(line),
         })
@@ -902,6 +1145,193 @@ impl Context {
             return Err("watched directories are given by their full paths".to_owned());
         }
         self.act(Action::Watch { name, paths })
+    }
+
+    pub(crate) fn select_tab(self, by: isize) -> Result<(), String> {
+        self.act(Action::Tab(TabAction::Step(by)))
+    }
+
+    pub(crate) fn move_tab(self, by: isize) -> Result<(), String> {
+        self.act(Action::Tab(TabAction::Move(by)))
+    }
+
+    pub(crate) fn close_tab(self) -> Result<(), String> {
+        self.act(Action::Tab(TabAction::Close))
+    }
+
+    pub(crate) fn tab_to_other_window(self) -> Result<(), String> {
+        self.act(Action::Tab(TabAction::ToOtherWindow))
+    }
+
+    pub(crate) fn keep_tab(self) -> Result<(), String> {
+        self.act(Action::Tab(TabAction::Keep))
+    }
+
+    pub(crate) fn preview_tab(self) -> Result<(), String> {
+        self.act(Action::Preview)
+    }
+
+    pub(crate) fn diagnostics(self) -> Result<Vec<Vec<SteelVal>>, String> {
+        self.with(|run| {
+            let all = run.call.diagnostics.iter().map(|one| {
+                let severity = match one.severity {
+                    Severity::Error => "error",
+                    Severity::Warning => "warning",
+                    Severity::Information => "information",
+                    Severity::Hint => "hint",
+                };
+                let place = |at: usize| SteelVal::IntV(isize::try_from(at).unwrap_or(isize::MAX));
+                let text = |text: &str| SteelVal::StringV(text.into());
+                vec![
+                    place(one.range.start),
+                    place(one.range.end),
+                    text(severity),
+                    text(&one.message),
+                    text(&one.source),
+                    text(&one.code),
+                ]
+            });
+            Ok(all.collect())
+        })
+    }
+
+    pub(crate) fn code_lenses(self) -> Result<Vec<Vec<SteelVal>>, String> {
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            let all = run.call.lenses.iter().map(|one| {
+                let line = text.line_of(text.floor_char_boundary(one.offset));
+                let number = |number| SteelVal::IntV(isize::try_from(number).unwrap_or(isize::MAX));
+                vec![
+                    number(line as u64),
+                    SteelVal::StringV(one.title.as_str().into()),
+                    number(one.key),
+                ]
+            });
+            Ok(all.collect())
+        })
+    }
+
+    pub(crate) fn ask_waiting_question(self) -> Result<(), String> {
+        self.act(Action::AskWaiting)
+    }
+
+    pub(crate) fn answer_language_server(self, token: usize, title: String) -> Result<(), String> {
+        let token = token as u64;
+        self.act(Action::AnswerServer { token, title })
+    }
+
+    pub(crate) fn run_code_lens(self, key: usize) -> Result<(), String> {
+        let key = key as u64;
+        self.act(Action::RunLens { key })
+    }
+
+    pub(crate) fn rename_symbol(self, name: String) -> Result<(), String> {
+        if name.is_empty() {
+            return Err("a name cannot be empty".to_owned());
+        }
+        self.act(Action::Rename { name })
+    }
+
+    pub(crate) fn format_with_server(self) -> Result<(), String> {
+        self.act(Action::Format)
+    }
+
+    pub(crate) fn run_code_action(self, key: usize) -> Result<(), String> {
+        let key = key as u64;
+        self.act(Action::RunAction { key })
+    }
+
+    pub(crate) fn show_signature(self) -> Result<(), String> {
+        self.act(Action::ShowSignature)
+    }
+
+    pub(crate) fn show_markdown_at_cursor(self, markdown: String) -> Result<(), String> {
+        self.act(Action::ShowAtCursor(markdown))
+    }
+
+    pub(crate) fn restart_language_servers(self) -> Result<(), String> {
+        self.act(Action::RestartServers)
+    }
+
+    pub(crate) fn language_server_buffer(self) -> Result<bool, String> {
+        self.with(|run| Ok(run.call.served))
+    }
+
+    pub(crate) fn ask_language_server(self, question: String, then: String) -> Result<(), String> {
+        let unknown = || format!("no question for a language server is named {question}");
+        let query = Query::named(&question).ok_or_else(unknown)?;
+        self.act(Action::AskServer { query, then })
+    }
+
+    pub(crate) fn workspace_names(self) -> Result<Vec<String>, String> {
+        self.with(|run| {
+            let spaces = run.call.workspaces.iter();
+            Ok(spaces.map(|space| space.name.clone()).collect())
+        })
+    }
+
+    pub(crate) fn workspace_name(self) -> Result<String, String> {
+        self.with(|run| {
+            let mut spaces = run.call.workspaces.iter();
+            let current = spaces.find(|space| space.current);
+            Ok(current.map_or_else(String::new, |space| space.name.clone()))
+        })
+    }
+
+    pub(crate) fn workspace_directory(self, name: String) -> Result<Option<String>, String> {
+        self.with(|run| {
+            let mut spaces = run.call.workspaces.iter();
+            let found = spaces.find(|space| space.name == name);
+            let directory = found.and_then(|space| space.directory.as_ref());
+            Ok(directory.map(|directory| directory.to_string_lossy().into_owned()))
+        })
+    }
+
+    pub(crate) fn workspace_buffers(self, name: String) -> Result<Vec<String>, String> {
+        self.with(|run| {
+            let mut spaces = run.call.workspaces.iter();
+            let found = spaces.find(|space| space.name == name);
+            Ok(found.map_or_else(Vec::new, |space| space.buffers.clone()))
+        })
+    }
+
+    pub(crate) fn new_workspace(self, name: String, directory: String) -> Result<(), String> {
+        let given = |text: String| (!text.is_empty()).then_some(text);
+        self.act(Action::Workspace(WorkspaceAction::New {
+            name: given(name),
+            directory: given(directory),
+        }))
+    }
+
+    pub(crate) fn switch_workspace(self, name: String) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::Switch(name)))
+    }
+
+    pub(crate) fn step_workspace(self, by: isize) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::Step(by)))
+    }
+
+    pub(crate) fn close_workspace(self) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::Close))
+    }
+
+    pub(crate) fn rename_workspace(self, name: String) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::Rename(name)))
+    }
+
+    pub(crate) fn move_workspace(self, by: isize) -> Result<(), String> {
+        self.act(Action::Workspace(WorkspaceAction::Move(by)))
+    }
+
+    pub(crate) fn move_buffer_to_workspace(self, name: String) -> Result<(), String> {
+        if name.trim().is_empty() {
+            return Err("a workspace needs a name".to_owned());
+        }
+        self.act(Action::Workspace(WorkspaceAction::Send(name)))
+    }
+
+    pub(crate) fn set_segment(self, name: String, text: String) -> Result<(), String> {
+        self.act(Action::SetSegment { name, text })
     }
 
     pub(crate) fn set_read_only(self, on: bool) -> Result<(), String> {
@@ -935,9 +1365,63 @@ impl Context {
             name,
             text,
             links,
+            faces: Vec::new(),
             keep_lines: false,
             line: None,
         })
+    }
+
+    pub(crate) fn set_markdown_text(self, name: String, markdown: String) -> Result<(), String> {
+        self.markdown_text(name, &markdown, false)
+    }
+
+    pub(crate) fn refresh_markdown_text(
+        self,
+        name: String,
+        markdown: String,
+    ) -> Result<(), String> {
+        self.markdown_text(name, &markdown, true)
+    }
+
+    fn markdown_text(self, name: String, markdown: &str, keep_lines: bool) -> Result<(), String> {
+        let Rendered { text, faces } = markdown::render(markdown);
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines,
+            line: None,
+        })
+    }
+
+    pub(crate) fn set_diff_text(
+        self,
+        name: String,
+        file: String,
+        old: String,
+        new: String,
+        grammar: String,
+        context: usize,
+    ) -> Result<(), String> {
+        let unknown = || format!("no grammar is named {grammar}");
+        let language = match grammar.as_str() {
+            "" => None,
+            named => Some(vyne_syntax::language(named).ok_or_else(unknown)?),
+        };
+        let Rendered { text, faces } = diff::between(&file, &old, &new, context, language);
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines: false,
+            line: None,
+        })
+    }
+
+    pub(crate) fn markdown_line(self, markdown: String) -> Result<Option<String>, String> {
+        Ok(markdown::summary(&markdown))
     }
 
     pub(crate) fn called_name(self) -> Result<Option<String>, String> {
@@ -1075,12 +1559,21 @@ impl Context {
     }
 
     pub(crate) fn read_key(self, command: String) -> Result<(), String> {
-        self.act(Action::ReadKey(command))
+        self.act(Action::ReadKey(command, false))
+    }
+
+    pub(crate) fn read_one_key(self, command: String) -> Result<(), String> {
+        self.act(Action::ReadKey(command, true))
     }
 
     pub(crate) fn buffer_directory(self) -> Result<String, String> {
         self.with(|run| {
             let directory = run.call.path.as_deref().and_then(Path::parent);
+            // A buffer of no file is in the workspace's directory, if it has one.
+            let directory = directory.or_else(|| {
+                let mut spaces = run.call.workspaces.iter();
+                spaces.find(|space| space.current)?.directory.as_deref()
+            });
             let mut directory = directory.map_or_else(String::new, |directory| {
                 directory.to_string_lossy().into_owned()
             });
@@ -1232,4 +1725,13 @@ fn divide(side: &str) -> Result<Divide, String> {
 
 fn number(window: WindowId) -> isize {
     isize::try_from(window.0).expect("there are few windows")
+}
+
+/// The ends of a stretch of syntax, which a tree not yet parsed again may have put
+/// within characters.
+fn ends(text: &Text, range: Range<usize>) -> Vec<usize> {
+    vec![
+        text.floor_char_boundary(range.start),
+        text.floor_char_boundary(range.end),
+    ]
 }

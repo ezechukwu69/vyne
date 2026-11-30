@@ -1525,7 +1525,9 @@ fn random_events_keep_the_state_sound() {
                 .filter_map(|session| e.session(SessionId(session))?.prompt())
                 .filter(|prompt| prompt.is_loading())
                 .count();
-            assert_eq!(listings.len(), loading, "{context}");
+            // Beside prompts, completion lists the directory of a path being typed.
+            let completing = (1..=4).filter(|&session| e.completion_is_listing(SessionId(session)));
+            assert_eq!(listings.len(), loading + completing.count(), "{context}");
             assert_eq!(copies.len(), e.buffers().count(), "{context}");
             // One buffer at most visits a file, and names are each one buffer's.
             let mut visited = BTreeSet::new();
@@ -2078,4 +2080,144 @@ fn recovered_text_can_be_discarded_and_a_stale_copy_goes_unasked() {
     ] {
         assert!(said(&act(&mut e, A, action), A, refusal));
     }
+}
+
+#[test]
+fn brackets_come_in_pairs_and_keep_lines_indented() {
+    let set = || {
+        let mut e = editor(&[1]);
+        let setting = |name: &str, value| StyleChange::Setting {
+            name: name.into(),
+            value,
+        };
+        e.handle(Event::Restyle {
+            changes: vec![
+                setting("auto-pairs", Setting::Text("()[]{}\"\"".into())),
+                setting("smart-indent", Setting::Bool(true)),
+            ],
+        });
+        e
+    };
+    let mut e = set();
+    // A pair, gone over, and not made again before a word.
+    typed(&mut e, A, "f(\"a\")");
+    assert_eq!(text(&e, A), "f(\"a\")");
+    assert_eq!(cursor(&e, A), 6);
+    press(&mut e, A, "C-a");
+    typed(&mut e, A, "(");
+    assert_eq!(text(&e, A), "(f(\"a\")");
+    // Backspace between a pair takes both.
+    press(&mut e, A, "C-e");
+    typed(&mut e, A, " [");
+    press(&mut e, A, "DEL");
+    assert_eq!(text(&e, A), "(f(\"a\") ");
+    // A line broken between brackets, and a closing one typed further in.
+    let mut e = set();
+    typed(&mut e, A, "  {");
+    // What Return runs in the editor as it is configured.
+    let broken = |e: &mut Editor| {
+        let command = "newline-and-indent".into();
+        e.handle(Event::Invoke {
+            session: A,
+            command,
+        });
+    };
+    broken(&mut e);
+    assert_eq!(text(&e, A), "  {\n      \n  }");
+    typed(&mut e, A, "(");
+    broken(&mut e);
+    typed(&mut e, A, "x");
+    assert_eq!(text(&e, A), "  {\n      (\n          x\n      )\n  }");
+    // A closing one already further down is gone to.
+    press(&mut e, A, "C-e");
+    broken(&mut e);
+    typed(&mut e, A, ")");
+    assert_eq!(text(&e, A), "  {\n      (\n          x\n      )\n  }");
+    assert_eq!(cursor(&e, A), 31);
+    // With nothing typed in pairs, a closing bracket still goes back to its line.
+    let mut e = set();
+    e.handle(Event::Restyle {
+        changes: vec![StyleChange::Setting {
+            name: "auto-pairs".into(),
+            value: Setting::Text(String::new()),
+        }],
+    });
+    typed(&mut e, A, "{");
+    broken(&mut e);
+    typed(&mut e, A, "}");
+    assert_eq!(text(&e, A), "{\n}");
+}
+
+#[test]
+fn a_servers_changes_can_be_seen_before_they_are_made() {
+    let mut e = editor(&[1]);
+    open(&mut e, A, "/f", "one\ntwo\n");
+    e.handle(Event::Restyle {
+        changes: vec![StyleChange::Setting {
+            name: "preview-server-changes".into(),
+            value: Setting::Bool(true),
+        }],
+    });
+    let asked = || Event::ServerEdit {
+        session: A,
+        token: 7,
+        command: "format-buffer".into(),
+        edit: Ok(ServerEdit {
+            confirm: Vec::new(),
+            operations: Vec::new(),
+            files: vec![FileEdit {
+                path: "/f".into(),
+                version: None,
+                edits: vec![TextEdit {
+                    start: (1, 0),
+                    end: (1, 3),
+                    text: "2".into(),
+                }],
+            }],
+            utf8: true,
+        }),
+    };
+    let invoke = |e: &mut Editor, command: &str| {
+        e.handle(Event::Invoke {
+            session: A,
+            command: command.into(),
+        })
+    };
+    e.handle(asked());
+    let shown = "▾ lines 1–2\n     1    1  one\n┆    2       two\n▎         2  2\n";
+    assert!(text(&e, A).ends_with(shown));
+    invoke(&mut e, "discard-server-changes");
+    assert_eq!(text(&e, A), "one\ntwo\n");
+    e.handle(asked());
+    invoke(&mut e, "apply-server-changes");
+    let named = |open: &&OpenBuffer| open.name() == "f";
+    let shown = e.buffers().map(|(_, open)| open).find(named).unwrap();
+    assert_eq!(shown.buffer().text().to_string(), "one\n2\n");
+}
+
+#[test]
+fn changes_a_server_says_to_agree_to_are_shown_first() {
+    let mut e = editor(&[1]);
+    open(&mut e, A, "/f", "one\n");
+    e.handle(Event::ServerEdit {
+        session: A,
+        token: 7,
+        command: "rename-symbol".into(),
+        edit: Ok(ServerEdit {
+            confirm: vec!["Also in comments".into()],
+            operations: Vec::new(),
+            files: vec![FileEdit {
+                path: "/f".into(),
+                version: None,
+                edits: vec![TextEdit {
+                    start: (0, 0),
+                    end: (0, 3),
+                    text: "1".into(),
+                }],
+            }],
+            utf8: true,
+        }),
+    });
+    // With no setting asking for it.
+    assert!(text(&e, A).starts_with("To agree to: Also in comments\n"));
 }

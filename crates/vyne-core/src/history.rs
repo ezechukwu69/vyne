@@ -111,6 +111,9 @@ pub(crate) enum Direction {
     Redo,
 }
 
+/// A key with this bit set joins the changes of different commands.
+pub(crate) const HELD: u64 = 1 << 63;
+
 #[derive(Clone)]
 pub(crate) struct History {
     fragments: Vec<Fragment>,
@@ -164,7 +167,8 @@ impl History {
                 record.key.is_some()
                     && group.key == record.key
                     && group.view == record.view
-                    && group.command == record.command
+                    && (group.command == record.command
+                        || record.key.is_some_and(|key| key & HELD != 0))
                     && self.blocker(Direction::Undo, &group.ops, author).is_none()
             });
         self.ops.insert(

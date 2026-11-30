@@ -79,6 +79,14 @@ to sessions other than the one running a command, and may happen long after the 
 when a write ends. Of these commands only `v` shows a buffer by name, and it uses
 `display-buffer`.
 
+## Reverting
+
+`revert!` has the core ask for the file with the same effect that opens one, and keeps
+the buffer and its version until the answer (`editor/revert.rs`). A text changed since
+is left alone. Otherwise the difference between the two texts goes in as one change, so
+that undo works and cursors outside it stay, and the buffer takes the file's stamp and
+line endings and counts as saved.
+
 ## Limits
 
 - The replacement cannot be chosen or changed from Scheme, and there are no hooks or

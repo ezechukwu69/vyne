@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use vyne_core::Answered;
+use vyne_core::state_directory;
 
-use crate::recovery::state_directory;
 use crate::socket::private;
 
 /// The most of the file that is read, in bytes.
@@ -33,8 +33,21 @@ pub fn default_defaults_file() -> Option<PathBuf> {
 
 /// What the file holds. None kept is no error.
 pub(crate) fn read(file: &Path) -> io::Result<Answered> {
+    let mut answered = Answered::new();
+    for line in held(file)?.unwrap_or_default().lines() {
+        if let Some((command, answer)) = line.split_once('\t') {
+            let answers = answered.entry(plain(command)).or_default();
+            answers.push(plain(answer));
+        }
+    }
+    Ok(answered)
+}
+
+/// The text of a file Vyne keeps, if there is one. It is believed only if nobody but
+/// the user could have written it.
+pub(crate) fn held(file: &Path) -> io::Result<Option<String>> {
     let found = match fs::symlink_metadata(file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Answered::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         found => found?,
     };
     // Whoever could write there could put commands in front of the user, or change
@@ -46,14 +59,7 @@ pub(crate) fn read(file: &Path) -> io::Result<Answered> {
             file.display()
         )));
     }
-    let mut answered = Answered::new();
-    for line in fs::read_to_string(file)?.lines() {
-        if let Some((command, answer)) = line.split_once('\t') {
-            let answers = answered.entry(plain(command)).or_default();
-            answers.push(plain(answer));
-        }
-    }
-    Ok(answered)
+    fs::read_to_string(file).map(Some)
 }
 
 /// Makes the file hold these answers, whole or not at all, or with none removes it.
@@ -64,19 +70,25 @@ pub(crate) fn write(file: &Path, answers: &Answered) -> io::Result<()> {
             removed => removed,
         };
     }
-    let directory = directory(file)?;
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)?;
-    private(directory)?;
     let mut text = String::new();
     for (command, answers) in answers {
         for answer in answers {
             text += &format!("{}\t{}\n", escaped(command), escaped(answer));
         }
     }
-    let beside = directory.join(format!(".answers.{}", process::id()));
+    keep(file, &text)
+}
+
+/// Makes a file hold this text, whole or not at all, the user's alone to read.
+pub(crate) fn keep(file: &Path, text: &str) -> io::Result<()> {
+    let directory = directory(file)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)?;
+    private(directory)?;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let beside = directory.join(format!(".{name}.{}", process::id()));
     let _ = fs::remove_file(&beside);
     let mut made = OpenOptions::new()
         .write(true)

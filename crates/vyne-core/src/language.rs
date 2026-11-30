@@ -1,0 +1,1140 @@
+//! Language servers, as the core knows them: which buffers are documents of which,
+//! and what the servers say of them. The processes are run outside, from the effects
+//! given here; changes to a document's text reach them as every change does, in
+//! [`crate::Effect::Changed`].
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use regex::Regex;
+
+use crate::buffer::{Buffer, Snapshot, Version};
+use crate::change::Assoc;
+use crate::editor::{BufferId, RequestId, SessionId};
+use crate::file::FileStamp;
+use crate::markdown::StyledLine;
+
+/// The setting that lets language servers run.
+pub const LANGUAGE_SERVERS_SETTING: &str = "language-servers";
+
+/// A language server a script has declared.
+#[derive(Clone, Debug)]
+pub struct LanguageServer {
+    pub name: String,
+    /// The program and its arguments. With none, there is no server of this name.
+    pub command: Vec<String>,
+    /// The major modes it serves, each with what the protocol calls its language.
+    pub modes: Vec<(String, String)>,
+    /// It serves only the files whose whole path this matches.
+    files: Option<Regex>,
+    /// Files or directories that mark the root of a project.
+    pub roots: Vec<String>,
+    /// Its initialization options, as JSON. Empty without.
+    pub options: String,
+    /// What of its own it needs another server to answer.
+    pub forward: Option<Forward>,
+    /// What a user has set for it, as JSON. Empty without.
+    pub settings: String,
+    /// What a user has set over that, as JSON. Empty without.
+    pub overrides: String,
+    /// The parts of the protocol a user has it go without.
+    pub disabled: Vec<String>,
+    /// How much of its working it is asked to report, as the protocol calls it.
+    /// Empty asks for none.
+    pub trace: String,
+}
+
+/// The parts of the protocol a server can be spared, by what a user calls them.
+pub const SERVER_FEATURES: [&str; 33] = [
+    "experimental",
+    "progress",
+    "configuration",
+    "workspace-folders",
+    "diagnostics",
+    "code-lens",
+    "completion",
+    "signature-help",
+    "hover",
+    "highlights",
+    "code-action",
+    "rename",
+    "format",
+    "commands",
+    "definition",
+    "declaration",
+    "type-definition",
+    "implementation",
+    "references",
+    "symbols",
+    "did-save",
+    "call-hierarchy",
+    "type-hierarchy",
+    "document-links",
+    "monikers",
+    "pull-diagnostics",
+    "will-save",
+    "semantic-tokens",
+    "folding-ranges",
+    "selection-ranges",
+    "on-type-formatting",
+    "linked-editing",
+    "inlay-hints",
+];
+
+/// What a user sets about a declared server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSetting {
+    /// What it is told is set, as JSON.
+    Settings(String),
+    /// What is set over that, as JSON.
+    Override(String),
+    /// The parts of the protocol it goes without.
+    Disabled(Vec<String>),
+    /// How much of its working it reports.
+    Trace(String),
+}
+
+/// Requests a server cannot answer itself, which it sends as a notification holding a
+/// list of one list of a number, a command and its argument. The command is run on a
+/// partner, and what that gives as its `body` is sent back with the number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forward {
+    pub notification: String,
+    /// The name of the server that runs the commands.
+    pub partner: String,
+    /// The command of the partner's that runs them.
+    pub command: String,
+    /// The notification the answer is sent as.
+    pub reply: String,
+}
+
+impl LanguageServer {
+    /// `files` is a regular expression, or empty for every file.
+    pub fn new(
+        name: String,
+        command: Vec<String>,
+        modes: Vec<(String, String)>,
+        files: &str,
+        roots: Vec<String>,
+        options: String,
+    ) -> Result<Self, String> {
+        let files = (!files.is_empty()).then(|| Regex::new(files));
+        let files = files.transpose().map_err(|error| error.to_string())?;
+        Ok(Self {
+            name,
+            command,
+            modes,
+            files,
+            roots,
+            options,
+            forward: None,
+            settings: String::new(),
+            overrides: String::new(),
+            disabled: Vec::new(),
+            trace: String::new(),
+        })
+    }
+
+    /// What the protocol calls the language of a file in a major mode, if this
+    /// server serves it.
+    pub fn language(&self, mode: &str, path: &Path) -> Option<&str> {
+        let (_, language) = self.modes.iter().find(|(served, _)| served == mode)?;
+        let named = |files: &Regex| path.to_str().is_some_and(|path| files.is_match(path));
+        (!self.command.is_empty() && self.files.as_ref().is_none_or(named)).then_some(language)
+    }
+}
+
+/// How bad what a diagnostic says is, the worst first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+/// What a server says of a stretch of a buffer, counted in bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub range: Range<usize>,
+    pub severity: Severity,
+    pub message: String,
+    /// What found it, such as the name of a compiler. Empty without.
+    pub source: String,
+    /// What the finder calls it. Empty without.
+    pub code: String,
+    /// What it covers is never used.
+    pub unused: bool,
+}
+
+/// What a language server says a stretch of a buffer is, counted in bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Token {
+    pub range: Range<usize>,
+    /// The part of the syntax it is drawn as, such as `type`.
+    pub kind: &'static str,
+}
+
+/// What a language server would write beside a line to say more of the code, such
+/// as the type of a name, as it is to read at the end of the line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlayHint {
+    /// The byte of the text it is about.
+    pub offset: usize,
+    pub text: String,
+    /// What it reads as where it is, within the line.
+    pub inline: String,
+}
+
+/// Something a language server offers beside a line, such as running a test there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lens {
+    /// Where in the text it is offered.
+    pub offset: usize,
+    pub title: String,
+    /// Tells this lens from the others, as [`DocumentJob::RunLens`] names it.
+    pub key: u64,
+}
+
+/// A candidate for completing the word at the cursor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// What is shown, and beside it.
+    pub label: String,
+    pub detail: String,
+    /// What it puts in the text.
+    pub insert: String,
+    /// The places of that to fill in, in the order they are gone to: the first is
+    /// left selected. With none, the cursor ends after it.
+    pub stops: Vec<Range<usize>>,
+    /// What the typed word is matched against.
+    pub filter: String,
+    /// The byte where what it replaces begins, if not where the word does.
+    pub start: Option<usize>,
+    /// Further changes it makes, in text before the word, such as an import.
+    pub also: Vec<(Range<usize>, String)>,
+    /// What it is, such as "function" or "file", if that is known.
+    pub kind: &'static str,
+    /// What is said of it, as Markdown. Empty if nothing is, or not yet.
+    pub documentation: String,
+    /// Tells it from the others to a server that may say more of it, or nought.
+    pub key: u64,
+}
+
+/// The signature of a function being called, as a language server gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignatureHelp {
+    pub label: String,
+    /// The bytes of the label that name the argument being written, if it says.
+    pub active: Option<Range<usize>>,
+    /// A few rows about the argument being written.
+    pub argument: Vec<StyledLine>,
+    /// A few rows about the function.
+    pub about: Vec<StyledLine>,
+    /// The label and all that is said about it, in Markdown.
+    pub whole: String,
+    /// The other signatures of the name, in the order they are stepped through.
+    pub others: Vec<SignatureHelp>,
+}
+
+impl SignatureHelp {
+    /// The next of the signatures, with this one put after the rest.
+    #[must_use]
+    pub fn next(mut self) -> Self {
+        if self.others.is_empty() {
+            return self;
+        }
+        let mut next = self.others.remove(0);
+        let mut others = std::mem::take(&mut self.others);
+        others.push(self);
+        next.others = others;
+        next
+    }
+}
+
+/// What may be asked of a language server about a place in a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Query {
+    Definition,
+    Declaration,
+    TypeDefinition,
+    Implementation,
+    References,
+    Hover,
+    /// Whether what is there can be renamed, and what it is called.
+    PrepareRename,
+    /// What can be done there, such as a fix for what is wrong.
+    CodeActions,
+    /// The symbols of the whole document.
+    Symbols,
+    /// Where else in the document what is there is used.
+    Highlights,
+    /// Where what is there is called from, and what it calls.
+    IncomingCalls,
+    OutgoingCalls,
+    /// The types a type there is a kind of, and those that are a kind of it.
+    Supertypes,
+    Subtypes,
+    /// Where the link there goes.
+    Link,
+    /// The name what is there goes by between projects.
+    Moniker,
+    /// The parts of the whole document that may be folded away.
+    Folds,
+    /// What is there, and then each larger part around it.
+    Selections,
+    /// What is there and the stretches that are to be edited along with it.
+    LinkedRanges,
+}
+
+impl Query {
+    /// Every question, each with the name a script knows it by.
+    pub const ALL: [(Self, &'static str); 19] = [
+        (Self::Definition, "definition"),
+        (Self::Declaration, "declaration"),
+        (Self::TypeDefinition, "type-definition"),
+        (Self::Implementation, "implementation"),
+        (Self::References, "references"),
+        (Self::Hover, "hover"),
+        (Self::PrepareRename, "prepare-rename"),
+        (Self::CodeActions, "code-actions"),
+        (Self::Symbols, "symbols"),
+        (Self::Highlights, "highlights"),
+        (Self::IncomingCalls, "incoming-calls"),
+        (Self::OutgoingCalls, "outgoing-calls"),
+        (Self::Supertypes, "supertypes"),
+        (Self::Subtypes, "subtypes"),
+        (Self::Link, "document-link"),
+        (Self::Moniker, "moniker"),
+        (Self::Folds, "folds"),
+        (Self::Selections, "selections"),
+        (Self::LinkedRanges, "linked-ranges"),
+    ];
+
+    pub fn named(name: &str) -> Option<Self> {
+        let found = Self::ALL.iter().find(|(_, known)| *known == name);
+        found.map(|&(query, _)| query)
+    }
+}
+
+/// A place in a file that a server names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub path: PathBuf,
+    /// Counted from one.
+    pub line: usize,
+    /// Bytes into the line.
+    pub column: usize,
+    /// What the line reads, if it could be read.
+    pub text: String,
+}
+
+/// A symbol of a project that a language server found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectSymbol {
+    pub name: String,
+    /// What it is, such as `function`.
+    pub kind: &'static str,
+    /// The name of what it is within, if the server says.
+    pub within: String,
+    pub at: Location,
+}
+
+/// A part of a document that has a name, as a language server lists them. The
+/// places are bytes into the text that was asked about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerSymbol {
+    pub name: String,
+    /// What it is, such as `function`.
+    pub kind: &'static str,
+    /// How many other symbols it is within.
+    pub depth: usize,
+    pub range: Range<usize>,
+    /// Where its name begins.
+    pub at: usize,
+}
+
+/// What came of a question.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Places(Vec<Location>),
+    /// What a server says of a place. Empty if it has nothing to say.
+    Told(String),
+    /// What a server offers to do.
+    Offered(Vec<ServerOffer>),
+    /// The symbols of a document, in order, each before those within it.
+    Symbols(Vec<ServerSymbol>),
+    /// Stretches of the text that was asked about, in bytes.
+    Ranges(Vec<Range<usize>>),
+    /// Why there is no answer, for the user to read.
+    Failed(String),
+}
+
+/// Something a server offers to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerOffer {
+    /// The number [`DocumentJob::RunAction`] knows it by.
+    pub key: u64,
+    /// What it reads.
+    pub title: String,
+    /// What sort of thing it is: "fix", "refactor", "source" or "other".
+    pub kind: &'static str,
+    /// What there is to say of it besides, if anything.
+    pub note: String,
+}
+
+impl Answer {
+    /// The answer as the command that asked is given it, or why there is none.
+    pub(crate) fn data(self) -> Result<Vec<String>, String> {
+        match self {
+            Self::Places(places) => {
+                let mut data = vec!["places".to_owned()];
+                for place in places {
+                    data.extend([
+                        place.path.to_string_lossy().into_owned(),
+                        place.line.to_string(),
+                        place.column.to_string(),
+                        place.text,
+                    ]);
+                }
+                Ok(data)
+            }
+            Self::Told(told) => Ok(vec!["told".to_owned(), told]),
+            Self::Offered(offered) => {
+                let mut data = vec!["actions".to_owned()];
+                for one in offered {
+                    let kind = one.kind.to_owned();
+                    data.extend([one.key.to_string(), one.title, kind, one.note]);
+                }
+                Ok(data)
+            }
+            Self::Symbols(symbols) => {
+                let mut data = vec!["symbols".to_owned()];
+                for one in symbols {
+                    data.extend([one.name, one.kind.to_owned()]);
+                    let places = [one.depth, one.range.start, one.range.end, one.at];
+                    data.extend(places.map(|place| place.to_string()));
+                }
+                Ok(data)
+            }
+            Self::Ranges(ranges) => {
+                let mut data = vec!["ranges".to_owned()];
+                for one in ranges {
+                    data.extend([one.start.to_string(), one.end.to_string()]);
+                }
+                Ok(data)
+            }
+            Self::Failed(why) => Err(why),
+        }
+    }
+}
+
+/// A change a language server asks for: from a position to another, each a line and
+/// the characters into it, counted from zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextEdit {
+    pub start: (usize, usize),
+    pub end: (usize, usize),
+    pub text: String,
+}
+
+/// The changes a server asks for in one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEdit {
+    pub path: PathBuf,
+    /// The version of the buffer's text the positions are in, if the server has the
+    /// buffer. Without one they are in the file, and so in a buffer with nothing
+    /// unsaved.
+    pub version: Option<Version>,
+    pub edits: Vec<TextEdit>,
+}
+
+/// What a server asks to be done to a file, besides changing its text. The paths
+/// hold no links but perhaps as their last part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileOperation {
+    /// Make an empty file. One that is there is left as it is, if either flag allows
+    /// it; with `overwrite` its buffer is then given the new text alone.
+    Create {
+        path: PathBuf,
+        overwrite: bool,
+        ignore_if_exists: bool,
+    },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+        overwrite: bool,
+        ignore_if_exists: bool,
+    },
+    Delete {
+        path: PathBuf,
+        recursive: bool,
+        ignore_if_not_exists: bool,
+    },
+}
+
+/// What came of a [`FileOperation`] that did not fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operated {
+    /// Left as it was, as the operation allowed.
+    Skipped,
+    /// Done, with the stamp of the file it left, if it left one.
+    Made(Option<FileStamp>),
+}
+
+/// Changes a server asks for, to be made all together or not at all.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerEdit {
+    /// What the server says is to be agreed to first, a line for each. Changes with
+    /// any are shown before they are made, whatever the user's settings.
+    pub confirm: Vec<String>,
+    pub files: Vec<FileEdit>,
+    /// Done in this order once the text is changed. An edit of a file that one of
+    /// these renames names it as it was before.
+    pub operations: Vec<FileOperation>,
+    /// Characters in positions are bytes, and otherwise UTF-16 units.
+    pub utf8: bool,
+}
+
+/// What changes a server is to be asked to work out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rewriting {
+    /// Give what is at a place another name.
+    Rename { offset: usize, name: String },
+    /// Lay out the text, or the part of it given, with indentation of this width.
+    Format {
+        range: Option<Range<usize>>,
+        tab_size: usize,
+        spaces: bool,
+    },
+}
+
+/// What the outside world is to do about the documents of language servers.
+#[derive(Clone, Debug)]
+pub enum DocumentJob {
+    /// A buffer is from this text on a document of these servers, each with what it
+    /// calls the language. One open already has been closed first.
+    Open {
+        buffer: BufferId,
+        path: PathBuf,
+        snapshot: Snapshot,
+        servers: Vec<(Arc<LanguageServer>, String)>,
+    },
+    /// Its file is about to be written, from the text of this version. The write
+    /// waits for an [`crate::Event::ServerSaving`] of this request, which is to come
+    /// soon whatever the servers do.
+    Saving {
+        request: RequestId,
+        buffer: BufferId,
+        version: Version,
+    },
+    /// Its file has been written.
+    Saved { buffer: BufferId },
+    /// Whether the hints of its servers are wanted. They are not until this says so,
+    /// and are said again after each [`DocumentJob::Open`] where they are. The
+    /// answers are [`crate::Event::InlayHints`].
+    Hints { buffer: BufferId, wanted: bool },
+    /// A character has just been typed before a place. A server that lays text out
+    /// after it may answer with an [`crate::Event::TypedFormat`].
+    TypedFormat {
+        session: SessionId,
+        buffer: BufferId,
+        version: Version,
+        offset: usize,
+        typed: char,
+        tab_size: usize,
+        spaces: bool,
+    },
+    /// It is no longer a document. A buffer that is killed is only said to be
+    /// [`crate::Effect::Closed`].
+    Close { buffer: BufferId },
+    /// Stop the servers of this document, and start them again.
+    Restart { buffer: BufferId },
+    /// Ask a server about a place in a document, in the text of this version. The
+    /// answer is an [`crate::Event::ServerAnswered`] of this request.
+    Ask {
+        request: RequestId,
+        buffer: BufferId,
+        version: Version,
+        offset: usize,
+        query: Query,
+    },
+    /// The answer to a question is no longer wanted.
+    Forget { request: RequestId },
+    /// Ask a server of a document for the symbols of its project that match a query.
+    /// The answer is an [`crate::Event::ProjectSymbols`] of this request.
+    Search {
+        request: RequestId,
+        buffer: BufferId,
+        query: String,
+    },
+    /// Ask for the signature of what is being called at a place, after typing the
+    /// character given, if one was, or `again` while one is shown. It takes the place
+    /// of the question it `replaces`, and is asked again too if a server still had
+    /// that one. A server asked for none of these reasons, as it sees it, says there
+    /// is none. The answer is an [`crate::Event::SignatureHelp`] of this request.
+    Signature {
+        request: RequestId,
+        buffer: BufferId,
+        version: Version,
+        offset: usize,
+        typed: Option<char>,
+        again: bool,
+        manual: bool,
+        replaces: Option<RequestId>,
+    },
+    /// Ask what can complete the word that ends at a place, after typing the
+    /// character given, if one was. `word` says that there is a word or a name to
+    /// complete, or that a command asked; without it a server is asked only after a
+    /// character it asks to be asked after. `more` says that its last answer was not
+    /// the whole of it. It takes the place of the question it `replaces`. The answer
+    /// is an [`crate::Event::ServerCompletions`] of this request.
+    Complete {
+        request: RequestId,
+        buffer: BufferId,
+        version: Version,
+        offset: usize,
+        typed: Option<char>,
+        word: bool,
+        more: bool,
+        replaces: Option<RequestId>,
+    },
+    /// Ask the server that offered a candidate what more it says of it, answered as
+    /// an [`crate::Event::ServerExplained`] of this request.
+    Explain { request: RequestId, key: u64 },
+    /// Have the server carry out what a code lens of this document offers.
+    RunLens {
+        session: SessionId,
+        buffer: BufferId,
+        key: u64,
+    },
+    /// Ask a server to work out changes, from the text of a version. They come back
+    /// as an [`crate::Event::ServerEdit`] for the session and the command, as does
+    /// why there are none.
+    Rewrite {
+        session: SessionId,
+        command: String,
+        buffer: BufferId,
+        version: Version,
+        ask: Rewriting,
+    },
+    /// Carry out the code action of this document that a server gave this number.
+    RunAction {
+        session: SessionId,
+        buffer: BufferId,
+        key: u64,
+    },
+    /// What came of the changes of an [`crate::Event::ServerEdit`] of this number:
+    /// why none were made, if none were.
+    Edited { token: u64, failed: Option<String> },
+    /// What was chosen of what an [`crate::Event::ServerQuestion`] of this number
+    /// offered, if anything was.
+    Chosen { token: u64, title: Option<String> },
+    /// Put a server's question that is yet to be answered to a session, as an
+    /// [`crate::Event::ServerQuestion`], which offers nothing if there is none.
+    Waiting { session: SessionId },
+}
+
+/// What a buffer was when it was last decided whether it is a document.
+#[derive(Debug, Default)]
+struct Decided {
+    path: PathBuf,
+    mode: Option<String>,
+    generation: u64,
+    enabled: bool,
+}
+
+#[derive(Debug, Default)]
+struct Document {
+    decided: Decided,
+    served: bool,
+    /// What each server said last, in the text of this version.
+    diagnostics: BTreeMap<String, (Version, Vec<Diagnostic>)>,
+    /// What each server offers, in the same way.
+    lenses: BTreeMap<String, (Version, Vec<Lens>)>,
+    /// What each server says the parts of the text are, in the same way.
+    tokens: BTreeMap<String, (Version, Vec<Token>)>,
+    /// What each server would write beside lines, in the same way.
+    hints: BTreeMap<String, (Version, Vec<InlayHint>)>,
+    /// Whether its servers were last told that hints are wanted.
+    hinted: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Languages {
+    servers: BTreeMap<String, Arc<LanguageServer>>,
+    /// Counts the declarations, so that buffers are decided on again after one.
+    generation: u64,
+    documents: BTreeMap<BufferId, Document>,
+}
+
+impl Languages {
+    pub(crate) fn declare(&mut self, mut server: LanguageServer) {
+        if let Some(before) = self.servers.get(&server.name) {
+            server.overrides.clone_from(&before.overrides);
+            server.disabled.clone_from(&before.disabled);
+            server.trace.clone_from(&before.trace);
+        }
+        self.generation += 1;
+        self.servers.insert(server.name.clone(), Arc::new(server));
+    }
+
+    /// Has requests of a declared server's answered by another. Says whether there
+    /// is a server of the name.
+    pub(crate) fn forward(&mut self, name: &str, forward: Forward) -> bool {
+        let Some(server) = self.servers.get_mut(name) else {
+            return false;
+        };
+        self.generation += 1;
+        Arc::make_mut(server).forward = Some(forward);
+        true
+    }
+
+    /// Sets something about a declared server. Says whether there is a server of
+    /// the name.
+    pub(crate) fn set(&mut self, name: &str, setting: ServerSetting) -> bool {
+        let Some(server) = self.servers.get_mut(name) else {
+            return false;
+        };
+        let mut set = LanguageServer::clone(server);
+        match setting {
+            ServerSetting::Settings(written) => set.settings = written,
+            ServerSetting::Override(written) => set.overrides = written,
+            ServerSetting::Disabled(features) => set.disabled = features,
+            ServerSetting::Trace(level) => set.trace = level,
+        }
+        // One that is told the same goes on as it is.
+        let told = |one: &LanguageServer| {
+            let set = [&one.settings, &one.overrides, &one.trace];
+            (set.map(String::clone), one.disabled.clone())
+        };
+        if told(&set) != told(server) {
+            self.generation += 1;
+            *server = Arc::new(set);
+        }
+        true
+    }
+
+    /// Forgets the buffers that are no longer there.
+    pub(crate) fn retain(&mut self, there: impl Fn(BufferId) -> bool) {
+        self.documents.retain(|&buffer, _| there(buffer));
+    }
+
+    /// Decides whether a buffer of a file is a document, if anything that counts has
+    /// changed, and brings what was said of it up to its text.
+    pub(crate) fn settle(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        path: Option<&Path>,
+        mode: Option<&str>,
+        enabled: bool,
+        hinted: bool,
+    ) -> impl Iterator<Item = DocumentJob> + use<> {
+        let mut jobs = [None, None, None];
+        if !self.servers.is_empty() {
+            let document = self.documents.entry(id).or_default();
+            let decided = &document.decided;
+            let path = path.unwrap_or(Path::new(""));
+            if decided.path != path
+                || decided.mode.as_deref() != mode
+                || decided.generation != self.generation
+                || decided.enabled != enabled
+            {
+                document.decided = Decided {
+                    path: path.to_owned(),
+                    mode: mode.map(str::to_owned),
+                    generation: self.generation,
+                    enabled,
+                };
+                let serving = self.servers.values().filter_map(|server| {
+                    let mode = mode.filter(|_| enabled && !path.as_os_str().is_empty())?;
+                    let language = server.language(mode, path)?;
+                    Some((Arc::clone(server), language.to_owned()))
+                });
+                let servers: Vec<_> = serving.collect();
+                if document.served {
+                    jobs[0] = Some(DocumentJob::Close { buffer: id });
+                    document.diagnostics.clear();
+                    document.lenses.clear();
+                    document.tokens.clear();
+                    document.hints.clear();
+                    document.hinted = false;
+                }
+                document.served = !servers.is_empty();
+                if document.served {
+                    jobs[1] = Some(DocumentJob::Open {
+                        buffer: id,
+                        path: path.to_owned(),
+                        snapshot: buffer.snapshot(),
+                        servers,
+                    });
+                }
+            }
+            for (version, diagnostics) in document.diagnostics.values_mut() {
+                if !rebase(buffer, *version, diagnostics) {
+                    diagnostics.clear();
+                }
+                *version = buffer.version();
+            }
+            for (version, tokens) in document.tokens.values_mut() {
+                if !stretch(buffer, *version, tokens) {
+                    tokens.clear();
+                }
+                *version = buffer.version();
+            }
+            for (version, lenses) in document.lenses.values_mut() {
+                if !shift(buffer, *version, lenses) {
+                    lenses.clear();
+                }
+                *version = buffer.version();
+            }
+            for (version, hints) in document.hints.values_mut() {
+                if !slide(buffer, *version, hints) {
+                    hints.clear();
+                }
+                *version = buffer.version();
+            }
+            let hinted = hinted && document.served;
+            if document.hinted != hinted {
+                document.hinted = hinted;
+                if !hinted {
+                    document.hints.clear();
+                }
+                jobs[2] = Some(DocumentJob::Hints {
+                    buffer: id,
+                    wanted: hinted,
+                });
+            }
+        }
+        jobs.into_iter().flatten()
+    }
+
+    /// Has a document closed and opened again with its text as it is.
+    pub(crate) fn decide_again(&mut self, buffer: BufferId) {
+        if let Some(document) = self.documents.get_mut(&buffer) {
+            document.decided = Decided::default();
+        }
+    }
+
+    pub(crate) fn is_document(&self, buffer: BufferId) -> bool {
+        let document = self.documents.get(&buffer);
+        document.is_some_and(|document| document.served)
+    }
+
+    /// Takes in all that a server now says of a buffer, found in the text of a
+    /// version. What was said of a text no longer known is dropped.
+    pub(crate) fn report(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        server: String,
+        version: Version,
+        mut diagnostics: Vec<Diagnostic>,
+    ) {
+        let Some(document) = self.documents.get_mut(&id).filter(|one| one.served) else {
+            return;
+        };
+        if !rebase(buffer, version, &mut diagnostics) {
+            return;
+        }
+        let text = buffer.text();
+        for one in &mut diagnostics {
+            // What a server makes of positions is not to be trusted.
+            let start = text.floor_char_boundary(one.range.start);
+            one.range = start..text.floor_char_boundary(one.range.end).max(start);
+        }
+        let said = (buffer.version(), diagnostics);
+        document.diagnostics.insert(server, said);
+    }
+
+    /// Takes in all the lenses a server now offers for a buffer, found in the text
+    /// of a version.
+    pub(crate) fn report_lenses(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        server: String,
+        version: Version,
+        mut lenses: Vec<Lens>,
+    ) {
+        let Some(document) = self.documents.get_mut(&id).filter(|one| one.served) else {
+            return;
+        };
+        if !shift(buffer, version, &mut lenses) {
+            return;
+        }
+        for one in &mut lenses {
+            one.offset = buffer.text().floor_char_boundary(one.offset);
+        }
+        let offered = (buffer.version(), lenses);
+        document.lenses.insert(server, offered);
+    }
+
+    /// Takes in all that a server now says the parts of a buffer are, in the order
+    /// of the text of a version.
+    pub(crate) fn report_tokens(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        server: String,
+        version: Version,
+        mut tokens: Vec<Token>,
+    ) {
+        let Some(document) = self.documents.get_mut(&id).filter(|one| one.served) else {
+            return;
+        };
+        if !stretch(buffer, version, &mut tokens) {
+            return;
+        }
+        let text = buffer.text();
+        for one in &mut tokens {
+            let start = text.floor_char_boundary(one.range.start);
+            one.range = start..text.floor_char_boundary(one.range.end).max(start);
+        }
+        let said = (buffer.version(), tokens);
+        document.tokens.insert(server, said);
+    }
+
+    /// What the servers say the parts within a stretch of a buffer are.
+    pub(crate) fn tokens(
+        &self,
+        id: BufferId,
+        buffer: &Buffer,
+        within: Range<usize>,
+    ) -> impl Iterator<Item = &Token> {
+        let said = self.documents.get(&id).into_iter();
+        let said = said.flat_map(|one| one.tokens.values());
+        // They are brought up to the text as the documents are settled.
+        let current = said.filter(move |(version, _)| *version == buffer.version());
+        current.flat_map(move |(_, tokens)| {
+            let from = tokens.partition_point(|one| one.range.end <= within.start);
+            let end = within.end;
+            tokens[from..]
+                .iter()
+                .take_while(move |one| one.range.start < end)
+        })
+    }
+
+    /// Takes in all that a server would now write beside the lines of a buffer, in
+    /// the text of a version.
+    pub(crate) fn report_hints(
+        &mut self,
+        id: BufferId,
+        buffer: &Buffer,
+        server: String,
+        version: Version,
+        mut hints: Vec<InlayHint>,
+    ) {
+        let wanted = |one: &&mut Document| one.served && one.hinted;
+        let Some(document) = self.documents.get_mut(&id).filter(wanted) else {
+            return;
+        };
+        if !slide(buffer, version, &mut hints) {
+            return;
+        }
+        for one in &mut hints {
+            one.offset = buffer.text().floor_char_boundary(one.offset);
+        }
+        let said = (buffer.version(), hints);
+        document.hints.insert(server, said);
+    }
+
+    /// What the servers would write beside the lines of a buffer, in the order of
+    /// the text, as [`Self::diagnostics`] has it.
+    pub(crate) fn hints(&self, id: BufferId, buffer: &Buffer) -> Vec<Cow<'_, InlayHint>> {
+        let said = self.documents.get(&id).into_iter();
+        let said = said.flat_map(|one| one.hints.values());
+        let mut all: Vec<_> = said
+            .flat_map(|(version, hints)| current(buffer, *version, hints, slide))
+            .collect();
+        all.sort_by_key(|one| one.offset);
+        all
+    }
+
+    /// What the servers offer in a buffer, in the order of the text, as
+    /// [`Self::diagnostics`] has it.
+    pub(crate) fn lenses(&self, id: BufferId, buffer: &Buffer) -> Vec<Cow<'_, Lens>> {
+        let offered = self.documents.get(&id);
+        let offered = offered.into_iter().flat_map(|one| one.lenses.values());
+        let mut all: Vec<_> = offered
+            .flat_map(|(version, lenses)| current(buffer, *version, lenses, shift))
+            .collect();
+        all.sort_by_key(|one| (one.offset, one.key));
+        all
+    }
+
+    /// Makes a buffer a document with something said of it, with no server to say so.
+    #[cfg(test)]
+    pub(crate) fn pretend(&mut self, id: BufferId, buffer: &Buffer, said: Vec<Diagnostic>) {
+        self.documents.entry(id).or_default().served = true;
+        self.report(id, buffer, "s".to_owned(), buffer.version(), said);
+    }
+
+    /// What the servers say of a buffer, in the order of the text, at its places in
+    /// the text as it now is: it may have changed since the documents were settled.
+    pub(crate) fn diagnostics(&self, id: BufferId, buffer: &Buffer) -> Vec<Cow<'_, Diagnostic>> {
+        let said = self.documents.get(&id);
+        let said = said.into_iter().flat_map(|one| one.diagnostics.values());
+        let mut all: Vec<_> = said
+            .flat_map(|(version, diagnostics)| current(buffer, *version, diagnostics, rebase))
+            .collect();
+        let place = |one: &Diagnostic| (one.range.start, one.severity, one.range.end);
+        all.sort_by(|a, b| (place(a), &a.message).cmp(&(place(b), &b.message)));
+        // One found twice, as by a server that both sends and answers, is one.
+        all.dedup_by(|a, b| place(a) == place(b) && a.message == b.message);
+        all
+    }
+}
+
+/// What was found in the text of a version, moved to where it is now. Nothing, if
+/// the changes since are no longer known.
+fn current<'a, T: Clone>(
+    buffer: &Buffer,
+    version: Version,
+    found: &'a [T],
+    moved: fn(&Buffer, Version, &mut [T]) -> bool,
+) -> Vec<Cow<'a, T>> {
+    if version == buffer.version() {
+        return found.iter().map(Cow::Borrowed).collect();
+    }
+    let mut now = found.to_vec();
+    if !moved(buffer, version, &mut now) {
+        return Vec::new();
+    }
+    now.into_iter().map(Cow::Owned).collect()
+}
+
+/// Moves ranges of the text of a version to where they are now, and says whether
+/// the changes since are still known.
+fn rebase(buffer: &Buffer, version: Version, diagnostics: &mut [Diagnostic]) -> bool {
+    let Some(since) = buffer.since(version) else {
+        return false;
+    };
+    for (_, changes) in since {
+        for one in &mut *diagnostics {
+            let start = changes.map_offset(one.range.start, Assoc::After);
+            let end = changes.map_offset(one.range.end, Assoc::Before);
+            one.range = start..end.max(start);
+        }
+    }
+    true
+}
+
+/// Moves tokens of the text of a version to where they are now, as [`rebase`] does.
+fn stretch(buffer: &Buffer, version: Version, tokens: &mut [Token]) -> bool {
+    let Some(since) = buffer.since(version) else {
+        return false;
+    };
+    for (_, changes) in since {
+        for one in &mut *tokens {
+            let start = changes.map_offset(one.range.start, Assoc::After);
+            let end = changes.map_offset(one.range.end, Assoc::Before);
+            one.range = start..end.max(start);
+        }
+    }
+    true
+}
+
+/// Moves lenses of the text of a version to where they are now, as [`rebase`] does.
+fn shift(buffer: &Buffer, version: Version, lenses: &mut [Lens]) -> bool {
+    let Some(since) = buffer.since(version) else {
+        return false;
+    };
+    for (_, changes) in since {
+        for one in &mut *lenses {
+            one.offset = changes.map_offset(one.offset, Assoc::After);
+        }
+    }
+    true
+}
+
+/// Moves hints of the text of a version to where they are now, as [`rebase`] does.
+fn slide(buffer: &Buffer, version: Version, hints: &mut [InlayHint]) -> bool {
+    let Some(since) = buffer.since(version) else {
+        return false;
+    };
+    for (_, changes) in since {
+        for one in &mut *hints {
+            one.offset = changes.map_offset(one.offset, Assoc::Before);
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::Text;
+
+    #[test]
+    fn a_server_serves_its_modes_and_only_the_files_its_pattern_matches() {
+        let server = |command: &[&str], files: &str| {
+            let command = command.iter().map(|&word| word.to_owned()).collect();
+            let modes = vec![("rust-mode".to_owned(), "rust".to_owned())];
+            let name = "s".to_owned();
+            LanguageServer::new(name, command, modes, files, Vec::new(), String::new())
+        };
+        let some = server(&["s"], "/src/").unwrap();
+        let of = |mode: &str, path: &str| some.language(mode, Path::new(path));
+        assert_eq!(of("rust-mode", "/p/src/a.rs"), Some("rust"));
+        assert_eq!(of("rust-mode", "/p/a.rs"), None);
+        assert_eq!(of("c-mode", "/p/src/a.c"), None);
+        let none = server(&[], "").unwrap();
+        assert_eq!(none.language("rust-mode", Path::new("/a.rs")), None);
+        assert!(server(&["s"], "(").is_err());
+    }
+
+    #[test]
+    fn what_is_found_twice_is_shown_once() {
+        let mut languages = Languages::default();
+        let buffer = Buffer::new(Text::from("one two"), Default::default());
+        let id = BufferId(1);
+        languages.documents.entry(id).or_default().served = true;
+        let found = |source: &str, message: &str| Diagnostic {
+            range: 0..3,
+            severity: Severity::Error,
+            message: message.to_owned(),
+            source: source.to_owned(),
+            code: String::new(),
+            unused: false,
+        };
+        let version = buffer.version();
+        let sent = vec![found("a", "same"), found("a", "own")];
+        languages.report(id, &buffer, "s".to_owned(), version, sent);
+        let asked = vec![found("b", "same")];
+        languages.report(id, &buffer, "s (asked)".to_owned(), version, asked);
+        let shown = languages.diagnostics(id, &buffer);
+        let said: Vec<_> = shown.iter().map(|one| one.message.as_str()).collect();
+        assert_eq!(said, ["own", "same"]);
+    }
+
+    #[test]
+    fn a_document_decided_again_is_closed_and_opened() {
+        let command = vec!["s".to_owned()];
+        let modes = vec![("rust-mode".to_owned(), "rust".to_owned())];
+        let name = "s".to_owned();
+        let server = LanguageServer::new(name, command, modes, "", Vec::new(), String::new());
+        let mut languages = Languages::default();
+        languages.declare(server.unwrap());
+        let buffer = Buffer::new(Text::from("a"), Default::default());
+        let id = BufferId(1);
+        let settle = |languages: &mut Languages| {
+            let path = Some(Path::new("/a.rs"));
+            let jobs = languages.settle(id, &buffer, path, Some("rust-mode"), true, false);
+            jobs.map(|job| match job {
+                DocumentJob::Open { .. } => "open",
+                DocumentJob::Close { .. } => "close",
+                _ => "other",
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(settle(&mut languages), ["open"]);
+        assert!(settle(&mut languages).is_empty());
+        languages.decide_again(id);
+        assert_eq!(settle(&mut languages), ["close", "open"]);
+    }
+}

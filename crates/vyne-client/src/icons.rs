@@ -56,6 +56,10 @@ icons! {
         r#"<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.2"/><circle cx="5.4" cy="6.2" r="1.1"/><path d="m2.4 12 3.8-3.6 2.8 2.5 2-1.7 2.8 2.6"/>"#;
     Buffer => "buffer", "success",
         r#"<rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.4"/><path d="M1.8 5.8h12.4M4.4 8.4h5.2M4.4 10.8h3.2"/>"#;
+    Fix => "fix", "warning",
+        r#"<path d="M5.7 10.6C4.5 9.8 3.8 8.5 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.5-.7 2.8-1.9 3.6v1.3H5.7z"/><path d="M6.2 14.3h3.6"/>"#;
+    Refactor => "refactor", "keyword",
+        r#"<path d="M2.4 5.2h10.8M10.6 2.6l2.6 2.6-2.6 2.6M13.6 10.8H2.8M5.4 8.2l-2.6 2.6 2.6 2.6"/>"#;
     Other => "other", "subtle",
         r#"<circle cx="8" cy="8" r="2.4"/>"#;
 }
@@ -68,6 +72,10 @@ impl Icon {
             "command" => Icon::Command,
             "directory" => Icon::Directory,
             "buffer" => Icon::Buffer,
+            // What a language server offers to do.
+            "fix" => Icon::Fix,
+            "refactor" => Icon::Refactor,
+            "source" => Icon::Config,
             "file" => Self::of_file(name),
             _ => Icon::Other,
         }
@@ -107,6 +115,7 @@ mod tests {
         assert_eq!(Icon::of("file", "main.RS"), Icon::Code);
         assert_eq!(Icon::of("file", "Cargo.toml"), Icon::Config);
         assert_eq!(Icon::of("file", "LICENSE"), Icon::File);
+        assert_eq!(Icon::of("fix", "y"), Icon::Fix);
         assert_eq!(Icon::of("", "y"), Icon::Other);
         for icon in Icon::ALL {
             assert_eq!(Icon::load(icon.path()), Some(icon.svg()));

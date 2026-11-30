@@ -124,15 +124,16 @@ impl Listing {
 }
 
 /// A line of a `.gitignore`.
-struct Pattern {
-    keep: bool,
+pub(crate) struct Pattern {
+    /// Whether what it matches is kept after all.
+    pub(crate) keep: bool,
     directories: bool,
     /// What each part of a path must match, `**` being any number of parts.
     parts: Vec<String>,
 }
 
 impl Pattern {
-    fn read(line: &str) -> Option<Self> {
+    pub(crate) fn read(line: &str) -> Option<Self> {
         // A space at the end counts only after a backslash.
         let mut line = line.trim_end_matches('\r');
         while line.ends_with(' ') && !line.ends_with("\\ ") {
@@ -170,7 +171,7 @@ impl Pattern {
         })
     }
 
-    fn matches(&self, path: &[&str], directory: bool) -> bool {
+    pub(crate) fn matches(&self, path: &[&str], directory: bool) -> bool {
         (directory || !self.directories)
             && wild(
                 &self.parts,

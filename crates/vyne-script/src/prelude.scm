@@ -124,7 +124,7 @@
 (%document! "prompt!"
             "prompts"
             "cx label command candidates"
-            "Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, and a preview, text in lines that a client may show beside the list while the candidate is selected. In place of the list there may be a source: a procedure that is given the input and returns such a list. It runs beside commands, as a task does, and again once the input has changed; all that it returns is offered, in its order. When one is chosen the command named is run, and prompt-answer gives it the choice."
+            "Ask the user to choose among candidates. Each is a string, or a list of a string and then, each only if wanted, a note shown beside it, what kind of thing it is, which clients may mark it with (command, file, directory or buffer), the keys that do what choosing it does, a preview, text in lines that a client may show beside the list while the candidate is selected, and, if the preview is text of the buffer, the position where it begins there, written in digits, so that it is shown in the colours of its syntax, a heading, and a word to narrow by. Those with the same heading are listed together under it, the headings in the order first given; give an empty string for a position there is none of. Typing a letter and a space leaves those whose word to narrow by, or else heading, begins with that letter, and matches what follows among them. In place of the list there may be a source: a procedure that is given the input and returns such a list. It runs beside commands, as a task does, and again once the input has changed; all that it returns is offered, in its order. When one is chosen the command named is run, and prompt-answer gives it the choice."
             "(prompt! cx \"Colour: \" \"pick-colour\"\n  (list \"red\" (list \"blue\" \"calm\") (list \"undo\" \"Undo.\" \"command\" \"C-/\")))")
 
 ;; The sources of the prompts that are open or about to be, by number.
@@ -158,6 +158,57 @@
 (define (set-matching-style! cx name)
   (define written (%name name))
   (%set-matching-style! cx written (hash-contains? %matching-styles written)))
+
+;; The procedures of scripts' completion sources, by name, and the names in the order
+;; first defined.
+(define %completion-sources (hash))
+(define %completion-source-names (list))
+
+(%document! "define-completion-source!"
+            "completion"
+            "name procedure"
+            "Offer more completions, or replace the source of this name. The procedure takes the word being typed and returns the candidates for it, each a string, or a list of a string and a note shown beside it. It is asked once for each word, runs beside typing as a task does, and those it returns that begin with what has been typed are offered."
+            "(define-completion-source! 'greetings\n  (lambda (word) (list \"hello\" (list \"howdy\" \"informal\"))))")
+
+(define (define-completion-source! name procedure)
+  (unless (function? procedure)
+    (error "define-completion-source! needs a procedure for" name))
+  (define written (%name name))
+  (%declare-completion-source!)
+  (unless (hash-contains? %completion-sources written)
+    (set! %completion-source-names (append %completion-source-names (list written))))
+  (set! %completion-sources (hash-insert %completion-sources written procedure)))
+
+;; Those of their sources of snippets, kept the same way.
+(define %snippet-sources (hash))
+(define %snippet-source-names (list))
+
+(%document! "define-snippet-source!"
+            "completion"
+            "name procedure"
+            "Offer snippets as completions, or replace the source of this name. The procedure takes the word being typed and the major mode of its buffer, such as \"rust-mode\", and returns the snippets for them, each a list of the word that offers it, its body, and perhaps a note shown beside it. A body is written as language servers write snippets: ${1:name} is a place to fill in, which TAB goes between in the order of their numbers, and $0 is where to end up. It is asked once for each word, as define-completion-source! asks."
+            "(define-snippet-source! 'loops\n  (lambda (word mode)\n    (if (equal? mode \"rust-mode\")\n        (list (list \"for\" \"for ${1:item} in ${2:items} {\\n\\t$0\\n}\"))\n        (list))))")
+
+(define (define-snippet-source! name procedure)
+  (unless (function? procedure)
+    (error "define-snippet-source! needs a procedure for" name))
+  (define written (%name name))
+  (%declare-completion-source!)
+  (unless (hash-contains? %snippet-sources written)
+    (set! %snippet-source-names (append %snippet-source-names (list written))))
+  (set! %snippet-sources (hash-insert %snippet-sources written procedure)))
+
+;; A snippet as the candidate the core takes: its kind says that the preview is the
+;; body.
+(define (%snippet-candidate snippet)
+  (unless (and (list? snippet) (>= (length snippet) 2) (<= (length snippet) 3))
+    (error "a snippet is a list of a word, a body and perhaps a note, which this is not"
+           snippet))
+  (list (car snippet)
+        (if (null? (cddr snippet)) "" (list-ref snippet 2))
+        "snippet"
+        ""
+        (cadr snippet)))
 
 ;; The procedures of the font lock rules that have one, by the rules' names.
 (define %lock-procedures (hash))
@@ -205,7 +256,7 @@
             "modes"
             "name title description files"
             "Define a major mode, or replace the one of its name, with the command of its name that edits a buffer in it, which is returned. A buffer has one major mode. The title is what the status line shows. The files are patterns: a file's whole name, * and an ending, or * for whatever nothing else matches; buffers that match get the mode. Keys bound in the keymap of the mode's name apply in its buffers."
-            "(define-major-mode 'toml-mode \"TOML\" \"Edit this buffer as TOML.\" (list \"*.toml\"))")
+            "(define-major-mode 'ini-mode \"INI\" \"Edit this buffer as an INI file.\" (list \"*.ini\"))")
 
 (define (define-major-mode given title description files)
   (define name (%name given))
@@ -257,7 +308,7 @@
 (%document! "add-hook!"
             "modes"
             "hook name procedure"
-            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. Vyne runs these hooks by itself, and hook-data says what they are about. <mode>-hook: a window first shows a buffer in which the mode has been turned on. <mode>-exit-hook: the same once it has been turned off. session-started-hook: a client attaches. buffer-switched-hook: the buffer you are on has changed, whether your window shows another or you have moved to a window or popup that does. buffer-killed-hook: you have killed a buffer. file-opened-hook: a window first shows a file just opened. before-save-hook: before the buffer you are in is saved by a command such as save-buffer, with its edits saved too. file-saved-hook: a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. directory-changed-hook: a directory a buffer watches has changed and a window shows the buffer: see watch-directories!. The input modes minibuffer, isearch and universal-argument have the two hooks of a mode, run on coming into a prompt, a search or an argument, with the prompt's input as the buffer in a prompt, and after leaving, once no prompt or search is open. What a procedure does is done as a command's is; if one fails, none of that run's edits happen. Four hooks follow typing: text-changed-hook, after the text you look at has changed; cursor-moved-hook, after your cursor has moved or your window shows another buffer; post-command-hook, after a command you gave has finished, told the last one's name if several have; and idle-hook, once you pause. These run beside typing, which never waits for them, over the text as it was when each run began, one run of a hook at a time. Only their edits and messages are kept, the edits only if the text has not changed since, and those edits set off neither of the first two. A hook that fails three times running, takes more than two seconds or asks for anything else is turned off until it is added to again."
+            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. Vyne runs these hooks by itself, and hook-data says what they are about. <mode>-hook: a window first shows a buffer in which the mode has been turned on. <mode>-exit-hook: the same once it has been turned off. session-started-hook: a client attaches. buffer-switched-hook: the buffer you are on has changed, whether your window shows another or you have moved to a window or popup that does. buffer-killed-hook: you have killed a buffer. file-opened-hook: a window first shows a file just opened. before-save-hook: before the buffer you are in is saved by a command such as save-buffer, with its edits saved too. file-saved-hook: a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. directory-changed-hook: a directory a buffer watches has changed and a window shows the buffer: see watch-directories!. The input modes minibuffer, isearch, universal-argument and completion have the two hooks of a mode, run on coming into a prompt, a search, an argument or the completions offered for a word, with the prompt's input as the buffer in a prompt, and after leaving, once no prompt or search is open. A hook of completion's runs as a command does, so keys wait for it. What a procedure does is done as a command's is; if one fails, none of that run's edits happen. status-hook sets the status line: add to it with define-status-segment!. Four more hooks follow typing: text-changed-hook, after the text you look at has changed; cursor-moved-hook, after your cursor has moved or your window shows another buffer; post-command-hook, after a command you gave has finished, told the last one's name if several have; and idle-hook, once you pause. These run beside typing, which never waits for them, over the text as it was when each run began, one run of a hook at a time. Only their edits and messages are kept, the edits only if the text has not changed since, and those edits set off neither of the first two. A hook that fails three times running, takes more than two seconds or asks for anything else is turned off until it is added to again."
             "(add-hook! 'scheme-mode-hook 'greet\n  (lambda (cx) (message! cx \"Scheme\")))")
 
 (define (add-hook! hook name procedure)
@@ -334,7 +385,7 @@
 (%document! "display-rule!"
             "windows"
             "name match places size focus"
-            "Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list \"any\"), (list \"name\" name), (list \"pattern\" regular-expression), (list \"mode\" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: \"this-window\", \"reuse-window\" (one already showing the buffer), \"other-window\", \"split-below\" and \"split-right\"; the last three use a window already showing the buffer if there is one. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window."
+            "Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list \"any\"), (list \"name\" name), (list \"pattern\" regular-expression), (list \"mode\" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: \"this-window\", \"reuse-window\" (one already showing the buffer), \"other-window\", \"split-below\" and \"split-right\"; the last three use a window already showing the buffer if there is one. Besides those, one place may be \"workspace:NAME\": the buffer is then shown in the workspace of that name, which is made if there is none, and you are taken to it; a buffer nobody asked for just then is only added to that workspace. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window."
             "(display-rule! 'help-below (list 'name \"*help*\") (list 'split-below) 30 #f)")
 
 (define (display-rule! name match places size focus)

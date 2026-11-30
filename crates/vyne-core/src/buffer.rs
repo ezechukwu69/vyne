@@ -227,6 +227,11 @@ impl Buffer {
         self.version
     }
 
+    /// Takes the format the file now has, which saving writes it in.
+    pub(crate) fn set_format(&mut self, format: FileFormat) {
+        self.format = format;
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             version: self.version,
@@ -236,6 +241,18 @@ impl Buffer {
     }
 
     /// Whether the changes in effect differ from those last saved.
+    /// The changes made since a version, in order, each with the text it was made
+    /// to; nothing if they are no longer all kept.
+    pub(crate) fn since(
+        &self,
+        version: Version,
+    ) -> Option<impl Iterator<Item = (&Text, &ChangeSet)>> {
+        let behind = usize::try_from(self.version.0.checked_sub(version.0)?).ok()?;
+        let first = self.log.len().checked_sub(behind)?;
+        let past = self.log.range(first..);
+        Some(past.map(|past| (&past.before, &past.changes)))
+    }
+
     pub fn is_modified(&self) -> bool {
         self.history.state() != self.saved_state
     }

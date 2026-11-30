@@ -2,9 +2,11 @@
 
 mod common;
 
-use common::{Directory, TestClient, server};
+use std::sync::Arc;
+
+use common::{Directory, Silent, TestClient, server};
 use vyne_protocol::*;
-use vyne_server::Server;
+use vyne_server::{Options, Server};
 
 fn drawing_splits(server: &Server) -> TestClient {
     let capabilities = Capabilities {
@@ -116,14 +118,14 @@ fn another_window_shows_a_buffer_and_loses_it_when_it_is_killed() {
     let server = server();
     let mut a = drawing_splits(&server);
     a.send(Request::Resize { rows: 20 });
-    a.run("C-x 4 b * m e s s a g e s * M-RET");
+    a.run("C-x 2 C-x o");
     let names = |a: &TestClient| -> Vec<(String, bool)> {
         shown(a).into_iter().map(|w| (w.0, w.3)).collect()
     };
     let named = |name: &str, focused| (name.to_owned(), focused);
     assert_eq!(
         names(&a),
-        [named("*scratch*", false), named("*messages*", true)]
+        [named("*scratch*", false), named("*scratch*", true)]
     );
     a.show(&path);
     assert_eq!(names(&a), [named("*scratch*", false), named("f", true)]);
@@ -186,4 +188,79 @@ fn many_windows_of_long_lines_fit_in_a_message() {
     // One window again is sent as much as ever.
     a.run("C-x 1");
     assert_eq!(a.window().lines[0].text.len(), vyne_server::LINE_BYTES);
+}
+
+#[test]
+fn a_file_s_syntax_is_parsed_beside_typing_and_sent_as_faces() {
+    let d = Directory::new();
+    let path = d.file("a.rs", "// é\nfn a() {}\n");
+    let init = d.file(
+        "init.scm",
+        "(set-face! 'syntax.keyword 'foreground \"#ff0000\")
+         (syntax-query! 'rust 'highlights \"(function_item name: (identifier) @mine.name)\")
+         (set-face! 'syntax.mine 'foreground \"#00ff00\")",
+    );
+    let options = Options {
+        init: Some(init.into()),
+        spawn: Arc::new(Silent),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let faces = |client: &TestClient| -> Vec<(u64, u64, String)> {
+        let found = client.window().font_lock.iter();
+        found
+            .map(|found| (found.start.line, found.start.column, found.face.clone()))
+            .collect()
+    };
+    let keyword = |line| (line, 0, "keyword".to_owned());
+    a.until(|a| faces(a).contains(&keyword(1)));
+    assert!(faces(&a).contains(&(0, 0, "comment".to_owned())));
+    // The user's faces for a capture's name lie over Vyne's own.
+    let at = |face: &str| {
+        faces(&a)
+            .iter()
+            .position(|found| *found == (1, 0, face.to_owned()))
+    };
+    assert!(at("keyword") < at("syntax.keyword"));
+    assert!(faces(&a).contains(&(1, 3, "syntax.mine".to_owned())));
+    // A line typed above moves it along.
+    a.run("RET");
+    a.until(|a| faces(a).contains(&keyword(2)));
+    // The preview of a symbol is in the same colours.
+    a.run("M-g i");
+    a.until(|a| {
+        let prompt = a.view.as_ref().and_then(|view| view.prompt.as_ref());
+        prompt.is_some_and(|prompt| {
+            let fn_keyword = prompt
+                .preview_faces
+                .iter()
+                .any(|found| found.face == "keyword" && (found.start, found.end) == (0, 2));
+            prompt.preview.starts_with("fn a") && fn_keyword
+        })
+    });
+}
+
+#[test]
+fn folded_lines_are_left_out_and_those_after_them_still_coloured() {
+    let d = Directory::new();
+    let body = "    one();\n".repeat(5000);
+    let path = d.file("a.rs", &format!("fn a() {{\n{body}}}\nfn b() {{}}\n"));
+    let server = server();
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let keyword = |a: &TestClient, line| {
+        let mut found = a.window().font_lock.iter();
+        found.any(|found| found.face == "keyword" && found.start.line == line)
+    };
+    a.until(|a| keyword(a, 0));
+    a.run("C-c @ C-c");
+    a.until(|a| a.window().lines[0].folded == 5000 && keyword(a, 5002));
+    let shown = &a.window().lines;
+    assert_eq!(shown[0].text, "fn a() {");
+    assert_eq!(
+        (shown[1].text.as_str(), shown[2].text.as_str()),
+        ("}", "fn b() {}")
+    );
 }

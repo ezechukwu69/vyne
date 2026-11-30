@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use vyne_core::{CANDIDATES, DirEntry, Expect, FileStamp, WriteError, age_text, size_text};
+use vyne_core::{
+    CANDIDATES, DirEntry, Expect, FileOperation, FileStamp, Operated, WriteError, age_text,
+    size_text,
+};
 
 /// How much of a file is read between looks at whether it is still wanted.
 const CHUNK: u64 = 1024 * 1024;
@@ -57,6 +60,11 @@ pub trait FileStore: Send + Sync {
     /// Puts `contents` in the file, if it holds what is expected. Returns the stamp
     /// of what it holds then.
     fn write(&self, path: &Path, contents: &[u8], expect: Expect) -> Result<FileStamp, WriteError>;
+
+    /// Creates, renames or deletes a file as asked.
+    fn operate(&self, _operation: &FileOperation) -> Result<Operated, String> {
+        Err("files cannot be created, renamed or deleted here".to_owned())
+    }
 }
 
 /// A directory's device, number and time of its last change of entries.
@@ -152,6 +160,76 @@ impl FileStore for LocalFiles {
         }
         replace(&path, contents_new).map_err(failed)?;
         Ok(FileStamp::of(contents_new))
+    }
+
+    fn operate(&self, operation: &FileOperation) -> Result<Operated, String> {
+        // A link counts as there, wherever it leads.
+        let there = |path: &Path| fs::symlink_metadata(path).is_ok();
+        let failed = |what: &str, path: &Path, error: io::Error| {
+            format!("cannot {what} {}: {error}", path.display())
+        };
+        let parents = |path: &Path| path.parent().map_or(Ok(()), fs::create_dir_all);
+        match operation {
+            FileOperation::Create {
+                path,
+                overwrite,
+                ignore_if_exists,
+            } => {
+                parents(path).map_err(|error| failed("create", path, error))?;
+                match fs::File::create_new(path) {
+                    Ok(_) => Ok(Operated::Made(Some(FileStamp::of(&[])))),
+                    // What is to be in its place is in its buffer, to be saved.
+                    Err(error)
+                        if error.kind() == io::ErrorKind::AlreadyExists
+                            && (*overwrite || *ignore_if_exists) =>
+                    {
+                        Ok(Operated::Skipped)
+                    }
+                    Err(error) => Err(failed("create", path, error)),
+                }
+            }
+            FileOperation::Rename {
+                from,
+                to,
+                overwrite,
+                ignore_if_exists,
+            } => {
+                // shortcut: a file made at the new name between this look and the
+                // renaming is replaced; there is no portable way to refuse that.
+                if there(to) && !overwrite {
+                    return match ignore_if_exists {
+                        true => Ok(Operated::Skipped),
+                        false => Err(format!("{} is already there", to.display())),
+                    };
+                }
+                parents(to).map_err(|error| failed("rename to", to, error))?;
+                fs::rename(from, to).map_err(|error| failed("rename", from, error))?;
+                let moved = contents(to, &Cancel::default()).ok().flatten();
+                Ok(Operated::Made(moved.map(|moved| FileStamp::of(&moved))))
+            }
+            FileOperation::Delete {
+                path,
+                recursive,
+                ignore_if_not_exists,
+            } => {
+                let about = match fs::symlink_metadata(path) {
+                    Ok(about) => about,
+                    Err(error)
+                        if error.kind() == io::ErrorKind::NotFound && *ignore_if_not_exists =>
+                    {
+                        return Ok(Operated::Skipped);
+                    }
+                    Err(error) => return Err(failed("delete", path, error)),
+                };
+                let gone = match (about.is_dir(), recursive) {
+                    (true, true) => fs::remove_dir_all(path),
+                    (true, false) => fs::remove_dir(path),
+                    (false, _) => fs::remove_file(path),
+                };
+                gone.map_err(|error| failed("delete", path, error))?;
+                Ok(Operated::Made(None))
+            }
+        }
     }
 }
 

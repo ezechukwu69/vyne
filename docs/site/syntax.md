@@ -1,0 +1,352 @@
+# Syntax
+
+Vyne parses a buffer's text with a [Tree-sitter](https://tree-sitter.github.io/)
+**grammar**, and uses the tree to colour the text, list its symbols, and move over
+and select its parts. Parsing is done beside the editor, so typing never waits for it:
+on a large file the colours may follow a moment behind.
+
+## Grammars there are
+
+These are built in, each with a [major mode](modes.md) that names it:
+
+| Grammar | Mode | Files |
+|---|---|---|
+| `bash` | `sh-mode` | `.sh`, `.zshrc` and the like |
+| `c` | `c-mode` | `.c` |
+| `cpp` | `c++-mode` | `.cpp`, `.h` and the like |
+| `css` | `css-mode` | `.css` |
+| `dart` | `dart-mode` | `.dart` |
+| `diff` | `diff-mode` | `.diff`, `.patch` |
+| `env` | `env-mode` | `.env` |
+| `gitcommit` | `git-commit-mode` | `COMMIT_EDITMSG` and the like |
+| `go` | `go-mode` | `.go` |
+| `gomod` | `go-mod-mode` | `go.mod` |
+| `gowork` | `go-work-mode` | `go.work` |
+| `javascript` | `javascript-mode` | `.js`, `.jsx` |
+| `jsdoc` | `jsdoc-mode` | None by name |
+| `json` | `json-mode` | `.json` |
+| `jsonc` | `jsonc-mode` | `.jsonc`, `tsconfig.json` and the like |
+| `markdown` | `markdown-mode` | `.md` |
+| `python` | `python-mode` | `.py` |
+| `regex` | `regex-mode` | None by name |
+| `rust` | `rust-mode` | `.rs` |
+| `scheme` | `scheme-mode` | `.scm`, `*scratch*` |
+| `tsx` | `tsx-mode` | `.tsx` |
+| `typescript` | `typescript-mode` | `.ts` |
+| `yaml` | `yaml-mode` | `.yml`, `.yaml` |
+
+Two more are used within others: `markdown-inline` for the text within lines of
+Markdown, and [`comment`](#tags-in-comments) for what is within comments.
+
+## Choosing a buffer's grammar
+
+The setting `grammar` names it. A mode sets it, and you can set it for the files whose
+buffer or file name matches a pattern, whatever their mode:
+
+```scheme
+(set-setting-for! (list 'mode 'text-mode) 'grammar "markdown")
+(set-setting-for! (list 'pattern "\\.conf$") 'grammar "yaml")
+```
+
+For `grammar`, a pattern counts before the mode, so you can give some of a mode's files
+a grammar of their own. A rule for the buffer's name counts before both.
+
+## Colours
+
+Parts are drawn in Vyne's faces `keyword`, `function`, `type`, `string`, `number`,
+`comment` and `link`, and the lines a diff adds and takes away in `diff-added` and
+`diff-removed`. A grammar's queries name each part more finely, such as
+`function.method` or `variable.parameter`, and you can give any of those names a face
+of its own: `syntax.` and the name. A longer name's face is drawn over a shorter one's.
+
+```scheme
+(set-face! 'syntax.keyword 'foreground "#c99cf0" 'bold)
+(set-face! 'syntax.function.method 'foreground "#8fd0ff" 'italic)
+(set-face! 'syntax.variable.parameter 'foreground "#e0b080")
+```
+
+A theme can hold these faces too. [Colouring text](font-lock.md) by pattern is drawn
+over the syntax.
+
+To name a part the grammar's queries do not, add a pattern to its highlight query:
+
+```scheme
+(syntax-query! "rust" 'highlights "(macro_invocation macro: (identifier) @macro.call)")
+(set-face! 'syntax.macro.call 'foreground "#c678dd" 'bold)
+```
+
+## Tags in comments
+
+The comments of every language are parsed with
+[tree-sitter-comment](https://github.com/stsewd/tree-sitter-comment), which finds tags
+such as `TODO:` or `FIXME(name):` and addresses.
+
+| Written | Face | Name to restyle |
+|---|---|---|
+| `TODO`, `WIP` | `info` | `syntax.comment.todo` |
+| `NOTE`, `XXX`, `INFO`, `DOCS`, `PERF`, `TEST`, with a colon | `success` | `syntax.comment.note` |
+| `HACK`, `WARNING`, `WARN`, `FIX` | `warning` | `syntax.comment.warning` |
+| `FIXME`, `BUG`, `ERROR` | `error` | `syntax.comment.error` |
+| An address | `link` | `syntax.link_uri` |
+
+Without a colon after it, only `TODO`, `WIP`, `HACK`, `WARNING`, `FIXME` and `BUG` are
+marked.
+
+## Comments
+
+`M-;` or `C-x C-;` (`toggle-comment`) makes the cursor's line a comment, or takes its
+comment off. This is `gcc` in Neovim:
+
+| In Neovim | In Vyne |
+|---|---|
+| `gcc` | `M-;` |
+| `3gcc` | `C-u 3 M-;` |
+| `gc` on a selection | Select a [region](killing.md), then `M-;` |
+| `gc` over a text object | Select the part, such as `M-s a f` for a function, then `M-;` |
+
+- Several lines are made comments unless all of them already are; then their comments
+  are taken off.
+- The comments start where the least indented line does. Blank lines among others are
+  left alone.
+- With several cursors, the lines of all of them are toggled together.
+
+The setting `comment-string` says how a comment is written, with `%s` for what it
+holds. Each built-in language mode sets it; JSON, diffs, regular expressions and JSDoc
+have none. To change it:
+
+```scheme
+(set-setting-for! (list 'mode 'c-mode) 'comment-string "/* %s */")
+(set-setting-for! (list 'pattern "\\.sql$") 'comment-string "-- %s")
+```
+
+It follows the buffer, not the place: within the JSX of a `.tsx` file it still writes
+`//`.
+
+## Indentation
+
+In a buffer whose grammar has rules for it, `RET` (`newline-and-indent`) breaks the
+line and indents the new one, and `TAB` (`indent-for-tab`) puts the cursor's line, or
+every line of the region, where the syntax says it belongs. A cursor within the
+indentation goes to the end of it; one further along stays with its text.
+
+One step is what the setting `indent-unit` holds. It is four spaces, two in CSS,
+JavaScript, JSON, TSX and TypeScript, and a tab in Go. To change it:
+
+```scheme
+(set-setting-for! (list 'mode 'c-mode) 'indent-unit "  ")
+(set-setting-for! (list 'pattern "\\.lua$") 'indent-unit "\t")
+```
+
+Bash, C, C++, CSS, Dart, Go, JavaScript, JSON, JSON with comments, Python, Rust, TSX
+and TypeScript have rules. Elsewhere, Scheme, YAML, Markdown and files with no grammar
+among them, `TAB` inserts spaces up to the next step, or a tab where a step is one, and `RET` indents the new line as the one before, a
+step further after `(`, `[` or `{`, and in YAML after `:`.
+
+With the setting `smart-indent` on, as it starts:
+
+- `RET` between a pair of brackets puts the closing one on a line of its own, and the
+  cursor on an indented line between them.
+- Typing `)`, `]` or `}` first on a line indents it as the line with its opening one.
+- Without rules, `RET` indents as described above; with it off, `RET` there only
+  breaks the line.
+
+To have the old keys everywhere:
+
+```scheme
+(bind-key "RET" "newline")
+(bind-key "TAB" "insert-tab")
+```
+
+- `RET` indents a new line even while the code is half written, such as after a `{`
+  with no `}` yet.
+- In Python and Shell, where only you may know where a line belongs, `TAB` moves a line
+  only where the syntax is certain, and otherwise adds a step at the cursor. After
+  `return` or `pass`, take the step back yourself.
+- Lines within strings and comments that began on an earlier line are left as they are.
+- With an argument, `TAB` inserts that many tabs and `RET` breaks the line that many
+  times: `C-u 2 TAB` inserts two tabs.
+- Rules are approximate: a formatter may lay some code out otherwise.
+- In a file over 256 KB, if you type faster than it is parsed, indentation goes more
+  by the line before.
+
+## Tabs and spaces
+
+Two settings say how a buffer is indented:
+
+| Setting | Says |
+|---|---|
+| `indent-unit` | What one step is made of. Spaces, as many as you write, make `TAB` insert spaces; `"\t"` makes it insert tabs |
+| `tab-width` | How many columns apart tab stops are, so how wide a tab is shown: 8 as Vyne starts |
+
+```scheme
+(set-setting! 'indent-unit "  ")
+(set-setting! 'tab-width 4)
+(set-setting-for! (list 'mode 'go-mode) 'indent-unit "\t")
+```
+
+Where there are no rules of indentation, `TAB` with spaces inserts them up to the next
+step; `C-u 1 TAB` or `M-x insert-tab` still types a tab. Tabs already in a file are left
+as they are.
+
+### EditorConfig
+
+A file's [`.editorconfig`](https://editorconfig.org) files are read as it is opened or
+reverted, from its directory up to the first that says `root = true`:
+
+| Property | Gives |
+|---|---|
+| `indent_style` | Tabs or spaces |
+| `indent_size` | How many spaces a step is, where `indent_style` is `space` |
+| `tab_width` | `tab-width`; without it, a tab is as wide as `indent_size` |
+
+What they say counts before your settings and before those of a mode, and after a
+setting for that one buffer or for [a directory](themes.md#settings-for-some-buffers),
+a project's among them. Other properties, such as line endings and trailing spaces, are
+not applied yet. A changed `.editorconfig` applies once the file is reverted or opened
+again.
+
+## Folding
+
+Folding shows a part's first line, with `⋯` after it, in place of all of them.
+
+| Keys | Do |
+|---|---|
+| `C-c @ C-c` | `toggle-fold`: open the fold under the cursor's line, or else fold the part that starts on it, or the smallest that holds it |
+| `C-c @ C-M-h` | `fold-all`: fold every outermost part |
+| `C-c @ C-M-s` | `unfold-all`: show everything again |
+
+- In a buffer without a grammar the [language server](language-servers.md) names the
+  parts, if it can.
+- The parts are what the grammar names, such as functions, classes and comments, and,
+  in the grammars with [indentation](#indentation) rules, what is between brackets that
+  are on different lines. A last line that closes a part, such as with `}`, stays in
+  view.
+- Moving by lines passes over what is folded. Anything else that takes a cursor into a
+  fold, such as a search or `goto-line`, opens it. Moving by characters from the end of
+  a folded line opens it too.
+- A fold stays with its text as you edit elsewhere. Editing commands still reach folded
+  text: a region that spans a fold holds all of it.
+- Each window folds for itself, starting with what the window it was split from folds,
+  and keeps a buffer's folds while it shows others. Folds are not saved.
+- While searching, matches below a large fold may go unmarked until you reach them.
+- [Relative line numbers](configuration.md) count folded lines, while `C-u 5 C-n`
+  counts only those that show.
+
+In Scheme, `syntax-folds`, `folds` and `set-folds!` give commands of your own the same
+folds; the last takes any lines, with or without a grammar:
+
+```scheme
+(define-command "fold-below" "syntax"
+  "Fold away every line under the first."
+  "M-x f o l d - b e l o w RET"
+  (lambda (cx)
+    (when (> (line-count cx) 1)
+      (set-folds! cx (list (list 0 (- (line-count cx) 1)))))))
+```
+
+## Symbols
+
+`M-g i` (`imenu`) lists the buffer's functions, types, headings and so on, each after
+those that hold it, with its first lines beside the list, in the colours of the syntax.
+`RET` goes to one and sets the mark where you were. A letter and a space
+[narrow the list to a kind](prompts.md#narrowing-to-a-kind): `f ` leaves the functions,
+`s ` the structs and whatever else begins with s. With `C-u`, those of each kind are
+listed under a heading of that kind.
+
+C, C++, CSS, Dart, Go, JavaScript, JSON, Markdown, Python, Rust, Scheme, TSX,
+TypeScript and YAML have symbols.
+
+In a buffer a [language server](language-servers.md#going-about-your-code) serves, the
+symbols are those the server lists, in any language it knows. The grammar's are used if
+the server lists none: if it does not do that, is still starting, or answers with an
+error, or takes more than three seconds. What you type before the list opens is kept for
+it; `C-g` stops waiting.
+
+### In the whole project
+
+In such a buffer, what you type is also searched for in the project, if its server does
+that. Where the buffer has no symbols of its own, the list opens empty, as **Symbol in
+the project**. What is found is listed under **In the project**, after the buffer's own, each as
+its name and the file, line and column it is at. `RET` goes there, and `M-,` brings you
+back. A letter and a space narrow these to a kind as well. Beside each is what it is
+within, and `deprecated` if the server says it is not to be used any more.
+
+- The server does the matching, so a name may be listed that the letters you typed do
+  not seem to fit. Some servers give nothing until you type something, and some give
+  names from the libraries you use too.
+- At most 200 are listed. A search that takes more than three seconds is given up.
+- Nothing is searched for while the buffer's own symbols could not be had from the server.
+
+## Moving over and selecting parts
+
+| Keys | Do |
+|---|---|
+| `M-g f`, `M-g F` | Next and previous function; also `C-M-a` backwards |
+| `M-g k`, `M-g K` | Next and previous class |
+| `M-g ;`, `M-g :` | Next and previous comment |
+| `M-g ]`, `M-g [` | Next and previous part of a name you choose |
+| `M-s a f`, `M-s i f` | Select around, or inside, a function; also `C-M-h` around |
+| `M-s a k`, `M-s i k` | The same for a class |
+| `M-s a ;`, `M-s i ;` | The same for a comment |
+| `M-s a o`, `M-s i o` | The same for a part you choose |
+| `C-=`, `C-M-=` | Grow every selection by the syntax, and take that back. Without a grammar the language server grows the primary one |
+
+Selecting a part again takes the one around it. If the cursor is in none, the next is
+taken. With the mark on, the motions grow the selection.
+
+The names to choose from are the parts the grammar's queries name, such as `function`
+or `class`, and, for the motions, its capture names. Add parts of your own with a query
+that captures them as `@name.around` and `@name.inside`, and symbols with `@item` and
+`@name`:
+
+```scheme
+(syntax-query! "yaml" 'objects "(block_mapping_pair) @entry.around")
+```
+
+In Scheme, [the syntax functions](reference/syntax.md) give the same parts to commands
+of your own.
+
+## Grammars of your own
+
+A grammar is native code, which **runs with all of your permissions**. Load only
+grammars you trust.
+
+Say where one comes from in your [init file](configuration.md): the address of a Git
+repository, or a directory by its whole path, then if wanted the tag or commit to build
+and the directory within the source that holds the grammar.
+
+```scheme
+(grammar-source! "zig" "https://github.com/tree-sitter-grammars/tree-sitter-zig" "v1.1.2")
+(define-major-mode 'zig-mode "Zig" "Edit this buffer as Zig." (list "*.zig"))
+(set-setting-for! (list 'mode 'zig-mode) 'grammar "zig")
+(set-setting-for! (list 'mode 'zig-mode) 'comment-string "// %s")
+```
+
+One built before is loaded at once. Otherwise, when a window next opens, Vyne fetches
+it with `git`, compiles it with your C compiler (`cc`, or what `CC` and `CXX` name) and
+loads it, beside the editor. It is kept in the directory the setting
+`grammar-directory` names, or else with Vyne's state. Naming a commit keeps what you run
+the same.
+
+`M-x install-grammar` builds one at any time, which also fetches it afresh. Answer with
+a declared name, or with `name source [revision [subdirectory]]`, `-` standing for a
+default. Paths with spaces cannot be given here.
+
+If you have compiled a grammar yourself, load the library and a directory of its
+queries, in place of the paths here:
+
+```scheme
+(load-grammar! "zig" "~/grammars/zig.dylib" "~/grammars/zig/queries")
+```
+
+The queries are `highlights.scm`, which is required, `outline.scm` for symbols and
+`textobjects.scm` for parts and `indents.scm` for indentation. A grammar of a built-in one's name takes its place until
+Vyne stops.
+
+## Limits
+
+- Markdown has no folding by headings yet.
+- Code within other code, such as a fenced block in Markdown or a macro's body, is not
+  coloured as its own language.
+- A text over 16 MiB is not parsed.
+- A very long window of dense code is coloured only up to 10,000 parts.

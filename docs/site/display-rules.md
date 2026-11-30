@@ -1,8 +1,9 @@
 # Where buffers open
 
-A buffer you ask for, such as a file you open or a help page, normally replaces what the
-window you are in shows. Display rules change that for the buffers you choose. Put them
-in your [init file](configuration.md#the-init-file):
+A file you open replaces what the window you are in shows. What Vyne writes for you to
+read, such as help, comes up in a popup over your windows. Display rules say which goes
+where, and you can change it for the buffers you choose. Put rules in your
+[init file](configuration.md#the-init-file):
 
 ```scheme
 ;; Help in the lower third, leaving the keyboard where it is.
@@ -13,6 +14,40 @@ in your [init file](configuration.md#the-init-file):
 ```
 
 To try a rule without restarting, [run it](live.md) as you would any other Scheme.
+
+## Where Vyne's buffers go
+
+| Buffer | Where | The keyboard |
+|---|---|---|
+| [`*help*`](help.md), `*messages*`, `*language-server-log*`, `*candidates*` | A [popup](#popups) at the bottom | Moves there |
+| [`*documentation*`](language-servers.md), `*file changes*` | A popup at the bottom | Stays |
+| `*server changes*`, `*zed-theme*` | Right of your window, or below; a popup at the bottom if no window can be taken | Moves there |
+| `*markdown preview*` | The same | Stays |
+| [`*explorer*`](explorer.md) | A panel at the left | Moves there |
+| Files, directories, `*scratch*` and all else | The window you are in | Stays with it |
+
+These hold however the buffer is shown, so switching to `*messages*` by name brings up its
+popup too.
+
+## How many windows
+
+Showing a buffer comes to two windows at most; panels and popups do not count. Set another
+number, from 1 to 16:
+
+```scheme
+(set-setting! 'window-limit 3)
+```
+
+At that many, a buffer meant for a window of its own takes one there is:
+
+- Never the first window, at the left or the top. It is yours: only what you open or
+  switch to in it, or a rule that says `"this-window"`, replaces what it shows.
+- One made for a buffer before one you split off, and one without the keyboard before
+  yours.
+- Not the one you are in, if the rule leaves the keyboard where it is. The rule's next
+  place is tried instead.
+
+The limit is not on you: `C-x 2` and `C-x 3` split as often as there is room.
 
 ## A rule
 
@@ -44,7 +79,7 @@ The places are:
 |---|---|
 | `"this-window"` | The one you are in |
 | `"reuse-window"` | One that shows the buffer already |
-| `"other-window"` | The next one, split off if there is only one |
+| `"other-window"` | One that is neither yours nor the first, split off if there is none |
 | `"split-below"` | A new one under this one |
 | `"split-right"` | A new one beside this one |
 | `"panel-left"`, `"panel-right"`, `"panel-top"`, `"panel-bottom"` | The [panel](#panels) at that edge |
@@ -52,6 +87,9 @@ The places are:
 | `"popup-float"` | A popup floating over the other windows |
 
 All but the first two go to a window that shows the buffer already, if there is one.
+
+Besides those, one place may be `"workspace:NAME"`, which shows the buffer in that
+[workspace](workspaces.md#sending-buffers-to-a-workspace), made if there is none.
 
 ## Panels
 
@@ -108,12 +146,18 @@ window. Where a client cannot draw a floating popup, it comes up at the bottom.
 
 ## Which rule counts
 
-The newest rule is looked at first, and the first that matches decides. Vyne has three rules
-of its own. `"explorer"` puts [the explorer](explorer.md) in a panel at the left.
-`"file-changes"` brings up what a [directory listing](dired.md) reports, in the buffer
-`*file changes*`, as a popup at the bottom. `"default"` matches everything and
-keeps to this window. Replace it to change what happens to every buffer no other rule
-matches:
+The newest rule is looked at first, and the first that matches decides. Vyne's own are
+those of [the table above](#where-vynes-buffers-go): `"help"`, `"server-changes"`,
+`"zed-theme"`, `"candidates"`, `"documentation"`, `"markdown-preview"`, `"messages"`,
+`"language-server-log"`, `"file-changes"` and `"explorer"`. To have help in your window
+again:
+
+```scheme
+(display-rule! 'help (list 'name "*help*") (list 'this-window) #f #t)
+```
+
+`"default"` matches everything else and keeps to this window. Replace it to change what
+happens to every buffer no other rule matches:
 
 ```scheme
 (display-rule! 'default (list 'any) (list 'other-window) #f #t)
@@ -143,7 +187,8 @@ and never replaces what your window shows.
 ## Other windows
 
 `C-x 4 b` and `C-x 4 f` always use a window other than yours and move there. A matching
-rule that names another place decides which.
+rule that names another place decides which. Since you asked, the first window may be the
+one, and the limit does not hold.
 
 ## Limits
 

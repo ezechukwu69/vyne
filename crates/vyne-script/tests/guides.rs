@@ -77,7 +77,7 @@ fn the_rules_of_the_display_rules_guide_are_taken() {
     let mut s = Server::new();
     let page = include_str!("../../../docs/site/display-rules.md");
     let blocks = blocks(page);
-    assert_eq!(blocks.len(), 4, "{blocks:?}");
+    assert_eq!(blocks.len(), 6, "{blocks:?}");
     s.send(vyne_core::Event::Viewport {
         session: A,
         rows: 20,
@@ -94,6 +94,28 @@ fn the_rules_of_the_display_rules_guide_are_taken() {
 }
 
 #[test]
+fn the_examples_of_the_syntax_guide_run() {
+    let page = include_str!("../../../docs/site/syntax.md");
+    let mut s = Server::new();
+    // Not those about grammars of one's own, which are not there to be had.
+    let blocks = blocks(page)
+        .into_iter()
+        .filter(|block| !block.contains("grammar-source!") && !block.contains("load-grammar!"));
+    let blocks: Vec<&str> = blocks.collect();
+    assert_eq!(blocks.len(), 9, "{blocks:?}");
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+    // The mode made for a grammar of one's own, but not the fetching of it.
+    let own = self::blocks(page)
+        .into_iter()
+        .find(|block| block.contains("grammar-source!"))
+        .expect("the guide has it");
+    let mode = own.lines().filter(|line| !line.contains("grammar-source!"));
+    s.eval(&mode.collect::<Vec<_>>().join("\n")).unwrap();
+}
+
+#[test]
 fn the_examples_of_the_font_lock_guide_run() {
     let page = include_str!("../../../docs/site/font-lock.md");
     let mut s = Server::new();
@@ -103,6 +125,30 @@ fn the_examples_of_the_font_lock_guide_run() {
     let window = s.editor.session(A).unwrap().window();
     let open = s.editor.buffer(window.buffer).unwrap();
     assert_eq!(s.editor.locks_of(open).count(), 3);
+}
+
+#[test]
+fn the_examples_of_the_language_servers_guide_run() {
+    let page = include_str!("../../../docs/site/language-servers.md");
+    let blocks = blocks(page);
+    assert_eq!(blocks.len(), 15);
+    let mut s = Server::new();
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+}
+
+#[test]
+fn the_examples_of_the_workspaces_guide_run() {
+    let page = include_str!("../../../docs/site/workspaces.md");
+    let blocks = blocks(page);
+    assert_eq!(blocks.len(), 3);
+    let mut s = Server::new();
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+    s.run("M-x n o t e s RET");
+    assert!(s.editor.workspaces().iter().any(|one| one.name == "notes"));
 }
 
 #[test]
@@ -189,4 +235,63 @@ fn the_matching_of_one_s_own_in_the_prompts_guide_chooses() {
         offered.iter().all(|name| name.ends_with("-buffer")),
         "{offered:?}"
     );
+}
+
+#[test]
+fn the_examples_of_the_projects_guide_run() {
+    let page = include_str!("../../../docs/site/projects.md");
+    let mut s = Server::new();
+    let scheme: Vec<_> = blocks(page)
+        .into_iter()
+        .filter(|block| block.starts_with('('))
+        .collect();
+    assert_eq!(scheme.len(), 5);
+    for block in scheme {
+        s.eval(block).unwrap();
+    }
+}
+
+#[test]
+fn the_examples_of_the_status_line_guide_run() {
+    let page = include_str!("../../../docs/site/status-line.md");
+    let mut s = Server::new();
+    let scheme: Vec<_> = blocks(page)
+        .into_iter()
+        .filter(|block| block.starts_with('('))
+        .collect();
+    assert_eq!(scheme.len(), 4);
+    for block in scheme {
+        s.eval(block).unwrap();
+    }
+}
+
+#[test]
+fn the_examples_of_the_tabs_guide_run() {
+    let page = include_str!("../../../docs/site/tabs.md");
+    let mut s = Server::new();
+    let scheme: Vec<_> = blocks(page)
+        .into_iter()
+        .filter(|block| block.starts_with('('))
+        .collect();
+    assert_eq!(scheme.len(), 2);
+    for block in scheme {
+        s.eval(block).unwrap();
+    }
+}
+
+#[test]
+fn the_examples_of_the_completion_guide_run() {
+    let page = include_str!("../../../docs/site/completion.md");
+    let blocks = blocks(page);
+    assert_eq!(blocks.len(), 6);
+    let mut s = Server::new();
+    for block in blocks {
+        s.eval(block).unwrap();
+    }
+    // The guide turns the list off as you type, so ask for it: the source answers.
+    s.run("h o C-M-i");
+    until(&mut s, |s| {
+        let offered = s.editor.completion(A);
+        offered.is_some_and(|all| all.items.iter().any(|(one, _)| one.label == "howdy"))
+    });
 }

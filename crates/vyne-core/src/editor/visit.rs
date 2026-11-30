@@ -122,7 +122,7 @@ impl Editor {
                             focus: true,
                             ..Showing::default()
                         };
-                        let _ = self.display(session, buffer, how);
+                        let _ = self.display(session, buffer, how, effects);
                     }
                     match path.into_os_string().into_string() {
                         Ok(path) => self.run(session, command, Asked::About(&[path]), effects),

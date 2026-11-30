@@ -1,0 +1,19 @@
+[package]
+name = "vyne-grammar-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# See docs/decisions/0019-loading-grammars.md.
+libloading = "0.8.9"
+tree-sitter-language = "0.1.9"
+
+# Not the workspace's lints: this crate is the one place with unsafe code, which the
+# workspace forbids and a crate cannot allow once forbidden. The rest are the same.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -7,7 +7,8 @@ Press `C-h` and pause to see [the help keys](which-key.md).
 | `C-h f` | Describe a function or command: how to call it, what it does, an example |
 | `C-h x` | Describe a command: what it does, its keys, an example |
 | `C-h k` | Describe what a key does: press the key after this |
-| `C-h .` | Describe the name at the cursor, such as a function in your Scheme |
+| `C-h .` | Describe the name at the cursor, such as a function in your Scheme; in a file a [language server](language-servers.md) serves, what the server says |
+| `C-h p` | Show the same [beside the cursor](#beside-the-cursor), leaving your windows as they are |
 | `C-h a` | Find commands and functions whose name or description mentions a word |
 | `C-h m` | Describe the buffer's [modes](modes.md) and list [their keys](#a-modes-keys) |
 | `C-h b` | List the keys in effect |
@@ -20,6 +21,16 @@ whole of what there is to say, with the example, opens once you choose.
 
 `C-h C-h` opens a [menu](menus.md) of these, where `- c` limits a search to commands.
 
+## Beside the cursor
+
+`C-h p` (`describe-at-cursor`) shows what is at the cursor in a box just below it: in a
+file a [language server](language-servers.md) serves, what the server says, formatted;
+elsewhere, what help says of the name. The box takes up to half the window's lines and
+goes with your next key, which does what it always does. `C-g` only puts it away. Where
+there is more than fits, the last line ends in `…`: `C-h .` or `C-h f` show all of it.
+
+Your own commands can show such a box with `show-markdown-at-cursor!`.
+
 ## A mode's keys
 
 `C-h m` describes each mode on in the buffer, the major one and then the minor ones, and
@@ -31,7 +42,9 @@ it: `C-h b` lists every key in effect.
 
 ## The help buffer
 
-Answers open in the `*help*` buffer, in place of what the window showed.
+Answers open in the `*help*` buffer, in a popup at the bottom, which takes the
+keyboard; `q` or `C-g` puts it away. See
+[where Vyne's buffers go](display-rules.md#where-vynes-buffers-go) to have it elsewhere.
 
 | Press | To |
 |---|---|
@@ -40,7 +53,7 @@ Answers open in the `*help*` buffer, in place of what the window showed.
 | `l` | Go back to the page before |
 | `r` | Go forward again |
 | `o` | Open the file where the name the cursor is on is [defined](#where-something-is-defined) |
-| `q` | Leave help, closing the window if a [display rule](display-rules.md) made it |
+| `q` | Leave help: put the popup away, or close a window a [display rule](display-rules.md) made for it |
 
 You can move, search and copy in help but not change it. Names that lead to their own help
 are underlined as links.
@@ -75,7 +88,8 @@ line's place. To turn it off:
 (set-setting! 'documentation-at-cursor #f)
 ```
 
-Documented functions of yours are shown too. Other kinds of buffer can have lines of their
+In a buffer a language server serves, [the server says](language-servers.md#what-is-at-the-cursor)
+what is shown. Documented functions of yours are shown too. Other kinds of buffer can have lines of their
 own, given by [mode](modes.md):
 
 ```scheme
@@ -115,6 +129,21 @@ The lists of `C-h f` and `C-h x` offer only what has one.
 
 `(show-documentation! cx text)` shows a text as a help page. `(message! cx text)` shows a
 line in the message area.
+
+Markdown can be shown formatted: `(set-markdown-text! cx name markdown)` writes a buffer
+as `set-buffer-text!` does, without the marks and with [faces](themes.md#markdown), and
+`(markdown-line cx markdown)` gives the one line that says what it is about.
+
+```scheme
+(define-command "show-note" "user" "Show a note." ""
+  (lambda (cx)
+    (set-markdown-text! cx "*note*" "# Today\n\n- read `PLAN.md`")
+    (display-buffer cx "*note*")))
+```
+
+It understands what language servers write: headings, lists, rules, blocks of code, code,
+emphasis and links within a line, and backslashes. Anything else, such as a table, stays
+as written. A link shows its text only.
 
 ## Limits
 

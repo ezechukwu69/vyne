@@ -35,9 +35,16 @@ enum Takes {
 
 /// Vyne's own settings. One that is not here is a script's own: it holds anything of
 /// its kind, and may differ by buffer. The ranges are those clients draw within.
-const OWN: [(&str, Takes); 48] = {
+const OWN: [(&str, Takes); 82] = {
     use Takes::{Any, Range, Words};
     [
+        ("auto-pairs", Any),
+        ("smart-indent", Any),
+        ("evil", Any),
+        ("self-insert", Any),
+        ("completion-documentation", Any),
+        ("preview-server-changes", Any),
+        ("semantic-highlighting", Any),
         ("border-width", Range(0, 16)),
         ("candidate-rows", Range(1, 100)),
         ("clipboard", Any),
@@ -46,6 +53,20 @@ const OWN: [(&str, Takes); 48] = {
         ("cursorline", Words(&["row", "text", "number", "off"])),
         ("cursorline-unfocused", Any),
         ("directory-view", Words(&["dired", "explorer"])),
+        ("diagnostic-error-sign", Any),
+        ("diagnostic-hint-sign", Any),
+        ("diagnostic-info-sign", Any),
+        ("diagnostic-warning-sign", Any),
+        ("code-lenses", Any),
+        ("inlay-hints", Any),
+        ("signature-help", Any),
+        ("format-on-type", Any),
+        ("completion", Any),
+        ("completion-characters", Any),
+        ("completion-icons", Any),
+        ("read-only-libraries", Any),
+        ("inline-diagnostics", Any),
+        ("inline-diagnostics-lines", Words(&["all", "current"])),
         ("documentation-at-cursor", Any),
         ("explorer-follow", Any),
         ("font-fallbacks", Any),
@@ -59,6 +80,7 @@ const OWN: [(&str, Takes); 48] = {
         ("interface-font-family", Any),
         ("interface-font-size", Range(0, 96)),
         ("keep-server-running", Any),
+        ("language-servers", Any),
         ("ligatures", Any),
         ("line-height", Range(6, 200)),
         ("line-numbers", Words(&["absolute", "relative", "off"])),
@@ -66,10 +88,14 @@ const OWN: [(&str, Takes); 48] = {
             "matching-style",
             Words(&["words", "prefix", "substring", "regexp", "flex"]),
         ),
+        ("margin-width", Range(0, 16)),
         ("menu-row-height", Range(6, 200)),
         ("message-area-height", Range(0, 200)),
         ("popup-radius", Range(0, 64)),
+        ("project-markers", Any),
+        ("project-state-directory", Any),
         ("save-history", Any),
+        ("save-workspaces", Any),
         ("scroll-margin", Range(0, 1000)),
         ("show-whitespace", Any),
         ("spacing", Range(0, 64)),
@@ -83,12 +109,20 @@ const OWN: [(&str, Takes); 48] = {
         ("theme-light", Any),
         ("title-bar", Any),
         ("scrollbar", Any),
+        ("tab-line", Any),
+        ("symbol-highlights", Any),
+        ("tab-width", Range(1, 16)),
         ("wrap", Any),
+        ("comment-string", Any),
+        ("indent-unit", Any),
+        ("grammar", Any),
+        ("grammar-directory", Any),
         ("prompt-position", Words(&["bottom", "top"])),
         ("which-key", Any),
         ("which-key-delay", Range(0, 10_000)),
         ("window-blur", Any),
         ("window-height", Range(0, 10_000)),
+        ("window-limit", Range(1, 16)),
         ("window-opacity", Range(20, 100)),
         ("window-padding", Range(0, 64)),
         ("window-width", Range(0, 10_000)),
@@ -307,9 +341,9 @@ fn local(kind: String, value: String, name: String) -> Result<(LocalKey, BufferM
             "{name} is the same in every buffer; those of Vyne's that can differ are {those}"
         ));
     }
-    if !matches!(kind.as_str(), "name" | "mode" | "pattern") {
+    if !matches!(kind.as_str(), "name" | "mode" | "pattern" | "under") {
         return Err(format!(
-            "a setting differs by buffer, mode or pattern, not {kind}"
+            "a setting differs by buffer, mode, pattern or directory, not {kind}"
         ));
     }
     let buffers = BufferMatch::written(&kind, &value)?;

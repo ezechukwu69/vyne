@@ -29,6 +29,9 @@ pub struct Server {
     pub asked: Vec<Effect>,
     /// The paths said to have a file when one is to be written there.
     pub there: Vec<PathBuf>,
+    /// Whether the status line's procedures are run. Otherwise their runs end at once,
+    /// so that no test hears from them that does not ask to.
+    pub status: bool,
 }
 
 impl Server {
@@ -49,6 +52,7 @@ impl Server {
             said: Vec::new(),
             asked: Vec::new(),
             there: Vec::new(),
+            status: false,
         };
         // The built-in commands and keys are reported by the time the runtime is up.
         server.take_reports();
@@ -58,6 +62,11 @@ impl Server {
                 user: session.0,
             });
         }
+        // Not the projects' hook, which would remember the repository the tests are
+        // in with the user's own state.
+        server
+            .eval("(remove-hook! \"file-opened-hook\" \"projects\")")
+            .unwrap();
         server
     }
 
@@ -66,7 +75,13 @@ impl Server {
         for effect in self.editor.handle(event) {
             match effect {
                 Effect::RunScript(call) => self.scripts.run(*call),
-                Effect::RunBeside(call) => self.scripts.run_beside(*call),
+                Effect::RunBeside(call) if self.status || call.command != STATUS_HOOK => {
+                    self.scripts.run_beside(*call)
+                }
+                Effect::RunBeside(call) => self.send(Event::ScriptDone {
+                    ticket: call.ticket,
+                    result: Ok(ScriptOutcome::default()),
+                }),
                 Effect::MatchLines {
                     request,
                     name,
@@ -92,11 +107,27 @@ impl Server {
                     }
                 }
                 Effect::CancelSearch { .. } => {}
+                // So is parsing.
+                Effect::Parse(job) => {
+                    let (request, buffer, tree) = (job.request, job.buffer, job.run());
+                    self.send(Event::Parsed {
+                        request,
+                        buffer,
+                        tree,
+                    });
+                }
                 Effect::Complete {
                     request,
                     source,
                     input,
                 } => self.scripts.complete(request, source, input),
+                Effect::CompleteWord {
+                    request,
+                    word,
+                    mode,
+                } => {
+                    self.scripts.complete_word(request, word, mode);
+                }
                 Effect::EndSource { source, pending } => self.scripts.end_source(source, pending),
                 Effect::RestoreAnswers { answers } => self.scripts.restore_answers(answers),
                 Effect::RestoreDefaults { defaults } => self.scripts.restore_defaults(defaults),
@@ -108,6 +139,18 @@ impl Server {
                 }
                 Effect::NotDefined { error } => panic!("{error}"),
                 Effect::NotBound { error } => panic!("{error}"),
+                // No server runs here, and one that cannot list symbols says so.
+                Effect::Document(job) => match *job {
+                    DocumentJob::Ask {
+                        request,
+                        query: Query::Symbols,
+                        ..
+                    } => self.send(Event::ServerAnswered {
+                        request,
+                        answer: Answer::Failed("no language server is running".to_owned()),
+                    }),
+                    other => self.asked.push(Effect::Document(Box::new(other))),
+                },
                 other => self.asked.push(other),
             }
         }
@@ -177,8 +220,32 @@ impl Server {
         self.send(Event::Text { session, text });
     }
 
+    /// Opens a file, and runs the hooks that opening it owes.
     pub fn open(&mut self, session: SessionId, path: &str, contents: &str) {
-        open(&mut self.editor, session, path, contents);
+        self.open_with(session, path, contents, None);
+    }
+
+    /// As `open`, and the read also finds the text an earlier run kept, if given.
+    /// What the editor says and asks on the way is not kept.
+    pub fn open_with(
+        &mut self,
+        session: SessionId,
+        path: &str,
+        contents: &str,
+        kept: Option<&str>,
+    ) {
+        let (asked, said) = (self.asked.len(), self.said.len());
+        self.send(Event::OpenFile {
+            session,
+            path: path.into(),
+        });
+        // A file already open is only shown.
+        if let Some(request) = read_asked(&self.asked[asked..]) {
+            self.send(loaded(request, path, contents, kept));
+        }
+        self.asked.truncate(asked);
+        self.said.truncate(said);
+        self.settle();
     }
 
     pub fn run(&mut self, keys: &str) {
@@ -256,36 +323,19 @@ pub fn said(s: &mut Server, wanted: &str) {
     assert!(heard.iter().any(|line| line.contains(wanted)), "{heard:?}");
 }
 
-/// Opens a file for a session, answering the read, if one is needed, with
-/// `contents`.
-pub fn open(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
-    open_with(editor, session, path, contents, None);
+/// The request to read a file among what the editor asks, if it is there.
+fn read_asked(effects: &[Effect]) -> Option<RequestId> {
+    effects.iter().find_map(|effect| match effect {
+        Effect::ReadFile { request, .. } => Some(*request),
+        _ => None,
+    })
 }
 
-/// As `open`, and the read also finds the text an earlier run kept, if given.
-pub fn open_with(
-    editor: &mut Editor,
-    session: SessionId,
-    path: &str,
-    contents: &str,
-    kept: Option<&str>,
-) {
-    let effects = editor.handle(Event::OpenFile {
-        session,
-        path: path.into(),
-    });
-    // A search under way may ask for more of itself at the same time.
-    let asked: Vec<&Effect> = effects
-        .iter()
-        .filter(|effect| !matches!(effect, Effect::Search(_)))
-        .collect();
-    let request = match asked[..] {
-        [] => return,
-        [&Effect::ReadFile { request, .. }] => request,
-        _ => panic!("{effects:?}"),
-    };
+/// A file read, with these contents, and the text an earlier run kept, if any.
+pub fn loaded(request: RequestId, path: &str, contents: &str, kept: Option<&str>) -> Event {
     let (text, format) = decode(contents.as_bytes()).unwrap();
     let result = Ok(Loaded {
+        settings: Vec::new(),
         path: path.into(),
         recovery: kept.map(|kept| decode(kept.as_bytes()).unwrap().0),
         file: Some(LoadedFile {
@@ -294,5 +344,56 @@ pub fn open_with(
             stamp: FileStamp::of(contents.as_bytes()),
         }),
     });
-    editor.handle(Event::FileRead { request, result });
+    Event::FileRead { request, result }
+}
+
+/// Opens a file in an editor that has no scripts to run.
+pub fn open_alone(editor: &mut Editor, session: SessionId, path: &str, contents: &str) {
+    let effects = editor.handle(Event::OpenFile {
+        session,
+        path: path.into(),
+    });
+    if let Some(request) = read_asked(&effects) {
+        editor.handle(loaded(request, path, contents, None));
+    }
+}
+
+/// Opens a file for A as a server would, so that what the core asks for on the way,
+/// such as hooks, is carried out.
+pub fn visit(s: &mut Server, path: &str, contents: &str) {
+    s.asked.clear();
+    s.send(Event::OpenFile {
+        session: A,
+        path: path.into(),
+    });
+    // A file already open is only shown.
+    if let Some(request) = read_asked(&s.asked) {
+        s.send(loaded(request, path, contents, None));
+    }
+}
+
+/// Waits for a prompt's source, and returns what it offers.
+pub fn found(s: &mut Server) -> Vec<String> {
+    let loading = |s: &Server| {
+        let prompt = s.editor.session(A).unwrap().prompt();
+        prompt.expect("a prompt is open").is_loading()
+    };
+    while loading(s) {
+        let report = s.reports.recv_timeout(LIMIT).expect("the source answers");
+        s.send(report);
+        s.settle();
+    }
+    let prompt = s.editor.session(A).unwrap().prompt().unwrap();
+    let candidates = prompt.candidates_from(0);
+    candidates
+        .map(|candidate| format!("{} {}", candidate.text, candidate.note))
+        .collect()
+}
+
+/// Answers a command's request to read a file with these contents.
+pub fn loaded_file(s: &mut Server, path: &str) {
+    let request = read_asked(&s.asked).expect("a file is asked for");
+    s.asked.clear();
+    s.send(loaded(request, path, "", None));
+    s.settle();
 }

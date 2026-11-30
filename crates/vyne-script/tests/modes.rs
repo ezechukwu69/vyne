@@ -5,35 +5,6 @@ mod common;
 use common::*;
 use vyne_core::*;
 
-/// Opens a file for A as a server would, so that what the core asks for on the way,
-/// such as hooks, is carried out.
-fn visit(s: &mut Server, path: &str, contents: &str) {
-    s.asked.clear();
-    s.send(Event::OpenFile {
-        session: A,
-        path: path.into(),
-    });
-    let request = s.asked.iter().find_map(|effect| match effect {
-        Effect::ReadFile { request, .. } => Some(*request),
-        _ => None,
-    });
-    // A file already open is only shown.
-    let Some(request) = request else { return };
-    let (text, format) = decode(contents.as_bytes()).unwrap();
-    s.send(Event::FileRead {
-        request,
-        result: Ok(Loaded {
-            path: path.into(),
-            recovery: None,
-            file: Some(LoadedFile {
-                text,
-                format,
-                stamp: FileStamp::of(contents.as_bytes()),
-            }),
-        }),
-    });
-}
-
 /// A server with a command on `C-t` in each of these keymaps that says its name.
 fn with_keys(keymaps: &[&str]) -> Server {
     let mut s = Server::new();
@@ -66,11 +37,13 @@ fn a_file_s_name_chooses_its_mode() {
     assert_eq!(modes(&s), ["scheme-mode"]);
     for (path, mode) in [
         ("/a.rs", "rust-mode"),
-        ("/a.md", "text-mode"),
+        ("/a.md", "markdown-mode"),
+        ("/a.txt", "text-mode"),
         ("/init.scm", "scheme-mode"),
         ("/Makefile", "fundamental-mode"),
     ] {
         visit(&mut s, path, "");
+        s.settle();
         assert_eq!(modes(&s), [mode], "{path}");
     }
     // A pattern declared later applies to the buffers already open.

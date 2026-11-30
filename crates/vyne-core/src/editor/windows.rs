@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::popups::{Popup, PopupPlace};
+use super::tabs::TAB_ROWS;
 use super::{BufferId, Editor, Effect, Session, SessionId, Window};
 use crate::buffer::ViewId;
 
@@ -329,6 +330,26 @@ impl Session {
         }
     }
 
+    /// How many windows there are that are neither panels nor popups.
+    pub(super) fn main_windows(&self) -> usize {
+        self.layout.windows().len()
+    }
+
+    /// The window a buffer shown unasked may take over: never the first, at the left
+    /// or the top, which is the user's own, nor the one with the focus if that is to
+    /// be kept. One made for a buffer comes before others, and then one without the
+    /// focus.
+    pub(super) fn spare(&self, keeps: bool) -> Option<WindowId> {
+        let focused = self.window.id;
+        let rest = self.layout.windows().into_iter().skip(1);
+        let free = rest.filter(|&id| !(keeps && id == focused));
+        free.max_by_key(|&id| {
+            let mut windows = self.windows();
+            let made = windows.any(|window| window.id == id && window.made.is_some());
+            (made, id != focused)
+        })
+    }
+
     /// Every window of the session, the one with the focus first.
     pub fn windows(&self) -> impl Iterator<Item = &Window> {
         std::iter::once(&self.window).chain(&self.others)
@@ -339,7 +360,7 @@ impl Session {
     }
 
     /// Gives the window of this number the focus. Returns whether there is one.
-    fn focus(&mut self, id: WindowId) -> bool {
+    pub(super) fn focus(&mut self, id: WindowId) -> bool {
         if self.window.id == id {
             return true;
         }
@@ -355,6 +376,7 @@ impl Editor {
     /// Gives every window of a session its share of the session's lines, and brings
     /// each cursor into view.
     pub(super) fn arrange(&mut self, session: SessionId) {
+        let wanted = self.tab_lines_wanted();
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -365,9 +387,15 @@ impl Editor {
         if let Some((window, size)) = state.floating() {
             shares.push((window, float_rows(state.height, size)));
         }
+        // Panels and popups have none, and a window too low keeps its lines.
+        let tabbed = match wanted && state.tab_lines {
+            true => state.layout.windows(),
+            false => Vec::new(),
+        };
         for window in state.windows_mut() {
             if let Some(&(_, rows)) = shares.iter().find(|(id, _)| *id == window.id) {
-                window.rows = rows;
+                window.tab_line = tabbed.contains(&window.id) && rows >= TAB_ROWS + LEAST;
+                window.rows = rows - if window.tab_line { TAB_ROWS } else { 0 };
             }
         }
         for (id, _) in shares {
@@ -471,7 +499,7 @@ impl Editor {
         if state.popup() == Some(old.id) {
             return Err("A popup cannot be split");
         }
-        if divide == Divide::Below && old.rows < 2 * LEAST + STATUS {
+        if divide == Divide::Below && old.lines_taken() < 2 * LEAST + STATUS {
             return Err("This window is too small to split");
         }
         let old = old.id;
@@ -555,7 +583,7 @@ impl Editor {
         };
         let old = &state.window;
         self.next_window += 1;
-        let new = Window {
+        let mut new = Window {
             id: WindowId(self.next_window),
             view: ViewId(self.next_view + 1),
             anchor: ViewId(self.next_view + 2),
@@ -566,19 +594,27 @@ impl Editor {
             offsets: old.offsets.clone(),
             goal: None,
             mark_active: false,
+            snippet: None,
             rings: Default::default(),
+            folds: Default::default(),
             previous: old.previous.clone(),
+            tabs: old.tabs.clone(),
+            preview: None,
+            tab_line: false,
             made: made.map(|buffer| Made {
                 buffer,
                 from: old.id,
             }),
         };
         self.next_view += 3;
-        let buffer = &mut self
+        let open = self
             .buffers
             .get_mut(&old.buffer)
-            .expect("a window shows an open buffer")
-            .buffer;
+            .expect("a window shows an open buffer");
+        // It folds what the one it is made from does.
+        let folds = old.folds_of(open);
+        super::folds::put(&mut new, open, &folds, &mut self.next_view);
+        let buffer = &mut open.buffer;
         for (from, to) in [(old.view, new.view), (old.anchor, new.anchor)] {
             let selection = buffer.selection(from);
             let selection = selection
@@ -756,7 +792,7 @@ impl Editor {
         }
         let shares: Vec<(WindowId, usize)> = state
             .windows()
-            .map(|window| (window.id, window.rows))
+            .map(|window| (window.id, window.lines_taken()))
             .collect();
         let rows = |id| {
             let found = shares.iter().find(|share| share.0 == id);
@@ -824,6 +860,11 @@ impl Editor {
             open.buffer.detach_view(window.view);
             open.buffer.detach_view(window.anchor);
             open.buffer.detach_view(window.mark);
+        }
+        for (id, &view) in &window.folds {
+            if let Some(open) = self.buffers.get_mut(id) {
+                open.buffer.detach_view(view);
+            }
         }
         for (id, ring) in &window.rings {
             if let Some(open) = self.buffers.get_mut(id) {

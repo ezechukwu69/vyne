@@ -42,11 +42,11 @@ building a new one, [stop it](running.md#the-server) to see the change.
   would any window's.
 - The buffer, with line numbers, the cursor's line, the cursor and selections. A window
   that does not have the keyboard shows the cursor hollow.
-- Several [windows](windows.md) once you split it, each with its own status line.
+- Several [windows](windows.md) once you split it, each with its own status line and
+  [tab line](tabs.md).
+- A bar of [workspaces](workspaces.md) under the title bar, once there are two.
 - The matches of a [search](search.md), and the search under the status line.
-- A status line with the buffer's name, `●` if it has unsaved changes, the cursor's line
-  and column, the number of selections if more than one, and the buffer's
-  [modes](modes.md). This line is a stand-in until Vyne's status line is built.
+- A [status line](status-line.md) under each window.
 - A [prompt](prompts.md) such as `M-x`: how many choices there are, what is asked and what
   you typed, then the choices. Each has an icon for what it is (a command, folder, buffer,
   or a kind of file), its name and keys, and a description. What you typed is marked in each
@@ -125,7 +125,7 @@ runs](live.md). Except for the size, an open window changes at once.
 
 ## Limits
 
-- No tabs or workspaces yet, and [windows](windows.md#limits) cannot be resized.
+- [Windows](windows.md#limits) cannot be resized.
 - Clicking does not move the cursor.
 - Option cannot type characters of its own, such as `@` on some layouts, because it is
   `M-`.

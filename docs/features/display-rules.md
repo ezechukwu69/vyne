@@ -29,6 +29,13 @@ that cannot be had, because the window is too short, there are too many or the c
 declared no `split` element (`Event::Drawing`), is passed over. The end of the list, or
 `this-window`, shows the buffer in the focused window.
 
+`window-limit` and the first window are `window_for`'s concern, not `split_window`'s,
+which also serves the user's own splits. Where `Showing::elsewhere` is not set, the first
+window of the main tree is never taken over, and at the limit `Session::spare` gives a
+window there is instead of making one. A rule that leaves the keyboard where it is should
+end in a popup, or the buffer replaces what the focused window shows when no window can be
+taken.
+
 A command that calls `use-other-window!` and then shows or opens something does not split
 first. The request is carried to the showing, which excludes the focused window and gives
 the focus to the one it finds, so that a rule is followed and only one window is made.

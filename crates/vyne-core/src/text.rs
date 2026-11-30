@@ -59,6 +59,16 @@ impl Text {
         self.rope.chunk(offset)
     }
 
+    /// Bytes of the text from `offset` on, as many as are to hand without copying:
+    /// none only at its end or past it.
+    pub fn bytes_from(&self, offset: usize) -> &[u8] {
+        if offset >= self.len() {
+            return &[];
+        }
+        let (chunk, start) = self.rope.chunk(offset);
+        &chunk.as_bytes()[offset - start..]
+    }
+
     /// Number of lines. Empty text has one, and so does the empty line after a
     /// final LF.
     pub fn line_count(&self) -> usize {
@@ -87,6 +97,33 @@ impl Text {
             self.len()
         };
         start..end
+    }
+
+    /// The offset a language server's position names: a line, counted from zero, and
+    /// characters into it, which are bytes or else UTF-16 units. One past the end of
+    /// a line or of the text means that end, and one within a character its start.
+    pub fn offset_at(&self, line: usize, character: usize, utf8: bool) -> usize {
+        if line >= self.line_count() {
+            return self.len();
+        }
+        let range = self.line_range(line);
+        if utf8 {
+            let end = range.start.saturating_add(character).min(range.end);
+            return self.floor_char_boundary(end);
+        }
+        let mut units = 0;
+        let mut at = range.start;
+        let Some(within) = self.slice(range) else {
+            return at;
+        };
+        for next in within.chars() {
+            units += next.len_utf16();
+            if units > character {
+                break;
+            }
+            at += next.len_utf8();
+        }
+        at
     }
 
     /// The number of UTF-16 code units before `offset`, as LSP counts them.

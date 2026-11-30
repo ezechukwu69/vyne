@@ -198,6 +198,12 @@ whose input ends in `/` selects none, so that accepting takes the directory
 (`Prompt::selected` is then `None`; down selects the first and up the last). In a file prompt the query is what follows
 the last `/`, and names beginning with a dot are offered only to a query beginning with one.
 
+A letter and a space at the start of a query narrow the list (`Prompt::narrowing`), if
+some candidate's `narrow` word, or else its `group`, begins with the letter. The rest of
+the query is what is matched, or what a script's own style is asked about, and the matches
+are then cut to those candidates. The view's `narrowed` says how many bytes of the input
+were taken, so that a client does not mark them in names. A source gets the whole input.
+
 ## Files
 
 After each event the core compares each prompt's input with what it has matched. When the

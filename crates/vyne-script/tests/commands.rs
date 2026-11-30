@@ -103,10 +103,10 @@ fn mistakes_change_nothing_and_are_explained() {
         let body = format!("(begin (replace! cx 0 0 \"!\") (message! cx \"no\") {body})");
         s.command(
             &name,
-            &format!("C-c {}", char::from(b'a' + number as u8)),
+            &format!("C-c z {}", char::from(b'a' + number as u8)),
             &body,
         );
-        s.run(&format!("C-c {}", char::from(b'a' + number as u8)));
+        s.run(&format!("C-c z {}", char::from(b'a' + number as u8)));
         let heard = s.heard();
         let [ref said] = heard[..] else {
             panic!("{body}: {heard:?}");
@@ -548,7 +548,7 @@ fn a_command_asks_with_candidates_of_its_own() {
     s.command(
         "wrong",
         "C-o",
-        "(prompt! cx \"Colour: \" \"colour\" (list (list \"a\" \"b\" \"c\" \"d\" \"e\" \"f\")))",
+        "(prompt! cx \"Colour: \" \"colour\" (list (list \"a\" \"b\" \"c\" \"d\" \"e\" \"1\" \"g\" \"h\" \"i\")))",
     );
     s.run("C-o");
     let heard = s.heard();

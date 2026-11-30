@@ -78,6 +78,8 @@ pub struct Registry {
     commands: BTreeMap<String, Command>,
     /// The commands that act on a search under way rather than ending it.
     searching: BTreeSet<String>,
+    /// Those that leave completion standing.
+    completing: BTreeSet<String>,
 }
 
 impl Registry {
@@ -106,6 +108,7 @@ impl Registry {
             },
         };
         let searching = matches!(&runs, Runs::Helper(helper) if commands::searches(helper));
+        let completing = matches!(&runs, Runs::Helper(helper) if commands::completes(helper));
         self.replace(Command {
             name: name.clone(),
             description,
@@ -115,7 +118,10 @@ impl Registry {
             run,
         })?;
         if searching {
-            self.searching.insert(name);
+            self.searching.insert(name.clone());
+        }
+        if completing {
+            self.completing.insert(name);
         }
         Ok(())
     }
@@ -123,6 +129,11 @@ impl Registry {
     /// Whether running the command leaves a search under way.
     pub(crate) fn searching(&self, name: &str) -> bool {
         self.searching.contains(name)
+    }
+
+    /// Whether running the command leaves completion standing.
+    pub(crate) fn completing(&self, name: &str) -> bool {
+        self.completing.contains(name)
     }
 
     fn replace(&mut self, command: Command) -> Result<(), RegisterError> {
@@ -136,6 +147,7 @@ impl Registry {
             return Err(RegisterError::Undocumented(command.name));
         }
         self.searching.remove(&command.name);
+        self.completing.remove(&command.name);
         self.commands.insert(command.name.clone(), command);
         Ok(())
     }

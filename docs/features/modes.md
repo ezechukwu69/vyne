@@ -31,11 +31,11 @@ mode or pattern is declared.
 
 ## Input modes
 
-`INPUT_MODES` are the three keymaps the core applies by itself, declared as modes of kind
+`INPUT_MODES` are the four keymaps the core applies by itself, declared as modes of kind
 `ModeKind::Input` by `commands.scm` (`%define-input-mode`; no other name is taken). Their
 behaviour stays in Rust ([decision 0009](../decisions/0009-features-in-scheme.md)).
 
-Many paths open and end prompts, searches and arguments, so none reports it:
+Many paths open and end prompts, searches, arguments and completions, so none reports it:
 `Editor::note_inputs` compares what a session is in with what it was in each time hooks are
 settled. A mode come into owes `<mode>-hook` in `Session::entered`, which runs while the
 session is in it; a mode left owes `<mode>-exit-hook` in `Session::left`, which waits until

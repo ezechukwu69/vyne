@@ -125,3 +125,40 @@ fn a_hook_after_commands_is_told_the_last_one() {
     s.next_report();
     assert_eq!(s.heard(), ["go"]);
 }
+
+#[test]
+fn a_slow_segment_delays_no_key_and_keeps_what_it_said() {
+    let mut s = Server::new();
+    s.status = true;
+    s.eval(
+        "(define slow #f)
+         (define-status-segment! 'size 'right 5
+           (lambda (cx)
+             (when slow (let loop () (loop)))
+             (number->string (buffer-size cx))))",
+    )
+    .unwrap();
+    let read = |s: &Server| {
+        let buffer = s.editor.session(A).unwrap().window().buffer;
+        let open = s.editor.buffer(buffer).unwrap();
+        open.segment("size").map(str::to_owned)
+    };
+    s.press(A, "x");
+    s.send(Event::Paused);
+    while read(&s).as_deref() != Some("1") {
+        s.next_report();
+    }
+    s.eval("(set! slow #t)").unwrap();
+    for _ in 0..20 {
+        s.press(A, "x");
+        s.send(Event::Paused);
+        assert!(!s.waiting(A), "a key waits for the segment");
+    }
+    assert_eq!(s.text(), "x".repeat(21));
+    assert_eq!(read(&s).as_deref(), Some("1"));
+    // A segment taken off leaves nothing behind.
+    s.scripts.stop_overdue(Duration::ZERO);
+    s.eval("(remove-status-segment! 'size)").unwrap();
+    assert_eq!(read(&s), None);
+    assert!(s.editor.segments().iter().all(|one| one.name != "size"));
+}

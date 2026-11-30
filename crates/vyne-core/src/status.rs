@@ -1,0 +1,56 @@
+//! The parts of a window's status line. Scripts declare them and the core keeps the
+//! text that theirs last came to, so that drawing never waits for a script.
+
+/// The hook whose procedures set the text of segments. It runs beside typing.
+pub const STATUS_HOOK: &str = "status-hook";
+
+/// The most segments there may be.
+pub const SEGMENTS: usize = 32;
+
+/// The most characters of a segment's text that are kept.
+const TEXT: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub name: String,
+    /// Whether it stands at the right end of the line.
+    pub right: bool,
+    /// How soon it is shortened or left out where there is too little room: the
+    /// higher the number, the sooner.
+    pub priority: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentChange {
+    /// Declares a segment, in the place of any of its name.
+    Add(Segment),
+    Remove(String),
+}
+
+impl SegmentChange {
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Add(segment) => &segment.name,
+            Self::Remove(name) => name,
+        }
+    }
+}
+
+pub(crate) fn apply(segments: &mut Vec<Segment>, change: SegmentChange) {
+    match change {
+        SegmentChange::Add(new) => match segments.iter().position(|old| old.name == new.name) {
+            Some(at) => segments[at] = new,
+            None if segments.len() < SEGMENTS => segments.push(new),
+            None => {}
+        },
+        SegmentChange::Remove(name) => segments.retain(|old| old.name != name),
+    }
+}
+
+/// A segment's text as it is kept: on one line and not too long.
+pub(crate) fn text(text: &str) -> String {
+    let shown = text.chars().take(TEXT);
+    shown
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}

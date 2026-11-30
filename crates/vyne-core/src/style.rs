@@ -151,6 +151,20 @@ impl Style {
         }
     }
 
+    /// The names of the faces that some theme, or all of them, give a look.
+    pub fn face_names(&self) -> Vec<String> {
+        let themed = self.themes.values().flat_map(|theme| theme.faces.keys());
+        let all = themed.chain(self.faces.keys()).chain(self.defaults.keys());
+        let named: std::collections::BTreeSet<&String> = all.collect();
+        named.into_iter().cloned().collect()
+    }
+
+    /// Whether any theme gives a face of this name a look.
+    pub fn has_face(&self, name: &str) -> bool {
+        let mut themes = self.themes.values();
+        themes.any(|theme| theme.faces.contains_key(name))
+    }
+
     pub fn setting(&self, name: &str) -> Option<&Setting> {
         self.settings.get(name)
     }

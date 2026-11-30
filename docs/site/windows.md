@@ -67,4 +67,5 @@ are reading:
 - A prompt or list at the bottom covers the lowest lines of text, which may hide a small
   window.
 - The [command-line client](running.md) shows only the window that has the keyboard.
-- Windows last as long as their session.
+- A session's windows end with it; [workspaces](workspaces.md) keep how they were for
+  the next.

@@ -7,7 +7,7 @@ use vyne_core::*;
 use vyne_script::steel::steel_vm::register_fn::RegisterFn;
 
 /// The commands that must not wait for Scheme: those of keys pressed while writing.
-const KEY_PRESS: [&str; 36] = [
+const KEY_PRESS: [&str; 48] = [
     "self-insert-command",
     "newline",
     "delete-backward-char",
@@ -44,6 +44,18 @@ const KEY_PRESS: [&str; 36] = [
     "universal-argument",
     "digit-argument",
     "negative-argument",
+    "newline-and-indent",
+    "indent-for-tab",
+    "complete",
+    "completion-next",
+    "completion-previous",
+    "completion-accept",
+    "completion-accept-chosen",
+    "completion-close",
+    "snippet-next-place",
+    "snippet-previous-place",
+    "apply-server-changes",
+    "discard-server-changes",
 ];
 
 #[test]
@@ -52,9 +64,10 @@ fn every_command_is_documented_and_every_key_runs_one() {
     let registry = s.editor.registry();
     for command in registry.iter() {
         assert!(command.description.ends_with('.'), "{}", command.name);
-        // Typing, the keys of a prompt or a search, and those of an argument are no use
-        // picked from a list.
-        let kept = ["prompts", "isearch", "arguments"].contains(&command.category.as_str());
+        // Typing, and the keys of a prompt, a search, an argument or the list of
+        // completions, are no use picked from a list.
+        let kept = ["prompts", "isearch", "arguments", "completion-list"];
+        let kept = kept.contains(&command.category.as_str());
         let offered = command.name != SELF_INSERT && !kept;
         assert_eq!(command.interactive, offered, "{}", command.name);
         let rust = matches!(command.run, Run::Rust(_));
@@ -91,6 +104,7 @@ fn bindings(editor: &Editor) -> Vec<(Option<&str>, &[Key], &str)> {
 fn the_documented_keys_are_the_bound_ones() {
     let page = include_str!("../../../docs/site/keys.md");
     let s = Server::new();
+    let mut lacking = Vec::new();
     for command in s.editor.registry().iter() {
         let mut keys: Vec<String> = bindings(&s.editor)
             .into_iter()
@@ -109,8 +123,15 @@ fn the_documented_keys_are_the_bound_ones() {
             keys.join(", "),
             command.description
         );
-        assert!(page.contains(&row), "docs/site/keys.md lacks:\n{row}");
+        if !page.contains(&row) {
+            lacking.push(row);
+        }
     }
+    assert!(
+        lacking.is_empty(),
+        "docs/site/keys.md lacks:\n{}",
+        lacking.join("\n")
+    );
 }
 
 /// The example in help is a key sequence that shows the command doing something.
@@ -121,7 +142,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         let mut s = Server::new();
         // The commands about recovered text need there to be some.
         let kept = command.name.contains("recover").then_some("kept");
-        open_with(&mut s.editor, A, "/example", "", kept);
+        s.open_with(A, "/example", "", kept);
         // A window this small gives the examples that scroll somewhere to go. One
         // to be split above another needs room for both.
         let rows = match command.name.as_str() {
@@ -131,6 +152,13 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         };
         let viewport = Event::Viewport { session: A, rows };
         assert!(s.editor.handle(viewport).is_empty());
+        // Evil's keys are there once it is on.
+        if command.category == "evil" && command.name != "evil-mode" {
+            for key in Key::sequence("M-x e v i l - m o d e RET").unwrap() {
+                s.send(Event::Key { session: A, key });
+                s.settle();
+            }
+        }
         // Opening it may be remarked on.
         s.heard();
         let keys = Key::sequence(&command.example).unwrap();
@@ -154,6 +182,9 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // Some commands say what they did.
         let done = [
             "Quit",
+            "Evil on",
+            "Recording @",
+            "Recorded @",
             "Recovered.",
             "Discarded ",
             "Text s",
@@ -169,6 +200,36 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "In the top folder",
             // The importer, in a buffer that is empty.
             "This buffer is not a theme file",
+            // The examples run in a buffer without a grammar or a way to write comments.
+            "This buffer has no syntax",
+            "Nothing to take back",
+            "This buffer has no comment syntax",
+            // The buffer the examples run in is in no project.
+            "No project is known yet",
+            // The examples run in the only window, with its only tab.
+            "This is the window's only tab",
+            "There is no other window to move the tab to",
+            // And in the only workspace.
+            "This is the only workspace",
+            // And no snippet being filled in.
+            "No snippet is being filled in",
+            // And has no language server.
+            "No diagnostics in this buffer",
+            "No language server serves this buffer",
+            "Nowhere to go back to",
+            "Inline diagnostics off",
+            "No code lens on this line",
+            "Code lenses off",
+            "Inlay hints on",
+            "No language server has logged anything",
+            "No changes of yours wait to be made",
+            "No differences in this buffer",
+            "No heading of a diff here",
+            // Evil's refresh, in a buffer that is no listing.
+            "Nothing to read again here",
+            "No language server is asking anything",
+            "Indent guides every 4 columns",
+            "This buffer is read-only",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {
@@ -183,6 +244,13 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "forget-history" => Some("History forgotten"),
             // Nothing has been popped up.
             "toggle-popup" | "next-popup" => Some("There is no popup to show"),
+            "project-find-file"
+            | "project-find-dir"
+            | "project-switch-buffer"
+            | "project-dired"
+            | "workspace-for-project"
+            | "project-kill-buffers"
+            | "project-reload-settings" => Some("/ is in no project"),
             _ => None,
         };
         let complaints: Vec<String> = s
@@ -198,7 +266,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
 #[test]
 fn one_function_decides_where_every_named_buffer_is_shown() {
     let mut s = Server::new();
-    open_with(&mut s.editor, A, "/one", "", None);
+    s.open_with(A, "/one", "", None);
     s.heard();
     // It wraps what was there, and sends everything to the messages.
     s.eval(
@@ -348,9 +416,9 @@ fn scheme_commands_match_the_rust_ones() {
         s.editor.handle(Event::Define { definitions });
         let path = format!("/file-{seed}");
         if rng.below(2) == 0 {
-            for editor in [&mut rust, &mut s.editor] {
-                open(editor, A, &path, "one\ntwo\n");
-                open(editor, B, &path, "one\ntwo\n");
+            for session in [A, B] {
+                open_alone(&mut rust, session, &path, "one\ntwo\n");
+                s.open(session, &path, "one\ntwo\n");
             }
         }
         for step in 0..120 {
