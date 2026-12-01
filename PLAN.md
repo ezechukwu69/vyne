@@ -1614,11 +1614,11 @@ Magit-like interface ([M9](#m9--git-and-jj)) waits for the packages.
 **Risk:** comparing a large file on every change can delay typing, and running Git in a
 repository nobody trusts can run what its configuration names.
 
-- [ ] Change indicators beside the line numbers for lines added, changed and removed since
+- [x] Change indicators beside the line numbers for lines added, changed and removed since
       the last commit, kept up to date as the buffer is edited, in the GUI and (from M13)
       the terminal, in theme faces (started 2026-11-30: [the marks](docs/site/git.md) in
       the GUI, also seen after a commit made outside the editor; the terminal draws
-      them beside the numbers since 2026-12-01, not seen in a real terminal)
+      them beside the numbers since 2026-12-01, checked since 2026-12-01 by a terminal test against a server and a real repository; not seen in a real terminal)
 - [x] The branch, and whether the file has changes, in the status line (a segment of M18's
       once that exists) (done 2026-11-30: [the `git` segment](docs/site/git.md), with
       counts of lines added, changed and removed)
