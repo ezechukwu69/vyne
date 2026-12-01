@@ -119,6 +119,20 @@ impl Spawn for LocalSpawn {
             .spawn()?;
         let input = child.stdin.take().ok_or_else(none)?;
         let output = child.stdout.take().ok_or_else(none)?;
+        let pid = child.id();
+        let root = directory.display();
+        vyne_script::monitor::track(vyne_script::monitor::Tracked {
+            pid,
+            name: program.clone(),
+            kind: "language server".to_owned(),
+            started_by: "the server, for the files of a language".to_owned(),
+            why: format!("answers about the code under {root}"),
+            group: false,
+            stop: vyne_script::monitor::Stop::Allowed(format!(
+                "Completion, diagnostics, hover, go to definition and formatting from {program} \
+                 stop in the buffers under {root} until it is started again."
+            )),
+        });
         Ok(Process {
             input: Box::new(input),
             output: Box::new(output),
@@ -129,6 +143,7 @@ impl Spawn for LocalSpawn {
                 }
                 let _ = child.kill();
                 let _ = child.wait();
+                vyne_script::monitor::forget(pid);
             }),
         })
     }

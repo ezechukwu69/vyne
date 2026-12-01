@@ -1966,7 +1966,7 @@ and after the move.
 **Goal:** a view in the style of `btop`, built with the UI framework once that is
 complete (M20), that tracks every process Vyne starts and how much memory, CPU and GPU
 each uses, and from which certain processes can be stopped. Asked for by the owner on
-2026-12-01. Not started: it waits for M20.
+2026-12-01. Built on M20 (2026-12-01); GPU per process is not readable (macOS needs root), the view says so.
 
 **Risk:** stopping a process the interface depends on takes away what it does. Per-process
 GPU use may not be readable without privileges, and what can be read differs between
@@ -1978,18 +1978,22 @@ process's number can be given to another by the time it is stopped.
       language servers, compilations and other processes (M7), Git, package fetches (M8),
       and agents (M10) and terminals (M22) once they exist; the server and its clients
       are listed too, and what any of them starts is shown under it
-- [ ] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
+      (built 2026-12-01: server, language servers, script processes, Git and package
+      fetches, and what each started; **not yet listed:** clients (the server has no
+      process number for them) and grammar builds (`vyne-grammar-loader` has no core
+      dependency); agents (M10) and terminals (M22) register through `monitor::track`)
+- [x] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
       figure that cannot be read says so rather than showing none used
-- [ ] The view, in the style of `btop`: totals with a short history, and a table that
+- [x] The view, in the style of `btop`: totals with a short history, and a table that
       can be sorted and filtered, drawn only through the framework, worked by keyboard
       and mouse, with terminal behaviour (M13)
-- [ ] Stop a chosen process, asking first, and forcibly only if it does not end; which
+- [x] Stop a chosen process, asking first, and forcibly only if it does not end; which
       kinds can be stopped is decided for each, and nothing Vyne did not start can be
-- [ ] Tell the user that stopping some services might affect the user interface: a note
+- [x] Tell the user that stopping some services might affect the user interface: a note
       in the view, and before such a process is stopped, what will be affected, such as
       completion and diagnostics going with a language server (asked for by the owner on
       2026-12-01)
-- [ ] Scheme functions, user documentation and a function reference
+- [x] Scheme functions, user documentation and a function reference
 
 **Done when:** every process Vyne has started is listed with its figures, or with why one
 cannot be read; one can be stopped from the view; nothing the interface depends on is

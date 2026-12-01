@@ -652,6 +652,15 @@
             "(ui-event-value event)")
 (define (ui-event-value event) (list-ref event 3))
 
+;; The context of the command that is running the handler, for a handler that fills a
+;; model or runs a command: #f when no handler is running.
+(define %ui-event-cx #f)
+
+(%document! "ui-event-context" "ui" ""
+            "Return the context (cx) of the command that is running the component's handler, for what only a command can do, such as ui-model-set! or prompt!. It is good only while the handler runs: do not keep it."
+            "(ui-model-filter! (ui-event-context) \"*procs*\" \"procs\" \"vyne\")")
+(define (ui-event-context) %ui-event-cx)
+
 (define-command "ui-event" "ui"
   "Give the handler of a component an event of one of its surface's elements: a row activated, a node opened or closed. Vyne runs it for what the user does; it does nothing for a component with no handler."
   "M-x u i - e v e n t RET"
@@ -663,7 +672,10 @@
         (define handler (car (cdr (%ui-component called))))
         (when handler
           (define state (ui-state (car data)))
-          (ui-set-state! cx (car data) (handler state data)))))))
+          (set! %ui-event-cx cx)
+          (define made (handler state data))
+          (set! %ui-event-cx #f)
+          (ui-set-state! cx (car data) made))))))
 
 ;; Closes every surface a package made, before its unload hook runs. Rust asks for it
 ;; (loading.rs) so that a package that is turned off leaves no element behind.

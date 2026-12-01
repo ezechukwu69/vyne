@@ -42,6 +42,7 @@
 - [Scheme](scheme.md)
 - [Changing Vyne while it runs](live.md)
 - [Panels and charts from Scheme](plugin-ui.md)
+- [The process monitor](process-monitor.md)
 - [Modes and hooks](modes.md)
 - [Where buffers open](display-rules.md)
 - [Tasks](tasks.md)

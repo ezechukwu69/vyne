@@ -287,6 +287,20 @@ Example:
 (ui-close! cx "*clock*")
 ```
 
+## `ui-event-context`
+
+```scheme
+(ui-event-context)
+```
+
+Return the context (cx) of the command that is running the component's handler, for what only a command can do, such as ui-model-set! or prompt!. It is good only while the handler runs: do not keep it.
+
+Example:
+
+```scheme
+(ui-model-filter! (ui-event-context) "*procs*" "procs" "vyne")
+```
+
 ## `ui-event-key`
 
 ```scheme
