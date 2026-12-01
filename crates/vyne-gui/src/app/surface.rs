@@ -1,0 +1,227 @@
+//! A surface in the window: the boxes `vyne_client::surface` places, drawn with the
+//! pieces GPUI has. A canvas is painted natively, with paths and quads, in the colours
+//! of its faces; nothing is rasterised.
+
+use gpui::{
+    AnyElement, Bounds, FontWeight, PathBuilder, Pixels, Point, SharedString, Window, canvas, div,
+    fill, point, prelude::*, px, rgb, size,
+};
+use vyne_client::canvas::{Canvas, Shape};
+use vyne_client::surface::{self, Border, Paint, Placed, Span};
+
+use super::panels::Drawing;
+
+/// Columns are counted by characters: the window's font has no table of wide ones.
+fn count(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// The surface, `columns` by `rows` cells.
+pub(super) fn draw(
+    drawing: &Drawing<'_>,
+    shown: &vyne_protocol::Surface,
+    columns: u32,
+    rows: u32,
+) -> AnyElement {
+    let line = px(drawing.metrics.line_height);
+    let placed = surface::layout(&shown.root, columns, rows, count);
+    div()
+        .relative()
+        .w(drawing.cell * columns as f32)
+        .h(line * rows as f32)
+        .overflow_hidden()
+        .children(placed.into_iter().map(|one| piece(drawing, one)))
+        .into_any_element()
+}
+
+fn piece(drawing: &Drawing<'_>, one: Placed) -> AnyElement {
+    let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
+    let palette = drawing.palette;
+    let (x, y) = (cell * one.x as f32, line * one.y as f32);
+    let (w, h) = (cell * one.width as f32, line * one.height as f32);
+    let spot = || div().absolute().left(x).top(y);
+    match one.paint {
+        Paint::Text(spans) => spot()
+            .w(w)
+            .h(h)
+            .overflow_hidden()
+            .flex()
+            .when(one.height <= 1, |text| text.whitespace_nowrap())
+            .children(spans.into_iter().map(|span| words(drawing, span)))
+            .into_any_element(),
+        Paint::Frame { title, border } => {
+            if border == Border::None {
+                return div().into_any_element();
+            }
+            let colour = rgb(palette.foreground("border"));
+            // The line runs along the middle of the top and bottom rows, so that the
+            // title sits on it.
+            let frame = spot()
+                .top(y + line / 2.)
+                .w(w)
+                .h((h - line).max(px(1.)))
+                .border_1()
+                .border_color(colour)
+                .when(border == Border::Rounded, |frame| frame.rounded(px(6.)));
+            let title = (!title.is_empty()).then(|| {
+                spot()
+                    .left(x + cell * 2.)
+                    .px(px(4.))
+                    .bg(rgb(palette.base()))
+                    .text_color(colour)
+                    .child(SharedString::from(title))
+            });
+            div().child(frame).children(title).into_any_element()
+        }
+        Paint::Rule { across } => {
+            let colour = rgb(palette.foreground("border"));
+            if across {
+                spot().top(y + line / 2.).w(w).h(px(1.)).bg(colour).into_any_element()
+            } else {
+                spot().left(x + cell / 2.).w(px(1.)).h(h).bg(colour).into_any_element()
+            }
+        }
+        Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
+        Paint::Canvas(Err(why)) => spot()
+            .w(w)
+            .h(h)
+            .text_color(rgb(palette.foreground("ui-muted")))
+            .child(SharedString::from(format!("[graph: {why}]")))
+            .into_any_element(),
+    }
+}
+
+fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
+    let look = drawing
+        .palette
+        .look((!span.face.is_empty()).then_some(span.face.as_str()));
+    div()
+        .text_color(rgb(look.foreground))
+        .when(look.bold, |text| text.font_weight(FontWeight::BOLD))
+        .when(look.italic, |text| text.italic())
+        .child(SharedString::from(span.text))
+        .into_any_element()
+}
+
+/// Where a point of the data is in a box, with the least y at the bottom.
+fn at(area: Bounds<Pixels>, (x0, y0, x1, y1): (i64, i64, i64, i64), (x, y): (i64, i64)) -> Point<Pixels> {
+    let across = (x - x0) as f32 / (x1 - x0).max(1) as f32;
+    let up = (y - y0) as f32 / (y1 - y0).max(1) as f32;
+    point(
+        area.origin.x + area.size.width * across,
+        area.origin.y + area.size.height * (1. - up),
+    )
+}
+
+/// The drawing, painted over the box `area` (in the surface's own pixels); its text
+/// labels are laid over it as text.
+fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyElement {
+    let colour = |face: &str| drawing.palette.foreground(if face.is_empty() { "ui-text" } else { face });
+    let data = drawn.bounds;
+    let line = px(drawing.metrics.line_height);
+    let labels = drawn.items.iter().filter_map(|item| {
+        let Shape::Text(x, y, text) = &item.shape else {
+            return None;
+        };
+        // The box is the element's own, so its labels count from its top left.
+        let here = at(Bounds::new(point(px(0.), px(0.)), area.size), data, (*x, *y));
+        Some(
+            div()
+                .absolute()
+                .left(here.x)
+                .top(here.y - line)
+                .text_color(rgb(colour(&item.face)))
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
+        )
+    });
+    let shapes: Vec<_> = drawn
+        .items
+        .iter()
+        .filter(|item| !matches!(item.shape, Shape::Text(..)))
+        .map(|item| (item.shape.clone(), colour(&item.face)))
+        .collect();
+    let painting = canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            for (shape, colour) in &shapes {
+                paint(window, bounds, data, shape, rgb(*colour));
+            }
+        },
+    )
+    .size_full();
+    div()
+        .absolute()
+        .left(area.origin.x)
+        .top(area.origin.y)
+        .w(area.size.width)
+        .h(area.size.height)
+        .child(painting)
+        .children(labels)
+        .into_any_element()
+}
+
+fn paint(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    data: (i64, i64, i64, i64),
+    shape: &Shape,
+    colour: gpui::Rgba,
+) {
+    let to = |p: &(i64, i64)| at(bounds, data, *p);
+    let stroke = |window: &mut Window, points: &[Point<Pixels>]| {
+        let mut path = PathBuilder::stroke(px(1.5));
+        let mut points = points.iter();
+        let Some(first) = points.next() else { return };
+        path.move_to(*first);
+        points.for_each(|next| path.line_to(*next));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, colour);
+        }
+    };
+    match shape {
+        Shape::Line(points) => stroke(window, &points.iter().map(to).collect::<Vec<_>>()),
+        Shape::Points(points) => {
+            for p in points.iter().map(to) {
+                let dot = Bounds::new(p - point(px(2.), px(2.)), size(px(4.), px(4.)));
+                window.paint_quad(fill(dot, colour));
+            }
+        }
+        Shape::Rect(x0, y0, x1, y1) => {
+            let (a, b) = (to(&(*x0, *y1)), to(&(*x1, *y0)));
+            window.paint_quad(fill(Bounds::from_corners(a, b), colour));
+        }
+        Shape::Area(base, points) => {
+            let (Some(first), Some(last)) = (points.first(), points.last()) else {
+                return;
+            };
+            let mut path = PathBuilder::fill();
+            path.move_to(to(&(first.0, *base)));
+            points.iter().map(to).for_each(|p| path.line_to(p));
+            path.line_to(to(&(last.0, *base)));
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, colour);
+            }
+        }
+        Shape::Axes(across, up) => {
+            let (x0, y0, x1, y1) = data;
+            stroke(window, &[to(&(x0, y1)), to(&(x0, y0)), to(&(x1, y0))]);
+            for (count, along_x) in [(*across, true), (*up, false)] {
+                for step in 1..=count {
+                    let n = i64::from(step);
+                    let m = i64::from(count) + 1;
+                    let tick = if along_x {
+                        let x = x0 + (x1 - x0) * n / m;
+                        [to(&(x, y0)), to(&(x, y0)) - point(px(0.), px(4.))]
+                    } else {
+                        let y = y0 + (y1 - y0) * n / m;
+                        [to(&(x0, y)), to(&(x0, y)) + point(px(4.), px(0.))]
+                    };
+                    stroke(window, &tick);
+                }
+            }
+        }
+        Shape::Text(..) => {}
+    }
+}

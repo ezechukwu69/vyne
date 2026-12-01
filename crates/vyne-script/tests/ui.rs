@@ -67,3 +67,21 @@ fn what_a_component_makes_wrongly_is_refused_with_its_reason() {
     s.run("C-c 4");
     assert!(s.editor.surfaces().by_name("*bad*").is_none());
 }
+
+#[test]
+fn the_code_of_the_guide_to_panels_and_charts_runs() {
+    let page = include_str!("../../../docs/site/plugin-ui.md");
+    let blocks: Vec<&str> = page
+        .split("```scheme\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    assert_eq!(blocks.len(), 3);
+    let mut s = Server::new();
+    for block in blocks {
+        s.eval(block).unwrap_or_else(|why| panic!("{block}\n{why:?}"));
+    }
+    s.command("show-load", "C-c 5", r#"(ui-open! cx "load" "*load*")"#);
+    s.run("C-c 5");
+    assert!(s.editor.surfaces().by_name("*load*").is_some());
+}

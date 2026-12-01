@@ -244,3 +244,7 @@ oversized and randomly damaged frames, and the client's greeting. The server's t
 the protocol from end to end.
 [Cutting views to capabilities](server.md#testing) is tested on trees built by hand, and
 splits through a server.
+
+## Surfaces
+
+`Surface` carries a tree of `Node`s and `Dropped` takes it away; both go before the view that names the surface, and only to a client that declared `surface` version 1. See [plugin surfaces](ui.md).

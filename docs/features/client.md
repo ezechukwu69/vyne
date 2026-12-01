@@ -73,3 +73,7 @@ characters and is run by `drive` against a server.
   channel while drawing, once per change, since `Renderer` has no hook for measuring.
 - A renderer without a clipboard of its own to read from (the terminal) writes by OSC 52 and
   answers reads at once as unavailable.
+
+## Surfaces
+
+A window whose `surface` is set shows a plugin surface: the client keeps `Surface` messages in `Model::surfaces`, lays the tree out with `surface::layout`, and a renderer paints the boxes. See [plugin surfaces](ui.md).

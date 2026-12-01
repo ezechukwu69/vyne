@@ -165,6 +165,8 @@ pub(super) struct Painter<'a> {
     pub drawing: Drawing<'a>,
     /// Whose text the text area draws, and whose input it takes.
     pub editor: Entity<Editor>,
+    /// What the surfaces the server has sent hold.
+    pub surfaces: std::collections::BTreeMap<u64, vyne_protocol::Surface>,
     /// The fonts asked for that are not installed.
     pub missing: Vec<String>,
     /// The themes asked for that there are none of.
@@ -294,7 +296,7 @@ impl Painter<'_> {
     fn panes(&self, panes: Panes<'_>, edges: Edges, width: f32) -> AnyElement {
         let metrics = self.drawing.metrics;
         match panes {
-            Panes::Window(pane) => self.pane(*pane, edges),
+            Panes::Window(pane) => self.pane(*pane, edges, width),
             Panes::Split {
                 right: true,
                 share,
@@ -451,7 +453,7 @@ impl Painter<'_> {
                     .rounded(px(metrics.popup_radius))
                     .p(px(inset))
                     .shadow_lg()
-                    .child(self.pane(*float.pane, inside))
+                    .child(self.pane(*float.pane, inside, width * part))
                     .children(edges),
             )
     }
@@ -639,7 +641,7 @@ impl Painter<'_> {
     }
 
     /// One window: its text, then its status line. A click in it gives it the focus.
-    fn pane(&self, pane: Pane<'_>, edges: Edges) -> AnyElement {
+    fn pane(&self, pane: Pane<'_>, edges: Edges, width: f32) -> AnyElement {
         let metrics = self.drawing.metrics;
         let id = pane.text.window.id;
         let high = if edges.bottom {
@@ -685,7 +687,13 @@ impl Painter<'_> {
                     .relative()
                     .when(edges.top && !tabbed, |text| text.pt(px(metrics.padding)))
                     // It asks the client for the text itself, once it knows its size.
-                    .child(TextArea(self.editor.clone(), id))
+                    .child(match window.surface.and_then(|id| self.surfaces.get(&id)) {
+                        Some(shown) => {
+                            let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
+                            super::surface::draw(&self.drawing, shown, columns, window.rows)
+                        }
+                        None => TextArea(self.editor.clone(), id).into_any_element(),
+                    })
                     .children(mark),
             )
             .children(match metrics.status_line > 0. {

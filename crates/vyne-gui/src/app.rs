@@ -1,6 +1,7 @@
 //! The window: all that touches GPUI.
 
 mod panels;
+mod surface;
 mod text;
 
 #[cfg(feature = "capture")]
@@ -620,6 +621,7 @@ impl Render for Editor {
                 height: viewport.height,
             },
             editor: cx.entity(),
+            surfaces: self.frontend.model().surfaces.clone(),
             missing,
             themes,
             workspaces,
