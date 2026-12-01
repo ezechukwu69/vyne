@@ -198,7 +198,7 @@ one, and the limit does not hold.
   follow the rules that match by name, pattern, mode or `"any"`.
 - A [hook](modes.md) due for a buffer shown without the keyboard runs when the keyboard
   first goes to that window.
-- A panel keeps the size it was made with. Panels and popups cannot be resized, nor a
-  floating popup's width chosen.
+- A [resized](windows.md) panel is made at its rule's size again once it has been
+  closed. A floating popup's width cannot be chosen.
 - [`set-display-buffer-function!`](reference/buffers.md) changes what `display-buffer`
   does, not how files being opened are shown.

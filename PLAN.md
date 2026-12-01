@@ -765,8 +765,7 @@ or feels right.
       come with M20 and the status line's segments with M18)
 - [x] Scheme functions for splitting, choosing and closing windows (done: [split, move
       the keyboard on, close, list, choose and resize](docs/site/windows.md), with
-      Emacs's keys; panels and popups cannot be resized, and widths change by percent as
-      the server knows no widths)
+      Emacs's keys)
 - [x] System clipboard: killing and yanking reach it, through messages between the
       server and the client (M25's client only pastes) (done: [what is killed or copied
       goes to it, and a yank first takes what it holds](docs/features/clipboard.md), with
@@ -786,13 +785,14 @@ or feels right.
       budget of 16 ms is not met; most of the time is the wait for the window's next frame)
 - [ ] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
       with the mouse, resize panels and popups, give widths in columns as well as
-      percent
+      percent (done: [the resize commands change panels and popups
+      too](docs/site/windows.md), a floating popup in height only; not yet: dragging and
+      widths in columns)
 - [x] Maximize and minimize a split, both ways or only in width or height, and give
       every split the size it was made with using one command (asked for by the owner on
       2026-12-01) (done 2026-12-01: [`M-x maximize-window`, `minimize-window`, their
       `-horizontally` and `-vertically` forms and `C-x +`](docs/site/windows.md), with
-      `C-w _`, `C-w |` and `C-w =` in Evil; panels and popups keep their size; not yet
-      seen in a window)
+      `C-w _`, `C-w |` and `C-w =` in Evil; not yet seen in a window)
 - [x] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
       draws it (added 2026-11-29): a panel set in from the window's sides and bottom,
       rows with rounded corners, and keys as keycaps (done 2026-12-01, checked in drawn

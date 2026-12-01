@@ -715,3 +715,63 @@ fn a_tab_line_takes_two_lines_of_a_window_that_has_one() {
     s.eval("(set-setting! 'tab-line #f)").unwrap();
     assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
 }
+
+#[test]
+fn a_panel_is_resized_and_balancing_gives_it_its_size_back() {
+    let mut s = panelled(21, "bottom");
+    s.run("C-x o C-x ^");
+    assert_eq!(
+        shown(&s),
+        [window("*scratch*", 13, false), window("*help*", 7, true)]
+    );
+    // From the other window the panel keeps what it was given.
+    s.run("C-x o C-x 2 C-x 1");
+    assert_eq!(shown(&s)[1].1, 7);
+    s.run("C-x o M-x m a x i m i z e - w i n d o w RET");
+    assert_eq!(shown(&s)[1].1, 18);
+    s.run("M-x m i n i m i z e - w i n d o w RET");
+    assert_eq!(shown(&s)[1].1, 2);
+    s.run("C-x +");
+    assert_eq!(shown(&s)[1].1, 6);
+}
+
+#[test]
+fn a_panel_at_a_side_takes_percent_of_the_width() {
+    let mut s = panelled(21, "left");
+    s.run("C-x o C-u 1 0 C-x }");
+    let state = s.editor.session(A).unwrap();
+    // The panel is the first part, so the share of the rest shrinks.
+    assert!(matches!(state.layout(), Layout::Split { share: 60, .. }));
+}
+
+#[test]
+fn a_popup_keeps_the_size_it_is_given_until_balanced() {
+    let mut s = popping(21, "bottom");
+    s.run("C-h f u n d o RET");
+    let height = |s: &Server| shown(s)[1].1;
+    let made = height(&s);
+    s.run("C-x o C-u 3 C-x ^");
+    assert_eq!(height(&s), made + 3);
+    // Put away and brought back, and popped up by its rule again.
+    s.run("C-x w p C-x w p");
+    assert_eq!(height(&s), made + 3);
+    s.run("C-x w p C-h f r e d o RET");
+    assert_eq!(height(&s), made + 3);
+    s.run("C-x +");
+    assert_eq!(height(&s), made);
+}
+
+#[test]
+fn a_floating_popup_changes_height_and_has_no_width() {
+    let mut s = popping(21, "float");
+    s.run("C-h f u n d o RET C-x w p C-x w p");
+    let height = |s: &Server| s.editor.session(A).unwrap().window().rows;
+    let made = height(&s);
+    s.run("C-u 2 C-x ^");
+    assert_eq!(height(&s), made + 2);
+    s.heard();
+    s.run("C-x }");
+    assert_eq!(s.heard(), ["A floating popup has no width to change"]);
+    s.run("M-x m a x i m i z e - w i n d o w RET");
+    assert_eq!(height(&s), 20);
+}

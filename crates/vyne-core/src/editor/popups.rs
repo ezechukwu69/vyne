@@ -28,6 +28,8 @@ pub(crate) struct Popup {
     pub(super) buffer: BufferId,
     pub(super) place: PopupPlace,
     pub(super) size: u8,
+    /// The size it was popped up with, which balancing goes back to.
+    pub(super) spawned: u8,
 }
 
 /// A session's popups.
@@ -77,6 +79,12 @@ impl Session {
         self.popups.up
     }
 
+    /// The popup popped up last, or up now, to change.
+    pub(super) fn latest_popup(&mut self) -> Option<&mut Popup> {
+        let latest = self.popups.latest?;
+        self.popups.known.iter_mut().find(|p| p.buffer == latest)
+    }
+
     /// The window floating over the others and the percent of the lines it gets, if
     /// the popup that is up floats.
     pub fn floating(&self) -> Option<(WindowId, u8)> {
@@ -111,6 +119,7 @@ impl Editor {
             buffer,
             place,
             size,
+            spawned: size,
         };
         if !self.raise(session, popup) {
             return None;
@@ -120,7 +129,15 @@ impl Editor {
 
     /// Puts a popup up, in place of any that is. Returns whether there was room; if
     /// there was none, what was up before stays so.
-    fn raise(&mut self, session: SessionId, popup: Popup) -> bool {
+    fn raise(&mut self, session: SessionId, mut popup: Popup) -> bool {
+        // One popped up as before keeps the size it was since given.
+        let state = self.sessions.get(&session);
+        let mut known = state.iter().flat_map(|state| &state.popups.known);
+        if let Some(known) = known.find(|known| known.buffer == popup.buffer)
+            && (known.place, known.spawned) == (popup.place, popup.spawned)
+        {
+            popup.size = known.size;
+        }
         if !self.fits(session, popup) {
             return false;
         }

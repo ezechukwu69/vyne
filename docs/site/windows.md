@@ -22,8 +22,14 @@ that two buffers, or two places in one, are in sight at once.
 
 With an [argument](editing.md), `C-x o` moves that many windows on, and back if it is
 negative. `C-x ^`, `C-x }` and `C-x {` resize by that many lines or percent, and the
-other way if it is negative; panels and popups keep their size. The keys that open something in another window split this one if there is only one. A
-[display rule](display-rules.md) can say which other window it is.
+other way if it is negative. The keys that open something in another window split this
+one if there is only one. A [display rule](display-rules.md) can say which other window
+it is.
+
+[Panels and popups](display-rules.md) are resized with the same commands while the
+keyboard is in them. A floating popup changes height only. A popup keeps the size it
+was given when it is put away and brought back; a panel that is closed is made again at
+its rule's size.
 
 Most of these have no Emacs keys; run them with `M-x`. Horizontally is width and
 vertically is height. [Evil](evil.md) has Vim's keys for some.
@@ -34,7 +40,7 @@ vertically is height. [Evil](evil.md) has Vim's keys for some.
 | `maximize-window-horizontally`, `maximize-window-vertically` | As wide, or as tall, as it can be |
 | `minimize-window` | Leaves this window the least room, both ways |
 | `minimize-window-horizontally`, `minimize-window-vertically` | As narrow, or as short, as it can be |
-| `balance-windows` (`C-x +`) | Gives every window the share its split was made with: a half, unless a [display rule](display-rules.md) said otherwise |
+| `balance-windows` (`C-x +`) | Gives every window, panel and popup the share it was made with: a half for a split, unless a [display rule](display-rules.md) said otherwise |
 
 Maximizing takes room from every window beside this one that way, and each keeps a
 little. Minimizing gives the room to the nearest one. No window is closed, so

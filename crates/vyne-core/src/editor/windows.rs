@@ -24,6 +24,8 @@ const STATUS: usize = 1;
 pub(super) const HALF: u8 = 50;
 /// The percent of the room that a panel gets unless said otherwise.
 const PANEL: u8 = 25;
+/// More lines, or percent, than there are to take or give.
+const ALL: i64 = 10_000;
 
 /// How a window came to be, if a [rule](super::display) made it for a buffer.
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +52,8 @@ pub(crate) struct Panel {
     window: WindowId,
     /// The percent it gets of the room it is put beside.
     size: u8,
+    /// The percent it was made with, which balancing goes back to.
+    spawned: u8,
 }
 
 /// What tells one of a session's windows from the others.
@@ -311,11 +315,8 @@ impl Layout {
             Divide::Right => i64::from(*share).saturating_add(by).clamp(5, 95) as u8,
             Divide::Below => {
                 let shared = lines.saturating_sub(STATUS).max(1);
-                let least = LEAST.min(shared / 2) as i64;
                 let below = second.lines(rows) as i64;
-                let below = below.saturating_add(by).clamp(least, shared as i64 - least);
-                // The least percent that comes to that many lines.
-                (below as usize * 100).div_ceil(shared).min(100) as u8
+                share_of(first, second, below.saturating_add(by), shared)
             }
         };
         true
@@ -436,7 +437,14 @@ impl Session {
                     ..
                 },
                 window,
-            )) => windows.beside(edge, Panel { window, size }),
+            )) => windows.beside(
+                edge,
+                Panel {
+                    window,
+                    size,
+                    spawned: size,
+                },
+            ),
             _ => windows,
         }
     }
@@ -453,6 +461,46 @@ impl Session {
     /// only one.
     pub(super) fn is_aside(&self, id: WindowId) -> bool {
         self.edge_of(id).is_some() || self.popup() == Some(id)
+    }
+
+    /// Gives panels and a popup at an edge the sizes they have in a layout made
+    /// from [`Session::layout`].
+    fn keep_sizes(&mut self, shown: &Layout) {
+        let Layout::Split {
+            share,
+            first,
+            second,
+            ..
+        } = shown
+        else {
+            return;
+        };
+        for (part, size) in [(first, 100u8.saturating_sub(*share)), (second, *share)] {
+            let Layout::Window(id) = **part else {
+                self.keep_sizes(part);
+                continue;
+            };
+            if let Some(edge) = self.edge_of(id) {
+                if let Some(panel) = self.panels.get_mut(&edge) {
+                    panel.size = size;
+                }
+            } else if self.popup() == Some(id)
+                && let Some(popup) = self.latest_popup()
+            {
+                popup.size = size;
+            }
+        }
+    }
+
+    /// Gives every division, panel and popup the share it was made with.
+    fn balance(&mut self) {
+        self.layout.balance();
+        for panel in self.panels.values_mut() {
+            panel.size = panel.spawned;
+        }
+        for popup in &mut self.popups.known {
+            popup.size = popup.spawned;
+        }
     }
 
     /// The edge a window is kept at, if it is a panel.
@@ -601,7 +649,7 @@ impl Editor {
             WindowAction::Minimize(way) => self.stretch_window(session, way, false),
             WindowAction::Balance => {
                 if let Some(state) = self.sessions.get_mut(&session) {
-                    state.layout.balance();
+                    state.balance();
                     self.arrange(session);
                 }
                 Ok(())
@@ -691,7 +739,15 @@ impl Editor {
         // Every window is to be left with a line or two.
         let mut panels = state.panels.clone();
         let window = WindowId(self.next_window + 1);
-        panels.insert(edge, Panel { window, size });
+        let spawned = size;
+        panels.insert(
+            edge,
+            Panel {
+                window,
+                size,
+                spawned,
+            },
+        );
         let mut fits = true;
         around(&state.layout, &panels).arrange(state.height, &mut |_, rows| fits &= rows >= LEAST);
         if !fits {
@@ -699,7 +755,12 @@ impl Editor {
         }
         let id = self.add_window(session, Some(buffer)).ok()?;
         let state = self.sessions.get_mut(&session)?;
-        state.panels.insert(edge, Panel { window: id, size });
+        let panel = Panel {
+            window: id,
+            size,
+            spawned,
+        };
+        state.panels.insert(edge, panel);
         self.arrange(session);
         self.in_window(session, id, |editor| {
             editor.show(session, buffer);
@@ -726,6 +787,7 @@ impl Editor {
                 let panel = Panel {
                     window,
                     size: popup.size,
+                    spawned: popup.size,
                 };
                 let windows = around(&state.layout, &state.panels).beside(edge, panel);
                 let mut fits = true;
@@ -950,8 +1012,18 @@ impl Editor {
             return Ok(());
         };
         let id = state.window.id;
-        if state.is_aside(id) {
-            return Err("A panel or popup cannot be resized");
+        if let Some((window, size)) = state.floating()
+            && window == id
+        {
+            if divide == Divide::Right {
+                return Err("A floating popup has no width to change");
+            }
+            let size = float_size(state.height, size, by);
+            if let Some(popup) = state.latest_popup() {
+                popup.size = size;
+            }
+            self.arrange(session);
+            return Ok(());
         }
         let shares: Vec<(WindowId, usize)> = state
             .windows()
@@ -961,8 +1033,18 @@ impl Editor {
             let found = shares.iter().find(|share| share.0 == id);
             found.map_or(1, |share| share.1)
         };
-        if !state.layout.resize(id, divide, by, &rows) {
+        // A panel's divisions are those it is put beside the others with.
+        let aside = state.is_aside(id);
+        let mut shown = state.layout();
+        let layout = match aside {
+            true => &mut shown,
+            false => &mut state.layout,
+        };
+        if !layout.resize(id, divide, by, &rows) {
             return Err("No window beside this one to take room from");
+        }
+        if aside {
+            state.keep_sizes(&shown);
         }
         self.arrange(session);
         Ok(())
@@ -981,10 +1063,13 @@ impl Editor {
             if way.is_some_and(|way| way != divide) {
                 continue;
             }
-            let done = match most {
-                true => self.maximize_window(session, divide),
+            let state = self.sessions.get(&session);
+            let aside = state.is_some_and(|state| state.is_aside(state.window.id));
+            let done = match (most, aside) {
+                (true, false) => self.maximize_window(session, divide),
                 // More than any part has to give.
-                false => self.resize_window(session, divide, -10_000),
+                (true, true) => self.resize_window(session, divide, ALL),
+                (false, _) => self.resize_window(session, divide, -ALL),
             };
             // One way is enough when both were asked for.
             moved = moved.or(done);
@@ -997,9 +1082,6 @@ impl Editor {
             return Ok(());
         };
         let id = state.window.id;
-        if state.is_aside(id) {
-            return Err("A panel or popup cannot be resized");
-        }
         // What the panels leave: the lines of the windows that are not panels.
         let height = state.height;
         let mut shown = BTreeMap::new();
@@ -1087,6 +1169,17 @@ impl Editor {
     }
 }
 
+/// The share that gives the second of two parts `below` of the `shared` lines, or as
+/// near to that as leaves each the fewest it can show.
+fn share_of(first: &Layout, second: &Layout, below: i64, shared: usize) -> u8 {
+    let half = shared / 2;
+    let low = second.fewest().min(half);
+    let high = shared - first.fewest().min(half);
+    let below = below.clamp(low as i64, high as i64) as usize;
+    // The least percent that comes to that many lines.
+    (below * 100).div_ceil(shared).min(100) as u8
+}
+
 /// The lines of text that a part above another and the one below it get of `rows`,
 /// the one below `share` percent of them.
 fn parts(rows: usize, share: u8) -> (usize, usize) {
@@ -1102,6 +1195,15 @@ fn parts(rows: usize, share: u8) -> (usize, usize) {
 fn float_rows(height: usize, size: u8) -> usize {
     let lines = height.saturating_mul(usize::from(size)) / 100;
     lines.saturating_sub(STATUS).max(1)
+}
+
+/// The percent of `height` lines that makes a floating popup of `size` show `by`
+/// more lines.
+fn float_size(height: usize, size: u8, by: i64) -> u8 {
+    let most = height.saturating_sub(STATUS).max(1);
+    let lines = (float_rows(height, size) as i64).saturating_add(by);
+    let lines = lines.clamp(LEAST.min(most) as i64, most as i64) as usize;
+    ((lines + STATUS) * 100).div_ceil(height.max(1)).min(100) as u8
 }
 
 /// Windows with panels put around them.
