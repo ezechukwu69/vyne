@@ -864,20 +864,30 @@ terminal client, and a bad configuration can leave the editor unusable.
       where the file states them (done: [Zed theme files
       import](docs/site/themes.md#importing-a-theme-from-zed); a Gruvbox theme was
       imported, evaluated and loaded in a drawn image on 2026-11-29)
-- [ ] Popular open-source themes built in (asked for by the owner on 2026-12-01, in
+- [x] Popular open-source themes built in (asked for by the owner on 2026-12-01, in
       place of importing Neovim and Emacs themes): major themes written again as Vyne
       themes and shipped with it, light and dark where the original has both, giving
-      every face Vyne Night and Day give, terminal colours too. Candidates, none of
-      whose licences has been checked: Catppuccin, Dracula, Everforest, Gruvbox,
-      Kanagawa, Nord, One, Rosé Pine, Solarized and Tokyo Night
-- [ ] A theme is built in only if its licence, read in its own repository, is
+      every face Vyne Night and Day give, terminal colours too (done: 26 themes in
+      `vyne-script/src/themes.scm`, [listed](docs/site/themes.md#built-in-themes):
+      Catppuccin, Dracula and Alucard, Everforest, Kanagawa, Nord, One, Rosé Pine,
+      Solarized and Tokyo Night, with the original colours read from the files each
+      licence names; `the_built_in_popular_themes_load_and_apply` checks each loads and
+      applies. Defaults the owner may reverse, from the questions of
+      [docs/theme-licences.md](docs/theme-licences.md): the originals' names are kept;
+      Gruvbox is left out, as its repository has no licence text; One's terminal colours
+      come from One's own palette, with no third-party port; Nord is dark only; Tokyo
+      Night is the original's Night, Storm and Light, not the Apache-2.0 Moon and Day)
+- [x] A theme is built in only if its licence, read in its own repository, is
       compatible with Vyne's AGPL-3.0-or-later (such as MIT, BSD, ISC, Apache-2.0,
       GPL-3.0 or CC0): none with no licence, a proprietary one, a limit on use such as
       non-commercial, or GPL-2.0 only. Each ships with its authors, source, version and
       licence text in a file of notices, and keeps its name only where its terms allow
-- [ ] Proposed: Vyne Night and Day stay what a new user sees until the owner chooses a
+      (done: [the licences read](docs/theme-licences.md), all MIT, and the [file of
+      notices](docs/theme-notices.md))
+- [x] Proposed: Vyne Night and Day stay what a new user sees until the owner chooses a
       built-in theme as the default; built-in themes keep the original's colours, and
-      those below the design's contrast are listed
+      those below the design's contrast are listed (done: the [contrast
+      list](docs/theme-notices.md#contrast); the owner has not chosen another default)
 - [x] Current-line highlight (cursorline), customizable from Scheme (asked for by the
       owner on 2026-11-29): turn it on or off, everywhere or for a mode or a buffer;
       change its face without writing a whole theme; changes apply at once. Proposed:

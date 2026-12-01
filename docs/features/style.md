@@ -124,11 +124,14 @@ are to be built in instead (PLAN.md, M14).
 
 ## Adding a theme that ships with Vyne
 
-Write a `derive-theme` after the two in `vyne-script/src/theme.scm`, from the one of the
-same appearance. `tests/style.rs` holds only Vyne Night and Day to the design, so a theme
-added this way needs a test of its own that it loads and gives its faces. Ship one only if
-its licence is compatible with AGPL-3.0-or-later, with its notice and authors' names; Vyne
-has no file of such notices yet, so the first one added brings it.
+The popular themes are in `vyne-script/src/themes.scm`: one `%palette-theme` call each,
+with a colour for each of `%palette-roles`, which the helper turns into every face Vyne
+Night has. Add a call there, a section to `docs/theme-notices.md` with the
+source, commit, copyright line and licence read in its own repository, and its name to
+`POPULAR` in `tests/style.rs`, which checks that it loads, applies and has a notice. A
+theme of Vyne's own is a `derive-theme` after the two in `theme.scm`; `tests/style.rs`
+holds only Vyne Night and Day to the design. Ship one only if its licence is compatible
+with AGPL-3.0-or-later.
 
 Themes outside Vyne need no change here: see [sharing themes as a
 package](../site/themes.md#sharing-themes-as-a-package), which
