@@ -35,6 +35,10 @@ fn scheme(directory: &str) -> String {
            (lambda (cx)
              (set! hits 0)
              (project-search! cx 1 \"{directory}\" \"needle\" (list \"context\") \"on-search\")))
+         (define-command \"go-and-stop\" \"searching\" \"Search, then end it.\" \"M-x g o - a RET\"
+           (lambda (cx)
+             (project-search! cx 1 \"{directory}\" \"needle\" (list) \"on-search\")
+             (project-search-end! cx 1)))
          (define-command \"plan\" \"searching\" \"Plan.\" \"M-x p l a n RET\"
            (lambda (cx) (project-replace-plan! cx 1 (list) \"pin\" \"on-search\")))
          (define-command \"apply\" \"searching\" \"Apply.\" \"M-x a p p l y RET\"
@@ -116,4 +120,24 @@ fn one_undo_takes_back_the_changes_to_every_file() {
     assert_eq!(client.text(), "x needle\n");
     client.run("C-x b a . t x t RET");
     assert_eq!(client.text(), "needle one\n");
+}
+
+#[test]
+fn an_ended_search_says_nothing_more_and_its_number_can_be_used_again() {
+    let d = Directory::new();
+    let a = d.file("a.txt", "needle one\n");
+    d.file("b.txt", "x needle\n");
+    let directory = d.0.display().to_string();
+    let server = start(&directory);
+    let mut client = TestClient::new(&server);
+    client.show(&a);
+    client.run("M-x g o - a n d RET");
+    // Nothing of the ended search reaches the command, so a search of the same
+    // number afterwards counts only its own matches.
+    client.run("M-x g o RET");
+    client.hear("found 2 in 2 files");
+    // A plan for an ended search is refused.
+    client.run("M-x g o - a n d RET");
+    client.run("M-x p l a n RET");
+    client.hear("There is no such search");
 }
