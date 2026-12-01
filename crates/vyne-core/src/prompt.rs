@@ -2,6 +2,7 @@
 //! It is plain data, and the commands that work on it are ordinary commands.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -312,6 +313,62 @@ pub(crate) struct Listing {
     pub(crate) pending: Option<RequestId>,
 }
 
+/// What Git says has changed of the paths a prompt offers, which are said from one
+/// directory. It is asked beside the candidates and hold none of them back.
+pub(crate) struct Marks {
+    pub(crate) directory: String,
+    /// Whether paths deeper than the directory's own names are offered.
+    pub(crate) deep: bool,
+    /// The question asked, once it has been.
+    pub(crate) request: Option<RequestId>,
+    pub(crate) answered: bool,
+    /// By path from the directory. One ending in `/` stands for all under it.
+    pub(crate) changed: BTreeMap<String, String>,
+}
+
+impl Marks {
+    pub(crate) fn new(directory: String, deep: bool) -> Self {
+        Self {
+            directory,
+            deep,
+            request: None,
+            answered: false,
+            changed: BTreeMap::new(),
+        }
+    }
+
+    /// The question there still is no answer to.
+    pub(crate) fn pending(&self) -> Option<RequestId> {
+        self.request.filter(|_| !self.answered)
+    }
+
+    /// Says beside each candidate, before anything else said of it, what has changed
+    /// of the path it reads as. To be done once to each.
+    pub(crate) fn mark(&self, candidates: &mut [Candidate]) {
+        if self.changed.is_empty() {
+            return;
+        }
+        let folders = self.changed.iter();
+        let folders: Vec<_> = folders.filter(|(path, _)| path.ends_with('/')).collect();
+        for candidate in candidates {
+            let text = candidate.text.as_str();
+            let own = self.changed.get(text);
+            let own = own.or_else(|| self.changed.get(text.strip_suffix('/')?));
+            let under = || {
+                let mut holding = folders.iter();
+                let found = holding.find(|(folder, _)| text.starts_with(folder.as_str()));
+                found.map(|&(_, state)| state)
+            };
+            if let Some(state) = own.or_else(under) {
+                candidate.note = match candidate.note.as_str() {
+                    "" => state.clone(),
+                    note => format!("{state}  {note}"),
+                };
+            }
+        }
+    }
+}
+
 /// A script that computes a prompt's candidates, and where it stands.
 pub(crate) struct Source {
     pub(crate) number: u64,
@@ -337,6 +394,8 @@ pub struct Prompt {
     /// Whether any text answers it.
     pub(crate) free: bool,
     pub(crate) listing: Option<Listing>,
+    /// What Git says of the paths offered, if they are paths it is asked about.
+    pub(crate) marks: Option<Marks>,
     /// What computes the candidates, if a script does. They are all shown, in the
     /// order given: it has done the matching.
     pub(crate) source: Option<Source>,

@@ -51,13 +51,19 @@
     [(equal? state "conflicted") "U"]
     [else "M"]))
 
-;; The states of the files of a directory that Git says have changed, by name, if it
-;; is to be asked.
-(define (%dired-states name git?)
-  (let loop ([left (if git? (git-statuses name) (list))] [found (hash)])
+;; By name, the states of lists of a name and its state, as git-statuses gives them.
+(define (%dired-states found)
+  (let loop ([left found] [states (hash)])
     (if (null? left)
-        found
-        (loop (cdr left) (hash-insert found (car (car left)) (cadr (car left)))))))
+        states
+        (loop (cdr left) (hash-insert states (car (car left)) (cadr (car left)))))))
+
+;; By buffer name, what Git last said of its files. A new listing is drawn with it
+;; until Git has said again.
+(define %dired-known (hash))
+
+(define (%dired-last-states name)
+  (or (and (setting 'git-indicators) (hash-try-get %dired-known name)) (hash)))
 
 (define (%dired-line entry states)
   (define size
@@ -75,8 +81,7 @@
 (define (%dired-header name)
   (string-append "  " (%dired-shown name) ":"))
 
-(define (%dired-render name number skipped git?)
-  (define states (%dired-states name git?))
+(define (%dired-render name number skipped states)
   (string-append
    (%dired-header name)
    (if (> skipped 0)
@@ -90,16 +95,16 @@
 
 ;; Run in a task: a directory's name, and the number and text of a new listing of it,
 ;; or an empty number and why there is none.
-(define (%dired-read name git?)
+(define (%dired-read name states)
   (with-handler
    (lambda (failure) (list name "" (to-string failure)))
-   (%dired-read-now name git?)))
+   (%dired-read-now name states)))
 
-(define (%dired-read-now name git?)
+(define (%dired-read-now name states)
   (define found (list-directory name))
   (list name
         (number->string (car found))
-        (%dired-render name (car found) (cadr found) git?)))
+        (%dired-render name (car found) (cadr found) states)))
 
 ;;; Showing a directory.
 
@@ -119,9 +124,51 @@
 
 (define (%dired-list! cx name)
   (%dired-listing! name #f)
-  (define git? (setting 'git-indicators))
+  (define states (%dired-last-states name))
   (start-task! cx "list-directory" "dired-revert"
-               (lambda () (cons "listed" (%dired-read name git?)))))
+               (lambda () (cons "listed" (%dired-read name states)))))
+
+;; Asks Git about a listing's files in a task of its own, so that no listing waits
+;; for its answer.
+(define (%dired-ask-git! cx name number)
+  (when (setting 'git-indicators)
+    (start-task! cx "git" "dired-revert"
+                 (lambda ()
+                   (append (list "marked" name (number->string number))
+                           (%dired-flat (git-statuses name)))))))
+
+;; A listing's text with each file's letter, which follows the column of its mark,
+;; as Git now says.
+(define (%dired-lettered number text states)
+  (define lines (split-many text "\n"))
+  (let loop ([lines (cdr lines)]
+             [entries (listing-entries number)]
+             [done (list (car lines))])
+    (if (null? entries)
+        (string-join (append (reverse done) lines) "\n")
+        (let ([line (car lines)])
+          (loop (cdr lines)
+                (cdr entries)
+                (cons (string-append
+                       (substring line 0 1)
+                       (%dired-git-letter (hash-try-get states (car (car entries))))
+                       (substring line 2 (string-length line)))
+                      done))))))
+
+;; Git has said what has changed of a listing's files. The letters are written
+;; unless another listing has replaced it or its names are being edited.
+(define (%dired-marked! cx name number found)
+  (define states (%dired-states found))
+  (set! %dired-known (hash-insert %dired-known name states))
+  (define state (hash-try-get %dired name))
+  (when (and state
+             (member name (buffer-names cx))
+             (equal? (car state) number)
+             (not (list-ref state 2)))
+    (define text (%dired-lettered number (cadr state) states))
+    (unless (equal? text (cadr state))
+      (%dired-keep! name number text #f)
+      (refresh-buffer-text! cx name text))))
 
 (define (%dired-show! cx directory)
   (define name
@@ -189,7 +236,8 @@
     [else
      (define marked (%dired-with-marks name new text))
      (%dired-keep! name new marked #f)
-     (refresh-buffer-text! cx name marked)]))
+     (refresh-buffer-text! cx name marked)
+     (%dired-ask-git! cx name new)]))
 
 ;; The disk has changed: list again, or once what is under way has ended. Names being
 ;; edited are left alone.
@@ -322,6 +370,11 @@
          [(%dired-ready cx) (%dired-list! cx (buffer-name cx))])]
       [(equal? (car data) "listed")
        (%dired-listed! cx (list-ref data 1) (list-ref data 2) (list-ref data 3))]
+      [(equal? (car data) "marked")
+       (%dired-marked! cx
+                       (list-ref data 1)
+                       (string->number (list-ref data 2))
+                       (%dired-cut (drop data 3) 2))]
       [else (%dired-changed! cx data)])))
 
 (define (%dired-move! cx step)
@@ -482,7 +535,7 @@
   (null? wrong))
 
 ;; Run in a task: makes the changes, and lists the directory again.
-(define (%dired-applied done name number changes git?)
+(define (%dired-applied done name number changes states)
   (define outcomes
     (with-handler
      (lambda (failure)
@@ -493,16 +546,16 @@
     (or (not (equal? (length outcomes) (length changes)))
         (member "" (map car outcomes))))
   (append (list (if refused "refused" "changed") done)
-          (%dired-read name git?)
+          (%dired-read name states)
           (%dired-flat outcomes)))
 
 (define (%dired-apply! cx done name number changes)
   ;; A change on disk meanwhile, ours included, must not replace the listing being
   ;; applied.
   (%dired-listing! name #f)
-  (define git? (setting 'git-indicators))
+  (define states (%dired-last-states name))
   (start-task! cx "file changes" "dired-revert"
-               (lambda () (%dired-applied done name number changes git?))))
+               (lambda () (%dired-applied done name number changes states))))
 
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)

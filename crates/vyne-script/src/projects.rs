@@ -7,7 +7,6 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
 
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
@@ -15,7 +14,6 @@ use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Matching, match_texts, state_directory};
 
 use crate::directories::Pattern;
-use crate::repository;
 
 /// The directories of version control.
 const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
@@ -68,21 +66,6 @@ struct Listing {
     directories: Vec<String>,
     /// Whether there were more files than are listed.
     more: bool,
-    /// What Git says has changed, by path.
-    changed: BTreeMap<String, &'static str>,
-}
-
-/// The longest Git is waited for before a project's files are offered unmarked.
-const STATUSES: Duration = Duration::from_secs(1);
-
-/// What Git says of a path: itself, or a directory above it that is all untracked.
-fn state_of(changed: &BTreeMap<String, &'static str>, path: &str) -> &'static str {
-    if let Some(state) = changed.get(path) {
-        return state;
-    }
-    let mut above = path.match_indices('/').map(|(at, _)| &path[..=at]);
-    let untracked = above.any(|directory| changed.get(directory) == Some(&"untracked"));
-    if untracked { "untracked" } else { "" }
 }
 
 /// The patterns of a file of them, none if it is not a small file of text.
@@ -399,28 +382,21 @@ pub(crate) fn register(engine: &mut Engine) {
          directories: bool,
          input: String,
          style: String,
-         limit: isize,
-         git: bool| {
+         limit: isize| {
             // The lock is not held while the project is listed.
             let cell = cell(number);
             let listing = cell.get_or_init(|| {
-                let mut listed = walk(Path::new(&root), FILES);
-                if let (true, Ok(listed)) = (git, &mut listed) {
-                    listed.changed = repository::changed_files(Path::new(&root), STATUSES);
-                }
+                let listed = walk(Path::new(&root), FILES);
                 listed.map_err(|error| format!("cannot list {root}: {error}"))
             });
             let listing = listing.as_ref().map_err(String::clone)?;
             let limit = usize::try_from(limit).unwrap_or(0);
             let (found, all) = matches(listing, directories, &input, &style, limit);
-            let states = found.iter().map(|path| state_of(&listing.changed, path));
-            let states: Vec<SteelVal> = states.map(|state| string(state.to_owned())).collect();
             let found: Vec<SteelVal> = found.into_iter().map(string).collect();
             Ok::<_, String>(vec![
                 SteelVal::ListV(found.into()),
                 count(all),
                 SteelVal::BoolV(listing.more),
-                SteelVal::ListV(states.into()),
             ])
         },
     );

@@ -24,7 +24,7 @@ use crate::compare::Change;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
 use crate::format::{FileFormat, LineEnding};
-use crate::git::{CompareJob, GitFile};
+use crate::git::{CompareJob, GIT_SETTING, GitFile};
 use crate::hints::{HINT_SETTING, Hint, Hints, REACH};
 use crate::history::{Author, HELD};
 use crate::key::{Key, KeyCode};
@@ -47,7 +47,7 @@ use crate::modes::{
 };
 use crate::prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, Listing, MATCHING_SETTING,
-    MINIBUFFER, MatchStyle, Prompt, PromptRequest, Source, Usual,
+    MINIBUFFER, Marks, MatchStyle, Prompt, PromptRequest, Source, Usual,
 };
 use crate::script::{
     Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
@@ -236,6 +236,13 @@ pub enum Event {
     ProjectSymbols {
         request: RequestId,
         symbols: Vec<ProjectSymbol>,
+    },
+    /// What Git says has changed since the last commit of the paths of a directory,
+    /// as [`Effect::MarkDirectory`] asked: by path from there, one ending in `/`
+    /// standing for all under it.
+    DirectoryMarked {
+        request: RequestId,
+        changed: BTreeMap<String, String>,
     },
     /// The outcome of [`Effect::ListDirectory`].
     DirectoryListed {
@@ -643,6 +650,14 @@ pub enum Effect {
     /// List the directory at `path`, then send [`Event::DirectoryListed`]. One that
     /// does not exist has no entries.
     ListDirectory { request: RequestId, path: PathBuf },
+    /// Ask Git what has changed in the directory at `path`, then send
+    /// [`Event::DirectoryMarked`]: of its own names, or with `deep` of every path
+    /// under it.
+    MarkDirectory {
+        request: RequestId,
+        path: PathBuf,
+        deep: bool,
+    },
     /// Nobody wants that read any more. Its outcome will be ignored.
     CancelRead { request: RequestId },
     /// Ask a script's source for the candidates of this input, then send
@@ -2330,6 +2345,9 @@ impl Editor {
                 self.directory_found(request, &path, effects);
             }
             Event::FileFound { request, result } => self.file_found(request, result, effects),
+            Event::DirectoryMarked { request, changed } => {
+                self.directory_marked(request, changed);
+            }
             Event::DirectoryListed { request, result } => {
                 self.directory_listed(request, result, effects);
             }
@@ -3291,6 +3309,7 @@ impl Editor {
         let mut preview_themes = false;
         let mut any_input = false;
         let mut searching = false;
+        let mut marked = None;
         let mut forget = false;
         // Whether text has been killed or copied, for the clipboard to have.
         let mut copied = false;
@@ -3587,6 +3606,10 @@ impl Editor {
                     searching = true;
                     continue;
                 }
+                Action::PromptMarks(directory) => {
+                    marked = Some(directory);
+                    continue;
+                }
                 Action::PreviewThemes => {
                     preview_themes = true;
                     continue;
@@ -3713,6 +3736,7 @@ impl Editor {
                 | Action::PreviewThemes
                 | Action::AcceptAnyInput
                 | Action::PromptSearch
+                | Action::PromptMarks(_)
                 | Action::ForgetHistory
                 | Action::Remember { .. }
                 | Action::SaveDefaults { .. } => unreachable!("taken above"),
@@ -3910,6 +3934,10 @@ impl Editor {
                         let listed = prompt.candidates.len();
                         let search = ProjectSearch::new(buffer_id, listed);
                         prompt.search = searching.then_some(search);
+                        let marked = marked.take();
+                        let git = self.style.setting(GIT_SETTING) == Some(&Setting::Bool(true));
+                        let marked = marked.filter(|_| git);
+                        prompt.marks = marked.map(|directory| Marks::new(directory, true));
                     }
                 }
                 Err(text) => effects.push(Effect::Message { session, text }),
@@ -4240,6 +4268,7 @@ impl Editor {
             data: Vec::new(),
             free,
             listing: None,
+            marks: None,
             source,
             candidates: candidates.into(),
             matching: Vec::new(),
@@ -4265,6 +4294,9 @@ impl Editor {
         if let Some(request) = prompt.listing.and_then(|listing| listing.pending) {
             effects.push(Effect::CancelRead { request });
         }
+        if let Some(request) = prompt.marks.and_then(|marks| marks.pending()) {
+            effects.push(Effect::CancelRead { request });
+        }
         if let Some((request, _)) = prompt.search.and_then(|search| search.asked) {
             let job = DocumentJob::Forget { request };
             effects.push(Effect::Document(Box::new(job)));
@@ -4283,6 +4315,7 @@ impl Editor {
     fn refresh_prompts(&mut self, effects: &mut Vec<Effect>) {
         self.search_projects(effects);
         let usual = self.usual();
+        let git = self.style.setting(GIT_SETTING) == Some(&Setting::Bool(true));
         for state in self.sessions.values_mut() {
             let Some(prompt) = &mut state.prompt else {
                 continue;
@@ -4318,6 +4351,12 @@ impl Editor {
                         effects.push(Effect::CancelRead { request });
                     }
                     prompt.candidates = Arc::default();
+                    if let Some(request) = prompt.marks.as_ref().and_then(Marks::pending) {
+                        effects.push(Effect::CancelRead { request });
+                    }
+                    prompt.marks = named
+                        .filter(|_| git)
+                        .map(|directory| Marks::new(directory.to_owned(), false));
                     prompt.listing = named.map(|directory| {
                         self.next_request += 1;
                         let request = RequestId(self.next_request);
@@ -4333,6 +4372,20 @@ impl Editor {
                 }
             }
             prompt.filter(&usual, self.answers.of(&prompt.command));
+        }
+        // Asked once for the directory, after what lists it.
+        for state in self.sessions.values_mut() {
+            let marks = state.prompt.as_mut().and_then(|p| p.marks.as_mut());
+            if let Some(marks) = marks.filter(|marks| marks.request.is_none()) {
+                self.next_request += 1;
+                let request = RequestId(self.next_request);
+                marks.request = Some(request);
+                effects.push(Effect::MarkDirectory {
+                    request,
+                    path: marks.directory.clone().into(),
+                    deep: marks.deep,
+                });
+            }
         }
         // A matching style of a script's is asked once there is something to match,
         // and again when it has answered for an input that has changed since.
@@ -4385,6 +4438,9 @@ impl Editor {
             Vec::new()
         });
         candidates.truncate(CANDIDATES);
+        if let Some(marks) = &prompt.marks {
+            marks.mark(&mut candidates);
+        }
         prompt.candidates = candidates.into();
         prompt.filter(&usual, self.answers.of(&prompt.command));
         if let Some(choice) = moved {
@@ -4466,7 +4522,11 @@ impl Editor {
                         ..Candidate::default()
                     }
                 });
-                prompt.candidates = candidates.collect();
+                let mut candidates: Vec<_> = candidates.collect();
+                if let Some(marks) = &prompt.marks {
+                    marks.mark(&mut candidates);
+                }
+                prompt.candidates = candidates.into();
             }
             Err(error) => {
                 let text = format!("cannot list {}: {error}", listing.directory);
@@ -4474,6 +4534,28 @@ impl Editor {
             }
         }
         prompt.filter(&usual, self.answers.of(&prompt.command));
+    }
+
+    /// Takes in what Git says has changed of the paths a prompt offers. It is dropped
+    /// if no prompt asks about them any more.
+    fn directory_marked(&mut self, request: RequestId, changed: BTreeMap<String, String>) {
+        let prompts = self.sessions.values_mut().filter_map(|s| s.prompt.as_mut());
+        for prompt in prompts {
+            let Some(marks) = &mut prompt.marks else {
+                continue;
+            };
+            if marks.pending() != Some(request) {
+                continue;
+            }
+            marks.answered = true;
+            marks.changed = changed;
+            // Those there already; any that come later are marked as they come. What
+            // matches does not change, as notes are not matched.
+            let mut candidates = prompt.candidates.to_vec();
+            marks.mark(&mut candidates);
+            prompt.candidates = candidates.into();
+            return;
+        }
     }
 
     /// Does what a command asked of the session's prompt.

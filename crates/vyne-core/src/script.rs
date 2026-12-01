@@ -370,6 +370,9 @@ pub enum Action {
     /// Have the prompt asked for beside it list, after its own candidates, the
     /// symbols of the project that a language server finds for the input.
     PromptSearch,
+    /// Say beside the candidates of the prompt asked for, which are paths from this
+    /// directory, what Git says has changed.
+    PromptMarks(String),
     /// Select this candidate of the prompt the command ran in, after its edits.
     SelectCandidate(Choice),
     /// Answer the prompt the command ran in, after all else it did to it: with the

@@ -1520,14 +1520,17 @@ repository nobody trusts can run what its configuration names.
       listings and the explorer, with listings made again after a commit; not the
       prompt for a project's directories; checked by tests, not yet seen in a window)
 - [ ] Git is run and files compared off the interactive path, and cancelled when out of
-      date (started 2026-11-30: marks wait for neither, but file prompts, a project's
-      files, directory listings and the explorer, each in its own place in the code, are
-      held back until Git answers, a second at most, so that keys typed ahead of a
-      listing in a repository can reach it before it is there; a comparison is stopped
-      when its buffer or the committed text goes, but one overtaken by typing is let
-      finish, so that a large file still gets marks, and a call to Git is only given up
-      after a time limit; delay while typing in a large file is not measured; see
-      [decision 0028](docs/decisions/0028-git-changes.md))
+      date (started 2026-11-30: marks wait for neither, and since 2026-12-01 file
+      prompts, a project's files, directory listings and the explorer are shown at once
+      with Git's marks added after; a prompt's question has ten seconds and Git is
+      killed when it is out of date; a comparison is stopped when its buffer or the
+      committed text goes, but one overtaken by typing is let finish, so that a large
+      file still gets marks; [typing in a 4,452-line file](docs/features/git.md#delay-while-typing)
+      reached the server's view in under 1 ms at the 99th percentile, painting not
+      timed; still open: the status line and the change commands compare again on the
+      script thread, which nothing cancels, and the Git call of a directory listing or
+      the explorer cannot be stopped, only given up after a second, its answer dropped
+      if out of date; see [decision 0028](docs/decisions/0028-git-changes.md))
 
 Whether Jujutsu repositories get the same indicators here or with M9 is not decided.
 

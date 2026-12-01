@@ -18,12 +18,17 @@ What it does for the user is in [the user page](../site/git.md); why it is built
   changes shown in a window as `TextWindow::changes`.
 - `vyne-script/src/git.scm` is the status line's part and the commands, written with
   `git-branch`, `git-file-state`, `git-changes` and `git-change-texts`.
-- The directory editor and the explorer ask `git-statuses` in the task that lists a
-  directory. The server adds the same to the notes of a file prompt's entries, and
-  `%project-matches` to those of a project's files, from one `status` of the whole
-  project (`changed_files`). All of these lists are held back until Git answers, a
-  second at most, after which they show no changes. Where no directory above holds a
-  `.git`, Git is not started.
+- No list waits for Git: it is shown first and its marks are added when Git answers.
+  Where no directory above holds a `.git`, Git is not started.
+- The directory editor and the explorer ask `git-statuses` in a second task, after the
+  one that lists (a listing made again meanwhile keeps the last answer). An answer for
+  an older listing is dropped. A task cannot stop Git in the middle of a call, so a
+  call runs for up to a second, after which there are no marks.
+- A prompt for a file asks with `Effect::MarkDirectory`, answered by
+  `Event::DirectoryMarked`. A project's files ask for the same through
+  `%prompt-mark-changes!`, once, with one `status` of the whole project
+  (`changed_files`). The server runs these on two threads of their own, gives each ten
+  seconds, and kills Git when the prompt closes or goes to another directory.
 - Both listings also watch the repository's own directory (`%git-directory`), whose
   entries Git replaces at a commit, a switch and staging, and are made again then. Vyne
   takes no optional locks, so its own questions do not write there and set this off.
@@ -37,7 +42,22 @@ a line off. A comparison is told to stop when its buffer or the committed text g
 Stretches further apart than 4096 lines are taken as one change.
 
 The change commands and the status line compare again, on the script thread, with the
-text the command was given.
+text the command was given. That comparison is not cancelled, and a command that comes
+while it runs waits for it.
+
+## Delay while typing
+
+On 2026-12-01, in a release build, 1,000 keys of plain typing were sent one at a time by
+a client in the server's own process into a 4,452-line Rust file, on an Apple laptop
+(load average about 5):
+
+| From the key to the server's view | Median | 99th percentile | Worst |
+|---|---|---|---|
+| outside a repository | 0.20 ms | 0.74 ms | 11.3 ms |
+| in a repository, 23 lines marked | 0.25 ms | 0.93 ms | 1.15 ms |
+
+Painting was not timed (see [timing keys](gui.md#timing-keys)), nor were keys bound to
+Scheme commands, which can wait behind the status line's comparison.
 
 ## Changes made elsewhere
 

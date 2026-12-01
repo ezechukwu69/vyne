@@ -504,7 +504,12 @@ fn files_are_found_from_the_directory_of_the_buffer() {
     s.asked.clear();
     s.run("C-x C-f");
     assert_eq!(label_and_input(&s).unwrap().1, "/d/");
-    let [Effect::ListDirectory { request, ref path }] = s.asked[..] else {
+    // The directory is listed, and Git asked what has changed in it.
+    let [
+        Effect::ListDirectory { request, ref path },
+        Effect::MarkDirectory { .. },
+    ] = s.asked[..]
+    else {
         panic!("{:?}", s.asked);
     };
     assert_eq!(path.to_str(), Some("/d/"));

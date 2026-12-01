@@ -60,19 +60,21 @@ pub(crate) fn git(directory: &Path) -> Command {
 fn ask(directory: &Path, arguments: &[&str], most: usize) -> Option<Vec<u8>> {
     let mut question = git(directory);
     question.args(arguments);
-    answer(question, most, PATIENCE)
-}
-
-fn answer(question: Command, most: usize, patience: Duration) -> Option<Vec<u8>> {
-    run(question, most, patience).ok()
+    run(question, most, PATIENCE).ok()
 }
 
 /// What a command prints, or why there is none: it fails, takes too long, cannot be
 /// run or prints more than `most` bytes.
-pub(crate) fn run(
+pub(crate) fn run(command: Command, most: usize, patience: Duration) -> Result<Vec<u8>, String> {
+    run_while(command, most, patience, &|| true)
+}
+
+/// As [`run`], ending the command as soon as its answer is no longer `wanted`.
+fn run_while(
     mut command: Command,
     most: usize,
     patience: Duration,
+    wanted: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
     let mut child = command
         .stdin(Stdio::null())
@@ -105,7 +107,7 @@ pub(crate) fn run(
     let succeeded = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.success(),
-            Ok(None) if Instant::now() < until => {}
+            Ok(None) if Instant::now() < until && wanted() => {}
             Ok(None) | Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -237,18 +239,26 @@ fn own_filters(directory: &Path) -> Option<Vec<String>> {
 /// What has changed of what a directory holds since the last commit, by name:
 /// `modified`, `added`, `untracked` or `conflicted`. A directory in it is `untracked`
 /// if all of it is, and otherwise `modified` if anything in it has changed. Empty if
-/// the directory is in no repository's working tree, or Git takes longer than
-/// `patience`.
+/// the directory is in no repository's working tree, Git takes longer than
+/// `patience`, or the answer stops being `wanted`.
 ///
 /// Filters that the repository's own settings name are not run, so a file that one
 /// would make the same as the commit's is said to be modified.
-pub fn statuses(directory: &Path, patience: Duration) -> BTreeMap<String, &'static str> {
-    changed(directory, patience).unwrap_or_default()
+pub fn statuses(
+    directory: &Path,
+    patience: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> BTreeMap<String, &'static str> {
+    changed(directory, patience, wanted).unwrap_or_default()
 }
 
-fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'static str>> {
+fn changed(
+    directory: &Path,
+    patience: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> Option<BTreeMap<String, &'static str>> {
     let mut found = BTreeMap::new();
-    for (path, state) in records(directory, patience)? {
+    for (path, state) in records(directory, patience, wanted)? {
         let (name, deeper) = path.split_once('/').unwrap_or((&path, ""));
         // A directory holds what has changed in it.
         let state = match deeper {
@@ -270,8 +280,12 @@ fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'st
 /// What has changed of all that is in a directory and below it, by path from there,
 /// as [`statuses`] says it. A directory all of which is untracked stands for its
 /// files, with `/` at its end.
-pub fn changed_files(directory: &Path, patience: Duration) -> BTreeMap<String, &'static str> {
-    let found = records(directory, patience).unwrap_or_default();
+pub fn changed_files(
+    directory: &Path,
+    patience: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> BTreeMap<String, &'static str> {
+    let found = records(directory, patience, wanted).unwrap_or_default();
     found.into_iter().collect()
 }
 
@@ -291,7 +305,11 @@ pub fn git_directory(directory: &Path) -> Option<PathBuf> {
     Some(found.join(place)).filter(|place| place.is_dir())
 }
 
-fn records(directory: &Path, patience: Duration) -> Option<Vec<(String, &'static str)>> {
+fn records(
+    directory: &Path,
+    patience: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> Option<Vec<(String, &'static str)>> {
     // Most listings outside a repository need not wait for Git to start and say so.
     let real = directory.canonicalize().ok()?;
     if !real.ancestors().any(|one| one.join(".git").exists()) {
@@ -328,7 +346,7 @@ fn records(directory: &Path, patience: Duration) -> Option<Vec<(String, &'static
         }
     }
     question.env("GIT_CONFIG_COUNT", given.to_string());
-    let said = answer(question, LISTED, patience)?;
+    let said = run_while(question, LISTED, patience, wanted).ok()?;
     let mut found = Vec::new();
     for record in String::from_utf8_lossy(&said).split_terminator('\0') {
         let (Some(code), Some(path)) = (record.get(..2), record.get(3..)) else {

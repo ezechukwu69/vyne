@@ -160,26 +160,20 @@
            (string-append (number->string (length paths)) " of "
                           (number->string all) " shown")]
           [else ""]))
-  ;; What Git says of each, beside it; of the first, after what there is to say.
-  (define (marked path state)
-    (list path state kind))
-  (define states (list-ref found 3))
+  ;; What there is to say, beside the first.
   (if (null? paths)
       paths
-      (cons (marked (car paths) (cond [(equal? note "") (car states)]
-                                      [(equal? (car states) "") note]
-                                      [else (string-append (car states) ". " note)]))
-            (map marked (cdr paths) (cdr states)))))
+      (cons (list (car paths) note kind)
+            (map (lambda (path) (list path "" kind)) (cdr paths)))))
 
 ;; The source of a prompt for a project's files or directories. The project is listed
 ;; the first time it is asked, beside the editor, and once for the prompt.
 (define (%project-source cx root directories)
   (define listing (%new-listing!))
   (define style (symbol->string (setting 'matching-style)))
-  (define git? (setting 'git-indicators))
   (lambda (input)
     (define found
-      (%project-matches listing root directories input style %project-offered git?))
+      (%project-matches listing root directories input style %project-offered))
     (define candidates (%project-candidates found (if directories "directory" "file")))
     ;; The root itself, which RET alone then chooses.
     (if (and directories (equal? input ""))
@@ -187,6 +181,7 @@
         candidates)))
 
 (define (%ask-project-path cx root label command directories)
+  (%prompt-mark-changes! cx root)
   (prompt-with-data! cx
                      (string-append label (project-name root) ": ")
                      command

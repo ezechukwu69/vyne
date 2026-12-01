@@ -247,6 +247,9 @@ helpers! {
     Context::keep_with_prompt => "%prompt-keep!", "internal", "cx data",
         "Hand these strings back with the answer to the prompt the same command asks for. See prompt-with-data!.",
         "(%prompt-keep! cx (list \"notes.txt\"))";
+    Context::mark_prompt_paths => "%prompt-mark-changes!", "internal", "cx directory",
+        "Say beside the candidates of the prompt the same command asks for, which are paths from the directory at this full path, what Git says has changed, once it has said.",
+        "(%prompt-mark-changes! cx \"/home/ada/work\")";
     Context::search_with_prompt => "%prompt-search-symbols!", "internal", "cx",
         "Have the prompt the same command asks for list, after its own candidates, the symbols of the project that a language server of the buffer finds for what is typed. Each reads as its name, two spaces and its path, line and column.",
         "(%prompt-search-symbols! cx)";

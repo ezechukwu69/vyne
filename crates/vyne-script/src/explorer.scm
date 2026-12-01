@@ -169,24 +169,33 @@
 ;;; Listing.
 
 ;; Run in a task: for each folder its name, the number of a new listing of it or an
-;; empty string, why there is none, the ignored names with / between them, which no
-;; name holds, and in the same way each changed name after its letter.
-(define (%explorer-read folders git?)
+;; empty string, why there is none, and the ignored names with / between them, which
+;; no name holds.
+(define (%explorer-read folders)
   (%dired-flat
    (map (lambda (folder)
           (with-handler
-           (lambda (failure) (list folder "" (to-string failure) "" ""))
+           (lambda (failure) (list folder "" (to-string failure) ""))
            (let ([number (car (list-directory folder))])
              (list folder (number->string number) ""
-                   (string-join (ignored-entries number) "/")
-                   (string-join
-                    (map (lambda (found)
-                           (string-append (%dired-git-letter (cadr found)) (car found)))
-                         (if git? (git-statuses folder) (list)))
-                    "/")))))
+                   (string-join (ignored-entries number) "/")))))
         folders)))
 
-;; The letter of each changed name, from what %explorer-read wrote.
+;; Run in a task: for each of the lists of a folder and the number of its listing,
+;; those two and what has changed in it, each changed name after its letter and with
+;; / between them.
+(define (%explorer-ask-git folders)
+  (%dired-flat
+   (map (lambda (folder)
+          (append folder
+                  (list (string-join
+                         (map (lambda (found)
+                                (string-append (%dired-git-letter (cadr found)) (car found)))
+                              (git-statuses (car folder)))
+                         "/"))))
+        folders)))
+
+;; The letter of each changed name, from what %explorer-ask-git wrote.
 (define (%explorer-letters written)
   (let loop ([rest (split-many written "/")] [found (hash)])
     (cond
@@ -202,9 +211,8 @@
   (for-each (lambda (folder)
               (set! %explorer-listing (hash-insert %explorer-listing folder #f)))
             folders)
-  (define git? (setting 'git-indicators))
   (start-task! cx "list-directory" "explorer-revert"
-               (lambda () (cons "listed" (%explorer-read folders git?)))))
+               (lambda () (cons "listed" (%explorer-read folders)))))
 
 ;; Names to look up.
 (define (%explorer-set names)
@@ -215,7 +223,7 @@
 
 ;; Takes a listing, and returns whether it could: a later listing of the folder, as
 ;; dired makes, replaces it before it is read here.
-(define (%explorer-keep! folder number why ignored changed)
+(define (%explorer-keep! folder number why ignored)
   (define new (if (equal? number "") 0 (string->number number)))
   (define old (hash-try-get %explorer-listed folder))
   (define entries
@@ -224,25 +232,50 @@
     [(not entries) #f]
     [else
      (unless (and old (> new 0) (< new (car old)))
+       ;; What Git last said stands until it has said again.
+       (define letters
+         (if (and old (setting 'git-indicators)) (list-ref old 4) (hash)))
        (set! %explorer-listed
              (hash-insert %explorer-listed folder
                           (list new entries why (%explorer-set (split-many ignored "/"))
-                                (%explorer-letters changed)))))
+                                letters))))
      #t]))
+
+;; Git has said what has changed in folders, as %explorer-ask-git wrote it. What it
+;; says of a listing since replaced is dropped.
+(define (%explorer-marked! cx found)
+  (for-each (lambda (one)
+              (define folder (car one))
+              (define old (hash-try-get %explorer-listed folder))
+              (when (and old (equal? (number->string (car old)) (cadr one)))
+                (set! %explorer-listed
+                      (hash-insert %explorer-listed folder
+                                   (list (car old) (list-ref old 1) (list-ref old 2)
+                                         (list-ref old 3)
+                                         (%explorer-letters (list-ref one 2)))))))
+            found)
+  (when (member %explorer-name (buffer-names cx))
+    (%explorer-render! cx #f)))
 
 ;; Listings have arrived, as %explorer-read gave them.
 (define (%explorer-listed! cx found)
   (define again (list))
+  (define listed (list))
   (for-each (lambda (one)
               (define folder (car one))
               (define changed (hash-try-get %explorer-listing folder))
               (set! %explorer-listing (hash-remove %explorer-listing folder))
-              (when (or (not (%explorer-keep! folder (cadr one) (list-ref one 2) (list-ref one 3)
-                                              (list-ref one 4)))
-                        changed)
+              (define kept
+                (%explorer-keep! folder (cadr one) (list-ref one 2) (list-ref one 3)))
+              (when (and kept (not (equal? (cadr one) "")))
+                (set! listed (cons (list folder (cadr one)) listed)))
+              (when (or (not kept) changed)
                 (set! again (cons folder again))))
             found)
   (unless (null? again) (%explorer-list! cx again))
+  (when (and (setting 'git-indicators) (not (null? listed)))
+    (start-task! cx "git" "explorer-revert"
+                 (lambda () (cons "marked" (%explorer-ask-git listed)))))
   ;; One that has been killed stays killed.
   (when (member %explorer-name (buffer-names cx))
     (%explorer-render! cx #f)))
@@ -643,7 +676,8 @@
           (message! cx "Not the explorer")]
          [else (%explorer-list! cx (%explorer-folders))
                (%explorer-redraw! cx)])]
-      [(equal? (car data) "listed") (%explorer-listed! cx (%dired-cut (cdr data) 5))]
+      [(equal? (car data) "listed") (%explorer-listed! cx (%dired-cut (cdr data) 4))]
+      [(equal? (car data) "marked") (%explorer-marked! cx (%dired-cut (cdr data) 3))]
       [else (%explorer-changed! cx data)])))
 
 ;;; What changes the explorer by itself.

@@ -260,6 +260,13 @@ impl Context {
         self.act(Action::PromptSearch)
     }
 
+    pub(crate) fn mark_prompt_paths(self, directory: String) -> Result<(), String> {
+        if !directory.starts_with('/') {
+            return Err(format!("{directory} is not a full path"));
+        }
+        self.act(Action::PromptMarks(directory))
+    }
+
     pub(crate) fn keep_with_prompt(self, data: Vec<String>) -> Result<(), String> {
         self.act(Action::PromptData(data))
     }

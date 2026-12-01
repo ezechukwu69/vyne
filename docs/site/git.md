@@ -53,8 +53,9 @@ A listing and the explorer are made again after a commit, a switch of branch or
 staging. A change another program makes to what is in a file is not seen until then, or
 until `g` lists again.
 
-In a repository, a listing and the names a file prompt offers appear once Git has
-answered. If that takes more than a second, they appear without these marks.
+Listings and the names a prompt offers appear at once, and the marks follow when Git
+has answered. A listing or the explorer gets them within a second or not at all; a
+prompt waits up to ten seconds for them, and stops asking when you close it.
 
 ## What has no marks
 

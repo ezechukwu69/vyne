@@ -1271,3 +1271,73 @@ fn a_source_is_told_when_its_prompt_closes_and_a_failure_is_said() {
     assert!(said(&press(&mut e, A, "RET"), A, "No match"));
     assert!(ended(&press(&mut e, A, "C-g"), None));
 }
+
+#[test]
+fn what_git_says_of_a_listing_is_added_when_it_comes() {
+    let mut e = asking();
+    e.handle(Event::Restyle {
+        changes: vec![StyleChange::Setting {
+            name: "git-indicators".into(),
+            value: Setting::Bool(true),
+        }],
+    });
+    let marking = |effects: &[Effect]| {
+        let mut found = effects.iter().filter_map(|effect| match effect {
+            Effect::MarkDirectory {
+                request,
+                path,
+                deep,
+            } => Some((*request, path.to_str().unwrap().to_owned(), *deep)),
+            _ => None,
+        });
+        found.next().expect("Git is asked")
+    };
+    let notes = |e: &Editor| -> Vec<String> {
+        let shown = prompt(e, A).candidates_from(0);
+        shown.map(|candidate| candidate.note.clone()).collect()
+    };
+    let marked = |request, changed: &[(&str, &str)]| Event::DirectoryMarked {
+        request,
+        changed: changed
+            .iter()
+            .map(|&(path, state)| (path.to_owned(), state.to_owned()))
+            .collect(),
+    };
+    let effects = ask(&mut e, A, Candidates::Files, "/d/");
+    let (listing, _) = listing_of(&effects);
+    let (asked, path, deep) = marking(&effects);
+    assert_eq!((path.as_str(), deep), ("/d/", false));
+    // The list is shown without waiting.
+    e.handle(entries(listing, &["a", "b/", "c"]));
+    assert!(!prompt(&e, A).is_loading());
+    assert_eq!(notes(&e), ["", "", ""]);
+    press(&mut e, A, "C-n");
+    let selected = prompt(&e, A).selected();
+    e.handle(marked(asked, &[("a", "modified"), ("b", "untracked")]));
+    assert_eq!(notes(&e), ["modified", "untracked", ""]);
+    assert_eq!(prompt(&e, A).selected(), selected);
+    // An answer that comes first is kept for the list, and one for a directory no
+    // longer listed is neither wanted nor taken.
+    let typed_effects = |e: &mut Editor, text: &str| {
+        e.handle(Event::Text {
+            session: A,
+            text: text.to_owned(),
+        })
+    };
+    let effects = typed_effects(&mut e, "b/");
+    let (listing, _) = listing_of(&effects);
+    let (asked, _, _) = marking(&effects);
+    e.handle(marked(asked, &[("x", "added")]));
+    e.handle(entries(listing, &["x", "y"]));
+    assert_eq!(notes(&e), ["added", ""]);
+    let effects = typed_effects(&mut e, "/e/");
+    let (stale, _, _) = marking(&effects);
+    let effects = press(&mut e, A, "C-g");
+    assert!(
+        effects
+            .iter()
+            .any(|f| matches!(f, Effect::CancelRead { request } if *request == stale)),
+        "{effects:?}"
+    );
+    assert!(e.handle(marked(stale, &[("x", "added")])).is_empty());
+}

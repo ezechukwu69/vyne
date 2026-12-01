@@ -14,10 +14,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Answered, BufferId, CompareJob, DirEntry, Editor, Effect, Event, Expect, FileFormat,
-    FileOperation, Found, GIT_SETTING, Key, Loaded, LoadedFile, ParseJob, RequestId, SearchJob,
-    SearchReport, SessionId, Setting, Snapshot, StoredWorkspace, WindowId, WorkspaceId, WriteError,
-    decode, encode,
+    Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
+    Found, Key, Loaded, LoadedFile, ParseJob, RequestId, SearchJob, SearchReport, SessionId,
+    Setting, Snapshot, StoredWorkspace, WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
@@ -551,6 +550,8 @@ struct Core {
     /// For asking Git, and for comparing texts with what it says.
     askers: Pool,
     comparers: Pool,
+    /// For asking Git what has changed in directories that prompts list.
+    markers: Pool,
     /// The watched files of repositories as last seen.
     git_stamps: BTreeMap<PathBuf, Stamp>,
     /// When they are next to be looked at, if any are watched.
@@ -629,6 +630,7 @@ impl Core {
             parsers: Pool::new("parse", 2)?,
             askers: Pool::new("git", 2)?,
             comparers: Pool::new("compare", 1)?,
+            markers: Pool::new("mark", 2)?,
             git_stamps: BTreeMap::new(),
             git_look: None,
             git_looking: false,
@@ -740,7 +742,8 @@ impl Core {
                 if let Event::FileRead { request, .. }
                 | Event::FileFound { request, .. }
                 | Event::DirectoryFound { request, .. }
-                | Event::DirectoryListed { request, .. } = &event
+                | Event::DirectoryListed { request, .. }
+                | Event::DirectoryMarked { request, .. } = &event
                 {
                     self.reads.remove(request);
                 }
@@ -1101,6 +1104,11 @@ impl Core {
         match effect {
             Effect::ReadFile { request, path } => self.read(request, path),
             Effect::ListDirectory { request, path } => self.list(request, path),
+            Effect::MarkDirectory {
+                request,
+                path,
+                deep,
+            } => self.mark(request, path, deep),
             // At once, so that there is something to compare later changes with.
             Effect::Watch => self.look = Some(Instant::now()),
             Effect::FindFile { request, path } => self.find(request, path),
@@ -1363,20 +1371,35 @@ impl Core {
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
-        let git = self.editor.style().setting(GIT_SETTING) == Some(&Setting::Bool(true));
         self.readers.submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
-            let result = guarded(|| {
-                let mut entries = files.list(&path, &cancel)?;
-                if git {
-                    mark_changed(&path, &mut entries);
-                }
-                Ok(entries)
-            })
-            .unwrap_or_else(|| Err("listing it failed unexpectedly".to_owned()));
+            let result = guarded(|| files.list(&path, &cancel))
+                .unwrap_or_else(|| Err("listing it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::DirectoryListed { request, result }));
+        });
+    }
+
+    /// Asks Git what has changed in a directory, on threads of its own, so that a
+    /// slow answer holds up neither files nor the marks beside their lines.
+    fn mark(&mut self, request: RequestId, path: PathBuf, deep: bool) {
+        let cancel = Cancel::default();
+        self.reads.insert(request, cancel.clone());
+        let inputs = self.inputs.clone();
+        self.markers.submit(move || {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let wanted = || !cancel.is_cancelled();
+            let changed = guarded(|| match deep {
+                true => repository::changed_files(&path, STATUSES, &wanted),
+                false => repository::statuses(&path, STATUSES, &wanted),
+            });
+            let changed = changed.unwrap_or_default().into_iter();
+            let changed = changed.map(|(path, state)| (path, state.to_owned()));
+            let changed = changed.collect();
+            let _ = inputs.send(Input::Event(Event::DirectoryMarked { request, changed }));
         });
     }
 
@@ -1737,21 +1760,8 @@ fn guarded<T>(job: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
 }
 
-/// The longest a list of files waits for Git to say what has changed in it.
-const LISTING: Duration = Duration::from_secs(1);
-
-/// Says in the note of each entry that has changed since the last commit that it has.
-fn mark_changed(directory: &std::path::Path, entries: &mut [DirEntry]) {
-    let changed = repository::statuses(directory, LISTING);
-    for entry in entries {
-        if let Some(state) = changed.get(&entry.name) {
-            entry.note = match entry.note.as_str() {
-                "" => (*state).to_owned(),
-                note => format!("{state}  {note}"),
-            };
-        }
-    }
-}
+/// The longest Git is given to say what has changed in a directory.
+const STATUSES: Duration = Duration::from_secs(10);
 
 /// The longest `.editorconfig` that is read.
 const EDITORCONFIG_BYTES: usize = 64 * 1024;

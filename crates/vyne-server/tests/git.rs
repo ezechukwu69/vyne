@@ -221,7 +221,14 @@ fn changed_files_are_marked_where_files_are_listed() {
     let mut client = TestClient::new(&server);
     client.show(&file);
     client.run("C-x C-f");
-    client.until(|client| !offered(client).is_empty());
+    // The list comes first, and what Git says of it after.
+    let marked = |client: &TestClient, name: &str| {
+        let found = offered(client);
+        found
+            .iter()
+            .any(|(text, note)| text == name && note.starts_with("modified"))
+    };
+    client.until(|client| marked(client, "file"));
     let found = offered(&client);
     for (name, state) in [
         ("file", "modified"),
@@ -238,7 +245,7 @@ fn changed_files_are_marked_where_files_are_listed() {
 
     // So do the names of the project's files.
     client.run("C-g C-x p f");
-    client.until(|client| offered(client).iter().any(|(text, _)| text == "sub/inside"));
+    client.until(|client| marked(client, "sub/inside"));
     let found = offered(&client);
     for (name, state) in [("file", "modified"), ("new", "untracked"), ("same", "")] {
         let note = found.iter().find(|(text, _)| text == name).unwrap();
@@ -250,10 +257,14 @@ fn changed_files_are_marked_where_files_are_listed() {
     for (name, column) in [("new", '?'), ("added", 'A'), ("sub", 'M'), ("same", ' ')] {
         assert!(listed(&client, name, column), "{name}: {}", client.text());
     }
+    // Letters written after a listing is drawn leave the cursor where it was.
+    client.run("C-n C-n");
+    let cursor = client.window().cursor;
     // A commit made elsewhere takes the marks off, with no key to ask for it.
     git(&d.0, &["add", "-A"]);
     git(&d.0, &["commit", "--quiet", "-m", "all"]);
     client.until(|client| listed(client, "file", ' ') && listed(client, "new", ' '));
+    assert_eq!(client.window().cursor, cursor);
 
     // The explorer writes the letters after names.
     d.file("file", "c\n");

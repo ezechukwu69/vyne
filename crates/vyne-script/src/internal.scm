@@ -1510,9 +1510,9 @@
 
 (%document! "%project-matches"
             "internal"
-            "number root directories input style limit git"
-            "Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match, whether there were files not listed, and what Git says has changed of each of those returned, or an empty string. The project is listed, and Git asked if so wanted, the first time its number is asked."
-            "(lambda () (%project-matches (%new-listing!) \"/home/ada/work\" #f \"\" \"words\" 10 #f))")
+            "number root directories input style limit"
+            "Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked."
+            "(lambda () (%project-matches (%new-listing!) \"/home/ada/work\" #f \"\" \"words\" 10))")
 
 (%document! "%git-directory"
             "internal"
@@ -1650,7 +1650,7 @@
             "internal"
             "found kind"
             "Return what %project-matches found as a prompt's candidates of a kind, the first saying if not all are shown."
-            "(%project-candidates (list (list \"a\") 2 #f (list \"modified\")) \"file\")")
+            "(%project-candidates (list (list \"a\") 2 #f) \"file\")")
 
 (%document! "%project-source"
             "internal"

@@ -2892,7 +2892,7 @@ Return what %project-matches found as a prompt's candidates of a kind, the first
 Example:
 
 ```scheme
-(%project-candidates (list (list "a") 2 #f (list "modified")) "file")
+(%project-candidates (list (list "a") 2 #f) "file")
 ```
 
 ## `%project-check-settings!`
@@ -2968,15 +2968,15 @@ Example:
 ## `%project-matches`
 
 ```scheme
-(%project-matches number root directories input style limit git)
+(%project-matches number root directories input style limit)
 ```
 
-Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match, whether there were files not listed, and what Git says has changed of each of those returned, or an empty string. The project is listed, and Git asked if so wanted, the first time its number is asked.
+Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked.
 
 Example:
 
 ```scheme
-(lambda () (%project-matches (%new-listing!) "/home/ada/work" #f "" "words" 10 #f))
+(lambda () (%project-matches (%new-listing!) "/home/ada/work" #f "" "words" 10))
 ```
 
 ## `%project-path`
@@ -3159,6 +3159,20 @@ Example:
 
 ```scheme
 (%prompt-keep! cx (list "notes.txt"))
+```
+
+## `%prompt-mark-changes!`
+
+```scheme
+(%prompt-mark-changes! cx directory)
+```
+
+Say beside the candidates of the prompt the same command asks for, which are paths from the directory at this full path, what Git says has changed, once it has said.
+
+Example:
+
+```scheme
+(%prompt-mark-changes! cx "/home/ada/work")
 ```
 
 ## `%prompt-search-symbols!`
