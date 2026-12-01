@@ -31,6 +31,7 @@ mod local;
 pub mod markdown;
 mod modes;
 mod pairs;
+pub mod project;
 mod project_search;
 mod prompt;
 mod scan;

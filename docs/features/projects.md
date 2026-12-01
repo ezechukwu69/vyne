@@ -8,7 +8,8 @@ in [decision 0020](../decisions/0020-project-settings.md).
 
 | Part | Holds |
 |---|---|
-| `vyne-script/src/projects.rs` | Finding a root, the known projects, trusted settings and reading a settings file |
+| `vyne-core/src/project.rs` | Finding a project's root, and a language server's (`project_root`, `server_root`) |
+| `vyne-script/src/projects.rs` | The known projects, what is kept per project, trusted settings and reading a settings file |
 | `vyne-core/src/ignore.rs` | Listing a project's files, and the `.gitignore` patterns (also used by [project search](project-search.md)) |
 | `vyne-script/src/projects.scm` | The commands, the project API and what extends them |
 | `vyne-core` | The `under` rule of settings (`BufferMatch::Under`) and `match_texts` |
@@ -61,7 +62,7 @@ Rules:
 
 ## Roots
 
-`%marked-root` looks at the path and each directory above it, first for version control
+`vyne_core::project::project_root` (as `%marked-root`) looks at the path and each directory above it, first for version control
 or `.vyne-project`, then for a marker. `project-root` asks the finders of
 `add-project-finder!` first. Roots are written without a `/` at the end, as they are the
 keys of the known projects and of trust. Links are not resolved: one project reached
@@ -85,7 +86,9 @@ and the last that matches decides.
 
 ## State
 
-`projects` holds one root to a line, the latest first, at most 200. `trusted-projects`
+`project-data/` holds one file for each project that has data: the root, then each name and
+text, each ended by a NUL, named by a 64-bit hash of the root. A root that hashes like another reads as having
+nothing. `projects` holds one root to a line, the latest first, at most 200. `trusted-projects`
 holds, for each project agreed to, its root and then the whole settings file, each
 ended by a NUL, so that agreement is to those bytes and no hash is needed. Both are
 written beside themselves and renamed into place, for the user alone to read. Two

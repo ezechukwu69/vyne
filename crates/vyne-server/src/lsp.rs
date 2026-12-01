@@ -1025,16 +1025,6 @@ fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
         .map_err(io::Error::other)
 }
 
-/// The directory a server is to take as its project's: the nearest above the file
-/// that holds the first marker found anywhere above it, or else the file's own.
-fn root(path: &Path, markers: &[String]) -> PathBuf {
-    let marked = markers.iter().find_map(|marker| {
-        let mut above = path.ancestors().skip(1);
-        above.find(|directory| directory.join(marker).exists())
-    });
-    marked.or(path.parent()).unwrap_or(path).to_owned()
-}
-
 /// The language servers there are.
 pub(crate) struct Servers {
     spawn: Arc<dyn Spawn>,
@@ -1101,7 +1091,9 @@ impl Servers {
                     .collect();
                 let (named, hear) = (path.clone(), Arc::clone(&self.hear));
                 self.reader.submit(move || {
-                    let roots = markers.iter().map(|markers| root(&named, markers));
+                    let roots = markers
+                        .iter()
+                        .map(|markers| vyne_core::project::server_root(&named, markers));
                     hear(Heard::Rooted {
                         buffer,
                         ticket,

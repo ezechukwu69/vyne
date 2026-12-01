@@ -2993,6 +2993,76 @@ Example:
 (%project-check-settings! cx "/nowhere" #f)
 ```
 
+## `%project-data`
+
+```scheme
+(%project-data directory root name)
+```
+
+Return the text kept for a project under a name in the state directory, or #f.
+
+Example:
+
+```scheme
+(%project-data "/tmp" "/p" "a")
+```
+
+## `%project-data-drop!`
+
+```scheme
+(%project-data-drop! directory root)
+```
+
+Take away everything kept for a project.
+
+Example:
+
+```scheme
+(%project-data-drop! "/tmp" "/p")
+```
+
+## `%project-data-keys`
+
+```scheme
+(%project-data-keys directory root)
+```
+
+Return the names kept for a project in the state directory.
+
+Example:
+
+```scheme
+(%project-data-keys "/tmp" "/p")
+```
+
+## `%project-data-remove!`
+
+```scheme
+(%project-data-remove! directory root name)
+```
+
+Take away what is kept for a project under a name.
+
+Example:
+
+```scheme
+(%project-data-remove! "/tmp" "/p" "a")
+```
+
+## `%project-data-set!`
+
+```scheme
+(%project-data-set! directory root name text)
+```
+
+Keep text for a project under a name in the state directory.
+
+Example:
+
+```scheme
+(%project-data-set! "/tmp" "/p" "a" "b")
+```
+
 ## `%project-entry`
 
 ```scheme
@@ -3019,6 +3089,20 @@ Example:
 
 ```scheme
 (lambda () (%project-file-opened cx))
+```
+
+## `%project-key`
+
+```scheme
+(%project-key root)
+```
+
+Return a root as the key of what is kept for the project: without a / at its end.
+
+Example:
+
+```scheme
+(%project-key "/p/")
 ```
 
 ## `%project-kill`

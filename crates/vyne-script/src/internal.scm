@@ -1664,6 +1664,42 @@
             "Define the command that has the popup come up in a place, and bind it."
             "(lambda () (%popup-to \"popup-to-left\" \"left\" \"at the left edge\" \"C-x w H\"))")
 
+(%document! "%project-data"
+            "internal"
+            "directory root name"
+            "Return the text kept for a project under a name in the state directory, or #f."
+            "(%project-data \"/tmp\" \"/p\" \"a\")")
+
+(%document! "%project-data-keys"
+            "internal"
+            "directory root"
+            "Return the names kept for a project in the state directory."
+            "(%project-data-keys \"/tmp\" \"/p\")")
+
+(%document! "%project-data-set!"
+            "internal"
+            "directory root name text"
+            "Keep text for a project under a name in the state directory."
+            "(%project-data-set! \"/tmp\" \"/p\" \"a\" \"b\")")
+
+(%document! "%project-data-remove!"
+            "internal"
+            "directory root name"
+            "Take away what is kept for a project under a name."
+            "(%project-data-remove! \"/tmp\" \"/p\" \"a\")")
+
+(%document! "%project-data-drop!"
+            "internal"
+            "directory root"
+            "Take away everything kept for a project."
+            "(%project-data-drop! \"/tmp\" \"/p\")")
+
+(%document! "%project-key"
+            "internal"
+            "root"
+            "Return a root as the key of what is kept for the project: without a / at its end."
+            "(%project-key \"/p/\")")
+
 (%document! "%project-state"
             "internal"
             ""

@@ -10,6 +10,11 @@ from the file you are in: there is nothing to set up.
 | `C-x p b` | `project-switch-buffer`: show a buffer of the project |
 | `C-x p D` | `project-dired`: list the project's root |
 | `C-x p k` | `project-kill-buffers`: close the project's buffers, after asking; those with unsaved changes are kept |
+| `C-x p c` | `compile`: run a build command in the project's root |
+| `C-x p !` | `project-run-command`: run a command line in the project's root |
+| `C-x p s` | `project-shell`: start a terminal in the project's root (waits for the [terminal](#what-waits)) |
+| `C-x p g` | `project-find-regexp`: search the project's files (waits for [project search](#what-waits)) |
+| `C-x p v` | `project-vc-dir`: the project's version control status (waits for [Git](#what-waits)) |
 | `C-x p p` | `project-switch-project`: choose a known project, then what to do in it |
 | `M-x project-forget-project` | Take a project out of those known |
 | `M-x project-reload-settings` | Read the project's [settings](#settings-of-a-project) again |
@@ -144,3 +149,22 @@ see [the project functions](reference/projects.md).
 - Matching styles of your own do not apply to the lists of files and directories, and
   changing the style while one of these prompts is open does nothing.
 - Only a file opened brings a project's settings: a directory listed does not.
+
+## What waits
+
+`C-x p s`, `C-x p g` and `C-x p v` hand over to what the terminal, project search and
+version control status will be. Each lists the project's root and then runs the first
+command of these names that exists, so that it starts in the root: a terminal named
+`terminal`, `vterm` or `shell`; a search named `project-search` or `search-project`; a
+status named `vc-dir`, `git-status` or `vc-status`. Until there is one, they say so.
+Choosing a project with `C-x p p` offers the same things (`run-command`, `compile`,
+`shell`, `search`, `vc-status`, `dired`, `kill-buffers`), and `define-project-command!`
+adds more.
+
+## For scripts
+
+Everything that needs a project asks the same functions, so a debugger, a formatter or
+a status segment finds the same root as search does: `project-root`, `current-project`,
+`project-directory`, `open-projects`, and a place to keep what you set for a project,
+`project-data`, which lasts, and `project-state`, which lasts while Vyne runs. The list
+is in [the developer page](../features/projects.md#the-project-api).
