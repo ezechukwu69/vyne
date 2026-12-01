@@ -10,6 +10,7 @@ name = "vyne"
 path = "src/main.rs"
 
 [dependencies]
+vyne-client = { path = "../vyne-client" }
 vyne-protocol = { path = "../vyne-protocol" }
 vyne-server = { path = "../vyne-server" }
 
