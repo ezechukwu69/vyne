@@ -4576,18 +4576,32 @@ Example:
 (%ui-close! cx "panel")
 ```
 
-## `%ui-open!`
+## `%ui-failed!`
 
 ```scheme
-(%ui-open! cx name component state tree)
+(%ui-failed! cx name why)
 ```
 
-Open the surface of a name, held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.
+Say that rendering the surface of a name failed, for this reason: the user is told, and the third failure in a row stops the surface.
 
 Example:
 
 ```scheme
-(%ui-open! cx "panel" "panel" (hash) (text "hi"))
+(%ui-failed! cx "panel" "no such key")
+```
+
+## `%ui-open!`
+
+```scheme
+(%ui-open! cx name owner component state tree)
+```
+
+Open the surface of a name for an owner (a package, user or vyne), held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.
+
+Example:
+
+```scheme
+(%ui-open! cx "panel" "user" "panel" (hash) (text "hi"))
 ```
 
 ## `%ui-remove-rows!`

@@ -6,9 +6,6 @@ use crate::key::{Key, KeyCode};
 use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction};
 use crate::{BufferId, SessionId};
 
-/// Who owns what a plugin makes until owners are told apart (plan section 10).
-const OWNER: &str = "user";
-
 impl Editor {
     /// Does what a command asked of a surface. An `Open` comes after the command's
     /// text of the same name, which made the buffer that holds the surface.
@@ -19,6 +16,7 @@ impl Editor {
         match action {
             UiAction::Open {
                 name,
+                owner,
                 component,
                 state,
                 tree,
@@ -27,11 +25,16 @@ impl Editor {
                 let Some((&buffer, _)) = found else {
                     return Err(format!("there is no buffer named {name} to hold a surface"));
                 };
-                self.surfaces
-                    .open(OWNER, &name, &component, buffer, state, tree)
-                    .map(drop)
+                let opened = self
+                    .surfaces
+                    .open(&owner, &name, &component, buffer, state, tree);
+                opened.map(drop).map_err(|why| self.surfaces.failed(&name, &why))
             }
-            UiAction::Update { name, state, tree } => self.surfaces.update(&name, state, tree),
+            UiAction::Update { name, state, tree } => {
+                let updated = self.surfaces.update(&name, state, tree);
+                updated.map_err(|why| self.surfaces.failed(&name, &why))
+            }
+            UiAction::Failed { name, why } => Err(self.surfaces.failed(&name, &why)),
             UiAction::Close { name } => {
                 self.surfaces.close(&name);
                 Ok(())

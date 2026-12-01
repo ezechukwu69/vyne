@@ -457,6 +457,8 @@ pub enum Event {
         line: u64,
         column: u64,
     },
+    /// The script engine was rebuilt after a failure: what it drew is gone.
+    ScriptRestarted,
     /// A session used an element of a surface its window shows: a click on a row, say.
     Ui {
         session: SessionId,
@@ -2358,6 +2360,16 @@ impl Editor {
                 line,
                 column,
             } => self.input(session, Input::Click(window, line, column), effects),
+            Event::ScriptRestarted => {
+                for name in self.surfaces.stop_foreign() {
+                    let text = format!("{name} was stopped: the script runtime was restarted");
+                    let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+                    effects.extend(sessions.into_iter().map(|session| Effect::Message {
+                        session,
+                        text: text.clone(),
+                    }));
+                }
+            }
             Event::Ui {
                 session,
                 window,

@@ -625,9 +625,12 @@ helpers! {
     Context::set_segment => "set-segment!", "status", "cx name text",
         "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
-    Context::ui_open => "%ui-open!", "internal", "cx name component state tree",
-        "Open the surface of a name, held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.",
-        "(%ui-open! cx \"panel\" \"panel\" (hash) (text \"hi\"))";
+    Context::ui_open => "%ui-open!", "internal", "cx name owner component state tree",
+        "Open the surface of a name for an owner (a package, user or vyne), held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.",
+        "(%ui-open! cx \"panel\" \"user\" \"panel\" (hash) (text \"hi\"))";
+    Context::ui_failed => "%ui-failed!", "internal", "cx name why",
+        "Say that rendering the surface of a name failed, for this reason: the user is told, and the third failure in a row stops the surface.",
+        "(%ui-failed! cx \"panel\" \"no such key\")";
     Context::ui_update => "%ui-update!", "internal", "cx name state tree",
         "Give the open surface of a name a new state and the tree made of it, once the command ends.",
         "(%ui-update! cx \"panel\" (hash) (text \"hi\"))";

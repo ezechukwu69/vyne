@@ -123,3 +123,35 @@ fn a_tree_moves_by_key_and_tells_the_handler_what_was_activated() {
     let surface = s.editor.surfaces().by_name("*files*").unwrap();
     assert_eq!(surface.shown("tree", "files").len(), 3);
 }
+
+const FLAKY: &str = r#"
+(define-component "flaky"
+  (lambda (state)
+    (if (hash-ref state 'boom) (error "bad state") (text "fine")))
+  #f
+  (hash 'boom #f))
+"#;
+
+#[test]
+fn a_render_that_fails_three_times_stops_the_surface_and_a_restart_stops_the_rest() {
+    let mut s = Server::new();
+    s.eval(FLAKY).unwrap();
+    s.command("open-flaky", "C-c 1", r#"(ui-open! cx "flaky" "*flaky*")"#);
+    s.command("break", "C-c 2", r#"(ui-set-state! cx "*flaky*" (hash 'boom #t))"#);
+    s.run("C-c 1");
+    let surface = s.editor.surfaces().by_name("*flaky*").unwrap();
+    assert_eq!((surface.tree.kind.as_str(), surface.owner.as_str()), ("text", "user"));
+    s.run("C-c 2");
+    s.run("C-c 2");
+    // The surface kept what it had, twice.
+    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "text");
+    s.run("C-c 2");
+    let surface = s.editor.surfaces().by_name("*flaky*").unwrap();
+    assert_eq!(surface.tree.kind, "box");
+    assert_eq!(surface.focus, None);
+    // Opening it again starts afresh.
+    s.run("C-c 1");
+    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "text");
+    s.editor.handle(vyne_core::Event::ScriptRestarted);
+    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "box");
+}

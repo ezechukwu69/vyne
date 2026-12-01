@@ -1667,9 +1667,14 @@ impl Context {
         self.act(Action::SetSegment { name, text })
     }
 
+    pub(crate) fn ui_failed(self, name: String, why: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Failed { name, why }))
+    }
+
     pub(crate) fn ui_open(
         self,
         name: String,
+        owner: String,
         component: String,
         state: SteelVal,
         tree: SteelVal,
@@ -1677,6 +1682,7 @@ impl Context {
         let (state, tree) = (crate::ui::data(&state)?, crate::ui::tree(&tree)?);
         self.act(Action::Ui(UiAction::Open {
             name,
+            owner,
             component,
             state,
             tree,

@@ -20,8 +20,11 @@
 (define %ui-components (hash))
 
 ;; The component each open surface was made from, and the state it has, by surface name.
-;; Rust keeps the state too; this copy is what the procedures are given.
+;; Rust keeps the state too; this copy is what the procedures are given. Who made each
+;; component (the package being loaded, or user) and so owns its surfaces.
 (define %ui-of (hash))
+(define %ui-owners (hash))
+(define %ui-component-owners (hash))
 (define %ui-states (hash))
 
 (%document! "define-component"
@@ -36,7 +39,13 @@
     (error "a component needs a procedure that makes its tree, not" render))
   (define handler (if (pair? more) (car more) #f))
   (define initial (if (and (pair? more) (pair? (cdr more))) (car (cdr more)) (hash)))
-  (set! %ui-components (hash-insert %ui-components called (list render handler initial))))
+  (define owner (or %loading-package "user"))
+  (set! %ui-component-owners (hash-insert %ui-component-owners called owner))
+  (set! %ui-components (hash-insert %ui-components called (list render handler initial)))
+  ;; An unloaded package takes its components back.
+  (%package-note! (lambda ()
+                    (set! %ui-components (hash-remove %ui-components called))
+                    (set! %ui-component-owners (hash-remove %ui-component-owners called)))))
 
 (define (%ui-component called)
   (define found (hash-try-get %ui-components called))
@@ -58,11 +67,13 @@
   (define made (%ui-component (%name component)))
   (define state (car (cdr (cdr made))))
   (define tree (%ui-render made state))
+  (define owner (or (hash-try-get %ui-component-owners (%name component)) "user"))
   (set! %ui-of (hash-insert %ui-of name (%name component)))
+  (set! %ui-owners (hash-insert %ui-owners name owner))
   (set! %ui-states (hash-insert %ui-states name state))
   ;; The line a client that cannot draw surfaces shows in its place.
   (set-buffer-text! cx name (string-append name ": a surface, which this client cannot draw"))
-  (%ui-open! cx name (%name component) state tree)
+  (%ui-open! cx name owner (%name component) state tree)
   (display-buffer cx name))
 
 (%document! "ui-set-state!"
@@ -75,9 +86,15 @@
   (define called (hash-try-get %ui-of name))
   (unless called
     (error "there is no surface named" name))
-  (define tree (%ui-render (%ui-component called) state))
-  (%ui-update! cx name state tree)
-  (set! %ui-states (hash-insert %ui-states name state)))
+  ;; A render that fails leaves the surface as it was, tells the user, and the third
+  ;; in a row stops it.
+  (define tree
+    (with-handler
+     (lambda (failure) (%ui-failed! cx name (to-string failure)) #f)
+     (%ui-render (%ui-component called) state)))
+  (when tree
+    (%ui-update! cx name state tree)
+    (set! %ui-states (hash-insert %ui-states name state))))
 
 (%document! "ui-state"
             "ui"
@@ -110,6 +127,7 @@
   (if (hash-try-get %ui-of name)
       (begin
         (set! %ui-of (hash-remove %ui-of name))
+        (set! %ui-owners (hash-remove %ui-owners name))
         (set! %ui-states (hash-remove %ui-states name))
         (%ui-close! cx name)
         (let ([id (buffer-id cx name)])
@@ -343,3 +361,12 @@
         (when handler
           (define state (ui-state (car data)))
           (ui-set-state! cx (car data) (handler state data)))))))
+
+;; Closes every surface a package made, before its unload hook runs. Rust asks for it
+;; (loading.rs) so that a package that is turned off leaves no element behind.
+(define (%ui-package-unload! cx package)
+  (for-each
+   (lambda (name)
+     (when (equal? (hash-try-get %ui-owners name) package)
+       (ui-close! cx name)))
+   (hash-keys->list %ui-owners)))

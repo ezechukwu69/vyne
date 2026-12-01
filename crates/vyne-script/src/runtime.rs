@@ -225,6 +225,7 @@ impl Runtime {
                     Ok(result) => result,
                     Err(JobError::Interrupted) => Err("interrupted".to_owned()),
                     Err(JobError::Panicked) => {
+                        report(Event::ScriptRestarted);
                         Err("the script runtime failed and was restarted".to_owned())
                     }
                     Err(JobError::Stopped) => Err("the script runtime has stopped".to_owned()),

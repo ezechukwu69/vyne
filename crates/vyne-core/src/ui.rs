@@ -117,6 +117,8 @@ pub fn check_state(state: &UiData) -> Result<(), String> {
 pub enum UiAction {
     Open {
         name: String,
+        /// Who made it: a package, `user` or `vyne`.
+        owner: String,
         component: String,
         state: UiData,
         tree: UiNode,
@@ -128,6 +130,11 @@ pub enum UiAction {
     },
     Close {
         name: String,
+    },
+    /// A render of a surface failed, with this reason.
+    Failed {
+        name: String,
+        why: String,
     },
     /// Fill a model of a surface with rows, or add to it.
     Rows {
@@ -167,6 +174,8 @@ pub struct Surface {
     pub open: BTreeSet<(String, String)>,
     /// The element with the keyboard, by its `id`.
     pub focus: Option<u64>,
+    /// How many renders or updates in a row were refused. Three stop the surface.
+    pub failures: u8,
 }
 
 /// All the surfaces of an editor.
@@ -219,6 +228,7 @@ impl Surfaces {
             cursors: BTreeMap::new(),
             open: BTreeSet::new(),
             focus: None,
+            failures: 0,
         };
         if let Some(before) = before {
             surface.models = before.models;
@@ -241,12 +251,40 @@ impl Surfaces {
         let mut tree = tree;
         number(&mut tree);
         surface.state = state;
+        surface.failures = 0;
         if surface.tree != tree {
             surface.tree = tree;
             surface.revision += 1;
             surface.settle();
         }
         Ok(())
+    }
+
+    /// Counts a refused render or update of a surface. The third in a row stops it: its
+    /// tree becomes a box saying so, which takes no keys. Returns what to tell the user.
+    pub fn failed(&mut self, name: &str, why: &str) -> String {
+        let Some(surface) = self.list.values_mut().find(|surface| surface.name == name) else {
+            return format!("{name}: {why}");
+        };
+        surface.failures = surface.failures.saturating_add(1);
+        if surface.failures >= STOP_AFTER {
+            surface.stop(&format!("{name}: stopped after errors; the last was: {why}"));
+            return format!("{name} stopped after {STOP_AFTER} errors: {why}");
+        }
+        format!("{name}: {why}")
+    }
+
+    /// Stops the surfaces that are not Vyne's, after the script engine was rebuilt:
+    /// what drew them is gone. Their state is kept, so that they resume if the plugin
+    /// is loaded and opens them again. Returns their names.
+    pub fn stop_foreign(&mut self) -> Vec<String> {
+        let mut stopped = Vec::new();
+        for surface in self.list.values_mut().filter(|surface| surface.owner != "vyne") {
+            let why = format!("{}: stopped, the script runtime was restarted", surface.name);
+            surface.stop(&why);
+            stopped.push(surface.name.clone());
+        }
+        stopped
     }
 
     /// Ends the surface of a name, if there is one.
@@ -373,7 +411,24 @@ pub struct Pressed {
 /// The rows a client moves by for a page.
 const PAGE_ROWS: usize = 10;
 
+/// Refused renders or updates in a row that stop a surface.
+pub const STOP_AFTER: u8 = 3;
+
 impl Surface {
+    /// Replaces the tree with a box that says why, and takes the keyboard from it: it
+    /// takes no events until it is opened again.
+    pub fn stop(&mut self, why: &str) {
+        let mut text = UiNode { kind: "text".into(), ..UiNode::default() };
+        text.attributes.insert("text".into(), UiData::Text(why.to_owned()));
+        text.attributes.insert("face".into(), UiData::Text("ui-error".into()));
+        let mut frame = UiNode { kind: "box".into(), children: vec![text], ..UiNode::default() };
+        frame.attributes.insert("title".into(), UiData::Text(self.name.clone()));
+        number(&mut frame);
+        self.tree = frame;
+        self.focus = None;
+        self.revision += 1;
+    }
+
     /// The elements that can have the keyboard: those that hold a model.
     fn focusable(&self) -> Vec<(u64, String, String)> {
         fn walk(node: &UiNode, into: &mut Vec<(u64, String, String)>) {
@@ -805,5 +860,28 @@ mod tests {
         assert_eq!(made.happened.unwrap().key, "c");
         // A key no row has is ignored.
         assert!(s.clicked(2, "activate", "nope").happened.is_none());
+    }
+
+    #[test]
+    fn three_refused_renders_stop_a_surface_and_a_restart_stops_all_but_vynes() {
+        let mut surfaces = list_surface();
+        let id = surfaces.by_name("s").unwrap().id;
+        assert!(surfaces.failed("s", "boom").contains("boom"));
+        surfaces.failed("s", "boom");
+        let said = surfaces.failed("s", "boom");
+        assert!(said.contains("stopped after 3"));
+        let s = surfaces.get(id).unwrap();
+        assert_eq!(s.tree.kind, "box");
+        assert_eq!(s.focus, None);
+        // A stopped surface takes no key.
+        assert!(!surfaces.get_mut(id).unwrap().press(Move::Next).taken);
+        let mut surfaces = list_surface();
+        surfaces
+            .open("vyne", "mine", "c", BufferId(2), UiData::Bool(true), text("a"))
+            .unwrap();
+        assert_eq!(surfaces.stop_foreign(), ["s"]);
+        assert_eq!(surfaces.by_name("mine").unwrap().tree.kind, "text");
+        // Its state stays for when it is opened again.
+        assert_eq!(surfaces.by_name("s").unwrap().state, UiData::Bool(true));
     }
 }

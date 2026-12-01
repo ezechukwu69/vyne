@@ -1897,7 +1897,11 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
       rebind them yet, and the previous element is `M-TAB`, not `C-c TAB`; handlers run
       as the command `ui-event`, not beside typing yet; cursor, open nodes and focus are
       per surface, not per window; mouse clicks on rows in the clients are not wired yet)
-- [ ] U6 Owner cleanup on unload, errors and engine rebuild (slice 1)
+- [x] U6 Owner cleanup on unload, errors and engine rebuild (slice 1) (the owner of a
+      surface is the package that was loading when its component was defined, else `user`;
+      unload closes a package's surfaces and takes its components back, which only the
+      Scheme side checks, not with a real package in a test; three refused renders stop a
+      surface; a rebuilt engine stops every non-`vyne` surface and keeps its state)
 - [ ] U7 Table, progress, `ui-every!`, `ui-task!` (slice 2)
 - [ ] U8 Clickable segments, decorations, popups, context entries
 - [ ] U9 Buttons, toggles, fields, choices, selections, grid, stack, scroll, split
