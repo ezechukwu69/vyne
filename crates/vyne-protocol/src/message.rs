@@ -510,6 +510,10 @@ pub struct TextWindow {
     /// Symbols to show beside lines, at most one a line, in the order of the lines.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signs: Vec<Sign>,
+    /// The lines that differ from the file's last commit, at most one a line, in the
+    /// order of the lines: a client marks them between the numbers and the text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<LineChange>,
     /// Text to write among the lines which is no part of the buffer, in the order of
     /// the lines.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -537,6 +541,16 @@ pub struct TextWindow {
 pub struct Sign {
     pub line: u64,
     pub text: String,
+    pub face: String,
+}
+
+/// How a line differs from the file's last commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineChange {
+    pub line: u64,
+    /// `added`, `changed`, `removed` for lines gone from before this one, or
+    /// `removed-after` for lines gone from the end, after this one.
+    pub kind: String,
     pub face: String,
 }
 

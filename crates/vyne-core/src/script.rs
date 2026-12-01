@@ -18,6 +18,7 @@ use crate::change::ChangeSet;
 use crate::editor::{BufferId, Program, SessionId, TabAction};
 use crate::editor::{WindowAction, WindowState, WorkspaceAction, WorkspaceState};
 use crate::format::FileFormat;
+use crate::git::GitFile;
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
@@ -109,6 +110,10 @@ pub struct ScriptCall {
     pub lenses: Vec<Lens>,
     /// Whether the buffer is a document of a language server.
     pub served: bool,
+    /// The places kept by name in the buffer, and where they were.
+    pub markers: Vec<(String, usize)>,
+    /// What Git says of the buffer's file, if it is asked and knows of it.
+    pub git: Option<Arc<GitFile>>,
 }
 
 /// What a script is told of a command.
@@ -197,6 +202,8 @@ pub enum Action {
     /// Make these the window's folds, each the line some are folded under and the last
     /// of them, in the text as the command leaves it.
     Fold(Vec<(usize, usize)>),
+    /// Keep a place by name in the buffer, in the text as the command leaves it.
+    SetMarker { name: String, position: usize },
     /// Say that the command scrolled around the cursor, as this step of its round.
     Recentered(u8),
     /// Save the buffer to its file.
@@ -307,6 +314,9 @@ pub enum Action {
     SetMatching(MatchStyle),
     /// List what was chosen before first in the prompt, or do not.
     SetHistoryOrder(bool),
+    /// Let any text answer the prompt the command asks, which RET gives as it is
+    /// where the candidates for it have not come yet.
+    AcceptAnyInput,
     /// Draw with the theme the prompt's selected candidate names, while it is open.
     PreviewThemes,
     /// Forget every answer given to a prompt, those kept between runs too.
@@ -417,5 +427,6 @@ pub struct Binding {
     /// The keymap, such as [`MINIBUFFER`](crate::MINIBUFFER), or the global one.
     pub keymap: Option<String>,
     pub keys: String,
+    /// The command the keys run, or nothing to take back what they ran.
     pub command: String,
 }

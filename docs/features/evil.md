@@ -9,7 +9,7 @@ Vim's keys over Vyne's editor. What it does for the user is in
 | Part | Holds |
 |---|---|
 | `vyne-script/src/evil.scm` | The states, motions, operators, text objects, registers, macros and keys |
-| `vyne-core/src/vim.rs` | Where words begin and end, and which brackets hold a place |
+| `vyne-core/src/vim.rs` | Where words begin and end, which brackets hold a place, and `:s`'s replacing |
 | `vyne-core/src/editor.rs` | The keys typed lately, keys fed by a script, one key read, typing turned off, undo held |
 | `vyne-server/tests/evil.rs` | A script of keys with the text and cursor they leave |
 
@@ -52,6 +52,30 @@ its first key; once it is over, `keys-since` gives its keys, and `.` feeds them 
 
 `join-undo!` holds an undo group open, so a change and what is typed in insert state undo
 as one.
+
+## The command line
+
+`evil-ex` asks with a prompt whose candidates a procedure computes: the typed line first
+when it can be run, then the commands and arguments it may go on to. So `RET` takes what
+is chosen, which is the typed line until the user moves. `accept-any-input!` lets `RET`
+run the line where the candidates for it have not come yet. The keys of this prompt are
+in the keymap `prompt:evil-ex`, which is looked in before those of every prompt.
+
+`%evil-ex-parts` reads a range, a name, `!` and the rest. `%evil-ex-commands` is the
+table of Vim's commands, with what each takes; anything else is looked for among Vyne's
+commands. A new command is a row and a clause of `%evil-ex-do`.
+
+## Leader keys
+
+`evil-leader-bind` binds `LEADER keys` in the states' keymaps and first unbinds the
+leader key there, as a keymap refuses a key that is both a command and a prefix. A mode's
+keymap comes after the states', which is why `evil-local-leader-bind` frees the key in
+the states too.
+
+## Marks and jumps
+
+A mark is a marker of the buffer (`set-marker!`), which the core moves with edits. A jump
+keeps a numbered marker and the buffer's name in a list that `C-o` and `C-i` walk.
 
 ## Limits
 

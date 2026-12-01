@@ -10,12 +10,14 @@ mod buffer;
 mod change;
 mod command;
 mod commands;
+mod compare;
 pub mod diff;
 mod editor;
 mod editorconfig;
 mod file;
 mod fontlock;
 mod format;
+mod git;
 mod hints;
 mod history;
 mod isearch;
@@ -48,6 +50,7 @@ pub use buffer::{
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
 pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names};
+pub use compare::Change;
 pub use editor::{
     Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
 };
@@ -71,6 +74,10 @@ pub use file::{
 };
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
+pub use git::{
+    COMPARED_BYTES, CompareJob, GIT_SETTING, GitFile, GitState, change_mark, line_changes,
+    lines_bytes,
+};
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
 pub use key::{Key, KeyCode, KeyParseError};
@@ -111,7 +118,7 @@ pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;
-pub use vim::{WordMotion, enclosing_pair, word_motion};
+pub use vim::{WordMotion, enclosing_pair, replace_in_lines, word_motion};
 /// The syntax of a text, as [`ParseJob::run`] makes it.
 pub use vyne_syntax::Tree;
 pub use wrap::{Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES, columns};

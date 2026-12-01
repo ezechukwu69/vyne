@@ -30,6 +30,20 @@ Example:
 (mark-active? cx)
 ```
 
+## `marker-position`
+
+```scheme
+(marker-position cx name)
+```
+
+Return the position kept in the buffer by a name, as it was when the command began, or #f.
+
+Example:
+
+```scheme
+(marker-position cx "here")
+```
+
 ## `pop-mark!`
 
 ```scheme
@@ -126,4 +140,18 @@ Example:
 
 ```scheme
 (set-mark-active! cx #t)
+```
+
+## `set-marker!`
+
+```scheme
+(set-marker! cx name position)
+```
+
+Keep a position of the buffer by a name, given in the text as it is after the command's edits. It moves as the text before it changes, until the buffer is closed or the name is given another. A buffer keeps at most 1024.
+
+Example:
+
+```scheme
+(set-marker! cx "here" 0)
 ```

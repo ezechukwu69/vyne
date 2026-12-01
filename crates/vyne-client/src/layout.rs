@@ -542,6 +542,7 @@ mod tests {
             highlights: Vec::new(),
             font_lock: Vec::new(),
             signs: Vec::new(),
+            changes: Vec::new(),
             notes: Vec::new(),
             popup: None,
             settings: Default::default(),

@@ -5,8 +5,8 @@
 use std::ops::Range;
 
 use vyne_protocol::{
-    Candidate, DIVIDE, Element, FLOAT, Menu, Prompt, RIGHT, SHARE, SPLIT, Sign, Stretch, TAB_ROWS,
-    Tab, TextWindow, Value, Workspace,
+    Candidate, DIVIDE, Element, FLOAT, LineChange, Menu, Prompt, RIGHT, SHARE, SPLIT, Sign,
+    Stretch, TAB_ROWS, Tab, TextWindow, Value, Workspace,
 };
 
 use crate::frontend::Frontend;
@@ -176,6 +176,16 @@ impl TextArea<'_> {
         let signs = &self.window.signs;
         let at = signs.binary_search_by_key(&row.number, |sign| sign.line);
         at.ok().filter(|_| !row.continues).map(|at| &signs[at])
+    }
+
+    /// How a row's line differs from the last commit. All a line's rows are marked
+    /// where it was added or changed, and its first where lines are gone beside it.
+    pub fn change(&self, row: &Row) -> Option<&LineChange> {
+        let changes = &self.window.changes;
+        let at = changes.binary_search_by_key(&row.number, |change| change.line);
+        let change = &changes[at.ok()?];
+        let gone = change.kind.starts_with("removed");
+        (!(gone && row.continues)).then_some(change)
     }
 
     /// What the gutter shows for a line, as wide as its place there.
@@ -625,6 +635,7 @@ mod tests {
             highlights: Vec::new(),
             font_lock: Vec::new(),
             signs: Vec::new(),
+            changes: Vec::new(),
             notes: Vec::new(),
             popup: None,
             settings: Default::default(),
@@ -675,6 +686,7 @@ mod tests {
             tabs: Vec::new(),
             font_lock: Vec::new(),
             signs: Vec::new(),
+            changes: Vec::new(),
             notes: Vec::new(),
             popup: None,
             settings: Default::default(),

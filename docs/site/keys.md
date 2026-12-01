@@ -17,8 +17,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `self-insert-command` |  | Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection. |
 | `newline` |  | Break the line at every cursor. |
-| `newline-and-indent` | `RET` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
-| `delete-backward-char` | `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
+| `newline-and-indent` | `C-j`, `RET` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
+| `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
 | `undo-redo` | `C-M-_`, `C-r` | Redo the change you last undid in this buffer. |
@@ -98,7 +98,7 @@ A mode says [how its comments are written](syntax.md#comments).
 | `move-end-of-line` | `<end>`, `C-e` | Move every cursor to the end of its line. |
 | `beginning-of-buffer` | `M-<` | Move to the start of the buffer. |
 | `end-of-buffer` | `M->` | Move to the end of the buffer. |
-| `recenter-top-bottom` | `C-l`, `z z` | Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative. |
+| `recenter-top-bottom` | `C-l` | Scroll so that the cursor's line is in the middle, then at the top, then at the bottom, as the command is repeated. With a number, put the line that far from the top, or from the bottom if negative. |
 | `goto-line` | `M-g M-g`, `M-g g` | Move to the start of a line given by its number, or by a numeric argument, marking where the cursor was. |
 
 `M-<` and `M->` mark where the cursors were, unless a selection is under way, so that
@@ -114,9 +114,9 @@ are.
 |---|---|---|
 | `contract-selection` | `C-M-=` | Take back the last expand-selection. |
 | `expand-selection` | `C-=` | Grow every selection to the part of the syntax around it. In a buffer without syntax the language server is asked what is around the cursor, and the primary selection grows. |
-| `fold-all` | `C-c @ C-M-h` | Fold away every outermost part of the syntax, such as each function and type of the file. |
+| `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file. |
 | `grammar-installed` |  | Say that a grammar has been installed: what the task that installs one runs. |
-| `imenu` | `M-g i` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
+| `imenu` | `M-g i`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
 | `install-grammar` |  | Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source!, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory. |
 | `next-class` | `M-g k` | Move to the start of the next class, as the buffer's grammar finds them. |
 | `next-comment` | `M-g ;` | Move to the start of the next comment, as the buffer's grammar finds them. |
@@ -134,8 +134,8 @@ are.
 | `select-inner-class` | `M-s i k` | Select what is within the class at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-comment` | `M-s i ;` | Select what is within the comment at the cursor, or else the next. Again selects the one around that. |
 | `select-inner-function` | `M-s i f` | Select what is within the function at the cursor, or else the next. Again selects the one around that. |
-| `toggle-fold` | `C-c @ C-c` | Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are. |
-| `unfold-all` | `C-c @ C-M-s` | Show every line the window has folded away of the buffer. |
+| `toggle-fold` | `C-c @ C-c`, `z a` | Show what is folded under the cursor's line, or else fold away the part of the syntax that starts on it, or the smallest that holds it, such as a function. In a buffer without syntax the language server says what the parts are. |
+| `unfold-all` | `C-c @ C-M-s`, `z R` | Show every line the window has folded away of the buffer. |
 
 ## Arguments
 
@@ -248,8 +248,8 @@ above, which apply only in it.
 | Command | Keys | What it does |
 |---|---|---|
 | `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
-| `next-buffer` | `C-x <right>` | Show the buffer opened after this one, or the first after the last. |
-| `previous-buffer` | `C-x <left>` | Show the buffer opened before this one, or the last before the first. |
+| `next-buffer` | `C-x <right>`, `] b` | Show the buffer opened after this one, or the first after the last. |
+| `previous-buffer` | `C-x <left>`, `[ b` | Show the buffer opened before this one, or the last before the first. |
 | `kill-buffer` | `C-x k` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
 
 [Killing and saving buffers](buffers.md) explains the questions asked.
@@ -260,18 +260,18 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `delete-other-windows` | `C-x 1` | Close every window but this one. |
+| `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1` | Close every window but this one. |
 | `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
 | `enlarge-window-horizontally` | `C-x }` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
 | `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
-| `delete-window` | `C-x 0` | Close this window, giving its room to its neighbour. |
+| `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
-| `other-window` | `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `other-window` | `C-w C-w`, `C-w w`, `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
-| `split-window-below` | `C-x 2` | Split the window in two, one above the other. |
-| `split-window-right` | `C-x 3` | Split the window in two, side by side. |
+| `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2` | Split the window in two, one above the other. |
+| `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3` | Split the window in two, side by side. |
 | `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
 
 ## Tabs
@@ -280,8 +280,8 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `tab-next` | `C-<next>`, `C-x w <right>` | Show the buffer of the next tab of this window, going round at the end. |
-| `tab-previous` | `C-<prior>`, `C-x w <left>` | Show the buffer of the tab before this one, going round at the start. |
+| `tab-next` | `C-<next>`, `C-x w <right>`, `g t` | Show the buffer of the next tab of this window, going round at the end. |
+| `tab-previous` | `C-<prior>`, `C-x w <left>`, `g T` | Show the buffer of the tab before this one, going round at the start. |
 | `tab-move-right` | `C-x w f` | Move the tab shown to the right. |
 | `tab-move-left` | `C-x w b` | Move the tab shown to the left. |
 | `tab-close` | `C-x w k` | Take the tab shown off the line, and show its neighbour. The buffer stays open. |
@@ -310,30 +310,30 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `next-diagnostic` | `M-g n` | Go to the next thing a language server says is wrong in this buffer, going round at the end, and show it. |
-| `previous-diagnostic` | `M-g p` | Go to what a language server says is wrong before the cursor, going round at the start, and show it. |
-| `run-code-lens` | `C-c c l` | Run what the language server offers on the cursor's line, such as listing where something is used, choosing if there are several. |
+| `next-diagnostic` | `M-g n`, `] d` | Go to the next thing a language server says is wrong in this buffer, going round at the end, and show it. |
+| `previous-diagnostic` | `M-g p`, `[ d` | Go to what a language server says is wrong before the cursor, going round at the start, and show it. |
+| `run-code-lens` | `C-c c l`, `g r x` | Run what the language server offers on the cursor's line, such as listing where something is used, choosing if there are several. |
 | `answer-language-server` | `C-c c A` | Choose among what a language server offers with a question it asks. One asked while carrying out something of yours comes to you by itself; run this for one asked at another time, or one you left. |
-| `signature-help` | `C-c c s` | Show the signature of the function being called at the cursor. Again, where the name has several, show the next. |
-| `rename-symbol` | `C-c c r` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
+| `signature-help` | `C-c c s`, `C-s` | Show the signature of the function being called at the cursor. Again, where the name has several, show the next. |
+| `rename-symbol` | `C-c c r`, `g r n` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
 | `format-buffer` | `C-c c f` | Have the language server lay out this buffer, or what is selected. |
-| `code-actions` | `C-c c a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
+| `code-actions` | `C-c c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
 | `toggle-code-lenses` | `C-c c L` | Show what language servers offer beside this buffer's lines, or stop. |
 | `toggle-inlay-hints` | `C-c c h` | Write what the language server would say of this buffer's code at the ends of its lines, such as the types of names, or stop. |
 | `toggle-inline-diagnostics` | `C-c c e` | Write what language servers say in this buffer's text, or stop. Margin symbols and underlines stay. |
 | `go-to-definition` | `M-.` | Go to where what is at the cursor is defined, as the language server says, choosing if there are several. go-back returns. |
-| `find-references` | `M-?` | List the places the language server finds what is at the cursor used, and go to the one chosen. go-back returns. |
+| `find-references` | `M-?`, `g r r` | List the places the language server finds what is at the cursor used, and go to the one chosen. go-back returns. |
 | `go-to-declaration` | `C-c c d` | Go to where what is at the cursor is declared, as the language server says. |
-| `go-to-type-definition` | `C-c c t` | Go to where the type of what is at the cursor is defined, as the language server says. |
-| `go-to-implementation` | `C-c c i` | Go to what implements what is at the cursor, as the language server says. |
+| `go-to-type-definition` | `C-c c t`, `g r t` | Go to where the type of what is at the cursor is defined, as the language server says. |
+| `go-to-implementation` | `C-c c i`, `g r i` | Go to what implements what is at the cursor, as the language server says. |
 | `find-callers` | `C-c c c` | List where what is at the cursor is called from, as the language server says, and go to the one chosen. go-back returns. |
 | `find-callees` | `C-c c C` | List what the function at the cursor calls, as the language server says, and go to the one chosen. go-back returns. |
 | `find-supertypes` | `C-c c p` | List the types that the type at the cursor is a kind of, as the language server says, and go to the one chosen. |
 | `find-subtypes` | `C-c c P` | List the types that are a kind of the type at the cursor, as the language server says, and go to the one chosen. |
-| `follow-document-link` | `C-c c o` | Go to the file that the link at the cursor leads to, as the language server says. A link that leads elsewhere is only shown. |
+| `follow-document-link` | `C-c c o`, `g x` | Go to the file that the link at the cursor leads to, as the language server says. A link that leads elsewhere is only shown. |
 | `show-moniker` | `C-c c m` | Show the name that what is at the cursor goes by between projects, as the language server says. |
 | `select-linked-names` | `C-c c n` | Select the name at the cursor together with those the language server says are edited with it, such as the two tags of an element, so that typing changes them all. |
-| `go-back` | `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
+| `go-back` | `C-t`, `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
 | `view-language-server-log` | `C-c c g` | Show what language servers have logged, the latest at the end. |
 | `lsp-restart` | `C-c c R` | Stop the language servers of this buffer and start them again, as after one has been left stopped. |
 
@@ -343,7 +343,7 @@ The [list of completions](completion.md) at the cursor. Its keys apply while it 
 
 | Command | Keys | What it does |
 |---|---|---|
-| `complete` | `C-M-i` | Offer what can complete the word or file name before the cursor. |
+| `complete` | `C-M-i`, `C-n`, `C-p` | Offer what can complete the word or file name before the cursor. |
 | `completion-next` | `<down>`, `C-n` | Choose the next completion. |
 | `completion-previous` | `<up>`, `C-p` | Choose the completion before. |
 | `completion-accept` | `TAB` | Put the chosen completion in place of what was typed. |
@@ -354,7 +354,7 @@ The [list of completions](completion.md) at the cursor. Its keys apply while it 
 
 | Command | Keys | What it does |
 |---|---|---|
-| `execute-extended-command` | `:`, `M-x` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
+| `execute-extended-command` | `M-x` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
 | `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
 | `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
 | `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |
@@ -374,8 +374,8 @@ before the ones above:
 | `minibuffer-next-candidate` | `<down>`, `C-n` | Select the next candidate. |
 | `minibuffer-previous-candidate` | `<up>`, `C-p` | Select the previous candidate. |
 | `minibuffer-insert-candidate` | `TAB` | Make the input the selected candidate. |
-| `minibuffer-previous-answer` | `M-p` | Replace the input with the answer given before it to the same command. |
-| `minibuffer-next-answer` | `M-n` | Replace an earlier answer in the input with the one given after it, or with what had been typed. |
+| `minibuffer-previous-answer` | `<up>`, `M-p` | Replace the input with the answer given before it to the same command. |
+| `minibuffer-next-answer` | `<down>`, `M-n` | Replace an earlier answer in the input with the one given after it, or with what had been typed. |
 
 ## Scheme
 
@@ -443,7 +443,7 @@ evaluates it.
 | `describe-mode` | `C-h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
 | `describe-bindings` | `C-h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
 | `describe-variable` | `C-h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
-| `describe-at-cursor` | `C-c c k`, `C-h p` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
+| `describe-at-cursor` | `C-c c k`, `C-h p`, `K` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
 | `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. In a buffer a language server serves, show what the server says of what is at the cursor. |
 | `help-mode` |  | Read what help says. |
 | `help-follow` | `RET` | In help, describe the command or function whose name is at the cursor. |
@@ -498,6 +498,19 @@ any other key ends the search and does what it always does.
 | `isearch-ring-retreat` | `M-p` | Search for the string searched for before this one. |
 | `isearch-ring-advance` | `M-n` | Search for the string searched for after this one. |
 
+## Git
+
+See [Git](git.md).
+
+| Command | Keys | What it does |
+|---|---|---|
+| `next-change` | `C-x v ]`, `] c` | Go to the next lines changed since the last commit, going round at the end. In a diff, to its next changed part. |
+| `previous-change` | `C-x v [`, `[ c` | Go to the changed lines before the cursor, going round at the start. In a diff, to the part before. |
+| `show-change` | `C-x v =` | Show what the change on the cursor's line replaced, as a diff of the file in the last commit and that text with this change. |
+| `revert-change` | `C-x v u` | Put back what the change on the cursor's line replaced. One undo takes it away again. |
+| `git-change-mode` |  | Read what a change replaced. |
+| `change-quit` | `q` | Close the window showing what a change replaced, or show what it showed before. |
+
 ## Compiling
 
 [Compiling](processes.md) runs a command and goes to the errors it names.
@@ -507,8 +520,8 @@ any other key ends the search and does what it always does.
 | `compile` | `C-x p c` | Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*; from there, where the last one ran. Errors it names can be gone to with next-error. |
 | `recompile` | `g` | Run the last compile command again, in the directory it was run in. |
 | `kill-compilation` | `k` | End the command running in *compilation*, and everything it started. |
-| `next-error` | `M-g e` | Go to the place the next error of *compilation* names. |
-| `previous-error` | `M-g E` | Go to the place the error before in *compilation* names. |
+| `next-error` | `M-g e`, `] q` | Go to the place the next error of *compilation* names. |
+| `previous-error` | `M-g E`, `[ q` | Go to the place the error before in *compilation* names. |
 | `compilation-next-error` | `n` | Move to the next line of *compilation* that names a place. |
 | `compilation-previous-error` | `p` | Move to the line before that names a place in *compilation*. |
 | `compile-goto-error` | `RET` | Go to the place named on this line of *compilation*, or on the first line after it that names one, in another window. |
@@ -521,89 +534,179 @@ names. `evil-mode` turns it on and off.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `evil-append-line` | `A` | Type at the end of the line. |
 | `evil-append` | `a` | Type after the cursor. |
-| `evil-backward-big-word-end` | `g E` | Move back to the end of the word before, where only blanks part words. |
+| `evil-append-line` | `A` | Type at the end of the line. |
+| `evil-arrive` |  | Go to the place a jump into another buffer was for. |
 | `evil-backward-big-word` | `B` | Move back to the start of a word, where only blanks part words. |
-| `evil-backward-char` | `DEL`, `h` | Move left, no further than the start of the line. |
+| `evil-backward-big-word-end` | `g E` | Move back to the end of the word before, where only blanks part words. |
+| `evil-backward-char` | `<left>`, `DEL`, `h` | Move left, no further than the start of the line. |
 | `evil-backward-paragraph` | `{` | Move back to the empty line before a paragraph. |
-| `evil-backward-word-end` | `g e` | Move back to the end of the word before. |
+| `evil-backward-sentence` | `(` | Move back to the start of a sentence. |
 | `evil-backward-word` | `b` | Move back to the start of a word. |
+| `evil-backward-word-end` | `g e` | Move back to the end of the word before. |
 | `evil-big-word-end` | `E` | Move to the end of a word, where only blanks part words. |
-| `evil-cancel` | `!`, `"`, `&`, `'`, `(`, `)`, `+`, `-`, `.`, `=`, `@`, `A`, `C-g`, `C`, `D`, `H`, `I`, `J`, `K`, `L`, `M`, `O`, `P`, `Q`, `R`, `S`, `V`, `X`, `Y`, `Z`, `[`, `\`, `]`, `_`, ```, `m`, `o`, `p`, `q`, `r`, `s`, `v`, `x`, `z`, `|` | Give up the operator waiting, as a key it cannot take does. |
-| `evil-change-to-end` | `C` | Delete to the end of the line and type there. |
+| `evil-blank-above` | `[ SPC` | Put an empty line above the cursor's. |
+| `evil-blank-below` | `] SPC` | Put an empty line below the cursor's. |
+| `evil-cancel` | `!`, `"`, `&`, `.`, `:`, `=`, `@`, `A`, `C-g`, `C`, `D`, `I`, `J`, `K`, `O`, `P`, `Q`, `R`, `S`, `V`, `X`, `Y`, `Z`, `\`, `m`, `o`, `p`, `q`, `r`, `s`, `v`, `x`, `z` | Give up the operator waiting, as a key it cannot take does. |
 | `evil-change` | `c` | Delete what the motion after it covers and type in its place. |
-| `evil-delete-char-backward` | `X` | Delete the character before the cursor. |
-| `evil-delete-char` | `x` | Delete the character at the cursor. |
-| `evil-delete-to-end` | `D` | Delete to the end of the line. |
+| `evil-change-lines` | `C`, `R`, `S` | Delete the lines that are selected and type in their place. |
+| `evil-change-to-end` | `C` | Delete to the end of the line and type there. |
+| `evil-character-code` | `g a` | Say what the character at the cursor is by number. |
+| `evil-close-brace` | `] }` | Move on to the } that holds the cursor. |
+| `evil-close-fold` | `z c` | Fold away the part of the syntax at the cursor's line. |
+| `evil-close-paren` | `] )` | Move on to the ) that holds the cursor. |
+| `evil-column` | `|` | Move to the column of a number on the line. |
+| `evil-comment` | `g c` | Make the lines the motion after it covers comments, or take their comments off. |
+| `evil-copy-above` | `C-y` | Type the character above the cursor. |
+| `evil-copy-below` | `C-e` | Type the character below the cursor. |
 | `evil-delete` | `d` | Delete what the motion after it covers, or the line if pressed again. |
+| `evil-delete-char` | `<delete>`, `x` | Delete the character at the cursor. |
+| `evil-delete-char-backward` | `X` | Delete the character before the cursor. |
+| `evil-delete-line-before` | `C-u` | Delete what is before the cursor on its line, its indentation last. |
+| `evil-delete-lines` | `D`, `X` | Delete the lines that are selected. |
+| `evil-delete-to-end` | `D` | Delete to the end of the line. |
+| `evil-delete-word-before` | `C-w` | Delete the word before the cursor. |
 | `evil-emacs-mode` |  | Emacs's keys until C-z. |
-| `evil-escape` | `C-g`, `ESC` | Give up an operator or a selection. |
-| `evil-exchange-ends` | `o` | Move the cursor to the other end of what is selected. |
-| `evil-find-char-backward` | `F` | Move back to a character on the line. |
+| `evil-escape` | `C-g`, `C-k`, `C-l`, `ESC` | Give up an operator or a selection. |
+| `evil-ex` | `:` | Type a command line, as after : in Vim, with what it may be offered as you type. |
+| `evil-ex-again` |  | Run the last command line again. |
+| `evil-ex-clear` | `C-u` | Empty the command line. |
+| `evil-ex-complete` | `TAB` | Write on the command line what is offered next after what is there. |
+| `evil-ex-delete` | `DEL` | Delete the character before the cursor, or close an empty command line. |
+| `evil-ex-delete-word` | `C-w` | Delete the word at the end of the command line. |
+| `evil-ex-leave` | `C-[`, `ESC` | Close the command line or the search. |
+| `evil-exchange-ends` | `O`, `o` | Move the cursor to the other end of what is selected. |
 | `evil-find-char` | `f` | Move to a character further along the line. |
+| `evil-find-char-backward` | `F` | Move back to a character on the line. |
 | `evil-first-line` | `g g` | Move to the first line, or to the line of a number. |
-| `evil-first-nonblank` | `^` | Move to the first character of the line that is not blank. |
+| `evil-first-nonblank` | `^`, `g ^` | Move to the first character of the line that is not blank. |
+| `evil-first-to-bottom` | `z -` | Scroll the cursor's line to the bottom, and go to its first character. |
+| `evil-first-to-middle` | `z .` | Scroll the cursor's line to the middle, and go to its first character. |
+| `evil-first-to-top` | `z RET` | Scroll the cursor's line to the top, and go to its first character. |
 | `evil-forward-big-word` | `W` | Move to the start of the next word, where only blanks part words. |
-| `evil-forward-char` | `SPC`, `l` | Move right, no further than the end of the line. |
+| `evil-forward-char` | `<right>`, `SPC`, `l` | Move right, no further than the end of the line. |
 | `evil-forward-paragraph` | `}` | Move on to the empty line after a paragraph. |
+| `evil-forward-sentence` | `)` | Move on to the start of the next sentence. |
 | `evil-forward-word` | `w` | Move to the start of the next word. |
+| `evil-go-to-declaration` | `g D` | Go to the declaration of what is at the cursor, or without a language server the first place the word is. |
+| `evil-go-to-definition` | `C-]`, `g d` | Go to the definition of what is at the cursor, or without a language server the first place the word is. |
+| `evil-goto-mark` | ``` | Go to the place of the mark named next; ` goes back to where the cursor jumped from. |
+| `evil-goto-mark-line` | `'` | Go to the line of the mark named next; ' goes back to where the cursor jumped from. |
 | `evil-half-page-down` | `C-d` | Move down half a window of lines. |
 | `evil-half-page-up` | `C-u` | Move up half a window of lines. |
+| `evil-increment` | `C-a` | Add one, or as much as a number says, to the number at or after the cursor. |
 | `evil-indent` | `>` | Indent the lines the motion after it covers by one step. |
 | `evil-inner-object` | `i` | Take what is within the word, quotes, brackets, paragraph, function or class named next. |
+| `evil-insert` | `i` | Type before the cursor. |
+| `evil-insert-indent` | `C-t` | Indent the line by one step as you type. |
 | `evil-insert-line` | `I` | Type before the line's first character that is not blank. |
 | `evil-insert-mode` |  | Keys type, until ESC. |
-| `evil-insert` | `i` | Type before the cursor. |
+| `evil-insert-outdent` | `C-d` | Take a step of indentation from the line as you type. |
+| `evil-insert-register` | `C-r` | Type what the register named next holds. |
+| `evil-insert-resume` | `g i` | Type again where typing last ended. |
+| `evil-insert-start` | `g I` | Type at the very start of the line. |
 | `evil-invert-char` | `~` | Change the case of the character at the cursor and move on. |
 | `evil-join` | `J` | Join the line below onto this one, with one space between. |
+| `evil-join-bare` | `g J` | Join the line below onto this one as it is. |
+| `evil-jump-newer` | `C-i`, `TAB` | Go on again after C-o went back. |
+| `evil-jump-older` | `C-o` | Go back to where the cursor jumped from. |
+| `evil-last-buffer` | `C-^` | Show the buffer this window showed before. |
 | `evil-last-line` | `G` | Move to the last line, or to the line of a number. |
-| `evil-leave-insert` | `ESC` | Leave insert state for normal state. |
-| `evil-line-end` | `$` | Move to the last character of the line, or of one so many below. |
-| `evil-line-start` | `0` | Move to the start of the line. |
+| `evil-last-nonblank` | `g _` | Move to the last character of the line that is not blank. |
+| `evil-leave-insert` | `C-[`, `ESC` | Leave insert state for normal state. |
+| `evil-line-down` | `_` | Move to the first character of this line, or of one so many below. |
+| `evil-line-end` | `$`, `<end>`, `g $` | Move to the last character of the line, or of one so many below. |
+| `evil-line-start` | `0`, `<home>`, `g 0` | Move to the start of the line. |
+| `evil-line-to-bottom` | `z b` | Scroll so that the cursor's line is at the bottom. |
+| `evil-line-to-middle` | `z z` | Scroll so that the cursor's line is in the middle. |
+| `evil-line-to-top` | `z t` | Scroll so that the cursor's line is at the top. |
 | `evil-lowercase` | `g u`, `u` | Make what the motion after it covers small letters. |
-| `evil-matching-bracket` | `%` | Move to the bracket that matches the next one on the line. |
+| `evil-matching-bracket` | `%` | Move to the bracket that matches the next one on the line, or as many hundredths down the file as a number says. |
 | `evil-mode` |  | Turn Vim's way of editing on everywhere, or off again for Emacs's keys. |
 | `evil-motion-mode` |  | Vim's motions in a buffer that has keys of its own, such as a directory listing. |
-| `evil-next-line-start` | `RET` | Move to the first character of the next line that is not blank. |
-| `evil-next-line` | `j` | Move down, keeping to the column. |
+| `evil-next-line` | `<down>`, `C-j`, `C-n`, `g j`, `j` | Move down, keeping to the column. |
+| `evil-next-line-start` | `+`, `RET` | Move to the first character of the next line that is not blank. |
+| `evil-next-section` | `] ]` | Move to the next line that starts with {. |
+| `evil-next-section-end` | `] [` | Move to the next line that starts with }. |
 | `evil-normal-mode` |  | Vim's keys move and operate on the text. |
 | `evil-open-above` | `O` | Start a line above this one and type on it. |
 | `evil-open-below` | `o` | Start a line below this one and type on it. |
+| `evil-open-brace` | `[ {` | Move back to the { that holds the cursor. |
+| `evil-open-file` | `g f` | Show the file named at the cursor. |
+| `evil-open-fold` | `z o` | Show what is folded at the cursor's line. |
+| `evil-open-paren` | `[ (` | Move back to the ( that holds the cursor. |
 | `evil-operator-mode` |  | An operator waits for the motion or text object it is to work on. |
 | `evil-outdent` | `<` | Take a step of indentation from the lines the motion after it covers. |
 | `evil-outer-object` | `a` | Take the whole of the word, quotes, brackets, paragraph, function or class named next. |
+| `evil-page-down` | `<next>`, `C-f` | Move down a window of lines. |
+| `evil-page-up` | `<prior>`, `C-b` | Move up a window of lines. |
 | `evil-paste-after` | `p` | Put in what was last deleted or copied, after the cursor. |
+| `evil-paste-after-past` | `g p` | Put in what was last deleted or copied after the cursor, which goes after it. |
 | `evil-paste-before` | `P` | Put in what was last deleted or copied, before the cursor. |
+| `evil-paste-before-past` | `g P` | Put in what was last deleted or copied before the cursor, which goes after it. |
 | `evil-play-macro` | `@` | Type again the keys recorded in the register named next; @ plays the last one again. |
-| `evil-previous-line` | `k` | Move up, keeping to the column. |
+| `evil-previous-line` | `<up>`, `C-p`, `g k`, `k` | Move up, keeping to the column. |
+| `evil-previous-line-start` | `-` | Move to the first character of the line before that is not blank. |
+| `evil-previous-section` | `[ [` | Move back to a line that starts with {. |
+| `evil-previous-section-end` | `[ ]` | Move back to a line that starts with }. |
+| `evil-quit-without-saving` | `Z Q` | Close the window without saving. |
 | `evil-record-macro` | `q` | Record the keys typed into the register named next, or stop recording. |
 | `evil-refresh` | `g r` | Read the listing the buffer shows again. |
-| `evil-repeat-find` | `;` | Find the same character again. |
 | `evil-repeat` | `.` | Make the last change again, as often as a number given first says. |
+| `evil-repeat-find` | `;` | Find the same character again. |
 | `evil-replace-char` | `r` | Put the character typed next in place of the one at the cursor. |
+| `evil-replace-mode` |  | Keys type over the text, until ESC. |
+| `evil-replace-selection` | `r` | Put the character typed next in place of each that is selected. |
+| `evil-replace-state` | `R` | Type over the text, until ESC. |
+| `evil-replay-macro` | `Q` | Play again the macro played or recorded last. |
+| `evil-reselect` | `g v` | Select again what was selected last. |
 | `evil-reverse-find` | `,` | Find the same character again, the other way. |
+| `evil-scroll-down` | `C-e` | Scroll a line further down the text. |
+| `evil-scroll-up` | `C-y` | Scroll a line back up the text. |
 | `evil-search-backward` | `?` | Search back for a regular expression. |
 | `evil-search-forward` | `/` | Search onward for a regular expression. |
 | `evil-search-next` | `n` | Go to the next match of the last search. |
+| `evil-search-part-backward` | `g #` | Search back for the word at the cursor, within other words too. |
+| `evil-search-part-forward` | `g *` | Search onward for the word at the cursor, within other words too. |
 | `evil-search-previous` | `N` | Go to the match before of the last search. |
+| `evil-search-selection-backward` | `#` | Search back for what is selected. |
+| `evil-search-selection-forward` | `*` | Search onward for what is selected. |
 | `evil-search-word-backward` | `#` | Search back for the word at the cursor. |
 | `evil-search-word-forward` | `*` | Search onward for the word at the cursor. |
-| `evil-substitute-line` | `S` | Delete the line's text and type in its place. |
+| `evil-set-mark` | `m` | Mark the cursor's place by the letter typed next. |
 | `evil-substitute` | `s` | Delete the character at the cursor and type in its place. |
+| `evil-substitute-again` | `&` | Replace on this line what was last replaced. |
+| `evil-substitute-everywhere` | `g &` | Replace on every line what was last replaced. |
+| `evil-substitute-line` | `S` | Delete the line's text and type in its place. |
 | `evil-switch-case` | `g ~`, `~` | Change the case of what the motion after it covers. |
 | `evil-take-key` |  | Take the key a command of Evil's asked for. |
-| `evil-till-char-backward` | `T` | Move back to just after a character on the line. |
 | `evil-till-char` | `t` | Move to just before a character further along the line. |
+| `evil-till-char-backward` | `T` | Move back to just after a character on the line. |
 | `evil-uppercase` | `U`, `g U` | Make what the motion after it covers capitals. |
 | `evil-use-emacs-keys` | `C-z` | Use Emacs's keys in this buffer, or Evil's again. |
 | `evil-use-register` | `"` | Name the register the next deletion, copy or paste is to use. |
+| `evil-visual` | `v` | Select character by character, or stop selecting. |
 | `evil-visual-line` | `V` | Select whole lines, or stop selecting. |
 | `evil-visual-mode` |  | Motions select, and an operator takes what is selected. |
-| `evil-visual` | `v` | Select character by character, or stop selecting. |
+| `evil-window-bottom` | `L` | Move to the last line the window shows. |
+| `evil-window-down` | `C-w <down>`, `C-w C-j`, `C-w j` | Go to the window below this one. |
+| `evil-window-left` | `C-w <left>`, `C-w C-h`, `C-w h` | Go to the window to the left. |
+| `evil-window-middle` | `M` | Move to the line in the middle of the window. |
+| `evil-window-narrower` | `C-w <` | Make the window narrower. |
+| `evil-window-previous` | `C-w W` | Go to the window before this one. |
+| `evil-window-quit` | `C-w C-q`, `C-w q` | Close the window, or leave from the last. |
+| `evil-window-right` | `C-w <right>`, `C-w C-l`, `C-w l` | Go to the window to the right. |
+| `evil-window-shorter` | `C-w -` | Make the window a line shorter. |
+| `evil-window-taller` | `C-w +` | Make the window a line taller. |
+| `evil-window-top` | `H` | Move to the first line the window shows. |
+| `evil-window-up` | `C-w <up>`, `C-w C-k`, `C-w k` | Go to the window above this one. |
+| `evil-window-wider` | `C-w >` | Make the window wider. |
 | `evil-word-end` | `e` | Move to the end of a word. |
-| `evil-yank-line` | `Y` | Copy the line. |
+| `evil-write-quit` | `Z Z` | Save the buffer if it changed, and close the window. |
 | `evil-yank` | `y` | Copy what the motion after it covers. |
+| `evil-yank-line` |  | Copy the line. |
+| `evil-yank-lines` | `Y` | Copy the lines that are selected. |
+| `evil-yank-to-end` | `Y` | Copy to the end of the line. |
 
 ## Session
 

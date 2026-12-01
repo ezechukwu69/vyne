@@ -11,6 +11,7 @@ command beginning-of-buffer
 command c++-mode
 command c-mode
 command capitalize-word
+command change-quit
 command code-actions
 command compilation-mode
 command compilation-next-error
@@ -73,73 +74,147 @@ command eval-expression
 command eval-region
 command evil-append
 command evil-append-line
+command evil-arrive
 command evil-backward-big-word
 command evil-backward-big-word-end
 command evil-backward-char
 command evil-backward-paragraph
+command evil-backward-sentence
 command evil-backward-word
 command evil-backward-word-end
 command evil-big-word-end
+command evil-blank-above
+command evil-blank-below
 command evil-cancel
 command evil-change
+command evil-change-lines
 command evil-change-to-end
+command evil-character-code
+command evil-close-brace
+command evil-close-fold
+command evil-close-paren
+command evil-column
+command evil-comment
+command evil-copy-above
+command evil-copy-below
 command evil-delete
 command evil-delete-char
 command evil-delete-char-backward
+command evil-delete-line-before
+command evil-delete-lines
 command evil-delete-to-end
+command evil-delete-word-before
 command evil-emacs-mode
 command evil-escape
+command evil-ex
+command evil-ex-again
+command evil-ex-clear
+command evil-ex-complete
+command evil-ex-delete
+command evil-ex-delete-word
+command evil-ex-leave
 command evil-exchange-ends
 command evil-find-char
 command evil-find-char-backward
 command evil-first-line
 command evil-first-nonblank
+command evil-first-to-bottom
+command evil-first-to-middle
+command evil-first-to-top
 command evil-forward-big-word
 command evil-forward-char
 command evil-forward-paragraph
+command evil-forward-sentence
 command evil-forward-word
+command evil-go-to-declaration
+command evil-go-to-definition
+command evil-goto-mark
+command evil-goto-mark-line
 command evil-half-page-down
 command evil-half-page-up
+command evil-increment
 command evil-indent
 command evil-inner-object
 command evil-insert
+command evil-insert-indent
 command evil-insert-line
 command evil-insert-mode
+command evil-insert-outdent
+command evil-insert-register
+command evil-insert-resume
+command evil-insert-start
 command evil-invert-char
 command evil-join
+command evil-join-bare
+command evil-jump-newer
+command evil-jump-older
+command evil-last-buffer
 command evil-last-line
+command evil-last-nonblank
 command evil-leave-insert
+command evil-line-down
 command evil-line-end
 command evil-line-start
+command evil-line-to-bottom
+command evil-line-to-middle
+command evil-line-to-top
 command evil-lowercase
 command evil-matching-bracket
 command evil-mode
 command evil-motion-mode
 command evil-next-line
 command evil-next-line-start
+command evil-next-section
+command evil-next-section-end
 command evil-normal-mode
 command evil-open-above
 command evil-open-below
+command evil-open-brace
+command evil-open-file
+command evil-open-fold
+command evil-open-paren
 command evil-operator-mode
 command evil-outdent
 command evil-outer-object
+command evil-page-down
+command evil-page-up
 command evil-paste-after
+command evil-paste-after-past
 command evil-paste-before
+command evil-paste-before-past
 command evil-play-macro
 command evil-previous-line
+command evil-previous-line-start
+command evil-previous-section
+command evil-previous-section-end
+command evil-quit-without-saving
 command evil-record-macro
 command evil-refresh
 command evil-repeat
 command evil-repeat-find
 command evil-replace-char
+command evil-replace-mode
+command evil-replace-selection
+command evil-replace-state
+command evil-replay-macro
+command evil-reselect
 command evil-reverse-find
+command evil-scroll-down
+command evil-scroll-up
 command evil-search-backward
 command evil-search-forward
 command evil-search-next
+command evil-search-part-backward
+command evil-search-part-forward
 command evil-search-previous
+command evil-search-selection-backward
+command evil-search-selection-forward
 command evil-search-word-backward
 command evil-search-word-forward
+command evil-set-mark
 command evil-substitute
+command evil-substitute-again
+command evil-substitute-everywhere
 command evil-substitute-line
 command evil-switch-case
 command evil-take-key
@@ -151,9 +226,25 @@ command evil-use-register
 command evil-visual
 command evil-visual-line
 command evil-visual-mode
+command evil-window-bottom
+command evil-window-down
+command evil-window-left
+command evil-window-middle
+command evil-window-narrower
+command evil-window-previous
+command evil-window-quit
+command evil-window-right
+command evil-window-shorter
+command evil-window-taller
+command evil-window-top
+command evil-window-up
+command evil-window-wider
 command evil-word-end
+command evil-write-quit
 command evil-yank
 command evil-yank-line
+command evil-yank-lines
+command evil-yank-to-end
 command exchange-point-and-mark
 command execute-extended-command
 command expand-selection
@@ -190,6 +281,7 @@ command format-buffer
 command forward-char
 command forward-word
 command fundamental-mode
+command git-change-mode
 command git-commit-mode
 command go-back
 command go-mod-mode
@@ -259,6 +351,7 @@ command negative-argument
 command newline
 command newline-and-indent
 command next-buffer
+command next-change
 command next-class
 command next-comment
 command next-diagnostic
@@ -270,6 +363,7 @@ command next-popup
 command next-syntax-capture
 command other-window
 command previous-buffer
+command previous-change
 command previous-class
 command previous-comment
 command previous-diagnostic
@@ -294,6 +388,7 @@ command recover-this-file
 command regex-mode
 command rename-symbol
 command revert-buffer
+command revert-change
 command run-code-lens
 command rust-mode
 command save-buffer
@@ -316,6 +411,7 @@ command self-insert-command
 command server-changes-mode
 command set-mark-command
 command sh-mode
+command show-change
 command show-moniker
 command shrink-window-horizontally
 command signature-help
@@ -396,6 +492,9 @@ face diff-removed
 face diff-removed-word
 face error
 face function
+face git-added
+face git-changed
+face git-removed
 face info
 face inlay-hint
 face isearch
@@ -434,6 +533,7 @@ face terminal-yellow
 face text
 face type
 face warning
+function (accept-any-input! cx)
 function (accept-candidate! cx)
 function (accept-input! cx)
 function (add-hook! hook name procedure)
@@ -516,6 +616,8 @@ function (document-setting! name description)
 function (documentation-source! mode entries)
 function (enclosing-pair cx position open close)
 function (evaluate! cx code)
+function (evil-leader-bind keys command)
+function (evil-local-leader-bind mode keys command)
 function (feed-keys! cx keys)
 function (file-mode! pattern mode)
 function (folds cx)
@@ -525,6 +627,11 @@ function (format-with-server! cx)
 function (forward-server-requests! name notification partner command reply)
 function (function-documentation name)
 function (function-names)
+function (git-branch cx)
+function (git-change-texts cx change)
+function (git-changes cx)
+function (git-file-state cx)
+function (git-statuses path)
 function (grammar-names)
 function (grammar-source! name from . revision-and-subdirectory)
 function (history-order cx)
@@ -559,6 +666,7 @@ function (major-mode cx)
 function (mark cx)
 function (mark-active? cx)
 function (markdown-line cx markdown)
+function (marker-position cx name)
 function (matching-style cx)
 function (menu-action keys description procedure)
 function (menu-option keys description argument)
@@ -621,6 +729,7 @@ function (remove-status-segment! name)
 function (rename-symbol! cx name)
 function (rename-workspace! cx name)
 function (replace! cx start end text)
+function (replace-regexp-lines text pattern replacement every)
 function (replaying-keys? cx)
 function (resize-window! cx side amount)
 function (restart-language-servers! cx)
@@ -641,6 +750,7 @@ function (select! cx selections primary)
 function (select-candidate! cx index)
 function (select-tab! cx by)
 function (select-window! cx window)
+function (select-window-beside! cx side)
 function (selections cx)
 function (set-buffer-read-only! cx on)
 function (set-buffer-text! cx name text)
@@ -655,6 +765,7 @@ function (set-major-mode! cx name)
 function (set-mark! cx positions)
 function (set-mark-active! cx active)
 function (set-markdown-text! cx name markdown)
+function (set-marker! cx name position)
 function (set-matching-style! cx name)
 function (set-minor-mode! cx name on)
 function (set-minor-mode-of! cx id name on)
@@ -692,6 +803,7 @@ function (theme-names)
 function (toggle-minor-mode! cx name)
 function (toggle-popup! cx)
 function (typed-text cx)
+function (unbind-key-in keymap keys)
 function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
@@ -699,6 +811,7 @@ function (vyne-api-version)
 function (vyne-source file)
 function (watch-directories! cx name paths)
 function (window-buffer cx window)
+function (window-first-line cx window)
 function (window-height cx window)
 function (window-ids cx)
 function (window-lines cx)
@@ -746,9 +859,11 @@ mode evil-insert-mode minor
 mode evil-motion-mode minor
 mode evil-normal-mode minor
 mode evil-operator-mode minor
+mode evil-replace-mode minor
 mode evil-visual-mode minor
 mode explorer-mode major
 mode fundamental-mode major
+mode git-change-mode major
 mode git-commit-mode major
 mode go-mod-mode major
 mode go-mode major
@@ -798,6 +913,8 @@ setting diagnostic-warning-sign string
 setting directory-view string
 setting documentation-at-cursor boolean
 setting evil boolean
+setting evil-leader string
+setting evil-local-leader string
 setting explorer-follow boolean
 setting font-fallbacks string
 setting font-family string
@@ -806,6 +923,7 @@ setting font-size integer
 setting font-style string
 setting font-weight integer
 setting format-on-type boolean
+setting git-indicators boolean
 setting grammar string
 setting grammar-directory string
 setting history-order boolean

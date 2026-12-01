@@ -1,7 +1,8 @@
 # Vim's keys: Evil
 
-Evil gives Vyne Vim's way of editing. Emacs's keys are the other choice, and you can go
-from one to the other while Vyne runs.
+Evil gives Vyne Vim's way of editing, with most of the keys Neovim has by default
+([what is not there](#what-is-not-there-or-differs)). Emacs's keys are the other choice,
+and you can go from one to the other while Vyne runs.
 
 ## Turning it on and off
 
@@ -24,14 +25,17 @@ The status line names the state a buffer is in.
 | Normal | Move and change the text. Nothing is typed. | `ESC` |
 | Insert | Type, and run Vyne's own keys. | `i a I A o O s S c C` |
 | Visual | Motions select; an operator takes the selection. | `v V` |
-| Operator | Wait for what an operator is to work on. | `d c y > < gu gU g~` |
+| Operator | Wait for what an operator is to work on. | `d c y > < gu gU g~ gc` |
+| Replace | Type over the text. | `R` |
 | Motion | Move in a directory listing, help or a list of changes. | Opening one |
 | Emacs | Everything is as with Evil off. | `C-z`, and again to go back |
 
 The cursor is a bar in insert state and a block in the others.
 
 Keys Evil does not use keep their usual meaning, so `C-x C-s`, `C-x C-f`, `C-x b`,
-`M-x` and `C-h` work in every state. Prompts, searching and menus use their usual keys.
+`C-c`, `M-x` and `C-h` work in normal, visual and motion state. In insert state `C-h`,
+`C-w`, `C-u` and a few more are Vim's ([below](#insert-and-replace-state)). Prompts,
+searching and menus use their usual keys.
 
 ## Motions
 
@@ -39,21 +43,39 @@ A number before a motion repeats it: `3w`, `10j`.
 
 | Keys | To |
 |---|---|
-| `h` `l` | Left and right, within the line |
-| `j` `k` | Down and up, keeping the column |
+| `h` `l`, arrows | Left and right, within the line |
+| `j` `k`, arrows, `C-n` `C-p` | Down and up, keeping the column |
 | `w` `b` `e` `ge` | Words: next start, start, end, end before. `W B E gE` part words at blanks only |
-| `0` `^` `$` | The line's start, first character that is not blank, last character |
-| `RET` | The next line's first character that is not blank |
+| `0` `^` `$` `g_` | The line's start, first and last characters that are not blank, last character |
+| `\|` | The column of a number |
+| `RET` `+` `-` `_` | The first character that is not blank, of the next line, the one before, or this one |
 | `gg` `G` | The first and last lines, or the line of a number given first |
-| `{` `}` | The empty line before or after a paragraph |
-| `%` | The bracket that matches the next one on the line |
+| `H` `M` `L` | The top, middle and bottom lines the window shows |
+| `(` `)` `{` `}` | The sentence or paragraph before or after |
+| `[[` `]]` `[]` `][` | A line that starts with `{` or `}` |
+| `[(` `[{` `])` `]}` | The bracket that holds the cursor |
+| `%` | The bracket that matches the next one on the line; with a number, that percentage of the buffer |
 | `f` `t` `F` `T` | A character on the line, or just short of it; `;` and `,` again |
 | `/` `?` | Search for a regular expression, onward or back; `n` and `N` again |
-| `*` `#` | The word at the cursor, onward or back |
-| `C-d` `C-u` | Half a window down or up |
+| `*` `#` `g*` `g#` | The word at the cursor, as a whole word or within others |
+| `C-d` `C-u` `C-f` `C-b` | Half a window, or a window, down or up |
 
 Searches go round at the end of the buffer. Patterns are Vyne's
-[regular expressions](search.md), not Vim's.
+[regular expressions](search.md), not Vim's. `gj` and `gk` move by lines of the text,
+as `j` and `k` do.
+
+### Marks and jumps
+
+`m` and a name marks the cursor's place. `'` and the name goes to its line, and `` ` ``
+to the very place; both work after an operator. A capital mark is remembered with its
+buffer. `''` goes back to where the cursor jumped from. `C-o` goes back through the
+places jumps left, and `C-i` (or `TAB`) on again. `<` and `>` are the ends of what was
+selected last, and `gi` types again where typing last ended.
+
+### Scrolling
+
+`C-e` and `C-y` scroll a line. `zt` `zz` `zb` put the cursor's line at the top, middle
+or bottom of the window; `z RET`, `z.` and `z-` do so and go to its first character.
 
 ## Operators
 
@@ -64,14 +86,15 @@ Searches go round at the end of the buffer. Patterns are Vyne's
 | `y` | Copy |
 | `>` `<` | Indent a step, or take a step away |
 | `gu` `gU` `g~` | Small letters, capitals, the other case |
+| `gc` | Comment the lines out, or take the comment away |
 
 An operator takes what the motion or text object after it covers: `dw`, `c$`, `y3j`,
-`>ip`. Pressed twice it takes lines: `dd`, `cc`, `yy`, `>>`, `<<`, `guu`, `gUU`,
-`g~~`. Numbers before the operator and before the motion multiply: `2d3w` deletes six
-words. As in Vim, `cw` stops at the end of the word, and `dw` on a line's last word
-leaves the line break. A key an operator cannot take gives it up, and so do `ESC` and
-`C-g`. After `g`, or while the key after `f`, `t`, `i` or `a` is awaited, give it up
-with `ESC`.
+`>ip`, `gcap`. Pressed twice it takes lines: `dd`, `cc`, `yy`, `>>`, `<<`, `guu`,
+`gUU`, `g~~`, `gcc`. Numbers before the operator and before the motion multiply: `2d3w`
+deletes six words. As in Vim, `cw` stops at the end of the word, and `dw` on a line's
+last word leaves the line break. A key an operator cannot take gives it up, and so do
+`ESC` and `C-g`. After `g`, `[` or `]`, or while the key after `f`, `t`, `i` or `a` is
+awaited, give it up with `ESC`.
 
 ## Other changes
 
@@ -79,15 +102,17 @@ with `ESC`.
 |---|---|
 | `x` `X` | Delete the character at the cursor, or before it |
 | `r` | Put the next character typed in its place |
+| `R` | Type over the text; `DEL` puts back what was typed over |
 | `~` | Change its case and move on |
 | `s` `S` | Replace the character, or the line, and type |
-| `D` `C` `Y` | Delete or change to the line's end; copy the line |
-| `J` | Join the next line onto this one |
-| `p` `P` | Paste after or before the cursor |
+| `D` `C` `Y` | Delete, change or copy to the line's end |
+| `J` `gJ` | Join the next line onto this one, with a space or as it is |
+| `p` `P` `gp` `gP` | Paste after or before the cursor; with `g`, end up after the text |
+| `C-a` | Add one, or the number given first, to the number at or after the cursor |
+| `[ SPC` `] SPC` | An empty line above or below |
+| `&` `g&` | Make the last `:s` again on this line, or on every line |
 | `.` | Make the last change again; a number first replaces its number |
 | `u` `C-r` | Undo and redo. A change and what you typed for it undo as one step |
-| `zz` | Scroll the cursor's line to the middle |
-| `:` | Run a command by name |
 
 ## Text objects
 
@@ -102,48 +127,174 @@ it.
 | `[` `]` | Square brackets |
 | `{` `}` `B` | Braces |
 | `<` `>` | Angle brackets |
-| `p` | A paragraph |
-| `f` `c` | A function or a class, in a buffer with a [grammar](syntax.md) |
+| `s` `p` | A sentence or a paragraph |
+| `n` | The part of the syntax around the cursor; again for the one around that |
+| `f` `c` | A function or a class |
 
-Brackets are matched as they stand in the text, those in strings and comments among
-them.
+The last three need a buffer with a [grammar](syntax.md). Brackets are matched as they
+stand in the text, those in strings and comments among them.
 
 ## Visual state
 
 `v` selects characters and `V` whole lines. Motions and text objects move the end of the
-selection, `o` goes to its other end, and `d c y > < u U ~ x s p` and `gu gU g~` work on
-it. `ESC`, or the same `v` or `V` again, leaves.
+selection, and `o` or `O` goes to its other end. `d c y > < u U ~ x s p J gJ gc` and
+`gu gU g~` work on it; `r` puts one character in place of each; `C` `S` `R` change its
+lines, `X` `D` delete them and `Y` copies them; `*` and `#` search for it. `gv` selects
+the same again. `ESC`, or the same `v` or `V` again, leaves.
+
+## Insert and replace state
+
+| Keys | Does |
+|---|---|
+| `ESC` `C-[` | Back to normal state |
+| `C-h` `C-w` `C-u` | Delete the character, word, or line before the cursor |
+| `C-t` `C-d` | Indent the line a step, or take one away |
+| `C-r` and a name | Type what a register holds |
+| `C-y` `C-e` | Type the character above or below |
+| `C-j` | A new line |
+| `C-n` `C-p` | Offer [completions](completion.md) |
+| `C-s` | Show the signature of the function being called |
+
+## The command line
+
+`:` opens a command line, which offers what you may mean as you type. `TAB` writes the
+offered line, `C-n` and `C-p` choose another, `<up>` and `<down>` go through lines run
+before, and `RET` runs what is chosen. What you typed is chosen first whenever it can be
+run. `ESC` leaves, and so does `DEL` on an empty line.
+
+A number goes to that line. Before a command, a range says which lines it is for: `%`
+every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` gives
+`:'<,'>`.
+
+| Command | Short | Does |
+|---|---|---|
+| `:write [file]` | `:w` | Save, or write to a file and edit that one from then on |
+| `:update` `:saveas file` | `:up` `:sav` | Save if changed; write to another file |
+| `:wall` | `:wa` | Save every changed file |
+| `:quit` | `:q` | Close the window, or leave from the last one |
+| `:wq` `:xit` | `:x` | Save and close; `:x` saves only if changed |
+| `:qall` `:wqall` `:xall` | `:qa` `:wqa` `:xa` | Leave, saving first with the last two |
+| `:edit [file]` | `:e` | Open a file, or read this one again; `:e!` drops your changes |
+| `:buffer name` `:bnext` `:bprevious` | `:b` `:bn` `:bp` | Show a buffer |
+| `:bdelete [name]` | `:bd` | Close a buffer |
+| `:ls` `:buffers` `:files` | | Choose a buffer |
+| `:split` `:vsplit [file]` | `:sp` `:vs` | Divide the window |
+| `:close` `:only` | `:clo` `:on` | Close this window, or the others |
+| `:tabnew` `:tabedit [file]` | `:tabe` | Open a file in a tab |
+| `:tabnext` `:tabprevious` `:tabclose` | `:tabn` `:tabp` `:tabc` | Move between tabs |
+| `:substitute/pattern/text/flags` | `:s` | Replace; the flags are `g` and `i` |
+| `:delete` `:yank` `:join` | `:d` `:y` `:j` | Work on lines |
+| `:undo` `:redo` | `:u` `:red` | Undo and redo |
+| `:set name` | `:se` | Change a setting (below) |
+| `:colorscheme [name]` | `:colo` | Draw with a theme |
+| `:help [command]` | `:h` | Describe a command |
+| `:make [args]` `:!command` | `:mak` | Run a command, as [compile](processes.md) does |
+| `:cnext` `:cprevious` `:copen` | `:cn` `:cp` `:cope` | The errors of the last run |
+| `:pwd` | `:pw` | Say which directory file names are read from |
+| `:nohlsearch` | `:noh` | Accepted; Vyne keeps no search lit |
+
+`!` after a command forces it where it would refuse: `:q!`, `:w!`, `:bd!`.
+
+**Every Vyne command can be run too**, as with `M-x`: `:find-references`, `:compile`.
+They are offered by any part of their name. One run after a range finds those lines
+selected. Where a name is both, the Vim command is meant, unless the name has a `-`.
+
+`:set` takes `number`, `relativenumber`, `wrap`, `list`, `cursorline`, `tabstop=4`,
+`shiftwidth=2`, `scrolloff=3`, their short names and `no` forms, and any
+[setting](configuration.md) of Vyne's by its own name. `name?` says what it is. What
+`:set` changes, it changes for the whole editor.
 
 ## Registers
 
 `"` and a name before a delete, copy or paste uses that register: `"ayy`, `"ap`. A
-capital adds to the register, and `"_` throws the text away. Every delete and copy also
-goes on the [kill ring](killing.md), which is what you paste with no register named,
-and with `"+`, `"*` or `""`. So `p` pastes what Emacs's keys killed, and the system
-clipboard follows the clipboard setting.
+capital adds to the register, `"0` holds what was copied last, and `"_` throws the text
+away. Every delete and copy also goes on the [kill ring](killing.md), which is what you
+paste with no register named, and with `"+`, `"*` or `""`. So `p` pastes what Emacs's
+keys killed, and the system clipboard follows the clipboard setting.
 
 ## Macros
 
 `q` and a name starts recording what you type, and `q` stops. `@` and the name plays it,
-`@@` plays the last again, and a number first plays it so often. Macros are kept apart
-from the text registers. Recording and `.` hold up to 2048 keys.
+`@@` or `Q` plays the last again, and a number first plays it so often. `@:` runs the
+last command line again. Macros are kept apart from the text registers. Recording and
+`.` hold up to 2048 keys.
+
+## Windows, the language server and lists
+
+| Keys | Does |
+|---|---|
+| `C-w s` `C-w v` | Divide the window |
+| `C-w h j k l` | Go to the window on that side; `C-w w` the next, `C-w W` the one before |
+| `C-w c` `C-w q` `C-w o` | Close the window, or the others |
+| `C-w + - < >` | Change its size |
+| `ZZ` `ZQ` | Close the window, saving or not |
+| `C-^` | The buffer shown before |
+| `gt` `gT` | The next and previous tabs |
+| `gd` `gD` `C-]` `C-t` | Definition, declaration, and back; without a server, the word's first place |
+| `grr` `grn` `gra` `gri` `grt` `grx` | References, rename, code actions, implementation, type, code lens |
+| `K` | Say what is at the cursor |
+| `gO` `gx` `gf` | The buffer's symbols; the link or file at the cursor |
+| `[d` `]d` | Diagnostics |
+| `[q` `]q` | Errors of the last command run |
+| `[b` `]b` | Buffers |
+| `[c` `]c` | [Changed lines](git.md#going-between-changes), or changed parts of a diff |
+| `za` `zo` `zc` `zR` `zM` | Fold and unfold |
+
+## The leader keys
+
+Mappings of your own begin with the leader key, `SPC` unless the `evil-leader` setting
+names another, or with the local leader, `M-SPC` (`evil-local-leader`), for those of one
+mode. As in Neovim, nothing is mapped until you map it. In your init file:
+
+```scheme
+(set-setting! 'evil #t)
+(evil-leader-bind "f f" "find-file")                  ; SPC f f
+(evil-leader-bind "w" "save-buffer")                  ; SPC w
+(evil-local-leader-bind "rust-mode" "c" "compile")    ; M-SPC c, in Rust files
+```
+
+Set `evil-leader` and `evil-local-leader` before binding. Once a leader has a mapping,
+that key alone no longer does anything in normal, visual and motion state.
+
+Any other key is changed with `bind-key-in` and `unbind-key-in`, naming a state's mode:
+
+```scheme
+(bind-key-in "evil-normal-mode" "g r r" "project-find-file")
+(unbind-key-in "evil-normal-mode" "K")
+```
+
+The modes are `evil-normal-mode`, `evil-insert-mode`, `evil-visual-mode`,
+`evil-operator-mode`, `evil-replace-mode`, `evil-motion-mode` and `evil-emacs-mode`. A
+key is looked up in the state's mode first, then in the major mode and then everywhere,
+so what Evil leaves unbound keeps its usual meaning.
 
 ## Listings and help
 
-In a directory listing, help and a list of a language server's changes, `j`, `k`, `gg`,
-`G`, `C-d`, `C-u`, `/`, `?`, `0`, numbers and `:` are Vim's, `gr` reads a directory
-again, and every other key does what it does there with Evil off: in help, `l` goes
-back. The [explorer](explorer.md) keeps all of its own keys, which are Vim's already.
-Editing a listing's names (`C-x C-q`) gives normal state.
+In a directory listing, help, a list of a language server's changes, compilation
+output and [what a change replaced](git.md#going-between-changes), `j`, `k`, `gg`, `G`, `C-d`, `C-u`, `C-f`, `C-b`, `C-o`, `/`, `?`, `0`, `m`,
+`gt`, `gT`, `C-w`, numbers and `:` are Vim's, `gr` reads a directory again, and every
+other key does what it does there with Evil off: in help, `l` goes back. The
+[explorer](explorer.md) keeps all of its own keys, which are Vim's already. Editing a
+listing's names (`C-x C-q`) gives normal state.
 
-## What is not there
+## What is not there, or differs
 
-Marks, `H` `M` `L`, selecting a block (`C-v`), replace state (`R`), command-line commands
-such as `:w` (use `C-x C-s`), and numbers before `i`, `a` and `o`. A change made to a
-visual selection is not repeated by `.`. With `V`, the cursor is drawn at the end of its
-line. `J` with a number leaves the cursor where the
-first lines joined. More than one character pasted, or composed by an input
-method, goes into the buffer even in normal state; a single one counts as its key. Registers, macros and the last change are
-shared by everyone attached to one Vyne.
+- Selecting a block (`C-v`), `=`, `gq` and `gw`, filtering lines through `!`, `U`, `g?`,
+  `g;` and `g,`, `gn` and `gN`, a tag text object, numbers before `i`, `a` and `o`,
+  `[D` `]D` `[Q` `]Q` `[B` `]B`, `C-w d`, location, argument and tag lists, the
+  command-line window (`q:`), `C-a` and `C-o` in insert state, and `@`, `[n` and `]n`
+  in visual state.
+- `C-k` and `C-l` do nothing outside insert state.
+- `C-x` and `C-c` are Vyne's, so no number is taken one down, and `C-c` does not leave
+  insert state. `C-h` outside insert state is help.
+- `:w file` makes the buffer visit that file. Commands of Vim's not in the table above
+  are not known, `:global`, `:normal` and `:read` among them. `:s` takes Vyne's regular
+  expressions, with `&` and `\1` in the replacement, and asks nothing.
+- A change made to a visual selection is not repeated by `.`. With `V`, the cursor is
+  drawn at the end of its line. `J` with a number leaves the cursor where the first lines
+  joined. More than one character pasted, or composed by an input method, goes into the
+  buffer even in normal state; a single one counts as its key.
+- Registers, marks, jumps, macros and the last change are shared by everyone attached to
+  one Vyne.
 
 [Every command and its keys](keys.md#evil).

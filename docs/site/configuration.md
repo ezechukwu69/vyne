@@ -124,6 +124,7 @@ This changes every window of the server.
 | `show-whitespace` | `#f` | Whether [spaces and tabs are marked](themes.md#blanks-and-indentation) |
 | `indent-guides` | `0` | Columns between [lines through indentation](themes.md#blanks-and-indentation); 0 draws none |
 | `scroll-margin` | `0` | [Lines kept around the cursor](themes.md#scrolling) |
+| `git-indicators` | `#t` | Whether [what has changed since the last commit](git.md) is shown; Git is not run for it otherwise |
 | `wrap` | `#f` | Whether [long lines](themes.md#long-lines) go on to further rows |
 | `grammar` | `""` | The [grammar](syntax.md#choosing-a-buffers-grammar) a buffer is parsed by; set it by mode or pattern |
 | `grammar-directory` | `""` | Where [your own grammars](syntax.md#grammars-of-your-own) are built; empty is with Vyne's state |
@@ -133,6 +134,8 @@ This changes every window of the server.
 | `auto-pairs` | `"()[]{}\"\""` | The characters [typed in pairs](editing.md#brackets-and-quotes-in-pairs); set it by mode or pattern |
 | `smart-indent` | `#t` | Whether [lines are indented as you type](syntax.md#indentation), with a grammar or without |
 | `evil` | `#f` | Whether [Vim's way of editing](evil.md) is used; `evil-mode` switches it while Vyne runs |
+| `evil-leader` | `"SPC"` | Evil's [leader key](evil.md#the-leader-keys), which `evil-leader-bind` begins its keys with; set it before binding them |
+| `evil-local-leader` | `"M-SPC"` | Evil's local leader key, for `evil-local-leader-bind` |
 | `self-insert` | `#t` | Whether a key nothing is bound to types its character; Evil turns it off where keys are commands |
 | `project-markers` | `"Cargo.toml,package.json,go.mod,pyproject.toml,pubspec.yaml,.project"` | Files that make [a project's root](projects.md#which-project-a-file-is-in) where no version control does |
 | `project-state-directory` | `""` | Where [known projects](projects.md#where-it-is-kept) are kept; empty is with Vyne's state |

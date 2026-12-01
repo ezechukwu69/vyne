@@ -106,6 +106,11 @@ fn messages() -> Vec<ServerMessage> {
             face: "keyword".into(),
         }],
         signs: Vec::new(),
+        changes: vec![LineChange {
+            line: 4,
+            kind: "added".into(),
+            face: "git-added".into(),
+        }],
         notes: Vec::new(),
         popup: None,
         settings: BTreeMap::from([("line-numbers".into(), Value::Text("off".into()))]),

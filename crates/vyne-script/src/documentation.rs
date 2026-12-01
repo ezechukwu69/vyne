@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 64] = [
+const RETURNED: [(&str, &str); 67] = [
     ("%buffer-place", "string or #f"),
     ("%default-state-directory", "string"),
     ("%kept-projects", "list of strings"),
@@ -56,6 +56,7 @@ const RETURNED: [(&str, &str); 64] = [
     ("%without-slash", "string"),
     ("apply-file-changes", "list of lists of two strings"),
     ("regexp-lines", "list of lists of four strings"),
+    ("replace-regexp-lines", "list of strings"),
     ("take-file-changes", "list of lists of two strings"),
     ("buffer-setting", "boolean, integer, string or symbol"),
     ("cancel-task!", "boolean"),
@@ -78,6 +79,8 @@ const RETURNED: [(&str, &str); 64] = [
     ("function-documentation", "list of strings or #f"),
     ("function-names", "list of strings"),
     ("grammar-names", "list of strings"),
+    ("git-changes", "list of lists"),
+    ("git-statuses", "list of lists of two strings"),
     ("hook-data", "list of strings"),
     ("ignored-entries", "list of strings"),
     ("known-projects", "list of strings"),

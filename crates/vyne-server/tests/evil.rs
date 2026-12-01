@@ -153,12 +153,64 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     // An operator given up leaves the keys as they were.
     ("one two", "d ESC x", "|ne two"),
     ("one two", "d q x", "|ne two"),
-    ("one two", "d H x", "|ne two"),
+    ("one two", "d Q x", "|ne two"),
     ("one two", "d C-g x", "|ne two"),
     ("one two", "v l C-g x", "o|e two"),
     // Selecting lines keeps the column.
     ("abc\ndef", "l V j ESC", "abc\nd|ef"),
     ("abc\ndef\nghi", "l V j j o ESC", "a|bc\ndef\nghi"),
+    // More of Neovim's motions.
+    ("a\n  b\n  c", "j j -", "a\n  |b\n  c"),
+    ("a\n  b", "+", "a\n  |b"),
+    ("abcdef", "4 |", "abc|def"),
+    ("one two  ", "g _", "one tw|o  "),
+    ("One. Two. Three.", ") )", "One. Two. |Three."),
+    ("One. Two.", "$ (", "One. |Two."),
+    ("f(a, [b], {c})", "f c [ {", "f(a, [b], |{c})"),
+    ("foo foobar foo", "g *", "foo |foobar foo"),
+    ("a.b a.b", "v l l *", "a.b |a.b"),
+    // Marks.
+    ("one\ntwo\nthree", "j l m a G ' a", "one\n|two\nthree"),
+    ("one\ntwo\nthree", "j l m a G ` a", "one\nt|wo\nthree"),
+    ("one two three", "w m a 0 d ` a", "|two three"),
+    ("a\nb\nc", "G g g ` `", "a\nb\n|c"),
+    ("a\nb\nc", "G C-o", "|a\nb\nc"),
+    ("a\nb\nc", "G C-o C-i", "a\nb\n|c"),
+    // Changes.
+    ("one two", "w Y 0 P", "tw|oone two"),
+    ("one\ntwo", "g J", "one|two"),
+    ("ab", "y l g p", "aa|b"),
+    ("abcdef", "l R X Y ESC", "aX|Ydef"),
+    ("abc", "R X Y DEL ESC", "|Xbc"),
+    ("a 9 b", "C-a", "a 1|0 b"),
+    ("a", "] SPC", "|a\n"),
+    ("a", "[ SPC", "\n|a"),
+    ("one\ntwo", "v j r x", "|xxx\nxwo"),
+    ("one two", "v e S X ESC", "|X"),
+    ("abc def", "v e ESC w g v d", "| def"),
+    ("one two", "A ! ESC 0 g i ? ESC", "one two!|?"),
+    ("one two", "i X C-w ESC", "|one two"),
+    ("  one two", "$ a C-u ESC", " | "),
+    ("abc\nxy", "j i C-y ESC", "abc\n|axy"),
+    ("one", "y w $ a C-r \" ESC", "oneon|e"),
+    ("x = 1\ny", "g c c", "|x = 1\ny"),
+    ("q", "q a A ! ESC q Q", "q!|!"),
+    // The command line.
+    ("a\nb\nc", ": 2 RET", "a\n|b\nc"),
+    ("aaa\naaa", ": s / a / b / RET", "|baa\naaa"),
+    ("aaa\naaa", ": % s / a / b / g RET", "bbb\n|bbb"),
+    ("a b\na b", ": s / a / x RET j &", "x b\n|x b"),
+    // g& is for every line, those replaced on already too.
+    ("aa\naa", ": s / a / x RET j g &", "xx\n|xa"),
+    ("a\nb\nc", "V j : d RET", "|c"),
+    ("a\nb\nc", ": 1 , 2 d RET", "|c"),
+    ("a\nb\nc", ": 1 j RET", "a| b\nc"),
+    ("abc", "x : u RET", "|abc"),
+    ("a\nb\nc", "V j : u p c a s e - r e g i o n RET", "|A\nB\nc"),
+    ("a\nb\nc", "V j C X ESC", "|X\nc"),
+    ("a\nb", ": % s / b / z RET : 1 RET @ :", "|a\nz"),
+    ("abc", ": DEL x", "|bc"),
+    ("abc", ": w ESC x", "|bc"),
 ];
 
 /// The text of the window, with `|` where the cursor is.
@@ -217,6 +269,84 @@ fn the_script_of_edits_leaves_what_vim_would() {
         wrong.len(),
         wrong.join("\n")
     );
+    server.stop().unwrap();
+}
+
+#[test]
+fn writing_and_quitting_waits_for_the_file() {
+    let d = Directory::new();
+    let server = Server::start(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    let file = d.file("first", "abc");
+    client.show(&file);
+    client.run("x : s p RET : q ! RET x : s p RET : w q RET");
+    client.hear("Wrote ");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "c");
+    // The last window is not left while another buffer has changes.
+    client.show(&d.file("second", "abc"));
+    client.run("x");
+    client.show(&file);
+    client.run("Z Z");
+    client.hear("Other buffers have unsaved changes");
+    client.run(": q RET");
+    client.hear("No write since last change");
+    server.stop().unwrap();
+}
+
+#[test]
+fn the_command_line_completes_what_a_command_names() {
+    let d = Directory::new();
+    let server = Server::start(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    client.show(&d.file("first", "abc"));
+    d.file("second", "xyz");
+    client.said.clear();
+    client.run(":");
+    client.settle();
+    assert!(client.said.is_empty(), "{:?}", client.said);
+    client.run("e SPC s e c TAB RET");
+    client.until(|client| client.text() == "xyz");
+    // A command line given up leaves no lines for the one run again.
+    let third = d.file("third", "a\nb\nc");
+    client.show(&third);
+    client.run(": s / ^ / - / RET V j : ESC j j @ :");
+    client.settle();
+    assert_eq!(shown(&client), "-a\nb\n|-c");
+    server.stop().unwrap();
+}
+
+#[test]
+fn the_leader_keys_begin_what_the_user_binds() {
+    let d = Directory::new();
+    let init = d.file(
+        "init.scm",
+        "(set-setting! 'evil #t)
+(evil-leader-bind \"d l\" \"evil-delete-lines\")
+(evil-leader-bind \"w\" \"save-buffer\")
+(evil-local-leader-bind \"fundamental-mode\" \"x\" \"evil-delete-char\")
+",
+    );
+    let server = Server::start(Options {
+        init: Some(init.into()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    client.until(|client| in_state(client, "Normal"));
+    let file = d.file("first", "abc");
+    client.show(&file);
+    // The space no longer moves by itself.
+    client.run("M-SPC x");
+    assert_eq!(shown(&client), "|bc");
+    client.run("SPC w");
+    client.hear("Wrote ");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "bc");
+    client.run("v SPC d l");
+    assert_eq!(shown(&client), "|");
     server.stop().unwrap();
 }
 

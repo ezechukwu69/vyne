@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
+use vyne_core::change_mark;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
@@ -13,9 +14,9 @@ use vyne_core::{
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, DIVIDE, Element, FLOAT, Face, Highlight, KeyHint, Line,
-    MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup, PopupRow, Position,
-    Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch, Style, Tab, TextWindow,
-    Theme, Value, View, Within, Workspace,
+    LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup, PopupRow,
+    Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch, Style, Tab,
+    TextWindow, Theme, Value, View, Within, Workspace,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -411,6 +412,7 @@ fn text_window(
             }
         });
     let signs = signs(editor, window.buffer, text, first..first + lines.len());
+    let changes = changes(editor, window.buffer, text, first..first + lines.len());
     let notes = notes(editor, session, window, &whole);
     let popup = focused
         .then(|| popup(editor, session, (window.rows, window.columns)))
@@ -462,6 +464,7 @@ fn text_window(
         highlights,
         font_lock,
         signs,
+        changes,
         notes,
         popup,
         settings: window_settings(editor, open, window),
@@ -657,6 +660,28 @@ fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) ->
         })
     });
     signs.collect()
+}
+
+/// How each of these lines differs from the file's last commit, where it does.
+fn changes(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) -> Vec<LineChange> {
+    let mut found = Vec::new();
+    for change in editor.line_changes(buffer) {
+        let (kind, first) = change_mark(change, text);
+        let face = match kind {
+            "added" => "git-added",
+            "changed" => "git-changed",
+            _ => "git-removed",
+        };
+        // Lines that are gone are marked on one line.
+        let marked = first..first + change.new.len().max(1);
+        let shown = marked.start.max(lines.start)..marked.end.min(lines.end);
+        found.extend(shown.map(|line| LineChange {
+            line: line as u64,
+            kind: kind.to_owned(),
+            face: face.to_owned(),
+        }));
+    }
+    found
 }
 
 /// What is written in a window of what language servers say of the lines shown: what
@@ -1288,6 +1313,7 @@ mod tests {
             highlights: Vec::new(),
             font_lock: Vec::new(),
             signs: Vec::new(),
+            changes: Vec::new(),
             notes: Vec::new(),
             popup: None,
             settings: Default::default(),

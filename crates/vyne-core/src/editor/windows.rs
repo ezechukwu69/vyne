@@ -85,6 +85,8 @@ pub enum WindowAction {
     CyclePopup,
     /// Move the focus to the window of this number.
     Select(WindowId),
+    /// Move the focus to the window on this side of the one that has it.
+    Toward(Edge),
     /// Give the window with the focus more room, or less if negative, from the
     /// nearest part beside it that way: lines below, and a percent to the right.
     Resize(Divide, i64),
@@ -97,6 +99,8 @@ pub struct WindowState {
     pub buffer: BufferId,
     /// The lines of text it shows.
     pub rows: usize,
+    /// The first line it shows, counted from zero.
+    pub first: usize,
     pub focused: bool,
 }
 
@@ -132,6 +136,62 @@ impl Layout {
                 windows
             }
         }
+    }
+
+    /// Where each window is, as its left, top, right and bottom in a room that goes
+    /// from zero to one each way.
+    fn places(&self, room: [f32; 4], found: &mut Vec<(WindowId, [f32; 4])>) {
+        match self {
+            Layout::Window(id) => found.push((*id, room)),
+            Layout::Split {
+                divide,
+                share,
+                first,
+                second,
+            } => {
+                let [left, top, right, bottom] = room;
+                let kept = f32::from(100u8.saturating_sub(*share)) / 100.0;
+                let (one, two) = match divide {
+                    Divide::Right => {
+                        let at = left + (right - left) * kept;
+                        ([left, top, at, bottom], [at, top, right, bottom])
+                    }
+                    Divide::Below => {
+                        let at = top + (bottom - top) * kept;
+                        ([left, top, right, at], [left, at, right, bottom])
+                    }
+                };
+                first.places(one, found);
+                second.places(two, found);
+            }
+        }
+    }
+
+    /// The nearest window on one side of a window, of those that share some of its
+    /// edge there the one furthest left or up.
+    fn beside_of(&self, id: WindowId, side: Edge) -> Option<WindowId> {
+        const CLOSE: f32 = 0.001;
+        let mut all = Vec::new();
+        self.places([0.0, 0.0, 1.0, 1.0], &mut all);
+        let here = all.iter().find(|(found, _)| *found == id)?.1;
+        // Along the way gone, and across it.
+        let (along, across) = match side {
+            Edge::Left | Edge::Right => (0, 1),
+            Edge::Top | Edge::Bottom => (1, 0),
+        };
+        let away = |there: [f32; 4]| match side {
+            Edge::Left | Edge::Top => here[along] - there[along + 2],
+            Edge::Right | Edge::Bottom => there[along] - here[along + 2],
+        };
+        let found = all.iter().filter(|(_, there)| {
+            let shared = there[across + 2].min(here[across + 2]) - there[across].max(here[across]);
+            away(*there) > -CLOSE && shared > CLOSE
+        });
+        let nearest = found.min_by(|(_, one), (_, two)| {
+            let by = away(*one).total_cmp(&away(*two));
+            by.then(one[across].total_cmp(&two[across]))
+        });
+        nearest.map(|&(id, _)| id)
     }
 
     /// These windows with a panel beside them.
@@ -442,6 +502,15 @@ impl Editor {
             WindowAction::TogglePopup => self.toggle_popup(session),
             WindowAction::CyclePopup => self.cycle_popup(session),
             WindowAction::Select(id) => self.select_window(session, id),
+            WindowAction::Toward(side) => {
+                let state = self.sessions.get(&session);
+                let beside =
+                    state.and_then(|state| state.layout().beside_of(state.window.id, side));
+                match beside {
+                    Some(id) => self.select_window(session, id),
+                    None => Ok(()),
+                }
+            }
             WindowAction::Resize(divide, by) => self.resize_window(session, divide, by),
             WindowAction::Delete => self.delete_window(session),
             WindowAction::DeleteOthers => self.delete_other_windows(session),
@@ -818,6 +887,7 @@ impl Editor {
                 id: window.id,
                 buffer: window.buffer,
                 rows: window.rows,
+                first: self.first_line_of(window).unwrap_or(0),
                 focused: window.id == state.window.id,
             })
             .collect()
@@ -916,6 +986,21 @@ mod tests {
         assert_eq!(layout.windows(), [1, 4, 2, 3].map(WindowId));
         // However little room there is, each shows a line.
         assert_eq!(shares(&layout, 1), [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn the_window_beside_one_is_the_nearest_that_shares_its_edge() {
+        // 1 left of 2 over 3.
+        let mut layout = window(1);
+        layout.split(WindowId(1), Divide::Right, HALF, WindowId(2));
+        layout.split(WindowId(2), Divide::Below, HALF, WindowId(3));
+        let to = |from, side| layout.beside_of(WindowId(from), side).map(|id| id.0);
+        assert_eq!(to(1, Edge::Right), Some(2));
+        assert_eq!(to(3, Edge::Left), Some(1));
+        assert_eq!(to(3, Edge::Top), Some(2));
+        assert_eq!(to(2, Edge::Bottom), Some(3));
+        assert_eq!(to(1, Edge::Left), None);
+        assert_eq!(to(1, Edge::Bottom), None);
     }
 
     #[test]

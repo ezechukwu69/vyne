@@ -262,6 +262,20 @@ Example:
 (or (typed-text cx) "nothing typed")
 ```
 
+## `unbind-key-in`
+
+```scheme
+(unbind-key-in keymap keys)
+```
+
+Take back what a key sequence runs in a keymap other than the global one, so that it does what the keymaps looked in after it say, and so that longer sequences beginning with it can be bound. A sequence that runs nothing there is left alone.
+
+Example:
+
+```scheme
+(unbind-key-in 'minibuffer "C-j")
+```
+
 ## `vyne-api-version`
 
 ```scheme

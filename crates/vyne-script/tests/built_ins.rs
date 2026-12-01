@@ -147,6 +147,10 @@ fn every_built_in_example_runs_its_command_without_complaint() {
         // to be split above another needs room for both.
         let rows = match command.name.as_str() {
             "split-window-below" => 5,
+            "evil-window-down"
+            | "evil-window-up"
+            | "evil-window-taller"
+            | "evil-window-shorter" => 9,
             "enlarge-window" => 9,
             _ => 2,
         };
@@ -195,6 +199,10 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No file on this line",
             "Filter",
             "Nothing to paste",
+            // Evil, with nothing to have done again or to find.
+            "No command line has been run",
+            "No file name at the cursor",
+            "The character is number",
             // The examples run in the root of the file system.
             "Already at the top",
             "In the top folder",

@@ -14,15 +14,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use vyne_core::{
-    Answered, BufferId, Editor, Effect, Event, Expect, FileFormat, FileOperation, Found, Key,
-    Loaded, LoadedFile, ParseJob, RequestId, SearchJob, SearchReport, SessionId, Setting, Snapshot,
-    StoredWorkspace, WindowId, WorkspaceId, WriteError, decode, encode,
+    Answered, BufferId, CompareJob, DirEntry, Editor, Effect, Event, Expect, FileFormat,
+    FileOperation, Found, GIT_SETTING, Key, Loaded, LoadedFile, ParseJob, RequestId, SearchJob,
+    SearchReport, SessionId, Setting, Snapshot, StoredWorkspace, WindowId, WorkspaceId, WriteError,
+    decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
     ServerMessage, TAB_LINE, VERSION, View, read_frame, write_frame,
 };
 use vyne_script::Runtime;
+use vyne_script::repository::{self, Stamp};
 
 use crate::files::{Cancel, DirectoryStamp, FileStore, LocalFiles};
 use crate::history;
@@ -141,6 +143,11 @@ enum Input {
     Connected(ConnectionId, Box<Connection>),
     /// The watched directories as they are now.
     Looked(Vec<(PathBuf, Option<DirectoryStamp>)>),
+    /// What Git said of a file, with the files of its repository that it depends on
+    /// as they were.
+    Git(Event, Vec<(PathBuf, Stamp)>),
+    /// The repositories' files that are watched, as they are now.
+    GitLooked(Vec<(PathBuf, Stamp)>),
     Request {
         connection: ConnectionId,
         /// Or why the frame could not be read, and its number if that could.
@@ -467,6 +474,15 @@ struct Core {
     writers: Pool,
     copiers: Pool,
     parsers: Pool,
+    /// For asking Git, and for comparing texts with what it says.
+    askers: Pool,
+    comparers: Pool,
+    /// The watched files of repositories as last seen.
+    git_stamps: BTreeMap<PathBuf, Stamp>,
+    /// When they are next to be looked at, if any are watched.
+    git_look: Option<Instant>,
+    /// Whether they are being looked at.
+    git_looking: bool,
     languages: Servers,
     /// The programs whose output goes into buffers.
     processes: Processes,
@@ -537,6 +553,11 @@ impl Core {
             copiers: Pool::new("copy", 1)?,
             // Two, so that one large text does not hold up every other.
             parsers: Pool::new("parse", 2)?,
+            askers: Pool::new("git", 2)?,
+            comparers: Pool::new("compare", 1)?,
+            git_stamps: BTreeMap::new(),
+            git_look: None,
+            git_looking: false,
             every: {
                 let recovery = options.recovery.as_ref().map(|r| r.every);
                 // The history is written as often, copies of text or not.
@@ -575,7 +596,8 @@ impl Core {
             let watch = self.runtime.hooks_running().then(|| Instant::now() + WATCH);
             let look = self.look.filter(|_| !self.looking);
             let told = self.languages.deadline();
-            let wakes = [due, pause, watch, look, told];
+            let git = self.git_look.filter(|_| !self.git_looking);
+            let wakes = [due, pause, watch, look, told, git];
             let first = match wakes.into_iter().flatten().min() {
                 Some(wake) => inputs.recv_timeout(wake.saturating_duration_since(Instant::now())),
                 None => inputs.recv().map_err(RecvTimeoutError::from),
@@ -613,6 +635,9 @@ impl Core {
             let due_now = |at| Instant::now() >= at;
             if !self.looking && self.look.is_some_and(due_now) && !self.stopping {
                 self.look_at_directories();
+            }
+            if !self.git_looking && self.git_look.is_some_and(due_now) && !self.stopping {
+                self.look_at_git();
             }
             let now = Instant::now();
             if self.languages.deadline().is_some_and(|at| at <= now) && !self.stopping {
@@ -656,6 +681,17 @@ impl Core {
                 let _ = taken.send(());
             }
             Input::Looked(found) => self.looked(found),
+            Input::Git(event, stamps) => {
+                if !stamps.is_empty() {
+                    self.git_look.get_or_insert_with(|| Instant::now() + LOOK);
+                }
+                for (path, stamp) in stamps {
+                    // An older one stays, so that no change goes unseen.
+                    self.git_stamps.entry(path).or_insert(stamp);
+                }
+                self.handle(event);
+            }
+            Input::GitLooked(found) => self.git_looked(found),
             Input::Language(heard) => {
                 let out = self.languages.heard(heard);
                 self.language_said(out);
@@ -982,6 +1018,12 @@ impl Core {
             Effect::FindFile { request, path } => self.find(request, path),
             Effect::Search(job) => self.search(*job),
             Effect::Parse(job) => self.parse(*job),
+            Effect::ReadGit {
+                request,
+                buffer,
+                path,
+            } => self.read_git(request, buffer, path),
+            Effect::Compare(job) => self.compare(*job),
             Effect::CancelSearch { request } => {
                 if let Some(cancel) = self.searches.remove(&request) {
                     cancel.cancel();
@@ -1233,12 +1275,19 @@ impl Core {
         self.reads.insert(request, cancel.clone());
         let files = Arc::clone(&self.files);
         let inputs = self.inputs.clone();
+        let git = self.editor.style().setting(GIT_SETTING) == Some(&Setting::Bool(true));
         self.readers.submit(move || {
             if cancel.is_cancelled() {
                 return;
             }
-            let result = guarded(|| files.list(&path, &cancel))
-                .unwrap_or_else(|| Err("listing it failed unexpectedly".to_owned()));
+            let result = guarded(|| {
+                let mut entries = files.list(&path, &cancel)?;
+                if git {
+                    mark_changed(&path, &mut entries);
+                }
+                Ok(entries)
+            })
+            .unwrap_or_else(|| Err("listing it failed unexpectedly".to_owned()));
             let _ = inputs.send(Input::Event(Event::DirectoryListed { request, result }));
         });
     }
@@ -1330,6 +1379,72 @@ impl Core {
                 }));
             }
         });
+    }
+
+    /// Asks Git about a buffer's file, off this thread.
+    fn read_git(&mut self, request: RequestId, buffer: BufferId, path: PathBuf) {
+        let inputs = self.inputs.clone();
+        self.askers.submit(move || {
+            // Every question is answered, even one that fails badly.
+            let found = guarded(|| repository::read(&path)).flatten();
+            let (file, stamps) = found.unzip();
+            let event = Event::GitRead {
+                request,
+                buffer,
+                file,
+            };
+            let _ = inputs.send(Input::Git(event, stamps.unwrap_or_default()));
+        });
+    }
+
+    fn compare(&mut self, job: CompareJob) {
+        let inputs = self.inputs.clone();
+        self.comparers.submit(move || {
+            let _ = inputs.send(Input::Event(Event::Compared {
+                request: job.request,
+                buffer: job.buffer,
+                changes: guarded(|| job.run()).flatten(),
+            }));
+        });
+    }
+
+    /// Looks at the watched files of repositories, off this thread.
+    fn look_at_git(&mut self) {
+        let paths = self.editor.git_watched();
+        self.git_look = None;
+        if paths.is_empty() {
+            self.git_stamps.clear();
+            return;
+        }
+        self.git_look = Some(Instant::now());
+        self.git_looking = true;
+        let inputs = self.inputs.clone();
+        self.readers.submit(move || {
+            let found = guarded(|| {
+                let stamps = paths.into_iter().map(|path| {
+                    let stamp = repository::stamp(&path);
+                    (path, stamp)
+                });
+                stamps.collect()
+            });
+            let _ = inputs.send(Input::GitLooked(found.unwrap_or_default()));
+        });
+    }
+
+    /// Tells the editor of the files of repositories that are not as they were.
+    fn git_looked(&mut self, found: Vec<(PathBuf, Stamp)>) {
+        self.git_looking = false;
+        self.git_look = Some(Instant::now() + LOOK);
+        let before = std::mem::replace(&mut self.git_stamps, found.into_iter().collect());
+        let changed: Vec<PathBuf> = self
+            .git_stamps
+            .iter()
+            .filter(|&(path, stamp)| before.get(path).is_some_and(|was| was != stamp))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in changed {
+            self.handle(Event::GitChanged { path });
+        }
     }
 
     fn parse(&mut self, job: ParseJob) {
@@ -1532,6 +1647,22 @@ impl Core {
 /// What `job` returns, or `None` if it panicked.
 fn guarded<T>(job: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok()
+}
+
+/// The longest a list of files waits for Git to say what has changed in it.
+const LISTING: Duration = Duration::from_secs(1);
+
+/// Says in the note of each entry that has changed since the last commit that it has.
+fn mark_changed(directory: &std::path::Path, entries: &mut [DirEntry]) {
+    let changed = repository::statuses(directory, LISTING);
+    for entry in entries {
+        if let Some(state) = changed.get(&entry.name) {
+            entry.note = match entry.note.as_str() {
+                "" => (*state).to_owned(),
+                note => format!("{state}  {note}"),
+            };
+        }
+    }
 }
 
 /// The longest `.editorconfig` that is read.

@@ -89,6 +89,11 @@ in a view of [very many lines](windows.md#on-the-wire), is sent in part:
 `start` says where the part begins and `cut` that more follows. Views name elements and
 state, not fonts, colours or pixels, so a terminal client can draw them too.
 
+A window's `changes` are the lines of it that differ from the file's last commit, at
+most one for a line, in order: each its `line`, a `kind` (`added`, `changed`, `removed`
+for lines gone from before it, or `removed-after` for lines gone from the end, after
+it) and a `face`. A client marks them between the line numbers and the text.
+
 `menu`, in a `View`, is a [menu](menus.md) the session is shown: a title, then entries,
 each with its heading, keys, description, value and whether it is set. While there is one,
 keys choose from it.

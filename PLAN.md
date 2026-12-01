@@ -1407,6 +1407,29 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       normal state; directory listings, help and a server's changes get motions beside
       their own keys; the explorer keeps its keys, which are Vim's; prompts, searching,
       completion and menus keep theirs)
+- [x] Evil's keys as Neovim's by default (asked for by the owner on 2026-11-30) (done
+      2026-11-30: marks, jumps, window, scrolling, comment, replace-state and
+      insert-state keys and Neovim's own mappings for the language server and lists,
+      with what is left out in the item below and in
+      [the user page](docs/site/evil.md); C-x, C-c and C-h keep their meaning outside
+      insert state; tested by a script of keys while a server runs)
+- [x] A leader key and a local leader key, SPC and M-SPC unless set otherwise (asked
+      for by the owner on 2026-11-30) (done 2026-11-30: the settings evil-leader and
+      evil-local-leader, with evil-leader-bind and evil-local-leader-bind; as in Neovim
+      nothing is mapped by default; tested while a server runs and seen in drawn
+      windows)
+- [x] A command line on : as Neovim's, with suggestions as you type, Vim's short names
+      such as :w and :e, and every command of Vyne's (asked for by the owner on
+      2026-11-30) (done 2026-11-30: ranges, Vim's common commands and Vyne's by any
+      part of their name; :w with a file makes the buffer visit it, and :wqa does not
+      wait for its writes; tested while a server runs and seen in drawn windows, not
+      tried by hand)
+- [ ] The rest of Neovim's default keys and commands: selecting a block, =, gq and gw,
+      filtering through !, U, g?, g; and g, , gn and gN, counts before i, a and o, a tag
+      text object, [D and ]D, [Q and ]Q, [B and ]B, CTRL-W d, @ and [n and ]n in visual
+      state, location, argument and tag lists, the command-line window, i_CTRL-A and
+      i_CTRL-O, gj and gk by rows of a wrapped line, spelling, and commands such as
+      :global, :normal and :read (found missing on 2026-11-30; not built)
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including
@@ -1450,15 +1473,27 @@ repository nobody trusts can run what its configuration names.
 
 - [ ] Change indicators beside the line numbers for lines added, changed and removed since
       the last commit, kept up to date as the buffer is edited, in the GUI and (from M13)
-      the terminal, in theme faces
-- [ ] The branch, and whether the file has changes, in the status line (a segment of M18's
-      once that exists)
-- [ ] Move between changes, show what a change replaced, and put it back as one step that
-      can be undone (proposed)
+      the terminal, in theme faces (started 2026-11-30: [the marks](docs/site/git.md) in
+      the GUI, also seen after a commit made outside the editor; the terminal waits for
+      M13)
+- [x] The branch, and whether the file has changes, in the status line (a segment of M18's
+      once that exists) (done 2026-11-30: [the `git` segment](docs/site/git.md), with
+      counts of lines added, changed and removed)
+- [x] Move between changes, show what a change replaced, and put it back as one step that
+      can be undone (proposed) (done 2026-11-30: `C-x v ]`, `C-x v [`, `C-x v =` and
+      `C-x v u`, and `] c` and `[ c` with Evil)
 - [ ] Which files are changed or untracked, shown in file lists and the directory editor
-      (M3) (proposed)
+      (M3) (proposed) (started 2026-11-30: file prompts and directory listings; not the
+      explorer or the lists of a project's files, and a listing is not made again after a
+      commit)
 - [ ] Git is run and files compared off the interactive path, and cancelled when out of
-      date
+      date (started 2026-11-30: marks wait for neither, but file prompts and directory
+      listings are held back until Git answers, a second at most, so that keys typed
+      ahead of a listing in a repository can reach it before it is there; a comparison
+      is stopped when its buffer or the committed text goes, but one overtaken by typing is
+      let finish, so that a large file still gets marks, and a call to Git is only given
+      up after a time limit; delay while typing in a large file is not measured; see
+      [decision 0028](docs/decisions/0028-git-changes.md))
 
 Whether Jujutsu repositories get the same indicators here or with M9 is not decided.
 

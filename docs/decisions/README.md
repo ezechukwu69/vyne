@@ -31,6 +31,8 @@ the code and output behind them.
 | [0024](0024-markdown.md) | Markdown is rendered by a reader of Vyne's own | Accepted |
 | [0025](0025-evil.md) | Evil is Scheme, with states as minor modes | Accepted |
 | [0026](0026-processes.md) | Processes write into buffers, and the server paces them | Accepted |
+| [0027](0027-evil-command-line.md) | Evil's command line is a prompt, and its leader keys are prefixes | Accepted |
+| [0028](0028-git-changes.md) | Changes since the last commit come from the user's `git`, run so that it runs nothing | Accepted |
 
 ## Reproducing the evidence
 

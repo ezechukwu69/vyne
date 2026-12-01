@@ -232,6 +232,9 @@ helpers! {
     Context::set_history_order => "set-history-order!", "prompts", "cx on",
         "List the candidates chosen before in answer to the same command first, the latest first, or do not. A candidate that is what was typed stays ahead of them. It is for the prompt the same command asks, or else the one the command runs in, in place of the history-order setting. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Colour: \" \"pick-colour\" (list \"red\"))\n       (set-history-order! cx #t))";
+    Context::accept_any_input => "accept-any-input!", "prompts", "cx",
+        "Let any text answer the prompt the same command asks, and have RET give what is typed where the candidates for it have not come yet. Without this, a prompt whose candidates a procedure computes takes only one of them, and RET waits for them.",
+        "(begin (prompt! cx \"Line: \" \"take-line\" (lambda (typed) (list typed)))\n       (accept-any-input! cx))";
     Context::preview_themes => "preview-themes!", "prompts", "cx",
         "While a prompt is open, draw with the theme its selected candidate names, and with the settings' themes again once it closes. It is for the prompt the same command asks, or else the one the command runs in. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Look: \" \"pick-look\" (theme-names))\n       (preview-themes! cx))";
@@ -412,6 +415,30 @@ helpers! {
     Context::select_window => "select-window!", "windows", "cx window",
         "Give the keyboard to the window of a number after the command ends. If there is no such window by then, there is a message.",
         "(select-window! cx (car (window-ids cx)))";
+    Context::window_first_line => "window-first-line", "windows", "cx window",
+        "Return the first line a window showed when the command began, counted from zero, or #f if there is no window of that number.",
+        "(window-first-line cx (current-window cx))";
+    Context::select_window_beside => "select-window-beside!", "windows", "cx side",
+        "Give the keyboard, after the command ends, to the window on a side of the one that has it: \"left\", \"right\", \"above\" or \"below\". With none there, nothing happens.",
+        "(select-window-beside! cx \"left\")";
+    Context::set_marker => "set-marker!", "selections", "cx name position",
+        "Keep a position of the buffer by a name, given in the text as it is after the command's edits. It moves as the text before it changes, until the buffer is closed or the name is given another. A buffer keeps at most 1024.",
+        "(set-marker! cx \"here\" 0)";
+    Context::git_branch => "git-branch", "git", "cx",
+        "Return the branch checked out where the buffer's file is, or the start of the commit's name where none is, or #f if the file is in no repository or Git is not asked about it.",
+        "(message! cx (or (git-branch cx) \"no repository\"))";
+    Context::git_file_state => "git-file-state", "git", "cx",
+        "Return how the buffer's file stands in its repository: \"committed\", \"added\" for one to be committed, \"untracked\" or \"ignored\", or #f as git-branch does.",
+        "(message! cx (or (git-file-state cx) \"unknown\"))";
+    Context::git_changes => "git-changes", "git", "cx",
+        "Return how the buffer's text, as the command began, differs from its file in the last commit, in the order of its lines: each change a list of its kind (\"added\", \"changed\", \"removed\" for lines gone from before a line, or \"removed-after\" for lines gone from the end), the line it is marked on, counted from zero, how many lines it has now and had then, the positions its lines start and end at, and the text it had. The list is empty where there are no changes or none are counted, as for a file Git does not track.",
+        "(message! cx (number->string (length (git-changes cx))))";
+    Context::git_change_texts => "git-change-texts", "git", "cx change",
+        "Return two texts for one change of git-changes, by its place in that list counted from zero: the file as the last commit has it, and that text with this change alone made to it.",
+        "(unless (null? (git-changes cx)) (git-change-texts cx 0))";
+    Context::marker_position => "marker-position", "selections", "cx name",
+        "Return the position kept in the buffer by a name, as it was when the command began, or #f.",
+        "(marker-position cx \"here\")";
     Context::resize_window => "resize-window!", "windows", "cx side amount",
         "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Panels and popups cannot be resized, and each part keeps some room.",
         "(begin (split-window! cx \"below\") (resize-window! cx \"below\" 3))";

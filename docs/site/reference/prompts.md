@@ -2,6 +2,21 @@
 
 # Scheme functions: prompts
 
+## `accept-any-input!`
+
+```scheme
+(accept-any-input! cx)
+```
+
+Let any text answer the prompt the same command asks, and have RET give what is typed where the candidates for it have not come yet. Without this, a prompt whose candidates a procedure computes takes only one of them, and RET waits for them.
+
+Example:
+
+```scheme
+(begin (prompt! cx "Line: " "take-line" (lambda (typed) (list typed)))
+       (accept-any-input! cx))
+```
+
 ## `accept-candidate!`
 
 ```scheme

@@ -52,6 +52,13 @@ impl Keymap {
         Ok(())
     }
 
+    /// Takes back what a sequence runs. One that runs nothing is left alone.
+    pub fn unbind(&mut self, keys: &str) -> Result<(), BindError> {
+        let sequence = Key::sequence(keys).map_err(BindError::Key)?;
+        self.bindings.remove(&sequence);
+        Ok(())
+    }
+
     pub fn lookup(&self, sequence: &[Key]) -> Lookup<'_> {
         match self.bindings.get(sequence) {
             Some(command) => Lookup::Command(command),

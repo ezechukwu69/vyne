@@ -20,8 +20,12 @@
 (%dired-colour "dired-directory-name" "^  /.*" 'prompt)
 (%dired-colour "dired-marked" "^\\*.*" 'key)
 (%dired-colour "dired-flagged" "^D.*" 'error)
-(%dired-colour "dired-directory" "^. d.{37}(.*)" 'function 1)
-(%dired-colour "dired-link" "^. l.{37}(.*)" 'type 1)
+(%dired-colour "dired-directory" "^..d.{37}(.*)" 'function 1)
+(%dired-colour "dired-link" "^..l.{37}(.*)" 'type 1)
+;; What Git says has changed since the last commit, in the column before the mode.
+(%dired-colour "dired-git-modified" "^.(M)" 'git-changed 1)
+(%dired-colour "dired-git-new" "^.([A?])" 'git-added 1)
+(%dired-colour "dired-git-conflicted" "^.(U)" 'git-removed 1)
 
 (display-rule! 'file-changes (list 'name "*file changes*") (list 'popup-bottom) #f #f)
 
@@ -39,12 +43,29 @@
 (define (%dired-spaces text width)
   (substring "              " 0 (max 0 (- width (string-length text)))))
 
-(define (%dired-line entry)
+(define (%dired-git-letter state)
+  (cond
+    [(not state) " "]
+    [(equal? state "added") "A"]
+    [(equal? state "untracked") "?"]
+    [(equal? state "conflicted") "U"]
+    [else "M"]))
+
+;; The states of the files of a directory that Git says have changed, by name, if it
+;; is to be asked.
+(define (%dired-states name git?)
+  (let loop ([left (if git? (git-statuses name) (list))] [found (hash)])
+    (if (null? left)
+        found
+        (loop (cdr left) (hash-insert found (car (car left)) (cadr (car left)))))))
+
+(define (%dired-line entry states)
   (define size
     (if (equal? (list-ref entry 1) "directory") "-" (list-ref entry 4)))
   (define age (list-ref entry 5))
   (define link (list-ref entry 6))
-  (string-append "  " (list-ref entry 2)
+  (string-append " " (%dired-git-letter (hash-try-get states (car entry)))
+                 (list-ref entry 2)
                  "  " (%dired-spaces size 8) size
                  "  " age (%dired-spaces age 14)
                  "  " (list-ref entry 7)
@@ -54,7 +75,8 @@
 (define (%dired-header name)
   (string-append "  " (%dired-shown name) ":"))
 
-(define (%dired-render name number skipped)
+(define (%dired-render name number skipped git?)
+  (define states (%dired-states name git?))
   (string-append
    (%dired-header name)
    (if (> skipped 0)
@@ -62,20 +84,22 @@
                       " names that are not UTF-8 are not shown)")
        "")
    "\n"
-   (string-join (map %dired-line (listing-entries number)) "")))
+   (string-join (map (lambda (entry) (%dired-line entry states))
+                     (listing-entries number))
+                "")))
 
 ;; Run in a task: a directory's name, and the number and text of a new listing of it,
 ;; or an empty number and why there is none.
-(define (%dired-read name)
+(define (%dired-read name git?)
   (with-handler
    (lambda (failure) (list name "" (to-string failure)))
-   (%dired-read-now name)))
+   (%dired-read-now name git?)))
 
-(define (%dired-read-now name)
+(define (%dired-read-now name git?)
   (define found (list-directory name))
   (list name
         (number->string (car found))
-        (%dired-render name (car found) (cadr found))))
+        (%dired-render name (car found) (cadr found) git?)))
 
 ;;; Showing a directory.
 
@@ -95,8 +119,9 @@
 
 (define (%dired-list! cx name)
   (%dired-listing! name #f)
+  (define git? (setting 'git-indicators))
   (start-task! cx "list-directory" "dired-revert"
-               (lambda () (cons "listed" (%dired-read name)))))
+               (lambda () (cons "listed" (%dired-read name git?)))))
 
 (define (%dired-show! cx directory)
   (define name
@@ -451,7 +476,7 @@
   (null? wrong))
 
 ;; Run in a task: makes the changes, and lists the directory again.
-(define (%dired-applied done name number changes)
+(define (%dired-applied done name number changes git?)
   (define outcomes
     (with-handler
      (lambda (failure)
@@ -462,15 +487,16 @@
     (or (not (equal? (length outcomes) (length changes)))
         (member "" (map car outcomes))))
   (append (list (if refused "refused" "changed") done)
-          (%dired-read name)
+          (%dired-read name git?)
           (%dired-flat outcomes)))
 
 (define (%dired-apply! cx done name number changes)
   ;; A change on disk meanwhile, ours included, must not replace the listing being
   ;; applied.
   (%dired-listing! name #f)
+  (define git? (setting 'git-indicators))
   (start-task! cx "file changes" "dired-revert"
-               (lambda () (%dired-applied done name number changes))))
+               (lambda () (%dired-applied done name number changes git?))))
 
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)
@@ -767,6 +793,12 @@
             "Return a new listing of the directory at a full path, as a list of its number and of how many names it leaves out because they are not UTF-8. It reads the disk: call it in a task (see start-task!)."
             "(list-directory \"/\")")
 
+(%document! "git-statuses"
+            "git"
+            "path"
+            "Return what has changed since the last commit of what the directory at a full path holds, each as a list of its name and \"modified\", \"added\", \"untracked\" or \"conflicted\". A directory in it is \"untracked\" if all of it is, and otherwise \"modified\" if anything in it has changed. The list is empty outside a repository. Nothing a repository's configuration names is run, so a file that a filter of its own would make the same as the commit's is said to be modified. It runs Git: call it in a task (see start-task!)."
+            "(start-task! cx \"git\" \"say\" (lambda () (git-statuses \"/\")))")
+
 (%document! "listing-entries"
             "files"
             "number"
@@ -808,6 +840,12 @@
             "patterns text"
             "Return the lines of a text that one of some regular expressions fits, the first in the list that does counting: for each a list of the line's number from zero, then what the expression's first three groups hold, each empty if it holds nothing. All are strings. At most ten thousand lines are returned."
             "(regexp-lines (list \"^([a-z]+)=([0-9]+)\") \"a=1\\nb\\nc=3\")")
+
+(%document! "replace-regexp-lines"
+            "editing"
+            "text pattern replacement every"
+            "Return a list of a text and how many matches were replaced in it, written in digits: in each of its lines the first match of a regular expression, or with every as #t all of them, is replaced. In the replacement & and \\0 stand for what was matched, \\1 to \\9 for its groups, \\n for a new line, \\t for a tab, and \\ before anything else for that character."
+            "(replace-regexp-lines \"a=1\" \"([a-z])=([0-9])\" \"\\\\2=\\\\1\" #f)")
 
 (%document! "changed-lines"
             "editing"

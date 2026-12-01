@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use regex::{Captures, RegexBuilder};
+
 use crate::text::Text;
 
 /// One of the ways to the edge of a word.
@@ -144,6 +146,57 @@ pub fn enclosing_pair(text: &Text, position: usize, open: u8, close: u8) -> Opti
     Some(start..end + 1)
 }
 
+/// The most memory a pattern typed to replace may compile to.
+const PATTERN_BYTES: usize = 1 << 20;
+
+/// What a replacement of `:s` stands for: `&` and `\0` for what was matched, `\1` to
+/// `\9` for its groups, `\r` and `\n` for a new line, `\t` for a tab, and `\`
+/// before anything else for that character.
+fn expanded(replacement: &str, found: &Captures<'_>, out: &mut String) {
+    let group = |at: usize| found.get(at).map_or("", |one| one.as_str());
+    let mut chars = replacement.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' => out.push_str(group(0)),
+            '\\' => match chars.next() {
+                Some(digit @ '0'..='9') => out.push_str(group(usize::from(digit as u8 - b'0'))),
+                Some('r' | 'n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => out.push(other),
+                None => out.push('\\'),
+            },
+            other => out.push(other),
+        }
+    }
+}
+
+/// Lines with what a regular expression matches in each replaced, the first match of
+/// a line or with `every` all of them, and how many were.
+pub fn replace_in_lines(
+    text: &str,
+    pattern: &str,
+    replacement: &str,
+    every: bool,
+) -> Result<(String, usize), String> {
+    let pattern = RegexBuilder::new(pattern)
+        .size_limit(PATTERN_BYTES)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut count = 0;
+    let lines = text.split('\n').map(|line| {
+        let limit = if every { 0 } else { 1 };
+        let replaced = pattern.replacen(line, limit, |found: &Captures<'_>| {
+            count += 1;
+            let mut out = String::new();
+            expanded(replacement, found, &mut out);
+            out
+        });
+        replaced.into_owned()
+    });
+    let lines: Vec<String> = lines.collect();
+    Ok((lines.join("\n"), count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +232,20 @@ mod tests {
         assert_eq!(pair(20), Some(13..22));
         assert_eq!(pair(21), Some(13..22));
         assert_eq!(pair(2), None);
+    }
+
+    #[test]
+    fn lines_are_replaced_as_vims_substitute_does() {
+        let done = |pattern, with, every| replace_in_lines("a1 a2\nb a3", pattern, with, every);
+        assert_eq!(
+            done("a(.)", "\\1&", false),
+            Ok(("1a1 a2\nb 3a3".to_owned(), 2))
+        );
+        assert_eq!(
+            done("a", "\\&$1", true),
+            Ok(("&$11 &$12\nb &$13".to_owned(), 3))
+        );
+        assert_eq!(done("^b ", "\\r", true), Ok(("a1 a2\n\na3".to_owned(), 1)));
+        assert!(done("(", "", true).is_err());
     }
 }

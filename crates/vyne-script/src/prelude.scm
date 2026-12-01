@@ -121,6 +121,15 @@
 (define (bind-key-in keymap keys command)
   (%bind-key-in! keymap keys (%name-of command)))
 
+(%document! "unbind-key-in"
+            "commands"
+            "keymap keys"
+            "Take back what a key sequence runs in a keymap other than the global one, so that it does what the keymaps looked in after it say, and so that longer sequences beginning with it can be bound. A sequence that runs nothing there is left alone."
+            "(unbind-key-in 'minibuffer \"C-j\")")
+
+(define (unbind-key-in keymap keys)
+  (%bind-key-in! keymap keys ""))
+
 (%document! "prompt!"
             "prompts"
             "cx label command candidates"

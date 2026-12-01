@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, format-on-type, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 (define (set-setting-for! where name value)
@@ -243,6 +243,10 @@
 ;; Whether Vim's keys are used, as Evil provides them, and whether a key nothing is
 ;; bound to types its character.
 (define-setting 'evil #f)
+;; What Vim calls mapleader and maplocalleader: the keys that mappings of the user's
+;; own begin with (evil-leader-bind, evil-local-leader-bind).
+(define-setting 'evil-leader "SPC")
+(define-setting 'evil-local-leader "M-SPC")
 (define-setting 'self-insert #t)
 ;; Whether what is said of the chosen completion is shown under the candidates.
 (define-setting 'completion-documentation #f)
@@ -289,6 +293,9 @@
 ;; Whether what a language server offers beside lines is shown.
 (define-setting 'code-lenses #t)
 (define-setting 'inlay-hints #f)
+;; Whether Git is asked about files, and the lines changed since the last commit
+;; marked.
+(define-setting 'git-indicators #t)
 ;; Whether the signature of a function is asked for as its arguments are typed.
 (define-setting 'signature-help #t)
 (define-setting 'format-on-type #f)
@@ -363,6 +370,9 @@
         (%back "diff-removed" "#331c24")
         (%back "diff-added-word" "#1f4a37" "underline")
         (%back "diff-removed-word" "#5c2a36" "underline")
+        (%fore "git-added" "#6ee7a8")
+        (%fore "git-changed" "#f2c97d")
+        (%fore "git-removed" "#ff7a85")
         (%back "merge-ours" "#142439")
         (%back "merge-base" "#1d212a")
         (%back "merge-theirs" "#2a2140")
@@ -419,6 +429,9 @@
         (%back "diff-removed" "#fbe3e4")
         (%back "diff-added-word" "#aadfbd" "underline")
         (%back "diff-removed-word" "#f3b9bd" "underline")
+        (%fore "git-added" "#0f7048")
+        (%fore "git-changed" "#805000")
+        (%fore "git-removed" "#b4232c")
         (%back "merge-ours" "#e5effd")
         (%back "merge-base" "#edeef1")
         (%back "merge-theirs" "#efe5fb")
@@ -554,6 +567,8 @@
                    "Which lines inline diagnostics are written on: all, each briefly and the cursor's in full, or current, the cursor's only.")
 (document-setting! 'inlay-hints
                    "Whether what a language server would say of the code, such as the types of names and the names of arguments, is written within the lines, or in a window that wraps them at their ends. The command toggle-inlay-hints turns it on and off for one buffer.")
+(document-setting! 'git-indicators
+                   "Whether Git is asked about the files shown: the lines added, changed and removed since the last commit are marked beside their numbers, and the status line says the branch. Nothing a repository's configuration names is run.")
 (document-setting! 'code-lenses
                    "Whether what a language server offers beside lines, such as running a test there, is shown at their ends.")
 (document-setting! 'format-on-type
@@ -568,6 +583,10 @@
                    "Whether a line is indented again as a closing bracket is typed at its start, a line broken between brackets gives the closing one its own line, and Return indents where a grammar has no rules. It can differ by mode or buffer.")
 (document-setting! 'evil
                    "Whether Vim's way of editing is used, in the buffers visited from then on. The command evil-mode turns it on or off in every buffer at once.")
+(document-setting! 'evil-leader
+                   "The key that begins the keys evil-leader-bind binds, as bind-key writes it. It is read as each is bound, so set it before them.")
+(document-setting! 'evil-local-leader
+                   "The key that begins the keys evil-local-leader-bind binds in a mode, as bind-key writes it. It is read as each is bound, so set it before them.")
 (document-setting! 'self-insert
                    "Whether a key that nothing is bound to types its character into the buffer. Evil turns it off in the states whose keys are commands. It can differ by mode or buffer.")
 (document-setting! 'read-only-libraries

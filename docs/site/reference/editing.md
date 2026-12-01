@@ -86,6 +86,20 @@ Example:
 (replace! cx 0 0 "> ")
 ```
 
+## `replace-regexp-lines`
+
+```scheme
+(replace-regexp-lines text pattern replacement every)
+```
+
+Return a list of a text and how many matches were replaced in it, written in digits: in each of its lines the first match of a regular expression, or with every as #t all of them, is replaced. In the replacement & and \\0 stand for what was matched, \\1 to \\9 for its groups, \\n for a new line, \\t for a tab, and \\ before anything else for that character.
+
+Example:
+
+```scheme
+(replace-regexp-lines "a=1" "([a-z])=([0-9])" "\\2=\\1" #f)
+```
+
 ## `undo!`
 
 ```scheme

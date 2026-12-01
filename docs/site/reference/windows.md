@@ -170,6 +170,20 @@ Example:
 (select-window! cx (car (window-ids cx)))
 ```
 
+## `select-window-beside!`
+
+```scheme
+(select-window-beside! cx side)
+```
+
+Give the keyboard, after the command ends, to the window on a side of the one that has it: "left", "right", "above" or "below". With none there, nothing happens.
+
+Example:
+
+```scheme
+(select-window-beside! cx "left")
+```
+
 ## `show-cursor-at!`
 
 ```scheme
@@ -238,6 +252,20 @@ Example:
 
 ```scheme
 (window-buffer cx (current-window cx))
+```
+
+## `window-first-line`
+
+```scheme
+(window-first-line cx window)
+```
+
+Return the first line a window showed when the command began, counted from zero, or #f if there is no window of that number.
+
+Example:
+
+```scheme
+(window-first-line cx (current-window cx))
 ```
 
 ## `window-height`

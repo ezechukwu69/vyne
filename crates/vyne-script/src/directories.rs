@@ -11,13 +11,20 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{age_text, size_text};
+
+use crate::repository;
+
+/// The longest a listing waits for Git to say what has changed in a directory.
+// shortcut: a listing is held back until Git answers; list first and mark after, if
+// large repositories show the wait.
+const STATUSES: Duration = Duration::from_secs(1);
 
 const OUT_OF_DATE: &str = "the listing is out of date: list the directory again (g)";
 
@@ -866,6 +873,17 @@ pub(crate) fn register(engine: &mut Engine) {
         Ok::<_, String>(counts.map(|count| count as isize).to_vec())
     });
     let theirs = Arc::clone(&listings);
+    engine.register_fn("git-statuses", |path: String| {
+        let directory = PathBuf::from(&path);
+        if !directory.is_absolute() {
+            return Err(format!("{path} is not a full path"));
+        }
+        let changed = repository::statuses(&directory, STATUSES);
+        Ok(changed
+            .into_iter()
+            .map(|(name, state)| vec![name, state.to_owned()])
+            .collect::<Vec<_>>())
+    });
     engine.register_fn("listing-entries", move |listing: isize| {
         let (listing, _) = lock(&theirs).get(number(listing)?)?;
         Ok::<_, String>(
@@ -939,6 +957,13 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("regexp-lines", |patterns: Vec<String>, text: String| {
         vyne_core::regexp_lines(&patterns, &text)
     });
+    engine.register_fn(
+        "replace-regexp-lines",
+        |text: String, pattern: String, replacement: String, every: bool| {
+            let done = vyne_core::replace_in_lines(&text, &pattern, &replacement, every);
+            done.map(|(text, count)| vec![text, count.to_string()])
+        },
+    );
     engine.register_fn("changed-lines", |before: String, after: String| {
         changed_lines(&before, &after)
     });

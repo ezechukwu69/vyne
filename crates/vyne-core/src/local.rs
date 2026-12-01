@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::editor::{BufferMatch, OpenBuffer};
+use crate::git::GIT_SETTING;
 use crate::language::LANGUAGE_SERVERS_SETTING;
 use crate::style::Setting;
 use crate::syntax::GRAMMAR_SETTING;
@@ -14,7 +15,7 @@ pub const LOCAL_SETTINGS: usize = 200;
 
 /// Those of Vyne's settings that may differ from one buffer to another. None of them
 /// changes the size of a character or a line, which a client lays all windows out by.
-pub const LOCAL_NAMES: [&str; 27] = [
+pub const LOCAL_NAMES: [&str; 28] = [
     AUTO_PAIRS_SETTING,
     CODE_LENSES_SETTING,
     SELF_INSERT_SETTING,
@@ -28,6 +29,7 @@ pub const LOCAL_NAMES: [&str; 27] = [
     "cursorline-unfocused",
     "documentation-at-cursor",
     FORMAT_ON_TYPE_SETTING,
+    GIT_SETTING,
     GRAMMAR_SETTING,
     "indent-guides",
     INLAY_HINTS_SETTING,

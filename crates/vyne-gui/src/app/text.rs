@@ -17,6 +17,8 @@ use super::{Editor, editor_font, text_run};
 
 mod popup;
 
+/// How thick the mark of a change is, in pixels.
+const CHANGE: f32 = 3.;
 /// How thick a bar or underline cursor is, in pixels.
 const LINE: f32 = 2.;
 
@@ -28,11 +30,21 @@ pub(super) struct TextArea(
     pub(super) u64,
 );
 
+/// Where beside a row the mark of a change goes.
+#[derive(Clone, Copy)]
+enum Bar {
+    Along,
+    Above,
+    Below,
+}
+
 /// A row ready to draw.
 struct Drawn {
     row: Row,
     number: ShapedLine,
     sign: Option<ShapedLine>,
+    /// Where the mark of a change is drawn, and its colour.
+    change: Option<(Bar, u32)>,
     text: ShapedLine,
     /// What is behind the row from one side of the window to the other.
     behind: Option<u32>,
@@ -127,6 +139,15 @@ impl TextArea {
                     let runs = [text_run(sign.text.len(), &font, look)];
                     shape(window, sign.text.clone().into(), &runs)
                 });
+                let change = area.change(&row).map(|change| {
+                    let colour = palette.foreground(&change.face);
+                    let bar = match change.kind.as_str() {
+                        "removed" => Bar::Above,
+                        "removed-after" => Bar::Below,
+                        _ => Bar::Along,
+                    };
+                    (bar, colour)
+                });
                 marks.push(
                     row.marks
                         .iter()
@@ -140,6 +161,7 @@ impl TextArea {
                     row,
                     number,
                     sign,
+                    change,
                     text,
                 }
             })
@@ -287,6 +309,18 @@ impl Element for TextArea {
             if let Some(sign) = &drawn.sign {
                 let beside = point(bounds.left() + prepared.margin, top);
                 paint_line(sign, beside, height, window, cx);
+            }
+            if let Some((bar, colour)) = drawn.change {
+                // Between the numbers and the text.
+                let x = (left - cell * 0.75).max(bounds.left());
+                // Lines that are gone are marked where they were.
+                let short = size(cell * 0.6, px(CHANGE));
+                let mark = match bar {
+                    Bar::Along => Bounds::new(point(x, top), size(px(CHANGE), height)),
+                    Bar::Above => Bounds::new(point(x, top), short),
+                    Bar::Below => Bounds::new(point(x, top + height - px(CHANGE)), short),
+                };
+                window.paint_quad(fill(mark, rgb(colour)));
             }
             let mask = gpui::ContentMask {
                 bounds: text_bounds,

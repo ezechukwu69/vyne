@@ -1,0 +1,79 @@
+# Git
+
+See what has changed since the last commit, while you edit. Vyne uses your own `git`,
+so it needs one installed.
+
+## Change marks
+
+In a file of a repository, a bar between the line numbers and the text marks each line
+that differs from the last commit:
+
+- green for lines added;
+- yellow for lines changed;
+- a short red mark where lines have been removed.
+
+The marks follow what you type, saved or not. They compare with the last commit, so
+what you have staged is still marked. A commit, a switch of branch or anything else
+Git does outside Vyne is picked up within a second or so.
+
+## The status line
+
+The status line names the branch, then how many lines are added (`+`), changed (`~`)
+and removed (`-`), such as `main +3 ~1 -2`. A file that Git does not track says
+`untracked` or `ignored` instead, and one added but not yet committed says `new`.
+
+## Going between changes
+
+| Keys | With [Evil](evil.md) | Does |
+|---|---|---|
+| `C-x v ]` | `] c` | Go to the next change, going round at the end |
+| `C-x v [` | `[ c` | Go to the change before |
+| `C-x v =` | | Show what the change on the cursor's line replaced; `q` closes it |
+| `C-x v u` | | Put back what it replaced. One undo takes that away again |
+
+In a [diff](diffs.md) the first two go between its changed parts.
+
+## Which files have changed
+
+A [directory listing](dired.md) shows a letter before each file's mode:
+
+| Letter | The file is |
+|---|---|
+| `M` | modified |
+| `A` | added, not yet committed |
+| `?` | untracked |
+| `U` | in conflict |
+
+A directory with changes in it is `M`, or `?` if all of it is untracked. A prompt for a
+file, such as that of `C-x C-f`, says the same in words beside each name. A listing
+shows how things stood when it was made: `g` lists again, as after a commit.
+
+In a repository, a listing and the names a file prompt offers appear once Git has
+answered. If that takes more than a second, they appear without these marks.
+
+The [explorer](explorer.md) and the lists of a [project's](projects.md) files do not
+show this yet.
+
+## What has no marks
+
+Files outside a repository, files Git does not track, files that are not text, files
+of more than four megabytes and files kept in Git's large file storage.
+
+## Repositories you do not trust
+
+A repository's configuration can name programs for Git to run. Vyne runs Git with its
+file system monitor, hooks, filters and the fetching of anything missing switched off,
+so that opening a file runs nothing the repository names. Filters that your own
+settings name, outside any repository, still run. One difference follows: a file that
+only a repository's own filter would make the same as the commit's is listed as
+modified.
+
+## Turning it off
+
+```scheme
+(set-setting! 'git-indicators #f)
+```
+
+No marks are shown then and Git is not run. For some buffers only, use
+`set-setting-for!`, as for other [settings](configuration.md). The colours are the
+[faces](themes.md) `git-added`, `git-changed` and `git-removed`.

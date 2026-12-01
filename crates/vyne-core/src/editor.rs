@@ -20,9 +20,11 @@ use crate::buffer::{
 use crate::change::{Assoc, ChangeSet, Edit};
 use crate::command::{Command, CommandError, RegisterError, Registry, Run};
 use crate::commands;
+use crate::compare::Change;
 use crate::file::{DirEntry, Expect, FileStamp, Found, Loaded, WriteError};
 use crate::fontlock::{LockChange, Locks};
 use crate::format::{FileFormat, LineEnding};
+use crate::git::{CompareJob, GitFile};
 use crate::hints::{HINT_SETTING, Hint, Hints, REACH};
 use crate::history::{Author, HELD};
 use crate::key::{Key, KeyCode};
@@ -67,6 +69,7 @@ mod completion;
 mod display;
 mod folds;
 mod found;
+mod git;
 pub(crate) use found::ProjectSearch;
 mod hover;
 mod inline;
@@ -532,6 +535,23 @@ pub enum Event {
         request: RequestId,
         report: SearchReport,
     },
+    /// What Git says of the file of an [`Effect::ReadGit`]: nothing if it is in no
+    /// repository, or Git cannot say.
+    GitRead {
+        request: RequestId,
+        buffer: BufferId,
+        file: Option<GitFile>,
+    },
+    /// What the work of an [`Effect::Compare`] came to: nothing if it was stopped.
+    Compared {
+        request: RequestId,
+        buffer: BufferId,
+        changes: Option<Vec<Change>>,
+    },
+    /// One of [`Editor::git_watched`] has changed.
+    GitChanged {
+        path: PathBuf,
+    },
     /// What the work of an [`Effect::Parse`] came to: nothing if it was stopped or
     /// the text could not be parsed.
     Parsed {
@@ -658,6 +678,14 @@ pub enum Effect {
     /// Parse a buffer's text off the editor's thread and send what comes of it as
     /// [`Event::Parsed`].
     Parse(Box<ParseJob>),
+    /// Ask Git about a file, then send [`Event::GitRead`].
+    ReadGit {
+        request: RequestId,
+        buffer: BufferId,
+        path: PathBuf,
+    },
+    /// Do this work on another thread, then send [`Event::Compared`].
+    Compare(Box<CompareJob>),
     /// Tell language servers of a document.
     Document(Box<DocumentJob>),
     /// The user asked to leave: end the session's connection.
@@ -734,6 +762,10 @@ pub struct OpenBuffer {
     changed: BTreeSet<PathBuf>,
     /// The text that segments of the status line were last given, by name.
     segments: BTreeMap<String, String>,
+    /// Places scripts keep by name, each a view of its own, which edits move.
+    markers: BTreeMap<String, ViewId>,
+    /// What Git says of its file.
+    git: git::Tracking,
 }
 
 /// What this run's recovery copy of a buffer holds.
@@ -778,6 +810,38 @@ impl OpenBuffer {
     /// What a segment of the status line was last given to read here.
     pub fn segment(&self, name: &str) -> Option<&str> {
         self.segments.get(name).map(String::as_str)
+    }
+
+    /// Where the places scripts named are now.
+    fn markers(&self) -> Vec<(String, usize)> {
+        let places = self.markers.iter().filter_map(|(name, &view)| {
+            let selection = self.buffer.selection(view)?;
+            Some((name.clone(), selection.primary().head))
+        });
+        places.collect()
+    }
+
+    /// Keeps a place by name, replacing the one of that name. `next` numbers the view
+    /// of a new one.
+    fn set_marker(&mut self, name: String, at: usize, next: &mut u64) -> Result<(), String> {
+        let view = match self.markers.get(&name) {
+            Some(&view) => view,
+            None if self.markers.len() >= MARKERS => {
+                return Err(format!("a buffer keeps at most {MARKERS} markers"));
+            }
+            None => {
+                *next += 1;
+                let view = ViewId(*next);
+                self.buffer.attach_view(view);
+                self.markers.insert(name, view);
+                view
+            }
+        };
+        let at = self.buffer.text().floor_char_boundary(at);
+        let version = self.buffer.version();
+        self.buffer
+            .set_selection(view, version, Selection::cursor(at))
+            .map_err(|error| error.to_string())
     }
 
     fn set_segment(&mut self, name: &str, text: &str) {
@@ -1908,6 +1972,7 @@ impl Editor {
         }
         self.record_messages(&mut effects);
         self.settle_syntax(&mut effects);
+        self.settle_git(&mut effects);
         self.settle_documents(&mut effects);
         self.hold_writes(&mut effects);
         effects
@@ -2456,6 +2521,17 @@ impl Editor {
                     open.parsing.arrived(&open.buffer, request, tree);
                 }
             }
+            Event::GitRead {
+                request,
+                buffer,
+                file,
+            } => self.git_read(request, buffer, file),
+            Event::Compared {
+                request,
+                buffer,
+                changes,
+            } => self.git_compared(request, buffer, changes),
+            Event::GitChanged { path } => self.git_changed(&path),
             Event::Searched {
                 session,
                 request,
@@ -2498,7 +2574,12 @@ impl Editor {
                         Some(name) => Arc::make_mut(&mut self.keymaps).entry(name).or_default(),
                         None => &mut self.keymap,
                     };
-                    if let Err(error) = map.bind(&keys, command) {
+                    // No command takes the binding back.
+                    let done = match command.is_empty() {
+                        true => map.unbind(&keys),
+                        false => map.bind(&keys, command),
+                    };
+                    if let Err(error) = done {
                         effects.push(Effect::NotBound { error });
                     }
                 }
@@ -3159,6 +3240,7 @@ impl Editor {
         let (mut choice, mut ending) = (None, None);
         let (mut matching_style, mut history_order) = (None, None);
         let mut preview_themes = false;
+        let mut any_input = false;
         let mut searching = false;
         let mut forget = false;
         // Whether text has been killed or copied, for the clipboard to have.
@@ -3217,6 +3299,12 @@ impl Editor {
                 }
                 Action::SetSegment { name, text } => {
                     open.set_segment(&name, &text);
+                    continue;
+                }
+                Action::SetMarker { name, position } => {
+                    if let Err(text) = open.set_marker(name, position, &mut self.next_view) {
+                        effects.push(Effect::Message { session, text });
+                    }
                     continue;
                 }
                 Action::SetReadOnly(on) => {
@@ -3454,6 +3542,10 @@ impl Editor {
                     preview_themes = true;
                     continue;
                 }
+                Action::AcceptAnyInput => {
+                    any_input = true;
+                    continue;
+                }
                 Action::ForgetHistory => {
                     forget = true;
                     continue;
@@ -3548,6 +3640,7 @@ impl Editor {
                 | Action::SetMajorMode(_)
                 | Action::SetReadOnly(_)
                 | Action::SetSegment { .. }
+                | Action::SetMarker { .. }
                 | Action::Watch { .. }
                 | Action::SetMinorMode { .. }
                 | Action::SetMinorModeOf { .. }
@@ -3569,6 +3662,7 @@ impl Editor {
                 | Action::SetMatching(_)
                 | Action::SetHistoryOrder(_)
                 | Action::PreviewThemes
+                | Action::AcceptAnyInput
                 | Action::PromptSearch
                 | Action::ForgetHistory
                 | Action::Remember { .. }
@@ -3763,6 +3857,7 @@ impl Editor {
                         prompt.chosen_style = matching_style.clone();
                         prompt.chosen_recent = history_order;
                         prompt.themes = preview_themes;
+                        prompt.free |= any_input;
                         let listed = prompt.candidates.len();
                         let search = ProjectSearch::new(buffer_id, listed);
                         prompt.search = searching.then_some(search);
@@ -4083,6 +4178,8 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                markers: BTreeMap::new(),
+                git: git::Tracking::default(),
                 file_settings: Vec::new(),
                 changed: BTreeSet::new(),
             },
@@ -4382,14 +4479,16 @@ impl Editor {
                 None => effects.push(no_match(session)),
             },
             Then::Accept { input } => {
-                // What is selected was found for another input than this.
-                if !input && prompt.awaits_source() {
+                // What is selected was found for another input than this. A prompt
+                // that takes any text is answered with the text, then.
+                let stale = prompt.awaits_source();
+                if !input && stale && !prompt.free {
                     let text = "Still looking for candidates".to_owned();
                     effects.push(Effect::Message { session, text });
                     return;
                 }
                 let typed = prompt.input();
-                let value = match chosen.filter(|_| !input) {
+                let value = match chosen.filter(|_| !input && !stale) {
                     // Choosing a directory goes into it.
                     Some(chosen) if prompt.files && chosen.ends_with('/') => {
                         set_input(prompt, &chosen, user, by);
@@ -4958,6 +5057,7 @@ impl Editor {
                 let ticket = Ticket(self.next_ticket);
                 let snapshot = open.buffer.snapshot();
                 let tree = open.current_tree();
+                let markers = open.markers();
                 state.running = Some(Running {
                     ticket,
                     command: name.to_owned(),
@@ -5020,6 +5120,8 @@ impl Editor {
                         .map(Cow::into_owned)
                         .collect(),
                     served: self.languages.is_document(buffer_id),
+                    markers,
+                    git: self.git_file(buffer_id),
                 })));
                 return;
             }
@@ -5297,6 +5399,12 @@ impl Editor {
             .or_else(|| open.path.clone())
             .expect("only a buffer with a path is written");
         let written = result.is_ok();
+        if written {
+            self.git_outdated(write.buffer);
+        }
+        let Some(open) = self.buffers.get_mut(&write.buffer) else {
+            return;
+        };
         let moved = write.to.is_some() && result.is_ok();
         let text = match result {
             Ok(stamp) => {
@@ -5608,6 +5716,8 @@ impl Editor {
                 faces: None,
                 watched: Vec::new(),
                 segments: BTreeMap::new(),
+                markers: BTreeMap::new(),
+                git: git::Tracking::default(),
                 file_settings: Vec::new(),
                 changed: BTreeSet::new(),
             },
@@ -5909,6 +6019,12 @@ fn no_match(session: SessionId) -> Effect {
     }
 }
 
+/// What begins the name of a keymap for the prompt of the command named after it.
+const PROMPT_KEYS: &str = "prompt:";
+
+/// Most places a buffer keeps by name for scripts.
+const MARKERS: usize = 1024;
+
 /// The keymaps that apply to a session's keys, the one looked in first first. While
 /// an argument may be added to, its keys come before all others. Then come a
 /// prompt's, or without a prompt those of the modes of the buffer `shown`: the minor
@@ -5921,6 +6037,8 @@ fn keymaps_for<'a>(
 ) -> impl Iterator<Item = &'a Keymap> {
     let adding = state.argument.is_some_and(Argument::is_open);
     let argument = adding.then(|| named.get(ARGUMENT_KEYS)).flatten();
+    let own = state.prompt.as_ref();
+    let own = own.and_then(|one| named.get(&format!("{PROMPT_KEYS}{}", one.command())));
     let prompt = state.prompt.as_ref().and(named.get(MINIBUFFER));
     let offered = state.prompt.is_none() && state.completing.shown();
     let completion = offered.then(|| named.get(COMPLETION_KEYS)).flatten();
@@ -5933,6 +6051,7 @@ fn keymaps_for<'a>(
         .filter_map(|mode| named.get(mode));
     argument
         .into_iter()
+        .chain(own)
         .chain(prompt)
         .chain(completion)
         .chain(snippet)

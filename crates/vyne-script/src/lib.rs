@@ -10,6 +10,7 @@ mod helpers;
 mod host;
 mod projects;
 mod redefine;
+pub mod repository;
 mod runtime;
 mod sources;
 mod style;

@@ -1649,7 +1649,7 @@
 ;; A diff numbers its lines itself.
 (set-setting-for! (list 'mode 'server-changes-mode) 'line-numbers 'off)
 (display-rule! "server-changes" (list "name" "*server changes*")
-               (list "split-right" "split-below" "popup-bottom") #f #t)
+               (list "popup-bottom" "split-right") #f #t)
 ;; No grammar built in parses these; they are for their language servers.
 (%language-mode "html-mode" "HTML" "" "<!-- %s -->" (list "*.html" "*.htm"))
 (%language-mode "toml-mode" "TOML" "" "# %s" (list "*.toml"))

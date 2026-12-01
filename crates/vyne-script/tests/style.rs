@@ -10,7 +10,7 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 20] = [
+const ADDED: [(&str, &str); 23] = [
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
@@ -22,6 +22,9 @@ const ADDED: [(&str, &str); 20] = [
     ("diagnostic-warning", "warning"),
     ("diagnostic-info", "info"),
     ("diagnostic-unused", "comment"),
+    ("git-added", "success"),
+    ("git-changed", "warning"),
+    ("git-removed", "error"),
     ("compile-place", "info"),
     ("terminal-black", "subtle"),
     ("terminal-red", "error"),

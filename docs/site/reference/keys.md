@@ -30,6 +30,34 @@ Example:
 (bind-key-in 'minibuffer "C-j" minibuffer-accept)
 ```
 
+## `evil-leader-bind`
+
+```scheme
+(evil-leader-bind keys command)
+```
+
+Bind keys after Vim's leader key, which the evil-leader setting names as this is called, in normal, visual and motion state, to a command given as bind-key takes it. From then on the leader key by itself does nothing in those states.
+
+Example:
+
+```scheme
+(evil-leader-bind "f f" "find-file")
+```
+
+## `evil-local-leader-bind`
+
+```scheme
+(evil-local-leader-bind mode keys command)
+```
+
+Bind keys after Vim's local leader key, which the evil-local-leader setting names as this is called, in the buffers of a mode, to a command given as bind-key takes it. If Evil has a use of its own for that key, it loses it in every buffer.
+
+Example:
+
+```scheme
+(evil-local-leader-bind "rust-mode" "r" "compile")
+```
+
 ## `feed-keys!`
 
 ```scheme

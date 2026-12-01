@@ -11,7 +11,8 @@ shows its files as lines of text. `C-x 4 d` shows it in another window.
 
 Each line has a mark, what kind of file it is and who may use it, its size, how long ago
 it changed, and its name. Hidden files are shown. The text is read-only: the keys below
-act on it.
+act on it. In a [Git](git.md#which-files-have-changed) repository a letter before the
+kind says which files have changed since the last commit.
 
 ## Moving and opening
 

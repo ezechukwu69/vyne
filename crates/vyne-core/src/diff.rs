@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use vyne_syntax::{Language, Tree};
 
 use crate::change::Edit;
+use crate::compare;
 use crate::markdown::{Faces, Rendered};
 use crate::text::Text;
 
@@ -23,9 +24,6 @@ const COLOURED: usize = 1 << 20;
 
 /// The longest the parsing of one text may take.
 const PARSING: Duration = Duration::from_millis(50);
-
-/// How many pairs of lines [`between`] compares at most.
-const PAIRS: usize = 4_000_000;
 
 /// Lines that go, those that come in their place, and the number of the first.
 struct Replaced {
@@ -325,56 +323,20 @@ fn replaced(text: &Text, edits: &[Edit]) -> Vec<Replaced> {
 }
 
 /// The changes of whole lines that make `old` into `new`, keeping the most lines.
-///
-/// shortcut: every line is compared with every other between what the texts begin and
-/// end alike with, and past [`PAIRS`] all of that is one change; use Myers' algorithm
-/// if large texts are to be compared.
 fn line_edits(old: &str, new: &str) -> Vec<Edit> {
-    let a: Vec<&str> = old.split_inclusive('\n').collect();
-    let b: Vec<&str> = new.split_inclusive('\n').collect();
-    let head = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
-    let ends = a[head..].iter().rev().zip(b[head..].iter().rev());
-    let tail = ends.take_while(|(a, b)| a == b).count();
-    let mut at: usize = a[..head].iter().map(|line| line.len()).sum();
-    let (a, b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
-    let wide = b.len() + 1;
-    let compared = a.len().saturating_mul(b.len()) <= PAIRS;
-    // How many lines the two have in common from each pair of places on.
-    let mut common = vec![0_u32; if compared { (a.len() + 1) * wide } else { 0 }];
-    if compared {
-        for i in (0..a.len()).rev() {
-            for j in (0..b.len()).rev() {
-                common[i * wide + j] = match a[i] == b[j] {
-                    true => common[(i + 1) * wide + j + 1] + 1,
-                    false => common[(i + 1) * wide + j].max(common[i * wide + j + 1]),
-                };
-            }
-        }
-    }
-    let mut edits = Vec::new();
-    let mut open: Option<Edit> = None;
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() || j < b.len() {
-        if compared && i < a.len() && j < b.len() && a[i] == b[j] {
-            edits.extend(open.take());
-            at += a[i].len();
-            (i, j) = (i + 1, j + 1);
-            continue;
-        }
-        let edit = open.get_or_insert_with(|| Edit::new(at..at, String::new()));
-        // A line goes where that keeps as many as another coming would.
-        let kept = |i: usize, j: usize| common.get(i * wide + j).copied().unwrap_or(0);
-        if i < a.len() && (j == b.len() || kept(i + 1, j) >= kept(i, j + 1)) {
-            at += a[i].len();
-            edit.end = at;
-            i += 1;
-        } else {
-            edit.text.push_str(b[j]);
-            j += 1;
-        }
-    }
-    edits.extend(open);
-    edits
+    let lines: Vec<&str> = new.split_inclusive('\n').collect();
+    // Where each line of the old text starts, and where the last ends.
+    let ends = old.split_inclusive('\n').scan(0, |at, line| {
+        *at += line.len();
+        Some(*at)
+    });
+    let starts: Vec<usize> = std::iter::once(0).chain(ends).collect();
+    let changes = compare::changes(old, new, &|| false).unwrap_or_default();
+    let edits = changes.into_iter().map(|change| {
+        let range = starts[change.old.start]..starts[change.old.end];
+        Edit::new(range, lines[change.new].concat())
+    });
+    edits.collect()
 }
 
 /// A stretch of a line that differs from the line it takes the place of, with the

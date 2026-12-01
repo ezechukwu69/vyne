@@ -8,6 +8,7 @@
 - [display](display.md)
 - [editing](editing.md)
 - [files](files.md)
+- [git](git.md)
 - [help](help.md)
 - [internal](internal.md)
 - [keys](keys.md)

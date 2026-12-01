@@ -13,16 +13,20 @@ use steel::rvals::{Custom, SteelVal};
 use vyne_core::diff;
 use vyne_core::markdown::{self, Rendered};
 use vyne_core::{
-    Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edit, Join,
-    Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, Program, PromptRequest,
-    PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection, SelectionRange, Setting,
-    TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored,
+    Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
+    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, Program,
+    PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection, SelectionRange,
+    Setting, TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored,
     enclosing_pair, find_in, fold_lines, word_motion,
 };
+use vyne_core::{Change, GitFile, change_mark, line_changes, lines_bytes};
 use vyne_core::{Query, Severity};
 use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
+
+/// What Git said of a buffer's file, the buffer's text and how it differs.
+type Compared = (Arc<GitFile>, Text, Vec<Change>);
 
 /// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
 /// a kind, a key, a preview, where in the buffer that begins and a heading.
@@ -910,6 +914,10 @@ impl Context {
         self.act(Action::PreviewThemes)
     }
 
+    pub(crate) fn accept_any_input(self) -> Result<(), String> {
+        self.act(Action::AcceptAnyInput)
+    }
+
     pub(crate) fn set_history_order(self, recent: bool) -> Result<(), String> {
         self.act(Action::SetHistoryOrder(recent))
     }
@@ -1566,6 +1574,100 @@ impl Context {
             let mut windows = run.call.windows.iter();
             let found = windows.find(|w| number(w.id) == window);
             Ok(found.map(|window| window.rows))
+        })
+    }
+
+    pub(crate) fn window_first_line(self, window: isize) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            let mut windows = run.call.windows.iter();
+            let found = windows.find(|w| number(w.id) == window);
+            Ok(found.map(|window| window.first))
+        })
+    }
+
+    pub(crate) fn select_window_beside(self, side: String) -> Result<(), String> {
+        let side = match side.as_str() {
+            "left" => Edge::Left,
+            "right" => Edge::Right,
+            "above" => Edge::Top,
+            "below" => Edge::Bottom,
+            _ => return Err(format!("{side} is not left, right, above or below")),
+        };
+        self.act(Action::Window(WindowAction::Toward(side)))
+    }
+
+    pub(crate) fn set_marker(self, name: String, position: isize) -> Result<(), String> {
+        let position = unsigned(position)?;
+        self.act(Action::SetMarker { name, position })
+    }
+
+    pub(crate) fn git_branch(self) -> Result<Option<String>, String> {
+        self.with(|run| Ok(run.call.git.as_ref().map(|git| git.branch.clone())))
+    }
+
+    pub(crate) fn git_file_state(self) -> Result<Option<String>, String> {
+        let state = |git: &Arc<GitFile>| git.state.name().to_owned();
+        self.with(|run| Ok(run.call.git.as_ref().map(state)))
+    }
+
+    /// The text Git answered about and the changes of the buffer's from it, found
+    /// outside the lock, which a long comparison is not to hold.
+    fn compared(self) -> Result<Option<Compared>, String> {
+        let found = self.with(|run| {
+            let text = &run.call.snapshot.text;
+            Ok(run.call.git.clone().map(|git| (git, text.clone())))
+        })?;
+        Ok(found.map(|(git, text)| {
+            let changes = line_changes(&git, &text, &|| false).unwrap_or_default();
+            (git, text, changes)
+        }))
+    }
+
+    pub(crate) fn git_changes(self) -> Result<Vec<Vec<SteelVal>>, String> {
+        let Some((git, text, changes)) = self.compared()? else {
+            return Ok(Vec::new());
+        };
+        let Some(base) = &git.base else {
+            return Ok(Vec::new());
+        };
+        let number = |at: usize| SteelVal::IntV(isize::try_from(at).unwrap_or(isize::MAX));
+        let word = |text: &str| SteelVal::StringV(text.into());
+        let all = changes.iter().map(|change| {
+            let (kind, line) = change_mark(change, &text);
+            let now = lines_bytes(&text, &change.new);
+            let then = base.slice(lines_bytes(base, &change.old));
+            vec![
+                word(kind),
+                number(line),
+                number(change.new.len()),
+                number(change.old.len()),
+                number(now.start),
+                number(now.end),
+                word(&then.unwrap_or_default()),
+            ]
+        });
+        Ok(all.collect())
+    }
+
+    pub(crate) fn git_change_texts(self, change: isize) -> Result<Vec<String>, String> {
+        let which = unsigned(change)?;
+        let none = || format!("there is no change {which} since the last commit");
+        let (git, text, changes) = self.compared()?.ok_or_else(none)?;
+        let base = git.base.as_ref().ok_or_else(none)?;
+        let change = changes.get(which).ok_or_else(none)?;
+        let whole = |text: &Text| text.chunks().collect::<String>();
+        let old = whole(base);
+        let then = lines_bytes(base, &change.old);
+        let now = text.slice(lines_bytes(&text, &change.new));
+        let mut with = old.clone();
+        with.replace_range(then, &now.unwrap_or_default());
+        Ok(vec![old, with])
+    }
+
+    pub(crate) fn marker_position(self, name: String) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            let mut markers = run.call.markers.iter();
+            Ok(markers.find(|(held, _)| *held == name).map(|&(_, at)| at))
         })
     }
 

@@ -193,6 +193,8 @@ impl Editor {
                     .map(std::borrow::Cow::into_owned)
                     .collect(),
                 served: self.languages.is_document(buffer),
+                markers: open.markers(),
+                git: self.git_file(buffer),
             };
             if let Some(entry) = self.beside.get_mut(&(hook, session)) {
                 entry.running = Some((ticket, buffer, base));
