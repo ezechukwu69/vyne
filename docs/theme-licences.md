@@ -17,7 +17,7 @@ keeps its name only where its terms allow. A missing or unclear licence is never
 | [Catppuccin](#catppuccin) | `catppuccin/palette` | MIT | Yes (Latte) | Yes | **Allowed** |
 | [Dracula](#dracula) | `dracula/dracula-theme` | MIT | Yes (Alucard) | Yes, in two other Dracula repositories | **Allowed**, from the files named only |
 | [Everforest](#everforest) | `sainnhe/everforest` | MIT | Yes | Yes | **Allowed** |
-| [Gruvbox](#gruvbox) | `morhetz/gruvbox` | Declared "MIT", no licence text | Yes | Yes, under the same declaration | **Owner's decision** |
+| [Gruvbox](#gruvbox) | `morhetz/gruvbox` | Declared "MIT", no licence text | Yes | Yes, under the same declaration | **Allowed**: the owner accepted the declaration (2026-12-01) |
 | [Kanagawa](#kanagawa) | `rebelot/kanagawa.nvim` | MIT | Yes (Lotus) | Yes | **Allowed** |
 | [Nord](#nord) | `nordtheme/nord` | MIT | No official light theme found | Yes, in an official port | **Allowed** |
 | [One](#one) | `atom/atom` (One Dark, One Light) | MIT | Yes | **No**, only in third-party ports | **Allowed**; terminal colours open |
@@ -151,7 +151,7 @@ were found for any theme (see the first question below).
 - **Palette:** from line 90 of
   [`colors/gruvbox.vim`](https://github.com/morhetz/gruvbox/blob/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim);
   terminal colours around lines 275–297.
-- **Verdict: needs the owner's decision.** MIT is declared twice, so this is not a
+- **Verdict: allowed, by the owner's decision of 2026-12-01 to accept the declaration.** MIT is declared twice, so this is not a
   repository that is silent on its licence, but it gives no licence text and no copyright
   line to ship, which the plan requires. Options:
   1. Accept the declaration and put the standard MIT text in the notices, saying that

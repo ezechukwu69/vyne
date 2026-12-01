@@ -34,7 +34,11 @@ its background. The original files are named below; no code of theirs is shipped
 - Licence: MIT
 - `Copyright (c) 2019 sainnhe`
 
-## Kanagawa
+## Gruvbox
+
+- Themes: `gruvbox-dark`, `gruvbox-light` (the medium contrast of each)
+- Source: [`morhetz/gruvbox`](https://github.com/morhetz/gruvbox/tree/ef8864bb42bf244f0295d1c5a403b27e3d139695) (Vim) at commit `ef8864b`: the palette and terminal colours of `colors/gruvbox.vim`; by Pavel Pertsev
+- Licence: MIT, as the repository declares it in its readme ("MIT/X11") and in `package.json`. The repository has no licence file and no copyright line, so none is given here; the owner accepted the declaration on 2026-12-01
 
 - Themes: `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus`
 - Source: [`rebelot/kanagawa.nvim`](https://github.com/rebelot/kanagawa.nvim/tree/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3) at commit `bb85e4b`: `lua/kanagawa/colors.lua`, `lua/kanagawa/themes.lua`
@@ -109,6 +113,8 @@ The built-in themes keep the original colours, so some are below the 4.5 to 1 th
 | everforest-light-medium | muted 3.1, subtle 2.6, comment 2.6, keyword 3.0, function 2.7, type 2.1, string 2.8, number 2.8, error 3.0, warning 2.1, info 3.1, success 2.7 |
 | everforest-dark-soft | subtle 3.5, comment 3.5, keyword 4.1, error 4.1 |
 | everforest-light-soft | muted 2.8, subtle 2.3, comment 2.3, keyword 2.7, function 2.4, type 1.9, string 2.5, number 2.6, error 2.7, warning 1.9, info 2.8, success 2.4 |
+| gruvbox-dark | subtle 4.0, keyword 4.3, comment 4.0, error 4.3 |
+| gruvbox-light | muted 4.3, subtle 3.2, function 4.3, type 3.3, string 4.3, comment 3.2, warning 3.3, success 4.3 |
 | kanagawa-wave | subtle 2.2, comment 3.3, error 3.7, info 4.2 |
 | kanagawa-dragon | subtle 2.8, comment 4.2, error 4.0 |
 | kanagawa-lotus | subtle 2.2, comment 2.9, type 3.9, string 3.3, number 3.7, error 3.7, warning 2.2, info 4.0, success 3.3 |

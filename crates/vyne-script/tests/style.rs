@@ -417,16 +417,16 @@ fn wrong_themes_and_settings_are_refused() {
 #[test]
 fn there_are_only_so_many_themes_and_settings() {
     let mut s = Server::new();
-    // Vyne's two and the 26 popular themes are there already, and replacing one is not
+    // Vyne's two and the 28 popular themes are there already, and replacing one is not
     // another.
     let more = |from: usize, to: usize| {
         (from..to)
             .map(|n| format!(r#"(define-theme "t{n}" "dark" (list))"#))
             .collect::<String>()
     };
-    s.eval(&more(0, 72)).unwrap();
+    s.eval(&more(0, 70)).unwrap();
     s.eval(&more(0, 1)).unwrap();
-    let error = s.eval(&more(72, 73)).unwrap_err();
+    let error = s.eval(&more(70, 71)).unwrap_err();
     assert!(error.contains("100 themes"), "{error}");
 
     let many: String = (0..1000)
@@ -736,7 +736,7 @@ fn indent_guides_are_turned_on_and_off_in_one_buffer() {
 
 /// The popular themes built in: each is there, has every face Vyne Night has, and is
 /// drawn with once chosen. Their notices name each one.
-const POPULAR: [&str; 26] = [
+const POPULAR: [&str; 28] = [
     "catppuccin-latte",
     "catppuccin-frappe",
     "catppuccin-macchiato",
@@ -749,6 +749,8 @@ const POPULAR: [&str; 26] = [
     "everforest-light-medium",
     "everforest-dark-soft",
     "everforest-light-soft",
+    "gruvbox-dark",
+    "gruvbox-light",
     "kanagawa-wave",
     "kanagawa-dragon",
     "kanagawa-lotus",

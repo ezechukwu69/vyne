@@ -868,14 +868,15 @@ terminal client, and a bad configuration can leave the editor unusable.
 - [x] Popular open-source themes built in (asked for by the owner on 2026-12-01, in
       place of importing Neovim and Emacs themes): major themes written again as Vyne
       themes and shipped with it, light and dark where the original has both, giving
-      every face Vyne Night and Day give, terminal colours too (done: 26 themes in
+      every face Vyne Night and Day give, terminal colours too (done: 28 themes in
       `vyne-script/src/themes.scm`, [listed](docs/site/themes.md#built-in-themes):
-      Catppuccin, Dracula and Alucard, Everforest, Kanagawa, Nord, One, Rosé Pine,
+      Catppuccin, Dracula and Alucard, Everforest, Gruvbox, Kanagawa, Nord, One, Rosé Pine,
       Solarized and Tokyo Night, with the original colours read from the files each
       licence names; `the_built_in_popular_themes_load_and_apply` checks each loads and
       applies. Defaults the owner may reverse, from the questions of
       [docs/theme-licences.md](docs/theme-licences.md): the originals' names are kept;
-      Gruvbox is left out, as its repository has no licence text; One's terminal colours
+      Gruvbox (dark and light, medium contrast) was added on 2026-12-01 once the owner
+      accepted its declared MIT without a licence text; One's terminal colours
       come from One's own palette, with no third-party port; Nord is dark only; Tokyo
       Night is the original's Night, Storm and Light, not the Apache-2.0 Moon and Day)
 - [x] A theme is built in only if its licence, read in its own repository, is

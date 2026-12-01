@@ -40,6 +40,7 @@ from popular open-source ones with the original colours, are built in; choose on
 | Catppuccin | `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` | Latte light, the rest dark |
 | Dracula | `dracula`, `alucard` | Alucard light |
 | Everforest | `everforest-dark-hard`, `-medium`, `-soft`, and `everforest-light-hard`, `-medium`, `-soft` | both |
+| Gruvbox | `gruvbox-dark`, `gruvbox-light` | both (medium contrast) |
 | Kanagawa | `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus` | Lotus light |
 | Nord | `nord` | dark only |
 | One | `one-dark`, `one-light` | both |
@@ -49,12 +50,12 @@ from popular open-source ones with the original colours, are built in; choose on
 
 Each gives every face Vyne Night gives, terminal colours too. Where an original has no
 colour for a face, such as the background of an added line, it is a blend of the theme's
-own colours into its background. One's originals have no terminal colours, so One's are
+own colours into its background. Their terminal bright colours are the same as the normal ones, and the terminal background colours are a quarter of each terminal colour. One's originals have no terminal colours, so One's are
 its own palette's. On a light theme the terminal's black is a readable grey and its white
 the text colour, as in Vyne Day. A theme is not changed to meet the design's contrast: the
 colours below 4.5 to 1 against the theme's background are listed in the
 [contrast of the built-in themes](https://github.com/ezechukwu69/vyne/blob/main/docs/theme-notices.md#contrast).
-Gruvbox is not built in, as its repository gives no licence text.
+Gruvbox's repository declares MIT but gives no licence text, which the owner accepted.
 
 ## Building on another theme
 
