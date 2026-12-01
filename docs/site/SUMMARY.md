@@ -34,6 +34,7 @@
 # Configuring and extending
 
 - [Configuring Vyne](configuration.md)
+- [Packages](packages.md)
 - [Themes and settings](themes.md)
 - [Colouring text](font-lock.md)
 - [Scheme](scheme.md)
@@ -63,6 +64,7 @@
   - [menus](reference/menus.md)
   - [messages](reference/messages.md)
   - [modes](reference/modes.md)
+  - [packages](reference/packages.md)
   - [processes](reference/processes.md)
   - [projects](reference/projects.md)
   - [prompts](reference/prompts.md)

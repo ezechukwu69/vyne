@@ -1861,3 +1861,75 @@
             "question command none"
             "Return what a command does that asks a language server for places, goes to the only one and has one chosen of several. None is said if there is none."
             "(%going \"definition\" \"go-to-definition\" \"No definition found\")")
+
+(%document! "%package-safe?"
+            "internal"
+            ""
+            "Return whether this is a safe start, in which no package is loaded."
+            "(%package-safe?)")
+
+(%document! "%packages-loaded"
+            "internal"
+            ""
+            "Return the names of the packages loaded: see loaded-packages."
+            "(%packages-loaded)")
+
+(%document! "%package-lock"
+            "internal"
+            ""
+            "Return the lines of packages.lock, each as a list of the name, on or off, the commit, the address and the branch or tag followed, with - for none. Empty where no packages are kept."
+            "(%package-lock)")
+
+(%document! "%package-status"
+            "internal"
+            ""
+            "As %package-lock, with the packages that come with Vyne, and for each also how it stands and then the names it requires."
+            "(%package-status)")
+
+(%document! "%package-write-lock!"
+            "internal"
+            "rows"
+            "Write packages.lock to hold the rows given, each as %package-lock returns them, keeping what it held for %package-rollback!, and remove the checkouts neither names. Writing what it holds already changes nothing."
+            "(lambda () (%package-write-lock! (%package-lock)))")
+
+(%document! "%package-rollback!"
+            "internal"
+            ""
+            "Put packages.lock back as it was before its last change and keep what it held. Return #f if there is nothing to go back to."
+            "(lambda () (%package-rollback!))")
+
+(%document! "%package-fetch!"
+            "internal"
+            "name address track commit"
+            "Fetch a package into the store: the commit given, else the newest of the branch or tag, else of the default branch, with - for none of either. Return the commit followed by each requirement as a name, an address and a branch. Nothing of the package is run. It can take minutes: call it in a task."
+            "(lambda () (%package-fetch! \"words\" \"https://example.com/words.git\" \"-\" \"-\"))")
+
+(%document! "%package-loading!"
+            "internal"
+            "name"
+            "Say which package's file is being loaded, so that what it adds with define-command and add-hook! is noted, or #f for none."
+            "(%package-loading! #f)")
+
+(%document! "%package-note!"
+            "internal"
+            "undo"
+            "While a package loads, keep a procedure of no arguments that takes back something it added. Otherwise do nothing."
+            "(%package-note! (lambda () #f))")
+
+(%document! "%package-take-back!"
+            "internal"
+            "name"
+            "Take back the commands and hooks the package of a name added, the latest first."
+            "(%package-take-back! \"words\")")
+
+(%document! "%package-when"
+            "internal"
+            ""
+            "Return what to say of when a change to packages.lock takes effect: nothing, or in safe start that it is at the next normal start."
+            "(%package-when)")
+
+(%document! "%package-needing"
+            "internal"
+            "name status"
+            "Return the names of the packages that are on and require the one of a name, given what %package-status returns."
+            "(%package-needing \"words\" (%package-status))")

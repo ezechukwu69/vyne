@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
@@ -21,6 +21,8 @@ use crate::context::Context;
 use crate::documentation::Documentation;
 use crate::helpers;
 use crate::host::{JobError, JobId, ScriptThread};
+use crate::loading;
+use crate::packages::{self, Packages};
 use crate::redefine;
 use crate::sources::{self, Code, Source};
 use crate::style;
@@ -40,13 +42,13 @@ const SOURCES: [(&str, &str); 19] = [
     ("explorer.scm", include_str!("explorer.scm")),
     ("zed.scm", include_str!("zed.scm")),
     ("syntax.scm", include_str!("syntax.scm")),
+    ("packages.scm", include_str!("packages.scm")),
     ("projects.scm", include_str!("projects.scm")),
     ("status.scm", include_str!("status.scm")),
     ("workspaces.scm", include_str!("workspaces.scm")),
     ("language.scm", include_str!("language.scm")),
     ("compile.scm", include_str!("compile.scm")),
     ("git.scm", include_str!("git.scm")),
-    ("evil.scm", include_str!("evil.scm")),
     ("internal.scm", include_str!("internal.scm")),
 ];
 
@@ -67,9 +69,9 @@ pub(crate) struct Declared {
     /// defined with one.
     pub(crate) words: BTreeSet<String>,
     /// Commands the core has not been told of.
-    commands: Vec<Definition>,
+    pub(crate) commands: Vec<Definition>,
     /// Keys the core has not been told of.
-    bindings: Vec<Binding>,
+    pub(crate) bindings: Vec<Binding>,
     /// What about modes the core has not been told of.
     modes: Vec<ModeChange>,
     /// Language servers the core has not been told of.
@@ -104,9 +106,24 @@ pub(crate) struct Declared {
     /// assigns to.
     defined: HashSet<String>,
     /// Where the Scheme definitions are, by name, the latest of a name only.
-    sources: BTreeMap<String, Source>,
+    pub(crate) sources: BTreeMap<String, Source>,
     /// Lines to show at the cursor that the core has not been told of.
     hints: Vec<Hint>,
+    /// Where the packages are, if this server keeps any.
+    pub(crate) packages: Option<Packages>,
+    /// Whether the command running has written the lockfile, which is then loaded as
+    /// it ends.
+    pub(crate) relock: bool,
+    /// The packages loaded.
+    pub(crate) loaded: BTreeMap<String, loading::Loaded>,
+    /// The names each package has defined, which it may define again.
+    pub(crate) owned: BTreeMap<String, BTreeSet<String>>,
+    /// The commands the core has been told of, by name.
+    pub(crate) told_commands: BTreeMap<String, Definition>,
+    /// What the core has been told keys run.
+    pub(crate) told_keys: BTreeMap<(Option<String>, String), String>,
+    /// Commands taken back that the core has not been told of.
+    pub(crate) undefined: Vec<String>,
 }
 
 pub(crate) type Shared<T> = Arc<Mutex<T>>;
@@ -145,6 +162,17 @@ impl Runtime {
     /// As [`Runtime::spawn`], with more helpers: `extend` is given each new engine
     /// before any Scheme is loaded.
     pub fn spawn_with(
+        extend: impl FnMut(&mut Engine) + Send + 'static,
+        report: impl Fn(Event) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::spawn_with_packages(None, extend, report)
+    }
+
+    /// As [`Runtime::spawn_with`], for a server that keeps packages. Those that come
+    /// with Vyne are loaded with it, unless the lockfile or safe start leaves them
+    /// out; the others are for [`Runtime::evaluate_package`].
+    pub fn spawn_with_packages(
+        packages: Option<Packages>,
         mut extend: impl FnMut(&mut Engine) + Send + 'static,
         report: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Self> {
@@ -156,7 +184,7 @@ impl Runtime {
         let thread = ScriptThread::spawn(move || {
             // An engine that replaces another has none of its tasks' procedures.
             their_tasks.abandon("the script runtime was restarted");
-            engine(&theirs, &their_tasks, &mut extend)
+            engine(&theirs, &their_tasks, packages.as_ref(), &mut extend)
         })?;
         let mut runtime = Self {
             thread,
@@ -419,7 +447,7 @@ impl Runtime {
         code: String,
         done: impl FnOnce(Result<(), String>) + Send + 'static,
     ) -> JobId {
-        self.evaluate_from(None, code, done)
+        self.evaluate_from(None, None, code, done)
     }
 
     /// As [`Runtime::evaluate`], for code that is the file at `path`, which help can
@@ -432,12 +460,26 @@ impl Runtime {
         done: impl FnOnce(Result<(), String>) + Send + 'static,
     ) -> JobId {
         let path = path.to_str().map(str::to_owned);
-        self.evaluate_from(path, code, done)
+        self.evaluate_from(path, None, code, done)
+    }
+
+    /// As [`Runtime::evaluate_file`], for the file a package loads, which is refused
+    /// whole if it defines a name that is not the package's own.
+    pub fn evaluate_package(
+        &mut self,
+        name: &str,
+        path: &Path,
+        code: String,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> JobId {
+        let path = path.to_str().map(str::to_owned);
+        self.evaluate_from(path, Some(name.to_owned()), code, done)
     }
 
     fn evaluate_from(
         &mut self,
         path: Option<String>,
+        package: Option<String>,
         code: String,
         done: impl FnOnce(Result<(), String>) + Send + 'static,
     ) -> JobId {
@@ -445,6 +487,16 @@ impl Runtime {
         let theirs = Arc::clone(&self.declared);
         self.thread.submit(
             move |engine| {
+                if let Some(name) = package {
+                    let source = loading::Source {
+                        name,
+                        entry: path.map(PathBuf::from),
+                        bundled: None,
+                        code,
+                        requires: Vec::new(),
+                    };
+                    return loading::load(engine, &theirs, source);
+                }
                 let file = path.is_some();
                 lock(&theirs).refused = file.then(Vec::new);
                 let result = run_code(engine, &theirs, code, path.as_deref());
@@ -509,6 +561,16 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     }
     let (definitions, modes, hints, bindings, changes, rules, locks, locals, pasting, segments) = {
         let mut declared = lock(declared);
+        let declared = &mut *declared;
+        // Kept, for what a package replaces to be put back.
+        for command in &declared.commands {
+            let told = &mut declared.told_commands;
+            told.insert(command.name.clone(), command.clone());
+        }
+        for binding in &declared.bindings {
+            let at = loading::place(binding);
+            declared.told_keys.insert(at, binding.command.clone());
+        }
         (
             std::mem::take(&mut declared.commands),
             std::mem::take(&mut declared.modes),
@@ -524,6 +586,10 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
     };
     if !changes.is_empty() {
         report(Event::Restyle { changes });
+    }
+    let names = std::mem::take(&mut lock(declared).undefined);
+    if !names.is_empty() {
+        report(Event::Undefine { names });
     }
     if !definitions.is_empty() {
         report(Event::Define { definitions });
@@ -558,9 +624,13 @@ fn send_definitions(declared: &Mutex<Declared>, report: &Report) {
 fn engine(
     declared: &Shared<Declared>,
     tasks: &Arc<Tasks>,
+    packages: Option<&Packages>,
     extend: &mut dyn FnMut(&mut Engine),
 ) -> Engine {
-    *lock(declared) = Declared::default();
+    *lock(declared) = Declared {
+        packages: packages.cloned(),
+        ..Declared::default()
+    };
     let mut engine = Engine::new();
     helpers::register(&mut engine);
     let helpers = helpers::documentation();
@@ -663,6 +733,7 @@ fn engine(
     crate::directories::register(&mut engine);
     crate::projects::register(&mut engine);
     crate::syntax::register(&mut engine);
+    crate::packages::register(&mut engine, packages.cloned(), declared);
 
     extend(&mut engine);
     for (file, source) in SOURCES {
@@ -677,8 +748,46 @@ fn engine(
         engine.run(prepared.code).expect("Vyne's own Scheme loads");
         lock(declared).defined.extend(prepared.names);
     }
+    // Before commands are given values, so that theirs have them too.
+    for (name, _, file, code) in packages::bundled_to_load(packages) {
+        let source = loading::Source {
+            name: name.to_owned(),
+            entry: None,
+            bundled: Some(file),
+            code: code.to_owned(),
+            requires: Vec::new(),
+        };
+        if let Err(error) = loading::load(&mut engine, declared, source) {
+            eprintln!("vyne: the package {name} that comes with Vyne failed: {error}");
+        }
+    }
     name_commands(&mut engine, declared);
     engine
+}
+
+/// Refuses a package's file if it defines a name that is not the package's own, and
+/// returns the names it defines.
+pub(crate) fn check_package(
+    engine: &mut Engine,
+    declared: &Mutex<Declared>,
+    package: &str,
+    code: &str,
+) -> Result<Vec<String>, String> {
+    let none = HashSet::new();
+    let names = redefine::Names {
+        defined: &none,
+        fixed: &none,
+    };
+    let found = redefine::prepare(code.to_owned(), &names).names;
+    let (defined, owned) = {
+        let declared = lock(declared);
+        let owned = declared.owned.get(package).cloned().unwrap_or_default();
+        (declared.defined.clone(), owned)
+    };
+    packages::check_names(package, &found, |name| {
+        !owned.contains(name) && (defined.contains(name) || engine.extract_value(name).is_ok())
+    })?;
+    Ok(found)
 }
 
 /// What begins a place of a display rule that names a workspace.
@@ -1064,8 +1173,10 @@ fn register_help(engine: &mut Engine, declared: &Shared<Declared>) {
     });
     engine.register_fn("vyne-source", |file: String| {
         let scheme = SOURCES.iter().find(|(name, _)| *name == file);
+        let bundled = packages::BUNDLED.iter().find(|one| one.2 == file);
         scheme
             .map(|&(_, text)| text)
+            .or_else(|| bundled.map(|one| one.3))
             .or_else(|| sources::rust_file(&file))
             .map(str::to_owned)
     });
@@ -1094,7 +1205,7 @@ fn register_help(engine: &mut Engine, declared: &Shared<Declared>) {
 
 /// Gives each of Vyne's own commands as a value under its name, for keys to be bound
 /// to, unless Scheme already has something of that name.
-fn name_commands(engine: &mut Engine, declared: &Mutex<Declared>) {
+pub(crate) fn name_commands(engine: &mut Engine, declared: &Mutex<Declared>) -> Vec<String> {
     let names: Vec<String> = lock(declared)
         .commands
         .iter()
@@ -1111,7 +1222,9 @@ fn name_commands(engine: &mut Engine, declared: &Mutex<Declared>) {
     engine
         .run(definitions)
         .expect("a command's name can name its value");
-    lock(declared).defined.extend(named.into_iter().cloned());
+    let named: Vec<String> = named.into_iter().cloned().collect();
+    lock(declared).defined.extend(named.iter().cloned());
+    named
 }
 
 /// Keeps a command for the core, unless part of its documentation is missing.
@@ -1190,16 +1303,26 @@ fn call_command(
         .clone()
         .into_steelval()
         .map_err(|error| error.to_string())?;
-    let result = engine.call_function_by_name_with_args(function, vec![given, argument]);
+    let result = engine.call_function_by_name_with_args(function, vec![given, argument.clone()]);
+    let relock = std::mem::take(&mut lock(declared).relock);
+    // While there is a context for the packages' hooks to act through.
+    let problems = match relock && result.is_ok() {
+        true => loading::apply(engine, declared, &argument),
+        false => Vec::new(),
+    };
     // Closed whether the command succeeded or not.
     let outcome = context.close();
     result.map_err(|error| error.to_string())?;
-    outcome
+    let mut outcome = outcome?;
+    if !problems.is_empty() {
+        outcome.messages.push(problems.join("; "));
+    }
+    Ok(outcome)
 }
 
 /// Runs a user's code, in which defining a name again changes what is already there,
 /// and returns the value of its last form, unless that was a definition made so.
-fn run_code(
+pub(crate) fn run_code(
     engine: &mut Engine,
     declared: &Mutex<Declared>,
     code: String,

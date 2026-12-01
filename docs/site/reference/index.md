@@ -17,6 +17,7 @@
 - [menus](menus.md)
 - [messages](messages.md)
 - [modes](modes.md)
+- [packages](packages.md)
 - [processes](processes.md)
 - [projects](projects.md)
 - [prompts](prompts.md)

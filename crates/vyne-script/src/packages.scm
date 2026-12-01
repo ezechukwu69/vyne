@@ -1,0 +1,416 @@
+;; Packages: Git commits named in packages.lock. Rust checks, fetches and writes
+;; (packages.rs); these commands ask, and decide what the lockfile is to hold. See
+;; docs/features/packages.md.
+;;
+;; A row is a line of the lockfile as a list: name, on or off, commit, address and
+;; branch or tag, each - for none. A row of %package-status goes on with how the
+;; package stands and the names it requires.
+
+(define %package-buffer "*packages*")
+
+;; Rows fetched, and those still to be agreed to, while a package waits for what it
+;; requires: #f, or a list of the two.
+(define %package-waiting #f)
+
+(define (%package-row-name row) (list-ref row 0))
+(define (%package-row-state row) (list-ref row 1))
+(define (%package-row-commit row) (list-ref row 2))
+(define (%package-row-url row) (list-ref row 3))
+(define (%package-row-track row) (list-ref row 4))
+
+(define (%package-named rows name)
+  (let ([found (filter (lambda (row) (equal? (%package-row-name row) name)) rows)])
+    (if (null? found) #f (car found))))
+
+(define (%package-short commit)
+  (if (> (string-length commit) 7) (substring commit 0 7) commit))
+
+(define (%package-with-state row state)
+  (list (%package-row-name row)
+        state
+        (%package-row-commit row)
+        (%package-row-url row)
+        (%package-row-track row)))
+
+;; The rows with those of the same names replaced by the new ones.
+(define (%package-merge rows new)
+  (append (filter (lambda (row) (not (%package-named new (%package-row-name row)))) rows)
+          new))
+
+(define (%package-busy? cx)
+  (define busy (filter (lambda (task) (equal? (cadr task) "packages")) (running-tasks)))
+  (unless (null? busy)
+    (message! cx "A package operation is under way: try again when it has ended"))
+  (not (null? busy)))
+
+;; Asks before anything is fetched, naming each package and where it is from. The
+;; command named gets the answer, and the rows as its data. Refusing comes first, so
+;; that RET alone fetches nothing.
+(define (%package-confirm cx command rows)
+  (define shown
+    (string-join
+     (cons "Packages run as you, with all your permissions: they can do anything you can.\n"
+           (map (lambda (row)
+                  (string-append (%package-row-name row) "  " (%package-row-url row)
+                                 (if (equal? (%package-row-track row) "-")
+                                     ""
+                                     (string-append "  " (%package-row-track row)))
+                                 (if (equal? (%package-row-commit row) "-")
+                                     ""
+                                     (string-append "  at " (%package-row-commit row)))))
+                rows))
+     "\n"))
+  (prompt-with-data!
+   cx
+   (string-append "Packages run as you. Fetch "
+                  (string-join (map (lambda (row)
+                                      (string-append (%package-row-name row)
+                                                     " (" (%package-row-url row) ")"))
+                                    rows)
+                               ", ")
+                  "? ")
+   command
+   (list (list "no" "fetch nothing" "" "" shown)
+         (list "yes" "fetch and load" "" "" shown))
+   (map (lambda (row) (string-join row " ")) rows))
+  (set-history-order! cx #f))
+
+;; Fetches rows beside the editor. What it comes to is, for each, a line "lock" and
+;; the row with its commit, then a line "need", the name and a requirement.
+(define (%package-fetch-rows rows)
+  (let loop ([rows rows] [said (list)])
+    (if (null? rows)
+        said
+        (let* ([row (car rows)]
+               [name (%package-row-name row)]
+               [found (%package-fetch! name
+                                       (%package-row-url row)
+                                       (%package-row-track row)
+                                       (%package-row-commit row))]
+               [pinned (list name
+                             (%package-row-state row)
+                             (car found)
+                             (%package-row-url row)
+                             (%package-row-track row))])
+          (loop (cdr rows)
+                (append said
+                        (list (string-append "lock " (string-join pinned " ")))
+                        (map (lambda (need) (string-append "need " name " " need))
+                             (cdr found))))))))
+
+(define (%package-start cx rows)
+  (message! cx "Fetching packages...")
+  (start-task! cx "packages" "package-fetched" (lambda () (%package-fetch-rows rows))))
+
+;; The answer to a confirmation: fetches the rows kept with it if it was yes.
+(define (%package-answered cx answer)
+  (cond
+    [(not (equal? answer "yes"))
+     (set! %package-waiting #f)
+     (message! cx "Nothing fetched")]
+    [(%package-busy? cx) #f]
+    [else (%package-start cx (map split-whitespace (command-data cx)))]))
+
+;; What a requirement, (requirer name address branch), comes to beside the rows
+;; fetched and wanted and the status of those there are: #f if one of them meets it,
+;; a row to be fetched, or a string saying why it cannot be met.
+(define (%package-need need rows status)
+  (define requirer (list-ref need 0))
+  (define name (list-ref need 1))
+  (define url (list-ref need 2))
+  (define found (or (%package-named rows name) (%package-named status name)))
+  (define (cannot why)
+    (string-append requirer " needs " name ", which " why))
+  (cond
+    [(and found (equal? (%package-row-state found) "off")) (cannot "is off")]
+    [(and found
+          (not (equal? url "-"))
+          (not (equal? (%package-row-url found) "-"))
+          (not (equal? (%package-row-url found) url)))
+     (cannot (string-append "is from " (%package-row-url found) ", not " url))]
+    [found #f]
+    [(equal? url "-") (cannot "it gives no address for")]
+    [else (list name "on" "-" url (list-ref need 3))]))
+
+(define (%package-listed rows)
+  (string-join (map (lambda (row)
+                      (string-append (%package-row-name row)
+                                     " (" (%package-short (%package-row-commit row)) ")"))
+                    rows)
+               ", "))
+
+;; When a change to packages.lock takes effect: as the command ends, but not in safe
+;; start, which loads nothing.
+(define (%package-when)
+  (if (%package-safe?) ", from the next normal start" ""))
+
+;; Writes the lockfile with the rows fetched, and says which it changed. They are
+;; loaded as the command ends.
+(define (%package-lock-rows! cx fetched)
+  (define held (%package-lock))
+  (define changed
+    (filter (lambda (row) (not (member row held))) fetched))
+  (%package-write-lock! (%package-merge held fetched))
+  (set! %package-waiting #f)
+  (message! cx
+            (if (null? changed)
+                (string-append "Fetched " (%package-listed fetched)
+                               ", as packages.lock names them" (%package-when))
+                (string-append "Installed " (%package-listed changed) (%package-when)))))
+
+;; Whatever was fetched is written only once all it requires is there: a requirement
+;; not yet there is named, and fetched only when agreed to.
+(define (%package-came cx lines)
+  (define words (map split-whitespace lines))
+  (define (of kind)
+    (map cdr (filter (lambda (line) (equal? (car line) kind)) words)))
+  (define fetched
+    (%package-merge (if %package-waiting (car %package-waiting) (list)) (of "lock")))
+  (define status (%package-status))
+  (let loop ([needs (of "need")] [wanted (list)] [problems (list)])
+    (if (null? needs)
+        (cond
+          [(not (null? problems))
+           (set! %package-waiting #f)
+           (message! cx (string-append "Nothing installed: " (string-join (reverse problems) "; ")))]
+          [(null? wanted) (%package-lock-rows! cx fetched)]
+          [else
+           (set! %package-waiting (list fetched (reverse wanted)))
+           (message! cx
+                     (string-append
+                      "Nothing is installed yet: also needed is "
+                      (string-join (map (lambda (row)
+                                          (string-append (%package-row-name row)
+                                                         " (" (%package-row-url row) ")"))
+                                        (reverse wanted))
+                                   ", ")
+                      ". M-x package-continue fetches it."))])
+        (let* ([need (car needs)]
+               ;; Those just fetched or wanted count before those there are.
+               [found (%package-need need (append fetched wanted) status)])
+          (cond
+            [(string? found) (loop (cdr needs) wanted (cons found problems))]
+            [found (loop (cdr needs) (cons found wanted) problems)]
+            [else (loop (cdr needs) wanted problems)])))))
+
+(define-command "package-fetched" "packages"
+  "Write down the packages a fetch brought: what the task that fetches them runs."
+  "M-x p a c k a g e - f e t c h e d RET"
+  (lambda (cx)
+    (define lines (command-data cx))
+    (unless (null? lines)
+      (%package-came cx lines))))
+
+(define-command "package-install" "packages"
+  "Fetch a package from a Git repository and add it to packages.lock, after asking. Give its name and address, then if wanted a branch or tag. It is loaded as soon as it is fetched."
+  "M-x p a c k a g e - i n s t a l l RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [(not answer)
+       (prompt-text! cx "Install package (name address [branch or tag]): " "package-install" "")]
+      ;; An answer to the confirmation comes with the rows asked about.
+      [(not (null? (command-data cx))) (%package-answered cx answer)]
+      [else
+       (define words (split-whitespace answer))
+       (cond
+         [(or (< (length words) 2) (> (length words) 3))
+          (message! cx "Give a name and an address, then if wanted a branch or tag")]
+         [else
+          (define name (car words))
+          (define held (%package-named (%package-lock) name))
+          (if (and held (not (equal? (%package-row-url held) "-")))
+              (message! cx (string-append name " is in packages.lock already: see package-update"))
+              (begin
+                (set! %package-waiting #f)
+                (%package-confirm cx "package-install"
+                                  (list (list name "on" "-" (cadr words)
+                                              (if (= (length words) 3) (list-ref words 2) "-"))))))])])))
+
+(define-command "package-continue" "packages"
+  "Fetch what a package being installed requires, after asking, and then install them together."
+  "M-x p a c k a g e - c o n t i n u e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [answer (%package-answered cx answer)]
+      [%package-waiting (%package-confirm cx "package-continue" (cadr %package-waiting))]
+      [else (message! cx "No package waits for another")])))
+
+(define-command "package-sync" "packages"
+  "Fetch the commits packages.lock names that are not here, after asking, and pin the lines that name none: how another machine gets the same packages."
+  "M-x p a c k a g e - s y n c RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if answer
+        (%package-answered cx answer)
+        (let ([rows (map (lambda (row) (list (list-ref row 0) (list-ref row 1) (list-ref row 2)
+                                             (list-ref row 3) (list-ref row 4)))
+                         (filter (lambda (row)
+                                   (and (equal? (%package-row-state row) "on")
+                                        (not (equal? (%package-row-url row) "-"))
+                                        (equal? (list-ref row 5) "not installed")))
+                                 (%package-status)))])
+          (set! %package-waiting #f)
+          (if (null? rows)
+              (message! cx "Nothing to fetch: every package packages.lock names is here")
+              (%package-confirm cx "package-sync" rows))))))
+
+(define-command "package-update" "packages"
+  "Move a package, or all of them, to the newest commit of the branch or tag followed, after asking. package-rollback brings the old commits back."
+  "M-x p a c k a g e - u p d a t e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define rows
+      (filter (lambda (row) (not (equal? (%package-row-url row) "-"))) (%package-lock)))
+    (cond
+      [(not answer)
+       (if (null? rows)
+           (message! cx "No package has an address to update from")
+           (prompt! cx "Update package: " "package-update"
+                    (cons "all" (map %package-row-name rows))))]
+      [(not (null? (command-data cx))) (%package-answered cx answer)]
+      [else
+       (define chosen
+         (if (equal? answer "all")
+             rows
+             (filter (lambda (row) (equal? (%package-row-name row) answer)) rows)))
+       (set! %package-waiting #f)
+       (if (null? chosen)
+           (message! cx (string-append "No package to update is named " answer))
+           (%package-confirm cx "package-update"
+                             (map (lambda (row)
+                                    (list (%package-row-name row) (%package-row-state row) "-"
+                                          (%package-row-url row) (%package-row-track row)))
+                                  chosen)))])))
+
+;; The packages that are on and require the one of a name.
+(define (%package-needing name status)
+  (map %package-row-name
+       (filter (lambda (row)
+                 (and (equal? (%package-row-state row) "on")
+                      (member name (list-tail row 6))))
+               status)))
+
+(define-command "package-remove" "packages"
+  "Take a package out of packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. package-rollback brings it back."
+  "M-x p a c k a g e - r e m o v e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define held (%package-lock))
+    (cond
+      [(not answer)
+       (if (null? held)
+           (message! cx "packages.lock names no package")
+           (prompt! cx "Remove package: " "package-remove" (map %package-row-name held)))]
+      [(%package-busy? cx) #f]
+      [(not (%package-named held answer))
+       (message! cx (string-append "packages.lock names no package " answer))]
+      [else
+       (define needing (%package-needing answer (%package-status)))
+       (if (null? needing)
+           (begin
+             ;; Writing removes the checkouts no lockfile names, as those waiting.
+             (set! %package-waiting #f)
+             (%package-write-lock!
+              (filter (lambda (row) (not (equal? (%package-row-name row) answer))) held))
+             (message! cx (string-append "Removed " answer (%package-when)
+                                         (if (%package-safe?)
+                                             ""
+                                             "; its functions and settings stay until restart")
+                                         " (M-x package-rollback brings it back)")))
+           (message! cx (string-append answer " is needed by " (string-join needing ", "))))])))
+
+;; Turns a package on or off in the lockfile. One that comes with Vyne has no line
+;; there unless it is off.
+(define (%package-turn cx command state)
+  (define answer (prompt-answer cx))
+  (define there (%package-status))
+  (define (own? row)
+    (and (equal? (%package-row-url row) "-") (equal? (%package-row-commit row) "-")))
+  (cond
+    [(not answer)
+     (define others
+       (filter (lambda (row) (not (equal? (%package-row-state row) state))) there))
+     (if (null? others)
+         (message! cx (string-append "Every package is " state " already"))
+         (prompt! cx (string-append "Turn " state " package: ") command
+                  (map %package-row-name others)))]
+    [(%package-busy? cx) #f]
+    [(not (%package-named there answer))
+     (message! cx (string-append "There is no package " answer))]
+    ;; In safe start this is how a broken package is got past, whatever needs it.
+    [(and (equal? state "off")
+          (not (%package-safe?))
+          (not (null? (%package-needing answer there))))
+     (message! cx (string-append answer " is needed by "
+                                 (string-join (%package-needing answer there) ", ")))]
+    [else
+     (define row (%package-named there answer))
+     (define held
+       (filter (lambda (held) (not (equal? (%package-row-name held) answer))) (%package-lock)))
+     (define line (%package-with-state (list answer state (list-ref row 2) (list-ref row 3)
+                                             (list-ref row 4))
+                                       state))
+     (set! %package-waiting #f)
+     (%package-write-lock!
+      (if (and (equal? state "on") (own? row)) held (append held (list line))))
+     (message! cx (string-append answer " is " state (%package-when)
+                                 (if (and (equal? state "off") (not (%package-safe?)))
+                                     "; its functions and settings stay until restart"
+                                     "")))]))
+
+(define-command "package-disable" "packages"
+  "Turn a package off in packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. Works in safe start, to get past a broken package."
+  "M-x p a c k a g e - d i s a b l e RET"
+  (lambda (cx) (%package-turn cx "package-disable" "off")))
+
+(define-command "package-enable" "packages"
+  "Turn a package on again, and load it."
+  "M-x p a c k a g e - e n a b l e RET"
+  (lambda (cx) (%package-turn cx "package-enable" "on")))
+
+(define-command "package-rollback" "packages"
+  "Put packages.lock back as it was before the last change to it. Doing it again redoes the change."
+  "M-x p a c k a g e - r o l l b a c k RET"
+  (lambda (cx)
+    (cond
+      [(%package-busy? cx) #f]
+      [(%package-rollback!)
+       (set! %package-waiting #f)
+       (message! cx (string-append "packages.lock is as it was before its last change"
+                                  (%package-when)))]
+      [else (message! cx "There is nothing to roll back")])))
+
+(define-command "package-list" "packages"
+  "Show every package: whether it is on, its commit, how it stands and where it is from."
+  "M-x p a c k a g e - l i s t RET"
+  (lambda (cx)
+    (define loaded (%packages-loaded))
+    (define lines
+      (map (lambda (row)
+             (define name (%package-row-name row))
+             (string-join (list name
+                                (%package-row-state row)
+                                (%package-short (%package-row-commit row))
+                                (list-ref row 5)
+                                (if (member name loaded) "loaded" "not loaded")
+                                (%package-row-url row))
+                          "  "))
+           (%package-status)))
+    (set-buffer-text!
+     cx %package-buffer
+     (string-append (if (%package-safe?) "Safe start: no package is loaded.\n\n" "")
+                    (if (null? lines)
+                        "No packages.\n"
+                        (string-append (string-join lines "\n") "\n"))))
+    (display-buffer cx %package-buffer)))
+
+(%document! "loaded-packages"
+            "packages"
+            ""
+            "Return the names of the packages loaded, those that come with Vyne among them."
+            "(loaded-packages)")
+
+(define (loaded-packages)
+  (%packages-loaded))

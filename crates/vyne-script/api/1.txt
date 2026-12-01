@@ -362,6 +362,16 @@ command next-line
 command next-popup
 command next-syntax-capture
 command other-window
+command package-continue
+command package-disable
+command package-enable
+command package-fetched
+command package-install
+command package-list
+command package-remove
+command package-rollback
+command package-sync
+command package-update
 command previous-buffer
 command previous-change
 command previous-class
@@ -662,6 +672,7 @@ function (list-directory path)
 function (listing-entries number)
 function (listing-entry number index)
 function (load-grammar! name library queries . symbol)
+function (loaded-packages)
 function (major-mode cx)
 function (mark cx)
 function (mark-active? cx)

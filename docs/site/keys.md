@@ -527,6 +527,23 @@ See [Git](git.md).
 | `compile-goto-error` | `RET` | Go to the place named on this line of *compilation*, or on the first line after it that names one, in another window. |
 | `compilation-mode` |  | Show this buffer as the output of a command, with its errors to go to. |
 
+## Packages
+
+See [packages](packages.md).
+
+| Command | Keys | Does |
+|---|---|---|
+| `package-continue` |  | Fetch what a package being installed requires, after asking, and then install them together. |
+| `package-disable` |  | Turn a package off in packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. Works in safe start, to get past a broken package. |
+| `package-enable` |  | Turn a package on again, and load it. |
+| `package-fetched` |  | Write down the packages a fetch brought: what the task that fetches them runs. |
+| `package-install` |  | Fetch a package from a Git repository and add it to packages.lock, after asking. Give its name and address, then if wanted a branch or tag. It is loaded as soon as it is fetched. |
+| `package-list` |  | Show every package: whether it is on, its commit, how it stands and where it is from. |
+| `package-remove` |  | Take a package out of packages.lock, unless one that is on requires it, and take back its commands, keys and hooks at once; its functions and settings stay until Vyne restarts. package-rollback brings it back. |
+| `package-rollback` |  | Put packages.lock back as it was before the last change to it. Doing it again redoes the change. |
+| `package-sync` |  | Fetch the commits packages.lock names that are not here, after asking, and pin the lines that name none: how another machine gets the same packages. |
+| `package-update` |  | Move a package, or all of them, to the newest commit of the branch or tag followed, after asking. package-rollback brings the old commits back. |
+
 ## Evil
 
 These work while [Vim's way of editing](evil.md) is on, each in the states that page

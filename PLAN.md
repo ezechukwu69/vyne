@@ -1508,12 +1508,22 @@ file outside any repository shows none.
 **Risk:** packages run arbitrary code, and publishing them freezes the Scheme API
 earlier than is comfortable.
 
-- [ ] Fetch packages from source control; manifest and lockfile pinned to commits
-- [ ] Install, update, remove, rollback
-- [ ] Dependency resolution, load order, API version compatibility check
-- [ ] Clear warning that packages run arbitrary code
-- [ ] Evil, which comes with Vyne until then (M29), turned into a package (asked for by
-      the owner on 2026-11-30)
+- [x] Fetch packages from source control; manifest and lockfile pinned to commits
+      (done 2026-12-01: [packages](docs/site/packages.md) from Git, named in
+      `packages.lock` beside the init file, their files in the shared data directory
+      (`~/.local/share/vyne`); [decision 0029](docs/decisions/0029-packages.md);
+      tested with local repositories, not over a network)
+- [x] Install, update, remove, rollback (done 2026-12-01: `M-x package-install` and
+      the others, with sync, disable, enable and list; each takes effect at once,
+      though a package's functions, settings, modes and faces stay until a restart)
+- [x] Dependency resolution, load order, API version compatibility check (done
+      2026-12-01: requirements by name, one commit of each and no version ranges; each
+      new one is named and agreed to before it is fetched)
+- [x] Clear warning that packages run arbitrary code (done 2026-12-01: asked before
+      anything is fetched, with "no" first; not yet seen in a window)
+- [x] Evil, which comes with Vyne until then (M29), turned into a package (asked for by
+      the owner on 2026-11-30) (done 2026-12-01: still compiled into Vyne and on unless
+      `packages.lock` turns it off, as it has no repository of its own)
 
 **Done when:** a lockfile reproduces the same setup on a clean machine, and a broken
 package can be disabled from a safe start mode.

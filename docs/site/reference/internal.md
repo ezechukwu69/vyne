@@ -2503,6 +2503,174 @@ Example:
 (%ordered (list "%b" "a"))
 ```
 
+## `%package-fetch!`
+
+```scheme
+(%package-fetch! name address track commit)
+```
+
+Fetch a package into the store: the commit given, else the newest of the branch or tag, else of the default branch, with - for none of either. Return the commit followed by each requirement as a name, an address and a branch. Nothing of the package is run. It can take minutes: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (%package-fetch! "words" "https://example.com/words.git" "-" "-"))
+```
+
+## `%package-loading!`
+
+```scheme
+(%package-loading! name)
+```
+
+Say which package's file is being loaded, so that what it adds with define-command and add-hook! is noted, or #f for none.
+
+Example:
+
+```scheme
+(%package-loading! #f)
+```
+
+## `%package-lock`
+
+```scheme
+(%package-lock)
+```
+
+Return the lines of packages.lock, each as a list of the name, on or off, the commit, the address and the branch or tag followed, with - for none. Empty where no packages are kept.
+
+Example:
+
+```scheme
+(%package-lock)
+```
+
+## `%package-needing`
+
+```scheme
+(%package-needing name status)
+```
+
+Return the names of the packages that are on and require the one of a name, given what %package-status returns.
+
+Example:
+
+```scheme
+(%package-needing "words" (%package-status))
+```
+
+## `%package-note!`
+
+```scheme
+(%package-note! undo)
+```
+
+While a package loads, keep a procedure of no arguments that takes back something it added. Otherwise do nothing.
+
+Example:
+
+```scheme
+(%package-note! (lambda () #f))
+```
+
+## `%package-rollback!`
+
+```scheme
+(%package-rollback!)
+```
+
+Put packages.lock back as it was before its last change and keep what it held. Return #f if there is nothing to go back to.
+
+Example:
+
+```scheme
+(lambda () (%package-rollback!))
+```
+
+## `%package-safe?`
+
+```scheme
+(%package-safe?)
+```
+
+Return whether this is a safe start, in which no package is loaded.
+
+Example:
+
+```scheme
+(%package-safe?)
+```
+
+## `%package-status`
+
+```scheme
+(%package-status)
+```
+
+As %package-lock, with the packages that come with Vyne, and for each also how it stands and then the names it requires.
+
+Example:
+
+```scheme
+(%package-status)
+```
+
+## `%package-take-back!`
+
+```scheme
+(%package-take-back! name)
+```
+
+Take back the commands and hooks the package of a name added, the latest first.
+
+Example:
+
+```scheme
+(%package-take-back! "words")
+```
+
+## `%package-when`
+
+```scheme
+(%package-when)
+```
+
+Return what to say of when a change to packages.lock takes effect: nothing, or in safe start that it is at the next normal start.
+
+Example:
+
+```scheme
+(%package-when)
+```
+
+## `%package-write-lock!`
+
+```scheme
+(%package-write-lock! rows)
+```
+
+Write packages.lock to hold the rows given, each as %package-lock returns them, keeping what it held for %package-rollback!, and remove the checkouts neither names. Writing what it holds already changes nothing.
+
+Example:
+
+```scheme
+(lambda () (%package-write-lock! (%package-lock)))
+```
+
+## `%packages-loaded`
+
+```scheme
+(%packages-loaded)
+```
+
+Return the names of the packages loaded: see loaded-packages.
+
+Example:
+
+```scheme
+(%packages-loaded)
+```
+
 ## `%padded`
 
 ```scheme

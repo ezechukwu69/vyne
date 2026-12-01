@@ -107,8 +107,8 @@ Keys are in GPUI's notation and go through its key dispatch. They do not pass th
 macOS, so the system's translation of a physical key, and the input method, are not checked
 this way. A simulated shifted digit or symbol types the unshifted one. Give `--socket` a
 path of its own, so that a test does not reach a server in use, and set `VYNE_CONFIG_DIR`
-and `VYNE_STATE_DIR` to scratch directories, so that it neither reads your init file nor
-keeps recovery copies among yours; the path must be under about
+`VYNE_STATE_DIR` and `VYNE_DATA_DIR` to scratch directories, so that it neither reads
+your init file or packages nor keeps recovery copies among yours; the path must be under about
 100 bytes. The server it starts quits when the window does.
 
 CI builds and lints the macOS client without `capture`, so check that feature by hand after

@@ -1,7 +1,7 @@
 //! The core thread, which alone holds the editor, and the connections to it.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::net::Shutdown;
@@ -23,8 +23,8 @@ use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
     ServerMessage, TAB_LINE, VERSION, View, read_frame, write_frame,
 };
-use vyne_script::Runtime;
 use vyne_script::repository::{self, Stamp};
+use vyne_script::{JobId, Packages, Runtime};
 
 use crate::files::{Cancel, DirectoryStamp, FileStore, LocalFiles};
 use crate::history;
@@ -83,6 +83,9 @@ pub struct Options {
     /// What goes wrong with it is told to each session, and the server starts all
     /// the same.
     pub init: Option<PathBuf>,
+    /// The packages, loaded before the init file. Without it only those that come
+    /// with Vyne are.
+    pub packages: Option<Packages>,
     /// The user's home directory, which `~` stands for in a file prompt. Without it
     /// `~` is only itself.
     pub home: Option<PathBuf>,
@@ -118,6 +121,7 @@ impl Default for Options {
             writers: 2,
             scheme: None,
             init: None,
+            packages: None,
             home: None,
             recovery: None,
             history: None,
@@ -333,11 +337,75 @@ const INIT_LIMIT: Duration = Duration::from_secs(10);
 /// How long a stopped init file has to end.
 const STOP_LIMIT: Duration = Duration::from_secs(2);
 
+/// What went wrong, on one line.
+fn one_line(why: &str) -> String {
+    let why = why.lines().map(str::trim).filter(|line| !line.is_empty());
+    why.collect::<Vec<_>>().join(" ")
+}
+
+/// Waits for code given to the runtime before any client is served, and stops it if
+/// it takes too long.
+fn finished(
+    runtime: &Runtime,
+    job: JobId,
+    evaluated: &mpsc::Receiver<Result<(), String>>,
+) -> Result<(), String> {
+    evaluated.recv_timeout(INIT_LIMIT).unwrap_or_else(|_| {
+        runtime.stop(job);
+        // Code that cannot be stopped is not waited for either.
+        let _ = evaluated.recv_timeout(STOP_LIMIT);
+        Err("it took too long and was stopped".to_owned())
+    })
+}
+
+/// Loads the packages the lockfile names, each after those it requires, and says what
+/// went wrong, if anything. One that fails keeps back only those that require it.
+fn load_packages(runtime: &mut Runtime, packages: &Packages) -> Option<String> {
+    if packages.safe {
+        return Some(
+            "safe start: no packages and no init file were loaded. M-x package-disable turns \
+             a package off for the next start"
+                .to_owned(),
+        );
+    }
+    let plan = vyne_script::plan(packages);
+    let mut problems = plan.problems;
+    let mut failed = BTreeSet::new();
+    for load in plan.load {
+        if let Some(needed) = load.requires.iter().find(|needed| failed.contains(*needed)) {
+            problems.push(format!(
+                "{} was not loaded: it needs {needed}, which failed",
+                load.name
+            ));
+            failed.insert(load.name);
+            continue;
+        }
+        let (done, evaluated) = mpsc::channel();
+        let job = runtime.evaluate_package(&load.name, &load.entry, load.code, move |result| {
+            let _ = done.send(result);
+        });
+        if let Err(why) = finished(runtime, job, &evaluated) {
+            problems.push(format!(
+                "{} failed to load: {} (M-x package-disable turns it off)",
+                load.name,
+                one_line(&why)
+            ));
+            failed.insert(load.name);
+        }
+    }
+    if !plan.missing.is_empty() {
+        problems.push(format!(
+            "packages.lock names packages not installed here: {}. M-x package-sync fetches them",
+            plan.missing.join(", ")
+        ));
+    }
+    (!problems.is_empty()).then(|| problems.join("; "))
+}
+
 /// Evaluates the init file, if there is one, and says what went wrong, if anything.
 fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
     let failed = |why: &str| {
-        let why = why.lines().map(str::trim).filter(|line| !line.is_empty());
-        let why = why.collect::<Vec<_>>().join(" ");
+        let why = one_line(why);
         // What went wrong first, since a long path may not all be in sight.
         Some(format!("init file failed: {why} ({})", path.display()))
     };
@@ -350,15 +418,7 @@ fn load_init(runtime: &mut Runtime, path: &Path) -> Option<String> {
     let job = runtime.evaluate_file(path, code, move |result| {
         let _ = done.send(result);
     });
-    let result = match evaluated.recv_timeout(INIT_LIMIT) {
-        Ok(result) => result,
-        Err(_) => {
-            runtime.stop(job);
-            // Code that cannot be stopped is not waited for either.
-            let _ = evaluated.recv_timeout(STOP_LIMIT);
-            return failed("it took too long and was stopped");
-        }
-    };
+    let result = finished(runtime, job, &evaluated);
     result.err().and_then(|error| failed(&error))
 }
 
@@ -372,9 +432,13 @@ impl Server {
     pub fn start(mut options: Options) -> io::Result<Self> {
         let (inputs, receiver) = mpsc::channel();
         let report = inputs.clone();
-        let mut runtime = Runtime::spawn(move |event| {
-            let _ = report.send(Input::Event(event));
-        })?;
+        let mut runtime = Runtime::spawn_with_packages(
+            options.packages.clone(),
+            |_| {},
+            move |event| {
+                let _ = report.send(Input::Event(event));
+            },
+        )?;
         if let Some(code) = options.scheme.take() {
             let (done, evaluated) = mpsc::channel();
             runtime.evaluate(code, move |result| {
@@ -385,7 +449,17 @@ impl Server {
                 .map_err(io::Error::other)?
                 .map_err(io::Error::other)?;
         }
-        if let Some(path) = options.init.take()
+        if let Some(packages) = &options.packages
+            && let Some(text) = load_packages(&mut runtime, packages)
+        {
+            eprintln!("vyne: {text}");
+            let _ = inputs.send(Input::Event(Event::Notice { text }));
+        }
+        let safe = options
+            .packages
+            .as_ref()
+            .is_some_and(|packages| packages.safe);
+        if let Some(path) = options.init.take().filter(|_| !safe)
             && let Some(problem) = load_init(&mut runtime, &path)
         {
             eprintln!("vyne: {problem}");

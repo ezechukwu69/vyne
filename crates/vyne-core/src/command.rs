@@ -126,6 +126,13 @@ impl Registry {
         Ok(())
     }
 
+    /// Forgets the command of a name, if there is one.
+    pub(crate) fn remove(&mut self, name: &str) {
+        self.searching.remove(name);
+        self.completing.remove(name);
+        self.commands.remove(name);
+    }
+
     /// Whether running the command leaves a search under way.
     pub(crate) fn searching(&self, name: &str) -> bool {
         self.searching.contains(name)

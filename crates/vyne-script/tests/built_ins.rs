@@ -247,6 +247,13 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             // The examples run in a buffer that is in no repository.
             "Git says nothing of this buffer",
             "No change at the cursor",
+            // The examples run in a server that keeps no packages.
+            "Nothing to fetch",
+            "No package waits for another",
+            "No package has an address to update from",
+            "packages.lock names no package",
+            "Every package is ",
+            "There is nothing to roll back",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {

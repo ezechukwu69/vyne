@@ -53,6 +53,9 @@ VYNE_NO_INIT=1 vyne-gui
 
 The variable matters to the program that starts the server, so stop a running one first.
 
+To start with no [package](packages.md#when-a-package-is-broken) either, set `VYNE_SAFE`
+instead.
+
 ## Trying code while Vyne runs
 
 [Changing Vyne while it runs](live.md) walks through this with examples.

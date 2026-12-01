@@ -8,7 +8,7 @@ Vim's keys over Vyne's editor. What it does for the user is in
 
 | Part | Holds |
 |---|---|
-| `vyne-script/src/evil.scm` | The states, motions, operators, text objects, registers, macros and keys |
+| `vyne-script/packages/evil/evil.scm` | The states, motions, operators, text objects, registers, macros and keys |
 | `vyne-core/src/vim.rs` | Where words begin and end, which brackets hold a place, and `:s`'s replacing |
 | `vyne-core/src/editor.rs` | The keys typed lately, keys fed by a script, one key read, typing turned off, undo held |
 | `vyne-server/tests/evil.rs` | A script of keys with the text and cursor they leave |

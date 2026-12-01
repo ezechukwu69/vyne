@@ -25,7 +25,7 @@ const LARGE: &[u8] = b"version https://git-lfs.github.com/spec/";
 pub type Stamp = Option<(SystemTime, u64)>;
 
 /// Git in a directory, set to run nothing but itself and to fetch nothing.
-fn git(directory: &Path) -> Command {
+pub(crate) fn git(directory: &Path) -> Command {
     let mut git = Command::new("git");
     git.arg("-C").arg(directory);
     // Without the lock the index is not written, which would run a hook.
@@ -63,20 +63,42 @@ fn ask(directory: &Path, arguments: &[&str], most: usize) -> Option<Vec<u8>> {
     answer(question, most, PATIENCE)
 }
 
-fn answer(mut question: Command, most: usize, patience: Duration) -> Option<Vec<u8>> {
-    let mut child = question
+fn answer(question: Command, most: usize, patience: Duration) -> Option<Vec<u8>> {
+    run(question, most, patience).ok()
+}
+
+/// What a command prints, or why there is none: it fails, takes too long, cannot be
+/// run or prints more than `most` bytes.
+pub(crate) fn run(
+    mut command: Command,
+    most: usize,
+    patience: Duration,
+) -> Result<Vec<u8>, String> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
-    let output = child.stdout.take()?;
+        .map_err(|error| format!("cannot run Git: {error}"))?;
+    let output = child.stdout.take().ok_or("Git has no output")?;
+    let mut errors = child.stderr.take().ok_or("Git has no output")?;
     // Read as it comes, or Git would wait for room. Past the limit the pipe is
     // closed, which ends it.
     let reader = thread::spawn(move || {
         let mut said = Vec::new();
         let read = output.take(most as u64 + 1).read_to_end(&mut said);
         read.ok().map(|_| said)
+    });
+    // All of it is read, and the end kept, which says why.
+    let complaints = thread::spawn(move || {
+        let mut kept = Vec::new();
+        let mut chunk = [0; 4096];
+        while let Ok(read @ 1..) = errors.read(&mut chunk) {
+            kept.extend_from_slice(&chunk[..read]);
+            let spare = kept.len().saturating_sub(chunk.len());
+            kept.drain(..spare);
+        }
+        String::from_utf8_lossy(&kept).into_owned()
     });
     let until = Instant::now() + patience;
     let mut pause = Duration::from_micros(200);
@@ -87,15 +109,29 @@ fn answer(mut question: Command, most: usize, patience: Duration) -> Option<Vec<
             Ok(None) | Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                // Whatever it started may hold the pipe open.
-                return None;
+                // Whatever it started may hold the pipes open.
+                return Err("Git took too long and was stopped".to_owned());
             }
         }
         thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(10));
     };
-    let said = reader.join().ok()??;
-    (succeeded && said.len() <= most).then_some(said)
+    let said = reader
+        .join()
+        .ok()
+        .flatten()
+        .ok_or("Git's output was lost")?;
+    if said.len() > most {
+        return Err("Git printed too much".to_owned());
+    }
+    if !succeeded {
+        let complaints = complaints.join().unwrap_or_default();
+        let lines = complaints.lines().map(str::trim);
+        let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+        let last = &lines[lines.len().saturating_sub(3)..];
+        return Err(format!("Git failed: {}", last.join(" ")));
+    }
+    Ok(said)
 }
 
 /// What a question prints, without the break at its end.

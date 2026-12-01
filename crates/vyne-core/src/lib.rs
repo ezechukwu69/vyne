@@ -69,8 +69,8 @@ pub use editor::{
 pub use editor::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 pub use editorconfig::{editorconfig, editorconfig_root};
 pub use file::{
-    DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, size_text,
-    state_directory,
+    DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
+    size_text, state_directory,
 };
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};

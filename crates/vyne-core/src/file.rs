@@ -123,15 +123,26 @@ pub fn age_text(since: Duration) -> String {
 /// Where Vyne keeps what is its own to keep: `VYNE_STATE_DIR`, else `vyne` under
 /// `XDG_STATE_HOME`, else under the home directory. `None` without any.
 pub fn state_directory() -> Option<PathBuf> {
+    own_directory("VYNE_STATE_DIR", "XDG_STATE_HOME", ".local/state/vyne")
+}
+
+/// Where Vyne keeps what it fetches for the user, such as packages: `VYNE_DATA_DIR`,
+/// else `vyne` under `XDG_DATA_HOME`, else under the home directory. `None` without
+/// any.
+pub fn data_directory() -> Option<PathBuf> {
+    own_directory("VYNE_DATA_DIR", "XDG_DATA_HOME", ".local/share/vyne")
+}
+
+fn own_directory(own: &str, shared: &str, under_home: &str) -> Option<PathBuf> {
     // A relative path would depend on where the program happened to be started.
     let set = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    set("VYNE_STATE_DIR")
-        .or_else(|| Some(set("XDG_STATE_HOME")?.join("vyne")))
-        .or_else(|| Some(set("HOME")?.join(".local/state/vyne")))
+    set(own)
+        .or_else(|| Some(set(shared)?.join("vyne")))
+        .or_else(|| Some(set("HOME")?.join(under_home)))
 }
 
 #[cfg(test)]

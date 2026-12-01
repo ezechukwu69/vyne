@@ -8,6 +8,8 @@ mod directories;
 mod documentation;
 mod helpers;
 mod host;
+mod loading;
+mod packages;
 mod projects;
 mod redefine;
 pub mod repository;
@@ -19,6 +21,7 @@ mod tasks;
 
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
+pub use packages::{API_VERSION, Load, Packages, Plan, plan};
 pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;

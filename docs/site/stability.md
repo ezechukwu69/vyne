@@ -32,6 +32,9 @@ version number, and is noted on this page.
 - The names of Vyne's own buffers, such as `*help*`. Where you can, tell buffers apart by
   mode.
 
+A [package](packages.md#writing-a-package) says which version it is written for, and is
+loaded only by a Vyne with that one.
+
 ## Changes
 
 None: version 1 is the first.

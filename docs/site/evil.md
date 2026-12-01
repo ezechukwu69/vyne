@@ -6,6 +6,9 @@ and you can go from one to the other while Vyne runs.
 
 ## Turning it on and off
 
+Evil comes with Vyne as a [package](packages.md). `M-x package-disable` leaves it out
+altogether, at once; as it is, it is there and off.
+
 `M-x evil-mode` turns Evil on in every buffer, or off again. To start with it on, put
 this in your [init file](configuration.md#the-init-file):
 

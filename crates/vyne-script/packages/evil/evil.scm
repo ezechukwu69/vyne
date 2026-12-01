@@ -1,4 +1,5 @@
-;; Evil: Vim's way of editing, beside Emacs's. It comes with Vyne until packages do.
+;; Evil: Vim's way of editing, beside Emacs's. It is a package that comes with Vyne
+;; (docs/site/packages.md).
 ;; All of it is Scheme over the public functions; word motions, bracket pairs and the
 ;; replaying of keys are Rust's (docs/features/evil.md).
 ;;
@@ -1527,27 +1528,37 @@
         (run-command! cx "dired-revert")
         (message! cx "Nothing to read again here"))))
 
+;; Gives every buffer the state it should have, or takes Vim's states from them all.
+(define (%evil-everywhere cx on)
+  (set! %evil-pending #f)
+  (set! %evil-then #f)
+  (set! %evil-inserting #f)
+  (join-undo! cx #f)
+  (for-each
+   (lambda (name)
+     (define buffer (buffer-id cx name))
+     (cond
+       [on
+        (define state (%evil-initial (buffer-major-mode cx buffer)))
+        (when state (set-minor-mode-of! cx buffer state #t))]
+       [else
+        (for-each (lambda (state) (set-minor-mode-of! cx buffer state #f)) %evil-states)]))
+   (buffer-names cx)))
+
 (define-command "evil-mode" "evil"
   "Turn Vim's way of editing on everywhere, or off again for Emacs's keys."
   "M-x e v i l - m o d e RET"
   (lambda (cx)
     (define on (not (setting 'evil)))
     (set-setting! 'evil on)
-    (set! %evil-pending #f)
-    (set! %evil-then #f)
-    (set! %evil-inserting #f)
-    (join-undo! cx #f)
-    (for-each
-     (lambda (name)
-       (define buffer (buffer-id cx name))
-       (cond
-         [on
-          (define state (%evil-initial (buffer-major-mode cx buffer)))
-          (when state (set-minor-mode-of! cx buffer state #t))]
-         [else
-          (for-each (lambda (state) (set-minor-mode-of! cx buffer state #f)) %evil-states)]))
-     (buffer-names cx))
+    (%evil-everywhere cx on)
     (message! cx (if on "Evil on" "Evil off"))))
+
+;; Enabled or disabled while Vyne runs, Evil takes effect in the buffers there are.
+(add-hook! 'evil-load-hook "evil"
+           (lambda (cx) (when (setting 'evil) (%evil-everywhere cx #t))))
+(add-hook! 'evil-unload-hook "evil"
+           (lambda (cx) (%evil-everywhere cx #f)))
 
 ;;; More motions
 

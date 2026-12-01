@@ -1,0 +1,4 @@
+name evil
+api 1
+load evil.scm
+description Vim's way of editing, beside Emacs's.

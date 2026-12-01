@@ -12,6 +12,9 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use vyne_core::data_directory;
+use vyne_script::Packages;
+
 use crate::history::{default_defaults_file, default_history_file};
 use crate::recovery::{Recovery, default_recovery_directory};
 use crate::server::{Options, Server};
@@ -54,7 +57,9 @@ pub fn serve(socket: &Path) -> io::Result<()> {
         // The server on the usual socket alone, so that a second one does not write
         // over what it keeps.
         workspaces: default_workspaces_file().filter(|_| socket == default_socket()),
-        init: init_file(),
+        // Safe start loads nothing of the user's.
+        init: init_file().filter(|_| !safe_start()),
+        packages: packages(),
         home: directory("HOME"),
         quit_when_alone: true,
         // So that whoever comes next starts a server instead of finding this one.
@@ -86,13 +91,37 @@ fn directory(variable: &str) -> Option<PathBuf> {
 /// `XDG_CONFIG_HOME`, else under `~/.config`. None if `VYNE_NO_INIT` is set to
 /// anything, the way to start when the file leaves the editor unusable.
 fn init_file() -> Option<PathBuf> {
-    if env::var_os("VYNE_NO_INIT").is_some_and(|value| !value.is_empty()) {
+    if set("VYNE_NO_INIT") {
         return None;
     }
-    let config = directory("VYNE_CONFIG_DIR")
+    Some(config_directory()?.join("init.scm"))
+}
+
+/// Where the user's own files for Vyne are.
+fn config_directory() -> Option<PathBuf> {
+    directory("VYNE_CONFIG_DIR")
         .or_else(|| Some(directory("XDG_CONFIG_HOME")?.join("vyne")))
-        .or_else(|| Some(directory("HOME")?.join(".config/vyne")))?;
-    Some(config.join("init.scm"))
+        .or_else(|| Some(directory("HOME")?.join(".config/vyne")))
+}
+
+/// Whether a variable is set to anything.
+fn set(variable: &str) -> bool {
+    env::var_os(variable).is_some_and(|value| !value.is_empty())
+}
+
+/// Whether nothing of the user's is to be loaded, packages nor init file, the way to
+/// start when a package leaves the editor unusable.
+fn safe_start() -> bool {
+    set("VYNE_SAFE")
+}
+
+/// The lockfile beside the init file, and the store among the user's data.
+fn packages() -> Option<Packages> {
+    Some(Packages {
+        lock: config_directory()?.join("packages.lock"),
+        store: data_directory()?.join("packages"),
+        safe: safe_start(),
+    })
 }
 
 /// What a first init file holds: the basic settings at their defaults.
@@ -126,6 +155,13 @@ fn write_starter(path: &Path) -> io::Result<bool> {
 pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, String> {
     let failed = |what: &str, error: io::Error| format!("{what}: {error}");
     match connect(socket) {
+        Ok(_) if safe_start() => {
+            return Err(
+                "a server is already running, with your packages loaded: run `vyne stop` \
+                 first (--force loses unsaved changes), then start again with VYNE_SAFE set"
+                    .to_owned(),
+            );
+        }
         Ok(stream) => return Ok(stream),
         Err(error)
             if matches!(

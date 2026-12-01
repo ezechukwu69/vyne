@@ -508,6 +508,10 @@ pub enum Event {
     Define {
         definitions: Vec<Definition>,
     },
+    /// A script takes back the commands of these names.
+    Undefine {
+        names: Vec<String>,
+    },
     /// A script declares modes, what files get them and the hooks it runs.
     DeclareModes {
         changes: Vec<ModeChange>,
@@ -2561,6 +2565,11 @@ impl Editor {
                     for session in sessions {
                         self.arrange(session);
                     }
+                }
+            }
+            Event::Undefine { names } => {
+                for name in names {
+                    self.registry.remove(&name);
                 }
             }
             Event::Bind { bindings } => {

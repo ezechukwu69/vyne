@@ -56,6 +56,25 @@
   (set! %dired-wanting (hash-remove %dired-wanting (%session cx)))
   wanted)
 
+;; The package whose file is being loaded, or #f, and for each package what takes
+;; back the commands and hooks it added, the latest first. Rust says which package
+;; loads, and asks for it to be taken back (loading.rs).
+(define %loading-package #f)
+(define %package-undos (hash))
+
+(define (%package-loading! name)
+  (set! %loading-package name))
+
+(define (%package-note! undo)
+  (when %loading-package
+    (set! %package-undos
+          (hash-insert %package-undos %loading-package
+                       (cons undo (or (hash-try-get %package-undos %loading-package) (list)))))))
+
+(define (%package-take-back! name)
+  (for-each (lambda (undo) (undo)) (or (hash-try-get %package-undos name) (list)))
+  (set! %package-undos (hash-remove %package-undos name)))
+
 ;; Command names to their procedures.
 (define %commands (hash))
 
@@ -81,9 +100,18 @@
 
 (define (define-command name category description example procedure)
   (if (function? procedure)
-      (begin
+      (let* ([key (%name name)]
+             [before (hash-try-get %commands key)])
         (%declare-command! name category description example)
-        (set! %commands (hash-insert %commands (%name name) procedure))
+        (%package-note!
+         (lambda ()
+           ;; One defined again since is left as it is.
+           (when (equal? (hash-try-get %commands key) procedure)
+             (set! %commands
+                   (if before
+                       (hash-insert %commands key before)
+                       (hash-remove %commands key))))))
+        (set! %commands (hash-insert %commands key procedure))
         (%command (%name name)))
       (error "define-command needs a procedure for" name)))
 
@@ -324,6 +352,7 @@
   (if (function? procedure)
       (begin
         (%declare-hook! hook)
+        (%package-note! (lambda () (remove-hook! hook name)))
         (set! %hooks
               (hash-insert %hooks (%name hook)
                            (append (%hooked-but hook name)

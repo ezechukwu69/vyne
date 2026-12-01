@@ -21,6 +21,7 @@ development: it can be tried, but is not ready for daily work.
 - [The explorer](explorer.md): a folder as a tree at the side
 - [Scheme](scheme.md): how commands are written
 - [Configuring Vyne](configuration.md): the init file, trying code live, and fonts
+- [Packages](packages.md): installing Scheme shared from Git, and safe start
 - [Changing Vyne while it runs](live.md): running Scheme to change the editor
 - [What can follow a key](which-key.md): the list shown after a prefix such as `C-x`
 - [Modes and hooks](modes.md): keys and behaviour for one kind of buffer

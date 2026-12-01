@@ -28,7 +28,8 @@ api     List everything Scheme can use and configure, for AI agents and other pr
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
 XDG_RUNTIME_DIR or the temporary directory. Copies of unsaved text, saved menu
 defaults, and the history if it is saved, are kept under VYNE_STATE_DIR, or
-XDG_STATE_HOME, or ~/.local/state/vyne.";
+XDG_STATE_HOME, or ~/.local/state/vyne. Packages are kept under VYNE_DATA_DIR, or
+XDG_DATA_HOME, or ~/.local/share/vyne.";
 
 /// How long a server has to stop.
 const PATIENCE: Duration = Duration::from_secs(60);

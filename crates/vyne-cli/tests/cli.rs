@@ -28,6 +28,11 @@ fn spawn(command: &mut Command) -> Child {
         let state = format!("vyne-c-{}-state", std::process::id());
         command.env("VYNE_STATE_DIR", std::env::temp_dir().join(state));
     }
+    // Nor load the user's packages.
+    if command.get_envs().all(|(name, _)| name != "VYNE_DATA_DIR") {
+        let data = format!("vyne-c-{}-data", std::process::id());
+        command.env("VYNE_DATA_DIR", std::env::temp_dir().join(data));
+    }
     let _one = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     command
         .stdin(Stdio::piped())
