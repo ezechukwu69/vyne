@@ -17,6 +17,7 @@ pub mod menu;
 pub mod model;
 mod render;
 pub mod status;
+pub mod surface;
 
 pub use frame::{
     CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine,

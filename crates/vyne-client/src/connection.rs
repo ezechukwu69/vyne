@@ -31,6 +31,8 @@ pub fn capabilities() -> Capabilities {
         elements: vec![SPLIT.to_owned(), FLOAT.to_owned(), TAB_LINE.to_owned()],
         style: true,
         clipboard: true,
+        // The surfaces plugins make: see `crate::surface`.
+        versions: std::collections::BTreeMap::from([("surface".to_owned(), 1)]),
         ..Capabilities::default()
     }
 }

@@ -63,6 +63,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let drawing = Drawing {
         dark,
         theme_background: options.theme_background,
+        canvas: crate::canvas::Mode::detect(&|name| std::env::var(name).ok()),
     };
     let mut screen = Screen::new(io::stdout(), depth, drawing, shared, send);
     let mut frontend = Frontend::new(connection);

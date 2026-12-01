@@ -17,8 +17,10 @@ use vyne_client::{
     Clipboard, Event, Float, Frame, Frontend, Pane, Panes, PromptPanel, Renderer, Space,
     StatusLine, TabLine, TextArea,
 };
+use vyne_client::surface::{self, Border, Paint};
 use vyne_protocol::{Menu, Popup};
 
+use crate::canvas::{self, Image, Mode};
 use crate::colour::Depth;
 use crate::grid::{Cursor, Grid, Style};
 use crate::mouse::{Action, Hits, Rect, Shared};
@@ -35,6 +37,8 @@ pub struct Options {
     /// Whether to paint the theme's background. By default the terminal's own shows,
     /// with whatever transparency it has.
     pub theme_background: bool,
+    /// How a canvas is drawn: see [`crate::canvas`].
+    pub canvas: Mode,
 }
 
 /// A frame, drawn.
@@ -47,6 +51,8 @@ pub struct Painted {
     pub measures: Vec<(u64, u32, u32)>,
     /// Whether a bar of workspaces takes the top row.
     pub bar: bool,
+    /// The pictures to put under the cells, where the terminal draws them.
+    pub images: Vec<Image>,
 }
 
 /// How many columns a text takes.
@@ -88,6 +94,9 @@ pub fn paint(
         base: options.theme_background.then(|| palette.base()),
         width: size.0,
         height: size.1,
+        surfaces: &frontend.model().surfaces,
+        mode: options.canvas,
+        images: Vec::new(),
     };
     painter.frame(frame);
     let bar = !frame.workspaces.is_empty() || !frame.workspace_segments.is_empty();
@@ -97,6 +106,7 @@ pub fn paint(
         cursor: painter.cursor,
         measures: painter.measures,
         bar,
+        images: painter.images,
     }
 }
 
@@ -111,6 +121,10 @@ struct Painter<'a> {
     base: Option<u32>,
     width: usize,
     height: usize,
+    /// What plugins have made, by number, for the windows that show them.
+    surfaces: &'a BTreeMap<u64, vyne_protocol::Surface>,
+    mode: Mode,
+    images: Vec<Image>,
 }
 
 impl Painter<'_> {
@@ -477,6 +491,11 @@ impl Painter<'_> {
 
     fn text_area(&mut self, text: &TextArea<'_>, room: Rect) {
         let window = text.window;
+        // A window that shows a surface that has come shows it in place of text.
+        if let Some(surface) = window.surface.and_then(|id| self.surfaces.get(&id)) {
+            self.surface(surface, room);
+            return;
+        }
         let metrics = self.metrics.clone().in_window(&window.settings);
         let gutter = text.gutter.min(room.width.saturating_sub(1));
         let across = room.width - gutter;
@@ -613,6 +632,110 @@ impl Painter<'_> {
     }
 
     /// The text of a row with the spaces and tabs marked, as a segment's piece of it.
+    /// A surface, as `vyne_client::surface` lays it out.
+    fn surface(&mut self, surface: &vyne_protocol::Surface, room: Rect) {
+        let plain = self.style(&[]);
+        self.grid.fill(room.x, room.y, room.width, room.height, plain);
+        let placed = surface::layout(&surface.root, room.width as u32, room.height as u32, width);
+        for one in placed {
+            let (x, y) = (room.x + one.x as usize, room.y + one.y as usize);
+            let (w, h) = (one.width as usize, one.height as usize);
+            match one.paint {
+                Paint::Text(spans) => self.surface_text(&spans, (x, y, w, h)),
+                Paint::Frame { title, border } => self.surface_frame(&title, border, (x, y, w, h)),
+                Paint::Rule { across } => {
+                    let style = self.border();
+                    if across {
+                        self.grid.put(x, y, &"─".repeat(w), style, 0, x + w);
+                    } else {
+                        for row in y..y + h {
+                            self.grid.put(x, row, "│", style, 0, x + 1);
+                        }
+                    }
+                }
+                Paint::Canvas(Ok(drawing)) => {
+                    // The cells and the style of each face are borrowed together, so the
+                    // grid is taken out for the time.
+                    let mut grid = std::mem::replace(&mut self.grid, Grid::new(0, 0));
+                    let faces = |face: &str| {
+                        let faces = [face];
+                        self.style(if face.is_empty() { &[] } else { &faces })
+                    };
+                    let image = canvas::paint(&mut grid, (x, y, w, h), &drawing, self.mode, &faces);
+                    self.grid = grid;
+                    self.images.extend(image);
+                }
+                Paint::Canvas(Err(why)) => {
+                    let style = self.muted();
+                    self.grid.put(x, y, &shortened(&format!("[graph: {why}]"), w), style, 0, x + w);
+                }
+            }
+        }
+    }
+
+    /// Spans written along a row, cut with an ellipsis where the room ends, or, in a
+    /// box of several rows, wrapped.
+    fn surface_text(&mut self, spans: &[surface::Span], (x, y, w, h): (usize, usize, usize, usize)) {
+        let faced = |painter: &Self, span: &surface::Span| {
+            let face = [span.face.as_str()];
+            painter.style(if span.face.is_empty() { &[] } else { &face })
+        };
+        if h > 1 {
+            let all: String = spans.iter().map(|span| span.text.as_str()).collect();
+            let style = spans.first().map_or_else(|| self.style(&[]), |span| faced(self, span));
+            let (mut line, mut row) = (String::new(), y);
+            for c in all.chars() {
+                if width(&line) + c.width().unwrap_or(0) > w.max(1) {
+                    self.grid.put(x, row, &line, style, 0, x + w);
+                    line.clear();
+                    row += 1;
+                    if row >= y + h {
+                        return;
+                    }
+                }
+                line.push(c);
+            }
+            self.grid.put(x, row, &line, style, 0, x + w);
+            return;
+        }
+        let (mut at, mut left) = (x, w);
+        for span in spans {
+            let style = faced(self, span);
+            let room = width(&span.text);
+            let text = if room <= left { span.text.clone() } else { shortened(&span.text, left) };
+            let wrote = width(&text);
+            self.grid.put(at, y, &text, style, 0, x + w);
+            at += wrote;
+            left = left.saturating_sub(wrote);
+            if room > wrote || left == 0 {
+                break;
+            }
+        }
+    }
+
+    fn surface_frame(&mut self, title: &str, border: Border, (x, y, w, h): (usize, usize, usize, usize)) {
+        if border == Border::None || w < 2 || h < 2 {
+            return;
+        }
+        let style = self.border();
+        let [tl, tr, bl, br] = match border {
+            Border::Rounded => ["╭", "╮", "╰", "╯"],
+            _ => ["┌", "┐", "└", "┘"],
+        };
+        let (right, bottom) = (x + w - 1, y + h - 1);
+        let across = "─".repeat(w - 2);
+        self.grid.put(x, y, &format!("{tl}{across}{tr}"), style, 0, x + w);
+        self.grid.put(x, bottom, &format!("{bl}{across}{br}"), style, 0, x + w);
+        for row in y + 1..bottom {
+            self.grid.put(x, row, "│", style, 0, x + 1);
+            self.grid.put(right, row, "│", style, 0, right + 1);
+        }
+        if !title.is_empty() && w > 6 {
+            let title = shortened(title, w - 6);
+            self.grid.put(x + 2, y, &format!(" {title} "), style, 0, right);
+        }
+    }
+
     fn blanks(&self, row: &layout::Row, start: usize, piece: &str) -> String {
         piece
             .char_indices()
@@ -1197,6 +1320,9 @@ pub struct Screen<W: Write> {
     told: BTreeMap<u64, (u32, u32)>,
     told_width: u32,
     bar: bool,
+    /// The pictures put on the screen now, so that they are sent again only when they
+    /// change.
+    images: Vec<Image>,
 }
 
 impl<W: Write> Screen<W> {
@@ -1218,6 +1344,7 @@ impl<W: Write> Screen<W> {
             told: BTreeMap::new(),
             told_width: 0,
             bar: false,
+            images: Vec::new(),
         }
     }
 
@@ -1288,6 +1415,12 @@ impl<W: Write> Renderer for Screen<W> {
             .as_ref()
             .is_some_and(|shown| (shown.width(), shown.height()) != size);
         let mut bytes = String::new();
+        // Pictures are put over what the cells hold, so a change in them, or a screen
+        // cleared, takes them off and puts them again.
+        let pictures = resized || painted.images != self.images;
+        if pictures && !self.images.is_empty() {
+            bytes.push_str(canvas::kitty_clear());
+        }
         if resized {
             // What the terminal does with what was there is its own.
             bytes.push_str("\x1b[2J");
@@ -1298,6 +1431,12 @@ impl<W: Write> Renderer for Screen<W> {
             painted.cursor,
             self.cursor,
         ));
+        if pictures {
+            for (number, image) in painted.images.iter().enumerate() {
+                bytes.push_str(&canvas::kitty_place(image, number as u32 + 1));
+            }
+            self.images = painted.images;
+        }
         if !bytes.is_empty() {
             // A terminal that has gone is found by the input thread.
             let _ = self

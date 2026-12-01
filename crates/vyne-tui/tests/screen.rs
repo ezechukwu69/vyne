@@ -12,6 +12,7 @@ use vyne_client::connection::{Connection, capabilities};
 use vyne_client::{Clipboard, Event, Frame, Frontend, Renderer, Space, drive};
 use vyne_protocol::Attach;
 use vyne_server::{Options, Server};
+use vyne_tui::canvas::Mode;
 use vyne_tui::colour::Depth;
 use vyne_tui::draw::{Options as Drawing, Screen};
 use vyne_tui::mouse::{Mouse, Pointer, Shared};
@@ -70,7 +71,11 @@ struct Terminal {
 }
 
 fn start(width: usize, height: usize, depth: Depth) -> Terminal {
-    let server = Server::start(Options::default()).unwrap();
+    start_with(Options::default(), Mode::Braille, width, height, depth)
+}
+
+fn start_with(options: Options, mode: Mode, width: usize, height: usize, depth: Depth) -> Terminal {
+    let server = Server::start(options).unwrap();
     let (ours, theirs) = UnixStream::pair().unwrap();
     server.connect(theirs).unwrap();
     let (send, events) = mpsc::channel();
@@ -84,6 +89,7 @@ fn start(width: usize, height: usize, depth: Depth) -> Terminal {
     let drawing = Drawing {
         dark: true,
         theme_background: false,
+        canvas: mode,
     };
     let screen = Screen::new(
         written.clone(),
@@ -269,4 +275,78 @@ fn a_click_in_the_text_puts_the_cursor_there() {
     terminal.send.send(Event::Text("X".to_owned())).unwrap();
     terminal.seen("hello Xworld");
     terminal.leave();
+}
+
+const SURFACE_INIT: &str = r#"
+(define-component "demo"
+  (lambda (state)
+    (column
+      (text "Processes" 'face 'ui-heading)
+      (framed (list 'title "Load" 'border 'rounded) (text "all fine"))
+      (row (text "left") (spacer 2) (text "right"))
+      (canvas (list 'bounds (list 0 0 100 10) 'label "cpu" 'rows 4)
+        (canvas-line 'ui-progress 0 2 50 8 100 4))))
+  #f
+  (hash))
+(define-command "open-demo" "test" "Opens a surface." "(open-demo cx)"
+  (lambda (cx) (ui-open! cx "demo" "*demo*")))
+(bind-key "C-c u" "open-demo")
+"#;
+
+#[test]
+fn a_surface_is_drawn_in_cells_with_its_canvas_in_braille() {
+    let directory = std::env::temp_dir().join(format!("vyne-surface-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let init = directory.join("init.scm");
+    std::fs::write(&init, SURFACE_INIT).unwrap();
+    let options = Options {
+        init: Some(init),
+        ..Options::default()
+    };
+    let terminal = start_with(options, Mode::Braille, 60, 24, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("c", true, false);
+    terminal.key("u", false, false);
+    let screen = terminal.seen("Processes");
+    let rows: Vec<&str> = screen.split('\n').collect();
+    // Under the tab line, which takes two rows: the heading, a rounded box with its
+    // title, and the two texts side by side.
+    assert!(rows[2].contains("Processes"), "{screen}");
+    assert!(rows[3].contains("╭") && rows[3].contains("Load"), "{screen}");
+    assert!(rows[4].contains("all fine"), "{screen}");
+    assert!(rows[6].contains("left") && rows[6].contains("right"), "{screen}");
+    // The canvas is braille dots, as the screen is set to draw it.
+    assert!(screen.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)), "{screen}");
+    terminal.leave();
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_canvas_is_sent_to_a_terminal_that_draws_pictures_once() {
+    let directory = std::env::temp_dir().join(format!("vyne-kitty-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let init = directory.join("init.scm");
+    std::fs::write(&init, SURFACE_INIT).unwrap();
+    let options = Options {
+        init: Some(init),
+        ..Options::default()
+    };
+    let terminal = start_with(options, Mode::Kitty, 60, 24, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("c", true, false);
+    terminal.key("u", false, false);
+    terminal.seen("Processes");
+    let sent = |terminal: &Terminal| {
+        String::from_utf8_lossy(&terminal.written.0.lock().unwrap()).into_owned()
+    };
+    let text = sent(&terminal);
+    assert_eq!(text.matches("\x1b_Ga=T,").count(), 1, "one picture is put");
+    // The cells hold no dots, which the picture is for.
+    assert!(!text.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));
+    // Drawn again with nothing changed, it is not sent again.
+    terminal.send.send(Event::Resize(terminal.shared.rows())).unwrap();
+    terminal.send.send(Event::Text("x".to_owned())).unwrap();
+    assert_eq!(sent(&terminal).matches("\x1b_Ga=T,").count(), 1);
+    terminal.leave();
+    let _ = std::fs::remove_dir_all(directory);
 }

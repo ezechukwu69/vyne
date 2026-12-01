@@ -1867,10 +1867,11 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       elements, not a draw callback, within the size and rate limits
   - [x] Canvas model and rasteriser in `vyne-client` (shared logic, tested directly)
   - [ ] GUI: painted natively with GPUI paths and quads
-  - [ ] Terminal: Kitty graphics where the terminal reports it, else Unicode braille cells
+  - [x] Terminal: Kitty graphics where the terminal reports it, else Unicode braille cells
         (2×4 dots) with block characters for bars, one colour per cell, else the text
-        placeholder; no sixel (the painter and its tests are built; it is drawn once
-        surfaces are drawn, U4)
+        placeholder; no sixel (drawn in surfaces by `vyne-tui/src/draw.rs`; `Screen` puts
+        pictures after the cell diff and takes them off when they change; checked by tests
+        against a real server, not in a real terminal)
   - [ ] A Scheme example in the documentation
 
 Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one commit each:
