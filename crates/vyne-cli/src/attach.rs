@@ -371,7 +371,12 @@ impl Attached {
                 Ok(ServerMessage::Closed { reason }) => self.closed = Some(reason),
                 // Sent to a client that declares it draws with a style, which this
                 // one does not.
-                Ok(ServerMessage::Welcome { .. } | ServerMessage::Style(_)) => {}
+                Ok(
+                    ServerMessage::Welcome { .. }
+                    | ServerMessage::Style(_)
+                    | ServerMessage::Surface(_)
+                    | ServerMessage::Dropped { .. },
+                ) => {}
                 // Not sent to a client that declares no clipboard.
                 Ok(ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. }) => {}
                 Err(ClientError::TimedOut) => break,
@@ -530,6 +535,7 @@ mod tests {
         use vyne_protocol::{Line as Text, Node, Position};
         let window = |name: &str| {
             Element::Window(TextWindow {
+                surface: None,
                 id: 0,
                 rows: 0,
                 buffer: 0,

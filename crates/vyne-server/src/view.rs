@@ -473,6 +473,7 @@ fn text_window(
     let state = state.map(|segment| segment.text.clone());
 
     Some(TextWindow {
+        surface: None,
         id: window.id.0,
         rows: u32::try_from(window.rows).unwrap_or(u32::MAX),
         buffer: window.buffer.0,
@@ -1355,6 +1356,7 @@ mod tests {
 
     fn window(name: &str, focused: bool) -> Element {
         Element::Window(TextWindow {
+            surface: None,
             id: 0,
             rows: 0,
             buffer: 0,

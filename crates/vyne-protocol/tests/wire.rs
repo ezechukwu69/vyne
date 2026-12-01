@@ -77,6 +77,7 @@ fn requests() -> Vec<Request> {
 fn messages() -> Vec<ServerMessage> {
     let at = |line, column| Position { line, column };
     let window = TextWindow {
+        surface: None,
         id: 0,
         rows: 0,
         buffer: 3,
@@ -163,6 +164,7 @@ fn messages() -> Vec<ServerMessage> {
         ServerMessage::Welcome {
             version: VERSION,
             session: 2,
+            accepts: vec!["ui".into()],
         },
         ServerMessage::View(Box::new(View {
             seen: 7,
@@ -710,6 +712,7 @@ fn a_client_greets_before_anything_else() {
     let (client, mut theirs, hello) = serve(ServerMessage::Welcome {
         version: VERSION,
         session: 4,
+        accepts: vec![],
     });
     let mut client = client.unwrap();
     assert_eq!(client.session(), 4);
@@ -760,4 +763,79 @@ fn a_line_from_a_server_that_does_not_wrap_is_a_line_of_its_own() {
     .unwrap();
     let line: Line = decode(&earlier).unwrap();
     assert!(!line.continues);
+}
+
+#[test]
+fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
+    let mut root = Node {
+        kind: "text".into(),
+        version: 1,
+        attributes: BTreeMap::new(),
+        children: Vec::new(),
+    };
+    for _ in 1..MAX_SURFACE_DEPTH {
+        root = Node {
+            kind: "column".into(),
+            version: 1,
+            attributes: BTreeMap::from([("id".into(), Value::Integer(1))]),
+            children: vec![Element::Node(root)],
+        };
+    }
+    let surface = ServerMessage::Surface(Box::new(Surface {
+        id: u64::MAX,
+        revision: 3,
+        root,
+        focus: Some(1),
+        pages: vec![ModelPage {
+            element: 1,
+            first: 0,
+            total: 1,
+            cursor: Some(0),
+            rows: vec![ModelRow {
+                key: "é".into(),
+                depth: 1,
+                children: true,
+                open: false,
+                icon: "▸".into(),
+                cells: vec![Cell {
+                    text: "x".into(),
+                    face: "ui-text".into(),
+                }],
+            }],
+        }],
+    }));
+    let bytes = encode(&surface).unwrap();
+    assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), surface);
+    let dropped = ServerMessage::Dropped { surface: 2 };
+    assert_eq!(
+        decode::<ServerMessage>(&encode(&dropped).unwrap()).unwrap(),
+        dropped
+    );
+    let event = Request::Ui {
+        window: 1,
+        target: UiTarget::Element {
+            surface: 2,
+            element: 3,
+        },
+        event: "activate".into(),
+        value: Some(Value::Text("é".into())),
+    };
+    assert_eq!(
+        decode::<Request>(&encode(&event).unwrap()).unwrap(),
+        event
+    );
+    // A welcome that says nothing of what is accepted still reads.
+    #[derive(serde::Serialize)]
+    enum Old {
+        Welcome { version: u32, session: u64 },
+    }
+    let old = encode(&Old::Welcome {
+        version: VERSION,
+        session: 1,
+    })
+    .unwrap();
+    assert!(matches!(
+        decode::<ServerMessage>(&old).unwrap(),
+        ServerMessage::Welcome { accepts, .. } if accepts.is_empty()
+    ));
 }

@@ -1,7 +1,9 @@
 //! What the window has been told, kept for drawing. A later view replaces an earlier
 //! one entirely, so only the latest is kept.
 
-use vyne_protocol::{CloseReason, ServerMessage, Style, View};
+use std::collections::BTreeMap;
+
+use vyne_protocol::{CloseReason, ServerMessage, Style, Surface, View};
 
 use crate::connection::Incoming;
 
@@ -9,6 +11,8 @@ use crate::connection::Incoming;
 pub struct Model {
     pub view: Option<View>,
     pub style: Style,
+    /// The latest tree of each surface a window shows, by [`Surface::id`].
+    pub surfaces: BTreeMap<u64, Surface>,
     /// A request that could not be carried out, until the next one.
     pub error: Option<String>,
     /// Why there is no connection any more.
@@ -29,6 +33,12 @@ impl Model {
         match message {
             ServerMessage::View(view) => self.view = Some(*view),
             ServerMessage::Style(style) => self.style = *style,
+            ServerMessage::Surface(surface) => {
+                self.surfaces.insert(surface.id, *surface);
+            }
+            ServerMessage::Dropped { surface } => {
+                self.surfaces.remove(&surface);
+            }
             ServerMessage::Error { text, .. } => self.error = Some(text),
             ServerMessage::Closed { reason } => {
                 self.closed = Some(match reason {

@@ -144,6 +144,18 @@ pub enum Request {
         #[serde(default)]
         text: Option<String>,
     },
+    /// An event of an element of a surface: see [`Surface`]. Only sent to a server whose
+    /// [`ServerMessage::Welcome::accepts`] names `ui`. `event` is a name such as
+    /// `activate`, `toggle`, `input`, `scroll`, `expand`, `sort` or `measured`, so that
+    /// new ones need no new variant. Ignored for a surface or element that is gone.
+    Ui {
+        /// The [`TextWindow::id`] it came from.
+        window: u64,
+        target: UiTarget,
+        event: String,
+        #[serde(default)]
+        value: Option<Value>,
+    },
     /// Closes this connection. The session lasts as long as the server does.
     Detach,
     /// Ends the session and the connection.
@@ -250,7 +262,20 @@ pub struct Face {
 pub enum ServerMessage {
     /// The answer to a `Hello` that was accepted. `session` is 0 for a control
     /// connection.
-    Welcome { version: u32, session: u64 },
+    Welcome {
+        version: u32,
+        session: u64,
+        /// Names of the requests the server takes beyond the first set, such as `ui`,
+        /// so that a client sends them only to a server that has them.
+        #[serde(default)]
+        accepts: Vec<String>,
+    },
+    /// A surface's tree, for a client that declared `surface` in
+    /// [`Capabilities::versions`]. Sent whenever its revision changes and before any
+    /// view that names it; a later one of the same id replaces the earlier.
+    Surface(Box<Surface>),
+    /// The surface of this id is over: forget it.
+    Dropped { surface: u64 },
     /// What to show now. A later view replaces an earlier one entirely, and a slow
     /// client may be sent only the later one.
     View(Box<View>),
@@ -510,8 +535,80 @@ pub enum Value {
     List(Vec<Value>),
 }
 
+/// What an event of [`Request::Ui`] is about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UiTarget {
+    /// An element of a surface, by the `id` attribute of its [`Node`].
+    Element { surface: u64, element: u64 },
+}
+
+/// The most elements a surface's tree holds one inside another, root included.
+pub const MAX_SURFACE_DEPTH: usize = 16;
+
+/// A tree of elements made by a plugin, which a window shows in place of text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Surface {
+    pub id: u64,
+    /// Changes whenever the tree does.
+    pub revision: u64,
+    /// At most [`MAX_SURFACE_DEPTH`] levels deep.
+    pub root: Node,
+    /// The `id` of the element with the keyboard, if one.
+    #[serde(default)]
+    pub focus: Option<u64>,
+    /// The rows in sight of the models that elements read from.
+    #[serde(default)]
+    pub pages: Vec<ModelPage>,
+}
+
+/// Rows of a model, which a list, tree or table shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelPage {
+    /// The `id` of the element that shows it.
+    pub element: u64,
+    /// The number of the first of `rows`, counting from zero among those shown.
+    pub first: u64,
+    /// How many rows the element has in all.
+    pub total: u64,
+    /// The row with the cursor, counting as `first` does, if there is one.
+    #[serde(default)]
+    pub cursor: Option<u64>,
+    pub rows: Vec<ModelRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRow {
+    pub key: String,
+    /// How many levels in, for a tree.
+    #[serde(default)]
+    pub depth: u32,
+    /// Whether it has children, which a tree marks as closed or open by `open`.
+    #[serde(default)]
+    pub children: bool,
+    #[serde(default)]
+    pub open: bool,
+    /// A symbol drawn before the cells.
+    #[serde(default)]
+    pub icon: String,
+    /// One for a list or tree, one a column for a table.
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cell {
+    pub text: String,
+    /// The name of a face of the theme, or empty for the usual.
+    #[serde(default)]
+    pub face: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextWindow {
+    /// The surface this window shows in place of lines of text, if it shows one: see
+    /// [`ServerMessage::Surface`]. `lines` is then a line saying so for a client that
+    /// cannot draw surfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<u64>,
     /// Tells this window from the session's others, for as long as it is open.
     #[serde(default)]
     pub id: u64,

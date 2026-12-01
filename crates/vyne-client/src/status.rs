@@ -275,6 +275,7 @@ mod tests {
 
     fn window() -> TextWindow {
         TextWindow {
+            surface: None,
             id: 0,
             rows: 0,
             buffer: 0,

@@ -1019,6 +1019,7 @@ impl Core {
         connection.outbox.push(ServerMessage::Welcome {
             version: VERSION,
             session,
+            accepts: vec!["ui".into()],
         });
         // A control connection draws nothing.
         if session != 0 && connection.capabilities.style {

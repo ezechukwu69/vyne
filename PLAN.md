@@ -1860,6 +1860,46 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [ ] A plugin that errors or is unloaded leaves no elements behind
 - [ ] Terminal behaviour for every element
 - [ ] Examples, user documentation and a function reference
+- [ ] Graph canvas element (asked for by the owner on 2026-12-01): a canvas in data
+      coordinates that a plugin fills with vector primitives (polylines and line series,
+      points, rectangles and bars, filled areas, text labels, axes) coloured by faces, for
+      M30's usage history, charts and M9's commit graph. Declarative and updated like other
+      elements, not a draw callback, within the size and rate limits
+  - [ ] Canvas model and rasteriser in `vyne-client` (shared logic, tested directly)
+  - [ ] GUI: painted natively with GPUI paths and quads
+  - [ ] Terminal: Kitty graphics where the terminal reports it, else Unicode braille cells
+        (2×4 dots) with block characters for bars, one colour per cell, else the text
+        placeholder; no sixel
+  - [ ] A Scheme example in the documentation
+
+Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one commit each:
+
+- [x] U1 Protocol additions: `Request::Ui`, `Surface` and `Dropped` messages,
+      `TextWindow::surface`, `Welcome::accepts` (`Popup::surface`, `Segment::action`,
+      `Note::above` and `Click::context` come with U8, which uses them)
+- [ ] U2 Core: surfaces, state, limits, owners, element buffers
+- [ ] U3 Scheme: `define-component`, `ui-open!` and the first elements
+- [ ] U4 Client layout, painted in the GUI and the terminal
+- [ ] U5 Models with list and tree, navigation, focus, events
+- [ ] U6 Owner cleanup on unload, errors and engine rebuild (slice 1)
+- [ ] U7 Table, progress, `ui-every!`, `ui-task!` (slice 2)
+- [ ] U8 Clickable segments, decorations, popups, context entries
+- [ ] U9 Buttons, toggles, fields, choices, selections, grid, stack, scroll, split
+- [ ] U10 Stall and flood tests, accessibility checks, faces
+- [ ] U11 Documentation, reference, examples
+
+Decisions taken on 2026-12-01 for the plan's open questions (section 17); the owner can
+reverse any: (1) surfaces are a new kind of buffer; (2) handlers run beside typing,
+commands only for what must prompt, with a time limit on an event's command; (3) M30 may
+start after slice 2; (4) large data lives in Rust models filled from Scheme, sorted and
+filtered in Rust; (5) layout is in `vyne-client`, shared by both renderers; (6) context
+menus use the completion interface at the bottom; (7) previous element is BackTab if the
+key model takes it as a small change, otherwise `C-c TAB`; (8) labels are required and
+announced through the message area and the terminal cursor, native screen-reader support
+later; (9) M28: edited text stays text with decorations, only navigable structures move;
+(10) the limits of section 7.3 are defaults, not settings; (11) a rebuilt engine stops
+non-Vyne surfaces and keeps their state; (12) review threads (`block`) are left to M21;
+(13) the proposed keys stand.
 
 **Done when:** a sample plugin builds a tree panel with actions, a status item and
 gutter marks that work in the GUI and in the terminal client (from M13); everything in

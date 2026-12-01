@@ -658,6 +658,7 @@ mod tests {
 
     fn window(first_line: u64, lines: &[&str], cursor: Position) -> TextWindow {
         TextWindow {
+            surface: None,
             id: 0,
             rows: 0,
             buffer: 0,

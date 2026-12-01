@@ -128,6 +128,7 @@ mod tests {
     fn view(seen: u64) -> ServerMessage {
         use vyne_protocol::{Element, Position, TextWindow, View};
         let window = TextWindow {
+            surface: None,
             id: 0,
             rows: 0,
             buffer: 0,

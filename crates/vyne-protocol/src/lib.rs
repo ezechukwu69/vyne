@@ -17,6 +17,7 @@ pub use message::{
     Search, Segment, Selected, ServerMessage, Sign, Stretch, Style, TAB_LINE, TAB_ROWS, Tab,
     TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
 };
+pub use message::{Cell, MAX_SURFACE_DEPTH, ModelPage, ModelRow, Surface, UiTarget};
 
 /// The version of the protocol. A server serves only clients of its version.
 pub const VERSION: u32 = 1;
