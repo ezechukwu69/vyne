@@ -886,7 +886,7 @@ pub(crate) fn register(engine: &mut Engine) {
         if !directory.is_absolute() {
             return Err(format!("{path} is not a full path"));
         }
-        let changed = repository::statuses(&directory, STATUSES, &|| true);
+        let changed = repository::statuses(&directory, STATUSES, &crate::tasks::wanted);
         Ok(changed
             .into_iter()
             .map(|(name, state)| vec![name, state.to_owned()])

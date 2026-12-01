@@ -75,8 +75,8 @@ pub use file::{
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};
 pub use git::{
-    COMPARED_BYTES, CompareJob, GIT_SETTING, GitFile, GitState, change_mark, line_changes,
-    lines_bytes,
+    COMPARED_BYTES, CompareJob, Comparison, GIT_SETTING, GitFile, GitState, change_mark,
+    line_changes, lines_bytes,
 };
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;

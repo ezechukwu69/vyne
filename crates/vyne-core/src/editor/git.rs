@@ -8,21 +8,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Editor, Effect, RequestId, Session, SessionId};
 use crate::BufferId;
+use crate::Text;
 use crate::buffer::Version;
 use crate::compare::Change;
-use crate::git::{CompareJob, GIT_SETTING, GitFile};
+use crate::git::{CompareJob, Comparison, GIT_SETTING, GitFile};
 use crate::style::Setting;
 
-/// A comparison under way, which is told to stop when this is dropped.
-struct Comparing {
-    request: RequestId,
-    dropped: Arc<AtomicBool>,
+/// Tells the work holding the flag to stop when this is dropped.
+struct Stop(Arc<AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
-impl Drop for Comparing {
-    fn drop(&mut self) {
-        self.dropped.store(true, Ordering::Relaxed);
-    }
+/// A comparison under way.
+struct Comparing {
+    request: RequestId,
+    _stop: Stop,
+    /// What is being compared, and the version of the text.
+    version: Version,
+    file: Arc<GitFile>,
+    text: Text,
 }
 
 /// What is known of one buffer's file.
@@ -31,10 +39,12 @@ pub(super) struct Tracking {
     /// The path Git was last asked about. None once what it said is out of date.
     asked: Option<PathBuf>,
     /// The question under way, and its path. One at a time.
-    reading: Option<(RequestId, PathBuf)>,
+    reading: Option<(RequestId, PathBuf, Stop)>,
     /// What Git said, of the path it said it of.
     file: Option<(PathBuf, Arc<GitFile>)>,
     changes: Vec<Change>,
+    /// The last comparison made, and the version of the text it was of.
+    found: Option<(Version, Arc<Comparison>)>,
     /// The version of the text last asked to be compared.
     compared: Option<Version>,
     /// One at a time, and not stopped for being behind: while someone types, a large
@@ -66,17 +76,22 @@ impl Editor {
             // What was said of the file the buffer visited before.
             if git.file.take_if(|(of, _)| *of != path).is_some() {
                 git.changes.clear();
+                git.found = None;
                 git.comparing = None;
             }
+            // And what is being asked of it is not wanted.
+            git.reading.take_if(|(_, of, _)| *of != path);
             if git.reading.is_none() && git.asked.as_ref() != Some(&path) {
                 self.next_request += 1;
                 let request = RequestId(self.next_request);
                 git.asked = Some(path.clone());
-                git.reading = Some((request, path.clone()));
+                let dropped = Arc::new(AtomicBool::new(false));
+                git.reading = Some((request, path.clone(), Stop(Arc::clone(&dropped))));
                 effects.push(Effect::ReadGit {
                     request,
                     buffer: id,
                     path,
+                    dropped,
                 });
             }
             let version = open.buffer.version();
@@ -90,7 +105,10 @@ impl Editor {
                 git.compared = Some(version);
                 git.comparing = Some(Comparing {
                     request,
-                    dropped: Arc::clone(&dropped),
+                    _stop: Stop(Arc::clone(&dropped)),
+                    version,
+                    file: Arc::clone(file),
+                    text: open.buffer.text().clone(),
                 });
                 effects.push(Effect::Compare(Box::new(CompareJob {
                     request,
@@ -108,7 +126,7 @@ impl Editor {
             return;
         };
         let git = &mut open.git;
-        let Some((_, path)) = git.reading.take_if(|(wanted, _)| *wanted == request) else {
+        let Some((_, path, _)) = git.reading.take_if(|(wanted, ..)| *wanted == request) else {
             return;
         };
         if open.path.as_ref() != Some(&path) {
@@ -122,6 +140,7 @@ impl Editor {
         git.compared = None;
         if file.as_ref().is_none_or(|file| file.base.is_none()) {
             git.changes.clear();
+            git.found = None;
         }
         git.file = file.map(|file| (path, Arc::new(file)));
         self.owe_status_of(buffer);
@@ -137,13 +156,20 @@ impl Editor {
             return;
         };
         let git = &mut open.git;
-        if git.comparing.take_if(|c| c.request == request).is_none() {
+        let Some(made) = git.comparing.take_if(|c| c.request == request) else {
             return;
-        }
+        };
         let Some(changes) = changes else {
             return;
         };
-        let differs = git.changes != changes;
+        // The status line, which does not compare for itself, is owed the first too.
+        let differs = git.found.is_none() || git.changes != changes;
+        let found = Comparison {
+            file: Arc::clone(&made.file),
+            text: made.text.clone(),
+            changes: changes.clone(),
+        };
+        git.found = Some((made.version, Arc::new(found)));
         git.changes = changes;
         if differs {
             self.owe_status_of(buffer);
@@ -194,6 +220,28 @@ impl Editor {
     pub(super) fn git_file(&self, buffer: BufferId) -> Option<Arc<GitFile>> {
         let open = self.buffers.get(&buffer).filter(|_| self.tracks(buffer))?;
         open.git.file.as_ref().map(|(_, file)| Arc::clone(file))
+    }
+
+    /// The comparison a script is handed. A run for the status line takes the last
+    /// made, however far the text has gone since, and before the first is told of no
+    /// changes: it is run again when there is more to say. Any other is handed one only
+    /// of the text and the commit it reads, and else compares for itself.
+    pub(super) fn git_comparison(&self, buffer: BufferId, status: bool) -> Option<Arc<Comparison>> {
+        let open = self.buffers.get(&buffer).filter(|_| self.tracks(buffer))?;
+        let (_, file) = open.git.file.as_ref()?;
+        let version = open.buffer.version();
+        match &open.git.found {
+            Some((of, found)) if status || (*of == version && Arc::ptr_eq(&found.file, file)) => {
+                Some(Arc::clone(found))
+            }
+            _ => status.then(|| {
+                Arc::new(Comparison {
+                    file: Arc::clone(file),
+                    text: open.buffer.text().clone(),
+                    changes: Vec::new(),
+                })
+            }),
+        }
     }
 
     /// The lines of a buffer that differ from its file's last commit, as last found,

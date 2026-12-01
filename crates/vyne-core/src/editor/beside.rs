@@ -196,6 +196,7 @@ impl Editor {
                 servers: self.languages.servers_of(buffer),
                 markers: open.markers(),
                 git: self.git_file(buffer),
+                comparison: self.git_comparison(buffer, hook == STATUS_HOOK),
             };
             if let Some(entry) = self.beside.get_mut(&(hook, session)) {
                 entry.running = Some((ticket, buffer, base));

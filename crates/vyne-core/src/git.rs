@@ -70,6 +70,15 @@ impl CompareJob {
     }
 }
 
+/// What a comparison found, with what it compared.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Comparison {
+    pub file: Arc<GitFile>,
+    pub text: Text,
+    /// In order.
+    pub changes: Vec<Change>,
+}
+
 /// How a change is marked beside a text: `added`, `changed`, `removed` for lines
 /// gone from before the line it is marked on, or `removed-after` for lines gone from
 /// the end, and that line, which for lines added or changed is their first.

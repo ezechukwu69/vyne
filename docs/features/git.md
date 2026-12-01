@@ -21,9 +21,11 @@ What it does for the user is in [the user page](../site/git.md); why it is built
 - No list waits for Git: it is shown first and its marks are added when Git answers.
   Where no directory above holds a `.git`, Git is not started.
 - The directory editor and the explorer ask `git-statuses` in a second task, after the
-  one that lists (a listing made again meanwhile keeps the last answer). An answer for
-  an older listing is dropped. A task cannot stop Git in the middle of a call, so a
-  call runs for up to a second, after which there are no marks.
+  one that lists (a listing made again meanwhile keeps the last answer). A call runs
+  for up to a second, after which there are no marks. Asking about a newer listing
+  cancels the task asking about the older one, and `git-statuses` kills Git once its
+  task is cancelled; the explorer asks again, with the new folders, about those it has
+  had no answer for. An answer for an older listing is dropped.
 - A prompt for a file asks with `Effect::MarkDirectory`, answered by
   `Event::DirectoryMarked`. A project's files ask for the same through
   `%prompt-mark-changes!`, once, with one `status` of the whole project
@@ -35,15 +37,18 @@ What it does for the user is in [the user page](../site/git.md); why it is built
 
 ## Keeping up
 
-One question and one comparison for a buffer are under way at a time. A comparison is
+One question and one comparison for a buffer are under way at a time. A question is
+stopped when its buffer goes or visits another file, and Git is killed. A comparison is
 not stopped because the text has changed since, or typing in a large file might never
 see one finish; its result is shown and the next begins. For that moment a mark can sit
 a line off. A comparison is told to stop when its buffer or the committed text goes.
 Stretches further apart than 4096 lines are taken as one change.
 
-The change commands and the status line compare again, on the script thread, with the
-text the command was given. That comparison is not cancelled, and a command that comes
-while it runs waits for it.
+The status line and the change commands read on the script thread, and are handed the
+comparison already made, with the text it was of. The status line takes the last one,
+however far the text has gone since, so it never compares; it is run again when the
+changes are found. A change command takes it only where it is of the text the command
+reads, and else, as right after an edit, compares for itself.
 
 ## Delay while typing
 
@@ -57,7 +62,7 @@ a client in the server's own process into a 4,452-line Rust file, on an Apple la
 | in a repository, 23 lines marked | 0.25 ms | 0.93 ms | 1.15 ms |
 
 Painting was not timed (see [timing keys](gui.md#timing-keys)), nor were keys bound to
-Scheme commands, which can wait behind the status line's comparison.
+Scheme commands.
 
 ## Changes made elsewhere
 

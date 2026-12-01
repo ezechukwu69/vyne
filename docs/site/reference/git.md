@@ -36,7 +36,7 @@ Example:
 (git-changes cx)
 ```
 
-Return how the buffer's text, as the command began, differs from its file in the last commit, in the order of its lines: each change a list of its kind ("added", "changed", "removed" for lines gone from before a line, or "removed-after" for lines gone from the end), the line it is marked on, counted from zero, how many lines it has now and had then, the positions its lines start and end at, and the text it had. The list is empty where there are no changes or none are counted, as for a file Git does not track.
+Return how the buffer's text, as the command began, differs from its file in the last commit, in the order of its lines (in a status line segment, as last found, which may be of the text a moment before): each change a list of its kind ("added", "changed", "removed" for lines gone from before a line, or "removed-after" for lines gone from the end), the line it is marked on, counted from zero, how many lines it has now and had then, the positions its lines start and end at, and the text it had. The list is empty where there are no changes or none are counted, as for a file Git does not track.
 
 Example:
 

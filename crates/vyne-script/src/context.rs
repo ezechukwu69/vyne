@@ -19,14 +19,11 @@ use vyne_core::{
     Setting, TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored,
     enclosing_pair, find_in, fold_lines, word_motion,
 };
-use vyne_core::{Change, GitFile, change_mark, line_changes, lines_bytes};
+use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
 use vyne_core::{Query, Severity};
 use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
-
-/// What Git said of a buffer's file, the buffer's text and how it differs.
-type Compared = (Arc<GitFile>, Text, Vec<Change>);
 
 /// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
 /// a kind, a key, a preview, where in the buffer that begins and a heading.
@@ -1630,31 +1627,40 @@ impl Context {
         self.with(|run| Ok(run.call.git.as_ref().map(state)))
     }
 
-    /// The text Git answered about and the changes of the buffer's from it, found
-    /// outside the lock, which a long comparison is not to hold.
-    fn compared(self) -> Result<Option<Compared>, String> {
-        let found = self.with(|run| {
-            let text = &run.call.snapshot.text;
-            Ok(run.call.git.clone().map(|git| (git, text.clone())))
+    /// How the buffer's text differs from the commit's: as the editor has found it,
+    /// where it hands that over, and else compared here, outside the lock, which a long
+    /// comparison is not to hold.
+    fn compared(self) -> Result<Option<Arc<Comparison>>, String> {
+        let (found, git, text) = self.with(|run| {
+            let call = &run.call;
+            let text = call.snapshot.text.clone();
+            Ok((call.comparison.clone(), call.git.clone(), text))
         })?;
-        Ok(found.map(|(git, text)| {
-            let changes = line_changes(&git, &text, &|| false).unwrap_or_default();
-            (git, text, changes)
+        Ok(found.or_else(|| {
+            git.map(|file| {
+                let changes = line_changes(&file, &text, &|| false).unwrap_or_default();
+                Arc::new(Comparison {
+                    file,
+                    text,
+                    changes,
+                })
+            })
         }))
     }
 
     pub(crate) fn git_changes(self) -> Result<Vec<Vec<SteelVal>>, String> {
-        let Some((git, text, changes)) = self.compared()? else {
+        let Some(found) = self.compared()? else {
             return Ok(Vec::new());
         };
-        let Some(base) = &git.base else {
+        let text = &found.text;
+        let Some(base) = &found.file.base else {
             return Ok(Vec::new());
         };
         let number = |at: usize| SteelVal::IntV(isize::try_from(at).unwrap_or(isize::MAX));
         let word = |text: &str| SteelVal::StringV(text.into());
-        let all = changes.iter().map(|change| {
-            let (kind, line) = change_mark(change, &text);
-            let now = lines_bytes(&text, &change.new);
+        let all = found.changes.iter().map(|change| {
+            let (kind, line) = change_mark(change, text);
+            let now = lines_bytes(text, &change.new);
             let then = base.slice(lines_bytes(base, &change.old));
             vec![
                 word(kind),
@@ -1672,13 +1678,14 @@ impl Context {
     pub(crate) fn git_change_texts(self, change: isize) -> Result<Vec<String>, String> {
         let which = unsigned(change)?;
         let none = || format!("there is no change {which} since the last commit");
-        let (git, text, changes) = self.compared()?.ok_or_else(none)?;
-        let base = git.base.as_ref().ok_or_else(none)?;
-        let change = changes.get(which).ok_or_else(none)?;
+        let found = self.compared()?.ok_or_else(none)?;
+        let text = &found.text;
+        let base = found.file.base.as_ref().ok_or_else(none)?;
+        let change = found.changes.get(which).ok_or_else(none)?;
         let whole = |text: &Text| text.chunks().collect::<String>();
         let old = whole(base);
         let then = lines_bytes(base, &change.old);
-        let now = text.slice(lines_bytes(&text, &change.new));
+        let now = text.slice(lines_bytes(text, &change.new));
         let mut with = old.clone();
         with.replace_range(then, &now.unwrap_or_default());
         Ok(vec![old, with])

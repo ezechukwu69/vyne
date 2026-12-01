@@ -719,6 +719,8 @@ pub enum Effect {
         request: RequestId,
         buffer: BufferId,
         path: PathBuf,
+        /// Set once the answer is not wanted, for the asking to stop.
+        dropped: Arc<std::sync::atomic::AtomicBool>,
     },
     /// Do this work on another thread, then send [`Event::Compared`].
     Compare(Box<CompareJob>),
@@ -5257,6 +5259,7 @@ impl Editor {
                     servers: self.languages.servers_of(buffer_id),
                     markers,
                     git: self.git_file(buffer_id),
+                    comparison: self.git_comparison(buffer_id, false),
                 })));
                 return;
             }

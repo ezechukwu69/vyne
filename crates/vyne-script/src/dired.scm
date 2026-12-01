@@ -128,14 +128,21 @@
   (start-task! cx "list-directory" "dired-revert"
                (lambda () (cons "listed" (%dired-read name states)))))
 
+;; By buffer name, the task last asking Git about its files.
+(define %dired-asking (hash))
+
 ;; Asks Git about a listing's files in a task of its own, so that no listing waits
-;; for its answer.
+;; for its answer. What was asked about the listing before is stopped.
 (define (%dired-ask-git! cx name number)
   (when (setting 'git-indicators)
-    (start-task! cx "git" "dired-revert"
-                 (lambda ()
-                   (append (list "marked" name (number->string number))
-                           (%dired-flat (git-statuses name)))))))
+    (let ([old (hash-try-get %dired-asking name)])
+      (when old (cancel-task! cx old)))
+    (define task
+      (start-task! cx "git" "dired-revert"
+                   (lambda ()
+                     (append (list "marked" name (number->string number))
+                             (%dired-flat (git-statuses name))))))
+    (set! %dired-asking (hash-insert %dired-asking name task))))
 
 ;; A listing's text with each file's letter, which follows the column of its mark,
 ;; as Git now says.

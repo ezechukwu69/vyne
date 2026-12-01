@@ -18,7 +18,7 @@ use crate::change::ChangeSet;
 use crate::editor::{BufferId, Program, SessionId, TabAction};
 use crate::editor::{WindowAction, WindowState, WorkspaceAction, WorkspaceState};
 use crate::format::FileFormat;
-use crate::git::GitFile;
+use crate::git::{Comparison, GitFile};
 use crate::key::Key;
 use crate::keymap::Keymap;
 use crate::kill::{Join, Kill};
@@ -116,6 +116,8 @@ pub struct ScriptCall {
     pub markers: Vec<(String, usize)>,
     /// What Git says of the buffer's file, if it is asked and knows of it.
     pub git: Option<Arc<GitFile>>,
+    /// How its text differs from the commit's, where that has been found already.
+    pub comparison: Option<Arc<Comparison>>,
 }
 
 /// What a script is told of a command.

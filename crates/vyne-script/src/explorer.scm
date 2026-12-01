@@ -244,6 +244,9 @@
 ;; Git has said what has changed in folders, as %explorer-ask-git wrote it. What it
 ;; says of a listing since replaced is dropped.
 (define (%explorer-marked! cx found)
+  (define answered (map (lambda (one) (list (car one) (cadr one))) found))
+  (set! %explorer-asked
+        (filter (lambda (one) (not (member one answered))) %explorer-asked))
   (for-each (lambda (one)
               (define folder (car one))
               (define old (hash-try-get %explorer-listed folder))
@@ -256,6 +259,27 @@
             found)
   (when (member %explorer-name (buffer-names cx))
     (%explorer-render! cx #f)))
+
+;; The task last asking Git, and the folders asked about and not yet answered, each
+;; with the number of its listing.
+(define %explorer-asking #f)
+(define %explorer-asked (list))
+
+;; Asks Git about folders just listed, together with those still unanswered whose
+;; listings stand, so that the task this overtakes can be stopped.
+(define (%explorer-start-git! cx listed)
+  (define folders (map car listed))
+  (define (stands? one)
+    (define held (hash-try-get %explorer-listed (car one)))
+    (and held
+         (not (member (car one) folders))
+         (equal? (number->string (car held)) (cadr one))))
+  (define asked (append listed (filter stands? %explorer-asked)))
+  (when %explorer-asking (cancel-task! cx %explorer-asking))
+  (set! %explorer-asked asked)
+  (set! %explorer-asking
+        (start-task! cx "git" "explorer-revert"
+                     (lambda () (cons "marked" (%explorer-ask-git asked))))))
 
 ;; Listings have arrived, as %explorer-read gave them.
 (define (%explorer-listed! cx found)
@@ -274,8 +298,7 @@
             found)
   (unless (null? again) (%explorer-list! cx again))
   (when (and (setting 'git-indicators) (not (null? listed)))
-    (start-task! cx "git" "explorer-revert"
-                 (lambda () (cons "marked" (%explorer-ask-git listed)))))
+    (%explorer-start-git! cx listed))
   ;; One that has been killed stays killed.
   (when (member %explorer-name (buffer-names cx))
     (%explorer-render! cx #f)))

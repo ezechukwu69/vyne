@@ -3,8 +3,9 @@
 //! wait on; their procedures and threads stay in `tasks.scm`, so that Rust keeps no
 //! Scheme value. See `docs/decisions/0011-tasks.md`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use steel::steel_vm::engine::Engine;
@@ -84,6 +85,22 @@ impl State {
         self.tasks.insert(self.last_task, task);
         self.last_task
     }
+}
+
+thread_local! {
+    /// The task this thread is at, if it is a worker at one.
+    static AT: RefCell<Option<(Weak<Tasks>, u64)>> = const { RefCell::new(None) };
+}
+
+/// Whether what this thread is doing is still wanted: false once the task it is at has
+/// been dropped. For helpers that take long, which an interrupt does not stop.
+pub(crate) fn wanted() -> bool {
+    AT.with_borrow(|at| match at {
+        Some((tasks, id)) => tasks
+            .upgrade()
+            .is_some_and(|tasks| lock(&tasks.state).tasks.contains_key(id)),
+        None => true,
+    })
 }
 
 pub(crate) struct Tasks {
@@ -380,7 +397,9 @@ pub(crate) fn register(engine: &mut Engine, tasks: &Arc<Tasks>) {
     let theirs = Arc::clone(tasks);
     // Steel lets a collection go ahead while a thread waits in here.
     engine.register_fn("%task-next!", move |worker: isize| {
-        theirs.next(unsigned(worker)).map(signed)
+        let id = theirs.next(unsigned(worker));
+        AT.set(id.map(|id| (Arc::downgrade(&theirs), id)));
+        id.map(signed)
     });
     let theirs = Arc::clone(tasks);
     engine.register_fn("%task-done!", move |id: isize, result: Vec<String>| {
@@ -443,4 +462,22 @@ fn register_sources(engine: &mut Engine, tasks: &Arc<Tasks>) {
         let cancelled = theirs.cancel_candidates(RequestId(unsigned(request)));
         cancelled.map(|worker| worker.map_or(0, signed))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_task_is_no_longer_wanted() {
+        assert!(wanted());
+        let tasks = Tasks::new(Arc::new(|_| {}));
+        let id = tasks.new_task(1, "git".to_owned(), "say".to_owned());
+        let id = id.unwrap();
+        AT.set(Some((Arc::downgrade(&tasks), id)));
+        assert!(wanted());
+        tasks.cancel(id);
+        assert!(!wanted());
+        AT.set(None);
+    }
 }

@@ -7,7 +7,7 @@ use std::io;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -1118,7 +1118,8 @@ impl Core {
                 request,
                 buffer,
                 path,
-            } => self.read_git(request, buffer, path),
+                dropped,
+            } => self.read_git(request, buffer, path, dropped),
             Effect::Compare(job) => self.compare(*job),
             Effect::CancelSearch { request } => {
                 if let Some(cancel) = self.searches.remove(&request) {
@@ -1493,11 +1494,20 @@ impl Core {
     }
 
     /// Asks Git about a buffer's file, off this thread.
-    fn read_git(&mut self, request: RequestId, buffer: BufferId, path: PathBuf) {
+    fn read_git(
+        &mut self,
+        request: RequestId,
+        buffer: BufferId,
+        path: PathBuf,
+        dropped: Arc<AtomicBool>,
+    ) {
         let inputs = self.inputs.clone();
         self.askers.submit(move || {
             // Every question is answered, even one that fails badly.
-            let found = guarded(|| repository::read(&path)).flatten();
+            let wanted = || !dropped.load(Ordering::Relaxed);
+            let found = guarded(|| repository::read(&path, &wanted)).flatten();
+            // What a stopped asking made of it is not to be kept.
+            let found = found.filter(|_| wanted());
             let (file, stamps) = found.unzip();
             let event = Event::GitRead {
                 request,

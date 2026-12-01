@@ -57,10 +57,18 @@ pub(crate) fn git(directory: &Path) -> Command {
 
 /// What a question prints. Nothing if Git fails, takes too long, cannot be run or
 /// prints more than `most` bytes.
-fn ask(directory: &Path, arguments: &[&str], most: usize) -> Option<Vec<u8>> {
+fn ask(
+    directory: &Path,
+    arguments: &[&str],
+    most: usize,
+    wanted: &dyn Fn() -> bool,
+) -> Option<Vec<u8>> {
+    if !wanted() {
+        return None;
+    }
     let mut question = git(directory);
     question.args(arguments);
-    run(question, most, PATIENCE).ok()
+    run_while(question, most, PATIENCE, wanted).ok()
 }
 
 /// What a command prints, or why there is none: it fails, takes too long, cannot be
@@ -137,8 +145,8 @@ fn run_while(
 }
 
 /// What a question prints, without the break at its end.
-fn line(directory: &Path, arguments: &[&str]) -> Option<String> {
-    let said = ask(directory, arguments, 16 * 1024)?;
+fn line(directory: &Path, arguments: &[&str], wanted: &dyn Fn() -> bool) -> Option<String> {
+    let said = ask(directory, arguments, 16 * 1024, wanted)?;
     let said = String::from_utf8(said).ok()?;
     Some(said.trim_end_matches(['\n', '\r']).to_owned())
 }
@@ -146,7 +154,7 @@ fn line(directory: &Path, arguments: &[&str]) -> Option<String> {
 /// What Git says of a file, with the repository's files that it depends on as they
 /// were before it was asked. Nothing if the file is in no repository's working tree,
 /// or there is no Git.
-pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
+pub fn read(path: &Path, wanted: &dyn Fn() -> bool) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
     let directory = path.parent()?;
     let name = path.file_name()?.to_str()?;
     let places = [
@@ -155,7 +163,7 @@ pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
         "--absolute-git-dir",
         "--git-common-dir",
     ];
-    let places = line(directory, &places)?;
+    let places = line(directory, &places, wanted)?;
     let mut places = places.lines();
     if places.next() != Some("true") {
         return None;
@@ -163,10 +171,10 @@ pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
     let own = PathBuf::from(places.next()?);
     // Said from the directory asked in, unless it is said in whole.
     let common = directory.join(places.next()?);
-    let full = line(directory, &["symbolic-ref", "--quiet", "HEAD"]);
+    let full = line(directory, &["symbolic-ref", "--quiet", "HEAD"], wanted);
     let branch = match &full {
         Some(full) => full.strip_prefix("refs/heads/").unwrap_or(full).to_owned(),
-        None => line(directory, &["rev-parse", "--short", "HEAD"])?,
+        None => line(directory, &["rev-parse", "--short", "HEAD"], wanted)?,
     };
     // A commit, a switch and staging each change one of these.
     let mut watched = vec![
@@ -180,11 +188,11 @@ pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
     let stamps = stamps.collect();
 
     let committed = format!("HEAD:./{name}");
-    let size = line(directory, &["cat-file", "-s", &committed]);
+    let size = line(directory, &["cat-file", "-s", &committed], wanted);
     let (state, base) = match size.and_then(|size| size.parse::<usize>().ok()) {
         Some(size) => {
             let bytes = (size <= COMPARED_BYTES)
-                .then(|| ask(directory, &["cat-file", "blob", &committed], size))
+                .then(|| ask(directory, &["cat-file", "blob", &committed], size, wanted))
                 .flatten()
                 .filter(|bytes| !bytes.starts_with(LARGE) && !bytes.contains(&0));
             let text = bytes.and_then(|bytes| decode(&bytes).ok());
@@ -192,9 +200,9 @@ pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
         }
         None => {
             let known = ["ls-files", "--error-unmatch", "--", name];
-            if ask(directory, &known, 16 * 1024).is_some() {
+            if ask(directory, &known, 16 * 1024, wanted).is_some() {
                 (GitState::Added, Some(Default::default()))
-            } else if ask(directory, &["check-ignore", "-q", "--", name], 0).is_some() {
+            } else if ask(directory, &["check-ignore", "-q", "--", name], 0, wanted).is_some() {
                 (GitState::Ignored, None)
             } else {
                 (GitState::Untracked, None)
@@ -212,11 +220,12 @@ pub fn read(path: &Path) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
 
 /// Names to leave settings of the repository's own out by: the filters it names,
 /// which Git would run to see whether a file has changed.
-fn own_filters(directory: &Path) -> Option<Vec<String>> {
+fn own_filters(directory: &Path, wanted: &dyn Fn() -> bool) -> Option<Vec<String>> {
     let said = ask(
         directory,
         &["config", "--null", "--show-scope", "--list"],
         LISTED,
+        wanted,
     )?;
     let said = String::from_utf8_lossy(&said).into_owned();
     // A scope, then a name and its value a line apart.
@@ -316,7 +325,7 @@ fn records(
         return None;
     }
     // The directory's place in the repository, which paths are said from.
-    let prefix = line(directory, &["rev-parse", "--show-prefix"])?;
+    let prefix = line(directory, &["rev-parse", "--show-prefix"], wanted)?;
     let mut question = git(directory);
     question.args([
         "status",
@@ -330,7 +339,7 @@ fn records(
     ]);
     // Given by the environment, which takes any name, as `-c` does not one with =.
     let mut given = 0;
-    for filter in own_filters(directory)? {
+    for filter in own_filters(directory, wanted)? {
         for (setting, value) in [
             ("clean", ""),
             ("smudge", ""),
