@@ -302,6 +302,8 @@ pub enum Action {
         command: String,
         data: Vec<String>,
     },
+    /// Search a project, or replace in what was found there.
+    Project(crate::project_search::ProjectAction),
     /// Stop the language servers of the buffer, and start them again.
     RestartServers,
     /// Ask for the signature of what is being called at the cursor, and show it.

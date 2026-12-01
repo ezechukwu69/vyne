@@ -21,10 +21,15 @@ use vyne_core::{
     line_found, reindented, text_around, word_motion,
 };
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::{Query, Severity};
+use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
 use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
+
+/// The number a script gave a project search.
+fn project_number(number: isize) -> Result<u64, String> {
+    u64::try_from(number).map_err(|_| "a search's number is not negative".to_owned())
+}
 
 /// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
 /// a kind, a key, a preview, where in the buffer that begins and a heading.
@@ -1485,6 +1490,91 @@ impl Context {
             _ => Err("a change is a list of the path that was and the path that is".to_owned()),
         });
         changes.collect()
+    }
+
+    pub(crate) fn project_search(
+        self,
+        id: isize,
+        root: String,
+        text: String,
+        options: Vec<String>,
+        then: String,
+    ) -> Result<(), String> {
+        let root = PathBuf::from(root);
+        if !root.is_absolute() {
+            return Err("a project's root is a whole path".to_owned());
+        }
+        let mut query = ProjectQuery {
+            text,
+            regex: false,
+            case: vyne_core::Case::Smart,
+            include: Vec::new(),
+            exclude: Vec::new(),
+            context: false,
+        };
+        for option in options {
+            match option.as_str() {
+                "regex" => query.regex = true,
+                "literal" => query.regex = false,
+                "ignore-case" => query.case = vyne_core::Case::Ignore,
+                "match-case" => query.case = vyne_core::Case::Exact,
+                "smart-case" => query.case = vyne_core::Case::Smart,
+                "context" => query.context = true,
+                other => match other.split_once('=') {
+                    Some(("include", pattern)) => query.include.push(pattern.to_owned()),
+                    Some(("exclude", pattern)) => query.exclude.push(pattern.to_owned()),
+                    _ => return Err(format!("unknown search option {other}")),
+                },
+            }
+        }
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::Search {
+            id,
+            root,
+            query,
+            then,
+        }))
+    }
+
+    pub(crate) fn project_replace_plan(
+        self,
+        id: isize,
+        which: Vec<isize>,
+        template: String,
+        then: String,
+    ) -> Result<(), String> {
+        let id = project_number(id)?;
+        let which = which
+            .into_iter()
+            .map(|at| usize::try_from(at).map_err(|_| "a match's number is not negative"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let which = Some(which).filter(|which| !which.is_empty());
+        self.act(Action::Project(ProjectAction::Plan {
+            id,
+            which,
+            template,
+            then,
+        }))
+    }
+
+    pub(crate) fn project_replace_apply(self, id: isize, then: String) -> Result<(), String> {
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::Apply { id, then }))
+    }
+
+    pub(crate) fn project_replace_discard(self, id: isize) -> Result<(), String> {
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::Discard { id }))
+    }
+
+    pub(crate) fn project_replace_undo(self, id: isize, then: String) -> Result<(), String> {
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::Undo { id, then }))
+    }
+
+    pub(crate) fn project_search_end(self, id: isize) -> Result<(), String> {
+        let id = project_number(id)?;
+        self.act(Action::Project(ProjectAction::End { id }))
     }
 
     pub(crate) fn restart_language_servers(self) -> Result<(), String> {

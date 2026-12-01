@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
-    Found, Key, Loaded, LoadedFile, ParseJob, RequestId, SearchJob, SearchReport, SessionId,
+    Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId, SearchJob, SearchReport, SessionId,
     Setting, Snapshot, StoredWorkspace, WHOLE, WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
@@ -576,6 +576,8 @@ struct Core {
     reads: BTreeMap<RequestId, Cancel>,
     /// The threads of each session that has searched.
     searchers: BTreeMap<SessionId, Searchers>,
+    /// The threads that search projects, once one is asked for.
+    project_searchers: Option<Pool>,
     /// The searching under way.
     searches: BTreeMap<RequestId, Cancel>,
     connections: BTreeMap<ConnectionId, Connection>,
@@ -649,6 +651,7 @@ impl Core {
                 .map(|recovery| Arc::new(Copies::new(recovery.directory))),
             reads: BTreeMap::new(),
             searchers: BTreeMap::new(),
+            project_searchers: None,
             searches: BTreeMap::new(),
             connections: BTreeMap::new(),
             stamps: BTreeMap::new(),
@@ -1127,6 +1130,7 @@ impl Core {
             Effect::Watch => self.look = Some(Instant::now()),
             Effect::FindFile { request, path } => self.find(request, path),
             Effect::Search(job) => self.search(*job),
+            Effect::ProjectSearch(job) => self.search_project(*job),
             Effect::Parse(job) => self.parse(*job),
             Effect::ReadGit {
                 request,
@@ -1503,6 +1507,33 @@ impl Core {
                     request,
                     report,
                 }));
+            }
+        });
+    }
+
+    /// Has a search of a project run on a thread of its own, which hands its matches
+    /// back as it finds them.
+    fn search_project(&mut self, job: ProjectJob) {
+        let id = job.id;
+        let inputs = self.inputs.clone();
+        if self.project_searchers.is_none() {
+            self.project_searchers = Pool::new("project", 2).ok();
+        }
+        let Some(pool) = &self.project_searchers else {
+            let error = Some("cannot start searching".to_owned());
+            let report = ProjectReport::Done { searched: 0, more: false, error };
+            let _ = inputs.send(Input::Event(Event::ProjectSearched { id, report }));
+            return;
+        };
+        pool.submit(move || {
+            let send = |report| {
+                let _ = inputs.send(Input::Event(Event::ProjectSearched { id, report }));
+            };
+            // A search that fails badly still ends, unless it was stopped.
+            if guarded(|| job.run(send)).is_none() {
+                let error = Some("searching failed unexpectedly".to_owned());
+                let report = ProjectReport::Done { searched: 0, more: false, error };
+                let _ = inputs.send(Input::Event(Event::ProjectSearched { id, report }));
             }
         });
     }

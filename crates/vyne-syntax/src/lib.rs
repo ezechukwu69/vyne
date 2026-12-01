@@ -240,6 +240,30 @@ impl Tree {
         found
     }
 
+    /// The rows, counted from zero and outermost first, of the lines that open the
+    /// functions, types and blocks that hold `offset`, where those start on a row
+    /// before `row`, the offset's own. Parts that are only an expression, or a list of
+    /// arguments or parameters, are not counted.
+    pub fn opening_rows(&self, offset: usize, row: usize) -> Vec<usize> {
+        let root = self.main.root_node();
+        let mut rows: Vec<usize> = Vec::new();
+        let mut node = root.named_descendant_for_byte_range(offset, offset);
+        while let Some(here) = node {
+            let kind = here.kind();
+            let minor = ["expression", "argument", "arguments", "parameters", "literal"];
+            let start = here.start_position().row;
+            let counts = here.parent().is_some() && start < row;
+            if counts && !minor.iter().any(|ending| kind.ends_with(ending)) {
+                rows.push(start);
+            }
+            node = here.parent();
+        }
+        // Inner parts came first; one row may open several parts.
+        rows.reverse();
+        rows.dedup();
+        rows
+    }
+
     /// The range of the smallest part of the syntax that holds a range and more,
     /// if there is one.
     pub fn enclosing(&self, range: Range<usize>) -> Option<Range<usize>> {
@@ -494,6 +518,16 @@ mod tests {
         assert!(add_query("go", Kind::Highlights, added).is_ok());
         assert!(add_query("go", Kind::Highlights, "(nonsense) @a").is_err());
         assert!(add_query("cobol", Kind::Symbols, added).is_err());
+    }
+
+    #[test]
+    fn the_lines_that_open_what_holds_a_place_are_found() {
+        let text = "struct A;\nimpl A {\n    pub fn b() {\n        if true {\n            call(1);\n        }\n    }\n}\n";
+        let tree = parse("rust", text);
+        let at = text.find("call").unwrap();
+        // The impl, the function and the `if`, but not the `struct` before them.
+        assert_eq!(tree.opening_rows(at, 4), [1, 2, 3]);
+        assert_eq!(tree.opening_rows(0, 0), Vec::<usize>::new());
     }
 
     #[test]

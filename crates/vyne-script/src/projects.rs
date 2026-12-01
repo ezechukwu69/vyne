@@ -11,9 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::{LANGUAGE_SERVERS_SETTING, Matching, match_texts, state_directory};
+use vyne_core::{LANGUAGE_SERVERS_SETTING, Listing, Matching, match_texts, state_directory};
 
-use crate::directories::Pattern;
 
 /// The directories of version control.
 const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
@@ -58,95 +57,9 @@ fn root(path: &Path, markers: &[String]) -> Option<PathBuf> {
         .map(|found| found.components().collect())
 }
 
-/// What there is in a project: paths from its root, in order. A directory's ends in
-/// `/`.
-#[derive(Default)]
-struct Listing {
-    files: Vec<String>,
-    directories: Vec<String>,
-    /// Whether there were more files than are listed.
-    more: bool,
-}
-
-/// The patterns of a file of them, none if it is not a small file of text.
-fn patterns(file: &Path) -> Vec<Pattern> {
-    // A link is not followed, as git does not, and a pipe would never end.
-    let about = fs::symlink_metadata(file);
-    if !about.is_ok_and(|about| about.is_file() && about.len() <= 1 << 20) {
-        return Vec::new();
-    }
-    let text = fs::read_to_string(file).unwrap_or_default();
-    text.lines().filter_map(Pattern::read).collect()
-}
-
-/// Lists a project, leaving out what its `.gitignore` files and `.git/info/exclude`
-/// do, and the directories of version control. Links to directories are not
-/// followed.
-///
-/// shortcut: git's global excludes are not read, a file git tracks is left out if a
-/// pattern names it, and names that are not UTF-8 or hold a line break are skipped.
+/// Lists a project: see [`vyne_core::walk`].
 fn walk(top: &Path, most: usize) -> io::Result<Listing> {
-    // Each directory with the patterns that hold in it, those that count most last,
-    // each set with how many parts of a path come before what it is about.
-    type Rules = Vec<(usize, Arc<Vec<Pattern>>)>;
-    let mut listing = Listing::default();
-    let excluded = Arc::new(patterns(&top.join(".git/info/exclude")));
-    let mut waiting: Vec<(PathBuf, String, Rules)> =
-        vec![(top.to_owned(), String::new(), vec![(0, excluded)])];
-    'directories: while let Some((directory, below, mut rules)) = waiting.pop() {
-        let entries = match fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            // The root must be there; what cannot be read within it is passed by.
-            Err(error) if below.is_empty() => return Err(error),
-            Err(_) => continue,
-        };
-        let own = patterns(&directory.join(".gitignore"));
-        if !own.is_empty() {
-            rules.push((below.matches('/').count(), Arc::new(own)));
-        }
-        for entry in entries.flatten() {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if name.contains(['\n', '\r']) || CONTROL.contains(&name.as_str()) {
-                continue;
-            }
-            let is_directory = kind.is_dir();
-            let linked = || fs::metadata(entry.path()).is_ok_and(|about| about.is_file());
-            if !(is_directory || kind.is_file() || kind.is_symlink() && linked()) {
-                continue;
-            }
-            let path = format!("{below}{name}");
-            let parts: Vec<&str> = path.split('/').collect();
-            let mut left_out = false;
-            for (from, patterns) in &rules {
-                for pattern in patterns.iter() {
-                    if pattern.matches(&parts[*from..], is_directory) {
-                        left_out = !pattern.keep;
-                    }
-                }
-            }
-            if left_out {
-                continue;
-            }
-            if is_directory {
-                let path = format!("{path}/");
-                listing.directories.push(path.clone());
-                waiting.push((entry.path(), path, rules.clone()));
-            } else if listing.files.len() == most {
-                listing.more = true;
-                break 'directories;
-            } else {
-                listing.files.push(path);
-            }
-        }
-    }
-    listing.files.sort_unstable();
-    listing.directories.sort_unstable();
-    Ok(listing)
+    vyne_core::walk(top, most, || false)
 }
 
 /// A project's listing, made when first looked in.

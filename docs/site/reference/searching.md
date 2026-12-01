@@ -2,6 +2,90 @@
 
 # Scheme functions: searching
 
+## `project-replace-apply!`
+
+```scheme
+(project-replace-apply! cx id command)
+```
+
+After the command ends, make the replacement planned for a project search, and run the command. Each file is changed in its buffer, which is opened if it is not, and left unsaved. A line whose buffer no longer holds the line the search found, unsaved changes included, is left as it is, as is one in a read-only buffer or a file that cannot be read. The changes to a buffer are one transaction, and those of every file of the search are undone together by project-replace-undo!. The command's command-data is "applied", the number, how many lines were changed and in how many buffers, and then three strings for each line that was left: the file's whole path, its line counted from one and why.
+
+Example:
+
+```scheme
+(project-replace-apply! cx 1 "show-applied")
+```
+
+## `project-replace-discard!`
+
+```scheme
+(project-replace-discard! cx id)
+```
+
+After the command ends, drop the replacement planned for a project search without making it.
+
+Example:
+
+```scheme
+(project-replace-discard! cx 1)
+```
+
+## `project-replace-plan!`
+
+```scheme
+(project-replace-plan! cx id matches template command)
+```
+
+After the command ends, work out what replacing in some of the matches of a project search would do, without changing anything, and run the command with it. matches are the numbers of those to replace, counted from zero as the search tells them, or none for all. In a regular expression search the template may use $1 and ${name} for the groups of what matched, and $$ for a $; otherwise it is the text as it is. The command's command-data is "plan", the number, how many lines would change, and then four strings for each: the file's whole path, its line counted from one, the line and what it would become. A line with several matches is changed once, with all that were chosen. A line whose replacement is no different, or that was too long to keep, is left out. A plan replaces the one before it.
+
+Example:
+
+```scheme
+(project-replace-plan! cx 1 (list) "fixed" "show-plan")
+```
+
+## `project-replace-undo!`
+
+```scheme
+(project-replace-undo! cx id command)
+```
+
+After the command ends, undo every change the replacements of a project search made, in all the buffers, as one step, and run the command. If any of those buffers has been changed since, nothing is undone. The command's command-data is "undone", the number and how many buffers, or "not-undone", the number and why.
+
+Example:
+
+```scheme
+(project-replace-undo! cx 1 "show-undone")
+```
+
+## `project-search!`
+
+```scheme
+(project-search! cx id root text options command)
+```
+
+After the command ends, search the files of the project at the whole path root for text on threads of their own, and run the command with what they find as they find it. id is a number you choose for the search, which a later search of the same number replaces, stopping it. The options are strings: "regex" or "literal" (the default), "ignore-case", "match-case" or "smart-case" (the default: capitals count if the text has one), "context" to give each match the lines that open the functions, types and blocks around it, and "include=PATTERN" and "exclude=PATTERN", patterns written as in a .gitignore, of the files to search and to leave out. Files that .gitignore files and .git/info/exclude leave out, files over 4 MiB, and files that are not text are not searched; open buffers with unsaved changes are searched as they are. Lines are matched one at a time. The command's command-data is "hits", the number, how many matches came before, and then six strings for each: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, the line, and the context, which is lines of a number counted from one, a tab and the line, joined by line breaks. It is later "done", the number, how many files were searched, "true" if there were more matches than are kept, and why the search failed, which is empty if it did not. A search that is stopped says no more. A match is known by how many came before it, counting from zero.
+
+Example:
+
+```scheme
+(project-search! cx 1 (project-root cx) "TODO" (list "context" "exclude=*.md") "show-matches")
+```
+
+## `project-search-end!`
+
+```scheme
+(project-search-end! cx id)
+```
+
+After the command ends, stop the project search of a number, if it is running, and forget what it found and any replacement planned. Nothing that was replaced is undone.
+
+Example:
+
+```scheme
+(project-search-end! cx 1)
+```
+
 ## `search-regexp`
 
 ```scheme

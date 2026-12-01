@@ -20,6 +20,7 @@ mod fontlock;
 mod format;
 mod git;
 mod hints;
+mod ignore;
 mod history;
 mod isearch;
 mod key;
@@ -30,6 +31,7 @@ mod local;
 pub mod markdown;
 mod modes;
 mod pairs;
+mod project_search;
 mod prompt;
 mod scan;
 mod script;
@@ -44,6 +46,10 @@ mod vim;
 mod wrap;
 
 pub use ansi::{Ansi, Printed};
+pub use project_search::{
+    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery, ProjectReport, plan_replacement,
+};
+pub use ignore::{Listing, Pattern, patterns, walk};
 pub use argument::{ARGUMENT_KEYS, Argument};
 pub use bookmark::{line_found, text_around};
 pub use buffer::{

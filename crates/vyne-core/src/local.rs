@@ -102,7 +102,7 @@ pub enum LocalChange {
     Unset(LocalKey),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Rule {
     key: LocalKey,
     buffers: BufferMatch,
@@ -110,7 +110,7 @@ struct Rule {
 }
 
 /// The rules in the order declared.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Locals(Vec<Rule>);
 
 impl Locals {
@@ -131,6 +131,33 @@ impl Locals {
                 value,
             });
         }
+    }
+
+    /// The grammar named for a file that is not open, by the same rules that rank
+    /// them for a buffer: its name, then the directory it is under, then a pattern
+    /// its name matches, then its major mode, the deepest and latest counting most.
+    pub(crate) fn grammar_of(&self, file: &std::path::Path, major: Option<&str>) -> Option<&str> {
+        let name = file.file_name()?.to_str()?;
+        let mut best: Option<((u8, usize), &str)> = None;
+        for rule in self.0.iter().filter(|rule| rule.key.name == GRAMMAR_SETTING) {
+            let Setting::Text(value) = &rule.value else {
+                continue;
+            };
+            let rank = match &rule.buffers {
+                BufferMatch::Any => (0, 0),
+                BufferMatch::Name(wanted) if wanted == name => (5, 0),
+                BufferMatch::Under(directory) if file.starts_with(directory) => {
+                    (4, directory.components().count())
+                }
+                BufferMatch::Pattern(pattern) if pattern.is_match(name) => (3, 0),
+                BufferMatch::Mode(mode) if major == Some(mode.as_str()) => (2, 0),
+                _ => continue,
+            };
+            if best.is_none_or(|(held, _)| rank >= held) {
+                best = Some((rank, value));
+            }
+        }
+        best.map(|(_, value)| value)
     }
 
     /// Whether a setting differs in any buffers at all.

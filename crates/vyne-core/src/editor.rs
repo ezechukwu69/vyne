@@ -52,6 +52,7 @@ use crate::prompt::{
 use crate::script::{
     Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
 };
+use crate::project_search::{ProjectJob, ProjectReport};
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
 use crate::status::{Segment, SegmentChange};
@@ -77,6 +78,7 @@ mod names;
 mod on_type;
 mod popups;
 mod processes;
+mod projects;
 mod questions;
 mod revert;
 mod rewrite;
@@ -567,6 +569,8 @@ pub enum Event {
     Notice {
         text: String,
     },
+    /// What the work of an [`Effect::ProjectSearch`] came to so far.
+    ProjectSearched { id: u64, report: ProjectReport },
     /// What the work of an [`Effect::Search`] came to.
     Searched {
         session: SessionId,
@@ -719,6 +723,9 @@ pub enum Effect {
     /// Run this job off the editor's thread and send what it comes to as
     /// [`Event::Searched`]. It may take seconds: see [`SearchJob::is_count`].
     Search(Box<SearchJob>),
+    /// Run this search of a project off the editor's thread, handing what it finds
+    /// back as [`Event::ProjectSearched`] until it ends, or its flag says to stop.
+    ProjectSearch(Box<ProjectJob>),
     /// Nobody wants that job's outcome any more. It will be ignored.
     CancelSearch { request: RequestId },
     /// Parse a buffer's text off the editor's thread and send what comes of it as
@@ -1731,6 +1738,10 @@ pub struct Editor {
     held: Option<rewrite::Held>,
     /// Changes whose files are being made, renamed or deleted.
     operating: BTreeMap<RequestId, rewrite::Operating>,
+    /// Project searches scripts have started, by the number they gave them.
+    projects: BTreeMap<u64, projects::Run>,
+    /// Replacements that wait for files.
+    applying: Vec<projects::Applying>,
     /// The workspaces in order: there is always one.
     workspaces: Vec<Workspace>,
     /// The last workspace given a number.
@@ -1800,6 +1811,8 @@ impl Editor {
             processes: BTreeMap::new(),
             next_process: 0,
             rewrites: Vec::new(),
+            projects: BTreeMap::new(),
+            applying: Vec::new(),
             held: None,
             operating: BTreeMap::new(),
             workspaces: vec![Workspace::first()],
@@ -2628,6 +2641,7 @@ impl Editor {
                 request,
                 report,
             } => self.searched(session, request, report, effects),
+            Event::ProjectSearched { id, report } => self.project_found(id, report, effects),
             Event::Notice { text } => {
                 for &session in self.sessions.keys() {
                     effects.push(Effect::Message {
@@ -3348,6 +3362,7 @@ impl Editor {
         // Minor modes of other buffers, and keys to be taken next.
         let (mut modes_of, mut feed) = (Vec::new(), Vec::new());
         let mut renamed = Vec::new();
+        let mut projecting = Vec::new();
         // Whether the buffer is to be saved after what runs before saving.
         let mut save_later = None;
         let mut refused = false;
@@ -3484,6 +3499,10 @@ impl Editor {
                     renamed.extend(both);
                     let job = DocumentJob::FilesChanged(changes);
                     effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::Project(action) => {
+                    projecting.push(action);
                     continue;
                 }
                 Action::FilesChanging {
@@ -3757,6 +3776,7 @@ impl Editor {
                 | Action::Workspace(_)
                 | Action::RestartServers
                 | Action::FilesChanged(_)
+                | Action::Project(_)
                 | Action::FilesChanging { .. }
                 | Action::StartProcess(_)
                 | Action::SignalProcess { .. }
@@ -3815,6 +3835,9 @@ impl Editor {
         }
         if !renamed.is_empty() {
             self.follow_renames(session, &renamed, effects);
+        }
+        if !projecting.is_empty() {
+            self.project_actions(session, projecting, effects);
         }
         for (buffer, name, on) in modes_of {
             let Some(open) = self.buffers.get_mut(&buffer) else {
@@ -4225,6 +4248,7 @@ impl Editor {
         self.end_signature(session, effects);
         self.end_completion(session, effects);
         self.end_rewrites(session, effects);
+        self.end_replacements(session, effects);
         self.close_prompt(session, effects);
         self.end_search(session, effects);
         self.settle_workspace(session);
@@ -5468,7 +5492,9 @@ impl Editor {
             let error = format!("{} is a directory", path.display());
             return self.reverted(reverting, Err(error), effects);
         }
-        if self.rewrite_found_directory(request, path, effects) {
+        if self.rewrite_found_directory(request, path, effects)
+            || self.replacement_found_directory(request, path)
+        {
             return;
         }
         let Some(read) = self.reads.remove(&request) else {
@@ -5502,6 +5528,9 @@ impl Editor {
             return self.reverted(reverting, result, effects);
         }
         let Some(result) = self.read_for_rewrite(request, result, effects) else {
+            return;
+        };
+        let Some(result) = self.read_for_replacement(request, result, effects) else {
             return;
         };
         let Some(read) = self.reads.remove(&request) else {
