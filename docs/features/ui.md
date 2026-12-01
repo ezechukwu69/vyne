@@ -92,3 +92,12 @@ with the value in `ui-event-value`, and are drawn as one line of text (`Paint::C
 the focused one reversed). `ui-selection` is a column of toggles. `ui-grid`, `ui-stack`,
 `ui-scroll` and `ui-split` are laid out in `vyne_client::surface`, once for both clients.
 Checked in tests only: nothing was typed in a real window or terminal.
+
+## Limits that protect typing, and what is said (U10)
+
+The command of a surface's event is stopped with `C-g`'s mechanism after
+`EVENT_LIMIT` (two seconds, `editor/surfaces.rs`); the server wakes for it as for timers.
+A tree is refused unless everything that takes keys, and each drawing, has a `label`;
+moving the focus puts the label, the kind and the setting in the message area
+(`Surface::announcement`). The `ui-*` faces fall back to theme faces in
+`vyne_client::look::Palette`. Checked in tests only.

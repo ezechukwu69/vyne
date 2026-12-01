@@ -6,6 +6,9 @@ use crate::key::{Key, KeyCode};
 use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction};
 use crate::{BufferId, SessionId};
 
+/// How long the command of a surface's event may run before it is stopped.
+pub const EVENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl Editor {
     /// Does what a command asked of a surface. An `Open` comes after the command's
     /// text of the same name, which made the buffer that holds the surface.
@@ -116,16 +119,47 @@ impl Editor {
         &self.surfaces
     }
 
-    /// When the next timer of a surface that is shown falls due.
+    /// When the next timer of a surface that is shown falls due, or an event's command
+    /// that is running goes over its time.
     #[must_use]
     pub fn surface_due(&self) -> Option<std::time::Instant> {
         let shown: std::collections::BTreeSet<BufferId> =
             self.sessions.values().map(|state| state.window.buffer).collect();
-        self.surfaces.next_due(|buffer| shown.contains(&buffer))
+        let limits = self
+            .sessions
+            .values()
+            .filter_map(|state| state.running.as_ref())
+            .filter(|running| running.limited)
+            .map(|running| running.started + EVENT_LIMIT);
+        self.surfaces.next_due(|buffer| shown.contains(&buffer)).into_iter().chain(limits).min()
+    }
+
+    /// Stops the commands of surface events that began before `now` less the limit:
+    /// the session is told, and the surface counts it as a failure.
+    pub fn surface_overdue(&mut self, now: std::time::Instant, effects: &mut Vec<Effect>) {
+        let late: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| {
+                state.running.as_ref().is_some_and(|running| {
+                    running.limited && now.saturating_duration_since(running.started) >= EVENT_LIMIT
+                })
+            })
+            .map(|(&session, _)| session)
+            .collect();
+        for session in late {
+            if self.quit_script(session, effects) {
+                effects.push(Effect::Message {
+                    session,
+                    text: "a surface's event took too long and was stopped".to_owned(),
+                });
+            }
+        }
     }
 
     /// Sends each due timer's event to the component, as a session that shows it.
     pub(super) fn surface_tick(&mut self, effects: &mut Vec<Effect>) {
+        self.surface_overdue(std::time::Instant::now(), effects);
         let shown: std::collections::BTreeSet<BufferId> =
             self.sessions.values().map(|state| state.window.buffer).collect();
         let due = self
@@ -215,6 +249,12 @@ impl Editor {
             return false;
         };
         let pressed = surface.press(movement);
+        // Moving between elements says where it landed, so that nothing needs seeing.
+        if matches!(movement, Move::NextElement | Move::PreviousElement)
+            && let Some(text) = self.surfaces.get(id).and_then(Surface::announcement)
+        {
+            effects.push(Effect::Message { session, text });
+        }
         self.surface_pressed(session, id, pressed, effects)
     }
 
@@ -267,11 +307,18 @@ impl Editor {
             happened.event.clone(),
             happened.value,
         ];
+        let before = self.next_ticket;
         match named {
             Some(command) => self.run(session, &command, Asked::About(&told), effects),
             // Selecting is too frequent to run a handler for unless one is asked for.
             None if happened.event == "select" => {}
             None => self.run(session, "ui-event", Asked::About(&told), effects),
+        }
+        // Only a script this began has the limit, not one that was running already.
+        if self.next_ticket > before
+            && let Some(running) = self.sessions.get_mut(&session).and_then(|s| s.running.as_mut())
+        {
+            running.limited = true;
         }
     }
 }

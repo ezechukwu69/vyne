@@ -88,6 +88,17 @@ fn walk(node: &UiNode, depth: usize, elements: &mut usize, text: &mut usize) -> 
     }
     *elements += 1;
     *text += node.kind.len();
+    // What can have the keyboard, or is a picture, must say what it is to someone who
+    // cannot see it.
+    if (CONTROLS.contains(&node.kind.as_str())
+        || matches!(node.kind.as_str(), "list" | "tree" | "table" | "canvas"))
+        && !matches!(node.attributes.get("label"), Some(UiData::Text(label)) if !label.trim().is_empty())
+    {
+        return Err(format!(
+            "a {} needs a label (the option 'label \"text\"), which is read out when it has the keyboard",
+            node.kind
+        ));
+    }
     for (name, value) in &node.attributes {
         if value.has_map() {
             return Err(format!("the attribute {name} of {} holds a table", node.kind));
@@ -567,6 +578,47 @@ impl Surface {
         if !order.iter().any(|(id, ..)| Some(*id) == self.focus) {
             self.focus = order.first().map(|(id, ..)| *id);
         }
+    }
+
+    /// What to say when the element that has the keyboard changes: its label, what it
+    /// is, and where it stands (a toggle's setting, a field's text, a choice's option).
+    #[must_use]
+    pub fn announcement(&self) -> Option<String> {
+        let (id, kind, _) = self.focused()?;
+        let label = match self.attr(id, "label") {
+            Some(UiData::Text(label)) => label.clone(),
+            _ => String::new(),
+        };
+        let more = match kind.as_str() {
+            "toggle" => {
+                let on = matches!(self.attr(id, "checked"), Some(UiData::Bool(true)));
+                format!(", {}", if on { "on" } else { "off" })
+            }
+            "field" => match self.attr(id, "value") {
+                Some(UiData::Text(value)) if !value.is_empty() => format!(", {value}"),
+                _ => ", empty".to_owned(),
+            },
+            "choice" => {
+                let at = match self.attr(id, "selected") {
+                    Some(UiData::Integer(n)) => usize::try_from(*n).unwrap_or(0),
+                    _ => 0,
+                };
+                match self.attr(id, "options") {
+                    Some(UiData::List(options)) => match options.get(at) {
+                        Some(UiData::Text(option)) => format!(", {option}"),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                }
+            }
+            _ => String::new(),
+        };
+        let name = match kind.as_str() {
+            "field" => "text field",
+            "choice" => "choice",
+            other => other,
+        };
+        Some(format!("{label}, {name}{more}"))
     }
 
     /// The kind of the element that has the keyboard, if one does.
@@ -1078,6 +1130,7 @@ mod tests {
         let mut tree = UiNode { kind: "column".into(), ..UiNode::default() };
         let mut list = UiNode { kind: "tree".into(), ..UiNode::default() };
         list.attributes.insert("model".into(), UiData::Text("files".into()));
+        list.attributes.insert("label".into(), UiData::Text("Files".into()));
         list.attributes.insert("on-activate".into(), UiData::Text("open-it".into()));
         tree.children.push(list);
         let mut surfaces = Surfaces::default();
@@ -1179,5 +1232,21 @@ mod tests {
         assert_eq!(surfaces.by_name("mine").unwrap().tree.kind, "text");
         // Its state stays for when it is opened again.
         assert_eq!(surfaces.by_name("s").unwrap().state, UiData::Bool(true));
+    }
+
+    #[test]
+    fn what_takes_the_keyboard_needs_a_label_and_says_where_focus_landed() {
+        let button = |label: Option<&str>| {
+            let mut node = UiNode { kind: "button".into(), ..UiNode::default() };
+            if let Some(label) = label {
+                node.attributes.insert("label".into(), UiData::Text(label.into()));
+            }
+            node
+        };
+        assert!(check_tree(&button(None)).unwrap_err().contains("needs a label"));
+        assert!(check_tree(&button(Some("  "))).is_err());
+        assert!(check_tree(&button(Some("Go"))).is_ok());
+        let mut s = list_surface();
+        assert_eq!(s.get_mut(1).unwrap().announcement().as_deref(), Some("Files, tree"));
     }
 }

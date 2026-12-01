@@ -237,9 +237,22 @@ impl<'a> Palette<'a> {
     }
 
     fn face(&self, name: &str) -> Face {
-        self.theme()
-            .and_then(|theme| theme.faces.get(name))
-            .copied()
+        let theme = self.theme();
+        let named = |name: &str| theme.and_then(|theme| theme.faces.get(name)).copied();
+        // The faces of plugin interfaces (`ui-*`) look as these faces of the theme do
+        // until a theme says otherwise, so that every theme has them.
+        let like = match name {
+            "ui-muted" => Some("muted"),
+            "ui-border" => Some("border"),
+            "ui-selected" => Some("selection"),
+            "ui-heading" => Some("mention"),
+            "ui-progress" => Some("git-added"),
+            "ui-button" => Some("link"),
+            "ui-error" => Some("diagnostic-error"),
+            _ => None,
+        };
+        named(name)
+            .or_else(|| like.and_then(named))
             .unwrap_or_default()
     }
 
@@ -468,6 +481,15 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn plugin_faces_look_as_the_theme_faces_they_stand_for() {
+        let style = style();
+        let palette = Palette::new(&style, false);
+        // `ui-muted` has no face of its own in the theme, so it takes `muted`.
+        assert_eq!(palette.foreground("ui-muted"), 6);
+        assert_eq!(palette.foreground("ui-text"), 2);
     }
 
     fn style() -> Style {

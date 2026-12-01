@@ -1129,6 +1129,10 @@ struct Running {
     save: Option<bool>,
     /// Whether hooks asked for this, directly or through other commands.
     from_hooks: bool,
+    /// When it began, and whether it is the command of an event of a surface, which
+    /// is stopped if it takes longer than [`surfaces::EVENT_LIMIT`].
+    started: std::time::Instant,
+    limited: bool,
 }
 
 /// Input that arrived while a script ran.
@@ -3277,6 +3281,8 @@ impl Editor {
             background: running_in_background,
             save: _,
             from_hooks: _,
+            started: _,
+            limited: _,
         } = running;
         let state = self
             .sessions
@@ -5411,6 +5417,8 @@ impl Editor {
                     background: matches!(asked, Asked::Task(_)),
                     save: None,
                     from_hooks: self.in_hooks,
+                    started: std::time::Instant::now(),
+                    limited: false,
                 });
                 effects.push(Effect::RunScript(Box::new(ScriptCall {
                     ticket,

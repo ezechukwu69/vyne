@@ -274,3 +274,44 @@ fn controls_take_keys_and_tell_the_handler_what_changed() {
     s.run("<right>");
     assert_eq!(state(&s, "sort"), UiData::Integer(2));
 }
+
+const STALLS: &str = r#"
+(define-component "stalls"
+  (lambda (state) (column (ui-button "Go")))
+  (lambda (state event) (let loop () (loop)))
+  (hash 'n 0))
+"#;
+
+#[test]
+fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_last() {
+    let mut s = Server::new();
+    s.eval(STALLS).unwrap();
+    s.command("open-stalls", "C-c 1", r#"(ui-open! cx "stalls" "*stalls*")"#);
+    s.run("C-c 1");
+    // The button has the keyboard: RET starts a handler that never ends.
+    s.press(A, "RET");
+    assert!(s.waiting(A));
+    // The limit is two seconds.
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    s.send(vyne_core::Event::SurfaceTick);
+    s.settle();
+    assert!(!s.waiting(A));
+    assert!(s.said.iter().any(|(_, text)| text.contains("took too long")));
+    // A flood: three thousand updates in one command; the last one is what stays.
+    s.command(
+        "flood",
+        "C-c 3",
+        r#"(let loop ([n 0])
+             (when (< n 3000)
+               (ui-set-state! cx "*stalls*" (hash 'n n))
+               (loop (+ n 1))))"#,
+    );
+    let began = std::time::Instant::now();
+    s.run("C-c 3");
+    assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    let state = &s.editor.surfaces().by_name("*stalls*").unwrap().state;
+    assert_eq!(state, &UiData::Map(vec![("n".into(), UiData::Integer(2999))]));
+    // And typing goes on: a key still reaches the editor.
+    s.press(A, "TAB");
+    assert!(!s.waiting(A));
+}
