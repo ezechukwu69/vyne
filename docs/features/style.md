@@ -119,7 +119,20 @@ themes, all in Scheme: Steel reads the JSON. What the file says reaches the code
 only as a theme's name made of letters, digits and dashes, as colours checked to be
 hexadecimal and written anew, as weights from 100 to 900, and in comments of one line.
 `%zed-faces` is the mapping; the [user page](../site/themes.md#importing-a-theme-from-zed)
-shows it. Themes of Neovim and Emacs are programs and are not imported.
+shows it. Themes of Neovim and Emacs are programs and are not imported: popular themes
+are to be built in instead (PLAN.md, M14).
+
+## Adding a theme that ships with Vyne
+
+Write a `derive-theme` after the two in `vyne-script/src/theme.scm`, from the one of the
+same appearance. `tests/style.rs` holds only Vyne Night and Day to the design, so a theme
+added this way needs a test of its own that it loads and gives its faces. Ship one only if
+its licence is compatible with AGPL-3.0-or-later, with its notice and authors' names; Vyne
+has no file of such notices yet, so the first one added brings it.
+
+Themes outside Vyne need no change here: see [sharing themes as a
+package](../site/themes.md#sharing-themes-as-a-package), which
+`a_package_of_themes_adds_them` in `vyne-server/tests/packages.rs` covers.
 
 ## Limits
 

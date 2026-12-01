@@ -49,6 +49,69 @@ you are on. `RET` keeps it, for both of your system's appearances; with `C-u M-x
 for the appearance the theme is made for. `C-g` goes back to what you had. To keep your
 choice for next time, put `set-setting!` in your [init file](configuration.md).
 
+## Adding more themes
+
+Every `define-theme` or `derive-theme` that Vyne runs adds a theme, up to 100 with
+Vyne's own. Where you write it decides how long it lasts:
+
+| Written in | There |
+|---|---|
+| A buffer, evaluated with `C-c C-b` | Until Vyne stops |
+| Your [init file](configuration.md#the-init-file) | At every start |
+| A file beside the init file that it requires | At every start, a theme or a family to a file |
+| A [package](#sharing-themes-as-a-package) | At every start, on each machine that installs it |
+
+For a file of its own, save `midnight.scm` beside the init file and put
+`(require "midnight.scm")` in it. Derive from the Vyne theme of the same appearance, so
+that a face you leave out still has a colour.
+
+## Sharing themes as a package
+
+A [package](packages.md#writing-a-package) may hold nothing but themes. Put two files at
+the top of a Git repository. The first is `vyne-package`:
+
+```text
+name plum
+api 1
+load plum.scm
+description Plum, a light and a dark theme.
+```
+
+The second is the file it loads, `plum.scm`:
+
+```scheme
+;; Plum, by its author's name. State its licence here and add a LICENSE file.
+(derive-theme 'plum-night 'vyne-night
+  (list (list 'bg 'background "#1d1420")
+        (list 'text 'foreground "#e8dcee")
+        (list 'keyword 'foreground "#d7a6f0" 'bold)))
+
+(derive-theme 'plum-day 'vyne-day
+  (list (list 'bg 'background "#fbf6fd")
+        (list 'text 'foreground "#35233d")
+        (list 'keyword 'foreground "#7a2f9e" 'bold)))
+```
+
+Commit and push. Whoever wants it runs `M-x package-install`, gives `plum` and the
+repository's address, then picks a theme with `M-x load-theme`. To keep the choice they
+put `(set-setting! 'theme-dark 'plum-night)` in their init file, which runs after the
+packages have loaded.
+
+- Offer a light and a dark theme where you can: the window follows the system between
+  `theme-light` and `theme-dark`.
+- Begin each theme's name with the package's. Vyne does not check it, and of two themes
+  of one name the last defined wins.
+- Write the themes in the file `load` names. A function of your own at its top level
+  must begin with `plum-` or `%plum-`.
+- One wrong face or colour stops the whole package from loading. Evaluate the file with
+  `C-c C-b` before you commit it.
+- To publish a Zed theme family, [import it](#importing-a-theme-from-zed) and put what is
+  written in the file `load` names.
+- Colours taken from someone's theme are theirs: publish them only if its licence
+  allows it, and keep its notice and authors' names.
+- A theme is redefined as soon as the package is updated. Disabling or removing the
+  package leaves its themes until Vyne restarts.
+
 ## Importing a theme from Zed
 
 Open the theme's `.json` file, press `M-x` and run `import-zed-theme`. A buffer called

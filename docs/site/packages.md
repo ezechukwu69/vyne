@@ -130,6 +130,8 @@ requires lists https://example.com/lists.git
 | `requires` | A package it needs: its name, then its address and a branch or tag if wanted |
 
 - Packages load before the init file, each after those it requires.
+- A package need define no name at all. [One of themes](themes.md#sharing-themes-as-a-package)
+  is only calls to `define-theme` and `derive-theme`.
 - Every name the loaded file defines at its top level must begin with the package's name
   and `-` (or `%`, the name and `-`), and be new. A package that breaks this is not
   loaded. This guards against accidents, not against a package that means harm.

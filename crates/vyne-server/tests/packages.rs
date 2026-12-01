@@ -426,6 +426,49 @@ fn what_changes_packages_takes_effect_at_once() {
 }
 
 #[test]
+fn a_package_of_themes_adds_them() {
+    if !has_git() {
+        return;
+    }
+    let d = Directory::new();
+    // Calls alone: a theme's name need not begin with the package's.
+    let code = "(define-theme 'plum-night 'dark\n
+                  (list (list 'bg 'background \"#101010\")))\n
+                (derive-theme 'plum-day 'vyne-day\n
+                  (list (list 'bg 'background \"#fefefe\")))";
+    let (url, _) = package(&d, "plum", "", code);
+    d.file(
+        "midnight.scm",
+        "(derive-theme 'midnight 'vyne-night (list))",
+    );
+    let init = d.file(
+        "init.scm",
+        "(require \"midnight.scm\")
+         (define-command 'say-themes 'user \"Say the themes.\" \"(say-themes cx)\"
+           (lambda (cx) (message! cx (string-join (theme-names) \" \"))))
+         (bind-key \"C-c t\" 'say-themes)",
+    );
+    let server = Server::start(Options {
+        init: Some(init.into()),
+        packages: Some(kept(&d, "store")),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    command(
+        &mut client,
+        "package-install",
+        &[&format!("plum {url}"), "yes"],
+    );
+    client.hear("Installed ");
+    answers(
+        &mut client,
+        "C-c t",
+        "midnight plum-day plum-night vyne-day vyne-night",
+    );
+}
+
+#[test]
 fn evil_is_turned_on_and_off_while_vyne_runs() {
     let d = Directory::new();
     d.file("packages.lock", "evil off - - -\n");

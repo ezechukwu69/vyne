@@ -8,7 +8,8 @@ a rope for text storage like Zed's, documentation for every feature, a command
 menu of interactive functions, project search and replace, a design scheme, status
 line and tab line, workspaces, projects, incremental search, imenu, an eldoc-like
 display, a message area, `C-h` help, plugin-built UI without a webview, theming
-with import of Neovim, Zed and Emacs themes, a merge editor, transient menus, and
+with popular open-source themes built in (on 2026-12-01 this took the place of
+importing Neovim and Emacs themes), a merge editor, transient menus, and
 forge integration with code review, the rule that features and modes are written
 in Scheme over a Rust core, an embedded terminal, editing files on other machines
 over SSH, rules in Scheme for where particular buffers open, and example usage for
@@ -829,10 +830,12 @@ terminal client, and a bad configuration can leave the editor unusable.
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
       saying which settings. A family and size for each face are left out on purpose: text
       of mixed sizes would break the grid of lines and columns the window is laid out in)
-- [ ] Themes: named faces and colours, light and dark, following the system
+- [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
-      two themes that follow the system's appearance](docs/site/themes.md); not yet:
-      themes shareable as packages, which waits for M8)
+      two themes that follow the system's appearance](docs/site/themes.md), and on
+      2026-12-01 [themes shared as a package](docs/site/themes.md#sharing-themes-as-a-package),
+      with how to [add more](docs/site/themes.md#adding-more-themes); a package of
+      themes was installed from a local repository in a test, none from the network)
 - [x] Font lock from Scheme (asked for by the owner on 2026-11-29): users, plugins and
       modes say which text is drawn in which face, by a regular expression (the whole
       match or a group of it) or by a Scheme procedure given a stretch of text. A rule
@@ -855,21 +858,26 @@ terminal client, and a bad configuration can leave the editor unusable.
       interface (done: [`define-theme`, `derive-theme`, `set-face!` and
       `load-theme`](docs/site/themes.md#trying-themes), which draws with the theme
       selected in its list until it closes; tried on 2026-11-29 in a drawn image)
-- [ ] Theme import from Zed, Neovim and Emacs: each becomes an ordinary Vyne theme
-      file the user can edit, with a published mapping to Vyne's faces (including
-      syntax and terminal colours) and a report of what could not be carried over
-      (started: [Zed theme files import](docs/site/themes.md#importing-a-theme-from-zed)
-      into code defining Vyne themes, with the mapping and what was not carried over;
-      a Gruvbox theme was imported, evaluated and loaded in a drawn image on 2026-11-29;
-      Neovim and Emacs are not started)
-- [ ] Zed themes are JSON and are read directly. Neovim colour schemes (Lua or
-      Vimscript) and Emacs themes (Emacs Lisp) are programs (proposed approach: run
-      them in the user's own Neovim or Emacs, outside Vyne, and read the resulting
-      colours; ask first, because this runs third-party code) (started: Zed files are
-      read directly; running Neovim or Emacs waits for the owner's permission)
-- [ ] Imported themes keep their author and licence notices; Vyne ships one only if
-      its licence allows it (started: a Zed theme's name, author and licence, where the
-      file states them, are kept in the written file; Vyne ships no imported theme)
+- [x] Theme import from Zed: each becomes an ordinary Vyne theme file the user can
+      edit, with a published mapping to Vyne's faces (including syntax and terminal
+      colours), a report of what could not be carried over, and the author and licence
+      where the file states them (done: [Zed theme files
+      import](docs/site/themes.md#importing-a-theme-from-zed); a Gruvbox theme was
+      imported, evaluated and loaded in a drawn image on 2026-11-29)
+- [ ] Popular open-source themes built in (asked for by the owner on 2026-12-01, in
+      place of importing Neovim and Emacs themes): major themes written again as Vyne
+      themes and shipped with it, light and dark where the original has both, giving
+      every face Vyne Night and Day give, terminal colours too. Candidates, none of
+      whose licences has been checked: Catppuccin, Dracula, Everforest, Gruvbox,
+      Kanagawa, Nord, One, Rosé Pine, Solarized and Tokyo Night
+- [ ] A theme is built in only if its licence, read in its own repository, is
+      compatible with Vyne's AGPL-3.0-or-later (such as MIT, BSD, ISC, Apache-2.0,
+      GPL-3.0 or CC0): none with no licence, a proprietary one, a limit on use such as
+      non-commercial, or GPL-2.0 only. Each ships with its authors, source, version and
+      licence text in a file of notices, and keeps its name only where its terms allow
+- [ ] Proposed: Vyne Night and Day stay what a new user sees until the owner chooses a
+      built-in theme as the default; built-in themes keep the original's colours, and
+      those below the design's contrast are listed
 - [x] Current-line highlight (cursorline), customizable from Scheme (asked for by the
       owner on 2026-11-29): turn it on or off, everywhere or for a mode or a buffer;
       change its face without writing a whole theme; changes apply at once. Proposed:
@@ -942,9 +950,10 @@ come from the [design scheme](docs/design/design-scheme.md).
 **Done when:** every setting can be changed from the init file or at runtime without
 a restart; GUI and terminal clients attached to one server each apply what they
 support and say what they ignore; a broken theme or a missing font falls back to
-defaults; a theme from each of Zed, Neovim and Emacs imports, applies and reports
-what it dropped; a font lock rule written in an init file highlights the text it names
-in the GUI and (from M13) the terminal, without slowing typing.
+defaults; a Zed theme imports, applies and reports what it dropped; each built-in
+theme applies and ships with its notices; a theme installed as a package can be chosen;
+a font lock rule written in an init file highlights the text it names in the GUI and
+(from M13) the terminal, without slowing typing.
 
 ### M3 — Directory editor
 
@@ -2135,7 +2144,7 @@ and list the supported syntax explicitly.
 | Font configuration (added) | M14; groundwork in M1 |
 | Configuration of the entire UI (added) | M14; groundwork in M1 |
 | Plugin-built UI without a webview (added) | M20; groundwork in M1 |
-| Theming, with Neovim, Zed and Emacs theme import (added) | M14; groundwork in M1 |
+| Theming, with popular open-source themes built in and Zed theme import (added) | M14; groundwork in M1 |
 | Linting (added) | M5 diagnostics, M26 (part M15) |
 | Formatting (added) | M5 LSP formatting, M26 (part M15) |
 | Debugging (added) | M26 (part M16) |
