@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use steel::rvals::SteelVal;
-use vyne_core::ui::{UiData, UiNode};
+use vyne_core::ui::{Row, UiData, UiNode};
 
 /// How deep a value may nest before it is refused, so that a cyclic one ends.
 const DEPTH: usize = 40;
@@ -95,4 +95,52 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
         attributes: read_attributes,
         children,
     })
+}
+
+/// Rows of a model, each a list of a key, the key of its parent (empty for none), the
+/// text, an icon, whether it has children and a face (all but the first three optional).
+pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
+    let SteelVal::ListV(list) = value else {
+        return Err("rows are a list of rows".to_owned());
+    };
+    let text = |value: Option<&SteelVal>| match value {
+        Some(SteelVal::StringV(text)) => Ok(text.to_string()),
+        Some(SteelVal::SymbolV(text)) => Ok(text.to_string()),
+        None => Ok(String::new()),
+        Some(other) => Err(format!("{other} is not text")),
+    };
+    list.iter()
+        .map(|row| {
+            let SteelVal::ListV(parts) = row else {
+                return Err("a row is a list: key parent text icon children face".to_owned());
+            };
+            let parts: Vec<&SteelVal> = parts.iter().collect();
+            if parts.len() < 3 {
+                return Err("a row is a list: key parent text icon children face".to_owned());
+            }
+            let parent = text(parts.get(1).copied())?;
+            Ok(Row {
+                key: text(parts.first().copied())?,
+                parent: (!parent.is_empty()).then_some(parent),
+                text: text(parts.get(2).copied())?,
+                icon: text(parts.get(3).copied())?,
+                children: matches!(parts.get(4), Some(SteelVal::BoolV(true))),
+                face: text(parts.get(5).copied())?,
+            })
+        })
+        .collect()
+}
+
+/// A list of keys.
+pub(crate) fn keys(value: &SteelVal) -> Result<Vec<String>, String> {
+    let SteelVal::ListV(list) = value else {
+        return Err("keys are a list of text".to_owned());
+    };
+    list.iter()
+        .map(|key| match key {
+            SteelVal::StringV(text) => Ok(text.to_string()),
+            SteelVal::SymbolV(text) => Ok(text.to_string()),
+            other => Err(format!("{other} is not a key")),
+        })
+        .collect()
 }

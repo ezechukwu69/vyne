@@ -1,9 +1,10 @@
 //! Surfaces in the editor: what a command's requests about them do, and where a view
 //! finds them. The tree and its limits are in [`crate::ui`].
 
-use super::Editor;
-use crate::BufferId;
-use crate::ui::{Surface, Surfaces, UiAction};
+use super::{Asked, Editor, Effect};
+use crate::key::{Key, KeyCode};
+use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction};
+use crate::{BufferId, SessionId};
 
 /// Who owns what a plugin makes until owners are told apart (plan section 10).
 const OWNER: &str = "user";
@@ -35,6 +36,21 @@ impl Editor {
                 self.surfaces.close(&name);
                 Ok(())
             }
+            UiAction::Rows {
+                name,
+                model,
+                rows,
+                add,
+            } => match self.surfaces.by_name_mut(&name) {
+                Some(surface) => surface.set_rows(&model, rows, add),
+                None => Err(format!("there is no surface named {name}")),
+            },
+            UiAction::RemoveRows { name, model, keys } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.remove_rows(&model, &keys);
+                }
+                Ok(())
+            }
         }
     }
 
@@ -48,5 +64,108 @@ impl Editor {
     #[must_use]
     pub fn surface_of(&self, buffer: BufferId) -> Option<&Surface> {
         self.surfaces.of_buffer(buffer)
+    }
+
+    /// What a key does to the surface the session's window shows, if it shows one that
+    /// takes it. Keys that mean something else (`C-x`, `M-x`, `C-g`) are not taken, so
+    /// the window commands work as in any window.
+    pub(super) fn surface_key(
+        &mut self,
+        session: SessionId,
+        key: Key,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let Some(buffer) = self.sessions.get(&session).map(|state| state.window.buffer) else {
+            return false;
+        };
+        let Some(id) = self.surfaces.of_buffer(buffer).map(|surface| surface.id) else {
+            return false;
+        };
+        let plain = !key.control && !key.meta;
+        let movement = match key {
+            Key { code: KeyCode::Tab, control: false, meta: false } => Move::NextElement,
+            Key { code: KeyCode::Tab, control: false, meta: true } => Move::PreviousElement,
+            Key { code: KeyCode::Down, .. } => Move::Next,
+            Key { code: KeyCode::Up, .. } => Move::Previous,
+            Key { code: KeyCode::PageDown, .. } => Move::PageDown,
+            Key { code: KeyCode::PageUp, .. } => Move::PageUp,
+            Key { code: KeyCode::Home, .. } => Move::First,
+            Key { code: KeyCode::End, .. } => Move::Last,
+            Key { code: KeyCode::Right, .. } => Move::Expand,
+            Key { code: KeyCode::Left, .. } => Move::Collapse,
+            Key { code: KeyCode::Enter, .. } if plain => Move::Activate,
+            Key { code: KeyCode::Char(' '), .. } if plain => Move::Toggle,
+            Key { code: KeyCode::Char('n'), control: true, meta: false } => Move::Next,
+            Key { code: KeyCode::Char('p'), control: true, meta: false } => Move::Previous,
+            Key { code: KeyCode::Char('v'), control: true, meta: false } => Move::PageDown,
+            Key { code: KeyCode::Char('v'), control: false, meta: true } => Move::PageUp,
+            Key { code: KeyCode::Char('<'), control: false, meta: true } => Move::First,
+            Key { code: KeyCode::Char('>'), control: false, meta: true } => Move::Last,
+            Key { code: KeyCode::Char('f'), control: true, meta: false } => Move::Expand,
+            Key { code: KeyCode::Char('b'), control: true, meta: false } => Move::Collapse,
+            _ => return false,
+        };
+        let Some(surface) = self.surfaces.get_mut(id) else {
+            return false;
+        };
+        let pressed = surface.press(movement);
+        self.surface_pressed(session, id, pressed, effects)
+    }
+
+    /// Tells a plugin what happened to an element and says whether the key was taken.
+    fn surface_pressed(
+        &mut self,
+        session: SessionId,
+        id: u64,
+        pressed: Pressed,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        if let Some(happened) = pressed.happened {
+            self.surface_happened(session, id, happened, effects);
+        }
+        pressed.taken
+    }
+
+    /// Something a client says of an element: a click on a row.
+    pub(super) fn surface_used(
+        &mut self,
+        session: SessionId,
+        id: u64,
+        element: u64,
+        event: &str,
+        key: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(surface) = self.surfaces.get_mut(id) else {
+            return;
+        };
+        let pressed = surface.clicked(element, event, key);
+        self.surface_pressed(session, id, pressed, effects);
+    }
+
+    /// Runs what the element names for the event, or the component's handler.
+    fn surface_happened(
+        &mut self,
+        session: SessionId,
+        id: u64,
+        happened: Happened,
+        effects: &mut Vec<Effect>,
+    ) {
+        let Some(surface) = self.surfaces.get(id) else {
+            return;
+        };
+        let named = surface.handler_of(happened.element, &happened.event);
+        let told = [
+            surface.name.clone(),
+            happened.key,
+            happened.event.clone(),
+            String::new(),
+        ];
+        match named {
+            Some(command) => self.run(session, &command, Asked::About(&told), effects),
+            // Selecting is too frequent to run a handler for unless one is asked for.
+            None if happened.event == "select" => {}
+            None => self.run(session, "ui-event", Asked::About(&told), effects),
+        }
     }
 }

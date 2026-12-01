@@ -1693,6 +1693,27 @@ impl Context {
         self.act(Action::Ui(UiAction::Update { name, state, tree }))
     }
 
+    pub(crate) fn ui_rows(
+        self,
+        name: String,
+        model: String,
+        rows: SteelVal,
+        add: bool,
+    ) -> Result<(), String> {
+        let rows = crate::ui::rows(&rows)?;
+        self.act(Action::Ui(UiAction::Rows { name, model, rows, add }))
+    }
+
+    pub(crate) fn ui_remove_rows(
+        self,
+        name: String,
+        model: String,
+        keys: SteelVal,
+    ) -> Result<(), String> {
+        let keys = crate::ui::keys(&keys)?;
+        self.act(Action::Ui(UiAction::RemoveRows { name, model, keys }))
+    }
+
     pub(crate) fn ui_close(self, name: String) -> Result<(), String> {
         self.act(Action::Ui(UiAction::Close { name }))
     }

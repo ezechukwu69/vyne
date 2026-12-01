@@ -665,6 +665,12 @@ impl Painter<'_> {
                     self.grid = grid;
                     self.images.extend(image);
                 }
+                Paint::Rows { element, label: _ } => {
+                    let focused = surface.focus == Some(element);
+                    if let Some(page) = surface.pages.iter().find(|page| page.element == element) {
+                        self.surface_rows(page, focused, (x, y, w, h));
+                    }
+                }
                 Paint::Canvas(Err(why)) => {
                     let style = self.muted();
                     self.grid.put(x, y, &shortened(&format!("[graph: {why}]"), w), style, 0, x + w);
@@ -710,6 +716,42 @@ impl Painter<'_> {
             if room > wrote || left == 0 {
                 break;
             }
+        }
+    }
+
+    /// The rows of a list or tree: an indent, a mark for what has children, the icon and
+    /// the text, the cursor's row in the selected face, which is also reversed so that it
+    /// shows without colour.
+    fn surface_rows(
+        &mut self,
+        page: &vyne_protocol::ModelPage,
+        focused: bool,
+        (x, y, w, h): (usize, usize, usize, usize),
+    ) {
+        let (rows, cursor) = surface::visible(page, h);
+        for (n, row) in rows.iter().enumerate() {
+            let mark = match (row.children, row.open) {
+                (false, _) => "  ",
+                (true, false) => "▸ ",
+                (true, true) => "▾ ",
+            };
+            let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
+            let cell = row.cells.first();
+            let text = cell.map_or("", |cell| cell.text.as_str());
+            let line = format!("{}{mark}{icon}{text}", "  ".repeat(row.depth as usize));
+            let face = cell.map_or("", |cell| cell.face.as_str());
+            let mut style = if face.is_empty() { self.style(&["ui-text"]) } else { self.style(&[face]) };
+            if cursor == Some(n) {
+                style = self.style(&["ui-selected"]);
+                style.reverse = focused;
+                style.bold = true;
+                self.grid.fill(x, y + n, w, 1, style);
+            }
+            self.grid.put(x, y + n, &shortened(&line, w), style, 0, x + w);
+        }
+        if rows.is_empty() {
+            let style = self.muted();
+            self.grid.put(x, y, &shortened("(empty)", w), style, 0, x + w);
         }
     }
 

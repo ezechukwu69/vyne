@@ -263,3 +263,83 @@
 
 (define (canvas-axes face xticks yticks)
   (list "axes" (%name face) xticks yticks))
+;;; Lists and trees, which show the rows of a model that Rust keeps.
+
+(%document! "ui-list"
+            "ui"
+            "model . options"
+            "Make an element that shows the rows of the model of a name, one a line, with a cursor that keys move (C-n and C-p, the arrows, C-v and M-v, M-< and M->), RET to activate a row. The element has a label, as every element that can take the keyboard must: 'label \"text\" (read out when it takes the keyboard), 'rows how many lines it has, 10 if not given, 'on-activate and 'on-select the name of a command to run for the event, given the surface's name, the row's key and the event by command-data. Without an 'on-activate, the component's handler is given the event."
+            "(ui-list \"procs\" 'label \"Processes\" 'rows 12)")
+
+(define (ui-list model . options)
+  (%ui-node "list" (append (list (list "model" model)) (%ui-options options)) (list)))
+
+(%document! "ui-tree"
+            "ui"
+            "model . options"
+            "As ui-list, for rows that have a parent: a row with children shows as closed or open, which C-f and right (open), C-b and left (close) and SPC change. Opening a row gives the component's handler the event expand, in which it loads the children with ui-model-add!, if they are not there; the same names of options apply, and 'on-expand and 'on-collapse name commands."
+            "(ui-tree \"files\" 'label \"Files\" 'rows 20)")
+
+(define (ui-tree model . options)
+  (%ui-node "tree" (append (list (list "model" model)) (%ui-options options)) (list)))
+
+(%document! "ui-model-set!"
+            "ui"
+            "cx surface model rows"
+            "After the command ends, replace the rows of the model of a name of the surface of a name with rows, each a list of a key (text, unique in the model), the key of its parent (\"\" for none), the text, and optionally an icon, whether it has children (#t or #f) and a face. At most 50,000 rows at a time, a million in all; a batch past that is refused."
+            "(ui-model-set! cx \"*files*\" \"files\" (list (list \"a\" \"\" \"src\" \"\" #t)))")
+
+(define (ui-model-set! cx surface model rows)
+  (%ui-rows! cx surface model rows #f))
+
+(%document! "ui-model-add!"
+            "ui"
+            "cx surface model rows"
+            "As ui-model-set!, but keeping the rows there: a row of a key that is already there takes its place."
+            "(ui-model-add! cx \"*files*\" \"files\" (list (list \"a/b\" \"a\" \"main.rs\")))")
+
+(define (ui-model-add! cx surface model rows)
+  (%ui-rows! cx surface model rows #t))
+
+(%document! "ui-model-remove!"
+            "ui"
+            "cx surface model keys"
+            "After the command ends, take the rows of these keys, and those under them, out of the model."
+            "(ui-model-remove! cx \"*files*\" \"files\" (list \"a\"))")
+
+(define (ui-model-remove! cx surface model keys)
+  (%ui-remove-rows! cx surface model keys))
+
+;; An event: (surface-name key event-name value).
+(%document! "ui-event-surface" "ui" "event"
+            "Return the name of the surface an event of a handler came from."
+            "(ui-event-surface event)")
+(define (ui-event-surface event) (list-ref event 0))
+
+(%document! "ui-event-key" "ui" "event"
+            "Return the key of the row an event happened to, or an empty string."
+            "(ui-event-key event)")
+(define (ui-event-key event) (list-ref event 1))
+
+(%document! "ui-event-name" "ui" "event"
+            "Return what happened, as text: activate, expand, collapse or toggle. A handler is given no other, since selecting is too frequent."
+            "(ui-event-name event)")
+(define (ui-event-name event) (list-ref event 2))
+
+(%document! "ui-event-value" "ui" "event"
+            "Return the value an event carries, an empty string for those of lists and trees."
+            "(ui-event-value event)")
+(define (ui-event-value event) (list-ref event 3))
+
+(define-command "ui-event" "ui"
+  "Give the handler of a component an event of one of its surface's elements: a row activated, a node opened or closed. Vyne runs it for what the user does; it does nothing for a component with no handler."
+  "M-x u i - e v e n t RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (= (length data) 4))
+      (define called (hash-try-get %ui-of (car data)))
+      (when called
+        (define handler (car (cdr (%ui-component called))))
+        (when handler
+          (define state (ui-state (car data)))
+          (ui-set-state! cx (car data) (handler state data)))))))

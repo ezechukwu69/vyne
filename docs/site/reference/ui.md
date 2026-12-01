@@ -217,6 +217,118 @@ Example:
 (ui-close! cx "*clock*")
 ```
 
+## `ui-event-key`
+
+```scheme
+(ui-event-key event)
+```
+
+Return the key of the row an event happened to, or an empty string.
+
+Example:
+
+```scheme
+(ui-event-key event)
+```
+
+## `ui-event-name`
+
+```scheme
+(ui-event-name event)
+```
+
+Return what happened, as text: activate, expand, collapse or toggle. A handler is given no other, since selecting is too frequent.
+
+Example:
+
+```scheme
+(ui-event-name event)
+```
+
+## `ui-event-surface`
+
+```scheme
+(ui-event-surface event)
+```
+
+Return the name of the surface an event of a handler came from.
+
+Example:
+
+```scheme
+(ui-event-surface event)
+```
+
+## `ui-event-value`
+
+```scheme
+(ui-event-value event)
+```
+
+Return the value an event carries, an empty string for those of lists and trees.
+
+Example:
+
+```scheme
+(ui-event-value event)
+```
+
+## `ui-list`
+
+```scheme
+(ui-list model . options)
+```
+
+Make an element that shows the rows of the model of a name, one a line, with a cursor that keys move (C-n and C-p, the arrows, C-v and M-v, M-\< and M->), RET to activate a row. The element has a label, as every element that can take the keyboard must: 'label "text" (read out when it takes the keyboard), 'rows how many lines it has, 10 if not given, 'on-activate and 'on-select the name of a command to run for the event, given the surface's name, the row's key and the event by command-data. Without an 'on-activate, the component's handler is given the event.
+
+Example:
+
+```scheme
+(ui-list "procs" 'label "Processes" 'rows 12)
+```
+
+## `ui-model-add!`
+
+```scheme
+(ui-model-add! cx surface model rows)
+```
+
+As ui-model-set!, but keeping the rows there: a row of a key that is already there takes its place.
+
+Example:
+
+```scheme
+(ui-model-add! cx "*files*" "files" (list (list "a/b" "a" "main.rs")))
+```
+
+## `ui-model-remove!`
+
+```scheme
+(ui-model-remove! cx surface model keys)
+```
+
+After the command ends, take the rows of these keys, and those under them, out of the model.
+
+Example:
+
+```scheme
+(ui-model-remove! cx "*files*" "files" (list "a"))
+```
+
+## `ui-model-set!`
+
+```scheme
+(ui-model-set! cx surface model rows)
+```
+
+After the command ends, replace the rows of the model of a name of the surface of a name with rows, each a list of a key (text, unique in the model), the key of its parent ("" for none), the text, and optionally an icon, whether it has children (#t or #f) and a face. At most 50,000 rows at a time, a million in all; a batch past that is refused.
+
+Example:
+
+```scheme
+(ui-model-set! cx "*files*" "files" (list (list "a" "" "src" "" #t)))
+```
+
 ## `ui-open!`
 
 ```scheme
@@ -271,6 +383,20 @@ Example:
 
 ```scheme
 (ui-state "*clock*")
+```
+
+## `ui-tree`
+
+```scheme
+(ui-tree model . options)
+```
+
+As ui-list, for rows that have a parent: a row with children shows as closed or open, which C-f and right (open), C-b and left (close) and SPC change. Opening a row gives the component's handler the event expand, in which it loads the children with ui-model-add!, if they are not there; the same names of options apply, and 'on-expand and 'on-collapse name commands.
+
+Example:
+
+```scheme
+(ui-tree "files" 'label "Files" 'rows 20)
 ```
 
 ## `ui-update!`

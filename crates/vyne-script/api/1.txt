@@ -521,6 +521,7 @@ command transpose-chars
 command transpose-words
 command tsx-mode
 command typescript-mode
+command ui-event
 command undo
 command undo-redo
 command unfold-all
@@ -943,10 +944,19 @@ function (toggle-minor-mode! cx name)
 function (toggle-popup! cx)
 function (typed-text cx)
 function (ui-close! cx name)
+function (ui-event-key event)
+function (ui-event-name event)
+function (ui-event-surface event)
+function (ui-event-value event)
+function (ui-list model . options)
+function (ui-model-add! cx surface model rows)
+function (ui-model-remove! cx surface model keys)
+function (ui-model-set! cx surface model rows)
 function (ui-open! cx component name)
 function (ui-schema-version)
 function (ui-set-state! cx name state)
 function (ui-state name)
+function (ui-tree model . options)
 function (ui-update! cx name procedure)
 function (unbind-key-in keymap keys)
 function (undo! cx)

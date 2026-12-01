@@ -1892,7 +1892,11 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
       is still `box`. A render runs in the command that opens or sets, not beside typing)
 - [x] U4 Client layout, painted in the GUI and the terminal (`vyne-client/src/surface.rs`
       places boxes in cells; `vyne-tui` and `vyne-gui` paint them. No focus or events yet: U5)
-- [ ] U5 Models with list and tree, navigation, focus, events
+- [x] U5 Models with list and tree, navigation, focus, events (deviations, owner may
+      reverse: navigation keys are taken in Rust before the keymap, so a plugin cannot
+      rebind them yet, and the previous element is `M-TAB`, not `C-c TAB`; handlers run
+      as the command `ui-event`, not beside typing yet; cursor, open nodes and focus are
+      per surface, not per window; mouse clicks on rows in the clients are not wired yet)
 - [ ] U6 Owner cleanup on unload, errors and engine rebuild (slice 1)
 - [ ] U7 Table, progress, `ui-every!`, `ui-task!` (slice 2)
 - [ ] U8 Clickable segments, decorations, popups, context entries

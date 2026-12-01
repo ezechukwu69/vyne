@@ -20,7 +20,7 @@ use vyne_core::{
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
-    ServerMessage, TAB_LINE, VERSION, View, read_frame, write_frame,
+    ServerMessage, TAB_LINE, UiTarget, VERSION, Value, View, read_frame, write_frame,
 };
 use vyne_script::repository::{self, Stamp};
 use vyne_script::{JobId, Packages, Runtime};
@@ -946,6 +946,22 @@ impl Core {
                 window: WindowId(window),
                 line,
                 column,
+            }),
+            Request::Ui {
+                window,
+                target: UiTarget::Element { surface, element },
+                event,
+                value,
+            } => Ok(Event::Ui {
+                session,
+                window: WindowId(window),
+                surface,
+                element,
+                event,
+                key: match value {
+                    Some(Value::Text(key)) => key,
+                    _ => String::new(),
+                },
             }),
             Request::Tab {
                 window,

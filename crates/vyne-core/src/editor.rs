@@ -457,6 +457,16 @@ pub enum Event {
         line: u64,
         column: u64,
     },
+    /// A session used an element of a surface its window shows: a click on a row, say.
+    Ui {
+        session: SessionId,
+        window: WindowId,
+        surface: u64,
+        element: u64,
+        event: String,
+        /// The key of the row it happened to, or empty.
+        key: String,
+    },
     /// Changes a server asks for, or why there are none, to be made for a session
     /// and answered with [`DocumentJob::Edited`] of the same number.
     ServerEdit {
@@ -1136,6 +1146,9 @@ pub(crate) enum Input {
     Lens(WindowId, u64),
     /// A place in the text of a window clicked: the window, the line and the column.
     Click(WindowId, u64, u64),
+    /// An element of a surface used: the window, the surface, the element, what
+    /// happened and the key of the row it happened to.
+    Ui(WindowId, u64, u64, String, String),
     /// A prompt's candidate chosen: its place among those matching, and its text.
     Choose(usize, String),
     /// The places a language server names, to be gone to.
@@ -2345,6 +2358,14 @@ impl Editor {
                 line,
                 column,
             } => self.input(session, Input::Click(window, line, column), effects),
+            Event::Ui {
+                session,
+                window,
+                surface,
+                element,
+                event,
+                key,
+            } => self.input(session, Input::Ui(window, surface, element, event, key), effects),
             Event::Diagnostics {
                 buffer,
                 server,
@@ -2893,6 +2914,7 @@ impl Editor {
             | Input::Workspace(_)
             | Input::Lens(..)
             | Input::Click(..)
+            | Input::Ui(..)
             | Input::Choose(..) => false,
         };
         if !kept {
@@ -2931,6 +2953,7 @@ impl Editor {
                 | Input::Workspace(_)
                 | Input::Lens(..)
                 | Input::Click(..)
+                | Input::Ui(..)
                 | Input::Choose(..) => {
                     self.finish_search(session, effects);
                 }
@@ -2972,6 +2995,10 @@ impl Editor {
             Input::Click(window, line, column) => {
                 self.focus_window(session, window);
                 self.click_text(session, window, line, column);
+            }
+            Input::Ui(window, surface, element, event, key) => {
+                self.focus_window(session, window);
+                self.surface_used(session, surface, element, &event, &key, effects);
             }
             Input::Tab(window, buffer, close) => {
                 self.click_tab(session, window, buffer, close, effects);
@@ -5038,6 +5065,16 @@ impl Editor {
             self.tell_key(session, &reader, &[key], "", effects);
             return;
         }
+        if state.pending.is_empty()
+            && state.prompt.is_none()
+            && state.search.is_none()
+            && self.surface_key(session, key, effects)
+        {
+            return;
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         state.pending.push(key);
         state.invoked = Some(key);
         if state.search.is_some() {

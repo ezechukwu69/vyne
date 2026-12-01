@@ -42,14 +42,62 @@ fn node(tree: &UiNode) -> Node {
     }
 }
 
+/// The rows in sight of each list and tree of a surface: those around the cursor.
+fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
+    fn walk<'a>(node: &'a UiNode, into: &mut Vec<&'a UiNode>) {
+        if matches!(node.kind.as_str(), "list" | "tree") {
+            into.push(node);
+        }
+        node.children.iter().for_each(|child| walk(child, into));
+    }
+    let mut elements = Vec::new();
+    walk(&surface.tree, &mut elements);
+    let mut pages = Vec::new();
+    for element in elements {
+        let (Some(UiData::Integer(id)), Some(UiData::Text(model))) =
+            (element.attributes.get("id"), element.attributes.get("model"))
+        else {
+            continue;
+        };
+        let shown = surface.shown(&element.kind, model);
+        let cursor = surface.cursor_at(&shown, model);
+        // A page either side of the cursor, so a client can scroll a little unaided.
+        let middle = cursor.unwrap_or(0);
+        let first = middle.saturating_sub(vyne_core::ui::PAGE / 2);
+        let last = (first + vyne_core::ui::PAGE).min(shown.len());
+        let rows = shown[first.min(last)..last]
+            .iter()
+            .map(|one| vyne_protocol::ModelRow {
+                key: one.row.key.clone(),
+                depth: one.depth,
+                children: one.row.children,
+                open: one.open,
+                icon: one.row.icon.clone(),
+                cells: vec![vyne_protocol::Cell {
+                    text: one.row.text.clone(),
+                    face: one.row.face.clone(),
+                }],
+            })
+            .collect();
+        pages.push(vyne_protocol::ModelPage {
+            element: *id as u64,
+            first: first as u64,
+            total: shown.len() as u64,
+            cursor: cursor.map(|n| n as u64),
+            rows,
+        });
+    }
+    pages
+}
+
 /// What a client is told of a surface.
 pub fn message(surface: &Surface) -> vyne_protocol::Surface {
     vyne_protocol::Surface {
         id: surface.id,
         revision: surface.revision,
         root: node(&surface.tree),
-        focus: None,
-        pages: Vec::new(),
+        focus: surface.focus,
+        pages: pages(surface),
     }
 }
 

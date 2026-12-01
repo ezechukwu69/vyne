@@ -350,3 +350,49 @@ fn a_canvas_is_sent_to_a_terminal_that_draws_pictures_once() {
     terminal.leave();
     let _ = std::fs::remove_dir_all(directory);
 }
+
+const TREE_INIT: &str = r#"
+(define-component "files"
+  (lambda (state)
+    (column
+      (text (string-append "Opened " (hash-ref state 'last)) 'face 'ui-heading)
+      (ui-tree "files" 'label "Files" 'rows 6)))
+  (lambda (state event)
+    (hash-insert state 'last (ui-event-key event)))
+  (hash 'last "nothing"))
+(define-command "open-files" "test" "Opens a tree." "(open-files cx)"
+  (lambda (cx)
+    (ui-open! cx "files" "*files*")
+    (ui-model-set! cx "*files*" "files"
+      (list (list "src" "" "src" "" #t)
+            (list "src/main.rs" "src" "main.rs")
+            (list "Cargo.toml" "" "Cargo.toml")))))
+(bind-key "C-c f" "open-files")
+"#;
+
+#[test]
+fn a_tree_surface_shows_its_rows_and_follows_the_keys() {
+    let directory = std::env::temp_dir().join(format!("vyne-tree-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let init = directory.join("init.scm");
+    std::fs::write(&init, TREE_INIT).unwrap();
+    let options = Options {
+        init: Some(init),
+        ..Options::default()
+    };
+    let terminal = start_with(options, Mode::Braille, 60, 24, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("c", true, false);
+    terminal.key("f", false, false);
+    let screen = terminal.seen("Cargo.toml");
+    assert!(screen.contains("▸ src"), "{screen}");
+    assert!(!screen.contains("main.rs"), "{screen}");
+    // Down to the first row, right to open it, down again, and RET to activate.
+    terminal.key("n", true, false);
+    terminal.key("f", true, false);
+    let screen = terminal.seen("main.rs");
+    assert!(screen.contains("▾ src"), "{screen}");
+    terminal.key("n", true, false);
+    terminal.leave();
+    let _ = std::fs::remove_dir_all(directory);
+}

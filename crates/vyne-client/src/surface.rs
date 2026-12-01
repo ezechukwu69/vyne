@@ -7,7 +7,7 @@
 //! `row`, `box`, `spacer`, `separator` and `canvas`; any other is drawn as its name in
 //! brackets, so a surface from a newer plugin shows what it could not be.
 
-use vyne_protocol::{Element, Node, Value};
+use vyne_protocol::{Element, ModelPage, ModelRow, Node, Value};
 
 use crate::canvas::Canvas;
 
@@ -17,6 +17,8 @@ pub type Measure = fn(&str) -> usize;
 
 /// The rows of a canvas whose attributes do not say.
 const CANVAS_ROWS: u32 = 8;
+/// The rows of a list or tree whose attributes do not say.
+const LIST_ROWS: u32 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -43,6 +45,24 @@ pub enum Paint {
     Rule { across: bool },
     /// A drawing, or what is wrong with it.
     Canvas(Result<Box<Canvas>, String>),
+    /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
+    /// renderer finds in the surface and cuts with [`visible`].
+    Rows { element: u64, label: String },
+}
+
+/// The rows of a page a box `height` rows high shows, with where the cursor is among
+/// them. The cursor stays in view: the rows start at the top until it passes the
+/// bottom, and then it stays on the last.
+pub fn visible(page: &ModelPage, height: usize) -> (&[ModelRow], Option<usize>) {
+    let height = height.max(1);
+    let cursor = page
+        .cursor
+        .and_then(|at| usize::try_from(at).ok())
+        .and_then(|at| at.checked_sub(usize::try_from(page.first).ok()?));
+    let start = cursor.map_or(0, |at| (at + 1).saturating_sub(height));
+    let end = (start + height).min(page.rows.len());
+    let start = start.min(end);
+    (&page.rows[start..end], cursor.and_then(|at| at.checked_sub(start)))
 }
 
 /// A box in cells, from the top left of the surface.
@@ -122,7 +142,7 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    matches!(node.kind.as_str(), "separator" | "canvas" | "box")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree")
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -146,6 +166,7 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             if in_row { (1, 0) } else { (0, 1) }
         }
         "canvas" => (0, number(node, "rows", CANVAS_ROWS).max(1)),
+        "list" | "tree" => (0, number(node, "rows", LIST_ROWS).max(1)),
         "column" => stacked(node, across, false, measure),
         "row" => stacked(node, across, true, measure),
         "box" => {
@@ -203,6 +224,10 @@ fn place(
         "spacer" => {}
         "separator" => put(Paint::Rule { across: true }),
         "canvas" => put(Paint::Canvas(Canvas::from_node(node).map(Box::new))),
+        "list" | "tree" => put(Paint::Rows {
+            element: u64::from(number(node, "id", 0)),
+            label: text_of(node, "label").unwrap_or_default().to_owned(),
+        }),
         "row" => {
             let gap = number(node, "gap", 0);
             let children: Vec<&Node> = nodes(node).collect();
@@ -211,7 +236,7 @@ fn place(
                 .map(|child| natural(child, width, true, measure))
                 .collect();
             // A canvas in a row takes the width that the others leave, shared.
-            let stretches = |child: &Node| child.kind == "canvas";
+            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "list" | "tree");
             let fixed: u32 = children
                 .iter()
                 .zip(&sizes)
@@ -413,5 +438,38 @@ mod tests {
     fn a_kind_not_known_is_drawn_as_its_name() {
         let placed = layout(&node("hologram", &[], vec![]), 20, 5, count);
         assert_eq!(at(&placed, "[hologram]"), (0, 0, 20, 1));
+    }
+
+    #[test]
+    fn a_list_takes_the_width_and_the_rows_it_asks_for_and_shows_the_cursor() {
+        let list = node(
+            "list",
+            &[("id", Value::Integer(7)), ("rows", Value::Integer(3)), ("label", Value::Text("Files".into()))],
+            vec![],
+        );
+        let placed = layout(&node("column", &[], vec![list]), 20, 10, count);
+        assert_eq!((placed[0].width, placed[0].height), (20, 3));
+        assert_eq!(placed[0].paint, Paint::Rows { element: 7, label: "Files".into() });
+        let row = |key: &str| ModelRow {
+            key: key.into(),
+            depth: 0,
+            children: false,
+            open: false,
+            icon: String::new(),
+            cells: vec![],
+        };
+        let page = ModelPage {
+            element: 7,
+            first: 0,
+            total: 5,
+            cursor: Some(4),
+            rows: ["a", "b", "c", "d", "e"].map(row).to_vec(),
+        };
+        // The cursor, at the end, is the last row of three shown.
+        let (shown, cursor) = visible(&page, 3);
+        assert_eq!((shown[0].key.as_str(), cursor), ("c", Some(2)));
+        let at_top = ModelPage { cursor: Some(1), ..page };
+        let (shown, cursor) = visible(&at_top, 3);
+        assert_eq!((shown[0].key.as_str(), cursor), ("a", Some(1)));
     }
 }

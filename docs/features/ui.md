@@ -35,3 +35,27 @@ as the client has no width table. Unknown kinds draw as `[kind]`.
 No focus, keys, models or events yet; every surface's owner is `user`. A render runs in
 the command that opens or sets state. The terminal paths are tested against a real
 server; the window and Kitty output have not been seen in a real window or terminal.
+
+## Lists, trees and keys (U5)
+
+A `list` or `tree` element (`ui-list`, `ui-tree`) names a **model**: rows that Rust keeps,
+filled from Scheme with `ui-model-set!`, `ui-model-add!` and `ui-model-remove!` (rows are
+`key parent text icon children face`, at most 50,000 a batch and 1,000,000 a model). The
+server sends a client the 500 rows around the cursor (`ModelPage`), and the client's layout
+shows as many as the box has rows (`vyne_client::surface::visible`), keeping the cursor in view.
+
+Every element gets an `id` attribute when a tree is stored. The cursor, the open nodes
+and the element with the keyboard live in Rust, per surface, not in the plugin's state.
+
+Keys that a window showing a surface takes before its keymap (so `C-x`, `M-x` and `C-g`
+still work as in any window): `TAB` next element, `M-TAB` previous, `C-n`/`C-p`/arrows move,
+`C-v`/`M-v`/PageDown/PageUp page, `M-<`/`M->`/Home/End the ends, `RET` activates, `SPC`
+opens or closes a node, `C-f`/right opens, `C-b`/left closes.
+
+An event runs, in this order: the command named by the element's `on-<event>` attribute
+(given the surface name, the row key and the event by `command-data`); otherwise, for
+`activate`, `expand`, `collapse` and `toggle`, the component's handler through the command
+`ui-event`, whose result becomes the new state. `select` (a cursor move) runs only an
+`on-select` command, since it is too frequent for a handler.
+
+Client side: a click sends `Request::Ui` (`activate` or `select` with the row key as value).

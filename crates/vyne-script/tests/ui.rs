@@ -85,3 +85,41 @@ fn the_code_of_the_guide_to_panels_and_charts_runs() {
     s.run("C-c 5");
     assert!(s.editor.surfaces().by_name("*load*").is_some());
 }
+
+const TREE: &str = r#"
+(define-component "files"
+  (lambda (state)
+    (column (ui-tree "files" 'label "Files" 'rows 5)))
+  (lambda (state event)
+    (hash-insert state 'last (string-append (ui-event-name event) ":" (ui-event-key event))))
+  (hash 'last "none"))
+"#;
+
+#[test]
+fn a_tree_moves_by_key_and_tells_the_handler_what_was_activated() {
+    let mut s = Server::new();
+    s.eval(TREE).unwrap();
+    s.command(
+        "open-files",
+        "C-c 1",
+        r#"(ui-open! cx "files" "*files*")
+           (ui-model-set! cx "*files*" "files"
+             (list (list "a" "" "src" "" #t) (list "a/b" "a" "main.rs") (list "c" "" "Cargo.toml")))"#,
+    );
+    s.run("C-c 1");
+    // Down, down, then RET on the second root row.
+    s.run("C-n");
+    s.run("C-n");
+    s.run("RET");
+    let surface = s.editor.surfaces().by_name("*files*").unwrap();
+    assert_eq!(surface.cursors["files"], "c");
+    assert_eq!(
+        surface.state,
+        UiData::Map(vec![("last".into(), UiData::Text("activate:c".into()))])
+    );
+    // Opening a node shows what is under it.
+    s.run("M-<");
+    s.run("C-f");
+    let surface = s.editor.surfaces().by_name("*files*").unwrap();
+    assert_eq!(surface.shown("tree", "files").len(), 3);
+}

@@ -4590,6 +4590,34 @@ Example:
 (%ui-open! cx "panel" "panel" (hash) (text "hi"))
 ```
 
+## `%ui-remove-rows!`
+
+```scheme
+(%ui-remove-rows! cx name model keys)
+```
+
+Take the rows of these keys, and the rows under them, out of the model of a name of the surface of a name.
+
+Example:
+
+```scheme
+(%ui-remove-rows! cx "files" "files" (list "a"))
+```
+
+## `%ui-rows!`
+
+```scheme
+(%ui-rows! cx name model rows add)
+```
+
+Fill the model of a name of the surface of a name with rows, each a list of key, parent key (empty for none), text, icon, whether it has children and a face, or with add true add them to the rows there, a row of a key already there taking its place. At most 50,000 rows at a time and a million in all.
+
+Example:
+
+```scheme
+(%ui-rows! cx "files" "files" (list (list "a" "" "a")) #f)
+```
+
 ## `%ui-update!`
 
 ```scheme

@@ -25,16 +25,17 @@ pub(super) fn draw(
 ) -> AnyElement {
     let line = px(drawing.metrics.line_height);
     let placed = surface::layout(&shown.root, columns, rows, count);
+    let pieces: Vec<AnyElement> = placed.into_iter().map(|one| piece(drawing, shown, one)).collect();
     div()
         .relative()
         .w(drawing.cell * columns as f32)
         .h(line * rows as f32)
         .overflow_hidden()
-        .children(placed.into_iter().map(|one| piece(drawing, one)))
+        .children(pieces)
         .into_any_element()
 }
 
-fn piece(drawing: &Drawing<'_>, one: Placed) -> AnyElement {
+fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> AnyElement {
     let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
     let palette = drawing.palette;
     let (x, y) = (cell * one.x as f32, line * one.y as f32);
@@ -82,6 +83,38 @@ fn piece(drawing: &Drawing<'_>, one: Placed) -> AnyElement {
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
+        Paint::Rows { element, label: _ } => {
+            let Some(page) = shown.pages.iter().find(|page| page.element == element) else {
+                return div().into_any_element();
+            };
+            let focused = shown.focus == Some(element);
+            let (rows, cursor) = surface::visible(page, one.height as usize);
+            let rows = rows.iter().enumerate().map(|(n, row)| {
+                let mark = match (row.children, row.open) {
+                    (false, _) => "  ",
+                    (true, false) => "▸ ",
+                    (true, true) => "▾ ",
+                };
+                let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
+                let cell = row.cells.first().cloned().unwrap_or_default();
+                let line = format!("{}{mark}{icon}{}", "  ".repeat(row.depth as usize), cell.text);
+                let face = if cursor == Some(n) { "ui-selected" } else if cell.face.is_empty() { "ui-text" } else { cell.face.as_str() };
+                let look = drawing.palette.look(Some(face));
+                div()
+                    .w(w)
+                    .h(line_height(drawing))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_color(rgb(look.foreground))
+                    .when(cursor == Some(n), |row| {
+                        row.bg(rgb(drawing.palette.either_background("ui-selected", "selection")))
+                            .font_weight(FontWeight::BOLD)
+                            .when(!focused, |row| row.opacity(0.7))
+                    })
+                    .child(SharedString::from(line))
+            });
+            spot().w(w).h(h).overflow_hidden().children(rows).into_any_element()
+        }
         Paint::Canvas(Err(why)) => spot()
             .w(w)
             .h(h)
@@ -89,6 +122,10 @@ fn piece(drawing: &Drawing<'_>, one: Placed) -> AnyElement {
             .child(SharedString::from(format!("[graph: {why}]")))
             .into_any_element(),
     }
+}
+
+fn line_height(drawing: &Drawing<'_>) -> Pixels {
+    px(drawing.metrics.line_height)
 }
 
 fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {

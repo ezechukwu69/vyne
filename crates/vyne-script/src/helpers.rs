@@ -634,6 +634,12 @@ helpers! {
     Context::ui_close => "%ui-close!", "internal", "cx name",
         "End the surface of a name, once the command ends. Its buffer is closed by ui-close!.",
         "(%ui-close! cx \"panel\")";
+    Context::ui_rows => "%ui-rows!", "internal", "cx name model rows add",
+        "Fill the model of a name of the surface of a name with rows, each a list of key, parent key (empty for none), text, icon, whether it has children and a face, or with add true add them to the rows there, a row of a key already there taking its place. At most 50,000 rows at a time and a million in all.",
+        "(%ui-rows! cx \"files\" \"files\" (list (list \"a\" \"\" \"a\")) #f)";
+    Context::ui_remove_rows => "%ui-remove-rows!", "internal", "cx name model keys",
+        "Take the rows of these keys, and the rows under them, out of the model of a name of the surface of a name.",
+        "(%ui-remove-rows! cx \"files\" \"files\" (list \"a\"))";
     Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
         "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
         "(set-buffer-read-only! cx #f)";
