@@ -931,6 +931,16 @@ impl Core {
                 window: WindowId(window),
                 line,
             }),
+            Request::Click {
+                window,
+                line,
+                column,
+            } => Ok(Event::Click {
+                session,
+                window: WindowId(window),
+                line,
+                column,
+            }),
             Request::Tab {
                 window,
                 buffer,

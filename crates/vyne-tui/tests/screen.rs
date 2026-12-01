@@ -251,3 +251,22 @@ fn a_resize_redraws_everything_at_the_new_size() {
     );
     terminal.leave();
 }
+
+#[test]
+fn a_click_in_the_text_puts_the_cursor_there() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    terminal
+        .send
+        .send(Event::Text("hello world".to_owned()))
+        .unwrap();
+    terminal.seen("hello world");
+    let mut mouse = Mouse::default();
+    // Row 2 is the first of text; the gutter is 8 columns, so "world" starts at 14.
+    for event in mouse.handle(&terminal.shared, Pointer::Press, 14, 2) {
+        terminal.send.send(event).unwrap();
+    }
+    terminal.send.send(Event::Text("X".to_owned())).unwrap();
+    terminal.seen("hello Xworld");
+    terminal.leave();
+}

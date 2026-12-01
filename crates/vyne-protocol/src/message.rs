@@ -122,6 +122,12 @@ pub enum Request {
     /// click on a heading of a diff or on a place that compiling names. The window
     /// takes the focus.
     Lens { window: u64, line: u64 },
+    /// Puts the cursor of the window of this [`TextWindow::id`] at a place in its
+    /// buffer, as a click in the text does, and gives it the focus. `line` counts
+    /// from zero and `column` is in bytes of UTF-8 from the start of the line, as
+    /// [`Position`] has them; both are held to the text. Ignored for a window no
+    /// longer there, or while a prompt has the keyboard.
+    Click { window: u64, line: u64, column: u64 },
     /// Goes to the workspace of this [`Workspace::id`], as a click on its name does.
     /// A number no workspace has is ignored.
     SwitchWorkspace { workspace: u64 },

@@ -51,8 +51,8 @@ tmux only if set up to pass it on), these pairs send the same bytes and Vyne see
 Clicks focus a window, choose a prompt candidate, switch tabs (the `×` closes) and workspaces, and
 run what is offered beside a line, a diff's heading or a place that compiling names. The wheel
 scrolls the window under it, and dragging the line between two windows moves it. Shift with
-the mouse is left to the terminal, for its own selection. Placing the cursor by a click is not
-there yet: it needs a request that does not exist, in the window either.
+the mouse is left to the terminal, for its own selection. A click in the text puts the cursor there (the `Click` request, which the window does not
+send yet).
 
 Paste is bracketed, so a paste is text and not keys.
 

@@ -583,6 +583,17 @@ impl Painter<'_> {
                     limit,
                 );
             }
+            if across > 0 {
+                let place = Action::Place {
+                    window: window.id,
+                    line: row.number,
+                    left: text_x,
+                    shift,
+                    row: Box::new(row.clone()),
+                };
+                let at = self.rect(text_x, y, across, 1);
+                self.hits.hits.push((at, place));
+            }
             self.places(row, text_x, y, shift, across, window.id);
         }
         if let (true, Some((index, column))) = (window.focused, primary) {

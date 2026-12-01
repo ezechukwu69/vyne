@@ -33,6 +33,16 @@ pub enum Action {
         window: u64,
         line: u64,
     },
+    /// A row of a window's text, which a click puts the cursor in. `left` is the
+    /// column of the screen where the row's text begins, before it is shifted
+    /// sideways by `shift`.
+    Place {
+        window: u64,
+        line: u64,
+        left: usize,
+        shift: usize,
+        row: Box<vyne_client::layout::Row>,
+    },
     Choose {
         number: u64,
         text: String,
@@ -183,6 +193,33 @@ impl Mouse {
                             line: *line,
                         },
                     ]
+                }
+                Some(Action::Place {
+                    window,
+                    line,
+                    left,
+                    shift,
+                    row,
+                }) => {
+                    // The character under the pointer, or the row's end past it.
+                    let column = (x + shift).saturating_sub(*left);
+                    let (mut at, mut byte) = (0, row.text.len());
+                    for (index, c) in row.text.char_indices() {
+                        let wide = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+                        if wide > 0 && column < at + wide {
+                            byte = index;
+                            break;
+                        }
+                        at += wide;
+                    }
+                    match row.column_at(byte) {
+                        Some(column) => vec![Event::Click {
+                            window: *window,
+                            line: *line,
+                            column,
+                        }],
+                        None => vec![Event::Focus(*window)],
+                    }
                 }
                 Some(Action::Choose { number, text }) => {
                     vec![Event::Choose {

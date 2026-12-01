@@ -48,6 +48,7 @@ setting, the whole of them each time ([themes and settings](style.md)).
 | `Divide` | Move a division, as dragging it does: it names the first window of the second part it divides, and the percent that part is to get, or in `fine` ten-thousandths. Ignored if no division comes before the window |
 | `Float` | Give the floating window named these ten-thousandths of the room's width, of its lines, or both, as dragging its edges does. The server keeps it within what it allows, and ignores a window that does not float |
 | `Focus` | Give a window the focus, as a click does |
+| `Click` | Put a window's cursor at a line and a column in bytes of it, as a click in the text does (added in M13; a server without it ignores it) |
 | `Tab` | Show the buffer of a tab of a window, or with `close` take the tab off, as a click does. Ignored if the window has no such tab by then |
 | `SwitchWorkspace` | Go to a [workspace](workspaces.md) by its number, as a click on its name does |
 | `Choose` | Choose a prompt's candidate, by its place among those matching and its text, as a click on it does |

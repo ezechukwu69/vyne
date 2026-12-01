@@ -1719,7 +1719,9 @@ reverse any of them):**
 - Escape: crossterm's behaviour, no timer of our own. `Esc` then a key read together is
   Meta. Focus events are not used.
 - Clipboard: OSC 52 writes only; reads are answered at once as unavailable.
-- No new protocol requests: no click-to-place-cursor, and the tab line stays two rows.
+- Click-to-place-cursor was first left out, then added at the owner's request on
+  2026-12-01 as a new optional `Click { window, line, column }` request (the window does
+  not send it yet). No other new requests; the tab line stays two rows.
 - Colours: `COLORFGBG` for light or dark (no OSC 11 query); the terminal's own background
   unless `--theme-background`; text in the theme's plain colour is left to the terminal's.
 - No indent guides in the terminal. The prompt is always drawn on the bottom row,
@@ -1727,8 +1729,7 @@ reverse any of them):**
   (said in the documentation, not through `notices`).
 - Settings for colour depth and appearance are command-line options, not Vyne settings.
 
-**Later work noted for M13:** a request to place the cursor by click (both clients); a
-one-row tab line a client can ask for; a guard for a paste whose closing mark never comes
+**Later work noted for M13:** the window sending `Click` too; a one-row tab line a client can ask for; a guard for a paste whose closing mark never comes
 (crossterm's parser holds it; needs our own); an OSC 11 query for the background; a
 setting for the escape delay if a timer is wanted; images by kitty graphics or sixel;
 placeholders for the kinds M12 and M22 add; the theme's own 16 colours; core wrapping that
