@@ -786,11 +786,18 @@ or feels right.
 - [x] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
       with the mouse, resize panels and popups, give widths in columns as well as
       percent (done 2026-12-01: [the resize commands change panels and popups
-      too](docs/site/windows.md), a floating popup in height only; [divisions are dragged
+      too](docs/site/windows.md), a floating popup in width as well, whose edges are
+      dragged and whose width [a rule can give in columns](docs/site/display-rules.md#sizes),
+      as the owner asked the same day, checked by tests and drawn images; [divisions are dragged
       with the mouse](docs/site/windows.md#resizing-with-the-mouse), checked with
       simulated pointer events and not yet by hand; and [a window is given a width in
-      columns](docs/site/windows.md#a-width-in-columns), to a whole percent of the room,
-      while display rules still size in percent)
+      columns](docs/site/windows.md#a-width-in-columns), exactly, as [display rules can
+      ask for lines or columns](docs/site/display-rules.md#sizes))
+- [x] Pop a panel or window out as a floating popup, dock it back, and move a popup to
+      an edge, in Emacs and Evil keys (asked for by the owner on 2026-12-01) (done
+      2026-12-01: [`C-x w u`, `C-x w d` and `C-x w H J K L`](docs/site/display-rules.md#popping-out-and-docking),
+      Evil's `C-w u`, `C-w D` and `C-w H J K L`, checked by tests, not yet seen in a
+      window)
 - [x] Maximize and minimize a split, both ways or only in width or height, and give
       every split the size it was made with using one command (asked for by the owner on
       2026-12-01) (done 2026-12-01: [`M-x maximize-window`, `minimize-window`, their
@@ -1008,9 +1015,12 @@ project-local configuration can run untrusted code.
 - [x] Extensible detection and command list from Scheme
       (done 2026-11-29: `add-project-finder!` and `define-project-command!`)
 - [x] Bookmarks: places in files kept by name between runs, as Emacs's (asked for by the
-      owner on 2026-12-01) (done 2026-12-01: [`C-x r m` and `C-x r b`](docs/site/bookmarks.md);
-      a place is a line and a column, not found again by its text as Emacs does, and
-      there is no list to edit; checked by tests)
+      owner on 2026-12-01) (done 2026-12-01: [`C-x r m` and `C-x r b`](docs/site/bookmarks.md),
+      [a list to rename and take away from](docs/site/bookmarks.md#the-list) (`C-x r l`),
+      places found again by the text about them, files of directory listings, and servers
+      taking turns to write; a file renamed in a directory listing or the explorer is
+      followed, and one renamed any other way is not; checked by tests, not yet seen in
+      a window)
 
 **Done when:** opening any file in a repository finds the right root; finding a file in
 a large project stays responsive; nothing from an untrusted project runs without
@@ -1065,8 +1075,12 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [x] The status, tab and workspace lines coloured and hidden from Scheme, and what tabs
       and workspaces read said there (asked for by the owner on 2026-12-01) (done
       2026-12-01: [writing your lines in
-      Scheme](docs/site/status-line.md#writing-your-lines-in-scheme); segments of your
-      own go on the status line only; checked by tests and drawn images)
+      Scheme](docs/site/status-line.md#writing-your-lines-in-scheme); checked by tests
+      and drawn images)
+- [x] Segments of your own on the tab line and the workspace bar, as on the status line
+      (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
+      line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),
+      checked by tests and drawn images; they cannot be clicked, which waits for M20)
 - [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
       terminal behaviour
       (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
@@ -1439,7 +1453,8 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       completion and menus keep theirs)
 - [x] Evil's capital marks kept between runs (asked for by the owner on 2026-12-01)
       (done 2026-12-01: [with their files](docs/site/bookmarks.md), updated when the file
-      is saved; digit marks are not; checked by tests)
+      is saved, found again by the text about them, and listed and taken away with
+      `:marks` and `:delmarks`; digit marks are not; checked by tests)
 - [x] Evil's keys as Neovim's by default (asked for by the owner on 2026-11-30) (done
       2026-11-30: marks, jumps, window, scrolling, comment, replace-state and
       insert-state keys and Neovim's own mappings for the language server and lists,
@@ -1462,7 +1477,9 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       text object, [D and ]D, [Q and ]Q, [B and ]B, CTRL-W d, @ and [n and ]n in visual
       state, location, argument and tag lists, the command-line window, i_CTRL-A and
       i_CTRL-O, gj and gk by rows of a wrapped line, spelling, and commands such as
-      :global, :normal and :read (found missing on 2026-11-30; not built)
+      :global, :normal and :read (found missing on 2026-11-30; not built). CTRL-W H, J,
+      K and L move the popup since 2026-12-01: Vim's, which move a window to an edge,
+      are to move the popup where one is up and otherwise the window
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including
@@ -1682,7 +1699,6 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       versioned schema and a documented compatibility policy
 - [ ] Places: side and bottom panels, buffers made of elements, status and tab line
       items, popups anchored to text, context menu entries
-      (asked about on 2026-12-01 for the tab line and workspace bar too; not built)
 - [ ] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators

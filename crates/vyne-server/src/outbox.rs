@@ -151,6 +151,7 @@ mod tests {
             modes: Vec::new(),
             status: Vec::new(),
             tabs: Vec::new(),
+            tab_status: Vec::new(),
         };
         ServerMessage::View(Box::new(View {
             seen,
@@ -165,6 +166,7 @@ mod tests {
             menu: None,
             documentation: None,
             workspaces: Vec::new(),
+            workspace_status: Vec::new(),
         }))
     }
 

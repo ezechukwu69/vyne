@@ -424,6 +424,34 @@ Example:
 (%blank? "  ")
 ```
 
+## `%bookmark-context`
+
+```scheme
+(%bookmark-context cx position)
+```
+
+Return what is kept of the text about the line of a position, to find the line by again: the line before, the line and the one after, a line each.
+
+Example:
+
+```scheme
+(%bookmark-context cx 0)
+```
+
+## `%bookmark-line`
+
+```scheme
+(%bookmark-line cx line around)
+```
+
+Return the line, counted from one, that a place kept on a line with the text about it, as %bookmark-context gives it, is on now.
+
+Example:
+
+```scheme
+(%bookmark-line cx 1 "")
+```
+
 ## `%buffer-annotated`
 
 ```scheme
@@ -522,6 +550,20 @@ Example:
 
 ```scheme
 (%candidate-list (list "red" (list "blue" "calm")))
+```
+
+## `%change-bookmarks!`
+
+```scheme
+(%change-bookmarks! directory list gone new)
+```
+
+Take from a list of bookmarks kept in a directory those of the names gone and of the names of the new, and put the new first, with no other server changing them meanwhile. Return #f, writing nothing, if that changes nothing.
+
+Example:
+
+```scheme
+(lambda () (%change-bookmarks! "/tmp/vyne" "bookmarks" (list) (list (list "a" "/tmp/a" "1" "0" ""))))
 ```
 
 ## `%character-end`
@@ -810,12 +852,12 @@ Example:
 (%declare-display-rule! name kind value places size focus)
 ```
 
-Give the core a display rule: see display-rule!. A size of 0 is none.
+Give the core a display rule: see display-rule!. The size is empty for none, a percent, or lines or columns and a number.
 
 Example:
 
 ```scheme
-(%declare-display-rule! "scratch" "name" "*scratch*" (list "this-window") 0 #t)
+(%declare-display-rule! "scratch" "name" "*scratch*" (list "this-window") "lines 10" #t)
 ```
 
 ## `%declare-helper-command!`
@@ -948,15 +990,15 @@ Example:
 ## `%declare-segment!`
 
 ```scheme
-(%declare-segment! name right priority)
+(%declare-segment! name line right priority)
 ```
 
-Declare a segment of the status line, at the right end if right is #t.
+Declare a segment of the "status", "tab" or "workspace" line, at the right end if right is #t.
 
 Example:
 
 ```scheme
-(lambda () (%declare-segment! "words" #t 5))
+(lambda () (%declare-segment! "words" "status" #t 5))
 ```
 
 ## `%default-grammar-directory`
@@ -1041,6 +1083,20 @@ Example:
 
 ```scheme
 (%define-mode "focus-mode" "Focus" "Keep to the task." #f)
+```
+
+## `%define-segment!`
+
+```scheme
+(%define-segment! function line name side priority procedure)
+```
+
+Declare a segment of a line for define-status-segment! and its like. The procedure is a list of one, or empty.
+
+Example:
+
+```scheme
+(lambda () (%define-segment! "define-tab-segment!" "tab" "words" 'right 5 (list)))
 ```
 
 ## `%define-setting!`
@@ -1309,6 +1365,20 @@ Example:
 (%file-to-write cx (buffer-directory cx))
 ```
 
+## `%files-changed!`
+
+```scheme
+(%files-changed! cx changes)
+```
+
+After files were changed, tell the language servers of it and have bookmarks follow those renamed.
+
+Example:
+
+```scheme
+(%files-changed! cx (take-file-changes))
+```
+
 ## `%filled`
 
 ```scheme
@@ -1377,6 +1447,20 @@ Example:
 
 ```scheme
 (%flag (list "Menu" "?" "Help" "" #f))
+```
+
+## `%follow-bookmarks!`
+
+```scheme
+(%follow-bookmarks! directory changes)
+```
+
+Have the bookmarks of every list kept in a directory follow files renamed, and those in a directory renamed. Each change is a list of the path that was and the path that is, either empty, as take-file-changes returns them.
+
+Example:
+
+```scheme
+(%follow-bookmarks! "" (list (list "/tmp/a" "/tmp/b")))
 ```
 
 ## `%fore`
@@ -1845,20 +1929,6 @@ Example:
 (%keep-answer! "find-file" "/tmp/a")
 ```
 
-## `%keep-bookmarks!`
-
-```scheme
-(%keep-bookmarks! directory list bookmarks)
-```
-
-Keep these bookmarks as a list in a directory, in place of those kept there.
-
-Example:
-
-```scheme
-(lambda () (%keep-bookmarks! "/tmp/vyne" "bookmarks" (list (list "a" "/tmp/a" "1" "0"))))
-```
-
 ## `%keep-projects!`
 
 ```scheme
@@ -1879,7 +1949,7 @@ Example:
 (%kept-bookmarks directory list)
 ```
 
-Return the bookmarks of a list kept in a directory, each a name, a path, a line and the bytes into it.
+Return the bookmarks of a list kept in a directory, each a name, a path, a line, the bytes into it and the text that was about the line.
 
 Example:
 
@@ -2867,6 +2937,20 @@ Example:
 (%places (list "/etc/hosts" "1" "0" "x"))
 ```
 
+## `%popup-to`
+
+```scheme
+(%popup-to name place where key)
+```
+
+Define the command that has the popup come up in a place, and bind it.
+
+Example:
+
+```scheme
+(lambda () (%popup-to "popup-to-left" "left" "at the left edge" "C-x w H"))
+```
+
 ## `%predicates`
 
 ```scheme
@@ -3377,12 +3461,26 @@ Example:
 (%remove-segment! name)
 ```
 
-Take a declared segment off the status line.
+Take a declared segment off its line.
 
 Example:
 
 ```scheme
 (lambda () (%remove-segment! "words"))
+```
+
+## `%rename-bookmark!`
+
+```scheme
+(%rename-bookmark! directory list old new)
+```
+
+Give a bookmark of a list kept in a directory another name, in its place. Return #f, writing nothing, if there is none of the old name or one of the new.
+
+Example:
+
+```scheme
+(lambda () (%rename-bookmark! "/tmp/vyne" "bookmarks" "a" "b"))
 ```
 
 ## `%restore-answers!`
@@ -3666,6 +3764,20 @@ Example:
 (%settings-trusted? "" "/tmp" "line-numbers off")
 ```
 
+## `%show-bookmark!`
+
+```scheme
+(%show-bookmark! cx line column around)
+```
+
+Like show-at-place!, but take the line that now agrees with the text that was about the line, as %bookmark-context gives it.
+
+Example:
+
+```scheme
+(begin (open-file! cx "/etc/hosts") (%show-bookmark! cx 2 0 ""))
+```
+
 ## `%show-buffer!`
 
 ```scheme
@@ -3734,6 +3846,20 @@ Example:
 
 ```scheme
 (%shown (list) "help-menu" "Describe" (car (%entries-of "help-menu")))
+```
+
+## `%size-written`
+
+```scheme
+(%size-written size)
+```
+
+Return a display rule's size as the core reads it: empty for none, a percent, or lines or columns and a number.
+
+Example:
+
+```scheme
+(%size-written (list 'lines 10))
 ```
 
 ## `%snippet-candidate`

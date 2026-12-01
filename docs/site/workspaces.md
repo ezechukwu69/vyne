@@ -96,7 +96,8 @@ To do without the bar, which leaves the keys working:
 ```
 
 [Writing your lines in Scheme](status-line.md#writing-your-lines-in-scheme) has all
-three lines together.
+three lines together, and the bar takes [segments of your
+own](status-line.md#on-the-tab-line-and-the-workspace-bar).
 
 ## From Scheme
 

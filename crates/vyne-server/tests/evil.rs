@@ -6,7 +6,9 @@ mod common;
 use std::fs;
 
 use common::*;
-use vyne_protocol::{Request, Value};
+use vyne_protocol::{
+    Attach, BELOW, Capabilities, DIVIDE, Element, FLOAT, Node, RIGHT, Request, SPLIT, Value,
+};
 use vyne_server::{Options, Server};
 
 /// What a text holds, the keys pressed with the cursor at its start, and what it
@@ -496,7 +498,7 @@ fn capital_marks_and_bookmarks_are_kept_between_runs() {
     client.hear("Wrote ");
     // Saving keeps where the mark has got to.
     let marks = format!("{state}/bookmarks-evil-marks");
-    let moved = format!("A\0{file}\03\01\0");
+    let moved = format!("\u{1}2\0A\0{file}\x003\x001\0one\ntwo\nthree\0");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while fs::read_to_string(&marks).unwrap() != moved {
         assert!(std::time::Instant::now() < until, "the mark was not moved");
@@ -511,7 +513,7 @@ fn capital_marks_and_bookmarks_are_kept_between_runs() {
     // It moves with the edits of this run too.
     client.run("g g O t o p ESC : w RET");
     client.hear("Wrote ");
-    let moved = format!("A\0{file}\04\01\0");
+    let moved = format!("\u{1}2\0A\0{file}\x004\x001\0one\ntwo\nthree\0");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while fs::read_to_string(&marks).unwrap() != moved {
         assert!(
@@ -520,14 +522,64 @@ fn capital_marks_and_bookmarks_are_kept_between_runs() {
         );
         client.run("ESC");
     }
-    // A bookmark keeps its line.
+    // A bookmark follows its line, which two have come above.
     client.show(&other);
     client.run("C-x r b RET");
-    at(&mut client, "|top\nnew\none\ntwo\nthree\n");
+    at(&mut client, "top\nnew\n|one\ntwo\nthree\n");
     // A file that has gone is said to have.
     client.show(&other);
     fs::remove_file(&file).unwrap();
     client.run("C-x r b RET");
     client.hear("The file of that bookmark is gone");
+    server.stop().unwrap();
+}
+
+#[test]
+fn control_w_pops_a_window_out_moves_it_and_docks_it() {
+    let d = Directory::new();
+    let init = d.file("init.scm", "(set-setting! 'evil #t)\n");
+    let options = Options {
+        init: Some(init.into()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let capabilities = Capabilities {
+        elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut client = TestClient::declaring(&server, Attach::New, capabilities).unwrap();
+    client.send(Request::Resize { rows: 20 });
+    /// What divides the room, and whether one window floats over it.
+    fn laid(client: &TestClient) -> Option<(String, Option<String>)> {
+        let said = |node: &Node| match node.attributes.get(DIVIDE) {
+            Some(Value::Text(divide)) => divide.clone(),
+            _ => node.kind.clone(),
+        };
+        Some(match &client.view.as_ref()?.root {
+            Element::Window(_) => ("one".to_owned(), None),
+            Element::Node(node) if node.kind == FLOAT => {
+                let under = match node.children.first()? {
+                    Element::Window(_) => "one".to_owned(),
+                    Element::Node(under) => said(under),
+                };
+                (under, Some(FLOAT.to_owned()))
+            }
+            Element::Node(node) => (said(node), None),
+        })
+    }
+    #[track_caller]
+    fn then(client: &mut TestClient, keys: &str, divide: &str, floats: bool) {
+        client.run(keys);
+        let wanted = (divide.to_owned(), floats.then(|| FLOAT.to_owned()));
+        client.until(|client| laid(client).as_ref() == Some(&wanted));
+    }
+    then(&mut client, "C-w s", BELOW, false);
+    then(&mut client, "C-w u", "one", true);
+    then(&mut client, "C-w H", RIGHT, false);
+    then(&mut client, "C-w J", BELOW, false);
+    then(&mut client, "C-w u", "one", true);
+    then(&mut client, "C-w D", BELOW, false);
+    client.run("C-w D");
+    client.hear("No popup is up");
     server.stop().unwrap();
 }

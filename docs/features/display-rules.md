@@ -67,6 +67,13 @@ last. `Popups::known` holds every buffer popped up with its place and size, in o
 `next-popup`. An edge popup is put around the layout as a panel is; a floating one is not
 in it (`Session::floating`) but is a window like the others, last in `Session::order`.
 
+Popping a window out (`Editor::take_out`) moves the window itself from the tree or the
+panels to `Popups::up`, so it is in one of the three at all times, and `Popups::homes`
+remembers by its buffer where it was: a panel's edge and shares, or the division it
+shared and the windows on the other side of it (`Spot`). `Editor::dock_popup` puts it
+back and forgets the popup. `Popup::ruled` is the place a popup was asked for, so that
+one since moved is brought back where it was moved to.
+
 `Editor::show` puts the popup away before showing another buffer where the focus is in
 it, so the window only ever shows its own buffer. Code that must change a popup's buffer
 while it is up, as when that buffer is killed, uses `put`.
@@ -81,14 +88,17 @@ A floating popup is a `float` node around the root: its first child is the layou
 second the window, with `share` the percent of the lines. A server sends one only to a
 client that declares `float`; for others the core pops up at the bottom.
 
-A `split` node has the attribute `share`, the percent of the room for its second child.
+A `split` node has the attribute `share`, the percent of the room for its second child,
+and `fine-share`, the same in ten-thousandths, which a client goes by if it can.
 A client that ignores it draws equal halves while the server counts lines for the share,
 so a client that draws splits should honor it.
 
 ## Limits
 
-- The server does not know widths, so no rule can say how many columns a side panel or a
-  floating popup has.
+- A size in lines or columns is worked out as the window is made (`Editor::size_made`,
+  which resizes it as the commands do), and columns once more when the client first
+  says what the window takes beside its text (`Window::awaited`). Later it is a share
+  like any other.
 - Panels and popups last as long as their session.
 - The widths of windows are not known to the server, so no rule can refuse to split a
   narrow window.

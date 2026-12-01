@@ -423,20 +423,35 @@
 (%document! "display-rule!"
             "windows"
             "name match places size focus"
-            "Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list \"any\"), (list \"name\" name), (list \"pattern\" regular-expression), (list \"mode\" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: \"this-window\", \"reuse-window\" (one already showing the buffer), \"other-window\", \"split-below\" and \"split-right\"; the last three use a window already showing the buffer if there is one. Besides those, one place may be \"workspace:NAME\": the buffer is then shown in the workspace of that name, which is made if there is none, and you are taken to it; a buffer nobody asked for just then is only added to that workspace. The size is the percent of the room that a new window gets, or #f for half. With focus true the keyboard goes to the window."
+            "Declare where buffers are shown, in place of the rule of the same name, or before every other rule if there is none; the first rule that matches a buffer counts. The match is (list \"any\"), (list \"name\" name), (list \"pattern\" regular-expression), (list \"mode\" mode) or a procedure given a command's context and the buffer's name, which only display-buffer asks. The places are tried in order until one can be done: \"this-window\", \"reuse-window\" (one already showing the buffer), \"other-window\", \"split-below\" and \"split-right\"; the last three use a window already showing the buffer if there is one. Besides those, one place may be \"workspace:NAME\": the buffer is then shown in the workspace of that name, which is made if there is none, and you are taken to it; a buffer nobody asked for just then is only added to that workspace. The size says how much room a new window gets: a number is a percent of the room it divides, (list 'lines n) that many lines of text for one above or below the others, (list 'columns n) that many columns of text for one beside them, (list 'lines n 'columns m) whichever of the two fits where it is put, both for a floating popup, whose percent is of the lines, and #f the usual share. A size counted the other way from where the window is put, or in columns before a client has said how wide it is, leaves the usual share. With focus true the keyboard goes to the window."
             "(display-rule! 'help-below (list 'name \"*help*\") (list 'split-below) 30 #f)")
+
+;; A rule's size as the core reads it.
+(define (%size-written size)
+  (cond
+    [(not size) ""]
+    [(list? size)
+     (cond
+       [(null? size) ""]
+       [else
+        (string-append (%name (car size))
+                       " "
+                       (number->string (car (cdr size)))
+                       " "
+                       (%size-written (cdr (cdr size))))])]
+    [else (number->string size)]))
 
 (define (display-rule! name match places size focus)
   (cond
     [(function? match)
-     (%declare-display-rule! name "predicate" "" places (or size 0) focus)
+     (%declare-display-rule! name "predicate" "" places (%size-written size) focus)
      (set! %predicates (hash-insert %predicates (%name name) match))]
     [else
      (%declare-display-rule! name
                              (car match)
                              (if (null? (cdr match)) "" (car (cdr match)))
                              places
-                             (or size 0)
+                             (%size-written size)
                              focus)
      (set! %predicates (hash-remove %predicates (%name name)))]))
 

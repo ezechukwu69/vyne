@@ -124,7 +124,12 @@ fn a_dragged_division_moves_and_balancing_takes_it_back() {
     assert_eq!(rows(&a), [10, 10, 10]);
     // The division is named by the first window after it.
     let drag = |client: &mut TestClient, window, share| {
-        client.send(Request::Divide { window, share });
+        let fine = None;
+        client.send(Request::Divide {
+            window,
+            share,
+            fine,
+        });
         client.settle();
     };
     drag(&mut a, ids[2], 25);

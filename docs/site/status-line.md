@@ -49,6 +49,35 @@ To take one off:
 (remove-status-segment! "encoding")
 ```
 
+## On the tab line and the workspace bar
+
+The [tab line](tabs.md) above a window and the [workspace bar](workspaces.md) take
+segments too, declared the same way:
+
+```scheme
+(define-tab-segment! "folder" 'right 5
+  (lambda (cx) (default-directory cx)))  ; at the far end of every tab line
+
+;; At the left of the workspace bar: how long the buffer you are in is.
+(define-workspace-segment! "size" 'left 5
+  (lambda (cx) (string-append (number->string (line-count cx)) " lines")))
+```
+
+- A `'left` segment stands before the tabs or the workspaces, and a `'right` one at the
+  far end of the line.
+- A tab line's segments are of the buffer its window shows, and the bar's of the buffer
+  your keyboard is in.
+- The bar is otherwise shown once there are two workspaces. While you have a segment on
+  it, it is shown for one too.
+- Segments have at most half of their line. As on the status line, the one with the
+  highest priority number is shortened or left out first.
+- The three lines share names. Declaring a name that is on another line moves it, so
+  `(define-tab-segment! "position" 'right 2)` takes the cursor's place off the status
+  line and puts it on the tab line. `remove-status-segment!` takes a segment off
+  whichever line it is on. The name `tab-label` is [what tabs
+  read](tabs.md).
+- Without tab lines, or with `workspace-line` off, their segments are not seen.
+
 ## When a segment is worked out
 
 Never while the window is drawn. The procedures run [beside your
@@ -117,6 +146,8 @@ bar](workspaces.md) at the top.
     (and (buffer-path cx) (string-append "· " (buffer-name cx)))))
 (set-face! 'tab-line 'background "#20262f")
 (set-face! 'tab-current 'background "#6ee7a8" 'foreground "#000000")
+(define-tab-segment! "folder" 'right 5
+  (lambda (cx) (default-directory cx)))
 
 ;; The workspace bar: what each name reads, then colours.
 (set-setting! 'workspace-label "[{number}] {name}")
@@ -124,13 +155,11 @@ bar](workspaces.md) at the top.
 (set-face! 'workspace-current 'foreground "#ffd166")
 ```
 
-You can add segments of your own to the status line only. The tab and workspace lines
-hold their tabs and names.
-
 ## Limits
 
 - The editing state is not coloured by which state it is.
-- There can be 32 segments, and 200 characters of each are kept.
+- There can be 32 segments on the three lines together, and 200 characters of each are
+  kept.
 - Segments are text in the line's own colours: no icons, faces or clicks yet.
 - Two windows on one buffer read the same.
 - Widths are counted in characters, so wide characters may be cut off at the line's end.

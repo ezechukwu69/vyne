@@ -78,8 +78,11 @@ pub enum Event {
     /// The room the windows share is this many columns wide.
     Width(u32),
     /// The division before this window, the first after it, was dragged to leave what
-    /// is after it this percent.
-    Divide(u64, u8),
+    /// is after it this many ten-thousandths.
+    Divide(u64, u16),
+    /// An edge of this floating window was dragged, to give it this many
+    /// ten-thousandths of the room's width, or of its lines.
+    Float(u64, Option<u16>, Option<u16>),
 }
 
 /// Text from a clipboard, which may end lines as other systems do.
@@ -237,7 +240,17 @@ impl Frontend {
                     self.connection.send(Request::Width { columns });
                 }
             }
-            Event::Divide(window, share) => self.send(Request::Divide { window, share }),
+            Event::Divide(window, fine) => self.send(Request::Divide {
+                window,
+                // The nearest percent, for a server that knows no finer.
+                share: ((u32::from(fine) + 50) / 100).clamp(1, 99) as u8,
+                fine: Some(fine),
+            }),
+            Event::Float(window, width, height) => self.send(Request::Float {
+                window,
+                width,
+                height,
+            }),
             Event::Resize(rows) => {
                 if rows != self.rows {
                     self.rows = rows;

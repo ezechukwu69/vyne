@@ -415,9 +415,12 @@ impl Editor {
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
         }
-        let moved = self.drag.as_mut().and_then(|drag| drag.to(event.position));
-        if let Some((window, share)) = moved {
-            self.happened(Event::Divide(window, share), cx);
+        let moved = self.drag.as_mut().and_then(|drag| {
+            let (window, share) = drag.to(event.position)?;
+            Some(drag.event(window, share))
+        });
+        if let Some(moved) = moved {
+            self.happened(moved, cx);
         }
     }
 

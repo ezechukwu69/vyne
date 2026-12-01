@@ -243,7 +243,12 @@
     [else
      (define marked (%dired-with-marks name new text))
      (%dired-keep! name new marked #f)
-     (refresh-buffer-text! cx name marked)
+     (define wanted (hash-try-get %dired-wanted name))
+     (define line (and wanted (%dired-line-of new wanted)))
+     (set! %dired-wanted (hash-remove %dired-wanted name))
+     (if line
+         (refresh-buffer-text-at! cx name marked line)
+         (refresh-buffer-text! cx name marked))
      (%dired-ask-git! cx name new)]))
 
 ;; The disk has changed: list again, or once what is under way has ended. Names being
@@ -285,6 +290,40 @@
 ;; The entry of a line, or #f.
 (define (%dired-entry number line)
   (listing-entry number (- line 1)))
+
+;; The line of a listing that a file of a name is on, or #f.
+(define (%dired-line-of number file)
+  (let loop ([entries (listing-entries number)] [line 1])
+    (cond
+      [(null? entries) #f]
+      [(equal? (car (car entries)) file) line]
+      [else (loop (cdr entries) (+ line 1))])))
+
+;; The name of the file on the cursor's line of a listing, or "" where there is none.
+(define (%dired-name-here cx)
+  (define state (hash-try-get %dired (buffer-name cx)))
+  (define line (%dired-line-here cx))
+  (define entry
+    (and state (> (car state) 0) (> line 0) (%dired-entry (car state) line)))
+  (if entry (car entry) ""))
+
+;; By buffer name, the file whose line the cursor is to go to once it is listed.
+(define %dired-wanted (hash))
+
+;; Shows a directory with the cursor on a file's line, at once or once it is listed.
+(define (%dired-show-at! cx directory file)
+  (define name
+    (if (ends-with? directory "/") directory (string-append directory "/")))
+  (define state
+    (and (member name (buffer-names cx)) (hash-try-get %dired name)))
+  (define listed (and state (> (car state) 0)))
+  (define line (and listed (%dired-line-of (car state) file)))
+  (set! %dired-wanted
+        (if (or listed (equal? file ""))
+            (hash-remove %dired-wanted name)
+            (hash-insert %dired-wanted name file)))
+  (%dired-show! cx name)
+  (when line (show-at-line! cx (+ line 1))))
 
 (define (%dired-go! cx line)
   (define to (max 0 (min line (- (line-count cx) 1))))
@@ -564,9 +603,20 @@
   (start-task! cx "file changes" "dired-revert"
                (lambda () (%dired-applied done name number changes states))))
 
+;; Where Vyne keeps what lasts, bookmarks among it.
+(define (%project-state)
+  (define chosen (setting 'project-state-directory))
+  (if (equal? chosen "") (%default-state-directory) chosen))
+;; Tells whoever keeps paths what has been done to files.
+(define (%files-changed! cx changes)
+  (tell-servers-of-files! cx changes)
+  (with-handler
+   (lambda (failure) (message! cx (to-string failure)))
+   (%follow-bookmarks! (%project-state) changes)))
+
 ;; Changes have been made, as %dired-applied tells it.
 (define (%dired-changed! cx data)
-  (tell-servers-of-files! cx (take-file-changes))
+  (%files-changed! cx (take-file-changes))
   (define done (list-ref data 1))
   (define outcomes (%dired-cut (drop data 5) 2))
   (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))

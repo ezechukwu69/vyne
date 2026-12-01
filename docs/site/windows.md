@@ -26,8 +26,13 @@ other way if it is negative. The keys that open something in another window spli
 one if there is only one. A [display rule](display-rules.md) can say which other window
 it is.
 
+`C-x w u` pops a panel or window out as a floating popup, and `C-x w d`
+[docks it back](display-rules.md#popping-out-and-docking).
+
 [Panels and popups](display-rules.md) are resized with the same commands while the
-keyboard is in them. A floating popup changes height only. A popup keeps the size it
+keyboard is in them. In a floating popup `C-x }` counts percent of the width of the
+room, from a fifth of it to all of it, and in the graphical app you can drag any of its
+edges, which moves the opposite one too. A popup keeps the size it
 was given when it is put away and brought back; a panel that is closed is made again at
 its rule's size.
 
@@ -53,10 +58,10 @@ the pointer.
 
 `M-x set-window-width` asks how many columns of text this window is to show, or takes
 the number from an [argument](editing.md), such as `C-u 80`. It moves the division beside
-the window, of a [panel or popup](display-rules.md) too. The room is divided in whole
-percents, so a window may come out a column or two wider than asked for, and each part
-keeps some room. It works in the [window on screen](gui.md), which says how wide windows
-are; the command-line client does not.
+the window, of a [panel or popup](display-rules.md) too. Each part
+keeps some room: neither side of a division is given less than a twentieth of it. It
+works in the [window on screen](gui.md), which says how wide windows are; the
+command-line client does not.
 
 In [Scheme](scheme.md), `window-width` gives a window's columns and `set-window-width!`
 sets them, so a command can widen a window by ten:
@@ -70,7 +75,8 @@ sets them, so a command can widen a window by ten:
     (when wide (set-window-width! cx (+ wide 10)))))
 ```
 
-[Display rules](display-rules.md) still give sizes in percent.
+A [display rule](display-rules.md#sizes) can ask for a window of so many columns or
+lines.
 
 ## Resizing with the mouse
 

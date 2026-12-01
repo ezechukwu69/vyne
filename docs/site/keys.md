@@ -231,13 +231,24 @@ above, which apply only in it.
 
 ## Bookmarks
 
-See [bookmarks](bookmarks.md).
+See [bookmarks](bookmarks.md). The keys of the `bookmark-list-…` commands work in the
+list that `C-x r l` shows.
 
 | Command | Keys | Does |
 |---|---|---|
 | `bookmark-delete` |  | Take away a bookmark. |
 | `bookmark-jump` | `C-x r b` | Go to the place of a bookmark. |
-| `bookmark-set` | `C-x r m` | Keep the cursor's place in this file under a name, the file's own unless you type another, to come back to in this run of Vyne or a later one. |
+| `bookmark-list` | `C-x r l` | Show the bookmarks in a buffer, to go to one, rename it or take it away. |
+| `bookmark-list-delete-flagged` | `x` | Take away the bookmarks flagged in the list. |
+| `bookmark-list-flag` | `d` | Flag the bookmark on this line of the list to be taken away. |
+| `bookmark-list-mode` |  | Show this buffer as a list of bookmarks. |
+| `bookmark-list-open` | `RET`, `f` | Go to the place of the bookmark on this line of the list. |
+| `bookmark-list-open-other-window` | `o` | Show the place of the bookmark on this line in another window. |
+| `bookmark-list-refresh` | `g` | Read the list of bookmarks again. |
+| `bookmark-list-rename` | `r` | Give the bookmark on this line of the list another name. |
+| `bookmark-list-unflag` | `u` | Take away the flag of the bookmark on this line of the list. |
+| `bookmark-rename` |  | Give a bookmark another name. |
+| `bookmark-set` | `C-x r m` | Keep the cursor's place in this file or directory listing under a name, the file's own unless you type another, to come back to in this run of Vyne or a later one. |
 
 ## Projects
 
@@ -274,6 +285,7 @@ See [bookmarks](bookmarks.md).
 | `balance-windows` | `C-w =`, `C-x +` | Give every window the room its split was made with again. |
 | `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1` | Close every window but this one. |
 | `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
+| `dock-popup` | `C-w D`, `C-x w d` | Put the popup back where its window was popped up from. One that was always a popup becomes a panel. |
 | `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
 | `enlarge-window-horizontally` | `C-x }` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
@@ -285,6 +297,11 @@ See [bookmarks](bookmarks.md).
 | `minimize-window-vertically` |  | Make this window as short as it can be. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `other-window` | `C-w C-w`, `C-w w`, `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom. |
+| `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge. |
+| `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge. |
+| `popup-to-top` | `C-w K`, `C-x w K` | Have the popup come up at the top. |
+| `popup-window` | `C-w u`, `C-x w u` | Make this window a floating popup, or float the popup it is. A panel or window leaves its place until it is docked. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `set-window-width` |  | Give this window a width in columns of text: as the argument says, or ask for it. |
 | `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |

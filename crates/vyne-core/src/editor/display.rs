@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 
 use super::popups::PopupPlace;
-use super::windows::{Divide, Edge, HALF, WindowId};
+use super::windows::{Divide, Edge, HALF, WindowId, of_percent};
 use super::{BufferId, Editor, Effect, OpenBuffer, SessionId};
 use crate::fontlock::Lock;
 use crate::selection::Selection;
@@ -46,6 +46,10 @@ pub enum BufferMatch {
     /// buffer: see [`crate::Action::Matched`].
     Predicate,
 }
+
+/// A place to put the cursor: a line counted from one, the bytes into it, and the
+/// text that was about the line, if it is to be found again by that.
+pub(super) type Spot = (usize, usize, String);
 
 /// A way of showing a buffer, which may not be possible.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +150,19 @@ impl Placement {
     }
 }
 
+/// How much room a rule asks for a window it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    /// This percent of the room divided.
+    Percent(u8),
+    /// This many lines of text for a window above or below the others, and columns
+    /// of text for one beside them. A floating popup has both.
+    Cells {
+        lines: Option<usize>,
+        columns: Option<usize>,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct Rule {
     /// What tells it from the other rules.
@@ -153,8 +170,8 @@ pub struct Rule {
     pub matcher: BufferMatch,
     /// Tried in order. If none can be done, the window with the focus is used.
     pub places: Vec<Placement>,
-    /// The percent of the room divided that a new window gets.
-    pub size: Option<u8>,
+    /// How much room a new window gets.
+    pub size: Option<Size>,
     /// Whether the window the buffer is shown in gets the focus.
     pub focus: bool,
     /// The workspace the buffer is shown in, if not whichever the session is on.
@@ -342,14 +359,13 @@ impl Editor {
         }
     }
 
-    /// Puts the cursor at the start of a line of a buffer, counted from one, in the
-    /// session's window that shows it, the one with the keyboard before others. A line
-    /// past the end is the last.
+    /// Puts the cursor at a place of a buffer, in the session's window that shows it,
+    /// the one with the keyboard before others. A line past the end is the last.
     pub(super) fn go_to_line(
         &mut self,
         session: SessionId,
         id: BufferId,
-        (line, column): (usize, usize),
+        (line, column, around): Spot,
     ) {
         let state = self.sessions.get(&session);
         let view = state.and_then(|state| {
@@ -364,6 +380,7 @@ impl Editor {
         let snapshot = open.buffer.snapshot();
         let last = snapshot.text.line_count() - 1;
         let line = line.saturating_sub(1).min(last);
+        let line = crate::bookmark::line_found(&snapshot.text, line, &around);
         let within = snapshot.text.line_range(line);
         let at = within.start.saturating_add(column).min(within.end);
         let at = snapshot.text.floor_char_boundary(at);
@@ -378,7 +395,7 @@ impl Editor {
         session: SessionId,
         id: BufferId,
         place: Placement,
-        size: Option<u8>,
+        size: Option<Size>,
         taking: Taking,
     ) -> Option<WindowId> {
         let Taking {
@@ -405,7 +422,6 @@ impl Editor {
         if showing.is_some() {
             return showing;
         }
-        let share = size.unwrap_or(HALF);
         // At the limit, a window there is serves in place of one more.
         let full = spare && state.main_windows() >= limit;
         match place {
@@ -422,20 +438,20 @@ impl Editor {
                 // A window too short to divide is divided the other way.
                 [Divide::Below, Divide::Right]
                     .into_iter()
-                    .find_map(|divide| self.make_window(session, divide, share, id))
+                    .find_map(|divide| self.make_window(session, divide, size, id))
             }
             Placement::Split(divide) => {
                 if full {
                     return state.spare(keeps);
                 }
                 if !state.is_aside(focused) {
-                    return self.make_window(session, divide, share, id);
+                    return self.make_window(session, divide, size, id);
                 }
                 // A panel or popup is not split: a window beside it is.
                 let beside = state.next_main()?;
                 let mut made = None;
                 self.in_window(session, beside, |editor| {
-                    made = editor.make_window(session, divide, share, id);
+                    made = editor.make_window(session, divide, size, id);
                 });
                 made
             }
@@ -463,9 +479,15 @@ impl Editor {
         &mut self,
         session: SessionId,
         divide: Divide,
-        size: u8,
+        size: Option<Size>,
         id: BufferId,
     ) -> Option<WindowId> {
-        self.split_window(session, divide, size, Some(id)).ok()
+        let share = match size {
+            Some(Size::Percent(percent)) => of_percent(percent),
+            _ => HALF,
+        };
+        let made = self.split_window(session, divide, share, Some(id)).ok()?;
+        self.size_made(session, made, &[divide], size);
+        Some(made)
     }
 }

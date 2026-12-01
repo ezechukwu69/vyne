@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use super::popups::{Popup, PopupPlace};
 use super::tabs::TAB_ROWS;
-use super::{BufferId, Editor, Effect, Session, SessionId, Window};
+use super::{BufferId, Editor, Effect, Session, SessionId, Size, Window};
 use crate::buffer::ViewId;
 
 /// The most windows a session may have.
@@ -20,12 +20,34 @@ pub const WINDOWS: usize = 16;
 const LEAST: usize = 2;
 /// The lines a window above another gives up for the line that says what it shows.
 const STATUS: usize = 1;
-/// The percent of the room divided that the new window gets unless said otherwise.
-pub(super) const HALF: u8 = 50;
-/// The percent of the room that a panel gets unless said otherwise.
-const PANEL: u8 = 25;
+/// The whole of a room that is shared. A part of it is counted in ten-thousandths, so
+/// that any number of its lines or columns can be said exactly.
+pub const WHOLE: u16 = 10_000;
+/// The part of the room divided that the new window gets unless said otherwise.
+pub(super) const HALF: u16 = WHOLE / 2;
+/// The part of the room that a panel gets unless said otherwise.
+const PANEL: u16 = WHOLE / 4;
+/// The most of a room that a part beside another is given, and the least.
+const MOST: u16 = WHOLE / 100 * 95;
+const FEWEST: u16 = WHOLE - MOST;
 /// More lines, or percent, than there are to take or give.
 const ALL: i64 = 10_000;
+
+/// A percent of a room.
+pub(super) fn of_percent(percent: u8) -> u16 {
+    u16::from(percent.min(100)) * (WHOLE / 100)
+}
+
+/// A part of a room to the nearest percent, which leaves the other part one.
+pub fn percent_of(share: u16) -> u8 {
+    ((u32::from(share) + 50) / 100).clamp(1, 99) as u8
+}
+
+/// The least share of `room` that comes to `part` of it.
+fn share_for(part: usize, room: usize) -> u16 {
+    let whole = usize::from(WHOLE);
+    part.saturating_mul(whole).div_ceil(room.max(1)).min(whole) as u16
+}
 
 /// How a window came to be, if a [rule](super::display) made it for a buffer.
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +55,32 @@ pub(crate) struct Made {
     pub(super) buffer: BufferId,
     /// The window that had the focus then, which gets it back.
     from: WindowId,
+}
+
+/// Where among the other windows one was: how the room it shared was divided, and
+/// the windows that shared it.
+#[derive(Clone, Debug)]
+pub(super) struct Spot {
+    divide: Divide,
+    share: u16,
+    spawned: u16,
+    /// Whether it was the second of the two parts.
+    second: bool,
+    beside: Vec<WindowId>,
+}
+
+/// Where a window popped out came from, which docking the popup puts it back to.
+#[derive(Clone, Debug)]
+pub(super) struct Home {
+    seat: Seat,
+    made: Option<Made>,
+}
+
+#[derive(Clone, Debug)]
+enum Seat {
+    /// At an edge, with the share it had and the one it was made with.
+    Panel(Edge, u16, u16),
+    Among(Spot),
 }
 
 /// An edge of a session's room at which a panel may be kept. Panels are put around
@@ -46,14 +94,24 @@ pub enum Edge {
     Bottom,
 }
 
+impl Edge {
+    /// The way a window here is divided from the others.
+    pub(super) fn way(self) -> Divide {
+        match self {
+            Edge::Left | Edge::Right => Divide::Right,
+            Edge::Top | Edge::Bottom => Divide::Below,
+        }
+    }
+}
+
 /// A window kept at an edge: there is one at most at each.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Panel {
     window: WindowId,
-    /// The percent it gets of the room it is put beside.
-    size: u8,
-    /// The percent it was made with, which balancing goes back to.
-    spawned: u8,
+    /// The share it gets of the room it is put beside.
+    size: u16,
+    /// The share it was made with, which balancing goes back to.
+    spawned: u16,
 }
 
 /// What tells one of a session's windows from the others.
@@ -83,6 +141,12 @@ pub enum WindowAction {
     /// Put away what the window with the focus shows: close the window if it was
     /// made for it, and otherwise show what it showed before.
     Quit,
+    /// Make the window with the focus a floating popup, or float the popup it is.
+    PopOut,
+    /// Make the popup that is up a panel or an ordinary window again.
+    Dock,
+    /// Have the popup that is up come up here instead.
+    MovePopup(PopupPlace),
     /// Put the [popup](super::popups) up, or away.
     TogglePopup,
     /// Bring up the popup after the one that is up.
@@ -126,10 +190,10 @@ pub enum Layout {
     /// Two parts.
     Split {
         divide: Divide,
-        /// The percent of the room that the second part gets.
-        share: u8,
+        /// How much of the room the second part gets, of [`WHOLE`].
+        share: u16,
         /// The share it was made with, which balancing goes back to.
-        spawned: u8,
+        spawned: u16,
         first: Box<Layout>,
         second: Box<Layout>,
     },
@@ -168,7 +232,7 @@ impl Layout {
                 ..
             } => {
                 let [left, top, right, bottom] = room;
-                let kept = f32::from(100u8.saturating_sub(*share)) / 100.0;
+                let kept = f32::from(WHOLE.saturating_sub(*share)) / f32::from(WHOLE);
                 let (one, two) = match divide {
                     Divide::Right => {
                         let at = left + (right - left) * kept;
@@ -216,7 +280,7 @@ impl Layout {
     fn beside(self, edge: Edge, panel: Panel) -> Layout {
         let rest = Box::new(self);
         let window = Box::new(Layout::Window(panel.window));
-        let other = 100u8.saturating_sub(panel.size);
+        let other = WHOLE.saturating_sub(panel.size);
         let (divide, share, first, second) = match edge {
             Edge::Left => (Divide::Right, other, window, rest),
             Edge::Right => (Divide::Right, panel.size, rest, window),
@@ -232,9 +296,9 @@ impl Layout {
         }
     }
 
-    /// Puts a new window beside one, in the room that one had, `share` percent of
-    /// which it gets.
-    fn split(&mut self, id: WindowId, divide: Divide, share: u8, new: WindowId) {
+    /// Puts a new window beside one, in the room that one had, `share` of which it
+    /// gets.
+    fn split(&mut self, id: WindowId, divide: Divide, share: u16, new: WindowId) {
         match self {
             Layout::Window(found) if *found == id => {
                 *self = Layout::Split {
@@ -267,6 +331,78 @@ impl Layout {
         let heir = rest.windows().first().copied();
         *self = rest;
         heir
+    }
+
+    /// Where a window is among the others. The only window is nowhere among them.
+    fn spot(&self, id: WindowId) -> Option<Spot> {
+        let Layout::Split {
+            divide,
+            share,
+            spawned,
+            first,
+            second,
+        } = self
+        else {
+            return None;
+        };
+        let here = |part: &Layout| *part == Layout::Window(id);
+        let (is_second, beside) = match (here(first), here(second)) {
+            (true, _) => (false, second),
+            (_, true) => (true, first),
+            _ => return first.spot(id).or_else(|| second.spot(id)),
+        };
+        Some(Spot {
+            divide: *divide,
+            share: *share,
+            spawned: *spawned,
+            second: is_second,
+            beside: beside.windows(),
+        })
+    }
+
+    /// Puts a window back beside the part made of the windows it was beside, if
+    /// there is still such a part. Returns whether there is.
+    fn put_back(&mut self, spot: &Spot, id: WindowId) -> bool {
+        if self.windows() == spot.beside {
+            let beside = Box::new(self.clone());
+            let window = Box::new(Layout::Window(id));
+            let (first, second) = match spot.second {
+                true => (beside, window),
+                false => (window, beside),
+            };
+            *self = Layout::Split {
+                divide: spot.divide,
+                share: spot.share,
+                spawned: spot.spawned,
+                first,
+                second,
+            };
+            return true;
+        }
+        match self {
+            Layout::Window(_) => false,
+            Layout::Split { first, second, .. } => {
+                first.put_back(spot, id) || second.put_back(spot, id)
+            }
+        }
+    }
+
+    /// Puts a window back where it was, or if what it was beside has changed since,
+    /// beside one of those windows that is left, or else the first window.
+    fn restore(&mut self, spot: &Spot, id: WindowId) {
+        if self.put_back(spot, id) {
+            return;
+        }
+        let windows = self.windows();
+        let left = spot.beside.iter().find(|&one| windows.contains(one));
+        let Some(&beside) = left.or(windows.first()) else {
+            return;
+        };
+        let spot = Spot {
+            beside: vec![beside],
+            ..spot.clone()
+        };
+        self.put_back(&spot, id);
     }
 
     /// The lines these windows take up, going by what each shows.
@@ -317,7 +453,10 @@ impl Layout {
         // What the second part gains is what the first loses.
         let by = if in_second { by } else { by.saturating_neg() };
         *share = match wanted {
-            Divide::Right => i64::from(*share).saturating_add(by).clamp(5, 95) as u8,
+            // Side by side, what is asked for is percents of the width.
+            Divide::Right => i64::from(*share)
+                .saturating_add(by.saturating_mul(i64::from(WHOLE / 100)))
+                .clamp(i64::from(FEWEST), i64::from(MOST)) as u16,
             Divide::Below => {
                 let shared = lines.saturating_sub(STATUS).max(1);
                 let below = second.lines(rows) as i64;
@@ -364,15 +503,14 @@ impl Layout {
         let moved = *divide == wanted;
         if moved {
             *share = match wanted {
-                Divide::Right if in_second => 95,
-                Divide::Right => 5,
+                Divide::Right if in_second => MOST,
+                Divide::Right => FEWEST,
                 Divide::Below => {
                     let shared = rows.saturating_sub(STATUS).max(1);
                     let other = if in_second { &*first } else { &*second };
                     let other = other.fewest().min(shared);
                     let below = if in_second { shared - other } else { other };
-                    // The least percent that comes to that many lines.
-                    (below * 100).div_ceil(shared).min(100) as u8
+                    share_for(below, shared)
                 }
             };
         }
@@ -389,7 +527,7 @@ impl Layout {
 
     /// The share of the division whose second part starts with the window `before`.
     /// There is one such division at most.
-    fn share_mut(&mut self, before: WindowId) -> Option<&mut u8> {
+    fn share_mut(&mut self, before: WindowId) -> Option<&mut u16> {
         let Layout::Split {
             share,
             first,
@@ -405,9 +543,27 @@ impl Layout {
         first.share_mut(before).or_else(|| second.share_mut(before))
     }
 
+    /// Has the division that gave a window its room go back to the share it has now.
+    fn keep_made(&mut self, id: WindowId) {
+        if let Layout::Split {
+            share,
+            spawned,
+            first,
+            second,
+            ..
+        } = self
+        {
+            if **second == Layout::Window(id) {
+                *spawned = *share;
+            }
+            first.keep_made(id);
+            second.keep_made(id);
+        }
+    }
+
     /// The share nearest `wanted` that the division before a window can have, these
     /// windows being given `rows` lines.
-    fn fitted(&self, before: WindowId, wanted: u8, rows: usize) -> Option<u8> {
+    fn fitted(&self, before: WindowId, wanted: u16, rows: usize) -> Option<u16> {
         let Layout::Split {
             divide,
             share,
@@ -420,10 +576,10 @@ impl Layout {
         };
         if second.windows().first() == Some(&before) {
             return Some(match divide {
-                Divide::Right => wanted.clamp(5, 95),
+                Divide::Right => wanted.clamp(FEWEST, MOST),
                 Divide::Below => {
                     let shared = rows.saturating_sub(STATUS).max(1);
-                    let below = shared * usize::from(wanted.min(100)) / 100;
+                    let below = shared * usize::from(wanted.min(WHOLE)) / usize::from(WHOLE);
                     share_of(first, second, below as i64, shared)
                 }
             });
@@ -441,7 +597,7 @@ impl Layout {
     /// side, these windows being `room` columns wide: the window its second part
     /// starts with, whether the window is in that part, and the columns the two
     /// parts share.
-    fn across(&self, id: WindowId, room: f32) -> Option<(WindowId, bool, f32)> {
+    fn across(&self, id: WindowId, room: usize) -> Option<(WindowId, bool, usize)> {
         let Layout::Split {
             divide,
             share,
@@ -456,14 +612,14 @@ impl Layout {
         if !after && !first.windows().contains(&id) {
             return None;
         }
-        let (child, part) = match after {
-            true => (second, *share),
-            false => (first, 100u8.saturating_sub(*share)),
-        };
+        let child = if after { second } else { first };
+        // As a client counts them, rounding down what the second part gets.
+        let two = room.saturating_mul(usize::from(*share)) / usize::from(WHOLE);
         let right = *divide == Divide::Right;
-        let inner = match right {
-            true => room * f32::from(part) / 100.0,
-            false => room,
+        let inner = match (right, after) {
+            (false, _) => room,
+            (true, true) => two,
+            (true, false) => room.saturating_sub(two),
         };
         child.across(id, inner).or_else(|| {
             let before = *second.windows().first()?;
@@ -564,7 +720,7 @@ impl Session {
         else {
             return;
         };
-        for (part, size) in [(first, 100u8.saturating_sub(*share)), (second, *share)] {
+        for (part, size) in [(first, WHOLE.saturating_sub(*share)), (second, *share)] {
             let Layout::Window(id) = **part else {
                 self.keep_sizes(part);
                 continue;
@@ -581,6 +737,24 @@ impl Session {
         }
     }
 
+    /// Has the share a window has now, one way, be the one it was made with.
+    fn keep_made(&mut self, id: WindowId, way: Divide) {
+        if let Some(edge) = self.edge_of(id) {
+            if let Some(panel) = self.panels.get_mut(&edge) {
+                panel.spawned = panel.size;
+            }
+        } else if self.popup() == Some(id) {
+            if let Some(popup) = self.latest_popup() {
+                match (popup.place, way) {
+                    (PopupPlace::Float, Divide::Right) => popup.wide_spawned = popup.wide,
+                    _ => popup.spawned = popup.size,
+                }
+            }
+        } else {
+            self.layout.keep_made(id);
+        }
+    }
+
     /// Gives every division, panel and popup the share it was made with.
     fn balance(&mut self) {
         self.layout.balance();
@@ -589,6 +763,7 @@ impl Session {
         }
         for popup in &mut self.popups.known {
             popup.size = popup.spawned;
+            popup.wide = popup.wide_spawned;
         }
     }
 
@@ -721,6 +896,9 @@ impl Editor {
                 self.quit_window(session);
                 Ok(())
             }
+            WindowAction::PopOut => self.pop_out(session),
+            WindowAction::Dock => self.dock_popup(session),
+            WindowAction::MovePopup(place) => self.move_popup(session, place),
             WindowAction::TogglePopup => self.toggle_popup(session),
             WindowAction::CyclePopup => self.cycle_popup(session),
             WindowAction::Select(id) => self.select_window(session, id),
@@ -778,13 +956,13 @@ impl Editor {
     }
 
     /// Divides the window with the focus, which keeps it. The new window shows the
-    /// same place in the same buffer, and gets `share` percent of the room. One made
+    /// same place in the same buffer, and gets `share` of the room. One made
     /// for a buffer, which it is to show next, says so.
     pub(super) fn split_window(
         &mut self,
         session: SessionId,
         divide: Divide,
-        share: u8,
+        share: u16,
         made: Option<BufferId>,
     ) -> Result<WindowId, &'static str> {
         let Some(state) = self.sessions.get(&session) else {
@@ -818,14 +996,17 @@ impl Editor {
         &mut self,
         session: SessionId,
         edge: Edge,
-        size: Option<u8>,
+        asked: Option<Size>,
         buffer: BufferId,
     ) -> Option<WindowId> {
         let state = self.sessions.get(&session)?;
         if state.others.len() + 1 >= WINDOWS || state.panels.contains_key(&edge) {
             return None;
         }
-        let size = size.unwrap_or(PANEL);
+        let size = match asked {
+            Some(Size::Percent(percent)) => of_percent(percent),
+            _ => PANEL,
+        };
         // Every window is to be left with a line or two.
         let mut panels = state.panels.clone();
         let window = WindowId(self.next_window + 1);
@@ -838,9 +1019,7 @@ impl Editor {
                 spawned,
             },
         );
-        let mut fits = true;
-        around(&state.layout, &panels).arrange(state.height, &mut |_, rows| fits &= rows >= LEAST);
-        if !fits {
+        if !fit(&around(&state.layout, &panels), state.height) {
             return None;
         }
         let id = self.add_window(session, Some(buffer)).ok()?;
@@ -859,6 +1038,7 @@ impl Editor {
                 state.window.previous.clear();
             }
         });
+        self.size_made(session, id, &[edge.way()], asked);
         Some(id)
     }
 
@@ -880,9 +1060,7 @@ impl Editor {
                     spawned: popup.size,
                 };
                 let windows = around(&state.layout, &state.panels).beside(edge, panel);
-                let mut fits = true;
-                windows.arrange(state.height, &mut |_, rows| fits &= rows >= LEAST);
-                fits
+                fit(&windows, state.height)
             }
         }
     }
@@ -907,6 +1085,7 @@ impl Editor {
             rows: old.rows,
             columns: old.columns,
             margin: old.margin,
+            awaited: None,
             offsets: old.offsets.clone(),
             goal: None,
             mark_active: false,
@@ -950,6 +1129,135 @@ impl Editor {
         let id = new.id;
         state.others.push(new);
         Ok(id)
+    }
+
+    /// Takes the window with the focus, which is not a popup, out of its place and
+    /// makes it the popup, floating where the client can draw that and otherwise at
+    /// the bottom. What it shows, and where in it, goes with it.
+    pub(super) fn take_out(&mut self, session: SessionId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        let id = state.window.id;
+        let panel = state.edge_of(id);
+        if panel.is_none() && state.main_windows() == 1 {
+            return Err(match state.panels.is_empty() {
+                true => "This is the only window",
+                false => "This is the only window that is not a panel",
+            });
+        }
+        let place = match state.floats {
+            true => PopupPlace::Float,
+            false => PopupPlace::Edge(Edge::Bottom),
+        };
+        let mut layout = state.layout.clone();
+        let mut panels = state.panels.clone();
+        let taken = match panel {
+            Some(edge) => panels.remove(&edge).map(|panel| {
+                let seat = Seat::Panel(edge, panel.size, panel.spawned);
+                (seat, layout.windows()[0])
+            }),
+            None => {
+                let spot = layout.spot(id);
+                let heir = layout.remove(id);
+                spot.zip(heir).map(|(spot, heir)| (Seat::Among(spot), heir))
+            }
+        };
+        let Some((seat, heir)) = taken else {
+            return Ok(());
+        };
+        let popup = Popup::popped_out(state.window.buffer, place);
+        // Another popup that is up makes way, so only this one needs room.
+        let room = match place {
+            PopupPlace::Float => state.height > LEAST + STATUS,
+            PopupPlace::Edge(edge) => {
+                let at = Panel {
+                    window: id,
+                    size: popup.size,
+                    spawned: popup.size,
+                };
+                fit(&around(&layout, &panels).beside(edge, at), state.height)
+            }
+        };
+        if !room {
+            return Err("There is no room for the popup");
+        }
+        // It is not the window with the focus, so that stays where it is.
+        self.hide_popup(session);
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        state.panels = panels;
+        state.layout = layout;
+        let made = state.window.made;
+        // The keyboard goes back to the window this one was made from, if that is
+        // still there.
+        let from = made
+            .map(|made| made.from)
+            .filter(|&from| from != id && state.others.iter().any(|window| window.id == from));
+        state.window.made = Some(Made {
+            buffer: popup.buffer,
+            from: from.unwrap_or(heir),
+        });
+        state.popups.keep(popup);
+        state.popups.homes.insert(popup.buffer, Home { seat, made });
+        state.popups.up = Some(id);
+        self.arrange(session);
+        Ok(())
+    }
+
+    /// Makes the popup that is up what it was before it was popped out. One that was
+    /// always a popup becomes a panel at its edge, or the bottom if it floats.
+    pub(super) fn dock_popup(&mut self, session: SessionId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        let (Some(id), Some(popup)) = (state.popup(), state.popups.latest()) else {
+            return Err("No popup is up");
+        };
+        let home = state.popups.homes.get(&popup.buffer).cloned();
+        let home = home.unwrap_or_else(|| {
+            let (edge, size) = match popup.place {
+                PopupPlace::Edge(edge) => (edge, popup.size),
+                PopupPlace::Float => (Edge::Bottom, PANEL),
+            };
+            let mut windows = state.windows();
+            let window = windows.find(|window| window.id == id);
+            Home {
+                seat: Seat::Panel(edge, size, size),
+                made: window.and_then(|window| window.made),
+            }
+        });
+        let mut layout = state.layout.clone();
+        let mut panels = state.panels.clone();
+        match &home.seat {
+            &Seat::Panel(edge, size, spawned) => {
+                let panel = Panel {
+                    window: id,
+                    size,
+                    spawned,
+                };
+                if panels.insert(edge, panel).is_some() {
+                    return Err("There is a panel at that edge already");
+                }
+            }
+            Seat::Among(spot) => layout.restore(spot, id),
+        }
+        if !fit(&around(&layout, &panels), state.height) {
+            return Err("There is no room to dock the popup");
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        state.layout = layout;
+        state.panels = panels;
+        state.popups.up = None;
+        state.popups.forget(popup.buffer);
+        if let Some(window) = state.windows_mut().find(|window| window.id == id) {
+            window.made = home.made;
+        }
+        self.arrange(session);
+        Ok(())
     }
 
     fn quit_window(&mut self, session: SessionId) {
@@ -1106,12 +1414,16 @@ impl Editor {
         if let Some((window, size)) = state.floating()
             && window == id
         {
-            if divide == Divide::Right {
-                return Err("A floating popup has no width to change");
-            }
-            let size = float_size(state.height, size, by);
+            let height = state.height;
             if let Some(popup) = state.latest_popup() {
-                popup.size = size;
+                match divide {
+                    Divide::Below => popup.size = float_size(height, size, by),
+                    // Percents of the width, as between windows side by side.
+                    Divide::Right => {
+                        let by = by.saturating_mul(i64::from(WHOLE / 100));
+                        popup.wide = float_wide(i64::from(popup.wide).saturating_add(by));
+                    }
+                }
             }
             self.arrange(session);
             return Ok(());
@@ -1189,9 +1501,9 @@ impl Editor {
     }
 
     /// Moves the division before a window, as a pointer drags it, so that what is
-    /// after it gets `share` percent of the room the two parts have, or as near to
+    /// after it gets `share` of the room the two parts have, or as near to
     /// that as leaves each some. A window with no division before it is ignored.
-    pub(super) fn divide_windows(&mut self, session: SessionId, before: WindowId, share: u8) {
+    pub(super) fn divide_windows(&mut self, session: SessionId, before: WindowId, share: u16) {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
@@ -1212,31 +1524,127 @@ impl Editor {
     }
 
     /// Moves the division beside the window with the focus so that it shows
-    /// `wanted` columns of text, or the next more that a whole percent of the room
-    /// comes to, and as near to that as leaves the other part some.
+    /// `wanted` columns of text, or as near to that as leaves the other part some.
     fn set_width(&mut self, session: SessionId, wanted: usize) -> Result<(), &'static str> {
         const ALONE: &str = "No window beside this one to take room from";
         let Some(state) = self.sessions.get_mut(&session) else {
             return Ok(());
         };
         let id = state.window.id;
-        if state.floating().is_some_and(|(window, _)| window == id) {
-            return Err("A floating popup has no width to change");
-        }
         if state.width == 0 || state.window.columns == 0 {
             return Err("How wide the windows are is not known");
         }
-        let found = state.layout().across(id, state.width as f32);
+        if state.floating().is_some_and(|(window, _)| window == id) {
+            let room = state.width;
+            let (columns, margin) = (state.window.columns, state.window.margin);
+            if let Some(popup) = state.latest_popup() {
+                // What a client draws round it, which its text does without.
+                let whole = room * usize::from(popup.wide) / usize::from(WHOLE);
+                let around = whole.saturating_sub(columns + margin);
+                let whole = wanted.saturating_add(margin).saturating_add(around);
+                popup.wide = float_wide(i64::from(share_for(whole, room)));
+            }
+            self.arrange(session);
+            return Ok(());
+        }
+        let found = state.layout().across(id, state.width);
         let (before, after, room) = found.ok_or(ALONE)?;
         // Only a panel or popup moves a division that it was put there with.
         if !state.is_aside(id) && state.layout.share_mut(before).is_none() {
             return Err(ALONE);
         }
-        let whole = wanted.saturating_add(state.window.margin);
-        let part = (whole as f32 * 100.0 / room).ceil().min(100.0) as u8;
-        let share = if after { part } else { 100 - part };
-        self.divide_windows(session, before, share);
+        let whole = wanted.saturating_add(state.window.margin).min(room);
+        // The share is of what is after the division.
+        let two = if after { whole } else { room - whole };
+        self.divide_windows(session, before, share_for(two, room));
         Ok(())
+    }
+
+    /// Gives a window just made the size a rule asked for, in the ways it can be
+    /// sized where it was placed. Its margin is the one of the window it was made
+    /// from until its client says, so columns wait for that too.
+    pub(super) fn size_made(
+        &mut self,
+        session: SessionId,
+        window: WindowId,
+        ways: &[Divide],
+        asked: Option<Size>,
+    ) {
+        if let Some(Size::Cells { columns, .. }) = asked
+            && ways.contains(&Divide::Right)
+            && let Some(state) = self.sessions.get_mut(&session)
+            && let Some(found) = state.windows_mut().find(|found| found.id == window)
+        {
+            found.awaited = columns;
+        }
+        self.size_now(session, window, ways, asked);
+    }
+
+    /// Gives a window the lines or columns asked for, where they are counted the way
+    /// it was placed, or as near to that as leaves the others some. That is then the
+    /// share it was made with. A width that is not known, or the other measure,
+    /// leaves it as it is.
+    pub(super) fn size_now(
+        &mut self,
+        session: SessionId,
+        window: WindowId,
+        ways: &[Divide],
+        asked: Option<Size>,
+    ) {
+        let Some(Size::Cells { lines, columns }) = asked else {
+            return;
+        };
+        self.in_window(session, window, |editor| {
+            for &way in ways {
+                let state = editor.sessions.get(&session);
+                let Some(rows) = state.map(|state| state.window.rows) else {
+                    return;
+                };
+                let sized = match (way, lines, columns) {
+                    (Divide::Below, Some(lines), _) => {
+                        let by = lines as i64 - rows as i64;
+                        editor.resize_window(session, way, by)
+                    }
+                    (Divide::Right, _, Some(columns)) => editor.set_width(session, columns),
+                    _ => continue,
+                };
+                if sized.is_ok()
+                    && let Some(state) = editor.sessions.get_mut(&session)
+                {
+                    state.keep_made(window, way);
+                }
+            }
+        });
+    }
+
+    /// Gives the floating popup of a window the shares a pointer asks for as it drags
+    /// its edges. A window that does not float is ignored.
+    pub(super) fn size_float(
+        &mut self,
+        session: SessionId,
+        window: WindowId,
+        width: Option<u16>,
+        height: Option<u16>,
+    ) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if state.floating().is_none_or(|(float, _)| float != window) {
+            return;
+        }
+        let lines = state.height;
+        if let Some(popup) = state.latest_popup() {
+            if let Some(width) = width {
+                popup.wide = float_wide(i64::from(width));
+            }
+            if let Some(height) = height {
+                // As many lines as that comes to, and no fewer than it may have.
+                let wanted = float_rows(lines, height.min(WHOLE));
+                let by = wanted as i64 - float_rows(lines, popup.size) as i64;
+                popup.size = float_size(lines, popup.size, by);
+            }
+        }
+        self.arrange(session);
     }
 
     /// What a script is told of a session's windows, in the order the focus goes
@@ -1314,39 +1722,50 @@ impl Editor {
 
 /// The share that gives the second of two parts `below` of the `shared` lines, or as
 /// near to that as leaves each the fewest it can show.
-fn share_of(first: &Layout, second: &Layout, below: i64, shared: usize) -> u8 {
+fn share_of(first: &Layout, second: &Layout, below: i64, shared: usize) -> u16 {
     let half = shared / 2;
     let low = second.fewest().min(half);
     let high = shared - first.fewest().min(half);
     let below = below.clamp(low as i64, high as i64) as usize;
-    // The least percent that comes to that many lines.
-    (below * 100).div_ceil(shared).min(100) as u8
+    share_for(below, shared)
 }
 
 /// The lines of text that a part above another and the one below it get of `rows`,
-/// the one below `share` percent of them.
-fn parts(rows: usize, share: u8) -> (usize, usize) {
+/// the one below `share` of them.
+fn parts(rows: usize, share: u16) -> (usize, usize) {
     let shared = rows.saturating_sub(STATUS);
     // Neither part is left with next to nothing.
     let least = LEAST.min(shared / 2);
-    let below = shared.saturating_mul(usize::from(share)) / 100;
+    let below = shared.saturating_mul(usize::from(share)) / usize::from(WHOLE);
     let below = below.clamp(least, shared - least);
     (shared - below, below)
 }
 
 /// The lines of text a floating popup shows, of `height` in all.
-fn float_rows(height: usize, size: u8) -> usize {
-    let lines = height.saturating_mul(usize::from(size)) / 100;
+fn float_rows(height: usize, size: u16) -> usize {
+    let lines = height.saturating_mul(usize::from(size)) / usize::from(WHOLE);
     lines.saturating_sub(STATUS).max(1)
 }
 
-/// The percent of `height` lines that makes a floating popup of `size` show `by`
+/// The share of `height` lines that makes a floating popup of `size` show `by`
 /// more lines.
-fn float_size(height: usize, size: u8, by: i64) -> u8 {
+fn float_size(height: usize, size: u16, by: i64) -> u16 {
     let most = height.saturating_sub(STATUS).max(1);
     let lines = (float_rows(height, size) as i64).saturating_add(by);
     let lines = lines.clamp(LEAST.min(most) as i64, most as i64) as usize;
-    ((lines + STATUS) * 100).div_ceil(height.max(1)).min(100) as u8
+    share_for(lines + STATUS, height)
+}
+
+/// A share of the width that a floating popup may take: a fifth at least.
+fn float_wide(wide: i64) -> u16 {
+    wide.clamp(i64::from(WHOLE / 5), i64::from(WHOLE)) as u16
+}
+
+/// Whether every window of a layout of so many lines has a line or two to show.
+fn fit(layout: &Layout, height: usize) -> bool {
+    let mut fits = true;
+    layout.arrange(height, &mut |_, rows| fits &= rows >= LEAST);
+    fits
 }
 
 /// Windows with panels put around them.
@@ -1403,11 +1822,11 @@ mod tests {
     #[test]
     fn a_share_other_than_half_leaves_both_parts_a_line_or_two() {
         let mut layout = window(1);
-        layout.split(WindowId(1), Divide::Below, 25, WindowId(2));
+        layout.split(WindowId(1), Divide::Below, of_percent(25), WindowId(2));
         assert_eq!(shares(&layout, 21), [15, 5]);
         assert_eq!(shares(&layout, 6), [3, 2]);
         let mut layout = window(1);
-        layout.split(WindowId(1), Divide::Below, 99, WindowId(2));
+        layout.split(WindowId(1), Divide::Below, of_percent(99), WindowId(2));
         assert_eq!(shares(&layout, 21), [2, 18]);
     }
 

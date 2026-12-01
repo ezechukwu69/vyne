@@ -5,8 +5,8 @@
 use std::ops::Range;
 
 use vyne_protocol::{
-    Candidate, DIVIDE, Element, FLOAT, LineChange, Menu, Prompt, RIGHT, SHARE, SPLIT, Sign,
-    Stretch, TAB_ROWS, Tab, TextWindow, Value, Workspace,
+    Candidate, DIVIDE, Element, FINE_SHARE, FLOAT, LineChange, Menu, Prompt, RIGHT, SHARE, SPLIT,
+    Sign, Stretch, TAB_ROWS, Tab, TextWindow, Value, WIDE_SHARE, Workspace,
 };
 
 use crate::frontend::Frontend;
@@ -47,8 +47,10 @@ pub struct Space {
 #[derive(Debug)]
 pub struct Frame<'a> {
     /// The workspaces to list in a bar above the windows: none unless there is more
-    /// than one.
+    /// than one, or the bar has segments.
     pub workspaces: &'a [Workspace],
+    /// The segments of that bar there is room for, those of each end in order.
+    pub workspace_segments: Vec<status::Shown>,
     /// The windows of text as they are laid out, if the server has said what to show.
     pub panes: Option<Panes<'a>>,
     /// A window to draw over those.
@@ -69,8 +71,8 @@ pub enum Panes<'a> {
     Split {
         /// Whether the second is to the right of the first, and not below it.
         right: bool,
-        /// The percent of the room that the second gets.
-        share: u8,
+        /// The ten-thousandths of the room that the second gets.
+        share: u16,
         first: Box<Panes<'a>>,
         second: Box<Panes<'a>>,
     },
@@ -82,6 +84,8 @@ pub struct Float<'a> {
     pub pane: Box<Pane<'a>>,
     /// The percent of the lines that it gets.
     pub share: u8,
+    /// The ten-thousandths of the width that it gets.
+    pub wide: u16,
 }
 
 /// A window of text with the line that says what it shows, which is beneath it.
@@ -103,6 +107,8 @@ pub struct TabLine<'a> {
     /// The buffers of the tabs just before and after those, if there are any.
     pub before: Option<u64>,
     pub after: Option<u64>,
+    /// The segments of the line there is room for, those of each end in order.
+    pub segments: Vec<status::Shown>,
 }
 
 impl<'a> Panes<'a> {
@@ -438,11 +444,14 @@ impl Frontend {
         match &node.children[..] {
             [first, second] if node.kind == SPLIT => {
                 let right = Value::Text(RIGHT.to_owned());
-                let share = percent(node.attributes.get(SHARE));
+                let share = match node.attributes.get(FINE_SHARE) {
+                    Some(&Value::Integer(share)) => share.clamp(0, WHOLE as i64) as u16,
+                    _ => u16::from(percent(node.attributes.get(SHARE))) * 100,
+                };
                 let right = node.attributes.get(DIVIDE) == Some(&right);
                 let mut widths = [columns; 2];
                 if right {
-                    let second = columns * usize::from(share) / 100;
+                    let second = columns * usize::from(share) / WHOLE;
                     widths = [columns.saturating_sub(second), second];
                 }
                 Some(Panes::Split {
@@ -466,6 +475,7 @@ impl Frontend {
                 Panes::Window(pane) => Some(Float {
                     pane,
                     share: percent(node.attributes.get(SHARE)),
+                    wide: wide(node.attributes.get(WIDE_SHARE)),
                 }),
                 Panes::Split { .. } => None,
             },
@@ -503,10 +513,23 @@ impl Frontend {
         // of the window.
         let reaches = asked.is_some() && !metrics.prompt_on_top;
         let messages = (!reaches || !words.is_empty()).then_some(words);
+        let columns = space.columns as usize;
+        let panes = view.and_then(|view| self.panes(&view.root, columns));
+        let float = view.and_then(|view| self.float(&view.root, columns));
+        // What Vyne writes in a segment of the bar is of the window with the keyboard.
+        let focused = float
+            .as_ref()
+            .map(|float| float.pane.text.window)
+            .filter(|window| window.focused)
+            .or_else(|| panes.as_ref().map(|panes| panes.focused().text.window));
+        let workspace_segments = view.zip(focused).map_or_else(Vec::new, |(view, window)| {
+            status::fitted(&view.workspace_status, window, columns / 2)
+        });
         Frame {
             workspaces: view.map_or(&[], |view| &view.workspaces),
-            panes: view.and_then(|view| self.panes(&view.root, space.columns as usize)),
-            float: view.and_then(|view| self.float(&view.root, space.columns as usize)),
+            workspace_segments,
+            panes,
+            float,
             menu: view
                 .and_then(|view| view.menu.as_ref())
                 .filter(|_| asked.is_none()),
@@ -514,6 +537,17 @@ impl Frontend {
             hints,
             messages,
         }
+    }
+}
+
+/// The ten-thousandths of a whole room.
+const WHOLE: usize = 10_000;
+
+/// The ten-thousandths of the width a floating window gets, as a server says it.
+fn wide(said: Option<&Value>) -> u16 {
+    match said {
+        Some(Value::Integer(said)) => (*said).clamp(100, 10_000) as u16,
+        _ => 8_000,
     }
 }
 
@@ -537,6 +571,8 @@ fn find(element: &Element, id: u64) -> Option<&TextWindow> {
 const AROUND_LABEL: usize = 6;
 /// The columns the marks of tabs before and after those shown take.
 const MORE: usize = 6;
+/// The columns left between a tab line's segments and its tabs.
+const AROUND_SEGMENTS: usize = 4;
 
 /// The tabs of a window there is room for in so many columns: all of them, or a run
 /// with the one shown, as far along as it takes.
@@ -545,6 +581,13 @@ fn tab_line(window: &TextWindow, columns: usize) -> Option<TabLine<'_>> {
     if tabs.is_empty() {
         return None;
     }
+    // The segments of the line have at most half of it, and the tabs the rest.
+    let segments = status::fitted(&window.tab_status, window, columns / 2);
+    let taken = match status::width(&segments) {
+        0 => 0,
+        taken => taken + AROUND_SEGMENTS,
+    };
+    let columns = columns.saturating_sub(taken);
     let wide = |tab: &Tab| tab.label.chars().count() + AROUND_LABEL;
     let all: usize = tabs.iter().map(wide).sum();
     let room = if all <= columns {
@@ -569,6 +612,7 @@ fn tab_line(window: &TextWindow, columns: usize) -> Option<TabLine<'_>> {
         shown: &tabs[start..end],
         before: buffer(tabs[..start].last()),
         after: buffer(tabs.get(end)),
+        segments,
     })
 }
 
@@ -642,6 +686,7 @@ mod tests {
             modes: Vec::new(),
             status: Vec::new(),
             tabs: Vec::new(),
+            tab_status: Vec::new(),
         };
         // Each takes ten columns.
         window.tabs = (0..5)
@@ -662,6 +707,17 @@ mod tests {
         assert_eq!(seen(30), (Some(1), vec![2, 3], Some(4)));
         // The one shown is drawn however little room there is.
         assert_eq!(seen(1), (Some(2), vec![3], Some(4)));
+        // Segments take their room, and no more than half the line.
+        window.tab_status = vec![vyne_protocol::Segment {
+            name: "a".to_owned(),
+            text: "abcdef".to_owned(),
+            right: true,
+            priority: 5,
+        }];
+        let line = tab_line(&window, 50).unwrap();
+        assert_eq!((line.segments.len(), line.shown.len()), (1, 3));
+        let line = tab_line(&window, 8).unwrap();
+        assert_eq!(line.segments[0].text, "abc…");
     }
 
     #[test]
@@ -684,6 +740,7 @@ mod tests {
             modes: Vec::new(),
             status: Vec::new(),
             tabs: Vec::new(),
+            tab_status: Vec::new(),
             font_lock: Vec::new(),
             signs: Vec::new(),
             changes: Vec::new(),

@@ -548,11 +548,17 @@
             "The procedure display-buffer calls: %show-buffer! until set-display-buffer-function! replaces it."
             "(%display cx \"*scratch*\")")
 
+(%document! "%size-written"
+            "internal"
+            "size"
+            "Return a display rule's size as the core reads it: empty for none, a percent, or lines or columns and a number."
+            "(%size-written (list 'lines 10))")
+
 (%document! "%declare-display-rule!"
             "internal"
             "name kind value places size focus"
-            "Give the core a display rule: see display-rule!. A size of 0 is none."
-            "(%declare-display-rule! \"scratch\" \"name\" \"*scratch*\" (list \"this-window\") 0 #t)")
+            "Give the core a display rule: see display-rule!. The size is empty for none, a percent, or lines or columns and a number."
+            "(%declare-display-rule! \"scratch\" \"name\" \"*scratch*\" (list \"this-window\") \"lines 10\" #t)")
 
 (%document! "%remove-display-rule!"
             "internal"
@@ -1541,14 +1547,32 @@
 (%document! "%kept-bookmarks"
             "internal"
             "directory list"
-            "Return the bookmarks of a list kept in a directory, each a name, a path, a line and the bytes into it."
+            "Return the bookmarks of a list kept in a directory, each a name, a path, a line, the bytes into it and the text that was about the line."
             "(%kept-bookmarks \"\" \"bookmarks\")")
 
-(%document! "%keep-bookmarks!"
+(%document! "%change-bookmarks!"
             "internal"
-            "directory list bookmarks"
-            "Keep these bookmarks as a list in a directory, in place of those kept there."
-            "(lambda () (%keep-bookmarks! \"/tmp/vyne\" \"bookmarks\" (list (list \"a\" \"/tmp/a\" \"1\" \"0\"))))")
+            "directory list gone new"
+            "Take from a list of bookmarks kept in a directory those of the names gone and of the names of the new, and put the new first, with no other server changing them meanwhile. Return #f, writing nothing, if that changes nothing."
+            "(lambda () (%change-bookmarks! \"/tmp/vyne\" \"bookmarks\" (list) (list (list \"a\" \"/tmp/a\" \"1\" \"0\" \"\"))))")
+
+(%document! "%follow-bookmarks!"
+            "internal"
+            "directory changes"
+            "Have the bookmarks of every list kept in a directory follow files renamed, and those in a directory renamed. Each change is a list of the path that was and the path that is, either empty, as take-file-changes returns them."
+            "(%follow-bookmarks! \"\" (list (list \"/tmp/a\" \"/tmp/b\")))")
+
+(%document! "%files-changed!"
+            "internal"
+            "cx changes"
+            "After files were changed, tell the language servers of it and have bookmarks follow those renamed."
+            "(%files-changed! cx (take-file-changes))")
+
+(%document! "%rename-bookmark!"
+            "internal"
+            "directory list old new"
+            "Give a bookmark of a list kept in a directory another name, in its place. Return #f, writing nothing, if there is none of the old name or one of the new."
+            "(lambda () (%rename-bookmark! \"/tmp/vyne\" \"bookmarks\" \"a\" \"b\"))")
 
 (%document! "%yank-kill"
             "internal"
@@ -1633,6 +1657,12 @@
             "cx name"
             "Return the file of the buffer of a name, or the directory it lists, or #f."
             "(%buffer-place cx \"*scratch*\")")
+
+(%document! "%popup-to"
+            "internal"
+            "name place where key"
+            "Define the command that has the popup come up in a place, and bind it."
+            "(lambda () (%popup-to \"popup-to-left\" \"left\" \"at the left edge\" \"C-x w H\"))")
 
 (%document! "%project-state"
             "internal"
@@ -1768,14 +1798,20 @@
 
 (%document! "%declare-segment!"
             "internal"
-            "name right priority"
-            "Declare a segment of the status line, at the right end if right is #t."
-            "(lambda () (%declare-segment! \"words\" #t 5))")
+            "name line right priority"
+            "Declare a segment of the \"status\", \"tab\" or \"workspace\" line, at the right end if right is #t."
+            "(lambda () (%declare-segment! \"words\" \"status\" #t 5))")
+
+(%document! "%define-segment!"
+            "internal"
+            "function line name side priority procedure"
+            "Declare a segment of a line for define-status-segment! and its like. The procedure is a list of one, or empty."
+            "(lambda () (%define-segment! \"define-tab-segment!\" \"tab\" \"words\" 'right 5 (list)))")
 
 (%document! "%remove-segment!"
             "internal"
             "name"
-            "Take a declared segment off the status line."
+            "Take a declared segment off its line."
             "(lambda () (%remove-segment! \"words\"))")
 
 (%document! "%segment-text"

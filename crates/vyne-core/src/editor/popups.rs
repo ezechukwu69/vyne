@@ -5,13 +5,17 @@
 //! floating over the other windows. It shows only the buffer popped up: another goes
 //! to the window the keyboard came from.
 
-use super::windows::{Edge, WindowId};
-use super::{BufferId, Editor, Session, SessionId};
+use std::collections::BTreeMap;
 
-/// The percent of the room that a popup at an edge gets unless said otherwise.
-const EDGE_SIZE: u8 = 30;
-/// The percent of the lines that a floating popup gets unless said otherwise.
-const FLOAT_SIZE: u8 = 60;
+use super::windows::{Divide, Edge, Home, WHOLE, WindowId, of_percent};
+use super::{BufferId, Editor, Session, SessionId, Size};
+
+/// The share of the room that a popup at an edge gets unless said otherwise.
+const EDGE_SIZE: u16 = WHOLE / 10 * 3;
+/// The share of the lines that a floating popup gets unless said otherwise.
+const FLOAT_SIZE: u16 = WHOLE / 10 * 6;
+/// The share of the width that a floating popup gets unless said otherwise.
+const FLOAT_WIDE: u16 = WHOLE / 5 * 4;
 
 /// Where a popup comes up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,9 +31,42 @@ pub enum PopupPlace {
 pub(crate) struct Popup {
     pub(super) buffer: BufferId,
     pub(super) place: PopupPlace,
-    pub(super) size: u8,
-    /// The size it was popped up with, which balancing goes back to.
-    pub(super) spawned: u8,
+    pub(super) size: u16,
+    /// The share it was made with, which balancing goes back to.
+    pub(super) spawned: u16,
+    /// The share of the width it gets where it floats, and the one it was made with.
+    pub(super) wide: u16,
+    pub(super) wide_spawned: u16,
+    /// What the rule that popped it up asked for.
+    asked: Option<Size>,
+    /// Where that rule put it, or where it was popped out to: it may since have
+    /// been moved.
+    ruled: PopupPlace,
+}
+
+impl Popup {
+    /// A popup of a window that was something else until now.
+    pub(super) fn popped_out(buffer: BufferId, place: PopupPlace) -> Self {
+        let size = usual_size(place);
+        Self {
+            buffer,
+            place,
+            size,
+            spawned: size,
+            wide: FLOAT_WIDE,
+            wide_spawned: FLOAT_WIDE,
+            asked: None,
+            ruled: place,
+        }
+    }
+}
+
+/// The share a popup gets in a place unless said otherwise.
+fn usual_size(place: PopupPlace) -> u16 {
+    match place {
+        PopupPlace::Float => FLOAT_SIZE,
+        PopupPlace::Edge(_) => EDGE_SIZE,
+    }
 }
 
 /// A session's popups.
@@ -41,6 +78,8 @@ pub(crate) struct Popups {
     pub(super) latest: Option<BufferId>,
     /// The window of the one that is up.
     pub(super) up: Option<WindowId>,
+    /// Where those popped out of a window came from, by their buffers.
+    pub(super) homes: BTreeMap<BufferId, Home>,
 }
 
 impl Popups {
@@ -60,8 +99,18 @@ impl Popups {
         self.known.get(next).copied()
     }
 
+    /// Keeps a popup as the one popped up last, in the turn its buffer has.
+    pub(super) fn keep(&mut self, popup: Popup) {
+        match self.known.iter_mut().find(|p| p.buffer == popup.buffer) {
+            Some(known) => *known = popup,
+            None => self.known.push(popup),
+        }
+        self.latest = Some(popup.buffer);
+    }
+
     /// Forgets a buffer, the one before it taking its turn as the latest.
     pub(super) fn forget(&mut self, buffer: BufferId) {
+        self.homes.remove(&buffer);
         let Some(at) = self.known.iter().position(|p| p.buffer == buffer) else {
             return;
         };
@@ -85,12 +134,19 @@ impl Session {
         self.popups.known.iter_mut().find(|p| p.buffer == latest)
     }
 
-    /// The window floating over the others and the percent of the lines it gets, if
-    /// the popup that is up floats.
-    pub fn floating(&self) -> Option<(WindowId, u8)> {
+    /// The window floating over the others and the share of the lines it gets, of
+    /// [`WHOLE`](super::WHOLE), if the popup that is up floats.
+    pub fn floating(&self) -> Option<(WindowId, u16)> {
         let latest = self.popups.latest()?;
         let window = self.popups.up?;
         (latest.place == PopupPlace::Float).then_some((window, latest.size))
+    }
+
+    /// The share of the width a floating popup gets, of [`WHOLE`](super::WHOLE).
+    pub fn float_width(&self) -> u16 {
+        self.popups
+            .latest()
+            .map_or(FLOAT_WIDE, |latest| latest.wide)
     }
 }
 
@@ -102,12 +158,12 @@ impl Editor {
         session: SessionId,
         buffer: BufferId,
         place: PopupPlace,
-        size: Option<u8>,
+        asked: Option<Size>,
     ) -> Option<WindowId> {
-        let size = size.unwrap_or(match place {
-            PopupPlace::Edge(_) => EDGE_SIZE,
-            PopupPlace::Float => FLOAT_SIZE,
-        });
+        let size = match asked {
+            Some(Size::Percent(percent)) => of_percent(percent),
+            _ => usual_size(place),
+        };
         // A client that cannot draw one over the others has it at the bottom.
         let place = match place {
             PopupPlace::Float if !self.sessions.get(&session)?.floats => {
@@ -120,6 +176,10 @@ impl Editor {
             place,
             size,
             spawned: size,
+            wide: FLOAT_WIDE,
+            wide_spawned: FLOAT_WIDE,
+            asked,
+            ruled: place,
         };
         if !self.raise(session, popup) {
             return None;
@@ -130,13 +190,20 @@ impl Editor {
     /// Puts a popup up, in place of any that is. Returns whether there was room; if
     /// there was none, what was up before stays so.
     fn raise(&mut self, session: SessionId, mut popup: Popup) -> bool {
-        // One popped up as before keeps the size it was since given.
+        // One popped up as before keeps the size and place it was since given.
         let state = self.sessions.get(&session);
         let mut known = state.iter().flat_map(|state| &state.popups.known);
-        if let Some(known) = known.find(|known| known.buffer == popup.buffer)
-            && (known.place, known.spawned) == (popup.place, popup.spawned)
-        {
-            popup.size = known.size;
+        let kept = known
+            .find(|known| known.buffer == popup.buffer)
+            .filter(|known| {
+                let changed = known.size != known.spawned
+                    || known.wide != known.wide_spawned
+                    || known.place != known.ruled;
+                (known.ruled, known.asked) == (popup.ruled, popup.asked) && changed
+            });
+        let resized = kept.is_some();
+        if let Some(&kept) = kept {
+            popup = kept;
         }
         if !self.fits(session, popup) {
             return false;
@@ -148,13 +215,8 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return false;
         };
-        let popups = &mut state.popups;
-        match popups.known.iter_mut().find(|p| p.buffer == popup.buffer) {
-            Some(known) => *known = popup,
-            None => popups.known.push(popup),
-        }
-        popups.latest = Some(popup.buffer);
-        popups.up = Some(window);
+        state.popups.keep(popup);
+        state.popups.up = Some(window);
         self.arrange(session);
         self.in_window(session, window, |editor| {
             editor.put(session, popup.buffer);
@@ -163,7 +225,67 @@ impl Editor {
                 state.window.previous.clear();
             }
         });
+        // Lines and columns are counted once it is in its place.
+        if !resized {
+            let ways: &[Divide] = match popup.place {
+                PopupPlace::Edge(edge) => match edge.way() {
+                    Divide::Right => &[Divide::Right],
+                    Divide::Below => &[Divide::Below],
+                },
+                PopupPlace::Float => &[Divide::Below, Divide::Right],
+            };
+            self.size_made(session, window, ways, popup.asked);
+        }
         true
+    }
+
+    /// Makes the window with the focus a floating popup. A popup at an edge is made
+    /// to float.
+    pub(super) fn pop_out(&mut self, session: SessionId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        if state.popup() != Some(state.window.id) {
+            return self.take_out(session);
+        }
+        if state.floating().is_some() {
+            return Err("This popup floats already");
+        }
+        self.move_popup(session, PopupPlace::Float)
+    }
+
+    /// Has the popup that is up come up at an edge, or floating, and stay so.
+    pub(super) fn move_popup(
+        &mut self,
+        session: SessionId,
+        place: PopupPlace,
+    ) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        let (Some(_), Some(mut popup)) = (state.popup(), state.popups.latest()) else {
+            return Err("No popup is up");
+        };
+        if place == PopupPlace::Float && !state.floats {
+            return Err("This client draws no floating popup");
+        }
+        if popup.place == place {
+            return Ok(());
+        }
+        // A share of the lines of a floating one says nothing of one at an edge.
+        if (popup.place == PopupPlace::Float) != (place == PopupPlace::Float) {
+            popup.size = usual_size(place);
+            popup.spawned = popup.size;
+        }
+        popup.place = place;
+        if !self.fits(session, popup) {
+            return Err("There is no room for the popup there");
+        }
+        if let Some(state) = self.sessions.get_mut(&session) {
+            state.popups.keep(popup);
+        }
+        self.arrange(session);
+        Ok(())
     }
 
     /// Puts away the popup that is up, keeping its buffer. The keyboard, if it was

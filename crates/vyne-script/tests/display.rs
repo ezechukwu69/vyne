@@ -588,7 +588,7 @@ fn a_floating_popup_takes_no_room_from_the_other_windows() {
     assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
     let state = s.editor.session(A).unwrap();
     let (float, share) = state.floating().unwrap();
-    assert_eq!(share, 30);
+    assert_eq!(share, 3_000);
     let rows = state.windows().find(|w| w.id == float).unwrap().rows;
     assert_eq!(rows, 5);
     // The keyboard goes round to it, and cancelling from it puts it away.
@@ -741,7 +741,7 @@ fn a_panel_at_a_side_takes_percent_of_the_width() {
     s.run("C-x o C-u 1 0 C-x }");
     let state = s.editor.session(A).unwrap();
     // The panel is the first part, so the share of the rest shrinks.
-    assert!(matches!(state.layout(), Layout::Split { share: 60, .. }));
+    assert!(matches!(state.layout(), Layout::Split { share: 6_000, .. }));
 }
 
 #[test]
@@ -762,18 +762,78 @@ fn a_popup_keeps_the_size_it_is_given_until_balanced() {
 }
 
 #[test]
-fn a_floating_popup_changes_height_and_has_no_width() {
+fn a_floating_popup_changes_height_and_width() {
     let mut s = popping(21, "float");
     s.run("C-h f u n d o RET C-x w p C-x w p");
     let height = |s: &Server| s.editor.session(A).unwrap().window().rows;
     let made = height(&s);
     s.run("C-u 2 C-x ^");
     assert_eq!(height(&s), made + 2);
-    s.heard();
-    s.run("C-x }");
-    assert_eq!(s.heard(), ["A floating popup has no width to change"]);
+    let wide = |s: &Server| s.editor.session(A).unwrap().float_width();
+    assert_eq!(wide(&s), 8_000);
+    s.run("C-u 1 0 C-x }");
+    assert_eq!(wide(&s), 9_000);
+    s.run("C-u 3 0 C-x {");
+    assert_eq!(wide(&s), 6_000);
+    // The size is the popup's, until balanced.
+    s.run("C-x w p C-x w p");
+    assert_eq!((height(&s), wide(&s)), (made + 2, 6_000));
+    s.run("C-x +");
+    assert_eq!((height(&s), wide(&s)), (made, 8_000));
     s.run("M-x m a x i m i z e - w i n d o w RET");
-    assert_eq!(height(&s), 20);
+    assert_eq!((height(&s), wide(&s)), (20, 10_000));
+    s.run("M-x m i n i m i z e - w i n d o w RET");
+    assert_eq!(wide(&s), 2_000);
+    // Dragged edges say either, and are held to what it may have.
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Float {
+        session: A,
+        window,
+        width: Some(7_000),
+        height: None,
+    });
+    assert_eq!(wide(&s), 7_000);
+    s.send(Event::Float {
+        session: A,
+        window,
+        width: Some(0),
+        height: Some(u16::MAX),
+    });
+    assert_eq!((height(&s), wide(&s)), (20, 2_000));
+}
+
+#[test]
+fn a_rule_gives_a_floating_popup_lines_and_columns() {
+    let mut s = server(101);
+    rule(
+        &mut s,
+        r#"(display-rule! "help" (list "name" "*help*") (list "popup-float")
+             (list 'lines 7 'columns 40) #f)"#,
+    );
+    let room = 233;
+    s.send(Event::Width {
+        session: A,
+        columns: room,
+    });
+    s.run("C-h f u n d o RET");
+    let help = |s: &Server| {
+        let mut windows = s.editor.session(A).unwrap().windows();
+        let help =
+            windows.find(|window| s.editor.buffer(window.buffer).unwrap().name() == "*help*");
+        help.map(|window| (window.id, window.rows)).unwrap()
+    };
+    // Its margin, and what a client draws round it.
+    s.send(Event::Columns {
+        session: A,
+        window: help(&s).0,
+        columns: 178,
+        margin: 5,
+    });
+    assert_eq!(help(&s).1, 7);
+    let state = s.editor.session(A).unwrap();
+    // The client keeps 186 - 183 columns for what it draws round the text.
+    let columns = room * usize::from(state.float_width()) / usize::from(WHOLE);
+    assert_eq!(columns, 40 + 5 + 3);
 }
 
 #[test]
@@ -805,10 +865,10 @@ fn a_window_is_given_a_width_in_columns() {
     };
     // The window with the keyboard is the first of the two.
     s.run(&format!("{ask} 3 0 RET"));
-    assert_eq!(second(&s), 65);
+    assert_eq!(second(&s), 6_500);
     says(&mut s);
     s.run(&format!("C-u 6 0 {ask}"));
-    assert_eq!(second(&s), 35);
+    assert_eq!(second(&s), 3_500);
     // What is not a number is asked for again.
     s.run(&format!("{ask} x RET"));
     assert_eq!(s.heard(), ["Please enter a whole number above zero"]);
@@ -836,7 +896,7 @@ fn a_panel_is_given_a_width_in_columns() {
     });
     s.run("C-u 3 5 M-x s e t - w i n d o w - w i d t h RET");
     let layout = s.editor.session(A).unwrap().layout();
-    assert!(matches!(layout, Layout::Split { share: 20, .. }));
+    assert!(matches!(layout, Layout::Split { share: 2_000, .. }));
 }
 
 #[test]
@@ -847,7 +907,7 @@ fn a_panel_is_resized_by_dragging_the_division_beside_it() {
     s.send(Event::Divide {
         session: A,
         window: panel,
-        share: 50,
+        share: 5_000,
     });
     assert_eq!(shown(&s)[1].1, 10);
     // The size is the panel's, so it holds as the other windows are arranged.
@@ -859,9 +919,295 @@ fn a_panel_is_resized_by_dragging_the_division_beside_it() {
     s.send(Event::Divide {
         session: A,
         window: rest,
-        share: 60,
+        share: 6_000,
     });
     s.run("C-x 2 C-x 1");
     let layout = s.editor.session(A).unwrap().layout();
-    assert!(matches!(layout, Layout::Split { share: 60, .. }));
+    assert!(matches!(layout, Layout::Split { share: 6_000, .. }));
+}
+
+#[test]
+fn a_width_in_columns_is_exact_on_either_side() {
+    // As a client counts the second part's columns, rounding down.
+    let columns = |share: u16, room: usize| room * usize::from(share) / usize::from(WHOLE);
+    // Each part keeps a twentieth of the room, so none here is too narrow to ask.
+    for room in [97, 233, 601] {
+        let mut s = server(21);
+        s.run("C-x 3");
+        s.send(Event::Width {
+            session: A,
+            columns: room,
+        });
+        let ask = "M-x s e t - w i n d o w - w i d t h RET";
+        for (other, wanted) in [(false, 31), (true, 47)] {
+            if other {
+                s.run("C-x o");
+            }
+            let window = s.editor.session(A).unwrap().window().id;
+            s.send(Event::Columns {
+                session: A,
+                window,
+                columns: 20,
+                margin: 4,
+            });
+            s.run(&format!("C-u {} {} {ask}", wanted / 10, wanted % 10));
+            let Layout::Split { share, .. } = s.editor.session(A).unwrap().layout() else {
+                panic!("one window");
+            };
+            let second = columns(share, room);
+            let found = if other { second } else { room - second };
+            assert_eq!(found, wanted + 4, "of {room}");
+        }
+    }
+}
+
+#[test]
+fn a_rule_gives_lines_to_a_window_above_or_below() {
+    for place in ["split-below", "panel-bottom", "popup-bottom", "popup-float"] {
+        // More lines than a percent could say each of.
+        let mut s = server(301);
+        rule(
+            &mut s,
+            &format!(
+                r#"(display-rule! "help" (list "name" "*help*") (list "{place}") (list 'lines 7) #f)"#
+            ),
+        );
+        s.run("C-h f u n d o RET");
+        let state = s.editor.session(A).unwrap();
+        let rows = |s: &Server| {
+            let state = s.editor.session(A).unwrap();
+            let mut windows = state.windows();
+            let help =
+                windows.find(|window| s.editor.buffer(window.buffer).unwrap().name() == "*help*");
+            help.unwrap().rows
+        };
+        assert!(state.windows().count() == 2, "{place}");
+        assert_eq!(rows(&s), 7, "{place}");
+        // It is the size it was made with.
+        s.run("C-x +");
+        assert_eq!(rows(&s), 7, "{place}");
+    }
+}
+
+#[test]
+fn a_popup_of_so_many_lines_keeps_what_it_is_given() {
+    let mut s = server(101);
+    rule(
+        &mut s,
+        r#"(display-rule! "help" (list "name" "*help*") (list "popup-bottom") (list 'lines 7) #f)"#,
+    );
+    s.run("C-h f u n d o RET C-x o C-u 3 C-x ^");
+    assert_eq!(shown(&s)[1].1, 10);
+    s.run("C-x w p C-x w p");
+    assert_eq!(shown(&s)[1].1, 10);
+    s.run("C-x +");
+    assert_eq!(shown(&s)[1].1, 7);
+    // In a room of another height it comes up with its lines again.
+    s.run("C-x w p");
+    s.send(Event::Viewport {
+        session: A,
+        rows: 57,
+    });
+    s.run("C-x w p");
+    assert_eq!(shown(&s)[1].1, 7);
+}
+
+#[test]
+fn a_rule_gives_columns_to_a_window_beside_the_others() {
+    for place in ["split-right", "panel-left", "panel-right", "popup-right"] {
+        let rules = format!(
+            r#"(display-rule! "help" (list "name" "*help*") (list "{place}") (list 'columns 41) #f)"#
+        );
+        let mut s = server(21);
+        rule(&mut s, &rules);
+        let room = 233;
+        s.send(Event::Width {
+            session: A,
+            columns: room,
+        });
+        let window = s.editor.session(A).unwrap().window().id;
+        s.send(Event::Columns {
+            session: A,
+            window,
+            columns: 228,
+            margin: 5,
+        });
+        s.run("C-h f u n d o RET");
+        let share = |s: &Server| match s.editor.session(A).unwrap().layout() {
+            Layout::Split { share, .. } => share,
+            Layout::Window(_) => panic!("one window"),
+        };
+        let found = |s: &Server| {
+            let second = room * usize::from(share(s)) / usize::from(WHOLE);
+            match place {
+                "panel-left" => room - second,
+                _ => second,
+            }
+        };
+        // Until it says otherwise, its margin is that of the window it came from.
+        assert_eq!(found(&s), 41 + 5, "{place}");
+        let other = |s: &Server| {
+            let mut windows = s.editor.session(A).unwrap().windows();
+            windows.find(|other| other.id != window).unwrap().id
+        };
+        let help = other(&s);
+        let says = |s: &mut Server, columns, margin| {
+            s.send(Event::Columns {
+                session: A,
+                window: help,
+                columns,
+                margin,
+            })
+        };
+        says(&mut s, 46, 2);
+        assert_eq!(found(&s), 41 + 2, "{place}");
+        // That is counted once, and is what balancing goes back to.
+        says(&mut s, 41, 3);
+        s.run("C-x +");
+        assert_eq!(found(&s), 41 + 2, "{place}");
+        // Without a width said it has the usual share.
+        let mut s = server(21);
+        rule(&mut s, &rules);
+        s.run("C-h f u n d o RET");
+        let usual = match place {
+            "split-right" => 5_000,
+            "panel-left" => 7_500,
+            "panel-right" => 2_500,
+            _ => 3_000,
+        };
+        assert_eq!(share(&s), usual, "{place}");
+    }
+}
+
+#[test]
+fn a_size_that_is_none_of_these_is_refused() {
+    let mut s = server(21);
+    for size in [
+        "0.5",
+        "120",
+        "(list 'rows 3)",
+        "(list 'lines 0)",
+        "(list 'lines 3 'lines 4)",
+        "(list 'lines 3 'columns)",
+    ] {
+        let code = format!(
+            r#"(display-rule! "help" (list "name" "*help*") (list "split-below") {size} #f)"#
+        );
+        assert!(s.eval(&code).is_err(), "{size}");
+    }
+}
+
+#[test]
+fn a_panel_pops_out_and_docks_back_as_it_was() {
+    let mut s = panelled(21, "bottom");
+    // Made taller than it was, which it stays.
+    s.run("C-x o C-u 2 C-x ^");
+    let before = shown(&s);
+    let panel = s.editor.session(A).unwrap().window().id;
+    s.run("C-x w u");
+    let state = s.editor.session(A).unwrap();
+    assert_eq!(state.floating().map(|(window, _)| window), Some(panel));
+    assert_eq!(state.edge_of(panel), None);
+    s.heard();
+    s.run("C-x w u");
+    assert_eq!(s.heard(), ["This popup floats already"]);
+    // At an edge it is still a popup, which is put away and brought back there.
+    s.run("C-x w L");
+    let at_right = |s: &Server| {
+        let state = s.editor.session(A).unwrap();
+        let split = matches!(
+            state.layout(),
+            Layout::Split {
+                divide: Divide::Right,
+                ..
+            }
+        );
+        state.floating().is_none() && state.popup().is_some() && split
+    };
+    assert!(at_right(&s));
+    s.run("C-x w p C-x w p");
+    assert!(at_right(&s));
+    s.run("C-x w d");
+    assert_eq!(shown(&s), before);
+    let state = s.editor.session(A).unwrap();
+    assert_eq!(state.popup(), None);
+    let edge = state.edge_of(state.window().id);
+    assert_eq!(edge, Some(Edge::Bottom));
+    // Balancing still knows the size it was made with.
+    s.run("C-x +");
+    assert_ne!(shown(&s), before);
+    s.heard();
+    s.run("C-x w d");
+    assert_eq!(s.heard(), ["No popup is up"]);
+}
+
+#[test]
+fn a_window_pops_out_and_docks_back_among_the_others() {
+    let mut s = server(41);
+    // One above two side by side, the keyboard in each in turn.
+    s.run("C-x 2 C-x o C-x 3");
+    for turn in 0..3 {
+        let before = s.editor.session(A).unwrap().layout();
+        let window = s.editor.session(A).unwrap().window().id;
+        s.run("C-x w u");
+        let state = s.editor.session(A).unwrap();
+        assert_eq!(state.popup(), Some(window), "{turn}");
+        assert_eq!(state.layout().windows().len(), 2, "{turn}");
+        s.run("C-x w d");
+        let state = s.editor.session(A).unwrap();
+        assert_eq!(state.layout(), before, "{turn}");
+        assert_eq!(state.window().id, window, "{turn}");
+        assert_eq!(state.popup(), None, "{turn}");
+        s.run("C-x o");
+    }
+    // Put away, the keyboard is with a neighbour, and the popup comes back.
+    s.run("C-x w u C-x w p");
+    assert_eq!(s.editor.session(A).unwrap().windows().count(), 2);
+    s.run("C-x w p C-x w d");
+    assert_eq!(s.editor.session(A).unwrap().layout().windows().len(), 3);
+    s.run("C-x 1");
+    s.heard();
+    s.run("C-x w u");
+    assert_eq!(s.heard(), ["This is the only window"]);
+}
+
+#[test]
+fn one_popped_up_by_a_rule_is_moved_and_docked_as_a_panel() {
+    let mut s = popping(21, "float");
+    s.run("C-h f u n d o RET C-x w J");
+    let popup = |s: &Server| {
+        let state = s.editor.session(A).unwrap();
+        (state.popup().is_some(), state.floating().is_some())
+    };
+    assert_eq!(popup(&s), (true, false));
+    // Popped up by its rule again, it stays where it was moved to.
+    s.run("C-x w p C-h f r e d o RET");
+    assert_eq!(popup(&s), (true, false));
+    s.run("C-x w d");
+    let state = s.editor.session(A).unwrap();
+    let panel = state.layout().windows()[1];
+    assert_eq!(state.edge_of(panel), Some(Edge::Bottom));
+    assert_eq!(popup(&s), (false, false));
+    // Its rule shows it in the panel it has become, not in a second window.
+    s.run("C-h f u n d o RET");
+    assert_eq!(popup(&s), (false, false));
+    assert_eq!(s.editor.session(A).unwrap().windows().count(), 2);
+    // With a panel there, another cannot dock at that edge.
+    s.run("C-x o C-x w u");
+    assert_eq!(popup(&s), (true, true));
+    assert_eq!(s.editor.session(A).unwrap().layout().windows().len(), 1);
+}
+
+#[test]
+fn a_popup_does_not_dock_onto_another_panel() {
+    let mut s = panelled(21, "bottom");
+    rule(
+        &mut s,
+        r#"(display-rule! "messages" (list "name" "*messages*") (list "popup-float") #f #f)"#,
+    );
+    s.run("C-h e");
+    s.heard();
+    s.run("C-x w d");
+    assert_eq!(s.heard(), ["There is a panel at that edge already"]);
+    assert!(s.editor.session(A).unwrap().floating().is_some());
 }

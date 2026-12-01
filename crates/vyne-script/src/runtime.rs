@@ -14,7 +14,7 @@ use vyne_core::{
     Answered, Binding, BufferMatch, Definition, Event, Forward, Hint, INPUT_MODES, Key, LOCKS,
     LanguageServer, LocalChange, LocalKey, Lock, LockChange, Mode, ModeChange, ModeKind, Placement,
     RequestId, Rule, RuleChange, Runs, SEGMENTS, SERVER_FEATURES, ScriptCall, Segment,
-    SegmentChange, ServerSetting, Setting, StyleChange, Ticket,
+    SegmentChange, SegmentLine, ServerSetting, Setting, Size, StyleChange, Ticket,
 };
 
 use crate::context::Context;
@@ -791,6 +791,46 @@ pub(crate) fn check_package(
     Ok(found)
 }
 
+/// The size a display rule asks for: nothing, a percent, or `lines`, `columns` or
+/// both, each followed by its number.
+fn rule_size(written: &str) -> Result<Option<Size>, String> {
+    let words: Vec<&str> = written.split_whitespace().collect();
+    let size = match words[..] {
+        [] => return Ok(None),
+        [percent] => percent
+            .parse()
+            .ok()
+            .filter(|percent| (1..=99).contains(percent))
+            .map(Size::Percent),
+        _ => cells(&words),
+    };
+    size.map(Some).ok_or_else(|| {
+        format!(
+            "a size is a percent from 1 to 99, or (list 'lines n), (list 'columns n) or both, not {written}"
+        )
+    })
+}
+
+/// The lines and columns written as words and numbers, each measure once at most.
+fn cells(words: &[&str]) -> Option<Size> {
+    let (mut lines, mut columns) = (None, None);
+    for pair in words.chunks(2) {
+        let [unit, number] = pair else {
+            return None;
+        };
+        let number = number.parse().ok().filter(|n| (1..=10_000).contains(n))?;
+        let measure = match *unit {
+            "lines" => &mut lines,
+            "columns" => &mut columns,
+            _ => return None,
+        };
+        if measure.replace(number).is_some() {
+            return None;
+        }
+    }
+    Some(Size::Cells { lines, columns })
+}
+
 /// What begins a place of a display rule that names a workspace.
 const WORKSPACE_PLACE: &str = "workspace:";
 
@@ -803,7 +843,7 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
               kind: String,
               value: String,
               places: Vec<String>,
-              size: isize,
+              size: String,
               focus: bool| {
             if name.trim().is_empty() {
                 return Err("a display rule needs a name".to_owned());
@@ -831,12 +871,7 @@ fn register_display(engine: &mut Engine, declared: &Shared<Declared>) {
             if places.is_empty() {
                 return Err(format!("the rule {name} needs a place to show buffers"));
             }
-            // Nought stands for no size.
-            let size = match size {
-                0 => None,
-                1..=99 => Some(size as u8),
-                _ => return Err(format!("a size is a percent from 1 to 99, not {size}")),
-            };
+            let size = rule_size(&size)?;
             let matcher = BufferMatch::written(&kind, &value)?;
             lock(&theirs).rules.push(RuleChange::Declare(Rule {
                 name,
@@ -1087,12 +1122,21 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
     let theirs = Arc::clone(declared);
     engine.register_fn(
         "%declare-segment!",
-        move |name: String, right: bool, priority: isize| {
+        move |name: String, line: String, right: bool, priority: isize| {
             let priority = u8::try_from(priority).ok().filter(|&n| n > 0);
             let priority = priority.ok_or("a segment's priority is a number from 1 to 255")?;
             if name.trim().is_empty() {
                 return Err("a segment needs a name".to_owned());
             }
+            if name == "tab-label" {
+                return Err("tab-label is what define-tab-label! sets".to_owned());
+            }
+            let line = match line.as_str() {
+                "status" => SegmentLine::Status,
+                "tab" => SegmentLine::Tab,
+                "workspace" => SegmentLine::Workspace,
+                _ => return Err(format!("there is no {line} line")),
+            };
             let mut declared = lock(&theirs);
             if declared.segment_names.len() >= SEGMENTS && !declared.segment_names.contains(&name) {
                 return Err(format!("there are {SEGMENTS} segments, which is the most"));
@@ -1100,6 +1144,7 @@ fn register_modes(engine: &mut Engine, declared: &Shared<Declared>) {
             declared.segment_names.insert(name.clone());
             declared.segments.push(SegmentChange::Add(Segment {
                 name,
+                line,
                 right,
                 priority,
             }));

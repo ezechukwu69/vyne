@@ -152,7 +152,8 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             | "evil-window-up"
             | "evil-window-taller"
             | "evil-window-shorter" => 9,
-            "enlarge-window" => 9,
+            "enlarge-window" | "popup-window" | "dock-popup" => 9,
+            name if name.starts_with("popup-to-") => 9,
             _ => 2,
         };
         let viewport = Event::Viewport { session: A, rows };
@@ -203,6 +204,9 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "The kill ring is empty",
             // The examples run where none may have been set.
             "No bookmarks",
+            // A list of bookmarks run where there are none.
+            "No bookmark on this line",
+            "No bookmarks are flagged",
             // The examples run in one window.
             "No window beside this one",
             // Evil, with nothing to have done again or to find.

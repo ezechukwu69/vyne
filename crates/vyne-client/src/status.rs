@@ -159,9 +159,20 @@ const MARK: usize = 2;
 /// The fewest columns it is worth shortening a segment to.
 const LEAST: usize = 4;
 
+/// The columns segments take, with those between them.
+pub fn width(shown: &[Shown]) -> usize {
+    let between = BETWEEN * shown.len().saturating_sub(1);
+    shown.iter().map(wide).sum::<usize>() + between
+}
+
+fn wide(one: &Shown) -> usize {
+    let mark = if one.modified { MARK } else { 0 };
+    let label = if one.label { LABEL } else { 0 };
+    one.text.chars().count() + mark + label
+}
+
 /// The segments of a window's status line that there is room for in so many columns,
-/// those of each end in order. Where there is too little, the one of the highest
-/// priority number is shortened, or left out once little of it would be left.
+/// as [`fitted`] chooses them.
 pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
     let usual = |name: &str, right, priority| Segment {
         name: name.to_owned(),
@@ -180,6 +191,14 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
     } else {
         &window.status
     };
+    fitted(said, window, columns)
+}
+
+/// Those of a line's segments that there is room for in so many columns, in order,
+/// the ones Vyne writes itself being of this window. Where there is too little, the
+/// one of the highest priority number is shortened, or left out once little of it
+/// would be left.
+pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Shown> {
     let mut shown: Vec<(u8, Shown)> = said
         .iter()
         .filter_map(|segment| {
@@ -202,11 +221,6 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
             Some((segment.priority, one))
         })
         .collect();
-    let wide = |one: &Shown| {
-        let mark = if one.modified { MARK } else { 0 };
-        let label = if one.label { LABEL } else { 0 };
-        one.text.chars().count() + mark + label
-    };
     loop {
         let between = BETWEEN * shown.len().saturating_sub(1);
         let used = shown.iter().map(|(_, one)| wide(one)).sum::<usize>() + between;
@@ -266,6 +280,7 @@ mod tests {
             modes: Vec::new(),
             status: Vec::new(),
             tabs: Vec::new(),
+            tab_status: Vec::new(),
         }
     }
 
@@ -338,6 +353,7 @@ mod tests {
             menu: None,
             documentation: None,
             workspaces: Vec::new(),
+            workspace_status: Vec::new(),
         };
         assert_eq!(message_area(&view, None, ""), []);
         view.documentation = Some("(f x): Do.".to_owned());

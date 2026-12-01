@@ -250,6 +250,15 @@ helpers! {
     Context::mark_prompt_paths => "%prompt-mark-changes!", "internal", "cx directory",
         "Say beside the candidates of the prompt the same command asks for, which are paths from the directory at this full path, what Git says has changed, once it has said.",
         "(%prompt-mark-changes! cx \"/home/ada/work\")";
+    Context::bookmark_context => "%bookmark-context", "internal", "cx position",
+        "Return what is kept of the text about the line of a position, to find the line by again: the line before, the line and the one after, a line each.",
+        "(%bookmark-context cx 0)";
+    Context::bookmark_line => "%bookmark-line", "internal", "cx line around",
+        "Return the line, counted from one, that a place kept on a line with the text about it, as %bookmark-context gives it, is on now.",
+        "(%bookmark-line cx 1 \"\")";
+    Context::show_bookmark => "%show-bookmark!", "internal", "cx line column around",
+        "Like show-at-place!, but take the line that now agrees with the text that was about the line, as %bookmark-context gives it.",
+        "(begin (open-file! cx \"/etc/hosts\") (%show-bookmark! cx 2 0 \"\"))";
     Context::search_with_prompt => "%prompt-search-symbols!", "internal", "cx",
         "Have the prompt the same command asks for list, after its own candidates, the symbols of the project that a language server of the buffer finds for what is typed. Each reads as its name, two spaces and its path, line and column.",
         "(%prompt-search-symbols! cx)";
@@ -446,16 +455,16 @@ helpers! {
         "Return the position kept in the buffer by a name, as it was when the command began, or #f.",
         "(marker-position cx \"here\")";
     Context::resize_window => "resize-window!", "windows", "cx side amount",
-        "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Each part keeps some room, and a floating popup has no width to change.",
+        "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Each part keeps some room. In a floating popup \"right\" counts percent of the width of the whole room, of which it keeps a fifth at least.",
         "(begin (split-window! cx \"below\") (resize-window! cx \"below\" 3))";
     Context::set_window_width => "set-window-width!", "windows", "cx columns",
-        "After the command ends, move the division beside the window so that it shows that many columns of text, or the next more that a whole percent of the room comes to. Each part keeps some room. The client has to say how wide windows are, which the window on screen does.",
+        "After the command ends, move the division beside the window so that it shows that many columns of text. Each part keeps some room, side by side a twentieth of it at least. The client has to say how wide windows are, which the window on screen does.",
         "(begin (split-window! cx \"right\") (set-window-width! cx 40))";
     Context::maximize_window => "maximize-window!", "windows", "cx side",
-        "After the command ends, give the window all the room it can have at the cost of every part beside it: \"below\" in height, \"right\" in width, or \"both\". Each other window keeps some room, and a floating popup has no width to change.",
+        "After the command ends, give the window all the room it can have at the cost of every part beside it: \"below\" in height, \"right\" in width, or \"both\". Each other window keeps some room, and a floating popup takes the whole width.",
         "(begin (split-window! cx \"below\") (maximize-window! cx \"below\"))";
     Context::minimize_window => "minimize-window!", "windows", "cx side",
-        "After the command ends, leave the window the least room, giving the rest to the part beside it: \"below\" in height, \"right\" in width, or \"both\". A floating popup has no width to change.",
+        "After the command ends, leave the window the least room, giving the rest to the part beside it: \"below\" in height, \"right\" in width, or \"both\". A floating popup is left a fifth of the width at least.",
         "(begin (split-window! cx \"below\") (minimize-window! cx \"below\"))";
     Context::balance_windows => "balance-windows!", "windows", "cx",
         "After the command ends, give every window the share of room its split was made with: a half, unless a display rule said otherwise. Panels and popups keep their size.",
@@ -583,6 +592,15 @@ helpers! {
     Context::quit_window => "quit-window!", "windows", "cx",
         "Put away what the window shows after the command ends. A window that a display rule made for the buffer is closed, and the keyboard goes back to where it was; any other shows what it showed before.",
         "(quit-window! cx)";
+    Context::popup_window => "popup-window!", "windows", "cx",
+        "After the command ends, make the window a floating popup, taking it out of its place: a panel or an ordinary window, with what it shows and where it is in it. A popup at an edge is made to float. The only window that is not a panel stays, with a message. A client that cannot draw a floating popup has it at the bottom.",
+        "(popup-window! cx)";
+    Context::dock_popup => "dock-popup!", "windows", "cx",
+        "After the command ends, make the popup that is up what it was before popup-window!: a panel at its edge, or a window where it was among the others. One that was always a popup becomes a panel at its edge, or at the bottom if it floats. It is a popup no longer.",
+        "(dock-popup! cx)";
+    Context::move_popup => "move-popup!", "windows", "cx place",
+        "After the command ends, have the popup that is up come up in another place, \"left\", \"right\", \"top\", \"bottom\" or \"float\". It stays a popup, and comes up there from then on.",
+        "(move-popup! cx \"right\")";
     Context::toggle_popup => "toggle-popup!", "windows", "cx",
         "Put the popup up or away after the command ends, keeping its buffer. One brought up is the one up last, and takes the keyboard. Buffers become popups by display rules: see display-rule!. With none there is a message.",
         "(toggle-popup! cx)";

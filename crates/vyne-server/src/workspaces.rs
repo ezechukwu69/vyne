@@ -5,7 +5,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vyne_core::{Divide, Layout, Pane, Shown, StoredWorkspace, WindowId, Windows, state_directory};
+use vyne_core::{
+    Divide, Layout, Pane, Shown, StoredWorkspace, WHOLE, WindowId, Windows, percent_of,
+    state_directory,
+};
 
 use crate::history::{held, keep};
 
@@ -52,6 +55,10 @@ enum Part {
         /// A file written before this was kept has halves, as splitting makes them.
         #[serde(default = "half")]
         spawned: u8,
+        /// Those two in ten-thousandths. A file written before this was kept has
+        /// whole percents.
+        #[serde(default)]
+        fine: Option<[u16; 2]>,
         first: Box<Part>,
         second: Box<Part>,
     },
@@ -163,8 +170,9 @@ fn part(layout: &Layout) -> Part {
             second,
         } => Part::Split {
             right: *divide == Divide::Right,
-            share: *share,
-            spawned: *spawned,
+            share: percent_of(*share),
+            spawned: percent_of(*spawned),
+            fine: Some([*share, *spawned]),
             first: Box::new(part(first)),
             second: Box::new(part(second)),
         },
@@ -179,15 +187,21 @@ fn laid(part: Part) -> Layout {
             right,
             share,
             spawned,
+            fine,
             first,
             second,
-        } => Layout::Split {
-            divide: if right { Divide::Right } else { Divide::Below },
-            share: share.clamp(1, 99),
-            spawned: spawned.clamp(1, 99),
-            first: Box::new(laid(*first)),
-            second: Box::new(laid(*second)),
-        },
+        } => {
+            let whole = |percent: u8| u16::from(percent.min(100)) * (WHOLE / 100);
+            let [share, spawned] = fine.unwrap_or([whole(share), whole(spawned)]);
+            let kept = |share: u16| share.clamp(WHOLE / 100, WHOLE - WHOLE / 100);
+            Layout::Split {
+                divide: if right { Divide::Right } else { Divide::Below },
+                share: kept(share),
+                spawned: kept(spawned),
+                first: Box::new(laid(*first)),
+                second: Box::new(laid(*second)),
+            }
+        }
     }
 }
 
@@ -203,7 +217,14 @@ mod tests {
             r#"{"split":{"right":true,"share":70,"first":{"window":0},"second":{"window":1}}}"#;
         let read = laid(serde_json::from_str(old).unwrap());
         assert!(
-            matches!(read, Layout::Split { spawned: 50, .. }),
+            matches!(
+                read,
+                Layout::Split {
+                    share: 7_000,
+                    spawned: 5_000,
+                    ..
+                }
+            ),
             "{read:?}"
         );
     }
@@ -230,8 +251,9 @@ mod tests {
             windows: Some(Windows {
                 layout: Layout::Split {
                     divide: Divide::Right,
-                    share: 40,
-                    spawned: 25,
+                    // Not whole percents.
+                    share: 4_013,
+                    spawned: 2_500,
                     first: Box::new(Layout::Window(WindowId(0))),
                     second: Box::new(Layout::Window(WindowId(1))),
                 },

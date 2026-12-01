@@ -1858,6 +1858,87 @@ fn the_hooks_that_follow_typing_run_by_themselves_and_hold_up_no_key() {
 }
 
 #[test]
+fn a_floating_popup_is_sent_its_width_and_takes_a_dragged_one() {
+    let scheme = r#"(display-rule! 'help (list 'name "*help*") (list 'popup-float) #f #f)"#;
+    let options = Options {
+        scheme: Some(scheme.to_owned()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let capabilities = Capabilities {
+        elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut a = TestClient::declaring(&server, Attach::New, capabilities).unwrap();
+    a.send(Request::Resize { rows: 20 });
+    a.run("C-h f u n d o RET");
+    fn float(a: &TestClient) -> Option<(u64, i64)> {
+        let Element::Node(node) = &a.view.as_ref()?.root else {
+            return None;
+        };
+        let (Element::Window(over), Value::Integer(wide)) =
+            (node.children.get(1)?, node.attributes.get(WIDE_SHARE)?)
+        else {
+            return None;
+        };
+        Some((over.id, *wide))
+    }
+    a.until(|a| float(a).is_some_and(|(_, wide)| wide == 8_000));
+    let window = float(&a).unwrap().0;
+    a.send(Request::Float {
+        window,
+        width: Some(6_000),
+        height: None,
+    });
+    a.until(|a| float(a).is_some_and(|(_, wide)| wide == 6_000));
+}
+
+#[test]
+fn the_tab_line_and_workspace_bar_have_segments_of_ones_own() {
+    let d = Directory::new();
+    let file = d.path("notes.txt");
+    fs::write(&file, "one\ntwo\n").unwrap();
+    let scheme = "(define-tab-segment! \"file\" 'right 5
+                    (lambda (cx) (and (buffer-path cx) (buffer-name cx))))
+                  (define-workspace-segment! \"count\" 'left 4
+                    (lambda (cx) (number->string (line-count cx))))
+                  (define-workspace-segment! \"position\" 'right 2)
+                  (define-command \"drop\" \"user\" \"Drop.\" \"C-t\"
+                    (lambda (cx)
+                      (remove-status-segment! \"count\")
+                      (remove-status-segment! \"position\")))
+                  (bind-key \"C-t\" \"drop\")";
+    let options = Options {
+        scheme: Some(scheme.to_owned()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let capabilities = Capabilities {
+        elements: vec![TAB_LINE.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut a = TestClient::declaring(&server, Attach::New, capabilities).unwrap();
+    a.send(Request::Resize { rows: 20 });
+    a.show(&file);
+    fn said(segments: &[Segment]) -> Vec<(&str, &str)> {
+        let pairs = segments.iter();
+        pairs.map(|one| (&one.name[..], &one.text[..])).collect()
+    }
+    a.until(|a| said(&a.window().tab_status) == [("file", "notes.txt")]);
+    // The bar shows for one workspace, and reads of the buffer with the keyboard.
+    // What was moved off the status line is no longer on it, and keeps its place
+    // among the segments.
+    a.until(|a| {
+        let view = a.view.as_ref().unwrap();
+        view.workspaces.len() == 1
+            && said(&view.workspace_status) == [("position", ""), ("count", "3")]
+    });
+    assert!(a.window().status.iter().all(|one| one.name != "position"));
+    a.run("C-t");
+    a.until(|a| a.view.as_ref().unwrap().workspaces.is_empty());
+}
+
+#[test]
 fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
     let d = Directory::new();
     let file = d.path("notes.txt");

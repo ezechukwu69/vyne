@@ -32,13 +32,43 @@ Example:
   (lambda (cx) (and (buffer-path cx) (string-append "· " (buffer-name cx)))))
 ```
 
+## `define-tab-segment!`
+
+```scheme
+(define-tab-segment! name side priority . procedure)
+```
+
+Declare a segment of every tab line: before the tabs where the side is 'left, after them at the far end where it is 'right. It is otherwise as a segment of define-status-segment!, whose names it shares: declaring a name anew moves that segment here. The procedure is asked about the buffer a window shows.
+
+Example:
+
+```scheme
+(define-tab-segment! "folder" 'right 5
+  (lambda (cx) (default-directory cx)))
+```
+
+## `define-workspace-segment!`
+
+```scheme
+(define-workspace-segment! name side priority . procedure)
+```
+
+Declare a segment of the workspace bar: before the workspaces where the side is 'left, at the far end where it is 'right. It is otherwise as a segment of define-status-segment!, whose names it shares. The procedure is asked about the buffer of the window with the keyboard. While any such segment is declared, the bar is shown for one workspace too, unless the setting workspace-line is off.
+
+Example:
+
+```scheme
+(define-workspace-segment! "count" 'right 5
+  (lambda (cx) (number->string (line-count cx))))
+```
+
 ## `remove-status-segment!`
 
 ```scheme
 (remove-status-segment! name)
 ```
 
-Take the segment of a name off every status line. If there is none, nothing happens.
+Take the segment of a name off whichever line it is on: the status line, the tab line or the workspace bar. If there is none, nothing happens.
 
 Example:
 

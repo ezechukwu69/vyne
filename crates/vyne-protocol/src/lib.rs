@@ -11,11 +11,11 @@ mod message;
 pub use client::{Client, ClientError, Receiver, Sender};
 pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
 pub use message::{
-    Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, FLOAT, Face,
-    Hello, Highlight, KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu,
-    MenuEntry, Node, Note, Popup, PopupRow, Position, Prompt, RIGHT, Request, SHARE, SPLIT, Search,
-    Segment, Selected, ServerMessage, Sign, Stretch, Style, TAB_LINE, TAB_ROWS, Tab, TextWindow,
-    Theme, Value, View, Within, Workspace,
+    Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, FINE_SHARE,
+    FLOAT, Face, Hello, Highlight, KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH,
+    Menu, MenuEntry, Node, Note, Popup, PopupRow, Position, Prompt, RIGHT, Request, SHARE, SPLIT,
+    Search, Segment, Selected, ServerMessage, Sign, Stretch, Style, TAB_LINE, TAB_ROWS, Tab,
+    TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
 };
 
 /// The version of the protocol. A server serves only clients of its version.

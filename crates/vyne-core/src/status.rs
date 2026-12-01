@@ -1,5 +1,6 @@
-//! The parts of a window's status line. Scripts declare them and the core keeps the
-//! text that theirs last came to, so that drawing never waits for a script.
+//! The parts of the status line, the tab line and the workspace bar. Scripts declare
+//! them and the core keeps the text that theirs last came to, so that drawing never
+//! waits for a script.
 
 /// The hook whose procedures set the text of segments. It runs beside typing.
 pub const STATUS_HOOK: &str = "status-hook";
@@ -10,9 +11,23 @@ pub const SEGMENTS: usize = 32;
 /// The most characters of a segment's text that are kept.
 const TEXT: usize = 200;
 
+/// The line a segment stands on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SegmentLine {
+    /// The line under a window's text.
+    #[default]
+    Status,
+    /// The line of tabs above a window.
+    Tab,
+    /// The bar of workspaces.
+    Workspace,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
+    /// What tells it from the others, on whichever line.
     pub name: String,
+    pub line: SegmentLine,
     /// Whether it stands at the right end of the line.
     pub right: bool,
     /// How soon it is shortened or left out where there is too little room: the

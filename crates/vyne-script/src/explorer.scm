@@ -538,7 +538,7 @@
                (lambda () (%explorer-applied done listing changes))))
 
 (define (%explorer-changed! cx data)
-  (tell-servers-of-files! cx (take-file-changes))
+  (%files-changed! cx (take-file-changes))
   (define done (cadr data))
   (define outcomes (%dired-cut (drop data 2) 2))
   (define failed (filter (lambda (outcome) (not (equal? (cadr outcome) ""))) outcomes))

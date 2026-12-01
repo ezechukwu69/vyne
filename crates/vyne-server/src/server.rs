@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
     Found, Key, Loaded, LoadedFile, ParseJob, RequestId, SearchJob, SearchReport, SessionId,
-    Setting, Snapshot, StoredWorkspace, WindowId, WorkspaceId, WriteError, decode, encode,
+    Setting, Snapshot, StoredWorkspace, WHOLE, WindowId, WorkspaceId, WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
@@ -903,10 +903,24 @@ impl Core {
                 }
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
-            Request::Divide { window, share } => Ok(Event::Divide {
+            Request::Divide {
+                window,
+                share,
+                fine,
+            } => Ok(Event::Divide {
                 session,
                 window: WindowId(window),
-                share,
+                share: fine.unwrap_or(u16::from(share.min(100)) * (WHOLE / 100)),
+            }),
+            Request::Float {
+                window,
+                width,
+                height,
+            } => Ok(Event::Float {
+                session,
+                window: WindowId(window),
+                width,
+                height,
             }),
             Request::Focus { window } => Ok(Event::Focus {
                 session,

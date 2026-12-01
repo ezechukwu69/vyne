@@ -556,6 +556,29 @@
   (lambda (cx) (next-popup! cx)))
 (bind-key "C-x w n" "next-popup")
 
+(define-command "popup-window" "windows"
+  "Make this window a floating popup, or float the popup it is. A panel or window leaves its place until it is docked."
+  "C-x 2 C-x w u"
+  (lambda (cx) (popup-window! cx)))
+(bind-key "C-x w u" "popup-window")
+
+(define-command "dock-popup" "windows"
+  "Put the popup back where its window was popped up from. One that was always a popup becomes a panel."
+  "C-x 2 C-x w u C-x w d"
+  (lambda (cx) (dock-popup! cx)))
+(bind-key "C-x w d" "dock-popup")
+
+(define (%popup-to name place where key)
+  (define-command name "windows" (string-append "Have the popup come up " where ".")
+    (string-append "C-x 2 C-x w u " key)
+    (lambda (cx) (move-popup! cx place)))
+  (bind-key key name))
+
+(%popup-to "popup-to-left" "left" "at the left edge" "C-x w H")
+(%popup-to "popup-to-bottom" "bottom" "at the bottom" "C-x w J")
+(%popup-to "popup-to-top" "top" "at the top" "C-x w K")
+(%popup-to "popup-to-right" "right" "at the right edge" "C-x w L")
+
 (define-command "tab-next" "tabs"
   "Show the buffer of the next tab of this window, going round at the end."
   "C-<next>"

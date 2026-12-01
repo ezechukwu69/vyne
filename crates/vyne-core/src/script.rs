@@ -240,8 +240,14 @@ pub enum Action {
     /// Put the cursor at the start of this line, counted from one, of what the command
     /// shows or opens.
     ShowAtLine(usize),
-    /// The same, then this many bytes into the line.
-    ShowAtPlace { line: usize, column: usize },
+    /// The same, then this many bytes into the line. With the text that was about the
+    /// line, as [`text_around`](crate::text_around) gives it, the line that now agrees
+    /// with it is taken.
+    ShowAtPlace {
+        line: usize,
+        column: usize,
+        around: String,
+    },
     /// Ask the buffer's language server about the cursor, and run this command with
     /// the answer.
     AskServer { query: Query, then: String },

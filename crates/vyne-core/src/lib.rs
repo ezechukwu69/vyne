@@ -6,6 +6,7 @@
 
 mod ansi;
 mod argument;
+mod bookmark;
 mod buffer;
 mod change;
 mod command;
@@ -44,6 +45,7 @@ mod wrap;
 
 pub use ansi::{Ansi, Printed};
 pub use argument::{ARGUMENT_KEYS, Argument};
+pub use bookmark::{line_found, text_around};
 pub use buffer::{
     Applied, ApplyError, Buffer, Limits, Origin, Snapshot, Transaction, Version, ViewId,
 };
@@ -57,8 +59,8 @@ pub use editor::{
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
     MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, PopupPlace, RequestId,
-    Rule, RuleChange, Rules, SELF_INSERT, Session, SessionId, WINDOWS, Window, WindowAction,
-    WindowId, WindowState, as_stored,
+    Rule, RuleChange, Rules, SELF_INSERT, Session, SessionId, Size, WHOLE, WINDOWS, Window,
+    WindowAction, WindowId, WindowState, as_stored, percent_of,
 };
 pub use editor::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 pub use editor::{COMPLETION_KEYS, Completions};
@@ -114,7 +116,7 @@ pub use search::{
 };
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;
-pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange};
+pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange, SegmentLine};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;

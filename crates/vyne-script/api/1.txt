@@ -11,6 +11,16 @@ command balance-windows
 command beginning-of-buffer
 command bookmark-delete
 command bookmark-jump
+command bookmark-list
+command bookmark-list-delete-flagged
+command bookmark-list-flag
+command bookmark-list-mode
+command bookmark-list-open
+command bookmark-list-open-other-window
+command bookmark-list-refresh
+command bookmark-list-rename
+command bookmark-list-unflag
+command bookmark-rename
 command bookmark-set
 command c++-mode
 command c-mode
@@ -67,6 +77,7 @@ command dired-unmark-backward
 command dired-up-directory
 command discard-recovery-data
 command discard-server-changes
+command dock-popup
 command downcase-region
 command downcase-word
 command end-of-buffer
@@ -382,6 +393,11 @@ command package-remove
 command package-rollback
 command package-sync
 command package-update
+command popup-to-bottom
+command popup-to-left
+command popup-to-right
+command popup-to-top
+command popup-window
 command previous-buffer
 command previous-change
 command previous-class
@@ -624,7 +640,9 @@ function (define-setting name value)
 function (define-snippet-source! name procedure)
 function (define-status-segment! name side priority . procedure)
 function (define-tab-label! procedure)
+function (define-tab-segment! name side priority . procedure)
 function (define-theme name appearance faces)
+function (define-workspace-segment! name side priority . procedure)
 function (definition-place name)
 function (definition-source name)
 function (delete-bookmark! name . list)
@@ -639,6 +657,7 @@ function (disconnect! cx)
 function (display-buffer cx name)
 function (display-buffer-function)
 function (display-rule! name match places size focus)
+function (dock-popup! cx)
 function (document-setting! name description)
 function (documentation-source! mode entries)
 function (enclosing-pair cx position open close)
@@ -707,6 +726,7 @@ function (message! cx text)
 function (minimize-window! cx side)
 function (minor-modes cx)
 function (move-buffer-to-workspace! cx name)
+function (move-popup! cx place)
 function (move-tab! cx by)
 function (move-tab-to-other-window! cx)
 function (move-workspace! cx by)
@@ -719,6 +739,7 @@ function (other-window! cx count)
 function (override-language-server-settings! name settings)
 function (plain-prefix-argument? cx)
 function (pop-mark! cx)
+function (popup-window! cx)
 function (prefix-argument cx)
 function (preview-tab! cx)
 function (preview-themes! cx)
@@ -758,6 +779,7 @@ function (remove-display-rule! name)
 function (remove-font-lock! name)
 function (remove-hook! hook name)
 function (remove-status-segment! name)
+function (rename-bookmark! old new . list)
 function (rename-symbol! cx name)
 function (rename-workspace! cx name)
 function (replace! cx start end text)
@@ -880,6 +902,7 @@ hook status-hook
 hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
+mode bookmark-list-mode major
 mode c++-mode major
 mode c-mode major
 mode compilation-mode major

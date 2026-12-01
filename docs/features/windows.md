@@ -27,7 +27,8 @@ alone.
 The server owns the sizes. `Event::Viewport` says how many lines of text a session's room
 holds for one window, and they are shared down the tree: a part above another gives up one
 line for its status line, and each part of a split gets its share, half unless a [display rule](display-rules.md)
-said otherwise. A window shows one line at
+said otherwise. A share is counted in ten-thousandths (`WHOLE`), so that any number of
+lines or columns can be said exactly. A window shows one line at
 least. `Event::Focus` and `Event::Scroll` name a window, for pointers. A focus change from
 a client waits behind a running script, as keys do, because a script's outcome is applied
 to the focused window.
@@ -63,10 +64,14 @@ left, so that the sizes agree with the server's. Only the focused window takes t
 
 A division is named by the first window of its second part, which no other division's
 second part starts with. The window puts a strip over each division, and while the button
-is held sends `Request::Divide` when the pointer asks for another percent, worked out
+is held sends `Request::Divide` when the pointer asks for another share, worked out
 from where things were when it was pressed (`Drag` in `app/panels.rs`). The server fits
-the percent to what leaves each part its lines (`Editor::divide_windows`); a division
+the share to what leaves each part its lines (`Editor::divide_windows`); a division
 beside a panel or popup becomes its size.
+
+A floating popup has its own share of the width (`Popup::wide`) beside that of the
+lines. Strips along its edges send `Request::Float`; it stays in the middle, so an edge
+moves its size by twice what the pointer moves.
 
 ## Wrapping
 
@@ -85,8 +90,8 @@ not timed with wrapping on.
 
 ## Limits
 
-- No minimum widths, and a width given in columns comes to a whole percent of the room.
-  The graphical client says how wide the room is (`Request::Width`) and what each window
+- No minimum widths in columns: side by side, neither part gets less than a twentieth
+  of the room. The graphical client says how wide the room is (`Request::Width`) and what each window
   takes beside its text, from which `Editor::set_width` works out the share.
 - No restoring a layout.
 - A prompt covers lines of the lowest windows without the server being told.

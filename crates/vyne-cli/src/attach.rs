@@ -571,6 +571,7 @@ mod tests {
                 modes: Vec::new(),
                 status: Vec::new(),
                 tabs: Vec::new(),
+                tab_status: Vec::new(),
             })
         };
         let node = |kind: &str, children| {

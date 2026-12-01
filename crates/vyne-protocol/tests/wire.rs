@@ -55,8 +55,14 @@ fn requests() -> Vec<Request> {
         Request::Divide {
             window: u64::MAX,
             share: u8::MAX,
+            fine: Some(u16::MAX),
         },
         Request::Focus { window: u64::MAX },
+        Request::Float {
+            window: u64::MAX,
+            width: Some(u16::MAX),
+            height: None,
+        },
         Request::SwitchWorkspace { workspace: 3 },
         Request::Choose {
             number: u64::MAX,
@@ -106,6 +112,7 @@ fn messages() -> Vec<ServerMessage> {
         modes: vec!["Scheme".into()],
         status: Vec::new(),
         tabs: Vec::new(),
+        tab_status: vec![segment()],
         font_lock: vec![Highlight {
             start: at(4, 0),
             end: at(4, 2),
@@ -215,6 +222,7 @@ fn messages() -> Vec<ServerMessage> {
                 name: "é".into(),
                 current: true,
             }],
+            workspace_status: vec![segment()],
         })),
         ServerMessage::View(Box::new(viewing(Element::Node(Node {
             kind: "split".into(),
@@ -325,6 +333,16 @@ fn viewing(root: Element) -> View {
         menu: None,
         documentation: None,
         workspaces: Vec::new(),
+        workspace_status: Vec::new(),
+    }
+}
+
+fn segment() -> Segment {
+    Segment {
+        name: "é".into(),
+        text: "é".into(),
+        right: true,
+        priority: u8::MAX,
     }
 }
 

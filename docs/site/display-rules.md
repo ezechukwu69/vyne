@@ -61,7 +61,7 @@ The limit is not on you: `C-x 2` and `C-x 3` split as often as there is room.
 | name | A rule with the name of an earlier one replaces it, in the same position |
 | match | Which buffers the rule is about |
 | places | Where to show them, tried in order |
-| size | The percent of the room a new window gets, from 1 to 99, or `#f` for half |
+| size | How much room a new window gets: a percent from 1 to 99, lines, columns or `#f`; see [sizes](#sizes) |
 | focus | `#t` to move the keyboard to the window, `#f` to leave it |
 
 The match is one of:
@@ -108,6 +108,34 @@ Panels stay where they are while you split and close the other windows: `C-x 1` 
 them. A panel cannot be split or be the only window. Close one with `C-x 0` in it, or
 `q` where `q` quits. `C-x o` reaches panels as it does other windows.
 
+## Sizes
+
+A size is one of these:
+
+| Written | A new window gets |
+|---|---|
+| `30` | That percent of the room it divides |
+| `(list 'lines 10)` | Ten lines of text, if it is above or below the others, or floats |
+| `(list 'columns 40)` | Forty columns of text, if it is beside the others, or floats |
+| `(list 'lines 10 'columns 60)` | Both for a floating popup; elsewhere the one that fits where it is put |
+| `#f` | Half for a split, a quarter for a panel; see [popups](#popups) for theirs |
+
+```scheme
+(display-rule! 'log-panel (list 'pattern "\\.log$") (list 'panel-bottom) (list 'lines 8) #f)
+(display-rule! 'notes (list 'name "notes") (list 'panel-right) (list 'columns 40) #f)
+```
+
+Lines and columns are counted as the window is made, and it keeps that share of the room
+as the room grows or shrinks. A popup that is brought back is counted again, unless you
+have resized it. `C-x +` returns to what the window was made with. As near as can be is
+given when others would be left with too little: neither side of a division between
+windows side by side gets less than a twentieth of the room.
+
+A window has the usual share instead where the size is counted the other way from where
+it is put, such as columns for `split-below`, or where nothing has said how wide windows
+are, as in the command-line client. A rule that lists both kinds of place keeps to one
+measure for the places it fits.
+
 ## Popups
 
 A popup is a window for something you look at and put away. Choose which buffers are
@@ -141,9 +169,36 @@ too. It cannot be split.
 menu, keys of a sequence, an argument, a selection or extra cursors. The next `C-g` puts
 the popup away.
 
-The size of a popup at an edge is a percent of the room, 30 if `#f`. A floating popup's
-is the percent of the lines it is high, 60 if `#f`; it is four fifths as wide as the
-window. Where a client cannot draw a floating popup, it comes up at the bottom.
+A popup at an edge gets 30 percent of the room if its [size](#sizes) is `#f`. A floating
+popup's percent is of the lines, 60 if `#f`, and it is four fifths as wide as the room
+unless its size says how many columns. `C-x ^` and `C-x }` in it make it taller and
+wider, and in the graphical app its edges can be dragged; it is never narrower than a
+fifth of the room. Where a client cannot draw a floating popup, it comes up at the
+bottom.
+
+## Popping out and docking
+
+| Emacs | [Evil](evil.md) | To |
+|---|---|---|
+| `C-x w u` | `C-w u` | Make a panel or window a floating popup, or float a popup at an edge |
+| `C-x w d` | `C-w D` | Dock the popup that is up |
+| `C-x w H` `J` `K` `L` | `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge |
+
+A window popped out keeps what it shows and your place in it. Docking puts it back: a
+panel at its edge, a window where it was among the others, with the room it had. If
+those have changed since, it comes back beside one of its old neighbours. A popup that a
+rule made docks as a panel at its edge, or at the bottom if it floats. One edge takes
+one panel, so docking onto an edge that has one is refused.
+
+A popup moved to another place stays a popup, and comes up there from then on, also when
+its rule pops it up again, until you change the rule. Once docked, it is a popup no
+longer.
+
+Docking acts on the popup that is up: bring one you have put away back with `C-x w p`
+first. A window you popped out is not among those a [workspace](workspaces.md) keeps
+until you dock it, so dock it before you switch workspaces. The only window that is not
+a panel stays where it is. Where a client cannot draw a floating popup, a window pops
+out at the bottom.
 
 ## Which rule counts
 

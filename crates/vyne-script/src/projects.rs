@@ -328,6 +328,120 @@ fn bookmarks_file(list: &str) -> Result<String, String> {
     }
 }
 
+/// The first part of a file of bookmarks whose every bookmark has the text about it.
+/// A file without has four parts to a bookmark, not five.
+const AROUND: &str = "\u{1}2";
+
+/// A bookmark's name, path, line, column and the text that was about the line.
+type Bookmark = [String; 5];
+
+fn read_bookmarks(directory: &str, list: &str) -> Result<Vec<Bookmark>, String> {
+    let text = kept(directory, &bookmarks_file(list)?)?;
+    let parts: Vec<&str> = text.split_terminator('\0').collect();
+    let blank = String::new;
+    Ok(match parts.split_first() {
+        Some((&AROUND, rest)) => {
+            let (kept, _) = rest.as_chunks::<5>();
+            kept.iter().map(|one| one.map(str::to_owned)).collect()
+        }
+        _ => {
+            let (kept, _) = parts.as_chunks::<4>();
+            let kept = kept.iter().map(|one| {
+                let [name, path, line, column] = one.map(str::to_owned);
+                [name, path, line, column, blank()]
+            });
+            kept.collect()
+        }
+    })
+}
+
+/// Keeps what `change` makes of a list of bookmarks, with no other server reading or
+/// writing the directory's bookmarks meanwhile. Nothing is written where it says no.
+fn change_bookmarks(
+    directory: &str,
+    list: &str,
+    change: impl FnOnce(&mut Vec<Bookmark>) -> bool,
+) -> Result<bool, String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let file = bookmarks_file(list)?;
+    if !Path::new(directory).is_absolute() {
+        // Says why nothing can be kept.
+        return keep_in(directory, &file, "").map(|()| false);
+    }
+    let failed = |error: io::Error| format!("cannot keep bookmarks in {directory}: {error}");
+    let mut made = fs::DirBuilder::new();
+    made.recursive(true).mode(0o700);
+    made.create(directory).map_err(failed)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false).mode(0o600);
+    let lock = options.open(Path::new(directory).join(".bookmarks.lock"));
+    let lock = lock.map_err(failed)?;
+    // Let go of as the file closes.
+    lock.lock().map_err(failed)?;
+    let mut bookmarks = read_bookmarks(directory, list)?;
+    if !change(&mut bookmarks) {
+        return Ok(false);
+    }
+    let parts = bookmarks.iter().flatten();
+    let parts = std::iter::once(AROUND).chain(parts.map(String::as_str));
+    let text: String = parts.map(|part| format!("{part}\0")).collect();
+    keep_in(directory, &file, &text)?;
+    Ok(true)
+}
+
+/// Where a file now is, if it or a directory it is in was renamed. Each change is the
+/// path that was and the path that is, either empty; all happen at once, and the
+/// longest path that holds the file counts.
+fn renamed(path: &str, changes: &[Vec<String>]) -> Option<String> {
+    let moves = changes.iter().filter_map(|change| match &change[..] {
+        [was, is] if !was.is_empty() && !is.is_empty() => {
+            let (was, is) = (was.trim_end_matches('/'), is.trim_end_matches('/'));
+            let rest = path.strip_prefix(was)?;
+            let held = rest.is_empty() || rest.starts_with('/');
+            held.then(|| (was.len(), format!("{is}{rest}")))
+        }
+        _ => None,
+    });
+    let found = moves.max_by_key(|(held, _)| *held);
+    found.map(|(_, now)| now).filter(|now| !now.contains('\0'))
+}
+
+/// Has the bookmarks of every list kept in a directory follow files renamed.
+fn follow_bookmarks(directory: &str, changes: &[Vec<String>]) -> Result<(), String> {
+    let moved = |change: &Vec<String>| change.iter().all(|path| !path.is_empty());
+    if !Path::new(directory).is_absolute() || !changes.iter().any(moved) {
+        return Ok(());
+    }
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("cannot read {directory}: {error}")),
+    };
+    for entry in entries.flatten() {
+        let Ok(file) = entry.file_name().into_string() else {
+            continue;
+        };
+        let list = match file.strip_prefix("bookmarks-") {
+            Some(list) => list,
+            None => &file,
+        };
+        if bookmarks_file(list).as_ref() != Ok(&file) {
+            continue;
+        }
+        change_bookmarks(directory, list, |kept| {
+            let mut changed = false;
+            for one in kept {
+                if let Some(now) = renamed(&one[1], changes) {
+                    one[1] = now;
+                    changed = true;
+                }
+            }
+            changed
+        })?;
+    }
+    Ok(())
+}
+
 /// The settings files trusted, each by its project's root: what it held then.
 fn trusted(directory: &str) -> Result<BTreeMap<String, String>, String> {
     let text = kept(directory, "trusted-projects")?;
@@ -417,23 +531,50 @@ pub(crate) fn register(engine: &mut Engine) {
         },
     );
     engine.register_fn("%kept-bookmarks", |directory: String, list: String| {
-        let text = kept(&directory, &bookmarks_file(&list)?)?;
-        let parts: Vec<&str> = text.split_terminator('\0').collect();
-        let (kept, _) = parts.as_chunks::<4>();
-        let kept = kept.iter().map(|one| one.map(str::to_owned).to_vec());
-        Ok::<_, String>(kept.collect::<Vec<Vec<String>>>())
+        let kept = read_bookmarks(&directory, &list)?;
+        Ok::<_, String>(kept.into_iter().map(|one| one.to_vec()).collect::<Vec<_>>())
     });
     engine.register_fn(
-        "%keep-bookmarks!",
-        |directory: String, list: String, bookmarks: Vec<Vec<String>>| {
+        "%change-bookmarks!",
+        |directory: String, list: String, gone: Vec<String>, new: Vec<Vec<String>>| {
             // A part with the byte that parts them would shift all after it.
-            let whole = bookmarks
-                .iter()
-                .filter(|one| one.len() == 4 && !one.iter().any(|part| part.contains('\0')));
-            let parts = whole.flatten();
-            let text: String = parts.map(|part| format!("{part}\0")).collect();
-            keep_in(&directory, &bookmarks_file(&list)?, &text)
+            let new = new.into_iter().filter_map(|one| {
+                let whole = !one.iter().any(|part| part.contains('\0'));
+                Bookmark::try_from(one).ok().filter(|_| whole)
+            });
+            let new: Vec<Bookmark> = new.collect();
+            change_bookmarks(&directory, &list, |kept| {
+                let before = kept.len();
+                kept.retain(|one| {
+                    !gone.contains(&one[0]) && !new.iter().any(|new| new[0] == one[0])
+                });
+                let changed = before != kept.len() || !new.is_empty();
+                kept.splice(0..0, new);
+                changed
+            })
         },
+    );
+    engine.register_fn(
+        "%rename-bookmark!",
+        |directory: String, list: String, old: String, new: String| {
+            if new.is_empty() || new.contains('\0') {
+                return Ok(false);
+            }
+            change_bookmarks(&directory, &list, |kept| {
+                if kept.iter().any(|one| one[0] == new) {
+                    return false;
+                }
+                let Some(found) = kept.iter_mut().find(|one| one[0] == old) else {
+                    return false;
+                };
+                found[0] = new;
+                true
+            })
+        },
+    );
+    engine.register_fn(
+        "%follow-bookmarks!",
+        |directory: String, changes: Vec<Vec<String>>| follow_bookmarks(&directory, &changes),
     );
     engine.register_fn("%file-there?", |path: String| Path::new(&path).exists());
     engine.register_fn("%project-settings-text", |root: String| {
@@ -466,6 +607,24 @@ pub(crate) fn register(engine: &mut Engine) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_path_follows_the_longest_rename_that_holds_it() {
+        let change = |was: &str, is: &str| vec![was.to_owned(), is.to_owned()];
+        let changes = [
+            change("/a", "/b"),
+            change("/b", "/a"),
+            change("/a/x", "/c"),
+            change("/gone", ""),
+        ];
+        let now = |path| super::renamed(path, &changes);
+        assert_eq!(now("/a/y").as_deref(), Some("/b/y"));
+        assert_eq!(now("/a/x").as_deref(), Some("/c"));
+        // All happen at once, so two that change places are not moved twice.
+        assert_eq!(now("/b/").as_deref(), Some("/a/"));
+        assert_eq!(now("/ab"), None);
+        assert_eq!(now("/gone"), None);
+    }
+
     use super::*;
 
     /// A directory of its own, removed when done with.

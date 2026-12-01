@@ -101,10 +101,6 @@
 ;; The most that are remembered.
 (define %projects-kept 200)
 
-(define (%project-state)
-  (define chosen (setting 'project-state-directory))
-  (if (equal? chosen "") (%default-state-directory) chosen))
-
 (%document! "known-projects"
             "projects"
             ""

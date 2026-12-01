@@ -13,6 +13,10 @@ pub const DIVIDE: &str = "divide";
 /// The attribute of a [`SPLIT`] node with the percent of the room, an integer, that
 /// the second child gets. Without it the two are equal.
 pub const SHARE: &str = "share";
+/// The same as [`SHARE`] in ten-thousandths, which says a number of lines or columns
+/// exactly. A client that reads it goes by it, and of the lines or columns the second
+/// child gets, rounds down.
+pub const FINE_SHARE: &str = "fine-share";
 /// The second child is below the first.
 pub const BELOW: &str = "below";
 /// The second child is to the right of the first.
@@ -23,8 +27,12 @@ pub const TAB_LINE: &str = "tab-line";
 /// The lines of text a tab line takes the place of.
 pub const TAB_ROWS: u32 = 2;
 /// The kind of a [`Node`] whose second child, a window, floats over its first. Its
-/// attribute [`SHARE`] is the percent of the lines it gets.
+/// attribute [`SHARE`] is the percent of the lines it gets, and [`WIDE_SHARE`] how
+/// wide it is.
 pub const FLOAT: &str = "float";
+/// The attribute of a [`FLOAT`] node with the ten-thousandths of the width, an
+/// integer, that the floating window gets. Without it that is four fifths.
+pub const WIDE_SHARE: &str = "wide-share";
 
 /// The most lists a server sends one inside another in a node's attribute.
 pub const MAX_VALUE_DEPTH: usize = 8;
@@ -67,9 +75,25 @@ pub enum Request {
     /// text are. Without it widths cannot be given in columns.
     Width { columns: u32 },
     /// The user dragged the division before this window, the first of the second of
-    /// the two parts it divides, which is now to have `share` percent of their room.
+    /// the two parts it divides, which is now to have `share` percent of their room,
+    /// or `fine` ten-thousandths of it if that is said.
     /// The server keeps some for each.
-    Divide { window: u64, share: u8 },
+    Divide {
+        window: u64,
+        share: u8,
+        #[serde(default)]
+        fine: Option<u16>,
+    },
+    /// The user dragged an edge of the floating window of this [`TextWindow::id`],
+    /// which is to have this many ten-thousandths of the width of the room, or of
+    /// its lines, where that is said. The server keeps it within what it allows.
+    Float {
+        window: u64,
+        #[serde(default)]
+        width: Option<u16>,
+        #[serde(default)]
+        height: Option<u16>,
+    },
     /// Moves the window this many lines down, or up if negative, to start `offset`
     /// into the line it comes to: see [`TextWindow::offset`]. The offset is dropped if
     /// there are not that many lines that way.
@@ -289,9 +313,13 @@ pub struct View {
     /// to show in the message area when it has nothing else to say.
     #[serde(default)]
     pub documentation: Option<String>,
-    /// The workspaces, in order, if there is more than one.
+    /// The workspaces, in order, if there is more than one or the bar of them has
+    /// segments.
     #[serde(default)]
     pub workspaces: Vec<Workspace>,
+    /// The segments of the bar of workspaces, those of each end in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspace_status: Vec<Segment>,
 }
 
 /// A set of windows and buffers kept for a task.
@@ -548,6 +576,9 @@ pub struct TextWindow {
     /// does not count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<Tab>,
+    /// The segments of that tab line, those of each end in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tab_status: Vec<Segment>,
 }
 
 /// A symbol shown beside a line, such as for what a language server finds in it.
@@ -646,7 +677,7 @@ pub struct Tab {
     pub active: bool,
 }
 
-/// A part of a window's status line.
+/// A part of a status line, a tab line or the bar of workspaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Segment {
     pub name: String,

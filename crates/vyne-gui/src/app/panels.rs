@@ -34,13 +34,17 @@ const TAB_RADIUS: f32 = 6.;
 /// takes hold of. One between windows one above the other is the line between them.
 const GRIP: f32 = 7.;
 
-/// A division between windows, as a pointer drags it.
+/// A division between windows, or an edge of a floating one, as a pointer drags it.
 #[derive(Clone, Copy)]
 pub(super) struct Drag {
     /// The first window of what is after the division.
     window: u64,
     /// Whether it runs from top to bottom, and is dragged across.
     across: bool,
+    /// What the second part loses for each unit the pointer moves: one for a
+    /// division, and two or minus two for an edge of a window kept in the middle,
+    /// which is that window.
+    pull: f32,
     /// Where the pointer took hold of it, along the way it moves.
     from: f32,
     /// What was after it then, and what the two parts had: in pixels, or in lines
@@ -50,7 +54,7 @@ pub(super) struct Drag {
     /// The pixels in each of those.
     unit: f32,
     /// The share asked for last.
-    asked: u8,
+    asked: u16,
 }
 
 impl Drag {
@@ -58,6 +62,7 @@ impl Drag {
         Self {
             window,
             across,
+            pull: 1.,
             from: 0.,
             second,
             span,
@@ -72,20 +77,44 @@ impl Drag {
 
     /// The window to move the division before, and the share to give what is after
     /// it, if the pointer at a place asks for another than it last did.
-    pub(super) fn to(&mut self, place: Point<Pixels>) -> Option<(u64, u8)> {
+    pub(super) fn to(&mut self, place: Point<Pixels>) -> Option<(u64, u16)> {
         let moved = ((self.along(place) - self.from) / self.unit).round();
-        let share = dragged(self.second, self.span, moved);
+        // A window may take the whole room, where a division leaves some of it.
+        let most = if self.floats() { 10_000 } else { 9_900 };
+        let share = dragged(self.second, self.span, moved * self.pull).min(most);
         (std::mem::replace(&mut self.asked, share) != share).then_some((self.window, share))
+    }
+
+    /// The same for an edge of a floating window, which is `far` of its two edges
+    /// that way if it is on the right or at the bottom.
+    fn of_float(self, far: bool) -> Self {
+        Self {
+            pull: if far { -2. } else { 2. },
+            ..self
+        }
+    }
+
+    fn floats(&self) -> bool {
+        self.pull != 1.
+    }
+
+    /// What to tell of a share asked for.
+    pub(super) fn event(&self, window: u64, share: u16) -> Event {
+        match (self.floats(), self.across) {
+            (false, _) => Event::Divide(window, share),
+            (true, true) => Event::Float(window, Some(share), None),
+            (true, false) => Event::Float(window, None, Some(share)),
+        }
     }
 }
 
-/// The percent of `span` that the second of two parts is to get once the division
-/// before it has moved `moved` into it, having had `second`.
-fn dragged(second: f32, span: f32, moved: f32) -> u8 {
-    // The least percent that comes to what is wanted, as the server counts lines. The
-    // hair taken off keeps a whole percent whole.
-    let share = (second - moved) * 100. / span - 0.001;
-    share.ceil().clamp(1., 99.) as u8
+/// The ten-thousandths of `span` that the second of two parts is to get once the
+/// division before it has moved `moved` into it, having had `second`.
+fn dragged(second: f32, span: f32, moved: f32) -> u16 {
+    // The least that comes to what is wanted, as the server counts lines. The hair
+    // taken off keeps an exact part exact.
+    let share = (second - moved) * 10_000. / span - 0.001;
+    share.ceil().clamp(100., 10_000.) as u16
 }
 
 /// Which edges of the room for text some windows reach.
@@ -96,9 +125,6 @@ struct Edges {
     /// Whether the status line at their bottom is the bottom of that room.
     bottom: bool,
 }
-
-/// The part of the width a floating window takes.
-const FLOAT_WIDTH: f32 = 0.8;
 
 /// How wide a scrollbar's mark is.
 const SCROLLBAR: f32 = 4.;
@@ -209,8 +235,11 @@ impl Renderer for Painter<'_> {
             true => (prompt, None),
             false => (None, prompt),
         };
+        // The lines the windows share, which a floating one takes part of.
+        let rows = frame.panes.as_ref().map_or(0, Panes::rows);
         let spaces = frame.workspaces;
-        let bar = (!spaces.is_empty()).then(|| self.workspace_bar(spaces));
+        let space_segments = frame.workspace_segments;
+        let bar = (!spaces.is_empty()).then(|| self.workspace_bar(spaces, &space_segments));
         div()
             .size_full()
             .flex()
@@ -236,7 +265,11 @@ impl Renderer for Painter<'_> {
                             .panes
                             .map(|panes| self.panes(panes, TOP_AND_BOTTOM, drawing.width.as_f32())),
                     )
-                    .children(frame.float.map(|float| self.float(float))),
+                    .children(
+                        frame
+                            .float
+                            .map(|float| self.float(float, rows, drawing.width.as_f32())),
+                    ),
             )
             .children(below)
             .children(frame.menu.map(|menu| drawing.menu(menu)))
@@ -270,11 +303,14 @@ impl Painter<'_> {
             } => {
                 let half = || div().flex_1().min_w(px(0.)).flex().flex_col();
                 let border = rgb(self.drawing.palette.foreground("border"));
-                let part = f32::from(share) / 100.;
+                let part = f32::from(share) / 10_000.;
                 let after = width * part;
                 let before = second.windows()[0].text.window.id;
+                // Told a column at a time.
+                let cell = self.drawing.cell.as_f32().max(1.);
+                let drag = Drag::new(before, true, after / cell, width / cell, cell);
                 let grip = self
-                    .grip(Drag::new(before, true, after, width, 1.))
+                    .grip(drag)
                     .top_0()
                     .h_full()
                     .left(relative(1. - part))
@@ -293,7 +329,9 @@ impl Painter<'_> {
                         half()
                             // Equal halves share what there is; another share is
                             // that part of the width.
-                            .when(share != 50, |second| second.flex_none().w(relative(part)))
+                            .when(share != 5_000, |second| {
+                                second.flex_none().w(relative(part))
+                            })
                             .border_l(px(metrics.border))
                             .border_color(border)
                             .child(self.panes(*second, edges, after)),
@@ -353,9 +391,9 @@ impl Painter<'_> {
         }
     }
 
-    /// A window over the others, in the middle of their room and as high as its
-    /// lines.
-    fn float(&self, float: Float<'_>) -> Div {
+    /// A window over the others, in the middle of their room, which is `rows` lines
+    /// and `width` pixels. It is as high as its lines, and its edges can be dragged.
+    fn float(&self, float: Float<'_>, rows: u32, width: f32) -> Div {
         let metrics = self.drawing.metrics;
         let palette = self.drawing.palette;
         let lines = (float.pane.text.window.rows + 1) as f32;
@@ -367,6 +405,27 @@ impl Painter<'_> {
             top: true,
             bottom: false,
         };
+        let part = f32::from(float.wide) / 10_000.;
+        let window = float.pane.text.window.id;
+        let cell = self.drawing.cell.as_f32().max(1.);
+        // Columns across, and lines down, each told one at a time.
+        let across = Drag::new(window, true, width * part / cell, width / cell, cell);
+        let down = Drag::new(window, false, lines, rows as f32, metrics.line_height);
+        let edge = |drag: Drag, far: bool| {
+            let grip = self.grip(drag.of_float(far)).occlude();
+            match (drag.across, far) {
+                (true, false) => grip.left_0().top_0().h_full().w(px(GRIP)),
+                (true, true) => grip.right_0().top_0().h_full().w(px(GRIP)),
+                (false, false) => grip.top_0().left_0().w_full().h(px(GRIP)),
+                (false, true) => grip.bottom_0().left_0().w_full().h(px(GRIP)),
+            }
+        };
+        let edges = [
+            edge(across, false).cursor_col_resize(),
+            edge(across, true).cursor_col_resize(),
+            edge(down, false).cursor_row_resize(),
+            edge(down, true).cursor_row_resize(),
+        ];
         div()
             .absolute()
             .top_0()
@@ -379,7 +438,8 @@ impl Painter<'_> {
                 div()
                     // What is under it is not clicked or scrolled through it.
                     .occlude()
-                    .w(relative(FLOAT_WIDTH))
+                    .relative()
+                    .w(relative(part))
                     .h(px(high))
                     .max_h(relative(1.))
                     .flex()
@@ -391,14 +451,15 @@ impl Painter<'_> {
                     .rounded(px(metrics.popup_radius))
                     .p(px(inset))
                     .shadow_lg()
-                    .child(self.pane(*float.pane, inside)),
+                    .child(self.pane(*float.pane, inside))
+                    .children(edges),
             )
     }
 
     /// The workspaces by number and name, the one shown standing out.
     // shortcut: those there is no room for are cut off; scroll them when someone
     // keeps more than fit.
-    fn workspace_bar(&self, workspaces: &[Workspace]) -> AnyElement {
+    fn workspace_bar(&self, workspaces: &[Workspace], segments: &[status::Shown]) -> AnyElement {
         let Drawing {
             palette, metrics, ..
         } = self.drawing;
@@ -458,7 +519,12 @@ impl Painter<'_> {
             .border_b(px(metrics.border))
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
+            .text_color(rgb(other))
+            .children(self.drawing.segments(segments, false))
             .children(names)
+            // Room between the names and the segments at the far end.
+            .child(div().flex_1())
+            .children(self.drawing.segments(segments, true))
             .into_any_element()
     }
 
@@ -562,9 +628,13 @@ impl Painter<'_> {
             .border_b(px(metrics.border))
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
+            .text_color(rgb(other))
+            .children(self.drawing.segments(&line.segments, false))
             .children(more(line.before, "‹"))
             .children(tabs)
             .children(more(line.after, "›"))
+            .child(div().flex_1())
+            .children(self.drawing.segments(&line.segments, true))
             .into_any_element()
     }
 
@@ -1082,6 +1152,42 @@ impl Drawing<'_> {
             .into_any_element()
     }
 
+    /// The segments of one end of a status line, a tab line or the workspace bar.
+    fn segments(&self, shown: &[status::Shown], right: bool) -> Vec<Div> {
+        let Self {
+            palette, metrics, ..
+        } = *self;
+        let shown = shown.iter().filter(|one| one.right == right);
+        shown
+            .map(|one| {
+                let modified = one.modified.then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(rgb(palette.foreground("warning")))
+                        .child("●")
+                });
+                div()
+                    .flex_none()
+                    .flex()
+                    .gap(px(2. * metrics.spacing))
+                    // The branch and the diagnostics are labels, as the design has
+                    // them.
+                    .when(one.label, |label| {
+                        label
+                            .items_center()
+                            .h(px(5. * metrics.spacing))
+                            .px(px(1.5 * metrics.spacing))
+                            .rounded(px(metrics.spacing))
+                            .bg(rgb(palette.either_background("raised", "surface")))
+                            .border(px(metrics.border))
+                            .border_color(rgb(palette.foreground("border")))
+                    })
+                    .child(SharedString::from(one.text.clone()))
+                    .children(modified)
+            })
+            .collect()
+    }
+
     fn status_line(&self, status: StatusLine<'_>, high: f32) -> AnyElement {
         let Self {
             palette, metrics, ..
@@ -1101,34 +1207,6 @@ impl Drawing<'_> {
             .own_background(face)
             .or_else(|| palette.own_background("status-line"))
             .unwrap_or_else(|| palette.background("surface"));
-        let end = |right: bool| {
-            let shown = status.segments.iter().filter(move |one| one.right == right);
-            shown.map(move |one| {
-                let modified = one.modified.then(|| {
-                    div()
-                        .flex_none()
-                        .text_color(rgb(palette.foreground("warning")))
-                        .child("●")
-                });
-                div()
-                    .flex()
-                    .gap(px(2. * metrics.spacing))
-                    // The branch and the diagnostics are labels, as the design has
-                    // them.
-                    .when(one.label, |label| {
-                        label
-                            .items_center()
-                            .h(px(5. * metrics.spacing))
-                            .px(px(1.5 * metrics.spacing))
-                            .rounded(px(metrics.spacing))
-                            .bg(rgb(palette.either_background("raised", "surface")))
-                            .border(px(metrics.border))
-                            .border_color(rgb(palette.foreground("border")))
-                    })
-                    .child(SharedString::from(one.text.clone()))
-                    .children(modified)
-            })
-        };
         div()
             .flex_none()
             .flex()
@@ -1148,7 +1226,7 @@ impl Drawing<'_> {
                     .min_w(px(0.))
                     .overflow_hidden()
                     .gap(px(4. * metrics.spacing))
-                    .children(end(false)),
+                    .children(self.segments(&status.segments, false)),
             )
             .child(
                 div()
@@ -1156,7 +1234,7 @@ impl Drawing<'_> {
                     .flex()
                     .gap(px(4. * metrics.spacing))
                     .text_color(rgb(right))
-                    .children(end(true)),
+                    .children(self.segments(&status.segments, true)),
             )
             .into_any_element()
     }
@@ -1173,16 +1251,27 @@ mod tests {
         let mut drag = Drag::new(7, true, 400., 800., 1.);
         drag.from = 400.;
         assert_eq!(drag.to(at(400., 90.)), None);
-        assert_eq!(drag.to(at(480., 0.)), Some((7, 40)));
+        assert_eq!(drag.to(at(480., 0.)), Some((7, 4_000)));
         assert_eq!(drag.to(at(480., 5.)), None);
-        assert_eq!(drag.to(at(2000., 0.)), Some((7, 1)));
-        assert_eq!(drag.to(at(-2000., 0.)), Some((7, 99)));
+        assert_eq!(drag.to(at(2000., 0.)), Some((7, 100)));
+        assert_eq!(drag.to(at(-2000., 0.)), Some((7, 9_900)));
+        // In columns of 8 pixels, a column at a time, which is finer than a percent.
+        let mut drag = Drag::new(9, true, 100., 200., 8.);
+        assert_eq!(drag.to(at(3., 0.)), None);
+        assert_eq!(drag.to(at(8., 0.)), Some((9, 4_950)));
+        // An edge of a window in the middle moves the other one as far the other
+        // way: 400 pixels of 800, in columns of 8.
+        let mut drag = Drag::new(5, true, 50., 100., 8.).of_float(true);
+        assert_eq!(drag.to(at(80., 0.)), Some((5, 7_000)));
+        assert_eq!(drag.to(at(2000., 0.)), Some((5, 10_000)));
+        let mut drag = Drag::new(5, true, 50., 100., 8.).of_float(false);
+        assert_eq!(drag.to(at(80., 0.)), Some((5, 3_000)));
         // One above the other, 10 lines of 30 after it: whole lines, as the server
-        // makes them of the percent, rounding down.
+        // makes them of the share, rounding down.
         let mut drag = Drag::new(3, false, 10., 30., 20.);
         for moved in [-9, -3, -1, 1, 3, 7] {
             let (_, share) = drag.to(at(0., moved as f32 * 20.)).unwrap();
-            assert_eq!(30 * i32::from(share) / 100, 10 - moved);
+            assert_eq!(30 * i32::from(share) / 10_000, 10 - moved);
         }
     }
 }

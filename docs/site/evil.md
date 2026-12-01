@@ -72,7 +72,8 @@ as `j` and `k` do.
 `m` and a name marks the cursor's place. `'` and the name goes to its line, and `` ` ``
 to the very place; both work after an operator. A capital mark is remembered with its
 file, from one run of Vyne to the next, so that `'A` opens the file again; it moves
-with your edits and is kept as it then is whenever you save. Opening a file for a mark
+with your edits and is kept as it then is whenever you save. In a later run it is
+[found by the text about it](bookmarks.md#finding-the-place-again). Opening a file for a mark
 goes to the very place, and does not work after an operator. `''` goes back to where the cursor jumped from. `C-o` goes back through the
 places jumps left, and `C-i` (or `TAB`) on again. `<` and `>` are the ends of what was
 selected last, and `gi` types again where typing last ended.
@@ -197,6 +198,8 @@ every line, `3,7`, `.,$`, `'a,'b`, `.,+2`. Selecting lines and pressing `:` give
 | `:cnext` `:cprevious` `:copen` | `:cn` `:cp` `:cope` | The errors of the last run |
 | `:pwd` | `:pw` | Say which directory file names are read from |
 | `:nohlsearch` | `:noh` | Accepted; Vyne keeps no search lit |
+| `:marks` `:delmarks A B` | `:delm` | List the [capital marks](bookmarks.md#with-evil), or take some away |
+| `:bookmarks` | `:bookm` | List the [bookmarks](bookmarks.md) |
 
 `!` after a command forces it where it would refuse: `:q!`, `:w!`, `:bd!`.
 
@@ -233,6 +236,8 @@ last command line again. Macros are kept apart from the text registers. Recordin
 | `C-w c` `C-w q` `C-w o` | Close the window, or the others |
 | `C-w + - < >` | Change its size |
 | `C-w _` `C-w \|` `C-w =` | As tall, or as wide, as it can be; every window back to the size it was made with |
+| `C-w u` `C-w D` | [Pop a window out](display-rules.md#popping-out-and-docking) as a floating popup, and dock the popup back |
+| `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge. Vim's move the window you are in, which these do not: with no popup up they say so |
 | `ZZ` `ZQ` | Close the window, saving or not |
 | `C-^` | The buffer shown before |
 | `gt` `gT` | The next and previous tabs |
@@ -276,9 +281,10 @@ so what Evil leaves unbound keeps its usual meaning.
 
 ## Listings and help
 
-In a directory listing, help, a list of a language server's changes, compilation
+In a directory listing, help, a list of a language server's changes, a
+[list of bookmarks](bookmarks.md#the-list), compilation
 output and [what a change replaced](git.md#going-between-changes), `j`, `k`, `gg`, `G`, `C-d`, `C-u`, `C-f`, `C-b`, `C-o`, `/`, `?`, `0`, `m`,
-`gt`, `gT`, `C-w`, numbers and `:` are Vim's, `gr` reads a directory again, and every
+`gt`, `gT`, `C-w`, numbers and `:` are Vim's, `gr` reads a directory or a list again, and every
 other key does what it does there with Evil off: in help, `l` goes back. The
 [explorer](explorer.md) keeps all of its own keys, which are Vim's already. Editing a
 listing's names (`C-x C-q`) gives normal state.

@@ -1,5 +1,5 @@
-;; The status line of a window. Segments are declared here and kept by Rust, which
-;; draws them; what a procedure says is worked out beside typing and kept until it is
+;; The status line, the tab line and the workspace bar. Segments are declared here and
+;; kept by Rust, which draws them; what a procedure says is worked out beside typing and kept until it is
 ;; asked again, so that drawing never waits for it.
 
 (%document! "define-status-segment!"
@@ -9,6 +9,27 @@
             "(define-status-segment! \"lines\" 'right 5\n  (lambda (cx) (string-append (number->string (line-count cx)) \" lines\")))")
 
 (define (define-status-segment! name side priority . procedure)
+  (%define-segment! "define-status-segment!" "status" name side priority procedure))
+
+(%document! "define-tab-segment!"
+            "status"
+            "name side priority . procedure"
+            "Declare a segment of every tab line: before the tabs where the side is 'left, after them at the far end where it is 'right. It is otherwise as a segment of define-status-segment!, whose names it shares: declaring a name anew moves that segment here. The procedure is asked about the buffer a window shows."
+            "(define-tab-segment! \"folder\" 'right 5\n  (lambda (cx) (default-directory cx)))")
+
+(define (define-tab-segment! name side priority . procedure)
+  (%define-segment! "define-tab-segment!" "tab" name side priority procedure))
+
+(%document! "define-workspace-segment!"
+            "status"
+            "name side priority . procedure"
+            "Declare a segment of the workspace bar: before the workspaces where the side is 'left, at the far end where it is 'right. It is otherwise as a segment of define-status-segment!, whose names it shares. The procedure is asked about the buffer of the window with the keyboard. While any such segment is declared, the bar is shown for one workspace too, unless the setting workspace-line is off."
+            "(define-workspace-segment! \"count\" 'right 5\n  (lambda (cx) (number->string (line-count cx))))")
+
+(define (define-workspace-segment! name side priority . procedure)
+  (%define-segment! "define-workspace-segment!" "workspace" name side priority procedure))
+
+(define (%define-segment! function line name side priority procedure)
   (define called (%name name))
   (define right
     (cond
@@ -16,8 +37,8 @@
       [(equal? (%name side) "left") #f]
       [else (error "a segment stands on the left or the right, not" side)]))
   (unless (or (null? procedure) (function? (car procedure)))
-    (error "define-status-segment! needs a procedure for" name))
-  (%declare-segment! called right priority)
+    (error (string-append function " needs a procedure for") name))
+  (%declare-segment! called line right priority)
   (if (null? procedure)
       (remove-hook! "status-hook" called)
       (add-hook! "status-hook" called
@@ -37,7 +58,7 @@
 (%document! "remove-status-segment!"
             "status"
             "name"
-            "Take the segment of a name off every status line. If there is none, nothing happens."
+            "Take the segment of a name off whichever line it is on: the status line, the tab line or the workspace bar. If there is none, nothing happens."
             "(remove-status-segment! \"project\")")
 
 (define (remove-status-segment! name)

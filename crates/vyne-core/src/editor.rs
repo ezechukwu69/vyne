@@ -95,10 +95,12 @@ pub use answers::{Answered, SAVE_HISTORY_SETTING};
 use completion::SNIPPET_KEYS;
 pub use completion::{COMPLETION_KEYS, Completions};
 pub(crate) use completion::{Chosen, CompletionOp, Snippet};
-use display::Showing;
-pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules};
+pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules, Size};
+use display::{Showing, Spot};
 pub use popups::PopupPlace;
-pub use windows::{Divide, Edge, Layout, WINDOWS, WindowAction, WindowId, WindowState};
+pub use windows::{
+    Divide, Edge, Layout, WHOLE, WINDOWS, WindowAction, WindowId, WindowState, percent_of,
+};
 pub use workspaces::{
     FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
     Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
@@ -327,13 +329,21 @@ pub enum Event {
         offset: u16,
     },
     /// The user moved the division before a window, as by dragging it: what is after
-    /// it is to have `share` percent of the room the two parts have. A window with no
-    /// division before it is ignored.
+    /// it is to have `share` of the room the two parts have, of [`WHOLE`]. A window
+    /// with no division before it is ignored.
     Divide {
         session: SessionId,
         /// The first window of the second of the two parts.
         window: WindowId,
-        share: u8,
+        share: u16,
+    },
+    /// The user dragged an edge of the floating popup, which is to have `width` and
+    /// `height` of the room, of [`WHOLE`], where they are said.
+    Float {
+        session: SessionId,
+        window: WindowId,
+        width: Option<u16>,
+        height: Option<u16>,
     },
     /// The user chose a window, as with a pointer. A number no window of the
     /// session has is ignored.
@@ -964,6 +974,9 @@ pub struct Window {
     pub columns: usize,
     /// How many columns it takes beside those, as its client says.
     pub(crate) margin: usize,
+    /// The columns a rule asked for, to be counted again beside the window's own
+    /// margin once its client has said what that is.
+    awaited: Option<usize>,
     /// How far into its first line the window starts, for each buffer where that is
     /// not at the top of it. See [`Editor::scroll_offset`].
     pub(crate) offsets: BTreeMap<BufferId, u16>,
@@ -1145,8 +1158,8 @@ pub struct Session {
     one_window: bool,
     /// Whether the file last asked for is to be shown in another window.
     elsewhere: bool,
-    /// The line to put the cursor on once that file is shown, and the bytes into it.
-    line: Option<(usize, usize)>,
+    /// Where to put the cursor once that file is shown.
+    line: Option<Spot>,
     /// The commands of tasks that have ended, with their results, yet to be run.
     finished: VecDeque<(String, Vec<String>)>,
     /// The keys of a sequence not yet complete.
@@ -2371,9 +2384,17 @@ impl Editor {
                     state.and_then(|state| state.windows_mut().find(|found| found.id == window));
                 if let Some(found) = found {
                     found.margin = margin.min(MAX_COLUMNS);
+                    let awaited = found.awaited.take();
                     if found.columns != columns {
                         found.columns = columns;
                         self.in_window(session, window, |editor| editor.follow(session));
+                    }
+                    if let Some(columns) = awaited {
+                        let asked = Some(Size::Cells {
+                            lines: None,
+                            columns: Some(columns),
+                        });
+                        self.size_now(session, window, &[Divide::Right], asked);
                     }
                 }
             }
@@ -2414,6 +2435,12 @@ impl Editor {
                 window,
                 share,
             } => self.divide_windows(session, window, share),
+            Event::Float {
+                session,
+                window,
+                width,
+                height,
+            } => self.size_float(session, window, width, height),
             Event::Width { session, columns } => {
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.width = columns.min(MAX_COLUMNS);
@@ -3525,11 +3552,15 @@ impl Editor {
                     continue;
                 }
                 Action::ShowAtLine(line) => {
-                    at_line = Some((line, 0));
+                    at_line = Some((line, 0, String::new()));
                     continue;
                 }
-                Action::ShowAtPlace { line, column } => {
-                    at_line = Some((line, column));
+                Action::ShowAtPlace {
+                    line,
+                    column,
+                    around,
+                } => {
+                    at_line = Some((line, column, around));
                     continue;
                 }
                 Action::AskServer { query, then } => {
@@ -3872,7 +3903,7 @@ impl Editor {
                         let text = format!("{name} is ready: C-x b shows it");
                         effects.push(Effect::Message { session, text });
                     }
-                    if let Some(line) = at_line {
+                    if let Some(line) = at_line.clone() {
                         self.go_to_line(session, id, line);
                     }
                 }
@@ -4057,6 +4088,7 @@ impl Editor {
             rows: DEFAULT_ROWS,
             columns: 0,
             margin: 0,
+            awaited: None,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
@@ -4199,6 +4231,7 @@ impl Editor {
             rows: 1,
             columns: 0,
             margin: 0,
+            awaited: None,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
@@ -5336,7 +5369,7 @@ impl Editor {
         &mut self,
         session: SessionId,
         path: PathBuf,
-        how: (bool, Option<(usize, usize)>, bool),
+        how: (bool, Option<Spot>, bool),
         effects: &mut Vec<Effect>,
     ) {
         let (elsewhere, line, preview) = how;

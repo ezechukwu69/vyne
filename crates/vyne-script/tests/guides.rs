@@ -77,7 +77,7 @@ fn the_rules_of_the_display_rules_guide_are_taken() {
     let mut s = Server::new();
     let page = include_str!("../../../docs/site/display-rules.md");
     let blocks = blocks(page);
-    assert_eq!(blocks.len(), 6, "{blocks:?}");
+    assert_eq!(blocks.len(), 7, "{blocks:?}");
     s.send(vyne_core::Event::Viewport {
         session: A,
         rows: 20,
@@ -259,7 +259,7 @@ fn the_examples_of_the_status_line_guide_run() {
         .into_iter()
         .filter(|block| block.starts_with('('))
         .collect();
-    assert_eq!(scheme.len(), 6);
+    assert_eq!(scheme.len(), 7);
     for block in scheme {
         s.eval(block).unwrap();
     }

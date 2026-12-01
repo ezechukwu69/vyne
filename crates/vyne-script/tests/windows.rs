@@ -22,7 +22,8 @@ fn sound(s: &Server, session: SessionId, after: &str) {
     let Some(state) = s.editor.session(session) else {
         return;
     };
-    let mut laid_out = state.layout().windows();
+    // As laid out, and one that floats over them.
+    let mut laid_out = state.order();
     let mut kept: Vec<WindowId> = state.windows().map(|window| window.id).collect();
     assert!(laid_out.contains(&state.window().id), "{after}");
     laid_out.sort_unstable();
@@ -61,6 +62,11 @@ fn windows_stay_sound_whatever_is_done_to_them() {
         "C-x +",
         "C-c m",
         "C-c n",
+        "C-x w u",
+        "C-x w d",
+        "C-x w p",
+        "C-x w J",
+        "C-x w L",
         "C-x b RET",
         "C-x k RET",
         "C-x 4 b RET",

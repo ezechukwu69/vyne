@@ -9,14 +9,15 @@ use vyne_core::change_mark;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
-    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, Session, SessionId, Setting, Severity,
-    TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES, Window, columns,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, SegmentLine, Session, SessionId,
+    Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES, Window, columns,
+    percent_of,
 };
 use vyne_protocol::{
-    BELOW, Candidate, Capabilities, DIVIDE, Element, FLOAT, Face, Highlight, KeyHint, Line,
-    LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup, PopupRow,
-    Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch, Style, Tab,
-    TextWindow, Theme, Value, View, Within, Workspace,
+    BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyHint,
+    Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH, Menu, MenuEntry, Node, Note, Popup,
+    PopupRow, Position, Prompt, RIGHT, SHARE, SPLIT, Search, Segment, Selected, Sign, Stretch,
+    Style, Tab, TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
 };
 
 /// The most bytes of one line sent. A longer line is sent in part, around the
@@ -198,7 +199,14 @@ fn tree(
                 version: 1,
                 attributes: BTreeMap::from([
                     (DIVIDE.to_owned(), Value::Text(divide.to_owned())),
-                    (SHARE.to_owned(), Value::Integer(i64::from(*second_share))),
+                    (
+                        SHARE.to_owned(),
+                        Value::Integer(i64::from(percent_of(*second_share))),
+                    ),
+                    (
+                        FINE_SHARE.to_owned(),
+                        Value::Integer(i64::from(*second_share)),
+                    ),
                 ]),
                 children: vec![
                     tree(editor, session, first, share, wanted)?,
@@ -453,7 +461,7 @@ fn text_window(
         .chain(said)
         .collect();
 
-    let segments = status(editor, open);
+    let segments = status(editor, open, SegmentLine::Status);
     let state = segments.iter().find(|segment| segment.name == "state");
     let state = state.map(|segment| segment.text.clone());
 
@@ -493,6 +501,10 @@ fn text_window(
             .collect(),
         status: segments,
         tabs: tabs(editor, window),
+        tab_status: match window.tab_line {
+            true => status(editor, open, SegmentLine::Tab),
+            false => Vec::new(),
+        },
     })
 }
 
@@ -515,10 +527,11 @@ fn tabs(editor: &Editor, window: &Window) -> Vec<Tab> {
     .collect()
 }
 
-/// The status line of a window on a buffer, without the segments that read nothing.
-fn status(editor: &Editor, open: &OpenBuffer) -> Vec<Segment> {
+/// The segments of a line for a window on a buffer, without those that read nothing.
+fn status(editor: &Editor, open: &OpenBuffer, line: SegmentLine) -> Vec<Segment> {
     let segments = editor.segments().iter();
     segments
+        .filter(|segment| segment.line == line)
         .filter_map(|segment| {
             let name = segment.name.as_str();
             let text = match open.segment(name) {
@@ -563,11 +576,12 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
     if let Some((window, size)) = state.floating() {
         let layout = Layout::Window(window);
         let over = tree(editor, session, &layout, share, wanted)?;
-        let share = Value::Integer(i64::from(size));
+        let share = Value::Integer(i64::from(percent_of(size)));
+        let wide = Value::Integer(i64::from(state.float_width()));
         root = Element::Node(Node {
             kind: FLOAT.to_owned(),
             version: 1,
-            attributes: BTreeMap::from([(SHARE.to_owned(), share)]),
+            attributes: BTreeMap::from([(SHARE.to_owned(), share), (WIDE_SHARE.to_owned(), wide)]),
             children: vec![root, over],
         });
     }
@@ -579,6 +593,14 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
         .chain(state.pending_keys().iter().map(ToString::to_string))
         .collect();
     let search = editor.search(session);
+    let shown = workspaces(editor, session);
+    // The bar says what its segments make of the buffer the keyboard is in.
+    let focused = editor.buffer(state.window().buffer);
+    let workspace_status = focused
+        .filter(|_| !shown.is_empty())
+        .map_or_else(Vec::new, |open| {
+            status(editor, open, SegmentLine::Workspace)
+        });
     Some(View {
         seen,
         root,
@@ -611,7 +633,8 @@ pub fn view(editor: &Editor, session: SessionId, seen: u64, wanted: &mut Wanted)
             .or_else(|| editor.hovered(session).map(str::to_owned))
             .or_else(|| editor.hint(session).map(|(_, line)| line.to_owned()))
             .map(|line| line[..line.floor_char_boundary(LINE_BYTES)].to_owned()),
-        workspaces: workspaces(editor, session),
+        workspaces: shown,
+        workspace_status,
     })
 }
 
@@ -1291,11 +1314,13 @@ fn wrapped(
     (shown, whole)
 }
 
-/// The bar of workspaces, which one alone needs none of.
+/// The bar of workspaces, which one alone needs none of unless the bar has segments.
 fn workspaces(editor: &Editor, session: SessionId) -> Vec<Workspace> {
     let all = editor.workspaces();
     let hidden = editor.style().setting(WORKSPACE_SETTING) == Some(&Setting::Bool(false));
-    if all.len() < 2 || hidden {
+    let mut segments = editor.segments().iter();
+    let said = segments.any(|segment| segment.line == SegmentLine::Workspace);
+    if (all.len() < 2 && !said) || hidden {
         return Vec::new();
     }
     let here = editor.workspace_of(session);
@@ -1341,6 +1366,7 @@ mod tests {
             modes: Vec::new(),
             status: Vec::new(),
             tabs: Vec::new(),
+            tab_status: Vec::new(),
         })
     }
 
@@ -1499,6 +1525,7 @@ mod tests {
             menu: None,
             documentation: None,
             workspaces: Vec::new(),
+            workspace_status: Vec::new(),
         }));
         let bytes = encode(&message).unwrap();
         assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), message);

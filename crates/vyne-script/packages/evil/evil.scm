@@ -39,7 +39,8 @@
 ;; The major modes whose own keys matter more than editing. Their motions are j, k
 ;; and the others that no listing has a use of its own for.
 (define %evil-motion-modes
-  (list "dired-mode" "help-mode" "server-changes-mode" "compilation-mode" "git-change-mode"))
+  (list "dired-mode" "help-mode" "server-changes-mode" "compilation-mode" "git-change-mode"
+        "bookmark-list-mode"))
 ;; Those whose keys are Vim's already, which are given no state.
 (define %evil-stateless-modes (list "explorer-mode"))
 
@@ -115,7 +116,7 @@
 (for-each (lambda (hook) (add-hook! hook "evil" %evil-settle))
           (list "session-started-hook" "buffer-switched-hook" "file-opened-hook"
                 "wdired-mode-hook" "dired-mode-hook" "explorer-mode-hook" "help-mode-hook"
-                "server-changes-mode-hook" "git-change-mode-hook"))
+                "server-changes-mode-hook" "git-change-mode-hook" "bookmark-list-mode-hook"))
 
 ;;; Places in the text
 
@@ -1538,9 +1539,10 @@
   "M-x e v i l - r e f r e s h RET"
   (lambda (cx)
     (define major (major-mode cx))
-    (if (equal? major "dired-mode")
-        (run-command! cx "dired-revert")
-        (message! cx "Nothing to read again here"))))
+    (cond
+      [(equal? major "dired-mode") (run-command! cx "dired-revert")]
+      [(equal? major "bookmark-list-mode") (run-command! cx "bookmark-list-refresh")]
+      [else (message! cx "Nothing to read again here")])))
 
 ;; Gives every buffer the state it should have, or takes Vim's states from them all.
 (define (%evil-everywhere cx on)
@@ -1782,12 +1784,35 @@
            (unless (set-bookmark! cx key "evil-marks")
              (delete-bookmark! key "evil-marks"))))))))
 
-;; Where in the buffer a mark kept from earlier is, if it is of this file.
+;; Where in the buffer a mark kept from earlier is, if it is of this file: on the
+;; line that now agrees with what was about it.
 (define (%evil-kept-position cx kept)
   (and (equal? (list-ref kept 1) (buffer-path cx))
-       (let ([line (min (- (string->number (list-ref kept 2)) 1) (- (line-count cx) 1))])
+       (let ([line (- (%bookmark-line cx (string->number (list-ref kept 2)) (list-ref kept 4))
+                      1)])
          (%evil-clamp cx (min (+ (line-start cx line) (string->number (list-ref kept 3)))
                               (line-end cx line))))))
+
+;; A mark no longer kept, or kept no longer under that letter, is forgotten.
+(add-hook! "bookmark-removed-hook" "evil-marks"
+  (lambda (cx)
+    (when (equal? (car %bookmark-removed) "evil-marks")
+      (set! %evil-file-marks (hash-remove %evil-file-marks (cadr %bookmark-removed))))))
+
+;; Takes away the capital marks whose letters are given.
+(define (%evil-ex-delete-marks cx argument)
+  (define letters
+    (filter (lambda (letter) (not (equal? letter " ")))
+            (map (lambda (c) (list->string (list c))) (string->list argument))))
+  (cond
+    [(or (null? letters) (not (null? (filter (lambda (one) (not (%evil-capital? one))) letters))))
+     (message! cx "Name the capital marks to take away, as in :delmarks A B")]
+    [else
+     (for-each (lambda (letter)
+                 (when (delete-bookmark! letter "evil-marks")
+                   (%bookmark-removed! cx "evil-marks" letter)))
+               letters)
+     (%bookmark-lists-again! cx)]))
 
 ;; Marks kept from earlier are put back in a file as it is opened, to move with its
 ;; text as those set in this run do.
@@ -2273,7 +2298,10 @@
         (list "cprevious" "cp" #f "Go to the error before.")
         (list "copen" "cope" #f "Show the output of the last compilation.")
         (list "pwd" "pw" #f "Say which directory file names are asked in.")
-        (list "nohlsearch" "noh" #f "Stop showing what was searched for.")))
+        (list "nohlsearch" "noh" #f "Stop showing what was searched for.")
+        (list "marks" "marks" #f "List the capital marks, to go to, rename or take away.")
+        (list "delmarks" "delm" #f "Take capital marks away: :delmarks A B.")
+        (list "bookmarks" "bookm" #f "List the bookmarks, to go to, rename or take away.")))
 
 (define (%evil-ex-entry word)
   (define found
@@ -2648,6 +2676,9 @@
          (message! cx "No file name")
          (%evil-write cx argument forced))]
     [(equal? name "pwd") (message! cx (default-directory cx))]
+    [(equal? name "marks") (%show-bookmark-list! cx "evil-marks")]
+    [(equal? name "delmarks") (%evil-ex-delete-marks cx argument)]
+    [(equal? name "bookmarks") (%show-bookmark-list! cx "bookmarks")]
     [(equal? name "copen")
      (if (buffer-id cx %compile-buffer)
          (display-buffer cx %compile-buffer)
@@ -3133,6 +3164,9 @@
        (list "C-w >" "evil-window-wider") (list "C-w <" "evil-window-narrower")
        (list "C-w _" "maximize-window-vertically")
        (list "C-w |" "maximize-window-horizontally")
+       (list "C-w u" "popup-window") (list "C-w D" "dock-popup")
+       (list "C-w H" "popup-to-left") (list "C-w J" "popup-to-bottom")
+       (list "C-w K" "popup-to-top") (list "C-w L" "popup-to-right")
        (list "C-w =" "balance-windows")))
 
 ;; In visual state these take what is selected.

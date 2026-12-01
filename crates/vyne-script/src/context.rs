@@ -14,10 +14,10 @@ use vyne_core::diff;
 use vyne_core::markdown::{self, Rendered};
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
-    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, Previous, Program,
-    PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection, SelectionRange,
-    Setting, TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction, as_stored,
-    enclosing_pair, find_in, fold_lines, word_motion,
+    Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
+    Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
+    SelectionRange, Setting, TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction,
+    as_stored, enclosing_pair, find_in, fold_lines, line_found, text_around, word_motion,
 };
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
 use vyne_core::{Query, Severity};
@@ -1026,7 +1026,44 @@ impl Context {
     }
 
     pub(crate) fn show_at_place(self, line: usize, column: usize) -> Result<(), String> {
-        self.act(Action::ShowAtPlace { line, column })
+        self.show_bookmark(line, column, String::new())
+    }
+
+    pub(crate) fn show_bookmark(
+        self,
+        line: usize,
+        column: usize,
+        around: String,
+    ) -> Result<(), String> {
+        self.act(Action::ShowAtPlace {
+            line,
+            column,
+            around,
+        })
+    }
+
+    /// What is kept of the text about the line of a position, to know it by again.
+    pub(crate) fn bookmark_context(self, position: isize) -> Result<String, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            let text = &run.call.snapshot.text;
+            let around = text_around(text, text.line_of(at));
+            // A NUL would part the file it is kept in.
+            Ok(if around.contains('\0') {
+                String::new()
+            } else {
+                around
+            })
+        })
+    }
+
+    /// The line, from one, that a place kept on a line, from one, is on now.
+    pub(crate) fn bookmark_line(self, line: usize, around: String) -> Result<usize, String> {
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            let line = line.saturating_sub(1).min(text.line_count() - 1);
+            Ok(line_found(text, line, &around) + 1)
+        })
     }
 
     pub(crate) fn run_command(self, name: String) -> Result<(), String> {
@@ -1531,6 +1568,26 @@ impl Context {
 
     pub(crate) fn quit_window(self) -> Result<(), String> {
         self.act(Action::Window(WindowAction::Quit))
+    }
+
+    pub(crate) fn popup_window(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::PopOut))
+    }
+
+    pub(crate) fn dock_popup(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Dock))
+    }
+
+    pub(crate) fn move_popup(self, place: String) -> Result<(), String> {
+        let place = match place.as_str() {
+            "left" => PopupPlace::Edge(Edge::Left),
+            "right" => PopupPlace::Edge(Edge::Right),
+            "top" => PopupPlace::Edge(Edge::Top),
+            "bottom" => PopupPlace::Edge(Edge::Bottom),
+            "float" => PopupPlace::Float,
+            _ => return Err(format!("{place} is not left, right, top, bottom or float")),
+        };
+        self.act(Action::Window(WindowAction::MovePopup(place)))
     }
 
     pub(crate) fn toggle_popup(self) -> Result<(), String> {
