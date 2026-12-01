@@ -5,6 +5,7 @@
 //!
 //! It decides nothing about editing.
 
+pub mod canvas;
 pub mod connection;
 mod frame;
 mod frontend;

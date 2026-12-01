@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod args;
+pub mod canvas;
 pub mod colour;
 pub mod draw;
 pub mod grid;

@@ -1865,11 +1865,12 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       points, rectangles and bars, filled areas, text labels, axes) coloured by faces, for
       M30's usage history, charts and M9's commit graph. Declarative and updated like other
       elements, not a draw callback, within the size and rate limits
-  - [ ] Canvas model and rasteriser in `vyne-client` (shared logic, tested directly)
+  - [x] Canvas model and rasteriser in `vyne-client` (shared logic, tested directly)
   - [ ] GUI: painted natively with GPUI paths and quads
   - [ ] Terminal: Kitty graphics where the terminal reports it, else Unicode braille cells
         (2×4 dots) with block characters for bars, one colour per cell, else the text
-        placeholder; no sixel
+        placeholder; no sixel (the painter and its tests are built; it is drawn once
+        surfaces are drawn, U4)
   - [ ] A Scheme example in the documentation
 
 Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one commit each:
