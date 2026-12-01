@@ -1205,6 +1205,7 @@ next, ahead of what is still open in the milestones above.
       installed here and have not been run)
       (started 2026-11-30: running those of Python, shell, HTML and CSS waits on the owner
       agreeing to install them)
+      (waiting on the owner, 2026-12-01: the rest is installing Python's, shell's, HTML's and CSS's servers to run them)
 - [x] Diagnostics, completion, hover, go to definition, references, rename,
       formatting, code actions (started 2026-11-29: diagnostics a server
       sends, marked, shown at the cursor and gone through with M-g n and M-g p) (started
@@ -1247,6 +1248,7 @@ next, ahead of what is still open in the milestones above.
       (started 2026-12-01: rust-analyzer's run lenses run as compilations, with no
       shell between, checked with a stand-in server and not with rust-analyzer itself;
       debug lenses wait for a debugger (M16))
+      (waiting on the owner, 2026-12-01: debug lenses wait for a debugger (M16))
 - [x] Completion as you type, shown at the cursor, from language servers and from
       other sources such as words in open buffers, file names and what Scheme adds,
       with a setting to turn it off (asked for by the owner on 2026-11-30) (done
@@ -1295,10 +1297,15 @@ A server is told only of what works.
       still not begun)
       (2026-12-01: partial results are not built, as every question would need them
       and no installed server is known to send them)
+      (waiting on the owner, 2026-12-01: everything built that needs no new crate. Following
+      a project's files, and with it registering and dropping capabilities while running, needs a
+      file-watching crate; partial results are left until an installed server sends them)
 - [ ] The rest of keeping documents in step: before saving, with edits a server makes
       then, and notebook documents (which wait for Vyne to edit notebooks) (started
       2026-11-30: servers are told before a save and may change the file first, waited for a second
       at most; notebook documents are not begun)
+      (waiting on the owner, 2026-12-01: what remains is notebook documents, which wait for Vyne to
+      edit notebooks)
 - [x] Going about code: declaration, type definition, implementation, highlights of a
       symbol, links in a document, call and type hierarchies, symbols across the
       workspace with their details, and monikers (started
@@ -1335,6 +1342,9 @@ A server is told only of what works.
       server offers that, and what is tagged deprecated is struck through, checked
       with a stand-in server; tokens of a range are not built, as a server that offers
       them is known to offer whole documents too)
+      (waiting on the owner, 2026-12-01: what remains cannot be built now: tokens of a range have no
+      installed server that offers them without whole documents too, inline values wait for a
+      debugger (M16), and colours in a document wait for the view to carry a colour of its own)
 - [ ] Writing aids: completion with later details and snippets, inline completion,
       signature help, formatting a selection or several and as you type, and checking
       that a rename can be done before asking for the name (started 2026-11-30:
@@ -1364,6 +1374,8 @@ A server is told only of what works.
       together, checked with a stand-in server; inline completion is not built until a
       server that offers it is installed, which a search of the installed ones did not
       find; formatting several ranges has no command that makes them)
+      (waiting on the owner, 2026-12-01: what remains is inline completion, until a server that
+      offers it is installed, and formatting several ranges, until Vyne can select several)
 - [ ] Diagnostics a server is asked for, for a document or the whole workspace, beside
       those it sends, with related places, tags and formatted messages (started
       2026-11-30: open documents are asked about, checked with a stand-in server; the
@@ -1379,6 +1391,7 @@ A server is told only of what works.
       (started 2026-12-01: deprecated code is struck through, in the face deprecated,
       checked with a stand-in server and not in a window; asking about the whole
       workspace still waits for result lists)
+      (waiting on the owner, 2026-12-01: asking about the whole workspace waits for the result lists of M28)
 - [ ] Changes a server asks for: edits across files with files made, renamed and
       deleted, snippets and notes on edits, commands run on the server, telling servers
       of file operations and showing text a server provides (started
@@ -1403,6 +1416,9 @@ A server is told only of what works.
       seconds at most, checked with a stand-in server; buffers now follow files
       renamed there; only one server is asked, none before files are made, and showing
       text a server provides is not begun)
+      (started 2026-12-01: servers that ask are also asked before files are made, with `willCreateFiles`,
+      checked with a stand-in server; one kind of change is asked at a time) (waiting on the owner,
+      2026-12-01: showing text a server provides, no installed server having been seen to offer it)
 - [x] What a server shows: messages, questions, documents to open, progress and its log;
       what it sends as telemetry goes nowhere (started 2026-11-29: errors, warnings and
       questions are read out) (started 2026-11-30: progress is shown on the status

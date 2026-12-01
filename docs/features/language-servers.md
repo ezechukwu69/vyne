@@ -434,7 +434,7 @@ sent, nor is anything said of the operations a server itself asked for.
 
 Before they rename or delete, dired and the explorer call `ask-servers-before-files!`,
 which becomes `DocumentJob::FilesWillChange`. `lsp/operating.rs` sends
-`willRenameFiles` or `willDeleteFiles` to the first server that offers it for files
+`willRenameFiles`, `willDeleteFiles` or `willCreateFiles` (one kind per listing, in that order) to the first server that offers it for files
 under its root. Changes it answers with go the way of `ServerEdit`, against the versions
 it had when asked. Then `Event::TaskFinished` runs the command again with `"asked"`, a
 note for the message and the command's own data, and the command acts on the files. It is

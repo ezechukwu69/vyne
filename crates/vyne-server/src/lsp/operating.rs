@@ -62,8 +62,9 @@ impl Operations {
 
 impl Servers {
     /// Asks a server what it would change before files are renamed or deleted.
-    // shortcut: only the first server that offers it is asked, and about renames
-    // before deletions; nothing is asked before files are made.
+    // shortcut: only the first server that offers it is asked, and about one kind of
+    // change: renames, then deletions, then new files; ask each in turn if a mixed
+    // listing is found to need it.
     pub(super) fn files_will_change(
         &mut self,
         session: SessionId,
@@ -86,7 +87,7 @@ impl Servers {
                 .into_iter()
                 .find(|(kind, files)| {
                     let asks = offered[format!("will{kind}")].is_object();
-                    *kind != "Create" && asks && !files.is_empty()
+                    asks && !files.is_empty()
                 });
             if let Some((kind, files)) = found {
                 asked = Some((index, kind, files));

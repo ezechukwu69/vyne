@@ -202,7 +202,7 @@ pub(super) fn announce(workspace: &mut Value) {
         "failureHandling": "abort",
     });
     let told = json!({ "didCreate": true, "didRename": true, "didDelete": true,
-        "willRename": true, "willDelete": true });
+        "willCreate": true, "willRename": true, "willDelete": true });
     workspace["fileOperations"] = told;
 }
 

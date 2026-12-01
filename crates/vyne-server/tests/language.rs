@@ -2495,6 +2495,34 @@ fn a_server_changes_what_imports_a_file_before_it_is_renamed() {
 }
 
 #[test]
+fn a_server_is_asked_before_a_file_is_made() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "\n");
+    let made = path.replace("a.rs", "new.rs");
+    let ask = format!(
+        "(define-command \"make\" \"files\" \"Ask.\" \"M-x m a k e RET\"
+           (lambda (cx)
+             (ask-servers-before-files! cx (list (list \"\" \"{made}\")) \"beginning-of-buffer\" (list))))"
+    );
+    let (server, started) = faked(&ask);
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let asked = fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "workspace": { "fileOperations": { "willCreate": { "filters": [] } } },
+    }));
+    let told = &asked["capabilities"]["workspace"]["fileOperations"];
+    assert_eq!(told["willCreate"], true);
+    fake.expect("textDocument/didOpen");
+    a.run("M-x m a k e RET");
+    let wanted = fake.expect_request("workspace/willCreateFiles");
+    assert_eq!(wanted["params"]["files"], json!([{ "uri": format!("file://{made}") }]));
+    fake.say(json!({ "id": wanted["id"], "result": null }));
+}
+
+#[test]
 fn a_server_that_says_nothing_holds_up_no_typing_and_no_deleting() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

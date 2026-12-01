@@ -320,14 +320,14 @@ listing](dired.md) or the [explorer](explorer.md) are told to the servers of tho
 files that ask to hear of them, as `gopls` and TypeScript's do, so that what they know
 stays right.
 
-A server that asks to be asked **before** files are renamed or deleted, as TypeScript's
+A server that asks to be asked **before** files are renamed, deleted or made, as TypeScript's
 does, may change other text first, such as the lines that import a file you rename. Its
 changes are made in buffers and **not saved**: Vyne says so, and you save them yourself.
 Then the files are renamed. Where the server takes more than two seconds, or its changes
 no longer fit because you typed meanwhile, the files are renamed without them and Vyne
 says why. With `preview-server-changes` on, the files wait until you have applied or
-discarded the diff; discarding it renames them all the same. Only one server is asked,
-and none before files are made or copied.
+discarded the diff; discarding it renames them all the same. Only one server is asked, and about one kind of change at a time (renames, then
+deletions, then new files).
 
 ### When you save
 
