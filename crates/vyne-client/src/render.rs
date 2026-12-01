@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Instant;
 
 use crate::frame::{Frame, Space};
-use crate::frontend::{Event, Frontend};
+use crate::frontend::{Clipboard, Event, Frontend};
 use crate::status::Words;
 
 /// Draws frames. What the client does is the same whatever implements this.
@@ -22,6 +22,20 @@ pub trait Renderer {
     /// Words of the renderer's own for the message area.
     fn notices(&self) -> Vec<Words> {
         Vec::new()
+    }
+
+    /// Answers what the server asked of the clipboard, which only the renderer can
+    /// reach: the events to hand back, such as [`Event::Clipboard`] for a read. By
+    /// default nothing is held, and every read is answered with no text. [`drive`]
+    /// calls it.
+    fn clipboard(&mut self, asked: Vec<Clipboard>) -> Vec<Event> {
+        asked
+            .into_iter()
+            .filter_map(|ask| match ask {
+                Clipboard::Read(id) => Some(Event::Clipboard { id, text: None }),
+                Clipboard::Write(_) => None,
+            })
+            .collect()
     }
 
     fn draw(&mut self, frontend: &Frontend, frame: Frame<'_>) -> Self::Drawn;
@@ -58,9 +72,43 @@ pub fn drive<R: Renderer<Drawn = ()>>(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return None,
         }
+        for answer in renderer.clipboard(frontend.take_clipboard()) {
+            frontend.handle(answer, Instant::now());
+        }
         frontend.tick(Instant::now());
         if let Some(why) = frontend.closed() {
             return Some(why.to_owned());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Bare;
+
+    impl Renderer for Bare {
+        type Drawn = ();
+
+        fn space(&self) -> Space {
+            unreachable!("only the clipboard hook is called")
+        }
+
+        fn rows(&self) -> u32 {
+            0
+        }
+
+        fn draw(&mut self, _: &Frontend, _: Frame<'_>) {}
+    }
+
+    #[test]
+    fn a_renderer_without_a_clipboard_answers_reads_with_no_text() {
+        let asked = vec![Clipboard::Write("yanked".to_owned()), Clipboard::Read(7)];
+        let answers = Bare.clipboard(asked);
+        assert!(matches!(
+            answers.as_slice(),
+            [Event::Clipboard { id: 7, text: None }]
+        ));
     }
 }

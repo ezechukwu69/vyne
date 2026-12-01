@@ -176,7 +176,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure { why, code }) => {
             // It may name files, whose names could give the terminal orders.
-            eprintln!("vyne: {}", attach::printable(&why));
+            eprintln!("vyne: {}", vyne_client::status::printable(&why));
             ExitCode::from(code)
         }
     }

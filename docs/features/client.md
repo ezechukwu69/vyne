@@ -59,6 +59,12 @@ characters and is run by `drive` against a server.
 - Only the window uses it. There is no terminal client yet; `vyne attach` is a separate
   line-at-a-time client that prints views itself.
 - Sideways scrolling is each renderer's, since only it knows how wide glyphs are.
-- Clipboard keys, and leaving, are each renderer's.
+- Clipboard keys, and leaving, are each renderer's. A renderer driven by `drive` answers
+  what the server asks of the clipboard through `Renderer::clipboard`; by default it holds
+  nothing and answers every read with no text.
+- `Connection::open` takes the `Capabilities` to declare; `connection::capabilities()` is
+  the window's set. A client that draws less, or more, passes its own.
+- Text from the server that reaches a terminal goes through `status::printable`, which
+  replaces control characters (`vyne attach` does); `one_line` only joins lines.
 - The matching shown in candidates, and the layout of panels, are stand-ins for what the
   server is to describe ([window](gui.md#stand-ins)).

@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use vyne_client::status::printable;
 use vyne_protocol::{
     Attach, Capabilities, Client, ClientError, CloseReason, Element, Highlight, Menu, Request,
     Search, ServerMessage, TextWindow, View,
@@ -304,19 +305,6 @@ fn screen(view: &View) -> String {
         shown.push_str(&format!("\ndoc: {}", printable(line)));
     }
     shown
-}
-
-/// Text that cannot command the terminal it is printed on.
-pub(crate) fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control() && c != '\t' {
-                char::REPLACEMENT_CHARACTER
-            } else {
-                c
-            }
-        })
-        .collect()
 }
 
 /// The lines of standard input, read by a thread so that waiting for them does not
@@ -679,13 +667,5 @@ mod tests {
         );
         assert!(places.contains(" 21:1-21:3* "), "{places}");
         assert!(places.ends_with(" 25:1-25:3 of 30"), "{places}");
-    }
-
-    #[test]
-    fn control_characters_are_not_printed() {
-        assert_eq!(
-            printable("a\u{1b}[2J\tb\u{9b}\r"),
-            "a\u{fffd}[2J\tb\u{fffd}\u{fffd}"
-        );
     }
 }

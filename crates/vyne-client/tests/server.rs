@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use vyne_client::connection::{Connection, Incoming};
+use vyne_client::connection::{Connection, Incoming, capabilities};
 use vyne_client::keys::{self, Pressed};
 use vyne_client::layout;
 use vyne_client::look::Palette;
@@ -54,7 +54,7 @@ impl Window {
         server.connect(theirs).unwrap();
         let (send, incoming) = mpsc::channel();
         let deliver = move |message| send.send(message).is_ok();
-        let connection = Connection::open(ours, attach, deliver).unwrap();
+        let connection = Connection::open(ours, attach, capabilities(), deliver).unwrap();
         let mut window = Self {
             connection,
             incoming,

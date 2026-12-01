@@ -21,7 +21,7 @@ pub enum Incoming {
     Lost(String),
 }
 
-/// What this client declares that it draws: text windows, which every client does,
+/// What the window declares that it draws: text windows, which every client does,
 /// with themes and settings, splits, floating windows and tab lines, and that it
 /// reaches a
 /// clipboard, which whoever runs the client answers for: see
@@ -43,15 +43,16 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Greets the server, waiting for its answer, then hands everything it says to
+    /// Greets the server with `capabilities` (the window's are [`capabilities`]), waiting for its answer, then hands everything it says to
     /// `deliver` on a thread of the connection's own, until `deliver` returns false
     /// or the connection ends.
     pub fn open(
         stream: UnixStream,
         attach: Attach,
+        capabilities: Capabilities,
         mut deliver: impl FnMut(Incoming) -> bool + Send + 'static,
     ) -> Result<Self, ClientError> {
-        let client = Client::greet(stream, attach, capabilities())?;
+        let client = Client::greet(stream, attach, capabilities)?;
         let session = client.session();
         let (mut sender, mut receiver) = client.split();
         let spawn_failed = |error| ClientError::Frame(vyne_protocol::FrameError::Io(error));

@@ -10,6 +10,19 @@ pub fn one_line(text: &str) -> String {
     text.replace(['\n', '\r', '\u{2028}', '\u{2029}'], " ")
 }
 
+/// Text that cannot command the terminal it is printed on.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\t' {
+                char::REPLACEMENT_CHARACTER
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// Words, and the face to show them in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Words {
@@ -251,6 +264,14 @@ mod tests {
     use vyne_protocol::{Element, Line, Position, Selected};
 
     use super::*;
+
+    #[test]
+    fn control_characters_are_not_printed() {
+        assert_eq!(
+            printable("a\u{1b}[2J\tb\u{9b}\r"),
+            "a\u{fffd}[2J\tb\u{fffd}\u{fffd}"
+        );
+    }
 
     fn window() -> TextWindow {
         TextWindow {

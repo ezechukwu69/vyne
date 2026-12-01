@@ -5944,6 +5944,7 @@ dependencies = [
 name = "vyne-cli"
 version = "0.1.0"
 dependencies = [
+ "vyne-client",
  "vyne-protocol",
  "vyne-server",
 ]

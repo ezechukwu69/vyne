@@ -24,7 +24,7 @@ use gpui::{
     UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowOptions, font, point, prelude::*, px, rgb, size,
 };
-use vyne_client::connection::{Connection, Incoming};
+use vyne_client::connection::{Connection, Incoming, capabilities};
 use vyne_client::icons::Icon;
 use vyne_client::look::{Look, Metrics, PLATFORM_FONT, Palette, Rendering};
 use vyne_client::{Clipboard, Event, Frontend, Renderer, status};
@@ -64,7 +64,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let stream = vyne_server::connect_or_start(socket, &program)?;
     let attach = options.session.map_or(Attach::New, Attach::Session);
     let (send, incoming) = unbounded();
-    let mut connection = Connection::open(stream, attach, move |message| {
+    let mut connection = Connection::open(stream, attach, capabilities(), move |message| {
         send.unbounded_send(message).is_ok()
     })
     .map_err(|error| error.to_string())?;
