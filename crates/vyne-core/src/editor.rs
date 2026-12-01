@@ -3326,6 +3326,7 @@ impl Editor {
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
+        let mut writes = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
         let mut tabbed = Vec::new();
@@ -3393,6 +3394,10 @@ impl Editor {
                 }
                 Action::SignalProcess { buffer, signal } => {
                     signals.push((buffer, signal));
+                    continue;
+                }
+                Action::WriteProcess { buffer, text, echo } => {
+                    writes.push((buffer, text, echo));
                     continue;
                 }
                 Action::SetSegment { name, text } => {
@@ -3750,6 +3755,7 @@ impl Editor {
                 | Action::FilesChanging { .. }
                 | Action::StartProcess(_)
                 | Action::SignalProcess { .. }
+                | Action::WriteProcess { .. }
                 | Action::RunLens { .. }
                 | Action::AnswerServer { .. }
                 | Action::AskWaiting
@@ -3882,6 +3888,12 @@ impl Editor {
         }
         for program in programs {
             if let Err(text) = self.start_process(session, program, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        // After the programs, which may be what is to read it.
+        for (name, text, echo) in writes {
+            if let Err(text) = self.write_process(&name, text, echo, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }

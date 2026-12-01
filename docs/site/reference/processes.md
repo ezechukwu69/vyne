@@ -16,6 +16,20 @@ Example:
 (define-error-pattern! "lua" "^lua: ([^:]+):([0-9]+):")
 ```
 
+## `end-process-input!`
+
+```scheme
+(end-process-input! cx buffer)
+```
+
+After the command ends, tell the program writing into the buffer of this name that there is nothing more for it to read.
+
+Example:
+
+```scheme
+(end-process-input! cx "*compilation*")
+```
+
 ## `kill-process!`
 
 ```scheme
@@ -42,6 +56,20 @@ Example:
 
 ```scheme
 (run-compilation! cx "echo hello" "/tmp")
+```
+
+## `send-to-process!`
+
+```scheme
+(send-to-process! cx buffer text echo)
+```
+
+After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too. A message says if none is running there, or if it was not started to read input.
+
+Example:
+
+```scheme
+(send-to-process! cx "*compilation*" "yes\n" #t)
 ```
 
 ## `signal-process!`
@@ -72,4 +100,21 @@ Example:
 (begin
   (start-process! cx "*files*" (list "ls") "/" "" #f)
   (display-buffer cx "*files*"))
+```
+
+## `start-process-with-input!`
+
+```scheme
+(start-process-with-input! cx buffer command directory then follow)
+```
+
+As start-process!, but the program reads what send-to-process! gives it, until end-process-input! says there is no more. One that reads its input to the end waits until then.
+
+Example:
+
+```scheme
+(begin
+  (start-process-with-input! cx "*sorted*" (list "sort") "/" "" #f)
+  (send-to-process! cx "*sorted*" "b\na\n" #f)
+  (end-process-input! cx "*sorted*"))
 ```

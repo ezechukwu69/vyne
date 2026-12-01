@@ -146,6 +146,66 @@ pub fn enclosing_pair(text: &Text, position: usize, open: u8, close: u8) -> Opti
     Some(start..end + 1)
 }
 
+/// A tag's name, whether it closes, and the bytes from its `<` to after its `>`.
+/// `None` for what opens no element: a comment, `<x/>`, or a `<` that is only that.
+fn tag(all: &[u8], start: usize) -> Option<(&[u8], bool, usize)> {
+    let closes = all.get(start + 1) == Some(&b'/');
+    let from = start + 1 + usize::from(closes);
+    if !all.get(from)?.is_ascii_alphabetic() {
+        return None;
+    }
+    let named = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte);
+    let name_end = (from..all.len()).find(|&at| !named(all[at]))?;
+    let mut quote = None;
+    for at in name_end..all.len() {
+        match (quote, all[at]) {
+            (Some(open), byte) if byte == open => quote = None,
+            (Some(_), _) => {}
+            (None, byte @ (b'"' | b'\'')) => quote = Some(byte),
+            // Another tag begins before this one ends.
+            (None, b'<') => return None,
+            (None, b'>') if all[at - 1] == b'/' => return None,
+            (None, b'>') => return Some((&all[from..name_end], closes, at + 1)),
+            (None, _) => {}
+        }
+    }
+    None
+}
+
+/// The smallest element, from its opening tag to its closing one, that holds a
+/// position: all of it, or with `inner` what is between the tags. A tag never closed,
+/// as HTML's `<br>`, is passed over.
+pub fn enclosing_tag(text: &Text, position: usize, inner: bool) -> Option<Range<usize>> {
+    let all = text.slice(0..text.len())?.into_bytes();
+    // The elements open so far: name, where each starts and where its inside does.
+    let mut open: Vec<(&[u8], usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < all.len() {
+        if all[at..].starts_with(b"<!--") {
+            let rest = &all[at + 4..];
+            at += 4 + rest.windows(3).position(|three| three == b"-->")? + 3;
+            continue;
+        }
+        let found = (all[at] == b'<').then(|| tag(&all, at)).flatten();
+        let Some((name, closes, end)) = found else {
+            at += 1;
+            continue;
+        };
+        if !closes {
+            open.push((name, at, end));
+        } else if let Some(depth) = open.iter().rposition(|(opened, ..)| *opened == name) {
+            let (_, start, inside) = open[depth];
+            open.truncate(depth);
+            // Inner elements close first, so the first that holds it is the smallest.
+            if start <= position && position < end {
+                return Some(if inner { inside..at } else { start..end });
+            }
+        }
+        at = end;
+    }
+    None
+}
+
 /// The most memory a pattern typed to replace may compile to.
 const PATTERN_BYTES: usize = 1 << 20;
 
@@ -200,6 +260,18 @@ pub fn replace_in_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tag_is_the_smallest_element_about_a_place() {
+        let text = Text::from("<ul a='>'><!-- <li> --><li>x<br>y<img/></li></ul> a<b");
+        let found = |at, inner| enclosing_tag(&text, at, inner).and_then(|r| text.slice(r));
+        let item = "x<br>y<img/>";
+        assert_eq!(found(27, true).as_deref(), Some(item));
+        assert_eq!(found(27, false), Some(format!("<li>{item}</li>")));
+        let list = found(1, false).expect("the list holds its own tag");
+        assert!(list.starts_with("<ul") && list.ends_with("</ul>"));
+        assert_eq!(found(text.len() - 1, false), None);
+    }
 
     #[test]
     fn words_and_brackets_are_found_as_vim_finds_them() {

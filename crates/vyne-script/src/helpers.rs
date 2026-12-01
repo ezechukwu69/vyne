@@ -133,6 +133,9 @@ helpers! {
     Context::syntax_enclosing => "syntax-enclosing", "syntax", "cx start end",
         "Return the start and end of the smallest part of the syntax that holds the stretch between two positions and more, or #f if there is none, or no syntax.",
         "(syntax-enclosing cx 0 0)";
+    Context::syntax_indentation => "syntax-indentation", "syntax", "cx first last unit",
+        "Return the indentation the syntax gives the lines from first to last, counted from zero, with unit as one step: each a list of where a line's leading blanks start and end and what to put there. Lines it says nothing certain of are left out. Return #f if the buffer has no rules to indent by.",
+        "(syntax-indentation cx 0 1 (buffer-setting cx 'indent-unit))";
     Context::syntax_capture_names => "syntax-capture-names", "syntax", "cx",
         "Return the names syntax-captures takes in this buffer, or #f if it has no syntax.",
         "(syntax-capture-names cx)";
@@ -529,6 +532,15 @@ helpers! {
     Context::start_process => "start-process!", "processes", "cx buffer command directory then follow",
         "After the command ends, run a program, given as a list of its name and arguments, in a directory given by its whole path. What it prints goes to the end of the buffer of this name, which only Vyne writes in, after any text set in this command; colours are kept. A program still writing into the buffer is ended first. The program reads nothing, and runs with all it starts in a group of its own. When it has ended, the command named, if the name is not empty, is run in this session once nothing else is going on there, and command-data gives it \"ended\", the buffer's name, then \"exited\" and the code, \"signalled\" and the signal's number, or \"failed\" and why. With follow true it is also run as output comes, given \"output\" and the buffer's name; read what is new with buffer-substring-of. A buffer keeps the last four megabytes or so.",
         "(begin\n  (start-process! cx \"*files*\" (list \"ls\") \"/\" \"\" #f)\n  (display-buffer cx \"*files*\"))";
+    Context::start_process_with_input => "start-process-with-input!", "processes", "cx buffer command directory then follow",
+        "As start-process!, but the program reads what send-to-process! gives it, until end-process-input! says there is no more. One that reads its input to the end waits until then.",
+        "(begin\n  (start-process-with-input! cx \"*sorted*\" (list \"sort\") \"/\" \"\" #f)\n  (send-to-process! cx \"*sorted*\" \"b\\na\\n\" #f)\n  (end-process-input! cx \"*sorted*\"))";
+    Context::send_to_process => "send-to-process!", "processes", "cx buffer text echo",
+        "After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too. A message says if none is running there, or if it was not started to read input.",
+        "(send-to-process! cx \"*compilation*\" \"yes\\n\" #t)";
+    Context::end_process_input => "end-process-input!", "processes", "cx buffer",
+        "After the command ends, tell the program writing into the buffer of this name that there is nothing more for it to read.",
+        "(end-process-input! cx \"*compilation*\")";
     Context::signal_process => "signal-process!", "processes", "cx buffer signal",
         "After the command ends, send a signal to the program writing into the buffer of this name and to all it started: \"INT\", \"TERM\", \"KILL\", \"HUP\", \"QUIT\", \"STOP\", \"CONT\", \"USR1\" or \"USR2\". A message says if none is running there.",
         "(signal-process! cx \"*compilation*\" \"INT\")";
@@ -652,6 +664,12 @@ helpers! {
     Context::enclosing_pair => "enclosing-pair", "buffers", "cx position open close",
         "Return the start and end of the smallest pair of brackets that holds a position, either bracket included, or #f if none does. Open and close are each one punctuation character. Brackets in strings and comments count too.",
         "(enclosing-pair cx 0 \"(\" \")\")";
+    Context::enclosing_tag => "enclosing-tag", "buffers", "cx position inner",
+        "Return the start and end of the smallest element, from its opening tag such as <p> to its closing one, that holds a position, or with inner true what is between the tags; #f if none does. A tag never closed is passed over.",
+        "(enclosing-tag cx 0 #t)";
+    Context::wrapped_rows => "wrapped-rows", "buffers", "cx line columns tab",
+        "Return where each row of a line begins, the line counted from zero, when it is wrapped at so many columns with tab stops so far apart. The first is the line's start.",
+        "(wrapped-rows cx 0 80 8)";
     Context::search_regexp_backward => "search-regexp-backward", "searching", "cx id pattern before",
         "As search-regexp, for the last stretch that begins before a position.",
         "(search-regexp-backward cx (buffer-id cx (buffer-name cx)) \"[0-9]+\" (buffer-size cx))";

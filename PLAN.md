@@ -1493,14 +1493,18 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       part of their name; :w with a file makes the buffer visit it, and :wqa does not
       wait for its writes; tested while a server runs and seen in drawn windows, not
       tried by hand)
-- [ ] The rest of Neovim's default keys and commands: selecting a block, =, gq and gw,
-      filtering through !, U, g?, g; and g, , gn and gN, counts before i, a and o, a tag
-      text object, [D and ]D, [Q and ]Q, [B and ]B, CTRL-W d, @ and [n and ]n in visual
-      state, location, argument and tag lists, the command-line window, i_CTRL-A and
-      i_CTRL-O, gj and gk by rows of a wrapped line, spelling, and commands such as
-      :global, :normal and :read (found missing on 2026-11-30; not built). CTRL-W H, J,
-      K and L move the popup since 2026-12-01: Vim's, which move a window to an edge,
-      are to move the popup where one is up and otherwise the window
+- [x] The rest of Neovim's default keys and commands (found missing on 2026-11-30)
+      (done 2026-12-01: [selecting a block, the new operators and
+      motions](docs/site/evil.md), filtering through `!`, `:read`, `:global`,
+      `:normal`, the argument list and the command-line window; filtering and `:read` run
+      programs [given input](docs/site/reference/processes.md); what differs from Neovim
+      is in [the user page](docs/site/evil.md#what-is-not-there-or-differs); tested by a
+      script of keys while a server runs and by the commands' examples, not tried by
+      hand)
+- [ ] What is left of Neovim's keys: spelling (needs a dictionary dependency, which
+      waits for the owner's permission), location lists, the tag list, [n and ]n in
+      visual state, and CTRL-W H, J, K and L moving a window where no popup is up (they
+      move the popup since 2026-12-01)
 
 **Done when:** Evil switches on and off at runtime and passes a scripted editing
 suite. Milestones after this one ship Evil bindings along with Emacs ones, including

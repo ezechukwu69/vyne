@@ -625,24 +625,9 @@ fn indent_for_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
     };
     let (lines, region) = chosen_lines(context);
     let text = context.buffer().text().clone();
-    let mut made = BTreeMap::new();
-    let mut changes = Vec::new();
-    for line in lines {
-        let range = text.line_range(line);
-        let held = text.slice(range.clone()).unwrap_or_default();
-        let first = range.start + syntax::leading(&held).len();
-        let by = (&made, context.indent_unit.as_str());
-        let places = [range.start, first];
-        let found = syntax::indentation(&tree, &text, places, false, by).map_err(CommandError)?;
-        if let Some(found) = &found {
-            made.insert(line, found.clone());
-        }
-        // The blank lines of a region are emptied.
-        let blank = region && first == range.end;
-        if let Some(new) = blank.then(String::new).or(found) {
-            changes.push((range.start..first, new));
-        }
-    }
+    let unit = context.indent_unit.as_str();
+    // The blank lines of a region are emptied.
+    let changes = indented(&tree, &text, lines, unit, region).map_err(CommandError)?;
     if changes.is_empty() {
         if region {
             return Ok(());
@@ -659,6 +644,55 @@ fn indent_for_tab(context: &mut Context<'_>) -> Result<(), CommandError> {
     let selection = Selection::new(ranges.collect(), selection.primary_index());
     context.window.mark_active = false;
     replace_each(context, changes, selection.expect("one for each there was"))
+}
+
+/// Stretches of a text, each with what is to be in its place.
+type Replacements = Vec<(Range<usize>, String)>;
+
+/// The leading blanks the syntax gives some lines, each as the stretch to replace and
+/// what with. A line the rules say nothing certain of is left out, unless it is blank
+/// and blank lines are to be emptied.
+fn indented(
+    tree: &Tree,
+    text: &Text,
+    lines: impl IntoIterator<Item = usize>,
+    unit: &str,
+    empty_blank: bool,
+) -> Result<Replacements, String> {
+    let mut made = BTreeMap::new();
+    let mut changes = Vec::new();
+    for line in lines {
+        let range = text.line_range(line);
+        let held = text.slice(range.clone()).unwrap_or_default();
+        let first = range.start + syntax::leading(&held).len();
+        let places = [range.start, first];
+        let found = syntax::indentation(tree, text, places, false, (&made, unit))?;
+        if let Some(found) = &found {
+            made.insert(line, found.clone());
+        }
+        let blank = empty_blank && first == range.end;
+        if let Some(new) = blank.then(String::new).or(found) {
+            changes.push((range.start..first, new));
+        }
+    }
+    Ok(changes)
+}
+
+/// The leading blanks the syntax gives the lines from `first` to `last`, as
+/// [`indented`] says them, or `None` if there are no rules to indent by.
+pub fn reindented(
+    tree: &Tree,
+    text: &Text,
+    first: usize,
+    last: usize,
+    unit: &str,
+) -> Result<Option<Replacements>, String> {
+    if !tree.indents() {
+        return Ok(None);
+    }
+    let tree = syntax::caught_up(tree.clone(), text);
+    let last = last.min(text.line_of(text.len()));
+    indented(&tree, text, first..=last, unit, true).map(Some)
 }
 
 /// Takes `step` up to `count` times from a position, while it still leads somewhere.

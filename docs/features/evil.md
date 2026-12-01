@@ -9,7 +9,7 @@ Vim's keys over Vyne's editor. What it does for the user is in
 | Part | Holds |
 |---|---|
 | `vyne-script/packages/evil/evil.scm` | The states, motions, operators, text objects, registers, macros and keys |
-| `vyne-core/src/vim.rs` | Where words begin and end, which brackets hold a place, and `:s`'s replacing |
+| `vyne-core/src/vim.rs` | Where words begin and end, which brackets or tags hold a place, and `:s`'s replacing |
 | `vyne-core/src/editor.rs` | The keys typed lately, keys fed by a script, one key read, typing turned off, undo held |
 | `vyne-server/tests/evil.rs` | A script of keys with the text and cursor they leave |
 
@@ -64,6 +64,26 @@ in the keymap `prompt:evil-ex`, which is looked in before those of every prompt.
 `%evil-ex-parts` reads a range, a name, `!` and the rest. `%evil-ex-commands` is the
 table of Vim's commands, with what each takes; anything else is looked for among Vyne's
 commands. A new command is a row and a clause of `%evil-ex-do`.
+
+`:normal` and `:g` with `normal` feed the keys once for each line, from the last line
+up, so that the numbers of the lines above stay true. `:g` finds its lines with
+`regexp-lines` and edits them in one command.
+
+## Blocks
+
+What visual state keeps for a buffer is `(list anchor linewise cursor)`, with `'block`
+after for a block, so that the two older kinds read as before. A block is a selection on
+each line that reaches it, the cursor's line the main one. Operators ask `%evil-block`
+first: those on characters work on each line's stretch, and the others on the lines.
+What a block gave last is remembered, and pasting that text puts it back as a block.
+
+## Programs
+
+`!` and `:read` run a program with `start-process-with-input!` into `*evil-filter*`,
+which is first set to a marker line. `evil-filtered` hears the end: it takes what lies
+between that line and the one saying how the program ended, and gives up if the marker
+is gone (the buffer lost its start for being too long), the status was not 0, or the
+buffer the lines came from is not shown or has changed.
 
 ## Leader keys
 

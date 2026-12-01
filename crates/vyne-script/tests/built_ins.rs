@@ -249,6 +249,13 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No changes of yours wait to be made",
             "No differences in this buffer",
             "No heading of a diff here",
+            // Evil's, in a buffer with nothing compiled, wrong or typed before.
+            "No more errors",
+            "No diagnostics on this line",
+            "At the newest change",
+            "Nothing has been typed yet",
+            "The argument list is empty",
+            "This buffer has no syntax",
             // Evil's refresh, in a buffer that is no listing.
             "Nothing to read again here",
             "No language server is asking anything",

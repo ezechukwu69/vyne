@@ -3,11 +3,11 @@
 //! than that is left to wait at its full pipe.
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ use vyne_core::{Ansi, BufferId, Event, ProcessEnd, ProcessJob};
 /// on.
 const READ: usize = 64 * 1024;
 const HELD: usize = 4;
+/// The most pieces of input held for a program that has not taken them.
+const WAITING: usize = 64;
 /// The most bytes passed on at once, within what is read at once.
 const PASSED: usize = 256 * 1024;
 /// The least time between one part passed on and the next, so that the editor has
@@ -92,6 +94,8 @@ pub(crate) struct Processes {
     hear: Hear,
     /// The group of each buffer's process.
     running: BTreeMap<BufferId, Group>,
+    /// What those started to read input are yet to be given, and their numbers.
+    inputs: BTreeMap<BufferId, (u64, SyncSender<Vec<u8>>)>,
     /// Those replaced or given up, which may not have ended yet.
     leaving: Vec<Group>,
 }
@@ -102,6 +106,7 @@ impl Processes {
             hear,
             running: BTreeMap::new(),
             leaving: Vec::new(),
+            inputs: BTreeMap::new(),
         }
     }
 
@@ -114,11 +119,16 @@ impl Processes {
                 process,
                 command,
                 directory,
+                input,
             } => {
                 self.closed(buffer);
-                match start(&command, &directory, buffer, process, self.hear.clone()) {
-                    Ok(group) => {
+                let hear = self.hear.clone();
+                match start(&command, &directory, input, buffer, process, hear) {
+                    Ok((group, writer)) => {
                         self.running.insert(buffer, group);
+                        if let Some(writer) = writer {
+                            self.inputs.insert(buffer, (process, writer));
+                        }
                         None
                     }
                     Err(error) => {
@@ -132,6 +142,24 @@ impl Processes {
                         })
                     }
                 }
+            }
+            ProcessJob::Write { buffer, text } => {
+                let (process, writer) = self.inputs.get(&buffer)?;
+                // This thread is not to wait for a program that is not reading.
+                match writer.try_send(text.into_bytes()) {
+                    Err(TrySendError::Full(_)) => Some(Event::ProcessOutput {
+                        buffer,
+                        process: *process,
+                        printed: Ansi::default()
+                            .read("Input was dropped: the program is not reading it\n"),
+                    }),
+                    _ => None,
+                }
+            }
+            ProcessJob::EndInput { buffer } => {
+                // The writer ends the input once it has written what it holds.
+                self.inputs.remove(&buffer);
+                None
             }
             ProcessJob::Signal { buffer, name } => {
                 let signal = match name.as_str() {
@@ -162,6 +190,7 @@ impl Processes {
 
     /// Ends the process of a buffer that is no longer there to be written to.
     pub(crate) fn closed(&mut self, buffer: BufferId) {
+        self.inputs.remove(&buffer);
         if let Some(group) = self.running.remove(&buffer) {
             group.ask_to_end();
             self.leaving.push(group);
@@ -182,10 +211,11 @@ impl Drop for Processes {
 fn start(
     command: &[String],
     directory: &Path,
+    reads: bool,
     buffer: BufferId,
     process: u64,
     hear: Hear,
-) -> io::Result<Group> {
+) -> io::Result<(Group, Option<SyncSender<Vec<u8>>>)> {
     let none = || io::Error::other("it has no command");
     let (program, arguments) = command.split_first().ok_or_else(none)?;
     // One pipe for both, so that what it prints stays in order.
@@ -209,14 +239,19 @@ fn start(
             }
         })?;
     // The command, and with it this end of the pipe, goes at the end of this line.
-    let child = Command::new(program)
+    let stdin = match reads {
+        true => Stdio::piped(),
+        false => Stdio::null(),
+    };
+    let mut child = Command::new(program)
         .args(arguments)
         .current_dir(directory)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(input.try_clone()?)
         .stderr(input)
         .process_group(0)
         .spawn()?;
+    let theirs_to_read = child.stdin.take();
     let group = Group {
         id: Pid::from_child(&child),
         life: Arc::default(),
@@ -226,7 +261,28 @@ fn start(
         .name("vyne-process".to_owned())
         .spawn(move || pass_on(child, &read, &theirs, buffer, process, &hear))
         .inspect_err(|_| group.signal(Signal::KILL))?;
-    Ok(group)
+    let writer = theirs_to_read
+        .map(write_to)
+        .transpose()
+        .inspect_err(|_| group.signal(Signal::KILL))?;
+    Ok((group, writer))
+}
+
+/// Writes what is sent to a program's input, on a thread of its own, as one that is
+/// printing rather than reading fills the pipe. The input ends when no more can be
+/// sent, or the program no longer takes it.
+fn write_to(mut stdin: ChildStdin) -> io::Result<SyncSender<Vec<u8>>> {
+    let (writer, parts) = mpsc::sync_channel::<Vec<u8>>(WAITING);
+    thread::Builder::new()
+        .name("vyne-process-write".to_owned())
+        .spawn(move || {
+            for part in parts {
+                if stdin.write_all(&part).is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(writer)
 }
 
 /// Passes on what a process prints, and then how it ended.

@@ -6,9 +6,11 @@ page](../site/processes.md); why it is built so is
 
 ## The parts
 
-- A script asks with `start-process!`, `signal-process!` or `kill-process!`
-  (`Action::StartProcess`, `Action::SignalProcess`). They happen as the command ends,
-  after any text it set, so that a command can head the output.
+- A script asks with `start-process!`, `start-process-with-input!`, `send-to-process!`,
+  `end-process-input!`, `signal-process!` or `kill-process!` (`Action::StartProcess`,
+  `Action::WriteProcess`, `Action::SignalProcess`). They happen as the command ends,
+  after any text it set, so that a command can head the output. Input is sent after
+  programs are started, so one command can start a program and give it all it reads.
 - `vyne-core/src/editor/processes.rs` keeps, for each buffer with a process, its number,
   the session that asked and the command to tell. It emits `Effect::Process`
   (`ProcessJob`), writes `Event::ProcessOutput` and `Event::ProcessEnded` into the
@@ -23,8 +25,8 @@ page](../site/processes.md); why it is built so is
 
 ## Running
 
-Each program is started in a process group of its own, with nothing to read and one pipe
-for both of its outputs. A signal goes to the group. Ending one sends `TERM` and
+Each program is started in a process group of its own, with nothing to read unless it
+was started to read input, and one pipe for both of its outputs. A signal goes to the group. Ending one sends `TERM` and
 `CONT`, and `KILL` a second later; after three, output still coming from something that
 left the group is no longer waited for. A group is not signalled once its leader has
 been waited for, as its number may by then be another's. As the server stops, every
@@ -42,6 +44,16 @@ milliseconds, before the next. So at most one part of each process waits for the
 program that prints faster waits at its full pipe, and the core has time for its users
 between parts.
 
+## Input
+
+A program started to read input has a pipe for it and a thread that writes there, as
+one busy printing may not be reading. The core thread hands that thread each text
+through a queue of 64 and never waits: when the queue is full the text is dropped and a
+line in the buffer says so. Ending the input drops the queue's sender, and the thread
+closes the pipe once it has written what it holds. There is no terminal, so a program
+that asks for one, or holds its output until it has a screen, does not behave as in a
+shell.
+
 ## The buffer
 
 It is one only Vyne writes in, and keeps next to no history (`Buffer::keep_little`). Past
@@ -58,7 +70,7 @@ replaces it.
 
 ## Limits
 
-- Nothing is written to a program.
+- Input is a pipe, not a terminal.
 - A script is not handed the output; it reads the buffer.
-- Each program takes two threads.
+- Each program takes two threads, and one more if it reads input.
 - `regexp-lines` reads the whole output each time an error is gone to.

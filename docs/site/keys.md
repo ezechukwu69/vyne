@@ -600,7 +600,9 @@ names. `evil-mode` turns it on and off.
 | `evil-big-word-end` | `E` | Move to the end of a word, where only blanks part words. |
 | `evil-blank-above` | `[ SPC` | Put an empty line above the cursor's. |
 | `evil-blank-below` | `] SPC` | Put an empty line below the cursor's. |
-| `evil-cancel` | `!`, `"`, `&`, `.`, `:`, `=`, `@`, `A`, `C-g`, `C`, `D`, `I`, `J`, `K`, `O`, `P`, `Q`, `R`, `S`, `V`, `X`, `Y`, `Z`, `\`, `m`, `o`, `p`, `q`, `r`, `s`, `v`, `x`, `z` | Give up the operator waiting, as a key it cannot take does. |
+| `evil-block-append` | `A` | Type after the block on each of its lines. |
+| `evil-block-insert` | `I` | Type before the block on each of its lines. |
+| `evil-cancel` | `"`, `&`, `.`, `:`, `@`, `A`, `C-g`, `C`, `D`, `I`, `J`, `K`, `O`, `P`, `Q`, `R`, `S`, `V`, `X`, `Y`, `Z`, `\`, `m`, `o`, `p`, `r`, `s`, `v`, `x`, `z` | Give up the operator waiting, as a key it cannot take does. |
 | `evil-change` | `c` | Delete what the motion after it covers and type in its place. |
 | `evil-change-lines` | `C`, `R`, `S` | Delete the lines that are selected and type in their place. |
 | `evil-change-to-end` | `C` | Delete to the end of the line and type there. |
@@ -609,6 +611,9 @@ names. `evil-mode` turns it on and off.
 | `evil-close-fold` | `z c` | Fold away the part of the syntax at the cursor's line. |
 | `evil-close-paren` | `] )` | Move on to the ) that holds the cursor. |
 | `evil-column` | `\|` | Move to the column of a number on the line. |
+| `evil-command-window-close` | `q` | Leave the command-line window for the buffer shown before. |
+| `evil-command-window-mode` |  | Run again a command line or a search entered before, with RET. |
+| `evil-command-window-run` | `RET` | Run the line of the command-line window in the buffer shown before. |
 | `evil-comment` | `g c` | Make the lines the motion after it covers comments, or take their comments off. |
 | `evil-copy-above` | `C-y` | Type the character above the cursor. |
 | `evil-copy-below` | `C-e` | Type the character below the cursor. |
@@ -628,14 +633,29 @@ names. `evil-mode` turns it on and off.
 | `evil-ex-delete` | `DEL` | Delete the character before the cursor, or close an empty command line. |
 | `evil-ex-delete-word` | `C-w` | Delete the word at the end of the command line. |
 | `evil-ex-leave` | `C-[`, `ESC` | Close the command line or the search. |
-| `evil-exchange-ends` | `O`, `o` | Move the cursor to the other end of what is selected. |
+| `evil-exchange-corners` | `O` | Move the cursor to the other corner on its line of a block, or to the other end of what is selected. |
+| `evil-exchange-ends` | `o` | Move the cursor to the other end of what is selected. |
+| `evil-filter` | `!` | Ask for a command and put what it prints in place of the lines the motion after it covers. |
+| `evil-filter-run` |  | Run the lines ! took through the command typed, putting what it prints in their place. |
+| `evil-filtered` |  | Take what a program Evil ran has printed. |
+| `evil-final-buffer` | `] B` | Show the buffer opened last. |
+| `evil-final-diagnostic` | `] D` | Go to the last diagnostic of the buffer. |
+| `evil-final-error` | `] Q` | Go to the last place the compilation names. |
+| `evil-final-file` | `] A` | Open the last file of the argument list. |
 | `evil-find-char` | `f` | Move to a character further along the line. |
 | `evil-find-char-backward` | `F` | Move back to a character on the line. |
+| `evil-first-buffer` | `[ B` | Show the buffer opened first. |
+| `evil-first-diagnostic` | `[ D` | Go to the first diagnostic of the buffer. |
+| `evil-first-error` | `[ Q` | Go to the first place the compilation names. |
+| `evil-first-file` | `[ A` | Open the first file of the argument list. |
 | `evil-first-line` | `g g` | Move to the first line, or to the line of a number. |
 | `evil-first-nonblank` | `^`, `g ^` | Move to the first character of the line that is not blank. |
 | `evil-first-to-bottom` | `z -` | Scroll the cursor's line to the bottom, and go to its first character. |
 | `evil-first-to-middle` | `z .` | Scroll the cursor's line to the middle, and go to its first character. |
 | `evil-first-to-top` | `z RET` | Scroll the cursor's line to the top, and go to its first character. |
+| `evil-format` | `g q` | Fill the paragraphs the motion after it covers to the window's width. |
+| `evil-format-again` | `q` | Fill the line, as the second q of g q q. |
+| `evil-format-keep` | `g w` | Fill as g q does, leaving the cursor where it was. |
 | `evil-forward-big-word` | `W` | Move to the start of the next word, where only blanks part words. |
 | `evil-forward-char` | `<right>`, `SPC`, `l` | Move right, no further than the end of the line. |
 | `evil-forward-paragraph` | `}` | Move on to the empty line after a paragraph. |
@@ -652,8 +672,10 @@ names. `evil-mode` turns it on and off.
 | `evil-inner-object` | `i` | Take what is within the word, quotes, brackets, paragraph, function or class named next. |
 | `evil-insert` | `i` | Type before the cursor. |
 | `evil-insert-indent` | `C-t` | Indent the line by one step as you type. |
+| `evil-insert-last` | `C-a` | Type again what was typed last. |
 | `evil-insert-line` | `I` | Type before the line's first character that is not blank. |
 | `evil-insert-mode` |  | Keys type, until ESC. |
+| `evil-insert-once` | `C-o` | Give normal state one command, then type again. |
 | `evil-insert-outdent` | `C-d` | Take a step of indentation from the line as you type. |
 | `evil-insert-register` | `C-r` | Type what the register named next holds. |
 | `evil-insert-resume` | `g i` | Type again where typing last ended. |
@@ -667,6 +689,7 @@ names. `evil-mode` turns it on and off.
 | `evil-last-line` | `G` | Move to the last line, or to the line of a number. |
 | `evil-last-nonblank` | `g _` | Move to the last character of the line that is not blank. |
 | `evil-leave-insert` | `C-[`, `ESC` | Leave insert state for normal state. |
+| `evil-line-diagnostics` | `C-w C-d`, `C-w d` | Say what is wrong on the cursor's line. |
 | `evil-line-down` | `_` | Move to the first character of this line, or of one so many below. |
 | `evil-line-end` | `$`, `<end>`, `g $` | Move to the last character of the line, or of one so many below. |
 | `evil-line-start` | `0`, `<home>`, `g 0` | Move to the start of the line. |
@@ -677,11 +700,16 @@ names. `evil-mode` turns it on and off.
 | `evil-matching-bracket` | `%` | Move to the bracket that matches the next one on the line, or as many hundredths down the file as a number says. |
 | `evil-mode` |  | Turn Vim's way of editing on everywhere, or off again for Emacs's keys. |
 | `evil-motion-mode` |  | Vim's motions in a buffer that has keys of its own, such as a directory listing. |
-| `evil-next-line` | `<down>`, `C-j`, `C-n`, `g j`, `j` | Move down, keeping to the column. |
+| `evil-newer-change` | `g ,` | Go on again after g; went back. |
+| `evil-next-file` | `] a` | Open the next file of the argument list. |
+| `evil-next-line` | `<down>`, `C-j`, `C-n`, `j` | Move down, keeping to the column. |
 | `evil-next-line-start` | `+`, `RET` | Move to the first character of the next line that is not blank. |
+| `evil-next-match` | `g n` | Select the match of the last search at or after the cursor. |
+| `evil-next-row` | `g j` | Move down a row of a wrapped line. |
 | `evil-next-section` | `] ]` | Move to the next line that starts with {. |
 | `evil-next-section-end` | `] [` | Move to the next line that starts with }. |
 | `evil-normal-mode` |  | Vim's keys move and operate on the text. |
+| `evil-older-change` | `g ;` | Go to where the change before was made. |
 | `evil-open-above` | `O` | Start a line above this one and type on it. |
 | `evil-open-below` | `o` | Start a line below this one and type on it. |
 | `evil-open-brace` | `[ {` | Move back to the { that holds the cursor. |
@@ -698,13 +726,17 @@ names. `evil-mode` turns it on and off.
 | `evil-paste-before` | `P` | Put in what was last deleted or copied, before the cursor. |
 | `evil-paste-before-past` | `g P` | Put in what was last deleted or copied before the cursor, which goes after it. |
 | `evil-play-macro` | `@` | Type again the keys recorded in the register named next; @ plays the last one again. |
-| `evil-previous-line` | `<up>`, `C-p`, `g k`, `k` | Move up, keeping to the column. |
+| `evil-previous-file` | `[ a` | Open the file before in the argument list. |
+| `evil-previous-line` | `<up>`, `C-p`, `k` | Move up, keeping to the column. |
 | `evil-previous-line-start` | `-` | Move to the first character of the line before that is not blank. |
+| `evil-previous-match` | `g N` | Select the match of the last search at or before the cursor. |
+| `evil-previous-row` | `g k` | Move up a row of a wrapped line. |
 | `evil-previous-section` | `[ [` | Move back to a line that starts with {. |
 | `evil-previous-section-end` | `[ ]` | Move back to a line that starts with }. |
 | `evil-quit-without-saving` | `Z Q` | Close the window without saving. |
 | `evil-record-macro` | `q` | Record the keys typed into the register named next, or stop recording. |
 | `evil-refresh` | `g r` | Read the listing the buffer shows again. |
+| `evil-reindent` | `=` | Indent the lines the motion after it covers as the syntax says. |
 | `evil-repeat` | `.` | Make the last change again, as often as a number given first says. |
 | `evil-repeat-find` | `;` | Find the same character again. |
 | `evil-replace-char` | `r` | Put the character typed next in place of the one at the cursor. |
@@ -714,6 +746,7 @@ names. `evil-mode` turns it on and off.
 | `evil-replay-macro` | `Q` | Play again the macro played or recorded last. |
 | `evil-reselect` | `g v` | Select again what was selected last. |
 | `evil-reverse-find` | `,` | Find the same character again, the other way. |
+| `evil-rot13` | `g ?` | Turn each letter the motion after it covers thirteen places on (ROT13). |
 | `evil-scroll-down` | `C-e` | Scroll a line further down the text. |
 | `evil-scroll-up` | `C-y` | Scroll a line back up the text. |
 | `evil-search-backward` | `?` | Search back for a regular expression. |
@@ -735,10 +768,12 @@ names. `evil-mode` turns it on and off.
 | `evil-take-key` |  | Take the key a command of Evil's asked for. |
 | `evil-till-char` | `t` | Move to just before a character further along the line. |
 | `evil-till-char-backward` | `T` | Move back to just after a character on the line. |
+| `evil-undo-line` | `U` | Put the line changed last back as it was; U again undoes that. |
 | `evil-uppercase` | `U`, `g U` | Make what the motion after it covers capitals. |
 | `evil-use-emacs-keys` | `C-z` | Use Emacs's keys in this buffer, or Evil's again. |
 | `evil-use-register` | `"` | Name the register the next deletion, copy or paste is to use. |
 | `evil-visual` | `v` | Select character by character, or stop selecting. |
+| `evil-visual-block` | `C-v` | Select a block of columns, or stop selecting. |
 | `evil-visual-line` | `V` | Select whole lines, or stop selecting. |
 | `evil-visual-mode` |  | Motions select, and an operator takes what is selected. |
 | `evil-window-bottom` | `L` | Move to the last line the window shows. |

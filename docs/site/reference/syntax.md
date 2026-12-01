@@ -115,6 +115,20 @@ Example:
 (or (syntax-grammar cx) "no grammar")
 ```
 
+## `syntax-indentation`
+
+```scheme
+(syntax-indentation cx first last unit)
+```
+
+Return the indentation the syntax gives the lines from first to last, counted from zero, with unit as one step: each a list of where a line's leading blanks start and end and what to put there. Lines it says nothing certain of are left out. Return #f if the buffer has no rules to indent by.
+
+Example:
+
+```scheme
+(syntax-indentation cx 0 1 (buffer-setting cx 'indent-unit))
+```
+
 ## `syntax-object`
 
 ```scheme

@@ -51,7 +51,7 @@ pub use buffer::{
 };
 pub use change::{Assoc, ChangeError, ChangeSet, Conflict, Edit, transform};
 pub use command::{Command, CommandError, CommandFn, RegisterError, Registry, Run};
-pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names};
+pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names, reindented};
 pub use compare::Change;
 pub use editor::{
     Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
@@ -120,7 +120,9 @@ pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange, SegmentLine};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;
-pub use vim::{WordMotion, enclosing_pair, replace_in_lines, word_motion};
+pub use vim::{WordMotion, enclosing_pair, enclosing_tag, replace_in_lines, word_motion};
 /// The syntax of a text, as [`ParseJob::run`] makes it.
 pub use vyne_syntax::Tree;
-pub use wrap::{Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES, columns};
+pub use wrap::{
+    Hidden, Rows, TAB_WIDTH, TAB_WIDTH_SETTING, WRAP_SETTING, WRAPPED_BYTES, breaks, columns,
+};

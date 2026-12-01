@@ -29,7 +29,14 @@ pub enum ProcessJob {
         process: u64,
         command: Vec<String>,
         directory: PathBuf,
+        /// Whether it reads what [`ProcessJob::Write`] gives it. Otherwise it has
+        /// nothing to read.
+        input: bool,
     },
+    /// Give the process of a buffer this to read, after what it was given before.
+    Write { buffer: BufferId, text: String },
+    /// Tell the process of a buffer that there is no more for it to read.
+    EndInput { buffer: BufferId },
     /// Send one of [`SIGNALS`] to the process of a buffer and all it started.
     Signal { buffer: BufferId, name: String },
     /// End the process of a buffer and all it started, asking first and then not.
@@ -77,6 +84,8 @@ pub(super) struct Running {
     then: String,
     /// Whether that command is told of output too.
     follow: bool,
+    /// Whether it was started to read input.
+    input: bool,
     ended: bool,
     /// What the command is yet to be told, once its session is free.
     told: Option<Vec<String>>,
@@ -93,6 +102,8 @@ pub struct Program {
     pub then: String,
     /// Whether that command is told of output as it comes, too.
     pub follow: bool,
+    /// Whether it reads what is sent to it.
+    pub input: bool,
 }
 
 impl Editor {
@@ -119,6 +130,7 @@ impl Editor {
             session,
             then: program.then,
             follow: program.follow,
+            input: program.input,
             ended: false,
             told: None,
         };
@@ -128,6 +140,7 @@ impl Editor {
             process,
             command: program.command,
             directory: program.directory,
+            input: program.input,
         }));
         Ok(())
     }
@@ -139,18 +152,53 @@ impl Editor {
         signal: Option<String>,
         effects: &mut Vec<Effect>,
     ) -> Result<(), String> {
+        let buffer = self.running_in(name)?;
+        effects.push(Effect::Process(match signal {
+            Some(name) => ProcessJob::Signal { buffer, name },
+            None => ProcessJob::Kill { buffer },
+        }));
+        Ok(())
+    }
+
+    /// Gives the process of the buffer of a name more to read, adding it to the
+    /// buffer too with `echo`, or with no text ends its input.
+    pub(super) fn write_process(
+        &mut self,
+        name: &str,
+        text: Option<String>,
+        echo: bool,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), String> {
+        let buffer = self.running_in(name)?;
+        if !self.processes[&buffer].input {
+            return Err(format!("{name} was not started to read input"));
+        }
+        let Some(text) = text else {
+            effects.push(Effect::Process(ProcessJob::EndInput { buffer }));
+            return Ok(());
+        };
+        // A pipe shows nothing of what goes into it.
+        if echo {
+            let printed = Printed {
+                text: text.clone(),
+                faces: Vec::new(),
+                rewind: false,
+            };
+            self.write_output(buffer, printed, effects);
+        }
+        effects.push(Effect::Process(ProcessJob::Write { buffer, text }));
+        Ok(())
+    }
+
+    /// The buffer of a name, if a process is running into it.
+    fn running_in(&self, name: &str) -> Result<BufferId, String> {
         let mut all = self.buffers.iter();
         let found = all.find(|(_, open)| open.name == name);
         let buffer = found.map(|(&id, _)| id).filter(|id| {
             let running = self.processes.get(id);
             running.is_some_and(|running| !running.ended)
         });
-        let buffer = buffer.ok_or_else(|| format!("No process is running in {name}"))?;
-        effects.push(Effect::Process(match signal {
-            Some(name) => ProcessJob::Signal { buffer, name },
-            None => ProcessJob::Kill { buffer },
-        }));
-        Ok(())
+        buffer.ok_or_else(|| format!("No process is running in {name}"))
     }
 
     /// Takes a part of what a process printed.

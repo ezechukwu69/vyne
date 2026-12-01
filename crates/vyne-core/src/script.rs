@@ -283,6 +283,13 @@ pub enum Action {
         buffer: String,
         signal: Option<String>,
     },
+    /// Give the process of a buffer more to read, adding it to the buffer with
+    /// `echo`, or with no text end its input.
+    WriteProcess {
+        buffer: String,
+        text: Option<String>,
+        echo: bool,
+    },
     /// Tell the language servers what was done to files.
     FilesChanged(Vec<FileChange>),
     /// Ask the language servers what they would change before this is done to files,

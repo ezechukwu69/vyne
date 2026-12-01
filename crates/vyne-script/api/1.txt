@@ -100,6 +100,8 @@ command evil-backward-word-end
 command evil-big-word-end
 command evil-blank-above
 command evil-blank-below
+command evil-block-append
+command evil-block-insert
 command evil-cancel
 command evil-change
 command evil-change-lines
@@ -109,6 +111,9 @@ command evil-close-brace
 command evil-close-fold
 command evil-close-paren
 command evil-column
+command evil-command-window-close
+command evil-command-window-mode
+command evil-command-window-run
 command evil-comment
 command evil-copy-above
 command evil-copy-below
@@ -128,14 +133,29 @@ command evil-ex-complete
 command evil-ex-delete
 command evil-ex-delete-word
 command evil-ex-leave
+command evil-exchange-corners
 command evil-exchange-ends
+command evil-filter
+command evil-filter-run
+command evil-filtered
+command evil-final-buffer
+command evil-final-diagnostic
+command evil-final-error
+command evil-final-file
 command evil-find-char
 command evil-find-char-backward
+command evil-first-buffer
+command evil-first-diagnostic
+command evil-first-error
+command evil-first-file
 command evil-first-line
 command evil-first-nonblank
 command evil-first-to-bottom
 command evil-first-to-middle
 command evil-first-to-top
+command evil-format
+command evil-format-again
+command evil-format-keep
 command evil-forward-big-word
 command evil-forward-char
 command evil-forward-paragraph
@@ -152,8 +172,10 @@ command evil-indent
 command evil-inner-object
 command evil-insert
 command evil-insert-indent
+command evil-insert-last
 command evil-insert-line
 command evil-insert-mode
+command evil-insert-once
 command evil-insert-outdent
 command evil-insert-register
 command evil-insert-resume
@@ -167,6 +189,7 @@ command evil-last-buffer
 command evil-last-line
 command evil-last-nonblank
 command evil-leave-insert
+command evil-line-diagnostics
 command evil-line-down
 command evil-line-end
 command evil-line-start
@@ -177,11 +200,16 @@ command evil-lowercase
 command evil-matching-bracket
 command evil-mode
 command evil-motion-mode
+command evil-newer-change
+command evil-next-file
 command evil-next-line
 command evil-next-line-start
+command evil-next-match
+command evil-next-row
 command evil-next-section
 command evil-next-section-end
 command evil-normal-mode
+command evil-older-change
 command evil-open-above
 command evil-open-below
 command evil-open-brace
@@ -198,13 +226,17 @@ command evil-paste-after-past
 command evil-paste-before
 command evil-paste-before-past
 command evil-play-macro
+command evil-previous-file
 command evil-previous-line
 command evil-previous-line-start
+command evil-previous-match
+command evil-previous-row
 command evil-previous-section
 command evil-previous-section-end
 command evil-quit-without-saving
 command evil-record-macro
 command evil-refresh
+command evil-reindent
 command evil-repeat
 command evil-repeat-find
 command evil-replace-char
@@ -214,6 +246,7 @@ command evil-replace-state
 command evil-replay-macro
 command evil-reselect
 command evil-reverse-find
+command evil-rot13
 command evil-scroll-down
 command evil-scroll-up
 command evil-search-backward
@@ -235,10 +268,12 @@ command evil-switch-case
 command evil-take-key
 command evil-till-char
 command evil-till-char-backward
+command evil-undo-line
 command evil-uppercase
 command evil-use-emacs-keys
 command evil-use-register
 command evil-visual
+command evil-visual-block
 command evil-visual-line
 command evil-visual-mode
 command evil-window-bottom
@@ -663,6 +698,8 @@ function (dock-popup! cx)
 function (document-setting! name description)
 function (documentation-source! mode entries)
 function (enclosing-pair cx position open close)
+function (enclosing-tag cx position inner)
+function (end-process-input! cx buffer)
 function (evaluate! cx code)
 function (evil-leader-bind keys command)
 function (evil-local-leader-bind mode keys command)
@@ -809,6 +846,7 @@ function (select-tab! cx by)
 function (select-window! cx window)
 function (select-window-beside! cx side)
 function (selections cx)
+function (send-to-process! cx buffer text echo)
 function (set-bookmark! cx name . list position)
 function (set-buffer-read-only! cx on)
 function (set-buffer-text! cx name text)
@@ -844,6 +882,7 @@ function (show-signature! cx)
 function (signal-process! cx buffer signal)
 function (split-window! cx side)
 function (start-process! cx buffer command directory then follow)
+function (start-process-with-input! cx buffer command directory then follow)
 function (start-task! cx name command procedure)
 function (step-workspace! cx by)
 function (switch-workspace! cx name)
@@ -852,6 +891,7 @@ function (syntax-captures cx name)
 function (syntax-enclosing cx start end)
 function (syntax-folds cx)
 function (syntax-grammar cx)
+function (syntax-indentation cx first last unit)
 function (syntax-object cx name inner start end)
 function (syntax-object-names cx)
 function (syntax-query! grammar kind query)
@@ -880,6 +920,7 @@ function (workspace-buffers cx name)
 function (workspace-directory cx name)
 function (workspace-name cx)
 function (workspace-names cx)
+function (wrapped-rows cx line columns tab)
 function (write-file! cx path command)
 function (write-file-anyway! cx path)
 function (yanked! cx back)
@@ -915,6 +956,7 @@ mode dart-mode major
 mode diff-mode major
 mode dired-mode major
 mode env-mode major
+mode evil-command-window-mode major
 mode evil-emacs-mode minor
 mode evil-insert-mode minor
 mode evil-motion-mode minor

@@ -211,8 +211,68 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     ("a\nb\nc", "V j : u p c a s e - r e g i o n RET", "|A\nB\nc"),
     ("a\nb\nc", "V j C X ESC", "|X\nc"),
     ("a\nb", ": % s / b / z RET : 1 RET @ :", "|a\nz"),
+    // ROT13, U, changes, matches, counts before typing and C-a and C-o.
+    ("Abc xyz", "g ? w", "|Nop xyz"),
+    ("abc\ndef", "g ? ?", "|nop\ndef"),
+    ("abc", "g ? g ?", "|nop"),
+    ("abc\ndef", "x x U", "|abc\ndef"),
+    ("abc\ndef", "x x U U", "|c\ndef"),
+    ("abc\ndef\nghi", "x j j x g ;", "bc\ndef\n|hi"),
+    ("abc\ndef\nghi", "x j j x g ; g ;", "|bc\ndef\nhi"),
+    ("abc\ndef\nghi", "x j j x g ; g ; g ,", "bc\ndef\n|hi"),
+    ("a xx b xx", "/ x x RET g n d", "a | b xx"),
+    ("a xx b xx", "/ x x RET c g n Y ESC .", "a Y b |Y"),
+    ("a xx b xx", "/ x x RET $ d g N", "a xx b| "),
+    ("", "3 i a b ESC", "ababa|b"),
+    ("x", "2 a - ESC", "x-|-"),
+    ("a", "2 o b ESC", "a\nb\n|b"),
+    ("a", "3 O b ESC", "b\nb\n|b\na"),
+    ("x", "i a b ESC A C-a ESC", "abxa|b"),
+    ("one two", "i C-o w X ESC", "one |Xtwo"),
+    ("one two", "i C-o d w X ESC", "|Xtwo"),
+    ("one", "i C-o x X ESC", "|Xne"),
+    // Filling, rows, tags and indenting without rules.
+    ("one\ntwo\n\nthree\nfour", "g q G", "one two\n\n|three four"),
+    ("  one\ntwo", "g q j", "  |one two"),
+    ("one\ntwo", "j l g w k", "one t|wo"),
+    ("abc\ndef", "l g j", "abc\nd|ef"),
+    ("abc\ndef", "j l g k", "a|bc\ndef"),
+    ("<a><b>one</b> two</a>", "f o d i t", "<a><b>|</b> two</a>"),
+    ("<a><b>one</b> two</a>", "f w d a t", "|"),
+    ("x\n  y", "= = x", "|\n  y"),
     ("abc", ": DEL x", "|bc"),
     ("abc", ": w ESC x", "|bc"),
+    // :g, :v, :normal, a macro over lines and the command-line window.
+    ("a1\nb\na2", ": g / a / d RET", "|b"),
+    ("a1\nb\na2", ": v / a / d RET", "a1\n|a2"),
+    ("a1\na2\nb\nc\n", ": g / a / d RET", "|b\nc\n"),
+    ("aa\nb\naa", ": g / a / s / / x / g RET", "xx\nb\n|xx"),
+    (
+        "a\nb\nc",
+        ": g / . / n o r m a l SPC A ! RET",
+        "a|!\nb!\nc!",
+    ),
+    ("a\nb\nc", "V j : n o r m a l SPC x RET", "|\n\nc"),
+    ("a\nb\nc", "q a I - ESC q j V j @ a", "-a\n|-b\n-c"),
+    ("a\nb\nc", ": 3 RET g g q : RET", "a\nb\n|c"),
+    ("x ab ab", "/ a b RET 0 q / RET", "x |ab ab"),
+    // Blocks.
+    ("abc\ndef\nghi", "C-v j l d", "|c\nf\nghi"),
+    ("abc\ndef\nghi", "l C-v j j d", "a|c\ndf\ngi"),
+    ("abc\nx\nghi", "l C-v j j d", "a|c\nx\ngi"),
+    ("abc\ndef", "C-v j I - ESC", "|-abc\n-def"),
+    ("abc\ndef", "C-v j A - ESC", "a|-bc\nd-ef"),
+    ("abc\ndef", "l C-v j c X ESC", "a|Xc\ndXf"),
+    ("abc\ndef", "C-v j l U", "|ABc\nDEf"),
+    ("abc\ndef", "C-v j r x", "|xbc\nxef"),
+    ("abc\ndef", "C-v j y $ p", "abc|a\ndefd"),
+    ("ab\ncd", "C-v j y G $ p", "ab\ncd|a\n  c"),
+    ("abc\ndef", "y l l C-v j p", "a|ac\ndaf"),
+    ("abc\ndef", "C-v j >", "    |abc\n    def"),
+    ("abc\ndef", "C-v j l O d", "|c\nf"),
+    ("abc\ndef", "C-v j ESC g v d", "|bc\nef"),
+    ("abc\ndef\ng", "C-v j V d", "|g"),
+    ("abc\ndef", "C-v j v d", "|ef"),
 ];
 
 /// The text of the window, with `|` where the cursor is.
@@ -275,6 +335,44 @@ fn the_script_of_edits_leaves_what_vim_would() {
         wrong.len(),
         wrong.join("\n")
     );
+    server.stop().unwrap();
+}
+
+#[test]
+fn lines_go_through_commands_and_the_argument_list_opens_files() {
+    let d = Directory::new();
+    let server = Server::start(Default::default()).unwrap();
+    let mut client = TestClient::new(&server);
+    client.run(TOGGLE);
+    client.hear("Evil on");
+    client.show(&d.file("sorted", "c\nb\na\n"));
+    client.run("! G s o r t RET");
+    client.hear("3 lines filtered");
+    client.until(|client| shown(client) == "|a\nb\nc\n");
+    client.run(": 2 , 3 ! t r SPC a - z SPC A - Z RET");
+    client.hear("2 lines filtered");
+    client.until(|client| shown(client) == "a\n|B\nC\n");
+    client.run("! ! f a l s e RET");
+    client.hear("The command failed");
+    assert_eq!(client.text(), "a\nB\nC\n");
+    client.run("G : r SPC ! p r i n t f SPC h i RET");
+    client.hear("Lines read");
+    client.until(|client| shown(client) == "a\nB\nC\n|hi\n");
+    d.file("more", "m\n");
+    client.said.clear();
+    client.run("g g : 0 r SPC m o r e RET");
+    client.hear("Lines read");
+    client.until(|client| shown(client) == "|m\na\nB\nC\nhi\n");
+    d.file("first", "1");
+    d.file("second", "2");
+    client.run(": a r g s SPC f i r s t SPC s e c o n d RET");
+    client.until(|client| client.text() == "1");
+    client.run("] a");
+    client.until(|client| client.text() == "2");
+    client.run("] a");
+    client.hear("There is no file after the last");
+    client.run("[ a");
+    client.until(|client| client.text() == "1");
     server.stop().unwrap();
 }
 

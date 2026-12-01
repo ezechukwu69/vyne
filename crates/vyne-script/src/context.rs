@@ -16,8 +16,9 @@ use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
     Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
     Program, PromptRequest, PromptSnapshot, SIGNALS, ScriptCall, ScriptOutcome, Selection,
-    SelectionRange, Setting, TabAction, Text, WindowAction, WindowId, WordMotion, WorkspaceAction,
-    as_stored, enclosing_pair, find_in, fold_lines, line_found, text_around, word_motion,
+    SelectionRange, Setting, TabAction, Text, WRAPPED_BYTES, WindowAction, WindowId, WordMotion,
+    WorkspaceAction, as_stored, breaks, enclosing_pair, enclosing_tag, find_in, fold_lines,
+    line_found, reindented, text_around, word_motion,
 };
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
 use vyne_core::{Query, Severity};
@@ -469,6 +470,27 @@ impl Context {
         Ok(found.flatten())
     }
 
+    pub(crate) fn syntax_indentation(
+        self,
+        first: isize,
+        last: isize,
+        unit: String,
+    ) -> Result<Option<Vec<Vec<SteelVal>>>, String> {
+        let (first, last) = (unsigned(first)?, unsigned(last)?);
+        let found = self.syntax(|tree, text, _| reindented(tree, text, first, last, &unit))?;
+        let place = |at: usize| SteelVal::IntV(isize::try_from(at).unwrap_or(isize::MAX));
+        Ok(found.flatten().map(|changes| {
+            let each = changes.into_iter().map(|(range, new)| {
+                vec![
+                    place(range.start),
+                    place(range.end),
+                    SteelVal::StringV(new.into()),
+                ]
+            });
+            each.collect()
+        }))
+    }
+
     pub(crate) fn syntax_capture_names(self) -> Result<Option<Vec<String>>, String> {
         self.syntax(|tree, _, _| Ok(tree.capture_names()))
     }
@@ -729,6 +751,42 @@ impl Context {
             let at = position_in(run, position)?;
             let found = enclosing_pair(&run.call.snapshot.text, at, open, close);
             Ok(found.map(|pair| vec![pair.start, pair.end]))
+        })
+    }
+
+    pub(crate) fn enclosing_tag(
+        self,
+        position: isize,
+        inner: bool,
+    ) -> Result<Option<Vec<usize>>, String> {
+        self.with(|run| {
+            let at = position_in(run, position)?;
+            let found = enclosing_tag(&run.call.snapshot.text, at, inner);
+            Ok(found.map(|inside| vec![inside.start, inside.end]))
+        })
+    }
+
+    pub(crate) fn wrapped_rows(
+        self,
+        line: isize,
+        columns: isize,
+        tab: isize,
+    ) -> Result<Vec<usize>, String> {
+        let (line, columns, tab) = (unsigned(line)?, unsigned(columns)?, unsigned(tab)?);
+        self.with(|run| {
+            let text = &run.call.snapshot.text;
+            if line > text.line_of(text.len()) {
+                return Err(format!("there is no line {line}"));
+            }
+            let range = text.line_range(line);
+            let mut rows = vec![range.start];
+            // As in a window, a very long line is not wrapped.
+            if range.len() <= WRAPPED_BYTES {
+                let held = text.slice(range.clone()).unwrap_or_default();
+                let after = breaks(&held, columns, tab.clamp(1, 16));
+                rows.extend(after.into_iter().map(|byte| range.start + byte));
+            }
+            Ok(rows)
         })
     }
 
@@ -1310,24 +1368,67 @@ impl Context {
         then: String,
         follow: bool,
     ) -> Result<(), String> {
+        self.run_program(Program {
+            buffer,
+            command,
+            directory: PathBuf::from(directory),
+            then,
+            follow,
+            input: false,
+        })
+    }
+
+    pub(crate) fn start_process_with_input(
+        self,
+        buffer: String,
+        command: Vec<String>,
+        directory: String,
+        then: String,
+        follow: bool,
+    ) -> Result<(), String> {
+        self.run_program(Program {
+            buffer,
+            command,
+            directory: PathBuf::from(directory),
+            then,
+            follow,
+            input: true,
+        })
+    }
+
+    pub(crate) fn send_to_process(
+        self,
+        buffer: String,
+        text: String,
+        echo: bool,
+    ) -> Result<(), String> {
+        let text = Some(text);
+        self.act(Action::WriteProcess { buffer, text, echo })
+    }
+
+    pub(crate) fn end_process_input(self, buffer: String) -> Result<(), String> {
+        let (text, echo) = (None, false);
+        self.act(Action::WriteProcess { buffer, text, echo })
+    }
+
+    fn run_program(self, program: Program) -> Result<(), String> {
+        let Program {
+            buffer,
+            command,
+            directory,
+            ..
+        } = &program;
         if buffer.is_empty() {
             return Err("a process needs a buffer to write into".to_owned());
         }
         if command.is_empty() {
             return Err("a process needs a program to run".to_owned());
         }
-        let directory = PathBuf::from(directory);
         if !directory.is_absolute() {
             let given = directory.display();
             return Err(format!("{given} is not a full path"));
         }
-        self.act(Action::StartProcess(Program {
-            buffer,
-            command,
-            directory,
-            then,
-            follow,
-        }))
+        self.act(Action::StartProcess(program))
     }
 
     pub(crate) fn signal_process(self, buffer: String, signal: String) -> Result<(), String> {
