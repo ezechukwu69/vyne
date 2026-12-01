@@ -142,6 +142,7 @@ mod tests {
         use vyne_protocol::{Element, Position, TextWindow, View};
         let window = TextWindow {
             surface: None,
+            terminal: None,
             id: 0,
             rows: 0,
             buffer: 0,

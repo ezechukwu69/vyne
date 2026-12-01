@@ -31,6 +31,7 @@ use crate::lsp::{Heard, LocalSpawn, Out, Servers, Spawn};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::processes::Processes;
+use crate::terminals::Terminals;
 use crate::recovery::{Copies, Recovery};
 use crate::view::{Wanted, fit, style, view};
 use crate::workspaces;
@@ -564,6 +565,8 @@ struct Core {
     languages: Servers,
     /// The programs whose output goes into buffers.
     processes: Processes,
+    /// The programs on terminals, and their screens.
+    pub(crate) terminals: Terminals,
     /// Where copies of unsaved text go, and how often.
     copies: Option<Arc<Copies>>,
     /// The file that keeps answers between runs.
@@ -620,10 +623,15 @@ impl Core {
         let processes = Processes::new(Arc::new(move |event, taken| {
             let _ = report.send(Input::Process(event, taken));
         }));
+        let report = inputs.clone();
+        let terminals = Terminals::new(Arc::new(move |event| {
+            let _ = report.send(Input::Event(event));
+        }));
         Ok(Self {
             editor,
             languages,
             processes,
+            terminals,
             runtime,
             files: options.files,
             readers: Pool::new("read", options.readers)?,
@@ -1295,6 +1303,12 @@ impl Core {
             Effect::Closed { buffer } => {
                 self.languages.closed(buffer);
                 self.processes.closed(buffer);
+                self.terminals.closed(buffer);
+            }
+            Effect::Terminal(job) => {
+                if let Some(event) = self.terminals.job(job) {
+                    self.handle(event);
+                }
             }
             Effect::Process(job) => {
                 if let Some(event) = self.processes.job(job) {
@@ -1772,6 +1786,7 @@ impl Core {
             };
             let session = SessionId(session);
             if let Some(mut now) = view(&self.editor, session, connection.seen, &mut wanted) {
+                self.terminals.attach(&mut now, &self.editor, &connection.capabilities);
                 // Before the view, which names them.
                 connection.surfaces.before(
                     &self.editor,

@@ -78,6 +78,7 @@ fn messages() -> Vec<ServerMessage> {
     let at = |line, column| Position { line, column };
     let window = TextWindow {
         surface: None,
+        terminal: None,
         id: 0,
         rows: 0,
         buffer: 3,

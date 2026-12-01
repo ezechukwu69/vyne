@@ -42,6 +42,7 @@ pub mod decorate;
 mod status;
 mod style;
 mod syntax;
+pub mod terminal;
 mod text;
 pub mod ui;
 mod vim;
@@ -63,6 +64,7 @@ pub use commands::{SOURCE as COMMANDS_SOURCE, helper_names, reindented};
 pub use compare::Change;
 pub use editor::{
     Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
+    TERMINAL_ESCAPE, TERMINAL_SIZE, TerminalJob,
 };
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,

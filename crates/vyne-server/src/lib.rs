@@ -9,6 +9,8 @@ mod lsp;
 mod outbox;
 mod pool;
 mod processes;
+mod terminals;
+pub use terminals::{HELPER as TERMINAL_HELPER, helper as terminal_helper};
 mod recovery;
 mod server;
 mod socket;

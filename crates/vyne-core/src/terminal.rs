@@ -1,0 +1,765 @@
+//! The screen of an embedded terminal and what turns a program's bytes into it: see
+//! `docs/decisions/0030-embedded-terminal.md`.
+//!
+//! The model ([`Screen`]) is Vyne's own so that clients, the wire and scripts never see
+//! an emulator library. An [`Emulator`] only changes it. What a program prints is
+//! untrusted: it can move the cursor, colour cells, set a title (cleaned) and ask for
+//! modes; it cannot run an editor command or read the clipboard, and nothing it prints
+//! is written back to it except fixed-form answers.
+
+use std::collections::VecDeque;
+
+/// A colour as a program asked for it. The palette indices 0 to 15 are the faces of the
+/// theme, which is how a theme restyles a running terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Colour {
+    #[default]
+    Default,
+    Palette(u8),
+    Rgb(u8, u8, u8),
+}
+
+/// How a cell is drawn, as bits.
+pub mod attr {
+    pub const BOLD: u8 = 1;
+    pub const FAINT: u8 = 2;
+    pub const ITALIC: u8 = 4;
+    pub const UNDERLINE: u8 = 8;
+    pub const STRIKE: u8 = 16;
+    pub const INVERSE: u8 = 32;
+    pub const HIDDEN: u8 = 64;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub ch: char,
+    pub fg: Colour,
+    pub bg: Colour,
+    pub attrs: u8,
+}
+
+impl Cell {
+    pub const BLANK: Self = Self {
+        ch: ' ',
+        fg: Colour::Default,
+        bg: Colour::Default,
+        attrs: 0,
+    };
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+/// What mouse reports a program asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseMode {
+    #[default]
+    Off,
+    /// Presses and releases (1000).
+    Clicks,
+    /// And drags (1002).
+    Drags,
+    /// And all movement (1003).
+    Motion,
+}
+
+/// What the program has asked of the terminal's behaviour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    pub bracketed_paste: bool,
+    /// Arrow keys send `ESC O` rather than `ESC [` (1).
+    pub application_cursor: bool,
+    pub mouse: MouseMode,
+    /// Mouse reports in the SGR form (1006), the only one Vyne sends.
+    pub mouse_sgr: bool,
+    pub alternate: bool,
+}
+
+/// The most rows of scrollback a screen keeps unless told another number.
+pub const SCROLLBACK: usize = 10_000;
+/// The longest title kept, in characters.
+pub const TITLE_CHARS: usize = 200;
+/// The largest a terminal is made, in either direction.
+pub const MOST_CELLS: usize = 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub cols: usize,
+    pub rows: usize,
+    grid: Vec<Vec<Cell>>,
+    /// The oldest first.
+    scrollback: VecDeque<Vec<Cell>>,
+    scrollback_limit: usize,
+    pub cursor_col: usize,
+    pub cursor_row: usize,
+    pub cursor_visible: bool,
+    pub cursor_shape: CursorShape,
+    pub title: String,
+    pub modes: Modes,
+    /// Changes whenever anything a client draws does.
+    pub revision: u64,
+    saved_main: Option<(Vec<Vec<Cell>>, usize, usize)>,
+}
+
+impl Screen {
+    #[must_use]
+    pub fn new(cols: usize, rows: usize) -> Self {
+        let (cols, rows) = (cols.clamp(1, MOST_CELLS), rows.clamp(1, MOST_CELLS));
+        Self {
+            cols,
+            rows,
+            grid: vec![vec![Cell::BLANK; cols]; rows],
+            scrollback: VecDeque::new(),
+            scrollback_limit: SCROLLBACK,
+            cursor_col: 0,
+            cursor_row: 0,
+            cursor_visible: true,
+            cursor_shape: CursorShape::Block,
+            title: String::new(),
+            modes: Modes::default(),
+            revision: 0,
+            saved_main: None,
+        }
+    }
+
+    /// The row on the screen, counting from the top.
+    #[must_use]
+    pub fn row(&self, row: usize) -> &[Cell] {
+        &self.grid[row]
+    }
+
+    #[must_use]
+    pub fn scrollback_len(&self) -> usize {
+        self.scrollback.len()
+    }
+
+    /// A row of the scrollback, the oldest being 0.
+    #[must_use]
+    pub fn scrolled(&self, row: usize) -> Option<&[Cell]> {
+        self.scrollback.get(row).map(Vec::as_slice)
+    }
+
+    /// A row's text with the blanks at its end taken off.
+    #[must_use]
+    pub fn text_of(cells: &[Cell]) -> String {
+        let text: String = cells.iter().map(|cell| cell.ch).collect();
+        text.trim_end().to_owned()
+    }
+
+    /// The screen's rows as text, for tests and for a script that reads it.
+    #[must_use]
+    pub fn text(&self) -> Vec<String> {
+        self.grid.iter().map(|row| Self::text_of(row)).collect()
+    }
+
+    pub fn set_scrollback_limit(&mut self, limit: usize) {
+        self.scrollback_limit = limit;
+        while self.scrollback.len() > limit {
+            self.scrollback.pop_front();
+        }
+    }
+
+    /// Makes the screen this size, keeping what fits: rows that no longer fit move into
+    /// the scrollback from the top, and the cursor stays on its text.
+    pub fn resize(&mut self, cols: usize, rows: usize) {
+        let (cols, rows) = (cols.clamp(1, MOST_CELLS), rows.clamp(1, MOST_CELLS));
+        if (cols, rows) == (self.cols, self.rows) {
+            return;
+        }
+        for row in &mut self.grid {
+            row.resize(cols, Cell::BLANK);
+        }
+        let main = !self.modes.alternate;
+        while self.grid.len() > rows {
+            let below_cursor = self.grid.len() - 1 > self.cursor_row;
+            let gone = if below_cursor {
+                self.grid.pop().expect("there is a row")
+            } else {
+                self.cursor_row -= 1;
+                self.grid.remove(0)
+            };
+            if main && !below_cursor {
+                self.push_scrollback(gone);
+            }
+        }
+        self.grid.resize(rows, vec![Cell::BLANK; cols]);
+        (self.cols, self.rows) = (cols, rows);
+        self.cursor_col = self.cursor_col.min(cols - 1);
+        self.cursor_row = self.cursor_row.min(rows - 1);
+        self.revision += 1;
+    }
+
+    fn push_scrollback(&mut self, row: Vec<Cell>) {
+        if self.scrollback_limit == 0 {
+            return;
+        }
+        if self.scrollback.len() >= self.scrollback_limit {
+            self.scrollback.pop_front();
+        }
+        self.scrollback.push_back(row);
+    }
+
+    /// Moves the text up one row, the top going to the scrollback unless the alternate
+    /// screen is shown.
+    fn scroll_up(&mut self) {
+        let top = self.grid.remove(0);
+        if !self.modes.alternate {
+            self.push_scrollback(top);
+        }
+        self.grid.push(vec![Cell::BLANK; self.cols]);
+    }
+
+    fn line_feed(&mut self) {
+        if self.cursor_row + 1 == self.rows {
+            self.scroll_up();
+        } else {
+            self.cursor_row += 1;
+        }
+    }
+
+    fn enter_alternate(&mut self, on: bool) {
+        if on == self.modes.alternate {
+            return;
+        }
+        if on {
+            let main = std::mem::replace(&mut self.grid, vec![vec![Cell::BLANK; self.cols]; self.rows]);
+            self.saved_main = Some((main, self.cursor_col, self.cursor_row));
+        } else if let Some((main, col, row)) = self.saved_main.take() {
+            self.grid = main;
+            (self.cursor_col, self.cursor_row) = (col.min(self.cols - 1), row.min(self.rows - 1));
+        }
+        self.modes.alternate = on;
+    }
+}
+
+/// A title as a program gave it, made safe to show: control characters out, bounded.
+#[must_use]
+pub fn clean_title(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .take(TITLE_CHARS)
+        .collect()
+}
+
+/// Turns a program's bytes into changes to a screen. Anything the program is to be
+/// answered goes into `reply`, and only answers of a fixed form are ever put there.
+pub trait Emulator: Send {
+    fn feed(&mut self, bytes: &[u8], reply: &mut Vec<u8>);
+    fn screen(&self) -> &Screen;
+    fn screen_mut(&mut self) -> &mut Screen;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Ground,
+    Escape,
+    /// After `ESC (` and the like: one more byte is to be skipped.
+    Skip,
+    Csi,
+    Osc,
+    /// Inside a string that is skipped, such as a device control string.
+    Ignored,
+}
+
+/// The emulator that needs no library: text, the usual controls, cursor movement,
+/// erasing, scrolling of the whole screen, colours, titles and the modes of
+/// [`Modes`]. It is enough for a shell and a pager; full-screen programs want
+/// `libghostty-vt` or another complete emulator behind the same trait.
+///
+/// Shortcut: every character is one cell wide and scrolling regions are not kept.
+pub struct Basic {
+    screen: Screen,
+    state: State,
+    params: Vec<u8>,
+    osc: Vec<u8>,
+    utf8: Vec<u8>,
+    pen: Cell,
+    saved: (usize, usize),
+    /// Whether an escape came inside a string, which ends it if a `\` follows.
+    string_escape: bool,
+}
+
+impl Basic {
+    #[must_use]
+    pub fn new(cols: usize, rows: usize) -> Self {
+        Self {
+            screen: Screen::new(cols, rows),
+            state: State::Ground,
+            params: Vec::new(),
+            osc: Vec::new(),
+            utf8: Vec::new(),
+            pen: Cell::BLANK,
+            saved: (0, 0),
+            string_escape: false,
+        }
+    }
+
+    fn print(&mut self, ch: char) {
+        let screen = &mut self.screen;
+        if screen.cursor_col == screen.cols {
+            screen.cursor_col = 0;
+            screen.line_feed();
+        }
+        let (row, col) = (screen.cursor_row, screen.cursor_col);
+        screen.grid[row][col] = Cell { ch, ..self.pen };
+        screen.cursor_col += 1;
+    }
+
+    fn control(&mut self, byte: u8) {
+        let screen = &mut self.screen;
+        match byte {
+            b'\n' | 0x0b | 0x0c => screen.line_feed(),
+            b'\r' => screen.cursor_col = 0,
+            0x08 => screen.cursor_col = screen.cursor_col.saturating_sub(1),
+            b'\t' => screen.cursor_col = ((screen.cursor_col / 8 + 1) * 8).min(screen.cols - 1),
+            _ => {}
+        }
+    }
+
+    fn numbers(&self) -> Vec<Option<usize>> {
+        let text = String::from_utf8_lossy(&self.params);
+        let body = text.trim_start_matches(['?', '>', '=']);
+        body.split([';', ':'])
+            .map(|part| part.parse::<usize>().ok())
+            .collect()
+    }
+
+    fn csi(&mut self, last: u8, reply: &mut Vec<u8>) {
+        let private = self.params.first() == Some(&b'?');
+        let args = self.numbers();
+        let arg = |n: usize, default: usize| args.get(n).copied().flatten().unwrap_or(default);
+        let one = arg(0, 1).max(1);
+        let screen = &mut self.screen;
+        let (cols, rows) = (screen.cols, screen.rows);
+        match last {
+            b'A' => screen.cursor_row = screen.cursor_row.saturating_sub(one),
+            b'B' => screen.cursor_row = (screen.cursor_row + one).min(rows - 1),
+            b'C' => screen.cursor_col = (screen.cursor_col + one).min(cols - 1),
+            b'D' => screen.cursor_col = screen.cursor_col.saturating_sub(one),
+            b'G' => screen.cursor_col = (one - 1).min(cols - 1),
+            b'd' => screen.cursor_row = (one - 1).min(rows - 1),
+            b'H' | b'f' => {
+                screen.cursor_row = (arg(0, 1).max(1) - 1).min(rows - 1);
+                screen.cursor_col = (arg(1, 1).max(1) - 1).min(cols - 1);
+            }
+            b'J' => {
+                let (row, col) = (screen.cursor_row, screen.cursor_col);
+                let blank = Cell { ..Cell::BLANK };
+                match arg(0, 0) {
+                    0 => {
+                        screen.grid[row][col.min(cols - 1)..].fill(blank);
+                        screen.grid[row + 1..].iter_mut().for_each(|r| r.fill(blank));
+                    }
+                    1 => {
+                        screen.grid[row][..=col.min(cols - 1)].fill(blank);
+                        screen.grid[..row].iter_mut().for_each(|r| r.fill(blank));
+                    }
+                    _ => screen.grid.iter_mut().for_each(|r| r.fill(blank)),
+                }
+            }
+            b'K' => {
+                let (row, col) = (screen.cursor_row, screen.cursor_col.min(cols - 1));
+                match arg(0, 0) {
+                    0 => screen.grid[row][col..].fill(Cell::BLANK),
+                    1 => screen.grid[row][..=col].fill(Cell::BLANK),
+                    _ => screen.grid[row].fill(Cell::BLANK),
+                }
+            }
+            b'L' => {
+                for _ in 0..one.min(rows) {
+                    screen.grid.pop();
+                    screen.grid.insert(screen.cursor_row, vec![Cell::BLANK; cols]);
+                }
+            }
+            b'M' => {
+                for _ in 0..one.min(rows - screen.cursor_row) {
+                    screen.grid.remove(screen.cursor_row);
+                    screen.grid.push(vec![Cell::BLANK; cols]);
+                }
+            }
+            b'P' => {
+                let row = &mut screen.grid[screen.cursor_row];
+                let from = screen.cursor_col.min(cols);
+                let n = one.min(cols - from);
+                row.drain(from..from + n);
+                row.extend(std::iter::repeat_n(Cell::BLANK, n));
+            }
+            b'@' => {
+                let row = &mut screen.grid[screen.cursor_row];
+                let from = screen.cursor_col.min(cols);
+                let n = one.min(cols - from);
+                row.truncate(cols - n);
+                row.splice(from..from, std::iter::repeat_n(Cell::BLANK, n));
+            }
+            b'm' => self.sgr(&args),
+            b'h' | b'l' if private => {
+                let on = last == b'h';
+                for mode in args.iter().flatten() {
+                    match mode {
+                        1 => screen.modes.application_cursor = on,
+                        25 => screen.cursor_visible = on,
+                        1000 => screen.modes.mouse = if on { MouseMode::Clicks } else { MouseMode::Off },
+                        1002 => screen.modes.mouse = if on { MouseMode::Drags } else { MouseMode::Off },
+                        1003 => screen.modes.mouse = if on { MouseMode::Motion } else { MouseMode::Off },
+                        1006 => screen.modes.mouse_sgr = on,
+                        1049 | 1047 | 47 => screen.enter_alternate(on),
+                        2004 => screen.modes.bracketed_paste = on,
+                        _ => {}
+                    }
+                }
+            }
+            b'n' if arg(0, 0) == 6 => {
+                // The cursor's place: a form the program cannot fill with text of its own.
+                let answer = format!("\x1b[{};{}R", screen.cursor_row + 1, screen.cursor_col + 1);
+                reply.extend_from_slice(answer.as_bytes());
+            }
+            b'c' if !private && arg(0, 0) == 0 => reply.extend_from_slice(b"\x1b[?62;c"),
+            b'q' if self.params.last() == Some(&b' ') => {}
+            _ => {}
+        }
+    }
+
+    fn sgr(&mut self, args: &[Option<usize>]) {
+        let mut i = 0;
+        let value = |n: Option<&Option<usize>>| n.copied().flatten();
+        while i < args.len() {
+            let code = args[i].unwrap_or(0);
+            let pen = &mut self.pen;
+            match code {
+                0 => *pen = Cell::BLANK,
+                1 => pen.attrs |= attr::BOLD,
+                2 => pen.attrs |= attr::FAINT,
+                3 => pen.attrs |= attr::ITALIC,
+                4 => pen.attrs |= attr::UNDERLINE,
+                7 => pen.attrs |= attr::INVERSE,
+                8 => pen.attrs |= attr::HIDDEN,
+                9 => pen.attrs |= attr::STRIKE,
+                22 => pen.attrs &= !(attr::BOLD | attr::FAINT),
+                23 => pen.attrs &= !attr::ITALIC,
+                24 => pen.attrs &= !attr::UNDERLINE,
+                27 => pen.attrs &= !attr::INVERSE,
+                28 => pen.attrs &= !attr::HIDDEN,
+                29 => pen.attrs &= !attr::STRIKE,
+                30..=37 => pen.fg = Colour::Palette((code - 30) as u8),
+                39 => pen.fg = Colour::Default,
+                40..=47 => pen.bg = Colour::Palette((code - 40) as u8),
+                49 => pen.bg = Colour::Default,
+                90..=97 => pen.fg = Colour::Palette((code - 90 + 8) as u8),
+                100..=107 => pen.bg = Colour::Palette((code - 100 + 8) as u8),
+                38 | 48 => {
+                    let colour = match value(args.get(i + 1)) {
+                        Some(5) => {
+                            let n = value(args.get(i + 2)).unwrap_or(0).min(255) as u8;
+                            i += 2;
+                            Colour::Palette(n)
+                        }
+                        Some(2) => {
+                            let at = |k| value(args.get(i + k)).unwrap_or(0).min(255) as u8;
+                            let rgb = Colour::Rgb(at(2), at(3), at(4));
+                            i += 4;
+                            rgb
+                        }
+                        _ => {
+                            i += 1;
+                            Colour::Default
+                        }
+                    };
+                    if code == 38 {
+                        self.pen.fg = colour;
+                    } else {
+                        self.pen.bg = colour;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    fn end_osc(&mut self) {
+        let text = String::from_utf8_lossy(&std::mem::take(&mut self.osc)).into_owned();
+        // Only the title is read. 52 (the clipboard), 8 (links) and the rest are
+        // dropped: see the decision.
+        if let Some((kind, title)) = text.split_once(';') {
+            if matches!(kind, "0" | "2") {
+                self.screen.title = clean_title(title);
+            }
+        }
+    }
+
+    fn byte(&mut self, byte: u8, reply: &mut Vec<u8>) {
+        match self.state {
+            State::Ground => match byte {
+                0x1b => self.state = State::Escape,
+                0..=0x1f | 0x7f => self.control(byte),
+                0x20..=0x7e => self.print(char::from(byte)),
+                _ => {
+                    self.utf8.push(byte);
+                    match std::str::from_utf8(&self.utf8) {
+                        Ok(text) => {
+                            let ch = text.chars().next().unwrap_or('\u{fffd}');
+                            self.utf8.clear();
+                            self.print(ch);
+                        }
+                        Err(error) if error.error_len().is_some() || self.utf8.len() >= 4 => {
+                            self.utf8.clear();
+                            self.print('\u{fffd}');
+                        }
+                        Err(_) => {}
+                    }
+                }
+            },
+            State::Escape => {
+                self.state = State::Ground;
+                match byte {
+                    b'[' => {
+                        self.params.clear();
+                        self.state = State::Csi;
+                    }
+                    b']' => {
+                        self.osc.clear();
+                        self.state = State::Osc;
+                    }
+                    b'P' | b'X' | b'^' | b'_' => self.state = State::Ignored,
+                    b'(' | b')' | b'*' | b'+' | b'#' => self.state = State::Skip,
+                    b'7' => self.saved = (self.screen.cursor_col, self.screen.cursor_row),
+                    b'8' => {
+                        let (col, row) = self.saved;
+                        self.screen.cursor_col = col.min(self.screen.cols - 1);
+                        self.screen.cursor_row = row.min(self.screen.rows - 1);
+                    }
+                    b'D' => self.screen.line_feed(),
+                    b'E' => {
+                        self.screen.cursor_col = 0;
+                        self.screen.line_feed();
+                    }
+                    b'c' => {
+                        let (cols, rows) = (self.screen.cols, self.screen.rows);
+                        self.screen = Screen::new(cols, rows);
+                        self.pen = Cell::BLANK;
+                    }
+                    _ => {}
+                }
+            }
+            State::Skip => self.state = State::Ground,
+            State::Csi => match byte {
+                0x40..=0x7e => {
+                    self.state = State::Ground;
+                    self.csi(byte, reply);
+                }
+                _ if self.params.len() < 64 => self.params.push(byte),
+                _ => {}
+            },
+            State::Osc | State::Ignored => {
+                let osc = self.state == State::Osc;
+                if byte == 0x07 || (self.string_escape && byte == b'\\') {
+                    self.string_escape = false;
+                    self.state = State::Ground;
+                    if osc {
+                        self.end_osc();
+                    }
+                } else if byte == 0x1b {
+                    self.string_escape = true;
+                } else {
+                    self.string_escape = false;
+                    if osc && self.osc.len() < 1024 {
+                        self.osc.push(byte);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Emulator for Basic {
+    fn feed(&mut self, bytes: &[u8], reply: &mut Vec<u8>) {
+        for &byte in bytes {
+            self.byte(byte, reply);
+        }
+        self.screen.revision += 1;
+    }
+
+    fn screen(&self) -> &Screen {
+        &self.screen
+    }
+
+    fn screen_mut(&mut self) -> &mut Screen {
+        &mut self.screen
+    }
+}
+
+/// The bytes a key sends a program, or none for a key a terminal has no byte for.
+#[must_use]
+pub fn encode_key(key: crate::Key, modes: &Modes) -> Option<Vec<u8>> {
+    use crate::KeyCode;
+    let arrow = |letter: char| {
+        let lead = if modes.application_cursor { 'O' } else { '[' };
+        format!("\x1b{lead}{letter}").into_bytes()
+    };
+    let mut bytes = match key.code {
+        KeyCode::Char(c) if key.control => {
+            let lower = c.to_ascii_lowercase();
+            match lower {
+                'a'..='z' => vec![lower as u8 - b'a' + 1],
+                ' ' | '@' | '2' => vec![0],
+                '[' | '3' => vec![0x1b],
+                '\\' | '4' => vec![0x1c],
+                ']' | '5' => vec![0x1d],
+                '^' | '6' => vec![0x1e],
+                '_' | '7' | '/' => vec![0x1f],
+                '?' | '8' => vec![0x7f],
+                _ => return None,
+            }
+        }
+        KeyCode::Char(c) => c.to_string().into_bytes(),
+        KeyCode::Enter => vec![b'\r'],
+        KeyCode::Backspace => vec![0x7f],
+        KeyCode::Tab => vec![b'\t'],
+        KeyCode::Escape => vec![0x1b],
+        KeyCode::Up => arrow('A'),
+        KeyCode::Down => arrow('B'),
+        KeyCode::Right => arrow('C'),
+        KeyCode::Left => arrow('D'),
+        KeyCode::Home => arrow('H'),
+        KeyCode::End => arrow('F'),
+        KeyCode::Delete => b"\x1b[3~".to_vec(),
+        KeyCode::PageUp => b"\x1b[5~".to_vec(),
+        KeyCode::PageDown => b"\x1b[6~".to_vec(),
+    };
+    if key.meta {
+        bytes.insert(0, 0x1b);
+    }
+    Some(bytes)
+}
+
+/// What a paste sends, in the bracketed form when the program asked for it. The text
+/// has the bracket's own end taken out so that it cannot end the paste early.
+#[must_use]
+pub fn encode_paste(text: &str, modes: &Modes) -> Vec<u8> {
+    if !modes.bracketed_paste {
+        return text.replace("\r\n", "\r").replace('\n', "\r").into_bytes();
+    }
+    let safe = text.replace("\x1b[201~", "");
+    let mut bytes = b"\x1b[200~".to_vec();
+    bytes.extend_from_slice(safe.as_bytes());
+    bytes.extend_from_slice(b"\x1b[201~");
+    bytes
+}
+
+/// Finds ports a program says it listens on in what it printed, each once.
+#[derive(Default)]
+pub struct PortWatcher {
+    seen: std::collections::BTreeSet<u16>,
+    tail: String,
+}
+
+impl PortWatcher {
+    /// Takes text the terminal printed and returns the ports found in it that were not
+    /// before. A line cut between two calls is joined.
+    pub fn see(&mut self, printed: &str) -> Vec<u16> {
+        self.tail.push_str(printed);
+        let text = std::mem::take(&mut self.tail);
+        let keep = text.rfind('\n').map_or(0, |i| i + 1);
+        let mut found = Vec::new();
+        for host in ["localhost:", "127.0.0.1:", "0.0.0.0:", "[::]:", "[::1]:"] {
+            for (at, _) in text.match_indices(host) {
+                let digits: String = text[at + host.len()..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                let port = digits.parse::<u16>().ok().filter(|port| *port >= 1);
+                if let Some(port) = port.filter(|port| self.seen.insert(*port)) {
+                    found.push(port);
+                }
+            }
+        }
+        // Keep the unfinished line, bounded, so that a cut number is read whole.
+        let rest = &text[keep..];
+        self.tail = rest.chars().rev().take(256).collect::<Vec<_>>().into_iter().rev().collect();
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Key, KeyCode};
+
+    fn run(bytes: &[u8]) -> (Basic, Vec<u8>) {
+        let mut emulator = Basic::new(10, 3);
+        let mut reply = Vec::new();
+        emulator.feed(bytes, &mut reply);
+        (emulator, reply)
+    }
+
+    #[test]
+    fn text_wraps_and_scrolls_into_history() {
+        let (emulator, _) = run(b"0123456789ab\r\nc\r\nd\r\ne");
+        let screen = emulator.screen();
+        assert_eq!(screen.text(), ["c", "d", "e"]);
+        assert_eq!(screen.scrollback_len(), 2);
+        assert_eq!(Screen::text_of(screen.scrolled(0).unwrap()), "0123456789");
+    }
+
+    #[test]
+    fn colours_and_cursor_movement() {
+        let (emulator, _) = run(b"\x1b[31mred\x1b[0m\x1b[2;3H\x1b[38;2;1;2;3mx");
+        let screen = emulator.screen();
+        assert_eq!(screen.row(0)[0].fg, Colour::Palette(1));
+        assert_eq!(screen.row(1)[2].fg, Colour::Rgb(1, 2, 3));
+        assert_eq!(screen.row(0)[3].fg, Colour::Default);
+    }
+
+    #[test]
+    fn title_is_cleaned_and_clipboard_requests_are_dropped() {
+        let (emulator, reply) = run(b"\x1b]2;a\x07b\x1b\\\x1b]52;c;?\x07");
+        assert_eq!(emulator.screen().title, "a");
+        assert!(reply.is_empty());
+        assert_eq!(clean_title("a\x1b[31mb\u{202e}"), "a[31mb");
+    }
+
+    #[test]
+    fn answers_are_fixed_forms_only() {
+        let (_, reply) = run(b"ab\x1b[6n\x1b[c");
+        assert_eq!(reply, b"\x1b[1;3R\x1b[?62;c");
+    }
+
+    #[test]
+    fn alternate_screen_leaves_the_main_one_alone() {
+        let (mut emulator, _) = run(b"main\x1b[?1049hfull\x1b[?1049l");
+        assert_eq!(emulator.screen().text()[0], "main");
+        emulator.feed(b"\x1b[?1049h", &mut Vec::new());
+        assert!(emulator.screen().modes.alternate);
+    }
+
+    #[test]
+    fn resize_keeps_the_last_rows() {
+        let (mut emulator, _) = run(b"a\r\nb\r\nc");
+        emulator.screen_mut().resize(10, 2);
+        assert_eq!(emulator.screen().text(), ["b", "c"]);
+        assert_eq!(emulator.screen().scrollback_len(), 1);
+    }
+
+    #[test]
+    fn keys_and_pastes() {
+        let modes = Modes::default();
+        let ctrl_c = Key::new(KeyCode::Char('c')).control();
+        assert_eq!(encode_key(ctrl_c, &modes), Some(vec![3]));
+        let app = Modes { application_cursor: true, ..Modes::default() };
+        assert_eq!(encode_key(Key::new(KeyCode::Up), &app), Some(b"\x1bOA".to_vec()));
+        let bracketed = Modes { bracketed_paste: true, ..Modes::default() };
+        assert_eq!(encode_paste("a\x1b[201~b", &bracketed), b"\x1b[200~ab\x1b[201~");
+    }
+
+    #[test]
+    fn ports_are_found_once() {
+        let mut watcher = PortWatcher::default();
+        assert_eq!(watcher.see("Listening on http://local"), Vec::<u16>::new());
+        assert_eq!(watcher.see("host:3000\nalso 127.0.0.1:8080 and localhost:3000\n"), [3000, 8080]);
+    }
+}
