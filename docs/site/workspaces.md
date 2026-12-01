@@ -114,6 +114,6 @@ The [reference](reference/workspaces.md) lists the rest.
 
 ## Limits
 
-- The graphical client alone draws the bar: the terminal client is not there yet.
+- Both the window and the [terminal client](terminal.md) draw the bar.
 - There is room for 64 workspaces. Names the bar has no room for are cut off.
 - A workspace cannot be dragged along the bar.

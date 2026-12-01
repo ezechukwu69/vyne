@@ -448,6 +448,14 @@ pub enum Event {
         window: WindowId,
         line: u64,
     },
+    /// A session clicked in the text of one of its windows, at a line counted from
+    /// zero and a column in bytes of it.
+    Click {
+        session: SessionId,
+        window: WindowId,
+        line: u64,
+        column: u64,
+    },
     /// Changes a server asks for, or why there are none, to be made for a session
     /// and answered with [`DocumentJob::Edited`] of the same number.
     ServerEdit {
@@ -1125,6 +1133,8 @@ pub(crate) enum Input {
     Workspace(WorkspaceId),
     /// What is offered beside a line of a window clicked: the window and the line.
     Lens(WindowId, u64),
+    /// A place in the text of a window clicked: the window, the line and the column.
+    Click(WindowId, u64, u64),
     /// A prompt's candidate chosen: its place among those matching, and its text.
     Choose(usize, String),
     /// The places a language server names, to be gone to.
@@ -2325,6 +2335,12 @@ impl Editor {
                 window,
                 line,
             } => self.input(session, Input::Lens(window, line), effects),
+            Event::Click {
+                session,
+                window,
+                line,
+                column,
+            } => self.input(session, Input::Click(window, line, column), effects),
             Event::Diagnostics {
                 buffer,
                 server,
@@ -2872,6 +2888,7 @@ impl Editor {
             | Input::Tab(..)
             | Input::Workspace(_)
             | Input::Lens(..)
+            | Input::Click(..)
             | Input::Choose(..) => false,
         };
         if !kept {
@@ -2909,6 +2926,7 @@ impl Editor {
                 | Input::Tab(..)
                 | Input::Workspace(_)
                 | Input::Lens(..)
+                | Input::Click(..)
                 | Input::Choose(..) => {
                     self.finish_search(session, effects);
                 }
@@ -2946,6 +2964,10 @@ impl Editor {
                 state.reading = None;
                 let line = [line.to_string()];
                 self.run(session, RUN_LENS, Asked::About(&line), effects);
+            }
+            Input::Click(window, line, column) => {
+                self.focus_window(session, window);
+                self.click_text(session, window, line, column);
             }
             Input::Tab(window, buffer, close) => {
                 self.click_tab(session, window, buffer, close, effects);

@@ -2,7 +2,7 @@
 
 `crates/vyne-client` is what every client that draws Vyne does, whatever draws it. The
 [window](gui.md) is one renderer on it; the terminal client of the plan
-([M13](../../PLAN.md#m13--terminal-ui)) is to be another. No renderer's types come into it.
+(`vyne-tui`, [M13](../../PLAN.md#m13--terminal-ui)) is another. No renderer's types come into it.
 
 A renderer only receives what to draw and reports what happens. Behaviour is in the
 client, so that it stays the same when the renderer is changed.
@@ -56,8 +56,8 @@ characters and is run by `drive` against a server.
 
 ## Limits
 
-- Only the window uses it. There is no terminal client yet; `vyne attach` is a separate
-  line-at-a-time client that prints views itself.
+- The window and `vyne-tui` ([the terminal](../site/terminal.md)) use it; `vyne attach` is a
+  separate line-at-a-time client that prints views itself.
 - Sideways scrolling is each renderer's, since only it knows how wide glyphs are.
 - Clipboard keys, and leaving, are each renderer's. A renderer driven by `drive` answers
   what the server asks of the clipboard through `Renderer::clipboard`; by default it holds
@@ -68,3 +68,8 @@ characters and is run by `drive` against a server.
   replaces control characters (`vyne attach` does); `one_line` only joins lines.
 - The matching shown in candidates, and the layout of panels, are stand-ins for what the
   server is to describe ([window](gui.md#stand-ins)).
+- `vyne-tui` draws into its own diffed grid of cells and writes text only through the grid's
+  one sanitising function. It sends `Columns`, `Width` and `Resize` to itself on the `drive`
+  channel while drawing, once per change, since `Renderer` has no hook for measuring.
+- A renderer without a clipboard of its own to read from (the terminal) writes by OSC 52 and
+  answers reads at once as unavailable.

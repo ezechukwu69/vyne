@@ -95,5 +95,5 @@ A tab line takes two lines of a window. A window too low for that has none.
 
 - Tabs cannot be dragged.
 - A preview tab does not yet come from a directory listing or the file prompt.
-- The graphical client alone draws tabs: the terminal client is not there yet.
+- The [terminal client](terminal.md) draws tabs too, in two rows.
 - Widths are counted in characters, so a line of wide characters may be cut off.

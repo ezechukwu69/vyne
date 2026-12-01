@@ -1,0 +1,26 @@
+[package]
+name = "vyne-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vyne-client = { path = "../vyne-client" }
+vyne-protocol = { path = "../vyne-protocol" }
+vyne-server = { path = "../vyne-server" }
+
+# All crossterm types stay in `terminal.rs` and `input.rs`, as GPUI's stay in `vyne-gui`
+# (docs/m13-terminal-ui-plan.md, section 3). Approved by the owner on 2026-12-01.
+crossterm = "0.29"
+# The cell width of a character: already in Cargo.lock through other crates.
+unicode-width = "0.2"
+# Restores the terminal on SIGTERM and SIGHUP, which `unsafe_code = "forbid"` leaves no
+# other way to catch. Crossterm depends on it already, so it adds no crate to the build.
+signal-hook = "0.3"
+
+[dev-dependencies]
+vyne-core = { path = "../vyne-core" }
+
+[lints]
+workspace = true

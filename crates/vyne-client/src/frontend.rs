@@ -59,6 +59,9 @@ pub enum Event {
     Focus(u64),
     /// What is offered beside a line of this window was clicked.
     Lens { window: u64, line: u64 },
+    /// A place in the text of this window was clicked: the cursor goes there. The
+    /// line counts from zero, the column is in bytes of the buffer's line.
+    Click { window: u64, line: u64, column: u64 },
     /// The prompt's candidate at this place among those that match was chosen, as
     /// with a click. The text is the candidate's.
     Choose { number: u64, text: String },
@@ -223,6 +226,15 @@ impl Frontend {
                 }
             }
             Event::Lens { window, line } => self.send(Request::Lens { window, line }),
+            Event::Click {
+                window,
+                line,
+                column,
+            } => self.send(Request::Click {
+                window,
+                line,
+                column,
+            }),
             Event::Choose { number, text } => self.send(Request::Choose { number, text }),
             Event::Tab {
                 window,

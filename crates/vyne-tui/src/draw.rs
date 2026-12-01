@@ -1,0 +1,1311 @@
+//! A frame laid out in the cells of the terminal.
+//!
+//! [`paint`] turns what the client says to draw into a [`Grid`], the places that
+//! clicks go to, and where the terminal's cursor is to be. [`Screen`] is the
+//! [`Renderer`] that does that against a terminal.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+
+use unicode_width::UnicodeWidthChar;
+use vyne_client::layout::{self, CURSOR, HEADING, LENS, PLACE};
+use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
+use vyne_client::status::{Shown, Words, one_line};
+use vyne_client::{
+    Clipboard, Event, Float, Frame, Frontend, Pane, Panes, PromptPanel, Renderer, Space,
+    StatusLine, TabLine, TextArea,
+};
+use vyne_protocol::{Menu, Popup};
+
+use crate::colour::Depth;
+use crate::grid::{Cursor, Grid, Style};
+use crate::mouse::{Action, Hits, Rect, Shared};
+
+/// The widest a tab's label is drawn, in columns.
+const TAB_LABEL: usize = 24;
+
+/// What decides how a frame looks apart from the frame.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Whether the terminal's background is dark, which decides which of a theme's
+    /// two appearances to use.
+    pub dark: bool,
+    /// Whether to paint the theme's background. By default the terminal's own shows,
+    /// with whatever transparency it has.
+    pub theme_background: bool,
+}
+
+/// A frame, drawn.
+pub struct Painted {
+    pub grid: Grid,
+    pub hits: Hits,
+    pub cursor: Option<Cursor>,
+    /// Each window's columns of text and the columns beside them, as the server is
+    /// to be told.
+    pub measures: Vec<(u64, u32, u32)>,
+    /// Whether a bar of workspaces takes the top row.
+    pub bar: bool,
+}
+
+/// How many columns a text takes.
+pub fn width(text: &str) -> usize {
+    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+}
+
+/// The text shortened to fit in `room` columns, ending in an ellipsis if it was cut.
+fn shortened(text: &str, room: usize) -> String {
+    if width(text) <= room {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if width(&out) + c.width().unwrap_or(0) + 1 > room {
+            break;
+        }
+        out.push(c);
+    }
+    out.push('…');
+    out
+}
+
+/// Lays out `frame` on a screen of `size` columns and rows.
+pub fn paint(
+    frontend: &Frontend,
+    frame: &Frame<'_>,
+    size: (usize, usize),
+    options: &Options,
+) -> Painted {
+    let palette = Palette::new(&frontend.model().style, options.dark);
+    let mut painter = Painter {
+        grid: Grid::new(size.0, size.1),
+        hits: Hits::default(),
+        cursor: None,
+        measures: Vec::new(),
+        palette,
+        metrics: palette.metrics(),
+        base: options.theme_background.then(|| palette.base()),
+        width: size.0,
+        height: size.1,
+    };
+    painter.frame(frame);
+    let bar = !frame.workspaces.is_empty() || !frame.workspace_segments.is_empty();
+    Painted {
+        grid: painter.grid,
+        hits: painter.hits,
+        cursor: painter.cursor,
+        measures: painter.measures,
+        bar,
+    }
+}
+
+struct Painter<'a> {
+    grid: Grid,
+    hits: Hits,
+    cursor: Option<Cursor>,
+    measures: Vec<(u64, u32, u32)>,
+    palette: Palette<'a>,
+    metrics: Metrics,
+    /// The colour behind everything, if the theme's is to show.
+    base: Option<u32>,
+    width: usize,
+    height: usize,
+}
+
+impl Painter<'_> {
+    fn look(&self, look: Look) -> Style {
+        // Text in the theme's plain colour is left to the terminal's own, which
+        // shows on its background whichever it is.
+        let plain = look.foreground == self.palette.text() && self.base.is_none();
+        Style {
+            foreground: (!plain).then_some(look.foreground),
+            background: look.background.or(self.base),
+            bold: look.bold || look.weight.is_some_and(|weight| weight >= 600),
+            italic: look.italic,
+            underline: look.underline,
+            strikethrough: look.strikethrough,
+            reverse: false,
+        }
+    }
+
+    /// The style of text in these faces, the last on top.
+    fn style(&self, faces: &[&str]) -> Style {
+        self.look(self.palette.look(faces.iter().copied()))
+    }
+
+    fn colours(&self, foreground: u32, background: Option<u32>) -> Style {
+        Style {
+            foreground: Some(foreground),
+            background: background.or(self.base),
+            ..Style::default()
+        }
+    }
+
+    fn muted(&self) -> Style {
+        self.colours(self.palette.foreground("muted"), None)
+    }
+
+    fn border(&self) -> Style {
+        self.colours(self.palette.foreground("border"), None)
+    }
+
+    /// What lists and menus are drawn on.
+    fn raised(&self) -> Option<u32> {
+        Some(self.palette.either_background("menu", "raised"))
+    }
+
+    fn rect(&self, x: usize, y: usize, width: usize, height: usize) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn frame(&mut self, frame: &Frame<'_>) {
+        if self.base.is_some() {
+            let style = self.colours(self.palette.text(), None);
+            self.grid.fill(0, 0, self.width, self.height, style);
+        }
+        let mut top = 0;
+        if !frame.workspaces.is_empty() || !frame.workspace_segments.is_empty() {
+            self.workspace_bar(frame, 0);
+            top = 1;
+        }
+        let high = self.height.saturating_sub(top + 1);
+        let room = self.rect(0, top, self.width, high);
+        if let Some(panes) = &frame.panes {
+            self.panes(panes, room);
+        }
+        if let Some(float) = &frame.float {
+            self.float(float, room);
+        }
+        let message = self.height.saturating_sub(1);
+        let above = message.saturating_sub(top);
+        if let Some(menu) = frame.menu {
+            self.menu(menu, message, above);
+        } else if let Some(hints) = &frame.hints {
+            self.hints(hints, message, above);
+        }
+        match &frame.prompt {
+            Some(prompt) => self.prompt(prompt, message, above),
+            None => self.messages(frame.messages.as_deref().unwrap_or(&[]), message),
+        }
+    }
+
+    fn workspace_bar(&mut self, frame: &Frame<'_>, y: usize) {
+        let back = self.palette.own_background("workspace-line");
+        let back = back.unwrap_or_else(|| self.palette.background("surface"));
+        let line = self.colours(self.palette.foreground("muted"), Some(back));
+        self.grid.fill(0, y, self.width, 1, line);
+        let label = self.metrics.workspace_label.clone();
+        let mut x = 1;
+        for workspace in frame.workspaces {
+            let text = label
+                .replace("{number}", &workspace.id.to_string())
+                .replace("{name}", &one_line(&workspace.name));
+            let text = format!(" {text} ");
+            let faces: &[&str] = if workspace.current {
+                &["workspace-current"]
+            } else {
+                &["workspace"]
+            };
+            let mut style = self.style(faces);
+            style.background = style.background.or(Some(back));
+            if workspace.current && self.palette.own_background("workspace-current").is_none() {
+                style.reverse = true;
+                style.bold = true;
+            } else if !workspace.current && self.palette.own_foreground("workspace").is_none() {
+                style.foreground = Some(self.palette.foreground("muted"));
+            }
+            let end = self.grid.put(x, y, &text, style, 0, self.width);
+            let id = workspace.id;
+            self.hits
+                .hits
+                .push((self.rect(x, y, end - x, 1), Action::Workspace(id)));
+            x = end + 1;
+        }
+        self.segments(&frame.workspace_segments, y, self.width, 0, line, true);
+    }
+
+    /// Writes a line's segments: those of the left end from `x`, those of the right
+    /// end against `x + room`.
+    fn segments(
+        &mut self,
+        shown: &[Shown],
+        y: usize,
+        room: usize,
+        x: usize,
+        style: Style,
+        skip_left: bool,
+    ) {
+        let text = |one: &Shown| {
+            let text = one_line(&one.text);
+            let text = if one.label { format!(" {text} ") } else { text };
+            if one.modified {
+                format!("{text} ●")
+            } else {
+                text
+            }
+        };
+        let right: Vec<String> = shown.iter().filter(|one| one.right).map(text).collect();
+        let right = right.join("  ");
+        let right_x = (x + room).saturating_sub(width(&right) + 1).max(x);
+        let mut at = right_x;
+        if !right.is_empty() {
+            at = self.grid.put(right_x, y, &right, style, 0, x + room);
+        }
+        let _ = at;
+        if !skip_left {
+            let left: Vec<String> = shown.iter().filter(|one| !one.right).map(text).collect();
+            let limit = if right.is_empty() {
+                x + room
+            } else {
+                right_x.saturating_sub(1)
+            };
+            self.grid.put(x + 1, y, &left.join("  "), style, 0, limit);
+        }
+    }
+
+    fn panes(&mut self, panes: &Panes<'_>, room: Rect) {
+        match panes {
+            Panes::Window(pane) => self.window(pane, room),
+            Panes::Split {
+                right,
+                share,
+                first,
+                second,
+            } => {
+                let window = second.windows()[0].text.window.id;
+                if *right {
+                    let second_w = room.width * usize::from(*share) / 10_000;
+                    let first_w = room.width - second_w;
+                    // The division is the last column of the first window's room.
+                    let divide = room.x + first_w.saturating_sub(1);
+                    let style = self.border();
+                    for y in room.y..room.y + room.height {
+                        self.grid.put(divide, y, "│", style, 0, divide + 1);
+                    }
+                    let (x, span) = (room.x, room.width);
+                    let at = self.rect(divide, room.y, 1, room.height);
+                    self.hits.hits.push((
+                        at,
+                        Action::Divide {
+                            window,
+                            across: true,
+                            from: x,
+                            span,
+                        },
+                    ));
+                    let inner = self.rect(room.x, room.y, first_w.saturating_sub(1), room.height);
+                    self.panes(first, inner);
+                    let rest = self.rect(room.x + first_w, room.y, second_w, room.height);
+                    self.panes(second, rest);
+                } else {
+                    let high = (first.rows() as usize + 1).min(room.height.saturating_sub(1));
+                    let (from, span) = (room.y, room.height);
+                    let status = self.rect(room.x, room.y + high.saturating_sub(1), room.width, 1);
+                    self.hits.hits.push((
+                        status,
+                        Action::Divide {
+                            window,
+                            across: false,
+                            from,
+                            span,
+                        },
+                    ));
+                    self.panes(first, self.rect(room.x, room.y, room.width, high));
+                    let rest = self.rect(room.x, room.y + high, room.width, room.height - high);
+                    self.panes(second, rest);
+                }
+            }
+        }
+    }
+
+    fn float(&mut self, float: &Float<'_>, room: Rect) {
+        let high =
+            (room.height * usize::from(float.share) / 100).clamp(4.min(room.height), room.height);
+        let wide =
+            (room.width * usize::from(float.wide) / 10_000).clamp(10.min(room.width), room.width);
+        let (x, y) = (
+            room.x + (room.width - wide) / 2,
+            room.y + (room.height - high) / 2,
+        );
+        let back = self.colours(self.palette.text(), Some(self.palette.base()));
+        self.grid.fill(x, y, wide, high, back);
+        let border = Style {
+            background: Some(self.palette.base()),
+            ..self.border()
+        };
+        let line = "─".repeat(wide.saturating_sub(2));
+        if wide >= 2 && high >= 2 {
+            self.grid
+                .put(x, y, &format!("┌{line}┐"), border, 0, x + wide);
+            self.grid
+                .put(x, y + high - 1, &format!("└{line}┘"), border, 0, x + wide);
+            for row in y + 1..y + high - 1 {
+                self.grid.put(x, row, "│", border, 0, x + 1);
+                self.grid.put(x + wide - 1, row, "│", border, 0, x + wide);
+            }
+        }
+        let inner = self.rect(x + 1, y + 1, wide.saturating_sub(2), high.saturating_sub(2));
+        self.window(&float.pane, inner);
+    }
+
+    fn window(&mut self, pane: &Pane<'_>, room: Rect) {
+        let id = pane.text.window.id;
+        let mut y = room.y;
+        if let Some(tabs) = &pane.tabs {
+            self.tab_line(
+                tabs,
+                id,
+                self.rect(room.x, y, room.width, 2.min(room.height)),
+            );
+            y += 2;
+        }
+        let high = (room.y + room.height).saturating_sub(y + 1);
+        let text = self.rect(room.x, y, room.width, high);
+        self.text_area(&pane.text, text);
+        self.hits.windows.push((text, id));
+        self.status_line(&pane.status, self.rect(room.x, y + high, room.width, 1));
+    }
+
+    fn tab_line(&mut self, tabs: &TabLine<'_>, window: u64, room: Rect) {
+        let back = self.palette.own_background("tab-line");
+        let line = self.colours(self.palette.foreground("muted"), back);
+        self.grid.fill(room.x, room.y, room.width, 1, line);
+        let rule = "─".repeat(room.width);
+        self.grid.put(
+            room.x,
+            room.y + 1,
+            &rule,
+            self.border(),
+            0,
+            room.x + room.width,
+        );
+        let limit = room.x + room.width;
+        let mut x = room.x;
+        if let Some(buffer) = tabs.before {
+            let end = self.grid.put(x, room.y, "‹", line, 0, limit);
+            self.hits.hits.push((
+                self.rect(x, room.y, 1, 1),
+                Action::Tab {
+                    window,
+                    buffer,
+                    close: false,
+                },
+            ));
+            x = end;
+        }
+        let own = self.palette.own_background("tab-current").is_some();
+        for tab in tabs.shown {
+            let mut style = line;
+            if tab.active {
+                style = self.style(&["tab-current"]);
+                style.foreground = style.foreground.or(Some(self.palette.text()));
+                style.reverse = !own;
+                style.bold = true;
+            }
+            style.italic = tab.preview;
+            let label = format!(" {} ", shortened(&one_line(&tab.label), TAB_LABEL));
+            let end = self.grid.put(x, room.y, &label, style, 0, limit);
+            let buffer = tab.buffer;
+            self.hits.hits.push((
+                self.rect(x, room.y, end - x, 1),
+                Action::Tab {
+                    window,
+                    buffer,
+                    close: false,
+                },
+            ));
+            let mark = if tab.modified { "● " } else { "× " };
+            let closed = self.grid.put(end, room.y, mark, style, 0, limit);
+            self.hits.hits.push((
+                self.rect(end, room.y, closed - end, 1),
+                Action::Tab {
+                    window,
+                    buffer,
+                    close: true,
+                },
+            ));
+            x = closed + 1;
+        }
+        if let Some(buffer) = tabs.after {
+            let at = x.min(limit.saturating_sub(1));
+            self.grid.put(at, room.y, "›", line, 0, limit);
+            self.hits.hits.push((
+                self.rect(at, room.y, 1, 1),
+                Action::Tab {
+                    window,
+                    buffer,
+                    close: false,
+                },
+            ));
+        }
+        let right: Vec<Shown> = tabs
+            .segments
+            .iter()
+            .filter(|one| one.right)
+            .cloned()
+            .collect();
+        self.segments(&right, room.y, room.width, room.x, line, true);
+    }
+
+    fn status_line(&mut self, status: &StatusLine<'_>, room: Rect) {
+        let face = if status.focused {
+            "status-line"
+        } else {
+            "status-line-inactive"
+        };
+        let text = self.palette.own_foreground(face);
+        let plain = if status.focused { "text" } else { "muted" };
+        let foreground = text.unwrap_or_else(|| self.palette.foreground(plain));
+        let back = self.palette.own_background(face);
+        let back = back.or_else(|| self.palette.own_background("status-line"));
+        let back = back.unwrap_or_else(|| self.palette.background("surface"));
+        let style = Style {
+            foreground: Some(foreground),
+            background: Some(back),
+            reverse: false,
+            ..Style::default()
+        };
+        self.grid.fill(room.x, room.y, room.width, 1, style);
+        self.segments(&status.segments, room.y, room.width, room.x, style, false);
+    }
+
+    fn text_area(&mut self, text: &TextArea<'_>, room: Rect) {
+        let window = text.window;
+        let metrics = self.metrics.clone().in_window(&window.settings);
+        let gutter = text.gutter.min(room.width.saturating_sub(1));
+        let across = room.width - gutter;
+        // One column is left for a cursor after the last character of a row.
+        let columns = across.saturating_sub(1).max(1) as u32;
+        self.measures.push((window.id, columns, gutter as u32 + 1));
+        let rows = text.rows(metrics.cursor_line_unfocused);
+        let primary = rows.iter().enumerate().find_map(|(index, row)| {
+            let cursor = row.cursors.iter().find(|cursor| cursor.primary)?;
+            let start = cursor.range.start.min(row.text.len());
+            Some((index, width(&row.text[..start])))
+        });
+        // Moved sideways, as far as it takes to keep the cursor in sight.
+        let shift = primary.map_or(0, |(_, column)| (column + 1).saturating_sub(across));
+        let text_x = room.x + gutter;
+        let limit = room.x + room.width;
+        let line_back = self.palette.own_background("current-line");
+        for (index, row) in rows.iter().enumerate().take(room.height) {
+            let y = room.y + index;
+            let current = line_back.filter(|_| row.current);
+            let wash = |style: Style| Style {
+                background: current.or(style.background),
+                ..style
+            };
+            let shown = metrics.cursor_line;
+            if let Some(back) = current {
+                let across_row = match shown {
+                    CursorLine::Row => Some((room.x, room.width)),
+                    CursorLine::Text => Some((text_x, across)),
+                    CursorLine::Number => Some((room.x, gutter)),
+                    CursorLine::Off => None,
+                };
+                if let Some((x, wide)) = across_row {
+                    let style = Style {
+                        background: Some(back),
+                        ..Style::default()
+                    };
+                    self.grid.fill(x, y, wide, 1, style);
+                }
+            }
+            if let Some(face) = row.filled() {
+                let style = self.style(&[face]);
+                self.grid.fill(
+                    text_x,
+                    y,
+                    across,
+                    1,
+                    Style {
+                        foreground: None,
+                        ..style
+                    },
+                );
+            }
+            self.gutter(
+                text,
+                row,
+                room.x,
+                y,
+                &metrics,
+                gutter,
+                current.is_some() && shown != CursorLine::Text,
+            );
+            // Without a cursor of the primary selection, which the terminal shows.
+            let mut drawn = row.clone();
+            drawn.cursors.retain(|cursor| !cursor.primary);
+            let mut at = 0;
+            let mut byte = 0;
+            for segment in layout::segments(&drawn) {
+                let piece = &row.text[byte..byte + segment.len];
+                byte += segment.len;
+                let under = segment.faces.contains(&CURSOR);
+                let faces: Vec<&str> = segment
+                    .faces
+                    .iter()
+                    .copied()
+                    .filter(|face| *face != CURSOR)
+                    .collect();
+                let mut style = wash(self.style(&faces));
+                style.reverse = under;
+                let spelled = if metrics.whitespace {
+                    self.blanks(row, byte - segment.len, piece)
+                } else {
+                    piece.to_owned()
+                };
+                let skip = shift.saturating_sub(at);
+                let x = text_x + at.saturating_sub(shift);
+                self.grid.put(x, y, &spelled, style, skip, limit);
+                at += width(piece);
+            }
+            let end =
+                |cursor: &layout::Cursor| cursor.range.start == cursor.range.end && !cursor.primary;
+            for cursor in row.cursors.iter().filter(|cursor| end(cursor)) {
+                let column = width(&row.text[..cursor.range.start.min(row.text.len())]);
+                let x = text_x + column.saturating_sub(shift);
+                self.grid.put(
+                    x,
+                    y,
+                    " ",
+                    Style {
+                        reverse: true,
+                        ..Style::default()
+                    },
+                    0,
+                    limit,
+                );
+            }
+            if across > 0 {
+                let place = Action::Place {
+                    window: window.id,
+                    line: row.number,
+                    left: text_x,
+                    shift,
+                    row: Box::new(row.clone()),
+                };
+                let at = self.rect(text_x, y, across, 1);
+                self.hits.hits.push((at, place));
+            }
+            self.places(row, text_x, y, shift, across, window.id);
+        }
+        if let (true, Some((index, column))) = (window.focused, primary) {
+            let (x, y) = (text_x + column - shift, room.y + index);
+            if y < room.y + room.height {
+                let shape = match metrics.cursor {
+                    CursorShape::Block => 2,
+                    CursorShape::Bar => 6,
+                    CursorShape::Underline => 4,
+                };
+                self.cursor = Some(Cursor { x, y, shape });
+                if let Some(popup) = &window.popup {
+                    self.popup(popup, x, y, room);
+                }
+            }
+        }
+    }
+
+    /// The text of a row with the spaces and tabs marked, as a segment's piece of it.
+    fn blanks(&self, row: &layout::Row, start: usize, piece: &str) -> String {
+        piece
+            .char_indices()
+            .map(|(offset, c)| {
+                match row
+                    .blanks
+                    .binary_search_by_key(&(start + offset), |&(at, _)| at)
+                {
+                    Ok(found) if row.blanks[found].1 => '→',
+                    Ok(_) => '·',
+                    Err(_) => c,
+                }
+            })
+            .collect()
+    }
+
+    /// The signs, line numbers and marks of changes before a row's text.
+    #[allow(clippy::too_many_arguments)]
+    fn gutter(
+        &mut self,
+        text: &TextArea<'_>,
+        row: &layout::Row,
+        x: usize,
+        y: usize,
+        metrics: &Metrics,
+        gutter: usize,
+        washed: bool,
+    ) {
+        if gutter == 0 {
+            return;
+        }
+        let limit = x + gutter;
+        let back = washed
+            .then(|| self.palette.own_background("current-line"))
+            .flatten();
+        let with_back = |style: Style| Style {
+            background: back.or(style.background),
+            ..style
+        };
+        if let Some(sign) = text.sign(row) {
+            let style = with_back(self.style(&[&sign.face]));
+            self.grid.put(
+                x,
+                y,
+                &one_line(&sign.text),
+                style,
+                0,
+                x + text.marks.max(1).min(gutter),
+            );
+        }
+        let number = text.number(row);
+        if !number.is_empty() {
+            let face = if row.current && !row.continues {
+                "text"
+            } else {
+                "subtle"
+            };
+            let foreground = self.palette.foreground(face);
+            let style = with_back(self.colours(foreground, None));
+            self.grid.put(x + text.marks, y, &number, style, 0, limit);
+        }
+        let numbered = metrics.line_numbers != vyne_client::look::LineNumbers::Off;
+        if let Some(change) = text.change(row).filter(|_| numbered) {
+            {
+                let mark = match change.kind.as_str() {
+                    "removed" => "▔",
+                    "removed-after" => "▁",
+                    _ => "▎",
+                };
+                let style = with_back(self.colours(self.palette.foreground(&change.face), None));
+                self.grid
+                    .put(x + text.marks + text.digits, y, mark, style, 0, limit);
+            }
+        }
+    }
+
+    /// Records where a row's lenses, headings and places are, which a click runs.
+    fn places(
+        &mut self,
+        row: &layout::Row,
+        text_x: usize,
+        y: usize,
+        shift: usize,
+        across: usize,
+        window: u64,
+    ) {
+        for mark in &row.marks {
+            if ![LENS, HEADING, PLACE].contains(&mark.face.as_str()) {
+                continue;
+            }
+            let at = |byte: usize| width(&row.text[..byte.min(row.text.len())]);
+            let (from, to) = (at(mark.range.start), at(mark.range.end));
+            let (from, to) = (
+                from.saturating_sub(shift),
+                to.saturating_sub(shift).min(across),
+            );
+            if to > from {
+                let place = self.rect(text_x + from, y, to - from, 1);
+                self.hits.hits.push((
+                    place,
+                    Action::Lens {
+                        window,
+                        line: row.number,
+                    },
+                ));
+            }
+        }
+    }
+
+    /// The rows over a window's text, beside the cursor at (`x`, `y`).
+    fn popup(&mut self, popup: &Popup, x: usize, y: usize, room: Rect) {
+        if popup.rows.is_empty() {
+            return;
+        }
+        let icons = popup
+            .rows
+            .iter()
+            .map(|row| width(&row.icon))
+            .max()
+            .unwrap_or(0);
+        let wide = |row: &vyne_protocol::PopupRow| {
+            let detail = if row.detail.is_empty() {
+                0
+            } else {
+                2 + width(&row.detail)
+            };
+            width(&one_line(&row.text)) + detail
+        };
+        let most = popup.rows.iter().map(wide).max().unwrap_or(0);
+        let across = (icons + usize::from(icons > 0) + most + 2)
+            .min(room.width.saturating_sub(1))
+            .max(4);
+        let high = popup.rows.len().min(10);
+        let left = x
+            .saturating_sub(popup.back as usize)
+            .min((room.x + room.width).saturating_sub(across))
+            .max(room.x);
+        let room_below = (room.y + room.height).saturating_sub(y + 1);
+        let above = popup.above && y >= room.y + high || room_below < high && y >= room.y + high;
+        let top = if above { y - high } else { y + 1 };
+        let high = high.min(if above { y - room.y } else { room_below });
+        let back = self.raised();
+        let plain = self.colours(self.palette.text(), back);
+        let selected = Some(self.palette.either_background("menu-selected", "selection"));
+        let first = popup
+            .selected
+            .map_or(0, |at| (at as usize + 1).saturating_sub(high));
+        for (line, row) in popup.rows.iter().skip(first).take(high).enumerate() {
+            let chosen = popup.selected == Some((first + line) as u64);
+            let row_style = Style {
+                background: if chosen { selected } else { back },
+                ..plain
+            };
+            let y = top + line;
+            self.grid.fill(left, y, across, 1, row_style);
+            let mut at = left + 1;
+            if icons > 0 {
+                let icon = Style {
+                    foreground: Some(self.palette.foreground(&row.icon_face)),
+                    ..row_style
+                };
+                self.grid.put(at, y, &row.icon, icon, 0, left + across);
+                at += icons + 1;
+            }
+            let text = one_line(&row.text);
+            let style = if row.quiet {
+                Style {
+                    foreground: Some(self.palette.foreground("muted")),
+                    ..row_style
+                }
+            } else {
+                row_style
+            };
+            let end = self.grid.put(at, y, &text, style, 0, left + across);
+            if let Some((from, to)) = row.mark {
+                let (from, to) = (from as usize, (to as usize).min(text.len()));
+                if from < to && text.is_char_boundary(from) && text.is_char_boundary(to) {
+                    let start = at + width(&text[..from]);
+                    let accent = self.palette.foreground("accent");
+                    let marked = |style: Style| Style {
+                        foreground: Some(accent),
+                        bold: true,
+                        ..style
+                    };
+                    self.grid.paint(start, y, width(&text[from..to]), marked);
+                }
+            }
+            if !row.detail.is_empty() {
+                let detail = Style {
+                    foreground: Some(self.palette.foreground("muted")),
+                    ..row_style
+                };
+                self.grid
+                    .put(end + 2, y, &one_line(&row.detail), detail, 0, left + across);
+            }
+        }
+        self.hits
+            .hits
+            .push((self.rect(left, top, across, high), Action::Nothing));
+    }
+
+    /// The message area's words, or what is typed to a prompt in place of them.
+    fn messages(&mut self, words: &[Words], y: usize) {
+        let mut x = 1;
+        for said in words {
+            let style = self.style(&[said.face]);
+            let style = Style {
+                foreground: style.foreground.or(Some(self.palette.text())),
+                ..style
+            };
+            x = self
+                .grid
+                .put(x, y, &one_line(&said.text), style, 0, self.width)
+                + 2;
+        }
+    }
+
+    /// A panel across the screen that ends above the message area's row, as high as
+    /// it can be of `rows` with `above` to spare: the rectangle for its rows, below
+    /// a rule drawn with `title`.
+    fn panel(&mut self, title: &str, rows: usize, message: usize, above: usize) -> Rect {
+        let high = rows.min(above.saturating_sub(1));
+        let top = message - high - 1;
+        let back = self.raised();
+        let style = self.colours(self.palette.text(), back);
+        self.grid.fill(0, top, self.width, high + 1, style);
+        let rule = Style {
+            foreground: Some(self.palette.foreground("border")),
+            ..style
+        };
+        self.grid
+            .put(0, top, &"─".repeat(self.width), rule, 0, self.width);
+        if !title.is_empty() {
+            let heading = Style {
+                foreground: Some(self.palette.foreground("accent")),
+                bold: true,
+                ..style
+            };
+            self.grid.put(
+                1,
+                top,
+                &format!(" {} ", one_line(title)),
+                heading,
+                0,
+                self.width,
+            );
+        }
+        let panel = self.rect(0, top + 1, self.width, high);
+        self.hits
+            .hits
+            .push((self.rect(0, top, self.width, high + 1), Action::Nothing));
+        panel
+    }
+
+    fn menu(&mut self, menu: &Menu, message: usize, above: usize) {
+        let mut lines: Vec<(Option<&str>, Option<&vyne_protocol::MenuEntry>)> = Vec::new();
+        let mut group = "";
+        for entry in &menu.entries {
+            if entry.group != group {
+                group = &entry.group;
+                if !group.is_empty() {
+                    lines.push((Some(group), None));
+                }
+            }
+            lines.push((None, Some(entry)));
+        }
+        let panel = self.panel(&menu.title, lines.len(), message, above);
+        let back = self.raised();
+        let plain = self.colours(self.palette.text(), back);
+        let keys = menu
+            .entries
+            .iter()
+            .map(|entry| width(&entry.keys))
+            .max()
+            .unwrap_or(0);
+        let key = self.palette.either_foreground("key", "number");
+        for (line, (heading, entry)) in lines.iter().take(panel.height).enumerate() {
+            let y = panel.y + line;
+            if let Some(heading) = heading {
+                let style = Style {
+                    foreground: Some(self.palette.foreground("keyword")),
+                    bold: true,
+                    ..plain
+                };
+                self.grid
+                    .put(1, y, &one_line(heading), style, 0, self.width);
+            }
+            if let Some(entry) = entry {
+                let key_style = Style {
+                    foreground: Some(key),
+                    ..plain
+                };
+                let after = self
+                    .grid
+                    .put(2, y, &one_line(&entry.keys), key_style, 0, self.width);
+                let description = Style {
+                    bold: entry.active,
+                    ..plain
+                };
+                let x = 2 + keys + 2;
+                let end = self.grid.put(
+                    x.max(after),
+                    y,
+                    &one_line(&entry.description),
+                    description,
+                    0,
+                    self.width,
+                );
+                if !entry.value.is_empty() {
+                    let value = Style {
+                        foreground: Some(self.palette.foreground("muted")),
+                        ..plain
+                    };
+                    self.grid
+                        .put(end + 2, y, &one_line(&entry.value), value, 0, self.width);
+                }
+            }
+        }
+    }
+
+    fn hints(&mut self, hints: &vyne_client::menu::Grid<'_>, message: usize, above: usize) {
+        let high = hints
+            .columns
+            .iter()
+            .map(|column| column.len())
+            .max()
+            .unwrap_or(0);
+        let panel = self.panel("", high, message, above);
+        if hints.hidden > 0 {
+            let more = format!(" … {} more ", hints.hidden);
+            let at = self.width.saturating_sub(width(&more) + 1);
+            let style = Style {
+                background: self.raised(),
+                ..self.muted()
+            };
+            self.grid
+                .put(at, panel.y.saturating_sub(1), &more, style, 0, self.width);
+        }
+        let back = self.raised();
+        let plain = self.colours(self.palette.text(), back);
+        let names = hints
+            .columns
+            .iter()
+            .flat_map(|column| column.iter())
+            .map(|hint| {
+                hint.command
+                    .as_ref()
+                    .map_or("+prefix".len(), |command| width(command))
+            })
+            .max()
+            .unwrap_or(0);
+        let wide = hints.keys + 3 + names + 3;
+        let key = self.palette.either_foreground("key", "number");
+        for (index, column) in hints.columns.iter().enumerate() {
+            for (line, hint) in column.iter().take(panel.height).enumerate() {
+                let (x, y) = (1 + index * wide, panel.y + line);
+                let key_style = Style {
+                    foreground: Some(key),
+                    ..plain
+                };
+                let after = self.grid.put(x, y, &hint.key, key_style, 0, self.width);
+                let arrow = Style {
+                    foreground: Some(self.palette.foreground("subtle")),
+                    ..plain
+                };
+                let after = self
+                    .grid
+                    .put(x.max(after) + 1, y, "→", arrow, 0, self.width);
+                let (text, colour) = match &hint.command {
+                    Some(command) => (command.as_str(), self.palette.text()),
+                    None => ("+prefix", self.palette.foreground("keyword")),
+                };
+                let style = Style {
+                    foreground: Some(colour),
+                    ..plain
+                };
+                self.grid
+                    .put(after + 1, y, &one_line(text), style, 0, self.width);
+            }
+        }
+    }
+
+    fn prompt(&mut self, prompt: &PromptPanel<'_>, message: usize, above: usize) {
+        let list = prompt.preview.as_ref().map_or(self.width, |preview| {
+            (self.width as f32 * preview.list) as usize
+        });
+        let headings = prompt
+            .candidates
+            .iter()
+            .filter(|row| row.heading.is_some())
+            .count();
+        let mut rows = prompt.candidates.len() + headings;
+        if let Some(preview) = &prompt.preview {
+            rows = rows.max(preview.rows);
+        }
+        if rows > 0 {
+            self.candidates(prompt, rows, list, message, above);
+        }
+        // What is typed goes on the message area's row.
+        let count = format!("{} ", prompt.count);
+        let muted = self.muted();
+        let mut x = self.grid.put(1, message, &count, muted, 0, self.width);
+        let accent = self.palette.either_foreground("prompt", "accent");
+        let label = Style {
+            bold: true,
+            ..self.colours(accent, None)
+        };
+        x = self
+            .grid
+            .put(x, message, &prompt.label, label, 0, self.width);
+        let plain = self.colours(self.palette.text(), None);
+        let plain = Style {
+            foreground: self.base.map(|_| self.palette.text()),
+            ..plain
+        };
+        let input = &prompt.input;
+        let end = self.grid.put(x, message, &input.text, plain, 0, self.width);
+        if input.composing.start < input.composing.end && input.composing.end <= input.text.len() {
+            let before = width(&input.text[..input.composing.start]);
+            let wide = width(&input.text[input.composing.clone()]);
+            self.grid.paint(x + before, message, wide, |style| Style {
+                underline: true,
+                ..style
+            });
+        }
+        let at = input.cursor.start.min(input.text.len());
+        let column = x + width(&input.text[..at]);
+        let _ = end;
+        self.cursor = Some(Cursor {
+            x: column.min(self.width.saturating_sub(1)),
+            y: message,
+            shape: 6,
+        });
+    }
+
+    fn candidates(
+        &mut self,
+        prompt: &PromptPanel<'_>,
+        rows: usize,
+        list: usize,
+        message: usize,
+        above: usize,
+    ) {
+        let panel = self.panel("", rows, message, above);
+        let back = self.raised();
+        let plain = self.colours(self.palette.text(), back);
+        let selected = Some(self.palette.either_background("menu-selected", "selection"));
+        let accent = self.palette.foreground("accent");
+        let mut y = panel.y;
+        let last = panel.y + panel.height;
+        for row in &prompt.candidates {
+            if let Some(heading) = &row.heading {
+                if y >= last {
+                    break;
+                }
+                let style = Style {
+                    foreground: Some(self.palette.foreground("keyword")),
+                    bold: true,
+                    ..plain
+                };
+                self.grid.put(1, y, &one_line(heading), style, 0, list);
+                y += 1;
+            }
+            if y >= last {
+                break;
+            }
+            let line = Style {
+                background: if row.chosen { selected } else { back },
+                ..plain
+            };
+            self.grid.fill(0, y, list, 1, line);
+            let mark = if row.chosen { "▸" } else { " " };
+            self.grid.put(
+                0,
+                y,
+                mark,
+                Style {
+                    foreground: Some(accent),
+                    ..line
+                },
+                0,
+                list,
+            );
+            let mut end = self.grid.put(2, y, &row.name, line, 0, list);
+            for found in &row.found {
+                let (from, to) = (
+                    found.start.min(row.name.len()),
+                    found.end.min(row.name.len()),
+                );
+                if from < to && row.name.is_char_boundary(from) && row.name.is_char_boundary(to) {
+                    let at = 2 + width(&row.name[..from]);
+                    let marked = |style: Style| Style {
+                        foreground: Some(accent),
+                        bold: true,
+                        ..style
+                    };
+                    self.grid.paint(at, y, width(&row.name[from..to]), marked);
+                }
+            }
+            let note = &row.candidate.note;
+            if row.noted && !note.is_empty() {
+                let muted = Style {
+                    foreground: Some(self.palette.foreground("muted")),
+                    ..line
+                };
+                end = end.max(2 + prompt.name_columns);
+                self.grid.put(end + 1, y, &one_line(note), muted, 0, list);
+            }
+            let key = &row.candidate.key;
+            if !key.is_empty() {
+                let style = Style {
+                    foreground: Some(self.palette.either_foreground("key", "number")),
+                    ..line
+                };
+                let at = list.saturating_sub(width(key) + 1);
+                self.grid
+                    .put(at.max(end + 2), y, &one_line(key), style, 0, list);
+            }
+            let (number, text) = (row.number, row.candidate.text.clone());
+            self.hits
+                .hits
+                .push((self.rect(0, y, list, 1), Action::Choose { number, text }));
+            y += 1;
+        }
+        let Some(preview) = &prompt.preview else {
+            return;
+        };
+        let border = Style {
+            foreground: Some(self.palette.foreground("border")),
+            ..plain
+        };
+        for line in panel.y..last {
+            self.grid.put(list, line, "│", border, 0, list + 1);
+        }
+        let (x, mut y) = (list + 2, panel.y);
+        let mut column = 0;
+        let segments = preview.segments();
+        let slices: Vec<(&str, Vec<&str>)> = if segments.is_empty() {
+            vec![(preview.text, Vec::new())]
+        } else {
+            let mut at = 0;
+            segments
+                .iter()
+                .map(|segment| {
+                    let piece = &preview.text[at..at + segment.len];
+                    at += segment.len;
+                    (piece, segment.faces.clone())
+                })
+                .collect()
+        };
+        for (piece, faces) in slices {
+            let style = Style {
+                background: back,
+                ..self.style(&faces)
+            };
+            for (index, part) in piece.split('\n').enumerate() {
+                if index > 0 {
+                    y += 1;
+                    column = 0;
+                }
+                if y >= last {
+                    return;
+                }
+                let at = self.grid.put(x + column, y, part, style, 0, self.width);
+                column = at - x;
+            }
+        }
+    }
+}
+
+/// The renderer: it draws each frame to a terminal by writing only what changed.
+pub struct Screen<W: Write> {
+    out: W,
+    depth: Depth,
+    options: Options,
+    shared: Arc<Shared>,
+    /// The channel of the client's loop, which this reports what only drawing knows:
+    /// how many columns each window has.
+    events: Sender<Event>,
+    shown: Option<Grid>,
+    cursor: Option<Cursor>,
+    told: BTreeMap<u64, (u32, u32)>,
+    told_width: u32,
+    bar: bool,
+}
+
+impl<W: Write> Screen<W> {
+    pub fn new(
+        out: W,
+        depth: Depth,
+        options: Options,
+        shared: Arc<Shared>,
+        events: Sender<Event>,
+    ) -> Self {
+        Self {
+            out,
+            depth,
+            options,
+            shared,
+            events,
+            shown: None,
+            cursor: None,
+            told: BTreeMap::new(),
+            told_width: 0,
+            bar: false,
+        }
+    }
+
+    /// What was last drawn.
+    pub fn shown(&self) -> Option<&Grid> {
+        self.shown.as_ref()
+    }
+}
+
+impl<W: Write> Renderer for Screen<W> {
+    type Drawn = ();
+
+    fn space(&self) -> Space {
+        let (columns, rows) = self.shared.size();
+        Space {
+            columns: columns as f32,
+            inside: columns.saturating_sub(2) as f32,
+            icon: 2.,
+            hint_rows: rows * 2 / 5,
+        }
+    }
+
+    fn rows(&self) -> u32 {
+        self.shared.rows()
+    }
+
+    /// Writes to the terminal's clipboard with OSC 52, which also reaches the user's
+    /// own over SSH. It is never read: reading is often disabled and would hand the
+    /// clipboard to whatever asks.
+    fn clipboard(&mut self, asked: Vec<Clipboard>) -> Vec<Event> {
+        let mut answers = Vec::new();
+        for ask in asked {
+            match ask {
+                Clipboard::Write(text) => {
+                    let osc = format!("\x1b]52;c;{}\x07", crate::base64(text.as_bytes()));
+                    let _ = self
+                        .out
+                        .write_all(osc.as_bytes())
+                        .and_then(|()| self.out.flush());
+                }
+                Clipboard::Read(id) => answers.push(Event::Clipboard { id, text: None }),
+            }
+        }
+        answers
+    }
+
+    fn draw(&mut self, frontend: &Frontend, frame: Frame<'_>) {
+        let size = self.shared.size();
+        let painted = paint(frontend, &frame, size, &self.options);
+        self.shared.set_hits(painted.hits);
+        // Said to the loop, which sends it on, once; the bar takes a row of text.
+        if painted.bar != self.bar {
+            self.bar = painted.bar;
+            self.shared.set_bar(painted.bar);
+            let _ = self.events.send(Event::Resize(self.shared.rows()));
+        }
+        for (window, columns, margin) in painted.measures {
+            if self.told.insert(window, (columns, margin)) != Some((columns, margin)) {
+                let _ = self.events.send(Event::Columns(window, columns, margin));
+            }
+        }
+        if size.0 as u32 != self.told_width {
+            self.told_width = size.0 as u32;
+            let _ = self.events.send(Event::Width(self.told_width));
+        }
+        let resized = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| (shown.width(), shown.height()) != size);
+        let mut bytes = String::new();
+        if resized {
+            // What the terminal does with what was there is its own.
+            bytes.push_str("\x1b[2J");
+        }
+        bytes.push_str(&painted.grid.changes(
+            self.shown.as_ref(),
+            self.depth,
+            painted.cursor,
+            self.cursor,
+        ));
+        if !bytes.is_empty() {
+            // A terminal that has gone is found by the input thread.
+            let _ = self
+                .out
+                .write_all(bytes.as_bytes())
+                .and_then(|()| self.out.flush());
+        }
+        self.shown = Some(painted.grid);
+        self.cursor = painted.cursor;
+    }
+}

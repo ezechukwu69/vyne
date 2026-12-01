@@ -1592,8 +1592,8 @@ backpressure.
       (i, and C-c C-d to end its input), through a pipe, not a terminal; bright
       colours, colours behind text, and colours by number or by their parts as the
       nearest of sixteen; places found in the directories make says it entered
-      (done: checked by tests while a server runs; clicking in a terminal client waits
-      for M13)
+      (done: checked by tests while a server runs; clicking a place in the terminal client
+      done 2026-12-01 with M13)
 
 **Done when:** a command producing heavy output stays responsive and can be killed
 along with its child processes.
@@ -1610,8 +1610,8 @@ repository nobody trusts can run what its configuration names.
 - [ ] Change indicators beside the line numbers for lines added, changed and removed since
       the last commit, kept up to date as the buffer is edited, in the GUI and (from M13)
       the terminal, in theme faces (started 2026-11-30: [the marks](docs/site/git.md) in
-      the GUI, also seen after a commit made outside the editor; the terminal waits for
-      M13)
+      the GUI, also seen after a commit made outside the editor; the terminal draws
+      them beside the numbers since 2026-12-01, not seen in a real terminal)
 - [x] The branch, and whether the file has changes, in the status line (a segment of M18's
       once that exists) (done 2026-11-30: [the `git` segment](docs/site/git.md), with
       counts of lines added, changed and removed)
@@ -1703,15 +1703,54 @@ happens in it; choosing a link opens it in the browser chosen.
 **Risk:** terminals differ in key reporting, colors and graphics support, so some
 bindings and rich views will not work everywhere.
 
-- [ ] `vyne-tui` client: text view, cursor, window splits, mode line, minibuffer, as a
-      [renderer](docs/features/client.md) on `vyne-client` (the renderer seam is built)
-- [ ] Keyboard, mouse, paste and resize handling
-- [ ] Color depth detection and theme fallbacks
-- [ ] Text rendering or clear fallbacks for diffs, images and the browser
-- [ ] Documented key alternatives where a terminal cannot report a binding
-- [ ] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on
-      2026-12-01). Proposed: Escape, which a terminal also sends before a key held with
-      Meta, is taken alone after a short wait, so that Evil leaves insert state at once
+- [x] `vyne-tui` client: text view, cursor, window splits, mode line, minibuffer, as a
+      [renderer](docs/features/client.md) on `vyne-client` (done 2026-12-01: [the
+      terminal](docs/site/terminal.md); its own diffed cell grid; panes, splits, floats,
+      popups, tab and status lines, workspace bar, prompt, menus, which-key)
+- [x] Keyboard, mouse, paste and resize handling (done 2026-12-01: crossterm in
+      `terminal.rs` and `input.rs` only; kitty keyboard protocol where spoken; OSC 52
+      clipboard writes; the terminal is restored on exit, panic, SIGTERM and SIGHUP)
+- [x] Color depth detection and theme fallbacks (done 2026-12-01: 24-bit, nearest of 256,
+      nearest of xterm's 16, `NO_COLOR`; `--colours` and `--appearance` override. Themes'
+      own ANSI-16 palettes are not used yet: the nearest of xterm's defaults is)
+- [ ] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
+      2026-12-01: they are text with faces; images and the browser wait for M12's
+      element kinds, since the server sends nothing a terminal must say it cannot draw)
+- [x] Documented key alternatives where a terminal cannot report a binding (done
+      2026-12-01: [the table](docs/site/terminal.md#keys))
+- [x] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on
+      2026-12-01). Done: with the kitty protocol Escape arrives alone; otherwise crossterm's
+      reading stands, and `Esc` followed at once by a key is read as that key with Meta
+      (`Esc x` is `M-x`), in the terminal client, not in the keymap
+
+**Decisions made while building M13 (2026-12-01, by the building agent; the owner can
+reverse any of them):**
+
+- `crossterm` 0.29 and `unicode-width` 0.2 as direct dependencies, as approved. Also
+  `signal-hook` 0.3, which crossterm already depends on, as the only way to catch SIGTERM
+  and SIGHUP under `unsafe_code = "forbid"`; it adds no crate beyond crossterm's own tree.
+  No ratatui.
+- Our own diffed cell grid, with synchronized output (mode 2026) on every frame.
+- Its own crate and binary, `vyne-tui`, which also answers `server --socket PATH` so that
+  `connect_or_start` can re-run it; not `vyne tui` in `vyne-cli`.
+- Escape: crossterm's behaviour, no timer of our own. `Esc` then a key read together is
+  Meta. Focus events are not used.
+- Clipboard: OSC 52 writes only; reads are answered at once as unavailable.
+- Click-to-place-cursor was first left out, then added at the owner's request on
+  2026-12-01 as a new optional `Click { window, line, column }` request (the window does
+  not send it yet). No other new requests; the tab line stays two rows.
+- Colours: `COLORFGBG` for light or dark (no OSC 11 query); the terminal's own background
+  unless `--theme-background`; text in the theme's plain colour is left to the terminal's.
+- No indent guides in the terminal. The prompt is always drawn on the bottom row,
+  whatever `prompt_on_top` says. Fonts, sizes, opacity, blur and title bar are ignored
+  (said in the documentation, not through `notices`).
+- Settings for colour depth and appearance are command-line options, not Vyne settings.
+
+**Later work noted for M13:** the window sending `Click` too; a one-row tab line a client can ask for; a guard for a paste whose closing mark never comes
+(crossterm's parser holds it; needs our own); an OSC 11 query for the background; a
+setting for the escape delay if a timer is wanted; images by kitty graphics or sixel;
+placeholders for the kinds M12 and M22 add; the theme's own 16 colours; core wrapping that
+uses the terminal's width table.
 
 **Done when:** Vyne can edit its own source from a terminal; a GUI and a terminal
 client attached to one server stay consistent; unsupported views say so instead of

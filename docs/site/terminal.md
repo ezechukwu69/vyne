@@ -1,0 +1,85 @@
+# The terminal
+
+`vyne-tui` shows Vyne in a terminal. It is a **basic** client, like [the window](gui.md):
+it draws the same panes, status lines, prompts and menus from the same server, and takes
+keys, the mouse and paste. Keep copies of anything you edit with it.
+
+```sh
+cargo build --release -p vyne-tui
+target/release/vyne-tui notes.txt
+```
+
+It starts a server if none is running, as the window does, and prints the session's number
+on leaving. `C-x C-c` leaves. Over SSH to the server's machine it uses the same local
+socket. A window and a terminal can be attached to one server, each in its own session;
+a second client on the *same* session replaces the first.
+
+| Option | Does |
+|---|---|
+| `--socket PATH`, `--session N` | As for the window |
+| `--colours auto\|24bit\|256\|16\|none` | The colour depth; `auto` reads `COLORTERM` and `TERM`, and `NO_COLOR` turns colours off |
+| `--appearance light\|dark` | Which of the theme's looks; `COLORFGBG` says by default, else dark |
+| `--theme-background` | Paint the theme's background; by default the terminal's own shows |
+
+## Keys
+
+A terminal cannot report every key. Without the
+[kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) (kitty,
+Ghostty, WezTerm, foot, Alacritty and recent iTerm2 speak it; Terminal.app does not;
+tmux only if set up to pass it on), these pairs send the same bytes and Vyne sees the first:
+
+| Sent as | Also | What to do |
+|---|---|---|
+| `TAB` | `C-i` | Evil's `C-i` (jump forward) needs the kitty protocol or another key |
+| `RET` | `C-m` | |
+| `ESC` | `C-[` | Evil binds both |
+| `C-SPC` | `C-@`, `C-2` | Some terminals send nothing for it: bind another key |
+| `C-_` | `C-/`, `C-7` | Undo works with either |
+| `C-<digit>`, most `C-<punctuation>` | | Often nothing is sent: rebind |
+
+- **Meta.** Terminal.app: Settings, Profiles, Keyboard, "Use Option as Meta key". iTerm2:
+  Profiles, Keys, "Esc+" for Left Option. tmux needs `extended-keys on` for more than the basics.
+- **Escape.** Where the kitty protocol is not spoken, a lone `Esc` is told from Meta+key by what
+  arrives with it. `Esc` followed at once by a key is read as that key with Meta, so
+  `Esc x` is `M-x`. Over a slow link the two bytes can be split: with Emacs keys that gives
+  `Esc` then `x`; with Evil it leaves insert state and then runs `x`, as Vim does.
+- **Not available.** Function keys, Insert, Shift+Tab and keypad keys have no name in Vyne's
+  keys, in the window either.
+
+## Mouse and paste
+
+Clicks focus a window, choose a prompt candidate, switch tabs (the `×` closes) and workspaces, and
+run what is offered beside a line, a diff's heading or a place that compiling names. The wheel
+scrolls the window under it, and dragging the line between two windows moves it. Shift with
+the mouse is left to the terminal, for its own selection. A click in the text puts the cursor there (the `Click` request, which the window does not
+send yet).
+
+Paste is bracketed, so a paste is text and not keys.
+
+## The clipboard
+
+Killing text writes it to the terminal's clipboard with OSC 52, which also reaches your own
+clipboard over SSH. Most terminals allow it; some need it turned on (iTerm2: "Applications in
+terminal may access clipboard"), and tmux needs `set-clipboard on`. Reading is never done, so
+the system clipboard is not pasted from by `C-y`: use the terminal's paste.
+
+## Settings
+
+| Setting | In the terminal |
+|---|---|
+| Colours | Reduced to the terminal's depth: 24-bit, the nearest of 256, or the nearest of the 16 |
+| Fonts, sizes, line height, opacity, blur, title bar, padding | Ignored: the terminal's own apply |
+| Cursor shape and line numbers, margin, whitespace marks, which-key | Used |
+| Indent guides | Not drawn |
+| Background | The terminal's own, unless `--theme-background` |
+
+## Limits
+
+- Images and the browser (M12) and terminal windows (M22) are not there yet; when they are,
+  they are to show a box saying they cannot be shown.
+- Characters take the width the terminal's table gives, while the server wraps wide ones by
+  Unicode block, so a line of wide characters may be cut short.
+- A paste that never ends (a terminal that does not send the closing mark) is waited for.
+- The tab line is two rows high, as the protocol has it.
+- Tested here against a server and on a pseudo-terminal; use in Ghostty, iTerm2, Terminal.app,
+  tmux and over SSH has not been checked.

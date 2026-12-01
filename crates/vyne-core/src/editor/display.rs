@@ -389,6 +389,42 @@ impl Editor {
             .expect("it is a place in the text");
     }
 
+    /// Puts the cursor of the session's focused window at a place of its text, if
+    /// that is the window clicked and no prompt has the keyboard. A line past the end
+    /// is the last, and a column past the end of the line, its end.
+    pub(super) fn click_text(
+        &mut self,
+        session: SessionId,
+        window: WindowId,
+        line: u64,
+        column: u64,
+    ) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        if state.window.id != window || state.prompt.is_some() {
+            return;
+        }
+        state.menu = None;
+        state.pending.clear();
+        state.reading = None;
+        state.window.goal = None;
+        let (view, id) = (state.window.view, state.window.buffer);
+        let Some(open) = self.buffers.get_mut(&id) else {
+            return;
+        };
+        let snapshot = open.buffer.snapshot();
+        let last = snapshot.text.line_count() - 1;
+        let line = usize::try_from(line).map_or(last, |line| line.min(last));
+        let within = snapshot.text.line_range(line);
+        let column = usize::try_from(column).unwrap_or(usize::MAX);
+        let at = within.start.saturating_add(column).min(within.end);
+        let at = snapshot.text.floor_char_boundary(at);
+        open.buffer
+            .set_selection(view, snapshot.version, Selection::cursor(at))
+            .expect("it is a place in the text");
+    }
+
     /// The window a place comes to for a buffer, making it if need be.
     fn window_for(
         &mut self,

@@ -1,0 +1,272 @@
+//! The terminal renderer against a real server, drawing into a grid instead of a
+//! terminal: what is drawn, what a click does, and what reaches the terminal.
+
+use std::io;
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vyne_client::connection::{Connection, capabilities};
+use vyne_client::{Clipboard, Event, Frame, Frontend, Renderer, Space, drive};
+use vyne_protocol::Attach;
+use vyne_server::{Options, Server};
+use vyne_tui::colour::Depth;
+use vyne_tui::draw::{Options as Drawing, Screen};
+use vyne_tui::mouse::{Mouse, Pointer, Shared};
+
+/// Generous, so that a slow machine does not fail a test.
+const LIMIT: Duration = Duration::from_secs(30);
+
+/// What was written to the terminal.
+#[derive(Clone, Default)]
+struct Written(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A screen that also tells the test what it drew.
+struct Spy(Screen<Written>, mpsc::Sender<String>);
+
+impl Renderer for Spy {
+    type Drawn = ();
+
+    fn space(&self) -> Space {
+        self.0.space()
+    }
+
+    fn rows(&self) -> u32 {
+        self.0.rows()
+    }
+
+    fn clipboard(&mut self, asked: Vec<Clipboard>) -> Vec<Event> {
+        self.0.clipboard(asked)
+    }
+
+    fn draw(&mut self, frontend: &Frontend, frame: Frame<'_>) {
+        self.0.draw(frontend, frame);
+        let screen = self.0.shown().map(|grid| grid.screen());
+        let _ = self.1.send(screen.unwrap_or_default());
+    }
+}
+
+struct Terminal {
+    send: mpsc::Sender<Event>,
+    screens: mpsc::Receiver<String>,
+    shared: Arc<Shared>,
+    written: Written,
+    running: thread::JoinHandle<Option<String>>,
+    /// Stops when dropped.
+    _server: Server,
+}
+
+fn start(width: usize, height: usize, depth: Depth) -> Terminal {
+    let server = Server::start(Options::default()).unwrap();
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    server.connect(theirs).unwrap();
+    let (send, events) = mpsc::channel();
+    let from_server = send.clone();
+    let connection = Connection::open(ours, Attach::New, capabilities(), move |incoming| {
+        from_server.send(Event::Server(incoming)).is_ok()
+    })
+    .unwrap();
+    let shared = Arc::new(Shared::new(width, height));
+    let written = Written::default();
+    let drawing = Drawing {
+        dark: true,
+        theme_background: false,
+    };
+    let screen = Screen::new(
+        written.clone(),
+        depth,
+        drawing,
+        shared.clone(),
+        send.clone(),
+    );
+    let (draw, screens) = mpsc::channel();
+    let running = thread::spawn(move || {
+        let mut frontend = Frontend::new(connection);
+        let why = drive(&mut frontend, &mut Spy(screen, draw), &events);
+        eprintln!("drive ended: {why:?}");
+        why
+    });
+    Terminal {
+        send,
+        screens,
+        shared,
+        written,
+        running,
+        _server: server,
+    }
+}
+
+impl Terminal {
+    #[track_caller]
+    fn seen(&self, wanted: &str) -> String {
+        let deadline = Instant::now() + LIMIT;
+        let mut last = String::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.screens.recv_timeout(left) {
+                Ok(screen) if screen.contains(wanted) => return screen,
+                Ok(screen) => last = screen,
+                Err(error) => panic!("{error} waiting for {wanted:?}; last:\n{last}"),
+            }
+        }
+    }
+
+    fn key(&self, key: &str, control: bool, meta: bool) {
+        let typed = (!control && !meta).then(|| key.to_owned());
+        let event = Event::Key {
+            key: key.to_owned(),
+            typed,
+            control,
+            meta,
+        };
+        self.send.send(event).unwrap();
+    }
+
+    fn leave(self) {
+        for name in ["x", "c"] {
+            self.key(name, true, false);
+        }
+        drop(self.send);
+        assert_eq!(self.running.join().unwrap().as_deref(), Some("detached"));
+    }
+}
+
+#[test]
+fn a_window_a_status_line_and_a_message_area_are_drawn_and_edited() {
+    let terminal = start(60, 12, Depth::True);
+    let screen = terminal.seen("*scratch*");
+    // The status line is the second row from the bottom, and the window above it.
+    let rows: Vec<&str> = screen.split('\n').collect();
+    assert_eq!(rows.len(), 12);
+    assert!(rows[10].contains("*scratch*"), "{screen}");
+    terminal.send.send(Event::Text("hello".to_owned())).unwrap();
+    let screen = terminal.seen("hello");
+    // Under the tab line, which takes two rows.
+    assert!(
+        screen.split('\n').nth(2).unwrap().contains("hello"),
+        "{screen}"
+    );
+    terminal.leave();
+}
+
+#[test]
+fn splits_are_drawn_side_by_side_and_a_click_moves_the_keyboard() {
+    let terminal = start(60, 14, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.send.send(Event::Text("one".to_owned())).unwrap();
+    terminal.key("x", true, false);
+    terminal.key("3", false, false);
+    // Two windows with a division between them, each with its own status line.
+    let screen = terminal.seen("│");
+    let status = screen.split('\n').nth(12).unwrap();
+    assert_eq!(status.matches("*scratch*").count(), 2, "{screen}");
+    // The left window has the keyboard; a click in the right one moves it.
+    let mut mouse = Mouse::default();
+    for event in mouse.handle(&terminal.shared, Pointer::Press, 50, 3) {
+        terminal.send.send(event).unwrap();
+    }
+    terminal.send.send(Event::Text("two".to_owned())).unwrap();
+    // Both windows show the buffer, so both show what was typed in the second.
+    let screen = terminal.seen("onetwo");
+    assert_eq!(screen.matches("onetwo").count(), 2, "{screen}");
+    terminal.leave();
+}
+
+#[test]
+fn the_command_prompt_lists_commands_and_what_is_typed() {
+    let terminal = start(70, 16, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("x", false, true);
+    let screen = terminal.seen("M-x");
+    assert!(screen.lines().last().unwrap().contains("M-x"), "{screen}");
+    terminal.send.send(Event::Text("undo".to_owned())).unwrap();
+    let screen = terminal.seen("undo");
+    // The candidates stand above the line that is typed on.
+    assert!(screen.split('\n').count() == 16);
+    terminal.key("g", true, false);
+    terminal.leave();
+}
+
+#[test]
+fn nothing_that_commands_a_terminal_reaches_it_and_a_yank_goes_to_its_clipboard() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    // Text with an escape sequence in it, typed or pasted.
+    terminal
+        .send
+        .send(Event::Paste("a\u{1b}[2Jb\u{1b}]0;x\u{7}c".to_owned()))
+        .unwrap();
+    let screen = terminal.seen("a^[[2J");
+    // Spelled as the window does, so nothing is left to be taken for a command.
+    assert!(
+        !screen.chars().any(|c| c.is_control() && c != '\n'),
+        "{screen:?}"
+    );
+    // And kill, then yank, which the server asks the clipboard to hold.
+    terminal.key("a", true, false);
+    terminal.key("k", true, false);
+    terminal.seen("*scratch*");
+    thread::sleep(Duration::from_millis(300));
+    let bytes = String::from_utf8_lossy(&terminal.written.0.lock().unwrap()).into_owned();
+    assert!(!bytes.contains("\x1b[2J"), "{bytes:?}");
+    assert!(!bytes.contains("\x1b]0;"), "{bytes:?}");
+    assert!(
+        !bytes.contains('\x07') || bytes.contains("\x1b]52;c;"),
+        "{bytes:?}"
+    );
+    terminal.leave();
+}
+
+#[test]
+fn a_resize_redraws_everything_at_the_new_size() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.shared.resize(40, 8);
+    terminal
+        .send
+        .send(Event::Resize(terminal.shared.rows()))
+        .unwrap();
+    let screen = loop {
+        let screen = terminal.seen("*scratch*");
+        if screen.split('\n').count() == 8 {
+            break screen;
+        }
+    };
+    assert!(
+        screen.lines().nth(6).unwrap().contains("*scratch*"),
+        "{screen}"
+    );
+    terminal.leave();
+}
+
+#[test]
+fn a_click_in_the_text_puts_the_cursor_there() {
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    terminal
+        .send
+        .send(Event::Text("hello world".to_owned()))
+        .unwrap();
+    terminal.seen("hello world");
+    let mut mouse = Mouse::default();
+    // Row 2 is the first of text; the gutter is 8 columns, so "world" starts at 14.
+    for event in mouse.handle(&terminal.shared, Pointer::Press, 14, 2) {
+        terminal.send.send(event).unwrap();
+    }
+    terminal.send.send(Event::Text("X".to_owned())).unwrap();
+    terminal.seen("hello Xworld");
+    terminal.leave();
+}

@@ -71,7 +71,7 @@ buffer `*server changes*` has them off.
 ## Limits
 
 - The marks and numbers are text of the buffer, so what you copy from a diff has them.
-- The terminal client shows diffs without colours.
+- The terminal client shows diffs in the colours the terminal has, as text with faces; with `NO_COLOR` they are marks and bold only.
 - A text longer than 1 MiB, or one that takes over 50 ms to parse, is not coloured. Of
   many files shown at once, those past the first fifth of a second are not either.
 - A theme's own `syntax.` faces are not used in a diff.

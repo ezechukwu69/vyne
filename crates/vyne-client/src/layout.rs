@@ -46,6 +46,41 @@ pub struct Row {
     /// Where text that is no part of the buffer begins, if the row has any: a note
     /// about its line.
     pub note: Option<usize>,
+    /// Where the row's characters come from in the buffer's line, none for a row of
+    /// a note.
+    pub origin: Option<Origin>,
+}
+
+/// Where the characters of a row come from, to turn a place in the row into one in
+/// the buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// For each character of the part of the line sent: its byte in that part and
+    /// in the row's text.
+    places: Vec<(usize, usize)>,
+    /// How many bytes of the line come before the part sent.
+    start: u64,
+    /// The bytes of the part sent.
+    sent: usize,
+    /// Where the part's text ends in the row's text.
+    end: usize,
+}
+
+impl Row {
+    /// The column in the buffer's line, in bytes, of the character shown at a byte of
+    /// the row's text. A place past the end of the text is the end of what was sent.
+    /// None for a row of a note.
+    pub fn column_at(&self, shown: usize) -> Option<u64> {
+        let origin = self.origin.as_ref()?;
+        if shown >= origin.end {
+            return Some(origin.start + origin.sent as u64);
+        }
+        let after = origin.places.partition_point(|&(_, at)| at <= shown);
+        let byte = after
+            .checked_sub(1)
+            .map_or(0, |index| origin.places[index].0);
+        Some(origin.start + byte as u64)
+    }
 }
 
 /// The faces whose background goes on across the window where they cover a line.
@@ -354,9 +389,16 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
                     Some(Cursor { range, primary })
                 })
                 .collect();
+            let origin = Origin {
+                places: shown.places,
+                start: shown.start,
+                sent: shown.sent,
+                end: shown.end,
+            };
             Row {
                 number,
                 continues: line.continues,
+                origin: Some(origin),
                 text: shown.text,
                 blanks: shown.blanks,
                 marks,
@@ -471,6 +513,7 @@ fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
                     marks: vec![mark(0..text.len(), &note.face)],
                     cursors: Vec::new(),
                     current: false,
+                    origin: None,
                     note: Some(0),
                     text,
                 });
@@ -932,6 +975,7 @@ mod tests {
             cursors: vec![cursor(3..4)],
             current: true,
             note: None,
+            origin: None,
         };
         let cut: Vec<_> = segments(&row)
             .into_iter()
@@ -958,5 +1002,20 @@ mod tests {
         // A column inside a character counts as that character.
         let inside = rows(&window(0, &["é!"], at(0, 1)));
         assert_eq!(inside[0].cursors, [cursor(0..2)]);
+    }
+
+    #[test]
+    fn a_place_in_a_row_is_a_column_of_the_buffers_line() {
+        let shown = window(0, &["\tab日c"], Position { line: 0, column: 0 });
+        let row = &rows(&shown)[0];
+        // The tab is eight columns of spaces; the wide character is three bytes.
+        assert_eq!(row.column_at(0), Some(0));
+        assert_eq!(row.column_at(7), Some(0));
+        assert_eq!(row.column_at(8), Some(1));
+        assert_eq!(row.column_at(10), Some(3));
+        assert_eq!(row.column_at(11), Some(3));
+        assert_eq!(row.column_at(13), Some(6));
+        // Past the text is the end of the line.
+        assert_eq!(row.column_at(99), Some(7));
     }
 }

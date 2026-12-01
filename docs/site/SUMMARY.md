@@ -6,6 +6,7 @@
 
 - [Running Vyne](running.md)
 - [The window](gui.md)
+- [The terminal](terminal.md)
 - [Editing](editing.md)
 - [Vim's keys: Evil](evil.md)
 - [Syntax and comments](syntax.md)
