@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vyne_client::connection::Connection;
+use vyne_client::connection::{Connection, capabilities};
 use vyne_client::{Event, Frame, Frontend, Renderer, Space, drive};
 use vyne_protocol::Attach;
 use vyne_server::{Options, Server};
@@ -116,7 +116,7 @@ fn a_command_is_said_to_be_waited_for_only_after_a_while() {
     server.connect(theirs).unwrap();
     let (send, events) = mpsc::channel();
     let from_server = send.clone();
-    let connection = Connection::open(ours, Attach::New, move |incoming| {
+    let connection = Connection::open(ours, Attach::New, capabilities(), move |incoming| {
         from_server.send(Event::Server(incoming)).is_ok()
     })
     .unwrap();
@@ -148,7 +148,7 @@ fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     server.connect(theirs).unwrap();
     let (send, events) = mpsc::channel();
     let from_server = send.clone();
-    let connection = Connection::open(ours, Attach::New, move |incoming| {
+    let connection = Connection::open(ours, Attach::New, capabilities(), move |incoming| {
         from_server.send(Event::Server(incoming)).is_ok()
     })
     .unwrap();
