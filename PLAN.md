@@ -1135,8 +1135,9 @@ and versions vary.
       link one to files by a regular expression over their names, for some of a mode's
       files or whatever their mode (asked for by the owner on 2026-11-29). The same two
       ways of linking serve language servers (M5) and debug adapters (M16) (started:
-      both ways link grammars; not yet: language servers and debug adapters, with
-      their milestones)
+      both ways link grammars and language servers (M5, done 2026-12-01: see
+      [language servers](docs/site/language-servers.md)); not yet: debug adapters,
+      which wait for M16, where the same item is open)
 - [x] Imenu: list the code symbols of the buffer (functions, types, headings and so
       on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
       preview while moving through entries, and jump on selection; symbol queries per
