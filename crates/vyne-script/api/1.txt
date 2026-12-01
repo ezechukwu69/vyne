@@ -27,9 +27,11 @@ command c-mode
 command capitalize-word
 command change-quit
 command code-actions
+command compilation-end-input
 command compilation-mode
 command compilation-next-error
 command compilation-previous-error
+command compilation-send-input
 command compile
 command compile-goto-error
 command complete
@@ -598,9 +600,25 @@ face symbol-highlight
 face terminal-black
 face terminal-blue
 face terminal-bold
+face terminal-bright-black
+face terminal-bright-blue
+face terminal-bright-cyan
+face terminal-bright-green
+face terminal-bright-magenta
+face terminal-bright-red
+face terminal-bright-white
+face terminal-bright-yellow
 face terminal-cyan
 face terminal-green
 face terminal-magenta
+face terminal-on-black
+face terminal-on-blue
+face terminal-on-cyan
+face terminal-on-green
+face terminal-on-magenta
+face terminal-on-red
+face terminal-on-white
+face terminal-on-yellow
 face terminal-red
 face terminal-white
 face terminal-yellow
@@ -787,6 +805,7 @@ function (preview-themes! cx)
 function (previous-grapheme cx position)
 function (previous-word cx position)
 function (primary-selection cx)
+function (process-running? cx buffer)
 function (project-buffers cx root)
 function (project-name root)
 function (project-root path)

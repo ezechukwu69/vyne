@@ -3670,8 +3670,8 @@
     [(equal? name "delmarks") (%evil-ex-delete-marks cx argument)]
     [(equal? name "bookmarks") (%show-bookmark-list! cx "bookmarks")]
     [(equal? name "copen")
-     (if (buffer-id cx %compile-buffer)
-         (display-buffer cx %compile-buffer)
+     (if (buffer-id cx %compile-last)
+         (display-buffer cx %compile-last)
          (message! cx "Nothing has been compiled"))]
     [(equal? name "quit") (%evil-quit cx forced)]
     [(equal? name "qall")
@@ -4037,7 +4037,7 @@
   (define places (%compile-places cx))
   (if (null? places)
       (message! cx "No more errors")
-      (%compile-open cx (pick places) (equal? (buffer-name cx) %compile-buffer))))
+      (%compile-open cx (pick places) (%compilation? (buffer-name cx)))))
 
 (define-command "evil-first-error" "evil" "Go to the first place the compilation names." "[ Q"
   (lambda (cx) (%evil-error-of cx car)))

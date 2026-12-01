@@ -7,20 +7,22 @@ error it prints to the place it names.
 
 `C-x p c` asks for a command line, `make -k` at first and then the one you ran last, and
 runs it in a shell. It runs in the [project](projects.md) of the buffer you are in, or
-else in that buffer's directory; asked for in `*compilation*`, where the last command
-ran. The shell is `/bin/sh` unless the `compile-shell`
+else in that buffer's directory; asked for in a compilation's output, where that command
+ran, and in its place. The shell is `/bin/sh` unless the `compile-shell`
 [setting](configuration.md) names another, by name or path, such as
 `(set-setting! 'compile-shell "zsh")`.
 
-What it prints appears as it comes, in its colours, in the buffer `*compilation*`, which
-opens in a [popup](display-rules.md#popups) at the bottom. A last line says how it ended:
+What it prints appears as it comes, in its colours and those behind it, in the buffer
+`*compilation*`, which opens in a [popup](display-rules.md#popups) at the bottom. While
+a command still runs there, the next goes to `*2 compilation*`, then `*3 compilation*`,
+and so on, so that several run at once. A last line says how it ended:
 finished, an exit code or a signal. A message says the same.
 
 Each place named in the output, a file with its line and any column, is underlined, in
 the [face](themes.md) `compile-place`.
 **Click one, or press `RET` on its line**, to go there in another window.
 
-In `*compilation*`:
+In a compilation's output:
 
 | Keys | Does |
 |---|---|
@@ -28,10 +30,14 @@ In `*compilation*`:
 | `n` `p` | Move to the next or previous line that names a place |
 | `g` | Run the command again |
 | `k` | End it |
+| `i` | Type a line for it to read, if it was started with `C-u` |
+| `C-c C-d` | Tell it there is nothing more to read |
 | `q` | Leave the buffer |
 
-From any buffer, `M-g e` goes to the next error's place and `M-g E` to the one before.
-`M-x recompile` and `M-x kill-compilation` work anywhere too.
+From any buffer, `M-g e` goes to the next error's place and `M-g E` to the one before,
+in the compilation run last. `M-x recompile`, `M-x kill-compilation`,
+`M-x compilation-send-input` and `M-x compilation-end-input` work anywhere too, on that
+compilation.
 
 ## While it runs
 
@@ -41,8 +47,13 @@ From any buffer, `M-g e` goes to the next error's place and `M-g E` to the one b
 - The last four megabytes or so are kept.
 - Ending it ends everything it started: they are asked to end, and after a second made
   to. Killing the buffer and quitting Vyne end it too.
-- Running another command ends the one still running.
-- The command is given nothing to read, so one that asks a question finds no answer.
+- Running another from its output ends it and runs there; from elsewhere, the other runs
+  in a buffer of its own.
+- The command is given nothing to read, so one that asks a question finds no answer,
+  unless you start it with `C-u C-x p c`. Then `i` in its output asks for a line and
+  gives it, and `C-c C-d` ends what it reads. It reads from a pipe, not a terminal, so
+  a program that asks for a password may refuse, and one may hold its output until its
+  input ends.
 
 ## Places in the output
 
@@ -56,7 +67,9 @@ line and a third, if wanted, the column:
 (define-error-pattern! "lua" "^lua: ([^:]+):([0-9]+):")
 ```
 
-A file given without its full path is looked for in the directory the command ran in.
+A file given without its full path is looked for in the directory the command ran in, or
+in the one `make` says it went into (`make: Entering directory`), as `make -C` and
+makefiles that run `make` in directories below do.
 
 ## Programs of your own
 
@@ -76,9 +89,9 @@ A program is run as it is named, without a shell. Start `/bin/sh` to have one.
 
 ## What is not there
 
-One compilation runs at a time. Nothing can be typed to a program. Background colours and
-colours beyond the sixteen a terminal names are left out. Clicking is in the graphical
-client only. A tool that names files from a directory it moved to
-itself, as `make` can, is not followed there.
+Colours beyond the sixteen a terminal names are drawn as the nearest of those, and a
+bright colour behind text as the plain one. Clicking is in the graphical client only. A
+tool other than `make` that names files from a directory it moved to itself is not
+followed there. A program reads from a pipe, never a terminal.
 
 [Every command and its keys](keys.md#compiling).

@@ -99,6 +99,96 @@ fn a_flood_of_output_leaves_the_editor_answering_and_dies_with_its_children() {
 }
 
 #[test]
+fn errors_are_found_in_the_directories_make_went_into() {
+    let d = Directory::new();
+    fs::create_dir_all(d.0.join("lib/inner")).unwrap();
+    d.file("lib/a.c", "one\ntwo\n");
+    d.file("lib/inner/b.c", "one\ntwo\nthree\n");
+    d.file("c.c", "one\n");
+    let lib = d.0.join("lib").display().to_string();
+    d.file(
+        "make.sh",
+        &format!(
+            "echo \"make[1]: Entering directory '{lib}'\"\n\
+             echo \"make[2]: Entering directory 'inner'\"\n\
+             echo 'b.c:3:1: error: deep'\n\
+             echo \"make[2]: Leaving directory 'inner'\"\n\
+             echo 'a.c:2: error: shallow'\n\
+             echo \"make[1]: Leaving directory '{lib}'\"\n\
+             echo 'c.c:1: error: top'\n"
+        ),
+    );
+    let directory = d.0.display().to_string();
+    let scheme = format!(
+        "(define-command \"build\" \"processes\" \"Build.\" \"M-x b u i l d RET\"
+           (lambda (cx) (run-compilation! cx \"sh make.sh\" \"{directory}\")))
+         (bind-key \"C-c z b\" \"build\")"
+    );
+    let server = Server::start(Options {
+        scheme: Some(scheme),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&d.file("notes", ""));
+    a.run("C-c z b");
+    a.hear("Compilation finished");
+    a.run("M-g e");
+    let at = |name: &'static str, line: u64| {
+        move |client: &TestClient| {
+            client.window().name == name && client.window().cursor.line == line
+        }
+    };
+    a.until(at("b.c", 2));
+    a.run("M-g e");
+    a.until(at("a.c", 1));
+    a.run("M-g e");
+    a.until(at("c.c", 0));
+    server.stop().unwrap();
+}
+
+#[test]
+fn a_second_compilation_runs_beside_the_first_and_one_can_be_typed_to() {
+    let d = Directory::new();
+    let directory = d.0.display().to_string();
+    let scheme = format!(
+        "(define-command \"second\" \"processes\" \"Second.\" \"M-x s e c o n d RET\"
+           (lambda (cx) (run-compilation! cx \"echo second\" \"{directory}\")))
+         (bind-key \"C-c z s\" \"second\")"
+    );
+    let server = Server::start(Options {
+        scheme: Some(scheme),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut a = TestClient::new(&server);
+    a.show(&d.file("notes", ""));
+
+    // Started to read what is typed, sed waits for it.
+    a.run("C-u C-x p c");
+    a.run(&"DEL ".repeat("make -k".len()));
+    a.run("s e d SPC s / a / b / RET");
+    a.until(|client| client.text().contains("$ sed s/a/b/"));
+
+    // Another runs in a buffer of its own meanwhile.
+    a.run("C-x b n o t e s RET");
+    a.run("C-c z s");
+    a.hear("*2 compilation*: Compilation finished");
+    a.run("C-x b * 2 SPC c o m p i l a t i o n * RET");
+    a.until(|client| client.text().contains("\nsecond\n"));
+
+    a.run("C-x b * c o m p i l a t i o n * RET");
+    a.run("i");
+    a.run("c a t RET");
+    a.until(|client| client.text().contains("\ncat\n"));
+    // A pipe's output waits until its input has ended.
+    a.run("C-c C-d");
+    a.hear("Compilation finished");
+    a.until(|client| client.text().contains("\ncbt\n"));
+    server.stop().unwrap();
+}
+
+#[test]
 fn a_script_hears_of_output_as_it_comes_and_can_signal_the_process() {
     let scheme = r#"(define-command "stream" "processes" "Stream." "M-x s t r e a m RET"
           (lambda (cx)

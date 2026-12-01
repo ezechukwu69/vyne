@@ -44,13 +44,27 @@ Example:
 (kill-process! cx "*compilation*")
 ```
 
+## `process-running?`
+
+```scheme
+(process-running? cx buffer)
+```
+
+Return whether a program started into the buffer of this name is still running, as the command began.
+
+Example:
+
+```scheme
+(process-running? cx "*compilation*")
+```
+
 ## `run-compilation!`
 
 ```scheme
 (run-compilation! cx command directory)
 ```
 
-Run a command line in a directory, by the shell the compile-shell setting names, with its output shown in the buffer \*compilation\*, ending any that is running there. M-x recompile runs it again.
+Run a command line in a directory, by the shell the compile-shell setting names, with its output shown in the buffer \*compilation\*, or if a command is still running there in \*2 compilation\* and so on. Run from such a buffer, it ends any command running there and runs in it. M-x recompile runs it again.
 
 Example:
 

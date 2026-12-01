@@ -5,11 +5,9 @@ use std::ops::Range;
 
 use crate::markdown::Faces;
 
-/// The faces of the eight colours, in the order terminals number them. The bright
-/// ones are drawn like the others.
-// shortcut: backgrounds, and colours beyond the sixteen, are not shown; add faces
-// for them if a tool's output needs them to be read.
-const COLOURS: [&str; 8] = [
+/// The faces of the sixteen colours, in the order terminals number them. Colours
+/// beyond them are drawn in the nearest of these.
+const COLOURS: [&str; 16] = [
     "terminal-black",
     "terminal-red",
     "terminal-green",
@@ -18,6 +16,44 @@ const COLOURS: [&str; 8] = [
     "terminal-magenta",
     "terminal-cyan",
     "terminal-white",
+    "terminal-bright-black",
+    "terminal-bright-red",
+    "terminal-bright-green",
+    "terminal-bright-yellow",
+    "terminal-bright-blue",
+    "terminal-bright-magenta",
+    "terminal-bright-cyan",
+    "terminal-bright-white",
+];
+/// The faces of the eight colours behind text; a bright one is drawn as the other.
+const BACKGROUNDS: [&str; 8] = [
+    "terminal-on-black",
+    "terminal-on-red",
+    "terminal-on-green",
+    "terminal-on-yellow",
+    "terminal-on-blue",
+    "terminal-on-magenta",
+    "terminal-on-cyan",
+    "terminal-on-white",
+];
+/// The sixteen colours as xterm draws them, to find the nearest to another by.
+const XTERM: [(u8, u8, u8); 16] = [
+    (0, 0, 0),
+    (205, 0, 0),
+    (0, 205, 0),
+    (205, 205, 0),
+    (0, 0, 238),
+    (205, 0, 205),
+    (0, 205, 205),
+    (229, 229, 229),
+    (127, 127, 127),
+    (255, 0, 0),
+    (0, 255, 0),
+    (255, 255, 0),
+    (92, 92, 255),
+    (255, 0, 255),
+    (0, 255, 255),
+    (255, 255, 255),
 ];
 const BOLD: &str = "terminal-bold";
 /// The most bytes kept of one colour sequence.
@@ -42,6 +78,7 @@ pub struct Ansi {
     reading: Reading,
     sequence: String,
     colour: Option<usize>,
+    background: Option<usize>,
     bold: bool,
     /// Whether the line is to be written again from its start: a carriage return
     /// came, and not yet what follows it.
@@ -65,9 +102,9 @@ impl Printed {
         self.text.push(c);
         let end = self.text.len();
         for face in faces {
-            // A stretch that goes on is one stretch, among the last two of a kind
+            // A stretch that goes on is one stretch, among the last three of a kind
             // each.
-            let mut last = self.faces.iter_mut().rev().take(2);
+            let mut last = self.faces.iter_mut().rev().take(3);
             match last.find(|(range, held)| *held == face && range.end == start) {
                 Some((range, _)) => range.end = end,
                 None => self.faces.push((start..end, face)),
@@ -113,8 +150,9 @@ impl Ansi {
                         out.start_line_again();
                     }
                     let colour = self.colour.map(|at| COLOURS[at]);
+                    let background = self.background.map(|at| BACKGROUNDS[at]);
                     let bold = self.bold.then_some(BOLD);
-                    out.print(c, colour.into_iter().chain(bold));
+                    out.print(c, colour.into_iter().chain(background).chain(bold));
                     Reading::Text
                 }
                 (Reading::Escape, '[') => {
@@ -152,34 +190,69 @@ impl Ansi {
 
     /// Takes up what a colour sequence says.
     fn paint(&mut self) {
-        let said = self.sequence.split([';', ':']);
+        // ITU's form, 38:2::r:g:b, names a colour space in the empty part.
+        let sequence = self.sequence.replace("::", ":");
+        let said = sequence.split([';', ':']);
         let mut said = said.map(|one| one.parse::<usize>().unwrap_or(0));
         while let Some(code) = said.next() {
             match code {
-                0 => (self.colour, self.bold) = (None, false),
+                0 => (self.colour, self.background, self.bold) = (None, None, false),
                 1 => self.bold = true,
                 22 => self.bold = false,
                 30..=37 => self.colour = Some(code - 30),
-                90..=97 => self.colour = Some(code - 90),
+                90..=97 => self.colour = Some(code - 90 + 8),
                 39 => self.colour = None,
+                40..=47 => self.background = Some(code - 40),
+                100..=107 => self.background = Some(code - 100),
+                49 => self.background = None,
                 // A colour given by number or by its parts, whose numbers are not
                 // codes.
-                38 | 48 => match said.next() {
-                    Some(5) => {
-                        let number = said.next();
-                        if let (38, Some(number @ 0..16)) = (code, number) {
-                            self.colour = Some(number % 8);
+                38 | 48 => {
+                    let colour = match said.next() {
+                        Some(5) => said.next().map(numbered),
+                        Some(2) => {
+                            let mut part = || said.next().unwrap_or(0).min(255) as u8;
+                            Some(nearest((part(), part(), part())))
                         }
+                        _ => None,
+                    };
+                    match code {
+                        38 => self.colour = colour.or(self.colour),
+                        _ => self.background = colour.map(|at| at % 8).or(self.background),
                     }
-                    Some(2) => {
-                        said.nth(2);
-                    }
-                    _ => {}
-                },
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// The nearest of the sixteen colours to one of the 256 that terminals number.
+fn numbered(number: usize) -> usize {
+    match number {
+        0..16 => number,
+        16..232 => {
+            let level = |step: usize| if step == 0 { 0 } else { 55 + step as u8 * 40 };
+            let at = number - 16;
+            nearest((level(at / 36), level(at / 6 % 6), level(at % 6)))
+        }
+        _ => {
+            let grey = 8 + (number.min(255) - 232) as u8 * 10;
+            nearest((grey, grey, grey))
+        }
+    }
+}
+
+/// The nearest of the sixteen colours to one given by its parts.
+fn nearest((red, green, blue): (u8, u8, u8)) -> usize {
+    let distance = |&(r, g, b): &(u8, u8, u8)| {
+        let part = |one: u8, other: u8| (i32::from(one) - i32::from(other)).pow(2);
+        part(r, red) + part(g, green) + part(b, blue)
+    };
+    let colours = XTERM.iter().enumerate();
+    colours
+        .min_by_key(|(_, colour)| distance(colour))
+        .map_or(7, |(at, _)| at)
 }
 
 #[cfg(test)]
@@ -193,11 +266,31 @@ mod tests {
         assert_eq!(whole.text, "error: é x\n");
         assert_eq!(
             whole.faces,
-            [(0..5, "terminal-red"), (0..5, "terminal-bold")]
+            [
+                (0..5, "terminal-red"),
+                (0..5, "terminal-bold"),
+                (10..11, "terminal-black")
+            ]
         );
         let mut ansi = Ansi::default();
         let parts = output.chars().map(|c| ansi.read(&c.to_string()).text);
         assert_eq!(parts.collect::<String>(), whole.text);
+    }
+
+    #[test]
+    fn bright_colours_backgrounds_and_numbered_colours_are_shown() {
+        let output = "\x1b[91;44ma\x1b[49;38;5;196mb\x1b[48;2;0;200;0;38:2::250:250:250mc\x1b[0md";
+        let printed = Ansi::default().read(output);
+        assert_eq!(printed.text, "abcd");
+        assert_eq!(
+            printed.faces,
+            [
+                (0..2, "terminal-bright-red"),
+                (0..1, "terminal-on-blue"),
+                (2..3, "terminal-bright-white"),
+                (2..3, "terminal-on-green"),
+            ]
+        );
     }
 
     #[test]

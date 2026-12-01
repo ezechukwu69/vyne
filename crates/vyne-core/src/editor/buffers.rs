@@ -39,6 +39,10 @@ impl Editor {
                 // A rope's copy shares its pieces, so this costs next to nothing.
                 text: open.buffer.text().clone(),
                 major: open.modes.major.clone(),
+                running: self
+                    .processes
+                    .get(&id)
+                    .is_some_and(|running| !running.ended),
             })
             .collect()
     }

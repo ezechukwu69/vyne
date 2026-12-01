@@ -86,7 +86,7 @@ pub(super) struct Running {
     follow: bool,
     /// Whether it was started to read input.
     input: bool,
-    ended: bool,
+    pub(super) ended: bool,
     /// What the command is yet to be told, once its session is free.
     told: Option<Vec<String>>,
 }

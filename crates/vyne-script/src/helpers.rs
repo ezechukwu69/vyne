@@ -550,6 +550,9 @@ helpers! {
     Context::kill_process => "kill-process!", "processes", "cx buffer",
         "After the command ends, end the program writing into the buffer of this name and all it started: they are asked to end, and after a second made to. A message says if none is running there.",
         "(kill-process! cx \"*compilation*\")";
+    Context::process_running => "process-running?", "processes", "cx buffer",
+        "Return whether a program started into the buffer of this name is still running, as the command began.",
+        "(process-running? cx \"*compilation*\")";
     Context::tell_servers_of_files => "tell-servers-of-files!", "languages", "cx changes",
         "After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.",
         "(tell-servers-of-files! cx (take-file-changes))";

@@ -60,7 +60,20 @@ It is one only Vyne writes in, and keeps next to no history (`Buffer::keep_littl
 `OUTPUT_BYTES` (4 MiB) its start is cut to three quarters of that, at a line. A carriage
 return that writes over a line takes the unfinished line away (`Printed::rewind`).
 Colours are kept as the faces of text the editor writes, at most 20,000 stretches, the
-oldest dropped first.
+oldest dropped first. `ansi.rs` gives the sixteen colours `terminal-*` and
+`terminal-bright-*` faces and the eight behind text `terminal-on-*` (bright ones as the
+plain); a colour by number or by its parts takes the nearest of xterm's sixteen.
+
+## Compilations
+
+`compile.scm` keeps each compilation by its buffer in `%compilations`: the line shown,
+the directory, the program if no shell reads it, and whether it reads input. A new one
+goes to the first of `*compilation*`, `*2 compilation*`… in which
+`process-running?` (`BufferState::running`) is false, unless it is asked for from one's
+output. `%compile-last` is the one `next-error` and the others act on from elsewhere.
+The mode and the display rule match names ending in `compilation*`. Places get the
+directory `make` entered, from a second `regexp-lines` pass over its `Entering` and
+`Leaving` lines, kept as a stack.
 
 ## Telling a script
 
@@ -73,4 +86,4 @@ replaces it.
 - Input is a pipe, not a terminal.
 - A script is not handed the output; it reads the buffer.
 - Each program takes two threads, and one more if it reads input.
-- `regexp-lines` reads the whole output each time an error is gone to.
+- `regexp-lines` reads the whole output twice each time an error is gone to.

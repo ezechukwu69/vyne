@@ -157,6 +157,13 @@ impl Context {
         })
     }
 
+    pub(crate) fn process_running(self, name: String) -> Result<bool, String> {
+        self.with(|run| {
+            let mut names = run.call.buffers.iter().zip(&run.call.states);
+            Ok(names.any(|(other, state)| *other == name && state.running))
+        })
+    }
+
     pub(crate) fn buffer_name_of(self, id: isize) -> Result<Option<String>, String> {
         let id = unsigned(id)?;
         self.with(|run| Ok(listed(run, id).map(|(name, _)| name.clone())))

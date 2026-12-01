@@ -147,6 +147,8 @@ pub struct BufferState {
     pub text: Text,
     /// Its major mode, if it has one.
     pub major: Option<String>,
+    /// Whether a program started into it is still running.
+    pub running: bool,
 }
 
 /// The keys a session has typed, for a script that is to type them again.

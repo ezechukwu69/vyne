@@ -10,7 +10,7 @@ use vyne_core::{DARK_THEME, Face, LIGHT_THEME, MATCH_FACE, SEARCH_FACE, Setting,
 
 /// The faces Vyne has that the design does not, each with the design's face whose
 /// colour it takes.
-const ADDED: [(&str, &str); 23] = [
+const ADDED: [(&str, &str); 39] = [
     ("diff-heading", "surface"),
     ("symbol-highlight", "menu-selected"),
     (SEARCH_FACE, "merge-theirs"),
@@ -34,6 +34,22 @@ const ADDED: [(&str, &str); 23] = [
     ("terminal-magenta", "keyword"),
     ("terminal-cyan", "type"),
     ("terminal-white", "text"),
+    ("terminal-bright-black", "comment"),
+    ("terminal-bright-red", "error"),
+    ("terminal-bright-green", "success"),
+    ("terminal-bright-yellow", "warning"),
+    ("terminal-bright-blue", "info"),
+    ("terminal-bright-magenta", "keyword"),
+    ("terminal-bright-cyan", "type"),
+    ("terminal-bright-white", "text"),
+    ("terminal-on-black", "raised"),
+    ("terminal-on-red", "diff-removed-word"),
+    ("terminal-on-green", "diff-added-word"),
+    ("terminal-on-yellow", "merge-base"),
+    ("terminal-on-blue", "merge-ours"),
+    ("terminal-on-magenta", "merge-theirs"),
+    ("terminal-on-cyan", "selection"),
+    ("terminal-on-white", "menu-selected"),
 ];
 
 const DESIGN: &str = include_str!("../../../docs/design/design-scheme.md");
@@ -93,6 +109,14 @@ fn the_themes_are_the_colours_of_the_design() {
         "merge-theirs",
         SEARCH_FACE,
         MATCH_FACE,
+        "terminal-on-black",
+        "terminal-on-red",
+        "terminal-on-green",
+        "terminal-on-yellow",
+        "terminal-on-blue",
+        "terminal-on-magenta",
+        "terminal-on-cyan",
+        "terminal-on-white",
     ];
     for (setting, column, name, dark) in [
         (DARK_THEME, 0, "vyne-night", true),

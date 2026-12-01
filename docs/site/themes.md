@@ -177,8 +177,10 @@ are under the theme's `syntax`, and `players.` ones under its first player.
 The terminal colours are kept as faces too, `terminal-background`,
 `terminal-foreground`, and `terminal-black` to `terminal-white` with their
 `terminal-bright-` forms, from Zed's `terminal.` names. The [output of a
-compilation](processes.md) is drawn in `terminal-black` to `terminal-white`, which bright
-colours use too, with `terminal-bold` for bold. The built-in themes give those nine.
+compilation](processes.md) is drawn in `terminal-black` to `terminal-white` and their
+bright forms, with `terminal-bold` for bold, and colours behind text in
+`terminal-on-black` to `terminal-on-white`. The built-in themes give all of these; a
+theme imported from Zed gives no `terminal-on-` faces, so those are drawn in nothing.
 
 ## The status, tab and workspace lines
 

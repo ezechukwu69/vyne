@@ -1559,6 +1559,14 @@ backpressure.
       checked by tests and in a window; not built: more than one compilation at a
       time, background colours and those beyond sixteen, directories a tool such as
       make moves to, and clicking in a terminal client)
+- [x] What was left of compiling (found missing on 2026-11-30, built 2026-12-01):
+      [several compilations at once](docs/site/processes.md), in *compilation*, then
+      *2 compilation* and so on while one runs; typing to one started with C-u C-x p c
+      (i, and C-c C-d to end its input), through a pipe, not a terminal; bright
+      colours, colours behind text, and colours by number or by their parts as the
+      nearest of sixteen; places found in the directories make says it entered
+      (done: checked by tests while a server runs; clicking in a terminal client waits
+      for M13)
 
 **Done when:** a command producing heavy output stays responsive and can be killed
 along with its child processes.
