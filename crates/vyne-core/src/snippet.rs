@@ -203,7 +203,10 @@ mod tests {
         assert_eq!(places("f(${2:b}, ${1:a})$0;"), [5..6, 2..3, 7..7]);
         // Without an end of its own, a snippet ends after all of it.
         assert_eq!(places("${1:a};"), [0..1, 2..2]);
-        assert_eq!(places("f $1"), [2..2]);
+        // One range in a list is what is meant.
+        #[allow(clippy::single_range_in_vec_init)]
+        let ends = [2..2];
+        assert_eq!(places("f $1"), ends);
         let stop = |at, held: &str| Some((at, held.to_owned()));
         assert_eq!(read("f()"), ("f()".into(), None));
         assert_eq!(read("f($0)"), ("f()".into(), stop(2, "")));

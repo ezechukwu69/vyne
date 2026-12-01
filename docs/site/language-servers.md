@@ -93,7 +93,7 @@ Where a server says what other places a diagnostic is about, each is written on 
 its own under it, with its file and line. Code a server says nothing uses is faded.
 
 The colours are the faces `diagnostic-error`, `diagnostic-warning`, `diagnostic-info` and,
-for unused code, `diagnostic-unused` of the [theme](style.md).
+for unused code, `diagnostic-unused` of the [theme](themes.md).
 
 ## Colours
 
@@ -276,7 +276,7 @@ To rename, put the cursor on a name, press `C-c c r`, edit the name offered and 
   changed since the server was asked, or has unsaved changes the server has not seen,
   nothing is changed and Vyne says why.
 - Files that were not open are opened. **Nothing is saved for you**: `C-x s`
-  [saves them](files.md). Each file is undone by itself.
+  [saves them](buffers.md). Each file is undone by itself.
 - Formatting tells the server what a step of indentation is, from the setting
   `indent-unit`. A server may go by a style of its own instead: `clangd` follows the
   project's `.clang-format`, or its own style without one.

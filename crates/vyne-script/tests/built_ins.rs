@@ -244,6 +244,9 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No language server is asking anything",
             "Indent guides every 4 columns",
             "This buffer is read-only",
+            // The examples run in a buffer that is in no repository.
+            "Git says nothing of this buffer",
+            "No change at the cursor",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {

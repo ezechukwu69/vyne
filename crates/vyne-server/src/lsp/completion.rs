@@ -399,9 +399,12 @@ mod tests {
         let (items, more) = read(&result, &text, 4, true, &mut |_| 0);
         assert!(more);
         assert_eq!(items.len(), 3);
+        // One range in a list is what is meant.
+        #[allow(clippy::single_range_in_vec_init)]
+        let stops = [2..2];
         assert_eq!(
             (items[2].insert.as_str(), &items[2].stops[..]),
-            ("s()", &[2..2][..])
+            ("s()", &stops[..])
         );
         assert_eq!((items[0].insert.as_str(), items[0].start), ("alpha", None));
         assert_eq!(items[1].label, "beta(a)");
