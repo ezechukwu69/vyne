@@ -232,6 +232,8 @@ pub struct Face {
     pub italic: bool,
     #[serde(default)]
     pub underline: bool,
+    #[serde(default)]
+    pub strikethrough: bool,
     /// From 100 to 900, counting instead of `bold`. A client that cannot choose
     /// weights goes by `bold`.
     #[serde(default)]

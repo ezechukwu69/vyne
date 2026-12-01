@@ -447,11 +447,22 @@ impl Editor {
                 return Err(format!("{} {why}", to.display()));
             }
         }
-        let Some(id) = id else {
-            return Ok(());
-        };
+        if let Some(id) = id {
+            self.move_buffer(id, to, stamp, effects);
+        }
+        Ok(())
+    }
+
+    /// Has a buffer visit its file where it now is.
+    fn move_buffer(
+        &mut self,
+        id: BufferId,
+        to: &Path,
+        stamp: Option<FileStamp>,
+        effects: &mut Vec<Effect>,
+    ) {
         let Some(open) = self.buffers.get_mut(&id) else {
-            return Ok(());
+            return;
         };
         open.stamp = stamp.or(open.stamp);
         let version = open.buffer.version();
@@ -462,7 +473,52 @@ impl Editor {
         }
         self.choose_mode(id);
         self.keep_copy(id, effects);
-        Ok(())
+    }
+
+    /// Has the buffers of what was renamed or moved, each from one path to another,
+    /// visit it where it now is. All at once, so that names swapped with each other
+    /// stay with their files.
+    pub(super) fn follow_renames(
+        &mut self,
+        session: SessionId,
+        renames: &[(PathBuf, PathBuf)],
+        effects: &mut Vec<Effect>,
+    ) {
+        let moved: Vec<_> = self
+            .buffers
+            .iter_mut()
+            .filter_map(|(&id, open)| {
+                let path = open.path.as_deref()?;
+                let to = renames.iter().find_map(|(from, to)| {
+                    let rest = path.strip_prefix(from).ok()?;
+                    // Joining nothing would leave a slash at the end.
+                    Some(match rest.as_os_str().is_empty() {
+                        true => to.clone(),
+                        false => to.join(rest),
+                    })
+                })?;
+                // Set aside, so that none is taken for another's.
+                Some((id, open.path.take()?, to))
+            })
+            .collect();
+        for (id, from, to) in moved {
+            // The buffer of a file that was renamed over has lost its file.
+            let other = self.buffer_of(&to);
+            if let Some(other) = other {
+                self.kill_buffer(session, other, None, effects);
+            }
+            let Some(open) = self.buffers.get_mut(&id) else {
+                continue;
+            };
+            open.path = Some(from);
+            if other.is_some_and(|other| self.buffers.contains_key(&other)) {
+                let why = "has a buffer with changes, so none was moved there";
+                let text = format!("{} {why}", to.display());
+                effects.push(Effect::Message { session, text });
+                continue;
+            }
+            self.move_buffer(id, &to, None, effects);
+        }
     }
 
     /// The buffers visiting a file, or files in a directory.

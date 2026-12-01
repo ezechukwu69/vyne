@@ -59,15 +59,26 @@
             "(run-compilation! cx \"echo hello\" \"/tmp\")")
 
 (define (run-compilation! cx command directory)
-  (set! %compiled (list command directory))
+  (%compile! cx (list (setting 'compile-shell) "-c" command) command directory)
+  (set! %compiled (list command directory)))
+
+;; Runs a program given as its words, which no shell reads, showing a line for it.
+(define (%compile-program! cx program shown directory)
+  (%compile! cx program shown directory)
+  (set! %compiled (list shown directory program)))
+
+(set! %lens-program %compile-program!)
+
+(define (%compile! cx program shown directory)
   (set! %compile-at -1)
   (set-buffer-text! cx %compile-buffer
-                    (string-append "In " directory "\n$ " command "\n\n"))
+                    (string-append "In " directory "\n$ " shown "\n\n"))
   (start-process! cx
                   %compile-buffer
                   ;; Asks tools that colour only for a terminal to colour here too.
-                  (list "/usr/bin/env" "CLICOLOR_FORCE=1" "FORCE_COLOR=1"
-                        "CARGO_TERM_COLOR=always" (setting 'compile-shell) "-c" command)
+                  (append (list "/usr/bin/env" "CLICOLOR_FORCE=1" "FORCE_COLOR=1"
+                                "CARGO_TERM_COLOR=always")
+                          program)
                   directory
                   "compile"
                   #f)
@@ -111,9 +122,11 @@
   "Run the last compile command again, in the directory it was run in."
   "M-x r e c o m p i l e RET"
   (lambda (cx)
-    (if %compiled
-        (run-compilation! cx (car %compiled) (cadr %compiled))
-        (message! cx "Nothing has been compiled yet"))))
+    (cond
+      [(not %compiled) (message! cx "Nothing has been compiled yet")]
+      [(null? (cddr %compiled)) (run-compilation! cx (car %compiled) (cadr %compiled))]
+      [else
+       (%compile-program! cx (caddr %compiled) (car %compiled) (cadr %compiled))])))
 
 (define-command "kill-compilation" "processes"
   "End the command running in *compilation*, and everything it started."

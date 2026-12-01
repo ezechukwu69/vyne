@@ -416,6 +416,13 @@
          [(%dired-ready cx) (%dired-list! cx (buffer-name cx))])]
       [(equal? (car data) "listed")
        (%dired-listed! cx (list-ref data 1) (list-ref data 2) (list-ref data 3))]
+      ;; What the language servers were asked about may now be done.
+      [(equal? (car data) "asked")
+       (%dired-run! cx
+                    (string-append (list-ref data 2) (list-ref data 1))
+                    (list-ref data 3)
+                    (string->number (list-ref data 4))
+                    (%dired-cut (drop data 5) 3))]
       [(equal? (car data) "marked")
        (%dired-marked! cx
                        (list-ref data 1)
@@ -598,6 +605,16 @@
 (define (%dired-apply! cx done name number changes)
   ;; A change on disk meanwhile, ours included, must not replace the listing being
   ;; applied.
+  (%dired-listing! name #f)
+  ;; Servers are asked first, so that what imports a file can be put right.
+  (ask-servers-before-files! cx
+                             (if (null? (check-file-changes number changes))
+                                 (planned-file-changes number changes)
+                                 (list))
+                             "dired-revert"
+                             (%dired-question done name number changes)))
+
+(define (%dired-run! cx done name number changes)
   (%dired-listing! name #f)
   (define states (%dired-last-states name))
   (start-task! cx "file changes" "dired-revert"
@@ -938,6 +955,12 @@
             "number changes"
             "Return what stands in the way of changes to the files of a listing, as lists of a name, empty for the changes as a whole, and what is wrong. Each change is a list of move, copy, delete or create, a name, and the full path to move or copy to, which is empty for the other two. The name is in the listing, or for create is that of an empty file to make in the directory, or of a directory if it ends in /. Changes of one kind only can be made together. Nothing is changed."
             "(check-file-changes (car (list-directory \"/\")) (list (list \"delete\" \"no-such-name\" \"\")))")
+
+(%document! "planned-file-changes"
+            "files"
+            "listing changes"
+            "Return what apply-file-changes would do to files with these changes to the listing of a number, as take-file-changes returns what was done."
+            "(planned-file-changes (car (list-directory \"/\")) (list))")
 
 (%document! "apply-file-changes"
             "files"

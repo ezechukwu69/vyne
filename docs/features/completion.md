@@ -62,7 +62,10 @@ made, and typing the word does not move them.
 
 `vyne-core/src/snippet.rs` turns a snippet into its text and the places to stop at, in the order
 of their numbers with `$0` last, or the end of the text where there is no `$0`. A
-`CompletionItem` carries them as `stops`, and `completion-accept` selects the first. No variable is known, so each is what it
+`CompletionItem` carries them as `stops`, and `completion-accept` selects the first. A place
+is the ranges edited together: the one that says what it holds, then each that names it
+again, selected as one cursor each. Where it is named before it says what it holds, it
+starts out empty there. No variable is known, so each is what it
 holds by default; a choice is its first; a transformation is dropped. Further lines get
 the blanks of the line the candidate replaces on, unless the item says `asIs`. Tabs are
 left as they are.

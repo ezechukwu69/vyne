@@ -9,6 +9,7 @@ mod edit;
 mod features;
 mod hints;
 mod lens;
+mod operating;
 mod progress;
 mod pull;
 mod saving;
@@ -63,11 +64,13 @@ const WRONG: usize = 1000;
 const RELATED: usize = 5;
 /// The tag of a diagnostic of what nothing uses.
 const UNNECESSARY: u64 = 1;
+/// The tag of a diagnostic of what is not to be used any more.
+const DEPRECATED: u64 = 2;
 /// What is announced of the diagnostics taken, sent or asked for.
 fn diagnostics_taken() -> Value {
     json!({
         "relatedInformation": true,
-        "tagSupport": { "valueSet": [UNNECESSARY] },
+        "tagSupport": { "valueSet": [UNNECESSARY, DEPRECATED] },
         "markupMessageSupport": true,
     })
 }
@@ -200,6 +203,9 @@ struct Told {
     /// with, as are those it answered with.
     wrong: Vec<Value>,
     pull: pull::Pull,
+    /// The numbers it last gave of what the parts of the text are, with the name it
+    /// gave them, which its changes to them are asked for by.
+    colors: Option<(String, Vec<u32>)>,
     tokens: tokens::Due,
     hints: tokens::Due,
 }
@@ -379,8 +385,9 @@ struct Client {
     /// The requests for diagnostics it has yet to answer, each with the document
     /// and the number of the text.
     pulling: BTreeMap<u64, (BufferId, i64)>,
-    /// The requests for what the parts of a document are, in the same way.
-    coloring: BTreeMap<u64, (BufferId, i64)>,
+    /// The requests for what the parts of a document are, in the same way, each with
+    /// the answer it asked for changes to.
+    coloring: BTreeMap<u64, (BufferId, i64, Option<String>)>,
     /// Requests for hints, the same way.
     hinting: BTreeMap<u64, (BufferId, i64)>,
     /// The commands it says it runs.
@@ -506,6 +513,7 @@ impl Client {
             told.lenses = lens::Lenses::default();
             told.pull = pull::Pull::default();
             told.tokens = tokens::Due::default();
+            told.colors = None;
             told.hints = tokens::Due::default();
         }
         self.lensing.clear();
@@ -814,10 +822,11 @@ fn diagnostic(said: &Value, text: &Text, utf8: bool) -> Option<Diagnostic> {
         }
     }
     let tags = said["tags"].as_array();
-    let unused = tags.is_some_and(|tags| tags.iter().any(|tag| tag == UNNECESSARY));
+    let tagged = |one: u64| tags.is_some_and(|tags| tags.iter().any(|tag| *tag == one));
     Some(Diagnostic {
         range: start..end.max(start),
-        unused,
+        unused: tagged(UNNECESSARY),
+        deprecated: tagged(DEPRECATED),
         severity: match said["severity"].as_u64() {
             Some(2) => Severity::Warning,
             Some(3) => Severity::Information,
@@ -1048,6 +1057,7 @@ pub(crate) struct Servers {
     /// The completions asked of several servers at once.
     gathering: Vec<completion::Gathering>,
     saves: saving::Saves,
+    operations: operating::Operations,
 }
 
 impl Servers {
@@ -1065,6 +1075,7 @@ impl Servers {
             bridge: bridge::Bridge::default(),
             gathering: Vec::new(),
             saves: saving::Saves::default(),
+            operations: operating::Operations::default(),
         })
     }
 
@@ -1258,6 +1269,9 @@ impl Servers {
                 Vec::new()
             }
             DocumentJob::Edited { token, failed } => {
+                if let Some(out) = self.operation_edited(token, failed.as_deref()) {
+                    return vec![out];
+                }
                 self.last += 1;
                 let id = SHUTDOWN + self.last;
                 for client in &mut self.clients {
@@ -1291,6 +1305,13 @@ impl Servers {
                     clients.find_map(|client| client.run_lens(session, buffer, key, documents, id));
                 match run {
                     Some(lens::Ran::Done(out)) => out.into_iter().collect(),
+                    // The editor runs the command once the session is free.
+                    Some(lens::Ran::Run(told)) => vec![Out::Event(Event::TaskFinished {
+                        session,
+                        command: "run-code-lens".to_owned(),
+                        name: "code lens".to_owned(),
+                        result: Ok(told),
+                    })],
                     Some(lens::Ran::Show(found, utf8)) => {
                         self.place(found, utf8, move |places| Heard::Shown { session, places });
                         Vec::new()
@@ -1322,6 +1343,12 @@ impl Servers {
                 }
                 Vec::new()
             }
+            DocumentJob::FilesWillChange {
+                session,
+                changes,
+                command,
+                data,
+            } => self.files_will_change(session, &changes, command, data),
             DocumentJob::Restart { buffer } => {
                 let mut out = Vec::new();
                 for client in &mut self.clients {
@@ -1558,6 +1585,9 @@ impl Servers {
                 return Vec::new();
             }
         }
+        if let Some(out) = self.would_operate(index, id, message) {
+            return vec![out];
+        }
         if let Some(out) = self.would_save(index, id, message) {
             return vec![out];
         }
@@ -1593,8 +1623,8 @@ impl Servers {
             let said = client.hinted(buffer, number, message);
             return said.into_iter().collect();
         }
-        if let Some((buffer, number)) = client.coloring.remove(&id) {
-            let said = client.colored(buffer, number, message, &self.documents);
+        if let Some((buffer, number, previous)) = client.coloring.remove(&id) {
+            let said = client.colored(buffer, number, previous, message, &self.documents);
             return said.into_iter().collect();
         }
         if let Some((buffer, number)) = client.pulling.remove(&id) {
@@ -2094,7 +2124,8 @@ impl Servers {
             .iter()
             .filter_map(completion::Gathering::until);
         let all = each.flatten().chain(listing).chain(gathering);
-        all.chain(self.saves.until()).min()
+        let all = all.chain(self.saves.until());
+        all.chain(self.operations.until()).min()
     }
 
     pub(crate) fn tick(&mut self, now: Instant) -> Vec<Out> {
@@ -2114,6 +2145,7 @@ impl Servers {
         }
         out.extend(self.overdue_searches(now));
         out.extend(self.overdue_saves(now));
+        out.extend(self.overdue_operations(now));
         for client in &mut self.clients {
             if reached(client.retry) {
                 self.last += 1;

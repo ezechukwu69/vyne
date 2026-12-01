@@ -20,9 +20,9 @@ use gpui::{
     App, AssetSource, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent,
     MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
-    Task, TextRenderingMode, TextRun, TitlebarOptions, UTF16Selection, UnderlineStyle, Window,
-    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowOptions, font, point,
-    prelude::*, px, rgb, size,
+    StrikethroughStyle, Task, TextRenderingMode, TextRun, TitlebarOptions, UTF16Selection,
+    UnderlineStyle, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, font, point, prelude::*, px, rgb, size,
 };
 use vyne_client::connection::{Connection, Incoming};
 use vyne_client::icons::Icon;
@@ -558,7 +558,10 @@ fn text_run(len: usize, font: &Font, look: Look) -> TextRun {
             thickness: px(1.),
             wavy: false,
         }),
-        strikethrough: None,
+        strikethrough: look.strikethrough.then_some(StrikethroughStyle {
+            color: Some(color),
+            thickness: px(1.),
+        }),
     }
 }
 

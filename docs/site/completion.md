@@ -155,6 +155,9 @@ that typing replaces it. A snippet with no such place leaves the cursor where it
 inside the brackets of a call with no arguments, say. Its further lines are indented as
 far as the line you took it on.
 
+A place that the snippet writes more than once is selected everywhere at once, so
+what you type goes into each.
+
 Where a snippet has places to go to after the first, `TAB` selects the next and `M-TAB`
 the one before. At the last place, which is where the snippet says to end up or else
 the end of its text, the snippet is done with and `TAB` does what it did before. Moving
@@ -169,8 +172,9 @@ The keys are in a keymap called `snippet`:
 
 ## What does not work yet
 
-- Places of a snippet that repeat a name are not edited together: only the first of
-  them is gone to.
+- A place named before the snippet says what it holds starts out empty there, and
+  fills as you type.
+- A place within another that is repeated is edited only where it is written first.
 - A snippet taken within another takes its place: the places of the outer one are not
   returned to.
 - Documentation is not shown beside the list, only under it.

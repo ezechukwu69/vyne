@@ -149,6 +149,21 @@ impl Server {
                         request,
                         answer: Answer::Failed("no language server is running".to_owned()),
                     }),
+                    // With no server here, what waits on them goes on at once.
+                    DocumentJob::FilesWillChange {
+                        session,
+                        command,
+                        data,
+                        ..
+                    } => {
+                        let said = ["asked".to_owned(), String::new()];
+                        self.send(Event::TaskFinished {
+                            session,
+                            command,
+                            name: "language servers".to_owned(),
+                            result: Ok(said.into_iter().chain(data).collect()),
+                        });
+                    }
                     other => self.asked.push(Effect::Document(Box::new(other))),
                 },
                 other => self.asked.push(other),

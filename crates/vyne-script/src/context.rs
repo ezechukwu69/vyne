@@ -1345,16 +1345,34 @@ impl Context {
     }
 
     pub(crate) fn tell_servers_of_files(self, changes: Vec<Vec<String>>) -> Result<(), String> {
+        let changes = Self::file_changes(changes)?;
+        match changes.is_empty() {
+            true => Ok(()),
+            false => self.act(Action::FilesChanged(changes)),
+        }
+    }
+
+    pub(crate) fn ask_servers_before_files(
+        self,
+        changes: Vec<Vec<String>>,
+        command: String,
+        data: Vec<String>,
+    ) -> Result<(), String> {
+        let changes = Self::file_changes(changes)?;
+        self.act(Action::FilesChanging {
+            changes,
+            command,
+            data,
+        })
+    }
+
+    fn file_changes(changes: Vec<Vec<String>>) -> Result<Vec<vyne_core::FileChange>, String> {
         let path = |said: &String| (!said.is_empty()).then(|| PathBuf::from(said));
         let changes = changes.iter().map(|change| match change.as_slice() {
             [was, is] => Ok((path(was), path(is))),
             _ => Err("a change is a list of the path that was and the path that is".to_owned()),
         });
-        let changes: Vec<_> = changes.collect::<Result<_, _>>()?;
-        match changes.is_empty() {
-            true => Ok(()),
-            false => self.act(Action::FilesChanged(changes)),
-        }
+        changes.collect()
     }
 
     pub(crate) fn restart_language_servers(self) -> Result<(), String> {

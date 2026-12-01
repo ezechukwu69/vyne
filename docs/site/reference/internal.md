@@ -332,7 +332,7 @@ Example:
 (%back name colour attribute ...)
 ```
 
-Return a theme's face that gives a background colour, with any of "bold", "italic" and "underline".
+Return a theme's face that gives a background colour, with any of "bold", "italic", "underline" and "strikethrough".
 
 Example:
 
@@ -1469,7 +1469,7 @@ Example:
 (%fore name colour attribute ...)
 ```
 
-Return a theme's face that gives a foreground colour, with any of "bold", "italic" and "underline".
+Return a theme's face that gives a foreground colour, with any of "bold", "italic", "underline" and "strikethrough".
 
 Example:
 

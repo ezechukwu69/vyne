@@ -79,6 +79,11 @@ added or removed.
 Names can be swapped or passed round in a circle. To move a file to another directory,
 use `R`.
 
+A buffer of a file you rename or move goes with it, with whatever it holds, and so do
+those of the files in a directory you rename. [Language servers that ask
+to](language-servers.md#making-renaming-and-deleting-files) may first change what imports
+the file.
+
 ## As a tree
 
 [The explorer](explorer.md) shows a folder as a tree in a panel instead, and the setting

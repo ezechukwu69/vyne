@@ -1,5 +1,6 @@
 //! What a server says each part of a document is, which it is then coloured by.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -46,7 +47,9 @@ const KINDS: [(&str, &str); 23] = [
 ];
 
 /// What may further be said of a token, as far as it changes what it is drawn as.
-const MODIFIERS: [&str; 3] = ["readonly", "defaultLibrary", "documentation"];
+const MODIFIERS: [&str; 4] = ["readonly", "defaultLibrary", "documentation", DEPRECATED];
+/// The modifier of what is not to be used any more, and the face over it.
+const DEPRECATED: &str = "deprecated";
 
 /// What a token of a kind is drawn as, given what is further said of it.
 fn modified(kind: &'static str, said: impl Fn(&str) -> bool) -> &'static str {
@@ -73,7 +76,7 @@ fn modified(kind: &'static str, said: impl Fn(&str) -> bool) -> &'static str {
 /// What a client announces it takes.
 pub(super) fn announce() -> Value {
     json!({
-        "requests": { "full": true },
+        "requests": { "full": { "delta": true } },
         "tokenTypes": KINDS.map(|(kind, _)| kind),
         "tokenModifiers": MODIFIERS,
         "formats": ["relative"],
@@ -109,8 +112,6 @@ pub(super) fn overtaken(message: &Value) -> bool {
 impl Client {
     /// Asks about the documents whose time has come, numbering the requests from
     /// `last`.
-    // shortcut: the whole document is asked about each time; ask for the changes
-    // since the last answer once a large file is found slow.
     pub(super) fn ask_tokens(
         &mut self,
         now: Instant,
@@ -119,6 +120,7 @@ impl Client {
     ) {
         let full = &self.offers["semanticTokensProvider"]["full"];
         let offered = full.is_object() || *full == true;
+        let delta = full["delta"] == true;
         for (&buffer, told) in &mut self.documents {
             if told.tokens.0.is_none_or(|due| due > now) {
                 continue;
@@ -130,21 +132,30 @@ impl Client {
             let Some(path) = path(buffer) else {
                 continue;
             };
-            let params = json!({ "textDocument": { "uri": text::uri(&path) } });
+            let mut params = json!({ "textDocument": { "uri": text::uri(&path) } });
+            // Only what changed since the last answer, where the server can say that.
+            let previous = told.colors.as_ref().filter(|_| delta);
+            let previous = previous.map(|(id, _)| id.clone());
+            let mut method = "textDocument/semanticTokens/full".to_owned();
+            if let Some(previous) = &previous {
+                params["previousResultId"] = json!(previous);
+                method += "/delta";
+            }
             *last += 1;
             let id = SHUTDOWN + *last;
-            let method = "textDocument/semanticTokens/full";
             link.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-            self.coloring.insert(id, (buffer, told.number));
+            self.coloring.insert(id, (buffer, told.number, previous));
         }
     }
 
     /// Takes a server's answer about the document of a buffer, in the text of a
-    /// number. One of a text since changed is dropped, as another is due.
+    /// number, asked as changes to the answer `previous` if that was given. One of a
+    /// text since changed is not shown, as another is due.
     pub(super) fn colored(
         &mut self,
         buffer: BufferId,
         number: i64,
+        previous: Option<String>,
         message: &Value,
         documents: &BTreeMap<BufferId, Document>,
     ) -> Option<Out> {
@@ -152,24 +163,82 @@ impl Client {
             self.documents.get_mut(&buffer)?.tokens.again();
             return None;
         }
-        let told = self.documents.get(&buffer)?;
+        // What the server holds now is what its next changes are worked out from,
+        // whether or not the text it is about is still the latest.
+        let told = self.documents.get_mut(&buffer)?;
+        let kept = told.colors.take();
+        let result = &message["result"];
+        let data = match (result["data"].as_array(), &previous) {
+            (Some(data), _) => numbers(data),
+            (None, Some(previous)) => kept
+                .filter(|(id, _)| id == previous)
+                .and_then(|(_, data)| changed(data, &result["edits"])),
+            (None, None) => None,
+        };
+        let Some(data) = data else {
+            // Changes that cannot be made sense of are replaced by the whole.
+            if previous.is_some() {
+                told.tokens.soon();
+            }
+            return None;
+        };
+        if let Some(id) = result["resultId"].as_str()
+            && data.len() <= TOKENS * 5
+        {
+            told.colors = Some((id.to_owned(), data.clone()));
+        }
         let (_, version, about) = told.texts.back().filter(|(sent, ..)| *sent == number)?;
         documents.get(&buffer)?;
-        let data = message["result"]["data"].as_array()?;
         let legend = &self.offers["semanticTokensProvider"]["legend"];
         let utf8 = self.abilities.is_some_and(|all| all.utf8);
         Some(Out::Event(Event::SemanticTokens {
             buffer,
             server: self.server.name.clone(),
             version: *version,
-            tokens: read(data, legend, about, utf8),
+            tokens: read(&data, legend, about, utf8),
         }))
     }
 }
 
+fn numbers(data: &[Value]) -> Option<Vec<u32>> {
+    let number = |one: &Value| u32::try_from(one.as_u64()?).ok();
+    data.iter().map(number).collect()
+}
+
+/// The numbers of an answer with the changes of the next one made, each given by
+/// where it begins in the old ones, how many it takes away and what it puts there.
+/// None if they do not fit.
+fn changed(mut data: Vec<u32>, edits: &Value) -> Option<Vec<u32>> {
+    let mut edits = edits
+        .as_array()?
+        .iter()
+        .map(|edit| {
+            let number = |name: &str| usize::try_from(edit[name].as_u64()?).ok();
+            let start = number("start")?;
+            let end = start.checked_add(number("deleteCount")?)?;
+            let new = match edit["data"].as_array() {
+                Some(new) => numbers(new)?,
+                None => Vec::new(),
+            };
+            Some((start, end, new))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    // The last first, so that each is where it says.
+    edits.sort_by_key(|&(start, end, _)| Reverse((start, end)));
+    let mut free = data.len();
+    for (start, end, new) in edits {
+        if end > free {
+            return None;
+        }
+        data.splice(start..end, new);
+        free = start;
+    }
+    Some(data)
+}
+
 /// The tokens of an answer: five numbers each, the line and the character counted
 /// from the token before, then the length, the kind and what else is said of it.
-fn read(data: &[Value], legend: &Value, about: &Text, utf8: bool) -> Vec<Token> {
+fn read(data: &[u32], legend: &Value, about: &Text, utf8: bool) -> Vec<Token> {
     let (mut line, mut character) = (0usize, 0usize);
     let numbers = data
         .as_chunks::<5>()
@@ -177,7 +246,7 @@ fn read(data: &[Value], legend: &Value, about: &Text, utf8: bool) -> Vec<Token> 
         .iter()
         .take(TOKENS)
         .map_while(|five| {
-            let number = |at: usize| usize::try_from(five[at].as_u64()?).ok();
+            let number = |at: usize| usize::try_from(five[at]).ok();
             let down = number(0)?;
             if down > 0 {
                 (line, character) = (line.checked_add(down)?, 0);
@@ -191,16 +260,22 @@ fn read(data: &[Value], legend: &Value, about: &Text, utf8: bool) -> Vec<Token> 
         let named = legend["tokenTypes"][kind].as_str()?;
         let (_, kind) = KINDS.iter().find(|(known, _)| *known == named)?;
         // A bit for each modifier of the legend, in its order.
-        let kind = modified(kind, |name| {
+        let said = |name: &str| {
             let mut all = modifiers.into_iter().flatten().take(usize::BITS as usize);
             all.position(|one| *one == name)
                 .is_some_and(|at| bits & (1 << at) != 0)
-        });
+        };
+        let kind = modified(kind, said);
         let start = about.offset_at(line, start, utf8);
         let range = start..about.offset_at(line, end, utf8).max(start);
-        Some(Token { range, kind })
+        // After the token itself, so that it is drawn over it.
+        let struck = said(DEPRECATED).then(|| Token {
+            range: range.clone(),
+            kind: DEPRECATED,
+        });
+        Some([Some(Token { range, kind }), struck])
     });
-    tokens.collect()
+    tokens.flatten().flatten().collect()
 }
 
 #[cfg(test)]
@@ -208,14 +283,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn changes_to_tokens_are_made_where_they_say_or_not_at_all() {
+        let edits = json!([
+            { "start": 1, "deleteCount": 1, "data": [7, 7] },
+            { "start": 3, "deleteCount": 1 },
+        ]);
+        assert_eq!(changed(vec![1, 2, 3, 4], &edits), Some(vec![1, 7, 7, 3]));
+        let past = json!([{ "start": 3, "deleteCount": 2 }]);
+        assert_eq!(changed(vec![1, 2, 3, 4], &past), None);
+        let across = json!([
+            { "start": 0, "deleteCount": 2 },
+            { "start": 1, "deleteCount": 1 },
+        ]);
+        assert_eq!(changed(vec![1, 2, 3, 4], &across), None);
+    }
+
+    #[test]
     fn tokens_are_counted_from_the_one_before() {
         let about = Text::from("fn é() {}\n  one");
         let legend = json!({
             "tokenTypes": ["keyword", "unheard-of", "function"],
-            "tokenModifiers": ["static", "defaultLibrary"],
+            "tokenModifiers": ["static", "defaultLibrary", "deprecated"],
         });
-        let data = [0, 0, 2, 0, 0, 0, 3, 1, 2, 1, 1, 2, 3, 1, 0, 0, 0, 3, 2, 2];
-        let data: Vec<Value> = data.iter().map(|&number| json!(number)).collect();
+        let data = [0, 0, 2, 0, 4, 0, 3, 1, 2, 1, 1, 2, 3, 1, 0, 0, 0, 3, 2, 2];
         let found = read(&data, &legend, &about, false);
         let found: Vec<_> = found
             .iter()
@@ -225,6 +315,7 @@ mod tests {
             found,
             [
                 (0..2, "keyword"),
+                (0..2, "deprecated"),
                 (3..5, "function"),
                 (13..16, "function.builtin")
             ]

@@ -399,7 +399,7 @@ fn setting(name: &str, value: SteelVal) -> Result<Setting, String> {
 
 /// A theme from faces written as lists: a name, then `"foreground"` or
 /// `"background"` each followed by a colour, `"weight"` followed by a number, and any
-/// of `"bold"`, `"italic"` and `"underline"`.
+/// of `"bold"`, `"italic"`, `"underline"` and `"strikethrough"`.
 fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Theme, String> {
     named("theme", &name)?;
     let dark = match appearance {
@@ -440,6 +440,7 @@ fn face(name: &str, parts: Vec<String>) -> Result<Face, String> {
             "bold" => face.bold = true,
             "italic" => face.italic = true,
             "underline" => face.underline = true,
+            "strikethrough" => face.strikethrough = true,
             "weight" => face.weight = Some(weight(name, parts.next())?),
             other => return Err(format!("face {name} cannot have \"{other}\"")),
         }

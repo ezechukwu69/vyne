@@ -100,6 +100,20 @@ Example:
 (ask-language-server-question! cx)
 ```
 
+## `ask-servers-before-files!`
+
+```scheme
+(ask-servers-before-files! cx changes command data)
+```
+
+After the command ends, ask a language server that asks to be asked what it would change before files are renamed or deleted, such as the lines that import them, and make that. Then, or at once where none does, and in two seconds at most where one does not answer, run the command. Its command-data is "asked", what to say of the server's changes, which is empty or a clause beginning with a semicolon, and then data. Changes are as for tell-servers-of-files!, and nothing is done to any file by this.
+
+Example:
+
+```scheme
+(ask-servers-before-files! cx (list (list "/tmp/a.rs" "/tmp/b.rs")) "beginning-of-buffer" (list))
+```
+
 ## `buffer-language-servers`
 
 ```scheme
@@ -331,7 +345,7 @@ Example:
 (tell-servers-of-files! cx changes)
 ```
 
-After the command ends, tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.
+After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.
 
 Example:
 

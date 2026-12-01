@@ -100,10 +100,11 @@ fn the_themes_are_the_colours_of_the_design() {
     ] {
         let mut theme = chosen(&server, setting);
         assert_eq!((theme.name.as_str(), theme.dark), (name, dark));
-        // These give no colour: they are the weight and slant of what Markdown marks.
-        theme
-            .faces
-            .retain(|name, _| !name.starts_with("markdown-") && name != "terminal-bold");
+        // These give no colour: they are the weight and slant of what Markdown marks,
+        // and the line through what is deprecated.
+        theme.faces.retain(|name, _| {
+            !name.starts_with("markdown-") && name != "terminal-bold" && name != "deprecated"
+        });
         let ours: BTreeMap<&str, u32> = theme
             .faces
             .iter()
@@ -256,9 +257,14 @@ fn a_script_can_define_themes_and_change_settings() {
         italic: true,
         ..Face::default()
     };
+    let struck = Face {
+        strikethrough: true,
+        ..Face::default()
+    };
     assert_eq!(
         theme.faces,
         BTreeMap::from([
+            ("deprecated".to_owned(), struck),
             ("text".to_owned(), text),
             ("bg".to_owned(), bg),
             ("markdown-emphasis".to_owned(), emphasis),
@@ -283,7 +289,7 @@ fn a_script_can_define_themes_and_change_settings() {
     s.eval(r#"(define-theme "mine" "dark" (list))"#).unwrap();
     let theme = chosen(&s, LIGHT_THEME);
     let mut given = theme.faces.keys();
-    assert!(theme.dark && given.all(|name| name.starts_with("markdown-")));
+    assert!(theme.dark && given.all(|name| name.starts_with("markdown-") || name == "deprecated"));
 }
 
 #[test]

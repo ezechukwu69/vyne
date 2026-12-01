@@ -534,6 +534,18 @@
   (append (list (if refused "refused" "changed") done) (%dired-flat outcomes)))
 
 (define (%explorer-apply! cx done listing changes)
+  (if (string? listing)
+      (%explorer-run! cx done listing changes)
+      ;; Servers are asked first, so that what imports a file can be put right.
+      (ask-servers-before-files!
+       cx
+       (if (null? (check-file-changes listing changes))
+           (planned-file-changes listing changes)
+           (list))
+       "explorer-revert"
+       (append (list done (number->string listing)) (%dired-flat changes)))))
+
+(define (%explorer-run! cx done listing changes)
   (start-task! cx "file changes" "explorer-revert"
                (lambda () (%explorer-applied done listing changes))))
 
@@ -701,6 +713,11 @@
                (%explorer-redraw! cx)])]
       [(equal? (car data) "listed") (%explorer-listed! cx (%dired-cut (cdr data) 4))]
       [(equal? (car data) "marked") (%explorer-marked! cx (%dired-cut (cdr data) 3))]
+      [(equal? (car data) "asked")
+       (%explorer-run! cx
+                       (string-append (list-ref data 2) (list-ref data 1))
+                       (string->number (list-ref data 3))
+                       (%dired-cut (drop data 4) 3))]
       [else (%explorer-changed! cx data)])))
 
 ;;; What changes the explorer by itself.

@@ -210,6 +210,9 @@
        (starts-with? (buffer-substring cx (line-start cx line) (line-end cx line)) "▾ ")
        line))
 
+;; Runs a program a lens names. Given by compile.scm, which is loaded after this.
+(define %lens-program #f)
+
 (define-command "run-code-lens" "languages"
   "Run what the language server offers on the cursor's line, such as listing where something is used, choosing if there are several."
   "C-c c l"
@@ -219,6 +222,9 @@
     (cond
       [(and (pair? data) (equal? (car data) "places"))
        (%choose-place cx "run-code-lens" data "No places found")]
+      ;; A lens that runs a program: the directory, the line shown, and its words.
+      [(and (pair? data) (equal? (car data) "run"))
+       (%lens-program cx (cdr (cddr data)) (caddr data) (cadr data))]
       ;; A click on a diff's heading comes as one on what is offered beside a line.
       [(%clicked-heading cx data) => (lambda (line) (%toggle-diff-section cx line))]
       [(hash-try-get %line-clicks (buffer-name cx)) => (lambda (click) (click cx data))]

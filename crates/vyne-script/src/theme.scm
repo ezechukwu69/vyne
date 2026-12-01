@@ -4,7 +4,7 @@
 (%document! "define-theme"
             "style"
             "name appearance faces"
-            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and \"weight\" followed by a number from \"100\" to \"900\", and any of \"bold\", \"italic\" and \"underline\". The settings theme-light and theme-dark choose the themes used."
+            "Define a theme for a \"light\" or \"dark\" appearance, or replace the one of its name. Each face is a list: its name, then \"foreground\" or \"background\" each followed by a colour written #rrggbb, and \"weight\" followed by a number from \"100\" to \"900\", and any of \"bold\", \"italic\", \"underline\" and \"strikethrough\". The settings theme-light and theme-dark choose the themes used."
             "(define-theme 'plain 'dark\n  (list (list 'text 'foreground \"#ffffff\")\n        (list 'bg 'background \"#000000\")))")
 
 ;; By name, the appearance and the faces of each theme as it was declared.
@@ -466,6 +466,8 @@
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
 (define-face 'markdown-emphasis 'italic)
+;; What a language server says is not to be used any more.
+(define-face 'deprecated 'strikethrough)
 
 (document-setting! 'theme-light
                    "The theme used when the system's appearance is light.")

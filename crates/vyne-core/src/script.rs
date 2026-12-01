@@ -285,6 +285,14 @@ pub enum Action {
     },
     /// Tell the language servers what was done to files.
     FilesChanged(Vec<FileChange>),
+    /// Ask the language servers what they would change before this is done to files,
+    /// make that, and then run the command, with the data after two strings of the
+    /// asking's own: see [`crate::DocumentJob::FilesWillChange`].
+    FilesChanging {
+        changes: Vec<FileChange>,
+        command: String,
+        data: Vec<String>,
+    },
     /// Stop the language servers of the buffer, and start them again.
     RestartServers,
     /// Ask for the signature of what is being called at the cursor, and show it.

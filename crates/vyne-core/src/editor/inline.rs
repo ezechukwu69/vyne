@@ -146,6 +146,7 @@ mod tests {
             source: String::new(),
             code: String::new(),
             unused: false,
+            deprecated: false,
         };
         editor.languages.pretend(id, buffer, vec![said]);
         let buffer = &mut editor.buffers.get_mut(&id).expect("it is shown").buffer;
@@ -177,6 +178,7 @@ mod tests {
             source: String::new(),
             code: String::new(),
             unused: false,
+            deprecated: false,
         };
         editor.languages.pretend(id, buffer, vec![said]);
         // The cursor at a place, and the lines then first shown and the rows under it.

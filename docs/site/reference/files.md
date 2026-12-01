@@ -142,6 +142,20 @@ Example:
 (open-file! cx "/etc/hosts")
 ```
 
+## `planned-file-changes`
+
+```scheme
+(planned-file-changes listing changes)
+```
+
+Return what apply-file-changes would do to files with these changes to the listing of a number, as take-file-changes returns what was done.
+
+Example:
+
+```scheme
+(planned-file-changes (car (list-directory "/")) (list))
+```
+
 ## `recover!`
 
 ```scheme

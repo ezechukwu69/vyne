@@ -959,13 +959,13 @@
 (%document! "%fore"
             "internal"
             "name colour attribute ..."
-            "Return a theme's face that gives a foreground colour, with any of \"bold\", \"italic\" and \"underline\"."
+            "Return a theme's face that gives a foreground colour, with any of \"bold\", \"italic\", \"underline\" and \"strikethrough\"."
             "(%fore \"text\" \"#ffffff\" \"bold\")")
 
 (%document! "%back"
             "internal"
             "name colour attribute ..."
-            "Return a theme's face that gives a background colour, with any of \"bold\", \"italic\" and \"underline\"."
+            "Return a theme's face that gives a background colour, with any of \"bold\", \"italic\", \"underline\" and \"strikethrough\"."
             "(%back \"bg\" \"#000000\")")
 
 (%document! "%built-in"

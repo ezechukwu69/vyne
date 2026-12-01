@@ -1,6 +1,7 @@
 //! Code lenses: what a server offers beside a line, and running one.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -25,11 +26,15 @@ const SHOWING: [&str; 2] = [
     "rust-analyzer.showReferences",
     "editor.action.showReferences",
 ];
+/// The command of the lenses that run a program, which is the client's to start.
+const RUN: &str = "rust-analyzer.runSingle";
 
 /// What came of running a lens.
 pub(super) enum Ran {
     /// It was asked of the server, or there is something to say.
     Done(Option<Out>),
+    /// A program is to be run: this is what the command that runs it is given.
+    Run(Vec<String>),
     /// These places are to be shown, their positions in UTF-8 if so said.
     Show(Vec<ask::Found>, bool),
 }
@@ -37,7 +42,72 @@ pub(super) enum Ran {
 /// What a client announces to `rust-analyzer` of the commands it carries out: it
 /// offers a lens only to one that names its command.
 pub(super) fn announce() -> Value {
-    json!({ "commands": { "commands": SHOWING } })
+    let carried: Vec<_> = SHOWING.into_iter().chain([RUN]).collect();
+    json!({ "commands": { "commands": carried } })
+}
+
+/// What running what `rust-analyzer` says takes: that it is a run, the directory,
+/// the command line to show, and the words to start, those that set its environment
+/// first. None if it cannot be read.
+fn runnable(said: &Value, root: &Path) -> Option<Vec<String>> {
+    let args = &said["args"];
+    let words = |name: &str| match &args[name] {
+        Value::Null => Some(Vec::new()),
+        all => {
+            let all = all.as_array()?.iter();
+            all.map(|one| one.as_str().map(str::to_owned)).collect()
+        }
+    };
+    let program: Vec<String> = match said["kind"].as_str()? {
+        "cargo" => {
+            let cargo = args["overrideCargo"].as_str().unwrap_or("cargo");
+            let mut program = vec![cargo.to_owned()];
+            program.extend(words("cargoArgs")?);
+            program.extend(words("cargoExtraArgs")?);
+            let rest = words("executableArgs")?;
+            if !rest.is_empty() {
+                program.push("--".to_owned());
+                program.extend(rest);
+            }
+            program
+        }
+        "shell" => {
+            let mut program = vec![args["program"].as_str()?.to_owned()];
+            program.extend(words("args")?);
+            program
+        }
+        _ => return None,
+    };
+    // `env` takes a first word with `=` in it to set a variable.
+    if program[0].contains('=') {
+        return None;
+    }
+    let (mut run, mut shown) = (Vec::new(), Vec::new());
+    for (name, value) in args["environment"].as_object().into_iter().flatten() {
+        let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if name.is_empty() || !name.chars().all(named) {
+            return None;
+        }
+        let value = value.as_str()?;
+        run.push(format!("{name}={value}"));
+        shown.push(format!("{name}={}", quoted(value)));
+    }
+    shown.extend(program.iter().map(|word| quoted(word)));
+    run.extend(program);
+    let directory = args["cwd"].as_str().or(args["workspaceRoot"].as_str());
+    let directory = directory.map_or_else(|| root.display().to_string(), str::to_owned);
+    let mut told = vec!["run".to_owned(), directory, shown.join(" ")];
+    told.extend(run);
+    Some(told)
+}
+
+/// A word as a shell reads it back, since the line shown can be run again by one.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:,+@%=".contains(c);
+    match !word.is_empty() && word.chars().all(plain) {
+        true => word.to_owned(),
+        false => format!("'{}'", word.replace('\'', "'\\''")),
+    }
 }
 
 /// What a server offers for a document, in the text of one number.
@@ -248,6 +318,11 @@ impl Client {
                 let utf8 = self.abilities.is_some_and(|abilities| abilities.utf8);
                 let places = ask::found(&command["arguments"][2]);
                 return Some(Ran::Show(places, utf8));
+            }
+            if named == RUN
+                && let Some(told) = runnable(&command["arguments"][0], &self.root)
+            {
+                return Some(Ran::Run(told));
             }
             let name = &self.server.name;
             return Some(Ran::Done(Some(Out::Say(format!(

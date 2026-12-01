@@ -147,6 +147,7 @@ fn messages() -> Vec<ServerMessage> {
         italic: true,
         weight: Some(300),
         underline: true,
+        strikethrough: true,
     };
     let theme = Theme {
         name: "mine".into(),

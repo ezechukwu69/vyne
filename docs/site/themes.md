@@ -8,7 +8,7 @@ shows text only.
 
 A theme names faces. Each face is a list: its name, then `"foreground"` or
 `"background"` with a colour, [`"weight"`](#weights) with a number, and any of `"bold"`,
-`"italic"` and `"underline"`.
+`"italic"`, `"underline"` and `"strikethrough"`.
 
 ```scheme
 (define-theme 'midnight 'dark

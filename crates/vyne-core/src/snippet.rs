@@ -10,16 +10,19 @@ use std::str::Chars;
 const DEPTH: usize = 8;
 
 /// What a snippet puts in the text, of at most `most` bytes, and the places to stop
-/// at, each with what it holds, in the order they are gone to. The last is where to
-/// end up: the one the snippet names, or else the end of it, where there are others
-/// to fill in first. Lines after the first begin with `indent`.
-// shortcut: a place named again is filled in once and not kept the same as the
-// first, and tabs stay tabs: mirror the places in the core when that is wanted.
+/// at, in the order they are gone to. A place is the ranges that are edited
+/// together: first the one that says what it holds, then each that names it again.
+/// The last place is where to end up: the one the snippet names, or else the end of
+/// it, where there are others to fill in first. Lines after the first begin with
+/// `indent`.
+// shortcut: a place named before it says what it holds starts out empty there, and
+// a place within one that is named again is edited only where it is written first.
+// Tabs stay tabs.
 pub fn expand_snippet(
     source: &str,
     indent: &str,
     most: usize,
-) -> Option<(String, Vec<Range<usize>>)> {
+) -> Option<(String, Vec<Vec<Range<usize>>>)> {
     let source = source.replace("\r\n", "\n");
     let mut reader = Reader {
         rest: source.chars().peekable(),
@@ -31,10 +34,22 @@ pub fn expand_snippet(
     };
     reader.body(false, 0)?;
     // Nought is where to end up, once the others have been gone to.
-    let end = reader.stops.remove(&0);
-    let mut stops: Vec<Range<usize>> = reader.stops.into_values().collect();
+    let mut end = reader.stops.remove(&0);
+    if let Some(end) = &mut end {
+        end.truncate(1);
+    }
+    let mut stops: Vec<Vec<Range<usize>>> = reader.stops.into_values().collect();
+    for place in &mut stops {
+        let first = place[0].clone();
+        let mut at = 0;
+        // What lies within the first goes with it.
+        place.retain(|one| {
+            at += 1;
+            at == 1 || one.start < first.start || one.end > first.end
+        });
+    }
     let after = reader.out.len()..reader.out.len();
-    let end = end.or_else(|| (!stops.is_empty()).then_some(after));
+    let end = end.or_else(|| (!stops.is_empty()).then(|| vec![after]));
     stops.extend(end);
     stops.dedup();
     Some((reader.out, stops))
@@ -45,8 +60,8 @@ struct Reader<'a> {
     indent: &'a str,
     most: usize,
     out: String,
-    /// Where each place first is, by its number.
-    stops: BTreeMap<u32, Range<usize>>,
+    /// Where each place is, by its number.
+    stops: BTreeMap<u32, Vec<Range<usize>>>,
     /// What each place holds, to be put where it is named again.
     held: BTreeMap<u32, String>,
 }
@@ -112,20 +127,12 @@ impl Reader<'_> {
                 }
                 let start = self.out.len();
                 self.body(true, depth + 1)?;
-                if let Some(number) = number {
-                    let held = self.out[start..].to_owned();
-                    self.held.entry(number).or_insert(held);
-                    self.stops.entry(number).or_insert(start..self.out.len());
-                }
+                self.holds(number, start);
             }
             Some('|') => {
                 let start = self.out.len();
                 self.choice();
-                if let Some(number) = number {
-                    let held = self.out[start..].to_owned();
-                    self.held.entry(number).or_insert(held);
-                    self.stops.entry(number).or_insert(start..self.out.len());
-                }
+                self.holds(number, start);
             }
             // A change made to what a variable holds, which here is nothing.
             Some('/') => {
@@ -137,6 +144,22 @@ impl Reader<'_> {
         Some(())
     }
 
+    /// A place that says what it holds: what has been put in since `start`.
+    fn holds(&mut self, number: Option<u32>, start: usize) {
+        let Some(number) = number else {
+            return;
+        };
+        let places = self.stops.entry(number).or_default();
+        let range = start..self.out.len();
+        match self.held.contains_key(&number) {
+            true => places.push(range),
+            false => {
+                places.insert(0, range);
+                self.held.insert(number, self.out[start..].to_owned());
+            }
+        }
+    }
+
     /// A place named without saying what it holds.
     fn again(&mut self, number: Option<u32>) {
         let Some(number) = number else {
@@ -146,7 +169,8 @@ impl Reader<'_> {
         if let Some(held) = self.held.get(&number) {
             self.out.push_str(held);
         }
-        self.stops.entry(number).or_insert(start..self.out.len());
+        let range = start..self.out.len();
+        self.stops.entry(number).or_default().push(range);
     }
 
     /// Puts in the first of several choices, and passes the others.
@@ -192,21 +216,26 @@ mod tests {
     use super::*;
 
     #[test]
+    // One range in a list is what is meant: a place of one.
+    #[allow(clippy::single_range_in_vec_init)]
     fn a_snippet_is_its_text_and_the_places_to_stop() {
         let read = |source: &str| {
             let (text, stops) = expand_snippet(source, "  ", 100).unwrap();
-            let first = stops.first().cloned();
+            let first = stops.first().map(|place| place[0].clone());
             let selected = first.map(|stop| (stop.start, text[stop].to_owned()));
             (text, selected)
         };
         let places = |source: &str| expand_snippet(source, "", 100).unwrap().1;
-        assert_eq!(places("f(${2:b}, ${1:a})$0;"), [5..6, 2..3, 7..7]);
+        assert_eq!(
+            places("f(${2:b}, ${1:a})$0;"),
+            [vec![5..6], vec![2..3], vec![7..7]]
+        );
         // Without an end of its own, a snippet ends after all of it.
-        assert_eq!(places("${1:a};"), [0..1, 2..2]);
-        // One range in a list is what is meant.
-        #[allow(clippy::single_range_in_vec_init)]
-        let ends = [2..2];
-        assert_eq!(places("f $1"), ends);
+        assert_eq!(places("${1:a};"), [vec![0..1], vec![2..2]]);
+        // A place named again is each of the ranges it is written at.
+        assert_eq!(places("${1:a} = $1;"), [vec![0..1, 4..5], vec![6..6]]);
+        assert_eq!(places("$1 = ${1:x}$0$0"), [vec![3..4, 0..0], vec![4..4]]);
+        assert_eq!(places("f $1"), [vec![2..2]]);
         let stop = |at, held: &str| Some((at, held.to_owned()));
         assert_eq!(read("f()"), ("f()".into(), None));
         assert_eq!(read("f($0)"), ("f()".into(), stop(2, "")));

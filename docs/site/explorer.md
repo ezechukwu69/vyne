@@ -81,6 +81,10 @@ in the window beside, and the explorer stays.
 it with `/` to put the file into that folder under its own name. A file cannot be moved
 to another disk with `m`.
 
+A buffer of a file you rename or move goes with it, and [language servers that ask
+to](language-servers.md#making-renaming-and-deleting-files) may first change what imports
+it.
+
 ## Staying up to date
 
 While the explorer is on screen, files added to an open folder, removed from it or

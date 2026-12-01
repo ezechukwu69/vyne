@@ -3345,6 +3345,7 @@ impl Editor {
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
         // Minor modes of other buffers, and keys to be taken next.
         let (mut modes_of, mut feed) = (Vec::new(), Vec::new());
+        let mut renamed = Vec::new();
         // Whether the buffer is to be saved after what runs before saving.
         let mut save_later = None;
         let mut refused = false;
@@ -3471,7 +3472,25 @@ impl Editor {
                     continue;
                 }
                 Action::FilesChanged(changes) => {
+                    let both = changes
+                        .iter()
+                        .filter_map(|(was, is)| was.clone().zip(is.clone()));
+                    renamed.extend(both);
                     let job = DocumentJob::FilesChanged(changes);
+                    effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::FilesChanging {
+                    changes,
+                    command,
+                    data,
+                } => {
+                    let job = DocumentJob::FilesWillChange {
+                        session,
+                        changes,
+                        command,
+                        data,
+                    };
                     effects.push(Effect::Document(Box::new(job)));
                     continue;
                 }
@@ -3728,6 +3747,7 @@ impl Editor {
                 | Action::Workspace(_)
                 | Action::RestartServers
                 | Action::FilesChanged(_)
+                | Action::FilesChanging { .. }
                 | Action::StartProcess(_)
                 | Action::SignalProcess { .. }
                 | Action::RunLens { .. }
@@ -3780,6 +3800,9 @@ impl Editor {
             if let Some(Then::Save { overwrite }) = context.then.take() {
                 save_later = Some(save_later.unwrap_or(false) || overwrite);
             }
+        }
+        if !renamed.is_empty() {
+            self.follow_renames(session, &renamed, effects);
         }
         for (buffer, name, on) in modes_of {
             let Some(open) = self.buffers.get_mut(&buffer) else {

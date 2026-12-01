@@ -168,6 +168,8 @@ pub struct Diagnostic {
     pub code: String,
     /// What it covers is never used.
     pub unused: bool,
+    /// What it covers is not to be used any more.
+    pub deprecated: bool,
 }
 
 /// What a language server says a stretch of a buffer is, counted in bytes.
@@ -208,8 +210,9 @@ pub struct CompletionItem {
     /// What it puts in the text.
     pub insert: String,
     /// The places of that to fill in, in the order they are gone to: the first is
-    /// left selected. With none, the cursor ends after it.
-    pub stops: Vec<Range<usize>>,
+    /// left selected. A place is the ranges edited together. With none, the cursor
+    /// ends after it.
+    pub stops: Vec<Vec<Range<usize>>>,
     /// What the typed word is matched against.
     pub filter: String,
     /// The byte where what it replaces begins, if not where the word does.
@@ -557,6 +560,18 @@ pub enum DocumentJob {
     Close { buffer: BufferId },
     /// Files have been made, renamed or deleted from within Vyne.
     FilesChanged(Vec<FileChange>),
+    /// Files are about to be renamed or deleted from within Vyne. A server that asks
+    /// to be asked may answer with changes, given as an
+    /// [`crate::Event::ServerEdit`]. Once those are made or not, or without them, the
+    /// answer is an [`crate::Event::TaskFinished`] for the command, whose data is
+    /// "asked", what to say of the server's changes (nothing, or a clause that begins
+    /// with a semicolon), and then `data`.
+    FilesWillChange {
+        session: SessionId,
+        changes: Vec<FileChange>,
+        command: String,
+        data: Vec<String>,
+    },
     /// Stop the servers of this document, and start them again.
     Restart { buffer: BufferId },
     /// Ask a server about a place in a document, in the text of this version. The
@@ -1117,6 +1132,7 @@ mod tests {
             source: source.to_owned(),
             code: String::new(),
             unused: false,
+            deprecated: false,
         };
         let version = buffer.version();
         let sent = vec![found("a", "same"), found("a", "own")];

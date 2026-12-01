@@ -177,8 +177,14 @@ core keeps them with the buffer's diagnostics and moves them with changes;
 `view.rs` draws those in sight over the grammar's, with the faces `syntax_faces` would
 give. A kind whose first part names a face a theme has is drawn in it too (`token_face`),
 except comments, where the grammar's colours mark tags. Of the modifiers `readonly`,
-`defaultLibrary` and `documentation` are asked for and change the kind (`modified`).
-Ranges and changes to an earlier answer are not asked for.
+`defaultLibrary` and `documentation` are asked for and change the kind (`modified`);
+`deprecated` adds a second token in the same place, drawn with the face `deprecated`, as
+the tag of that name does for a diagnostic.
+
+A server that offers `full.delta` is asked for `full/delta` after its first answer, with
+that answer's `resultId`. The numbers of the answer are kept (`Told::colors`), also where
+the text has changed since, and the edits are applied to them. Where they do not fit,
+everything is asked for again. Ranges are not asked for.
 
 ## Folds and selections
 
@@ -315,6 +321,12 @@ sends `Event::ServerPlaces`, and the core hands them to `run-code-lens` as data,
 chooses among them as `find-references` does. A session that is busy by then gets a
 message instead.
 
+`rust-analyzer.runSingle` is announced too. `runnable` turns what it says to run, of the
+kind `cargo` or `shell`, into a directory, a quoted line to show, assignments of the
+environment, the program and its arguments, and `run-code-lens` starts them as
+`compile` does, with `env` and no shell. An environment name that is not letters, digits
+and `_`, or a program with `=` in it, is refused.
+
 A `window/showMessageRequest` with actions, within that minute, becomes
 `Event::ServerQuestion`; the core hands it to `answer-language-server`, which prompts and
 ends in `Action::AnswerServer`, and `DocumentJob::Chosen` answers the server with the
@@ -417,9 +429,18 @@ What a user does to files is told the other way. `apply-file-changes` keeps what
 dired and the explorer take it (`take-file-changes`) and give it to
 `tell-servers-of-files!`, which becomes `DocumentJob::FilesChanged`. Each server with the
 ability (`workspace.fileOperations.didCreate`, `didRename`, `didDelete`) hears of the
-files under its root; the filters it registers are not read. `willCreateFiles`,
-`willRenameFiles` and `willDeleteFiles` are not sent, nor is anything said of the
-operations a server itself asked for.
+files under its root; the filters it registers are not read. `willCreateFiles` is not
+sent, nor is anything said of the operations a server itself asked for.
+
+Before they rename or delete, dired and the explorer call `ask-servers-before-files!`,
+which becomes `DocumentJob::FilesWillChange`. `lsp/operating.rs` sends
+`willRenameFiles` or `willDeleteFiles` to the first server that offers it for files
+under its root. Changes it answers with go the way of `ServerEdit`, against the versions
+it had when asked. Then `Event::TaskFinished` runs the command again with `"asked"`, a
+note for the message and the command's own data, and the command acts on the files. It is
+run just the same where no server asks to be asked, and after two seconds without an
+answer. Buffers follow renames made this way, all at once (`follow_renames`), so names
+that are swapped keep their texts.
 
 Change annotations that changes or operations are marked with, and that ask for
 confirmation, are listed in `ServerEdit::confirm`. A set with any is held as a preview
@@ -456,8 +477,8 @@ ends what has not left within a second.
 ## Limits
 
 - Of the code lenses and code actions that are the editor's to carry out, only lenses
-  that list places are. `rust-analyzer`'s run and debug lenses need processes to be run
-  (milestone M7) and are not asked for.
+  that list places and `rust-analyzer`'s run lenses are. Its debug lenses need a
+  debugger (milestone M16) and are not asked for.
 - A server that stops over a notification, such as a change to a document, is not
   spared anything: only requests are watched.
 - What a server said is wrong before its diagnostics were turned off goes as the server
@@ -476,9 +497,9 @@ ends what has not left within a second.
 - Only what is announced to a server works: opening, changing, saving and closing
   documents, diagnostics, going to definitions, declarations, type definitions and
   implementations, references, the symbols of a document and of a project, hover, completion, signature help, code lenses, renaming,
-  formatting, code actions, changes before saving, and changes that create, rename and
-  delete files. The rest of the protocol
-  is listed in the plan.
+  formatting, code actions, changes before saving, changes that create, rename and
+  delete files, and what is asked before files are renamed or deleted. The rest of the
+  protocol is listed in the plan.
 - The order in which servers are asked cannot be chosen.
 - A partner that never answers leaves the request to it open until it stops.
 - One server searches the project, also where several serve the buffer. Symbols of

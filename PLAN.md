@@ -1221,6 +1221,9 @@ next, ahead of what is still open in the milestones above.
       command asks for are now made) (started 2026-11-30: lenses that list places are
       carried out, seen in the window going from a trait to its implementation with
       rust-analyzer; run and debug lenses wait for the processes of M7)
+      (started 2026-12-01: rust-analyzer's run lenses run as compilations, with no
+      shell between, checked with a stand-in server and not with rust-analyzer itself;
+      debug lenses wait for a debugger (M16))
 - [x] Completion as you type, shown at the cursor, from language servers and from
       other sources such as words in open buffers, file names and what Scheme adds,
       with a setting to turn it off (asked for by the owner on 2026-11-30) (done
@@ -1267,6 +1270,8 @@ A server is told only of what works.
       be done now and are not begun)
       (started 2026-11-30: partial results touch every question put to a server and are
       still not begun)
+      (2026-12-01: partial results are not built, as every question would need them
+      and no installed server is known to send them)
 - [ ] The rest of keeping documents in step: before saving, with edits a server makes
       then, and notebook documents (which wait for Vyne to edit notebooks) (started
       2026-11-30: servers are told before a save and may change the file first, waited for a second
@@ -1303,6 +1308,10 @@ A server is told only of what works.
       documentation change how a name is drawn, and a server's colouring now shows with
       the built-in themes, which it did not, checked in tests and not in a window; tokens
       as changes only and of a range are not begun)
+      (started 2026-12-01: semantic tokens are asked for as changes only where a
+      server offers that, and what is tagged deprecated is struck through, checked
+      with a stand-in server; tokens of a range are not built, as a server that offers
+      them is known to offer whole documents too)
 - [ ] Writing aids: completion with later details and snippets, inline completion,
       signature help, formatting a selection or several and as you type, and checking
       that a rename can be done before asking for the name (started 2026-11-30:
@@ -1328,6 +1337,10 @@ A server is told only of what works.
       waits for that and is not begun)
       (started 2026-11-30: formatting several ranges waits for a way to select several,
       which Vyne does not have yet, and is not built)
+      (started 2026-12-01: the places of a snippet that repeat a name are edited
+      together, checked with a stand-in server; inline completion is not built until a
+      server that offers it is installed, which a search of the installed ones did not
+      find; formatting several ranges has no command that makes them)
 - [ ] Diagnostics a server is asked for, for a document or the whole workspace, beside
       those it sends, with related places, tags and formatted messages (started
       2026-11-30: open documents are asked about, checked with a stand-in server; the
@@ -1340,6 +1353,9 @@ A server is told only of what works.
       (started 2026-11-30: asking about the whole workspace waits for a list to show it in,
       the result lists of M28, and marking deprecated code for a face that can strike text
       through, which faces cannot yet)
+      (started 2026-12-01: deprecated code is struck through, in the face deprecated,
+      checked with a stand-in server and not in a window; asking about the whole
+      workspace still waits for result lists)
 - [ ] Changes a server asks for: edits across files with files made, renamed and
       deleted, snippets and notes on edits, commands run on the server, telling servers
       of file operations and showing text a server provides (started
@@ -1359,6 +1375,11 @@ A server is told only of what works.
       directory listing or the explorer are told afterwards, checked with a stand-in
       server; they are not asked beforehand, so a renamed file's imports are not
       rewritten)
+      (started 2026-12-01: servers that ask are asked before files are renamed or
+      deleted in a listing or the explorer, and their changes made first, waiting two
+      seconds at most, checked with a stand-in server; buffers now follow files
+      renamed there; only one server is asked, none before files are made, and showing
+      text a server provides is not begun)
 - [x] What a server shows: messages, questions, documents to open, progress and its log;
       what it sends as telemetry goes nowhere (started 2026-11-29: errors, warnings and
       questions are read out) (started 2026-11-30: progress is shown on the status

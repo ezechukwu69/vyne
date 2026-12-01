@@ -309,6 +309,7 @@ fn item(one: &Value, text: &Text, offset: usize, utf8: bool) -> Option<Completio
     };
     // After all of it is where the cursor goes without being told.
     if let [only] = &stops[..]
+        && let [only] = &only[..]
         && only.start >= insert.len()
     {
         stops.clear();
@@ -401,7 +402,7 @@ mod tests {
         assert_eq!(items.len(), 3);
         // One range in a list is what is meant.
         #[allow(clippy::single_range_in_vec_init)]
-        let stops = [2..2];
+        let stops = [vec![2..2]];
         assert_eq!(
             (items[2].insert.as_str(), &items[2].stops[..]),
             ("s()", &stops[..])

@@ -16,6 +16,7 @@ pub struct Face {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    pub strikethrough: bool,
     /// From 100, the thinnest, to 900. Said, it counts instead of `bold`.
     pub weight: Option<u16>,
 }

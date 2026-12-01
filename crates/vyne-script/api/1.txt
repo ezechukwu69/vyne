@@ -519,6 +519,7 @@ face comment
 face compile-place
 face current-line
 face cursor
+face deprecated
 face diagnostic-error
 face diagnostic-info
 face diagnostic-unused
@@ -581,6 +582,7 @@ function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
 function (ask-language-server! cx question command)
 function (ask-language-server-question! cx)
+function (ask-servers-before-files! cx changes command data)
 function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
@@ -738,6 +740,7 @@ function (open-file! cx path)
 function (other-window! cx count)
 function (override-language-server-settings! name settings)
 function (plain-prefix-argument? cx)
+function (planned-file-changes listing changes)
 function (pop-mark! cx)
 function (popup-window! cx)
 function (prefix-argument cx)

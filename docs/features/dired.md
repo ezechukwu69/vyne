@@ -78,6 +78,9 @@ For users, see [the explorer](../site/explorer.md); the choices are in
   later listing of the folder has replaced it by then, it is listed again.
 - Rename, copy, move and delete name the listing the line was drawn from. Create and
   paste list in the task that makes the change, since they replace nothing.
+- Before dired or the explorer renames or deletes,
+  [a language server is asked](language-servers.md) what it would change, and the files
+  are acted on when the command is run again. Open buffers follow the renames.
 - `buffer-switched-hook` follows the file, and is added when the explorer is first shown.
 - `find-directory` shows the explorer if `directory-view` says so, unless the session
   asked for a listing with `%dired-want!`, as the dired commands do.

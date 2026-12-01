@@ -174,6 +174,7 @@ fn entries() -> io::Result<Vec<Entry>> {
                 ("bold", face.bold),
                 ("italic", face.italic),
                 ("underline", face.underline),
+                ("strikethrough", face.strikethrough),
             ] {
                 if on {
                     look.push(part.to_owned());

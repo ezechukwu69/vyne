@@ -17,6 +17,7 @@ pub struct Look {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    pub strikethrough: bool,
     /// From 100 to 900, instead of the usual weight or a bolder one.
     pub weight: Option<u16>,
 }
@@ -297,6 +298,7 @@ impl<'a> Palette<'a> {
             bold: false,
             italic: false,
             underline: false,
+            strikethrough: false,
             weight: None,
         };
         // Whether the text's colour was chosen to show on the one behind it.
@@ -324,6 +326,7 @@ impl<'a> Palette<'a> {
             }
             look.italic |= face.italic;
             look.underline |= face.underline;
+            look.strikethrough |= face.strikethrough;
         }
         look
     }

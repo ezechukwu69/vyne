@@ -201,13 +201,14 @@ pub(super) fn announce(workspace: &mut Value) {
         // What was done to files before one that fails stays done.
         "failureHandling": "abort",
     });
-    let told = json!({ "didCreate": true, "didRename": true, "didDelete": true });
+    let told = json!({ "didCreate": true, "didRename": true, "didDelete": true,
+        "willRename": true, "willDelete": true });
     workspace["fileOperations"] = told;
 }
 
-/// What is said of changes to files under a root: for each notice, by the name of
-/// the ability that asks for it, the files it names.
-fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Vec<Value>); 3] {
+/// What is said of changes to files under a root: for each of making, renaming and
+/// deleting, as the protocol names it, the files it names.
+pub(super) fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Vec<Value>); 3] {
     let (mut made, mut renamed, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
     for (was, is) in changes {
         let mut either = [was, is].into_iter().flatten();
@@ -224,11 +225,7 @@ fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Vec<Value>); 
             (None, None) => {}
         }
     }
-    [
-        ("didCreate", made),
-        ("didRename", renamed),
-        ("didDelete", deleted),
-    ]
+    [("Create", made), ("Rename", renamed), ("Delete", deleted)]
 }
 
 impl Client {
@@ -240,10 +237,10 @@ impl Client {
         let (Some(link), Some(_)) = (&mut self.link, &self.abilities) else {
             return;
         };
-        for (method, files) in notices(&self.root, changes) {
+        for (kind, files) in notices(&self.root, changes) {
             let offered = &self.offers["workspace"]["fileOperations"];
-            if offered[method].is_object() && !files.is_empty() {
-                let method = format!("workspace/{method}Files");
+            if offered[format!("did{kind}")].is_object() && !files.is_empty() {
+                let method = format!("workspace/did{kind}Files");
                 link.notify(&method, json!({ "files": files }));
             }
         }
@@ -263,7 +260,10 @@ impl Client {
     }
 
     /// The versions the server has, having been sent all that was due.
-    fn sent(&mut self, documents: &BTreeMap<BufferId, Document>) -> BTreeMap<PathBuf, Version> {
+    pub(super) fn sent(
+        &mut self,
+        documents: &BTreeMap<BufferId, Document>,
+    ) -> BTreeMap<PathBuf, Version> {
         let held: Vec<BufferId> = self.documents.keys().copied().collect();
         let mut versions = BTreeMap::new();
         for buffer in held {

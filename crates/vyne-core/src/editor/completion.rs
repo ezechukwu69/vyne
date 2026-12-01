@@ -65,7 +65,7 @@ pub(crate) struct Chosen {
     pub(crate) range: Range<usize>,
     pub(crate) text: String,
     /// The places of the text to fill in, the first to be left selected.
-    pub(crate) stops: Vec<Range<usize>>,
+    pub(crate) stops: Vec<Vec<Range<usize>>>,
     /// Other changes, all before those.
     pub(crate) also: Vec<(Range<usize>, String)>,
 }
@@ -77,7 +77,7 @@ pub(crate) struct Snippet {
     pub(crate) buffer: BufferId,
     pub(crate) version: Version,
     /// In the order they are gone to, the last being where it ends.
-    pub(crate) stops: Vec<Range<usize>>,
+    pub(crate) stops: Vec<Vec<Range<usize>>>,
     /// The one gone to last.
     pub(crate) at: usize,
 }
@@ -90,20 +90,22 @@ impl Snippet {
             return false;
         };
         for (_, changes) in since {
-            for (index, stop) in self.stops.iter_mut().enumerate() {
+            for (index, place) in self.stops.iter_mut().enumerate() {
                 // The one being filled in grows with what is typed at its ends.
                 let (start, end) = match index == self.at {
                     true => (Assoc::Before, Assoc::After),
                     false => (Assoc::After, Assoc::Before),
                 };
-                let start = changes.map_offset(stop.start, start);
-                let end = changes.map_offset(stop.end, end);
-                *stop = start..end.max(start);
+                for stop in place {
+                    let from = changes.map_offset(stop.start, start);
+                    let to = changes.map_offset(stop.end, end);
+                    *stop = from..to.max(from);
+                }
             }
         }
         self.version = buffer.version();
-        let first = self.stops.iter().map(|stop| stop.start).min();
-        let last = self.stops.iter().map(|stop| stop.end).max();
+        let first = self.stops.iter().flatten().map(|stop| stop.start).min();
+        let last = self.stops.iter().flatten().map(|stop| stop.end).max();
         first.is_some_and(|first| cursor >= first) && last.is_some_and(|last| cursor <= last)
     }
 }

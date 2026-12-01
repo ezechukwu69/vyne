@@ -255,13 +255,16 @@ fn completion_accept(context: &mut Context<'_>) -> Result<(), CommandError> {
     if changes.windows(2).any(|two| two[1].0.start < two[0].0.end) {
         return Err(CommandError("Its changes lie across each other".to_owned()));
     }
-    stops.retain(|stop| stop.start <= stop.end && stop.end <= length);
+    for place in &mut stops {
+        place.retain(|stop| stop.start <= stop.end && stop.end <= length);
+    }
+    stops.retain(|place| !place.is_empty());
     let start = after - length;
-    for stop in &mut stops {
+    for stop in stops.iter_mut().flatten() {
         *stop = start + stop.start..start + stop.end;
     }
     let selection = match stops.first() {
-        Some(stop) => selected(stop),
+        Some(place) => selected(place),
         None => Selection::cursor(after),
     };
     replace_each(context, changes, selection)?;
@@ -277,9 +280,11 @@ fn completion_accept(context: &mut Context<'_>) -> Result<(), CommandError> {
     completion(context, CompletionOp::Close)
 }
 
-fn selected(stop: &Range<usize>) -> Selection {
-    let range = SelectionRange::new(stop.start, stop.end);
-    Selection::new(vec![range], 0).expect("one range is there")
+/// The ranges of a snippet's place, all selected, the first of them primary.
+fn selected(place: &[Range<usize>]) -> Selection {
+    let ranges = place.iter();
+    let ranges = ranges.map(|stop| SelectionRange::new(stop.start, stop.end));
+    Selection::new(ranges.collect(), 0).expect("a place has a range")
 }
 
 fn snippet_next_place(context: &mut Context<'_>) -> Result<(), CommandError> {

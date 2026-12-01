@@ -925,6 +925,16 @@ pub(crate) fn register(engine: &mut Engine) {
     );
     let theirs = Arc::clone(&listings);
     engine.register_fn(
+        "planned-file-changes",
+        move |listing: isize, changes: Vec<Vec<String>>| {
+            let changes = parse(changes)?;
+            let (listing, _) = lock(&theirs).get(number(listing)?)?;
+            let done = vec![(String::new(), String::new()); changes.len()];
+            Ok::<_, String>(made(&listing.directory, &changes, &done))
+        },
+    );
+    let theirs = Arc::clone(&listings);
+    engine.register_fn(
         "apply-file-changes",
         move |listing: isize, changes: Vec<Vec<String>>| {
             let changes = parse(changes)?;

@@ -72,6 +72,7 @@ pub fn style(editor: &Editor) -> Style {
                         italic: face.italic,
                         weight: face.weight,
                         underline: face.underline,
+                        strikethrough: face.strikethrough,
                     };
                     (name.clone(), face)
                 })
@@ -413,17 +414,23 @@ fn text_window(
         .into_iter()
         .filter(|one| one.range.start <= *shown.end() && one.range.end >= *shown.start())
         .take(DIAGNOSTICS)
-        .map(|one| {
+        .flat_map(|one| {
             let mut range = one.range.clone();
             // One of no length is shown on the character it is at.
             if range.is_empty() {
                 range.end = text.next_grapheme_boundary(range.start);
             }
-            Highlight {
-                start: at(range.start),
-                end: at(range.end),
-                face: diagnostic_face(one.severity, one.unused).to_owned(),
-            }
+            // What is deprecated is struck through beside how bad it is.
+            let faces = [
+                Some(diagnostic_face(one.severity, one.unused)),
+                one.deprecated.then_some("deprecated"),
+            ];
+            let (start, end) = (at(range.start), at(range.end));
+            faces.into_iter().flatten().map(move |face| Highlight {
+                start,
+                end,
+                face: face.to_owned(),
+            })
         });
     let signs = signs(editor, window.buffer, text, first..first + lines.len());
     let changes = changes(editor, window.buffer, text, first..first + lines.len());

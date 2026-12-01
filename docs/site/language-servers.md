@@ -90,10 +90,13 @@ either way.
 ```
 
 Where a server says what other places a diagnostic is about, each is written on a line of
-its own under it, with its file and line. Code a server says nothing uses is faded.
+its own under it, with its file and line. Code a server says nothing uses is faded, and
+code it says is deprecated is struck through, whether a diagnostic or the
+[colouring](#colours) says so.
 
 The colours are the faces `diagnostic-error`, `diagnostic-warning`, `diagnostic-info` and,
-for unused code, `diagnostic-unused` of the [theme](themes.md).
+for unused code, `diagnostic-unused` of the [theme](themes.md). Deprecated code is in the
+face `deprecated`, which strikes it through in a theme that gives it no look of its own.
 
 ## Colours
 
@@ -104,7 +107,8 @@ them apart. Comments keep the grammar's colours, which mark [tags](syntax.md) in
 What the server says more of a name counts too: one from the language's own library is
 drawn as built in (`syntax.function.builtin`, `syntax.type.builtin`), one that cannot be
 changed as a constant (`syntax.constant`), and a documentation comment can be given a face
-of its own (`syntax.comment.documentation`). They come a moment after you stop typing. The built-in themes draw variables,
+of its own (`syntax.comment.documentation`). They come a moment after you stop typing. A server that can
+say what changed since it last answered is asked for only that. The built-in themes draw variables,
 parameters and properties like other text: [give them a face](themes.md) such as
 `syntax.variable.parameter` or `syntax.property` to set them apart.
 
@@ -189,8 +193,11 @@ Many lenses the server carries out itself. Of those meant for the editor, Vyne d
 ones that list places, such as `rust-analyzer`'s `1 implementation`: it goes to the only
 one, or has you choose, and `M-,` brings you back. For any other it says that it cannot.
 
-Run and debug lenses, which need the editor to start programs, are not there yet:
-`rust-analyzer` does not offer them to Vyne. `clangd` offers no code lenses.
+A `Run` lens of `rust-analyzer`, above a test or `main`, runs it as
+[a compilation](processes.md): the output is in `*compilation*`, the places it names can
+be gone to, and `M-x recompile` runs it again. The program is started with the words the
+server gives, with no shell in between. Debug lenses are not there yet: `rust-analyzer`
+does not offer them to Vyne. `clangd` offers no code lenses.
 
 ## Inlay hints
 
@@ -311,8 +318,16 @@ how far it got. **Undo brings back text, not files.**
 The other way round, files you make, rename or delete in a [directory
 listing](dired.md) or the [explorer](explorer.md) are told to the servers of those
 files that ask to hear of them, as `gopls` and TypeScript's do, so that what they know
-stays right. They are not asked beforehand, so imports are not rewritten for a file you
-rename.
+stays right.
+
+A server that asks to be asked **before** files are renamed or deleted, as TypeScript's
+does, may change other text first, such as the lines that import a file you rename. Its
+changes are made in buffers and **not saved**: Vyne says so, and you save them yourself.
+Then the files are renamed. Where the server takes more than two seconds, or its changes
+no longer fit because you typed meanwhile, the files are renamed without them and Vyne
+says why. With `preview-server-changes` on, the files wait until you have applied or
+discarded the diff; discarding it renames them all the same. Only one server is asked,
+and none before files are made or copied.
 
 ### When you save
 

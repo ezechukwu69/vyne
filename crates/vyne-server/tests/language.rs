@@ -175,6 +175,7 @@ fn a_server_is_told_what_changes_and_what_it_says_is_shown() {
         "severity": 2,
         "message": "a face\nand more",
         "source": "fake",
+        "tags": [2],
     });
     let params = json!({ "uri": uri, "version": 2, "diagnostics": [found] });
     fake.say(json!({ "method": "textDocument/publishDiagnostics", "params": params }));
@@ -194,6 +195,9 @@ fn a_server_is_told_what_changes_and_what_it_says_is_shown() {
     assert_eq!(reads(&a, "server").as_deref(), Some("rust-analyzer"));
     // The `z` is a byte before it, and the face is four bytes long.
     assert_eq!(marked(&a), [(4, 8, "diagnostic-warning".to_owned())]);
+    // Tagged as deprecated, it is struck through as well.
+    let mut faces = a.window().font_lock.iter();
+    assert!(faces.any(|one| one.face == "deprecated" && one.start.column == 4));
     // On the cursor's line it is written in full below, and from elsewhere in brief.
     let written = |client: &TestClient| {
         let notes = client.window().notes.iter();
@@ -573,6 +577,41 @@ fn code_lenses_are_shown_beside_their_lines_and_run() {
     assert_eq!(asked["method"], "textDocument/codeLens", "{asked}");
     fake.say(json!({ "id": asked["id"], "result": [] }));
     a.until(|client| offered(client).is_empty());
+}
+
+#[test]
+fn a_lens_that_runs_a_program_runs_it_without_a_shell() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "fn t() {}\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let asked = fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "codeLensProvider": {},
+    }));
+    let carried = &asked["capabilities"]["experimental"]["commands"]["commands"];
+    let carried = carried.as_array().unwrap();
+    assert!(carried.contains(&json!("rust-analyzer.runSingle")));
+    let lenses = fake.expect_request("textDocument/codeLens");
+    let start = json!({ "line": 0, "character": 0 });
+    // A word a shell would take apart arrives as the one word it is.
+    let args = json!({ "cwd": path.strip_suffix("a.rs"), "overrideCargo": "echo",
+        "cargoArgs": ["test", "a;  b"], "executableArgs": ["$HOME"],
+        "environment": { "SET": "x y" } });
+    let command = json!({ "title": "Run", "command": "rust-analyzer.runSingle",
+        "arguments": [{ "kind": "cargo", "label": "t", "args": args }] });
+    let lens = json!({ "range": { "start": start, "end": start }, "command": command });
+    fake.say(json!({ "id": lenses["id"], "result": [lens] }));
+    a.until(|client| client.window().notes.iter().any(|note| note.text == "Run"));
+
+    a.run("C-c c l");
+    a.run("C-x b * c o m p i l a t i o n * RET");
+    let line = "$ SET='x y' echo test 'a;  b' -- '$HOME'";
+    a.until(|client| client.text().contains(line));
+    a.until(|client| client.text().contains("test a;  b -- $HOME"));
 }
 
 #[test]
@@ -977,6 +1016,23 @@ fn what_a_server_changes_is_made_in_every_file_or_in_none() {
     );
     fake.say(json!({ "id": wanted["id"], "result": [edit(0, 0, 2, "")] }));
     a.until(|client| client.text() == "let xytwo = 1;\n");
+
+    // Nor is an edit that names the number of a text sent before.
+    a.run("C-c c r");
+    let wanted = fake.expect_request("textDocument/prepareRename");
+    let found = json!({ "start": { "line": 0, "character": 4 },
+        "end": { "line": 0, "character": 9 } });
+    fake.say(json!({ "id": wanted["id"], "result": found }));
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("RET");
+    let wanted = fake.expect_request("textDocument/rename");
+    fake.say(json!({ "id": wanted["id"], "result": renamed(1) }));
+    a.hear("it was worked out from an earlier text");
 
     // The file that was not open is now, with the change unsaved.
     a.run("C-x b b . r s RET");
@@ -2141,6 +2197,64 @@ fn a_snippet_goes_in_with_its_first_place_selected() {
 }
 
 #[test]
+fn a_place_a_snippet_repeats_is_typed_everywhere_at_once() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "completionProvider": {},
+    }));
+    fake.expect("textDocument/didOpen");
+
+    a.run("c a l");
+    let wanted = fake.expect_request("textDocument/completion");
+    let item = json!({ "label": "call", "insertTextFormat": 2,
+        "insertText": "let ${1:x} = $1${2:;}" });
+    fake.say(json!({ "id": wanted["id"], "result": [item] }));
+    a.until(|client| offered(client).0 == ["call"]);
+    a.run("TAB y z");
+    a.until(|client| client.text() == "let yz = yz;\n");
+    a.run("TAB . M-TAB q");
+    a.until(|client| client.text() == "let q = q.\n");
+}
+
+#[test]
+fn a_server_is_asked_for_the_changes_to_its_colouring() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "go\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let legend = json!({ "tokenTypes": ["keyword", "function"],
+        "tokenModifiers": ["deprecated"] });
+    fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "semanticTokensProvider": { "legend": legend, "full": { "delta": true } },
+    }));
+    let first = fake.expect_request("textDocument/semanticTokens/full");
+    let result = json!({ "resultId": "1", "data": [0, 0, 2, 0, 1] });
+    fake.say(json!({ "id": first["id"], "result": result }));
+    let shown = |client: &TestClient, face: &str| {
+        let mut all = client.window().font_lock.iter();
+        all.any(|one| one.face.ends_with(face))
+    };
+    a.until(|client| shown(client, "keyword") && shown(client, "deprecated"));
+    a.run("C-e x");
+    let next = fake.expect_request("textDocument/semanticTokens/full/delta");
+    assert_eq!(next["params"]["previousResultId"], "1");
+    let edit = json!({ "start": 3, "deleteCount": 1, "data": [1] });
+    fake.say(json!({ "id": next["id"], "result": { "resultId": "2", "edits": [edit] } }));
+    a.until(|client| shown(client, "function"));
+}
+
+#[test]
 fn tab_goes_through_every_place_of_a_snippet() {
     let d = Directory::new();
     d.file("Cargo.toml", "");
@@ -2318,6 +2432,130 @@ fn a_servers_hints_are_written_at_the_ends_of_lines_once_wanted() {
     assert_eq!((within.column, within.text.as_str()), (7, ": i32"));
     a.run("M-x t o g g l e - i n l a y - h i n t s RET");
     a.until(|client| written(client).is_empty());
+}
+
+#[test]
+fn a_server_changes_what_imports_a_file_before_it_is_renamed() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "let one = 1;\n");
+    let other = d.file("b.rs", "mod a;\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    let asked = fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "workspace": { "fileOperations": {
+            "willRename": { "filters": [] }, "didRename": { "filters": [] } } },
+    }));
+    let told = &asked["capabilities"]["workspace"]["fileOperations"];
+    assert_eq!(told["willRename"], true);
+    fake.expect("textDocument/didOpen");
+    a.run("C-x d RET");
+    // The whole listing, since a key pressed before it is there goes elsewhere.
+    a.until(|client| client.text().contains("b.rs"));
+    // Down to the second name, which is a.rs.
+    a.run("C-n C-n R");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    let new = path.replace("a.rs", "c.rs");
+    a.run("C-a C-k");
+    let spelled: Vec<_> = new.chars().map(String::from).collect();
+    a.run(&spelled.join(" "));
+    a.run("RET");
+    let wanted = fake.expect_request("workspace/willRenameFiles");
+    let old = format!("file://{path}");
+    let files = json!([{ "oldUri": old, "newUri": format!("file://{new}") }]);
+    assert_eq!(wanted["params"]["files"], files);
+    // Nothing is done to the file while the server is asked.
+    assert!(std::path::Path::new(&path).exists());
+    let at = |line: u64, character: u64| json!({ "line": line, "character": character });
+    let renamed = json!({ "range": { "start": at(0, 4), "end": at(0, 5) }, "newText": "c" });
+    // An edit within the renamed file goes with it.
+    let own = json!({ "range": { "start": at(0, 4), "end": at(0, 7) }, "newText": "two" });
+    let mut changes = serde_json::Map::new();
+    changes.insert(format!("file://{other}"), json!([renamed]));
+    changes.insert(old, json!([own]));
+    fake.say(json!({ "id": wanted["id"], "result": { "changes": changes } }));
+    fake.expect_request("workspace/didRenameFiles");
+    assert!(!std::path::Path::new(&path).exists());
+    a.run("C-x b c . r s RET");
+    a.until(|client| client.text() == "let two = 1;\n");
+    // Saving it writes the new file, and does not bring the old one back.
+    a.run("C-x C-s");
+    a.until(|_| std::fs::read_to_string(&new).unwrap() == "let two = 1;\n");
+    assert!(!std::path::Path::new(&path).exists());
+    a.run("C-x b b . r s RET");
+    a.until(|client| client.text() == "mod c;\n");
+}
+
+#[test]
+fn a_server_that_says_nothing_holds_up_no_typing_and_no_deleting() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "\n");
+    let (server, started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut fake = started.recv_timeout(LIMIT).unwrap();
+    fake.start(json!({
+        "textDocumentSync": { "openClose": true, "change": 2 },
+        "completionProvider": {},
+        "hoverProvider": true,
+        "workspace": { "fileOperations": { "willDelete": { "filters": [] } } },
+    }));
+    fake.expect("textDocument/didOpen");
+    // Neither what completes nor what is at the cursor is ever answered.
+    a.run(&["x"; 200].join(" "));
+    a.until(|client| client.text() == format!("{}\n", "x".repeat(200)));
+    // It has been asked, and is left without an answer.
+    while fake.next()["method"] != "textDocument/completion" {}
+    a.run("C-x C-s");
+    // A listing made while the file is written would have its temporary file in it.
+    a.until(|client| !client.window().modified);
+    a.run("C-x d RET");
+    a.until(|client| client.text().contains("a.rs"));
+    a.run("C-n C-n D");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("y e s RET");
+    a.until(|client| {
+        let said = client.view.as_ref().and_then(|view| view.message.as_ref());
+        said.is_some_and(|said| said.contains("it did not answer in time"))
+    });
+    assert!(!std::path::Path::new(&path).exists());
+}
+
+#[test]
+fn buffers_stay_with_files_whose_names_are_swapped() {
+    let d = Directory::new();
+    let one = d.file("one", "1");
+    let two = d.file("two", "2");
+    let swap = format!(
+        "(define-command \"swap\" \"files\" \"Swap.\" \"M-x s w a p RET\"
+           (lambda (cx)
+             (tell-servers-of-files! cx (list (list \"{one}\" \"{two}\")
+                                              (list \"{two}\" \"{one}\")))))"
+    );
+    let (server, _started) = faked(&swap);
+    let mut a = TestClient::new(&server);
+    a.show(&one);
+    a.show(&two);
+    a.run("M-x s w a p RET");
+    // The buffer shown held what is now under the first name.
+    a.until(|client| client.window().name == "one");
+    assert_eq!(a.text(), "2");
+    a.run("C-x b t w o RET");
+    assert_eq!(a.text(), "1");
 }
 
 #[test]

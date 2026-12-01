@@ -92,7 +92,7 @@ A rule's face is one a theme has, such as `"key"` or `"muted"`, or one of your o
 
 Both take the face's name and then its attributes: `"foreground"` or `"background"`, each
 followed by a colour written `#rrggbb`, [`"weight"`](themes.md#weights) followed by a
-number, and any of `"bold"`, `"italic"` and `"underline"`. A [theme of your
+number, and any of `"bold"`, `"italic"`, `"underline"` and `"strikethrough"`. A [theme of your
 own](themes.md#your-own-theme) can list the face too, with a colour suited to it.
 
 ## What is drawn over what

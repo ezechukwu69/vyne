@@ -137,8 +137,8 @@ fn a_bookmark_follows_a_directory_renamed_in_a_listing() {
     client.run("n R o u t s i d e RET");
     client.hear("1 file moved");
     client.run("C-x r b RET");
-    // The buffer opened before the rename is still there, under its old path.
-    on(&mut client, "zulu<2>", "two");
+    // The buffer opened before the rename has gone with its file.
+    on(&mut client, "zulu", "two");
     let kept = fs::read_to_string(d.path("state/bookmarks")).unwrap();
     assert!(
         kept.contains(&format!("\0{work}/outside/zulu\0")),
