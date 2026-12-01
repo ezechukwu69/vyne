@@ -55,7 +55,17 @@ pub enum Request {
     Resize { rows: u32 },
     /// The window of this [`TextWindow::id`] has room for this many columns of text,
     /// which lines are wrapped at where that is asked for. Without it none are.
-    Columns { window: u64, columns: u32 },
+    Columns {
+        window: u64,
+        columns: u32,
+        /// The columns the window takes beside those, for its margin and line
+        /// numbers.
+        #[serde(default)]
+        margin: u32,
+    },
+    /// The room the windows share is this many columns wide, counted as those of
+    /// text are. Without it widths cannot be given in columns.
+    Width { columns: u32 },
     /// The user dragged the division before this window, the first of the second of
     /// the two parts it divides, which is now to have `share` percent of their room.
     /// The server keeps some for each.

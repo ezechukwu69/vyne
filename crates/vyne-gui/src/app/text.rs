@@ -253,9 +253,15 @@ impl Element for TextArea {
         let across = (bounds.size.width - prepared.gutter) / prepared.cell;
         let columns = (across.floor() as u32).saturating_sub(1).max(1);
         let id = self.1;
+        // Beside the text: its margin and line numbers, and the cursor's column.
+        // Rounded up, so that a width asked for in columns shows no fewer.
+        let margin = (prepared.gutter / prepared.cell).ceil() as u32 + 1;
+        let room = (window.viewport_size().width / prepared.cell).floor() as u32;
         self.0.update(cx, |editor, _| {
-            let event = Event::Columns(id, columns);
-            editor.frontend.handle(event, Instant::now());
+            let now = Instant::now();
+            editor.frontend.handle(Event::Width(room), now);
+            let event = Event::Columns(id, columns, margin);
+            editor.frontend.handle(event, now);
         });
         Some(prepared)
     }

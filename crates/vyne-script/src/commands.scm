@@ -456,6 +456,22 @@
   (lambda (cx) (resize-window! cx "right" (- 0 (or (prefix-argument cx) 1)))))
 (bind-key "C-x {" "shrink-window-horizontally")
 
+(define-command "set-window-width" "windows"
+  "Give this window a width in columns of text: as the argument says, or ask for it."
+  "M-x s e t - w i n d o w - w i d t h RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define number
+      (cond
+        [answer (string->number (trim answer))]
+        [(plain-prefix-argument? cx) #f]
+        [else (prefix-argument cx)]))
+    (cond
+      [(and number (integer? number) (exact? number) (> number 0)) (set-window-width! cx number)]
+      [else
+       (if answer (message! cx "Please enter a whole number above zero") #f)
+       (prompt-text! cx "Columns of text: " "set-window-width" "")])))
+
 (define-command "maximize-window" "windows"
   "Give this window all the room it can have, in height and width."
   "M-x m a x i m i z e - w i n d o w RET"

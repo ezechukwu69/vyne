@@ -1581,6 +1581,15 @@ impl Context {
         })
     }
 
+    pub(crate) fn window_width(self, window: isize) -> Result<Option<usize>, String> {
+        self.with(|run| {
+            let mut windows = run.call.windows.iter();
+            let found = windows.find(|w| number(w.id) == window);
+            let columns = found.map(|window| window.columns);
+            Ok(columns.filter(|&columns| columns > 0))
+        })
+    }
+
     pub(crate) fn window_first_line(self, window: isize) -> Result<Option<usize>, String> {
         self.with(|run| {
             let mut windows = run.call.windows.iter();
@@ -1684,6 +1693,12 @@ impl Context {
         let divide = divide(&side)?;
         let by = i64::try_from(by).map_err(|error| error.to_string())?;
         self.act(Action::Window(WindowAction::Resize(divide, by)))
+    }
+
+    pub(crate) fn set_window_width(self, columns: isize) -> Result<(), String> {
+        let columns = usize::try_from(columns).ok().filter(|&columns| columns > 0);
+        let columns = columns.ok_or("a window's width is a number of columns above zero")?;
+        self.act(Action::Window(WindowAction::Width(columns)))
     }
 
     pub(crate) fn maximize_window(self, side: String) -> Result<(), String> {

@@ -430,6 +430,7 @@ command select-linked-names
 command self-insert-command
 command server-changes-mode
 command set-mark-command
+command set-window-width
 command sh-mode
 command show-change
 command show-moniker
@@ -804,6 +805,7 @@ function (set-minor-mode-of! cx id name on)
 function (set-segment! cx name text)
 function (set-setting! name value)
 function (set-setting-for! where name value)
+function (set-window-width! cx columns)
 function (setting name)
 function (setting-documentation name)
 function (setting-names)
@@ -847,6 +849,7 @@ function (window-first-line cx window)
 function (window-height cx window)
 function (window-ids cx)
 function (window-lines cx)
+function (window-width cx window)
 function (word-boundary cx position motion big)
 function (workspace-buffers cx name)
 function (workspace-directory cx name)

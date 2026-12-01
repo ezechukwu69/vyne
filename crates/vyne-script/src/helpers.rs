@@ -412,6 +412,9 @@ helpers! {
     Context::window_height => "window-height", "windows", "cx window",
         "Return the lines of text a window showed when the command began, or #f if there is no window of that number.",
         "(window-height cx (current-window cx))";
+    Context::window_width => "window-width", "windows", "cx window",
+        "Return the columns of text a window had room for when the command began, or #f if there is no window of that number or its client has not said.",
+        "(window-width cx (current-window cx))";
     Context::select_window => "select-window!", "windows", "cx window",
         "Give the keyboard to the window of a number after the command ends. If there is no such window by then, there is a message.",
         "(select-window! cx (car (window-ids cx)))";
@@ -442,6 +445,9 @@ helpers! {
     Context::resize_window => "resize-window!", "windows", "cx side amount",
         "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Each part keeps some room, and a floating popup has no width to change.",
         "(begin (split-window! cx \"below\") (resize-window! cx \"below\" 3))";
+    Context::set_window_width => "set-window-width!", "windows", "cx columns",
+        "After the command ends, move the division beside the window so that it shows that many columns of text, or the next more that a whole percent of the room comes to. Each part keeps some room. The client has to say how wide windows are, which the window on screen does.",
+        "(begin (split-window! cx \"right\") (set-window-width! cx 40))";
     Context::maximize_window => "maximize-window!", "windows", "cx side",
         "After the command ends, give the window all the room it can have at the cost of every part beside it: \"below\" in height, \"right\" in width, or \"both\". Each other window keeps some room, and a floating popup has no width to change.",
         "(begin (split-window! cx \"below\") (maximize-window! cx \"below\"))";

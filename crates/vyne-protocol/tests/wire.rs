@@ -44,7 +44,9 @@ fn requests() -> Vec<Request> {
         Request::Columns {
             window: u64::MAX,
             columns: u32::MAX,
+            margin: u32::MAX,
         },
+        Request::Width { columns: u32::MAX },
         Request::Scroll {
             lines: i64::MIN,
             offset: u16::MAX,

@@ -286,6 +286,7 @@ See [bookmarks](bookmarks.md).
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `other-window` | `C-w C-w`, `C-w w`, `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
+| `set-window-width` |  | Give this window a width in columns of text: as the argument says, or ask for it. |
 | `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
 | `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2` | Split the window in two, one above the other. |
 | `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3` | Split the window in two, side by side. |

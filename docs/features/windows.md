@@ -85,8 +85,9 @@ not timed with wrapping on.
 
 ## Limits
 
-- No balancing or minimum widths. The server is told a width only for wrapping, and
-  windows' widths change by percent.
+- No minimum widths, and a width given in columns comes to a whole percent of the room.
+  The graphical client says how wide the room is (`Request::Width`) and what each window
+  takes beside its text, from which `Editor::set_width` works out the share.
 - No restoring a layout.
 - A prompt covers lines of the lowest windows without the server being told.
 - A file asked for that is read slowly is shown in whichever window has the focus then.

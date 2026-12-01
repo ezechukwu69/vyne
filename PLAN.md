@@ -783,12 +783,14 @@ or feels right.
 - [x] Key press to paint is measured against the budget of section 2 (done: [measured on
       2026-11-29](docs/features/gui.md#timing-keys): 22 ms at the 99th percentile, so the
       budget of 16 ms is not met; most of the time is the wait for the window's next frame)
-- [ ] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
+- [x] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
       with the mouse, resize panels and popups, give widths in columns as well as
-      percent (done: [the resize commands change panels and popups
-      too](docs/site/windows.md), a floating popup in height only, and [divisions are
-      dragged with the mouse](docs/site/windows.md#resizing-with-the-mouse), checked
-      with simulated pointer events and not yet by hand; not yet: widths in columns)
+      percent (done 2026-12-01: [the resize commands change panels and popups
+      too](docs/site/windows.md), a floating popup in height only; [divisions are dragged
+      with the mouse](docs/site/windows.md#resizing-with-the-mouse), checked with
+      simulated pointer events and not yet by hand; and [a window is given a width in
+      columns](docs/site/windows.md#a-width-in-columns), to a whole percent of the room,
+      while display rules still size in percent)
 - [x] Maximize and minimize a split, both ways or only in width or height, and give
       every split the size it was made with using one command (asked for by the owner on
       2026-12-01) (done 2026-12-01: [`M-x maximize-window`, `minimize-window`, their

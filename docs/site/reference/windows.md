@@ -226,6 +226,20 @@ Example:
 (select-window-beside! cx "left")
 ```
 
+## `set-window-width!`
+
+```scheme
+(set-window-width! cx columns)
+```
+
+After the command ends, move the division beside the window so that it shows that many columns of text, or the next more that a whole percent of the room comes to. Each part keeps some room. The client has to say how wide windows are, which the window on screen does.
+
+Example:
+
+```scheme
+(begin (split-window! cx "right") (set-window-width! cx 40))
+```
+
 ## `show-cursor-at!`
 
 ```scheme
@@ -350,4 +364,18 @@ Example:
 
 ```scheme
 (window-lines cx)
+```
+
+## `window-width`
+
+```scheme
+(window-width cx window)
+```
+
+Return the columns of text a window had room for when the command began, or #f if there is no window of that number or its client has not said.
+
+Example:
+
+```scheme
+(window-width cx (current-window cx))
 ```

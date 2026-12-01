@@ -49,6 +49,29 @@ little. Minimizing gives the room to the nearest one. No window is closed, so
 Clicking in a window gives it the keyboard, and the mouse wheel scrolls the window under
 the pointer.
 
+## A width in columns
+
+`M-x set-window-width` asks how many columns of text this window is to show, or takes
+the number from an [argument](editing.md), such as `C-u 80`. It moves the division beside
+the window, of a [panel or popup](display-rules.md) too. The room is divided in whole
+percents, so a window may come out a column or two wider than asked for, and each part
+keeps some room. It works in the [window on screen](gui.md), which says how wide windows
+are; the command-line client does not.
+
+In [Scheme](scheme.md), `window-width` gives a window's columns and `set-window-width!`
+sets them, so a command can widen a window by ten:
+
+```scheme
+(define-command 'widen-by-ten 'windows
+  "Make this window ten columns wider."
+  "M-x w i d e n - b y - t e n RET"
+  (lambda (cx)
+    (define wide (window-width cx (current-window cx)))
+    (when wide (set-window-width! cx (+ wide 10)))))
+```
+
+[Display rules](display-rules.md) still give sizes in percent.
+
 ## Resizing with the mouse
 
 In the [window on screen](gui.md), drag a division to move it:
@@ -76,9 +99,9 @@ be dragged.
 
 A [command](scheme.md) can arrange windows with `split-window!`, `delete-window!`,
 `delete-other-windows!`, `other-window!`, `use-other-window!`, `select-window!`,
-`resize-window!`, `maximize-window!`, `minimize-window!`, `balance-windows!` and
-`quit-window!`, and look at them with `window-ids`,
-`current-window`, `window-buffer` and `window-height`
+`resize-window!`, `set-window-width!`, `maximize-window!`, `minimize-window!`,
+`balance-windows!` and `quit-window!`, and look at them with `window-ids`,
+`current-window`, `window-buffer`, `window-height` and `window-width`
 ([reference](reference/windows.md)). For example, in your [init
 file](configuration.md#the-init-file), a command that opens the messages beside what you
 are reading:

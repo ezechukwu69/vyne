@@ -841,9 +841,18 @@ impl Core {
                     session: SessionId(session),
                 });
             }
-            Request::Columns { window, columns } => self.handle(Event::Columns {
+            Request::Columns {
+                window,
+                columns,
+                margin,
+            } => self.handle(Event::Columns {
                 session: SessionId(session),
                 window: WindowId(window),
+                columns: usize::try_from(columns).unwrap_or(usize::MAX),
+                margin: usize::try_from(margin).unwrap_or(usize::MAX),
+            }),
+            Request::Width { columns } => self.handle(Event::Width {
+                session: SessionId(session),
                 columns: usize::try_from(columns).unwrap_or(usize::MAX),
             }),
             Request::Resize { rows } => self.handle(Event::Viewport {

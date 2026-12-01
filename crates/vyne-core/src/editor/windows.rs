@@ -100,6 +100,9 @@ pub enum WindowAction {
     Minimize(Option<Divide>),
     /// Give every division the share it was made with.
     Balance,
+    /// Move the division beside the window with the focus, so that it shows this
+    /// many columns of text.
+    Width(usize),
 }
 
 /// What a script is told of one of the windows.
@@ -109,6 +112,8 @@ pub struct WindowState {
     pub buffer: BufferId,
     /// The lines of text it shows.
     pub rows: usize,
+    /// The columns of text it has room for, or 0 if its client has not said.
+    pub columns: usize,
     /// The first line it shows, counted from zero.
     pub first: usize,
     pub focused: bool,
@@ -432,6 +437,40 @@ impl Layout {
             .or_else(|| second.fitted(before, wanted, two))
     }
 
+    /// The innermost division between windows side by side that has a window on one
+    /// side, these windows being `room` columns wide: the window its second part
+    /// starts with, whether the window is in that part, and the columns the two
+    /// parts share.
+    fn across(&self, id: WindowId, room: f32) -> Option<(WindowId, bool, f32)> {
+        let Layout::Split {
+            divide,
+            share,
+            first,
+            second,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let after = second.windows().contains(&id);
+        if !after && !first.windows().contains(&id) {
+            return None;
+        }
+        let (child, part) = match after {
+            true => (second, *share),
+            false => (first, 100u8.saturating_sub(*share)),
+        };
+        let right = *divide == Divide::Right;
+        let inner = match right {
+            true => room * f32::from(part) / 100.0,
+            false => room,
+        };
+        child.across(id, inner).or_else(|| {
+            let before = *second.windows().first()?;
+            right.then_some((before, after, room))
+        })
+    }
+
     /// Gives every division the share it was made with.
     fn balance(&mut self) {
         if let Layout::Split {
@@ -704,6 +743,7 @@ impl Editor {
                 }
                 Ok(())
             }
+            WindowAction::Width(columns) => self.set_width(session, columns),
             WindowAction::Delete => self.delete_window(session),
             WindowAction::DeleteOthers => self.delete_other_windows(session),
             WindowAction::Other(steps) => {
@@ -866,6 +906,7 @@ impl Editor {
             buffer: old.buffer,
             rows: old.rows,
             columns: old.columns,
+            margin: old.margin,
             offsets: old.offsets.clone(),
             goal: None,
             mark_active: false,
@@ -1170,6 +1211,34 @@ impl Editor {
         self.arrange(session);
     }
 
+    /// Moves the division beside the window with the focus so that it shows
+    /// `wanted` columns of text, or the next more that a whole percent of the room
+    /// comes to, and as near to that as leaves the other part some.
+    fn set_width(&mut self, session: SessionId, wanted: usize) -> Result<(), &'static str> {
+        const ALONE: &str = "No window beside this one to take room from";
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        let id = state.window.id;
+        if state.floating().is_some_and(|(window, _)| window == id) {
+            return Err("A floating popup has no width to change");
+        }
+        if state.width == 0 || state.window.columns == 0 {
+            return Err("How wide the windows are is not known");
+        }
+        let found = state.layout().across(id, state.width as f32);
+        let (before, after, room) = found.ok_or(ALONE)?;
+        // Only a panel or popup moves a division that it was put there with.
+        if !state.is_aside(id) && state.layout.share_mut(before).is_none() {
+            return Err(ALONE);
+        }
+        let whole = wanted.saturating_add(state.window.margin);
+        let part = (whole as f32 * 100.0 / room).ceil().min(100.0) as u8;
+        let share = if after { part } else { 100 - part };
+        self.divide_windows(session, before, share);
+        Ok(())
+    }
+
     /// What a script is told of a session's windows, in the order the focus goes
     /// round them.
     pub(super) fn window_states(&self, session: SessionId) -> Vec<WindowState> {
@@ -1183,6 +1252,7 @@ impl Editor {
                 id: window.id,
                 buffer: window.buffer,
                 rows: window.rows,
+                columns: window.columns,
                 first: self.first_line_of(window).unwrap_or(0),
                 focused: window.id == state.window.id,
             })

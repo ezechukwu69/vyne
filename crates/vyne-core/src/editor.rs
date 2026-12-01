@@ -299,6 +299,14 @@ pub enum Event {
         session: SessionId,
         window: WindowId,
         columns: usize,
+        /// The columns it takes beside those, for its margin and line numbers.
+        margin: usize,
+    },
+    /// The room a session's windows share is this many columns wide, counted as
+    /// those of text are.
+    Width {
+        session: SessionId,
+        columns: usize,
     },
     /// Shows the text this many lines further down, or up if negative, leaving the
     /// cursor where it is.
@@ -937,6 +945,8 @@ pub struct Window {
     pub rows: usize,
     /// How many columns of text its client says fit in it, or 0 if it has not said.
     pub columns: usize,
+    /// How many columns it takes beside those, as its client says.
+    pub(crate) margin: usize,
     /// How far into its first line the window starts, for each buffer where that is
     /// not at the top of it. See [`Editor::scroll_offset`].
     pub(crate) offsets: BTreeMap<BufferId, u16>,
@@ -1112,6 +1122,8 @@ pub struct Session {
     previewing: Option<BufferId>,
     /// The lines of text the session's windows have between them.
     height: usize,
+    /// The columns the windows have between them, or 0 if the client has not said.
+    width: usize,
     /// Whether the session's client draws only the window with the focus.
     one_window: bool,
     /// Whether the file last asked for is to be shown in another window.
@@ -2331,16 +2343,18 @@ impl Editor {
                 session,
                 window,
                 columns,
+                margin,
             } => {
                 let columns = columns.min(MAX_COLUMNS);
                 let state = self.sessions.get_mut(&session);
                 let found =
                     state.and_then(|state| state.windows_mut().find(|found| found.id == window));
-                if let Some(found) = found
-                    && found.columns != columns
-                {
-                    found.columns = columns;
-                    self.in_window(session, window, |editor| editor.follow(session));
+                if let Some(found) = found {
+                    found.margin = margin.min(MAX_COLUMNS);
+                    if found.columns != columns {
+                        found.columns = columns;
+                        self.in_window(session, window, |editor| editor.follow(session));
+                    }
                 }
             }
             Event::Scroll {
@@ -2380,6 +2394,11 @@ impl Editor {
                 window,
                 share,
             } => self.divide_windows(session, window, share),
+            Event::Width { session, columns } => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.width = columns.min(MAX_COLUMNS);
+                }
+            }
             Event::Edit {
                 buffer,
                 transaction,
@@ -4007,6 +4026,7 @@ impl Editor {
             buffer: self.scratch,
             rows: DEFAULT_ROWS,
             columns: 0,
+            margin: 0,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,
@@ -4042,6 +4062,7 @@ impl Editor {
                 previewing: None,
                 others: Vec::new(),
                 height: DEFAULT_ROWS,
+                width: 0,
                 one_window: false,
                 elsewhere: false,
                 line: None,
@@ -4147,6 +4168,7 @@ impl Editor {
             buffer: BufferId(self.next_buffer),
             rows: 1,
             columns: 0,
+            margin: 0,
             offsets: BTreeMap::new(),
             goal: None,
             mark_active: false,

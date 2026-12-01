@@ -43,7 +43,8 @@ setting, the whole of them each time ([themes and settings](style.md)).
 | `Command` | Run a command by name |
 | `Open` | Show a file, by absolute path |
 | `Resize`, `Scroll` | How many lines of text one window would have, which [windows](windows.md) share; move a window by whole lines, to start `offset` into the line come to. `Scroll` may name a window, or means the focused one |
-| `Columns` | How many columns of text a window has room for, which it is [wrapped](windows.md#wrapping) at. An added request: a client that never sends it is sent whole lines |
+| `Columns` | How many columns of text a window has room for, which it is [wrapped](windows.md#wrapping) at. It can also say how many it takes beside those. An added request: a client that never sends it is sent whole lines |
+| `Width` | How many columns wide the room windows share is, which widths given in columns are worked out from. A client that never sends it cannot give them |
 | `Divide` | Move a division, as dragging it does: it names the first window of the second part it divides, and the percent that part is to get. Ignored if no division comes before the window |
 | `Focus` | Give a window the focus, as a click does |
 | `Tab` | Show the buffer of a tab of a window, or with `close` take the tab off, as a click does. Ignored if the window has no such tab by then |

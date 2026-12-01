@@ -72,8 +72,11 @@ pub enum Event {
     Workspace(u64),
     /// There is room for this many lines of text.
     Resize(u32),
-    /// The window of this [`TextWindow::id`] has room for this many columns of text.
-    Columns(u64, u32),
+    /// The window of this [`TextWindow::id`] has room for this many columns of text,
+    /// and takes the second many beside them.
+    Columns(u64, u32, u32),
+    /// The room the windows share is this many columns wide.
+    Width(u32),
     /// The division before this window, the first after it, was dragged to leave what
     /// is after it this percent.
     Divide(u64, u8),
@@ -92,8 +95,11 @@ pub struct Frontend {
     composing: String,
     /// The lines of text the server was last told there are.
     rows: u32,
-    /// The columns the server was last told each window has room for.
-    columns: BTreeMap<u64, u32>,
+    /// The columns the server was last told each window has room for, and takes
+    /// beside those.
+    columns: BTreeMap<u64, (u32, u32)>,
+    /// The columns it was last told the windows share.
+    width: u32,
     /// Scrolling not yet amounting to a line, and the window it is over.
     wheel: f32,
     scrolled: Option<u64>,
@@ -115,6 +121,7 @@ impl Frontend {
             composing: String::new(),
             rows: 0,
             columns: BTreeMap::new(),
+            width: 0,
             wheel: 0.,
             scrolled: None,
             prefix: String::new(),
@@ -214,9 +221,20 @@ impl Frontend {
             Event::Workspace(workspace) => {
                 self.send(Request::SwitchWorkspace { workspace });
             }
-            Event::Columns(window, columns) => {
-                if self.columns.insert(window, columns) != Some(columns) {
-                    self.connection.send(Request::Columns { window, columns });
+            Event::Columns(window, columns, margin) => {
+                let fits = (columns, margin);
+                if self.columns.insert(window, fits) != Some(fits) {
+                    self.connection.send(Request::Columns {
+                        window,
+                        columns,
+                        margin,
+                    });
+                }
+            }
+            Event::Width(columns) => {
+                if columns != self.width {
+                    self.width = columns;
+                    self.connection.send(Request::Width { columns });
                 }
             }
             Event::Divide(window, share) => self.send(Request::Divide { window, share }),

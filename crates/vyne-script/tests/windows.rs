@@ -144,6 +144,7 @@ fn windows_stay_sound_whatever_is_done_to_them() {
                         session,
                         window,
                         columns,
+                        margin: 0,
                     });
                     format!("columns {columns} of {window:?}")
                 }
@@ -289,6 +290,7 @@ fn a_window_that_wraps_lines_scrolls_by_their_rows() {
         session: A,
         window,
         columns: 10,
+        margin: 0,
     });
     let seen = |s: &Server| {
         let window = s.editor.session(A).unwrap().window();

@@ -777,6 +777,69 @@ fn a_floating_popup_changes_height_and_has_no_width() {
 }
 
 #[test]
+fn a_window_is_given_a_width_in_columns() {
+    let mut s = server(21);
+    s.run("C-x 3");
+    s.heard();
+    let ask = "M-x s e t - w i n d o w - w i d t h RET";
+    s.run(&format!("{ask} 3 0 RET"));
+    assert_eq!(s.heard(), ["How wide the windows are is not known"]);
+    // A hundred columns, of which each half takes five beside its text.
+    s.send(Event::Width {
+        session: A,
+        columns: 100,
+    });
+    let window = s.editor.session(A).unwrap().window().id;
+    let says = |s: &mut Server| {
+        s.send(Event::Columns {
+            session: A,
+            window,
+            columns: 45,
+            margin: 5,
+        })
+    };
+    says(&mut s);
+    let second = |s: &Server| match s.editor.session(A).unwrap().layout() {
+        Layout::Split { share, .. } => share,
+        Layout::Window(_) => panic!("one window"),
+    };
+    // The window with the keyboard is the first of the two.
+    s.run(&format!("{ask} 3 0 RET"));
+    assert_eq!(second(&s), 65);
+    says(&mut s);
+    s.run(&format!("C-u 6 0 {ask}"));
+    assert_eq!(second(&s), 35);
+    // What is not a number is asked for again.
+    s.run(&format!("{ask} x RET"));
+    assert_eq!(s.heard(), ["Please enter a whole number above zero"]);
+    s.run("C-g");
+    s.run("C-x 1");
+    s.heard();
+    s.run(&format!("C-u 3 0 {ask}"));
+    assert_eq!(s.heard(), ["No window beside this one to take room from"]);
+}
+
+#[test]
+fn a_panel_is_given_a_width_in_columns() {
+    let mut s = panelled(21, "right");
+    s.run("C-x o");
+    s.send(Event::Width {
+        session: A,
+        columns: 200,
+    });
+    let window = s.editor.session(A).unwrap().window().id;
+    s.send(Event::Columns {
+        session: A,
+        window,
+        columns: 55,
+        margin: 5,
+    });
+    s.run("C-u 3 5 M-x s e t - w i n d o w - w i d t h RET");
+    let layout = s.editor.session(A).unwrap().layout();
+    assert!(matches!(layout, Layout::Split { share: 20, .. }));
+}
+
+#[test]
 fn a_panel_is_resized_by_dragging_the_division_beside_it() {
     let mut s = panelled(21, "bottom");
     let state = s.editor.session(A).unwrap();
