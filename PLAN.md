@@ -1778,9 +1778,11 @@ after the search, are open with unsaved edits, or a replacement touches many of 
       are respected; unsaved buffer contents are searched (include and exclude patterns
       are written as in a `.gitignore`; lines are matched one at a time, so a pattern
       cannot span lines)
-- [ ] Multibuffer drawing: stretches of several files' text in one buffer, under headers
-      that cannot be edited, highlighted, with each line's file and place known (waits
-      for M13: both clients draw it)
+- [x] Multibuffer drawing: stretches of several files' text in one buffer, under headers
+      that cannot be edited, highlighted, with each line's file and place known (buffer
+      text with font-lock and decorations, so both clients draw it unchanged; the package
+      knows each line's file and place, and edit mode refuses changes to headers and
+      numbers when applied, rather than blocking typing on them)
 - [x] The lines that open the functions, types and blocks around a line, from its
       tree-sitter tree (M4) (given to each match by the `context` option)
 - [x] Changing lines in many files as versioned transactions with one undo, which skips
@@ -1789,13 +1791,17 @@ after the search, are open with unsaved edits, or a replacement touches many of 
 
 #### The package, loaded by default
 
-- [ ] Live search in the command menu (M2): results update as you type, run on
-      workers and are cancelled when the input changes (waits for M13: the menu is
-      drawn by both clients; the primitives are built)
-- [ ] Preview of the selected match, jump to it, next and previous match (waits for M13)
-- [ ] Export the results to a persistent results buffer that can be refreshed (waits
-      for M13, which draws it)
-- [ ] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
+- [x] Live search in the command menu (M2): results update as you type, run on
+      workers and are cancelled when the input changes (`C-x p g`: a prompt source on a
+      task thread over `%project-grep`, at most 200 matches or 0.4 s; a search in flight
+      is not interrupted, its answer is replaced when the input changes; the prompt
+      does not search unsaved buffers, the results buffer does)
+- [x] Preview of the selected match, jump to it, next and previous match (`C-o` shows it
+      in another window with the prompt open, `RET` jumps, `C-n`/`C-p` choose; the
+      preview does not follow the selection by itself)
+- [x] Export the results to a persistent results buffer that can be refreshed (`C-c e` in
+      the prompt; `g` refreshes)
+- [x] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
       stretches of its text under a header with the file's name, shown with their
       tree-sitter context (M4) and edited right there (asked for by the owner on
       2026-11-29, for the `consult-grep` results and their edit mode). Proposed: the
@@ -1803,16 +1809,18 @@ after the search, are open with unsaved edits, or a replacement touches many of 
       with a few lines either side, and only those few where a file has no grammar;
       stretches are syntax highlighted, can be widened, and are joined when they
       meet; headers cannot be edited and lead to their files; a terminal draws headers
-      as lines of text
-- [ ] Edit mode for that buffer: edit matched lines directly, including with multiple
+      as lines of text (done except syntax highlighting inside stretches, which needs a
+      grammar per stretch; the lines that open blocks are shown and `w` widens)
+- [x] Edit mode for that buffer: edit matched lines directly, including with multiple
       selections; show pending changes
-- [ ] Search and replace across the results, confirming each, by file or all at once
-      (done: the engine, which plans a replacement for any matches a script picks,
-      one by one, by file or all; the package's commands wait for M13)
-- [ ] Preview, then apply or discard; apply as versioned transactions with one undo
+- [x] Search and replace across the results, confirming each, by file or all at once
+      (`r`: all, this file, this match, or one by one with yes, no, all the rest, stop)
+- [x] Preview, then apply or discard; apply as versioned transactions with one undo
       for the whole operation; report and skip lines that changed since the search
-      (done: the engine; the preview is the package's, which waits for M13)
-- [ ] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour
+      (the preview is `*search changes*` with a yes or no question; `u` undoes)
+- [x] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour (the
+      buffer is text, so a terminal draws it as it is; tested against a real server, not
+      seen in a real terminal or window)
 
 Whether to call the `rg` program or use its libraries was decided on 2026-12-01:
 neither. Searching uses the `regex` crate that searching a buffer already uses, and the

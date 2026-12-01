@@ -13,7 +13,6 @@ use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Listing, Matching, match_texts, state_directory};
 
-
 /// The directories of version control.
 const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
 
@@ -425,6 +424,27 @@ pub(crate) fn register(engine: &mut Engine) {
                 count(all),
                 SteelVal::BoolV(listing.more),
             ])
+        },
+    );
+    engine.register_fn(
+        "%project-grep",
+        |root: String, text: String, options: Vec<String>, limit: isize| {
+            let query = crate::context::project_query(text, options)?;
+            let limit = usize::try_from(limit).unwrap_or(0);
+            let within = std::time::Duration::from_millis(400);
+            let found = vyne_core::grep(Path::new(&root), query, limit, within)?;
+            Ok::<_, String>(
+                found
+                    .into_iter()
+                    .map(|hit| {
+                        let place = [hit.columns.start, hit.columns.end];
+                        let mut one = vec![hit.relative, (hit.line + 1).to_string()];
+                        one.extend(place.map(|column| column.to_string()));
+                        one.push(hit.text);
+                        one
+                    })
+                    .collect::<Vec<_>>(),
+            )
         },
     );
     engine.register_fn("%default-state-directory", || {

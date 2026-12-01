@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use steel::rvals::{Custom, SteelVal};
 use vyne_core::diff;
 use vyne_core::markdown::{self, Rendered};
+use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
     Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
@@ -21,11 +22,46 @@ use vyne_core::{
     line_found, reindented, text_around, word_motion,
 };
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::ui::UiAction;
 use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
 use vyne_syntax::Tree;
 
 const ENDED: &str = "this command has ended";
+
+/// What a script's text and options ask a project search for.
+pub(crate) fn project_query(text: String, options: Vec<String>) -> Result<ProjectQuery, String> {
+    let mut query = ProjectQuery {
+        text,
+        regex: false,
+        case: vyne_core::Case::Smart,
+        include: Vec::new(),
+        exclude: Vec::new(),
+        context: false,
+        around: 0,
+    };
+    for option in options {
+        match option.as_str() {
+            "regex" => query.regex = true,
+            "literal" => query.regex = false,
+            "ignore-case" => query.case = vyne_core::Case::Ignore,
+            "match-case" => query.case = vyne_core::Case::Exact,
+            "smart-case" => query.case = vyne_core::Case::Smart,
+            "context" => query.context = true,
+            other => match other.split_once('=') {
+                Some(("include", pattern)) => query.include.push(pattern.to_owned()),
+                Some(("exclude", pattern)) => query.exclude.push(pattern.to_owned()),
+                Some(("around", lines)) => {
+                    query.around = lines
+                        .parse()
+                        .ok()
+                        .filter(|&lines| lines <= 20)
+                        .ok_or("around= is a number of lines, up to 20".to_owned())?;
+                }
+                _ => return Err(format!("unknown search option {other}")),
+            },
+        }
+    }
+    Ok(query)
+}
 
 /// The number a script gave a project search.
 fn project_number(number: isize) -> Result<u64, String> {
@@ -1505,29 +1541,7 @@ impl Context {
         if !root.is_absolute() {
             return Err("a project's root is a whole path".to_owned());
         }
-        let mut query = ProjectQuery {
-            text,
-            regex: false,
-            case: vyne_core::Case::Smart,
-            include: Vec::new(),
-            exclude: Vec::new(),
-            context: false,
-        };
-        for option in options {
-            match option.as_str() {
-                "regex" => query.regex = true,
-                "literal" => query.regex = false,
-                "ignore-case" => query.case = vyne_core::Case::Ignore,
-                "match-case" => query.case = vyne_core::Case::Exact,
-                "smart-case" => query.case = vyne_core::Case::Smart,
-                "context" => query.context = true,
-                other => match other.split_once('=') {
-                    Some(("include", pattern)) => query.include.push(pattern.to_owned()),
-                    Some(("exclude", pattern)) => query.exclude.push(pattern.to_owned()),
-                    _ => return Err(format!("unknown search option {other}")),
-                },
-            }
-        }
+        let query = project_query(text, options)?;
         let id = project_number(id)?;
         self.act(Action::Project(ProjectAction::Search {
             id,
@@ -1571,6 +1585,31 @@ impl Context {
     pub(crate) fn project_replace_undo(self, id: isize, then: String) -> Result<(), String> {
         let id = project_number(id)?;
         self.act(Action::Project(ProjectAction::Undo { id, then }))
+    }
+
+    pub(crate) fn project_lines_apply(
+        self,
+        id: isize,
+        edits: Vec<String>,
+        then: String,
+    ) -> Result<(), String> {
+        let id = project_number(id)?;
+        if edits.len() % 4 != 0 {
+            return Err("a line's change is its path, line, old text and new text".to_owned());
+        }
+        let edits = edits
+            .chunks(4)
+            .map(|one| {
+                let line: usize = one[1].parse().map_err(|_| "a line is a number from 1")?;
+                Ok(vyne_core::LineEdit {
+                    path: PathBuf::from(&one[0]),
+                    line: line.checked_sub(1).ok_or("a line is a number from 1")?,
+                    expected: one[2].clone(),
+                    new: one[3].clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.act(Action::Project(ProjectAction::Lines { id, edits, then }))
     }
 
     pub(crate) fn project_search_end(self, id: isize) -> Result<(), String> {
@@ -1707,7 +1746,12 @@ impl Context {
         add: bool,
     ) -> Result<(), String> {
         let rows = crate::ui::rows(&rows)?;
-        self.act(Action::Ui(UiAction::Rows { name, model, rows, add }))
+        self.act(Action::Ui(UiAction::Rows {
+            name,
+            model,
+            rows,
+            add,
+        }))
     }
 
     pub(crate) fn ui_remove_rows(
@@ -1731,13 +1775,27 @@ impl Context {
         column: usize,
         descending: bool,
     ) -> Result<(), String> {
-        self.act(Action::Ui(UiAction::Sort { name, model, column, descending }))
+        self.act(Action::Ui(UiAction::Sort {
+            name,
+            model,
+            column,
+            descending,
+        }))
     }
 
     /// `seconds` of zero or less ends the timer.
-    pub(crate) fn ui_every(self, name: String, seconds: isize, event: String) -> Result<(), String> {
+    pub(crate) fn ui_every(
+        self,
+        name: String,
+        seconds: isize,
+        event: String,
+    ) -> Result<(), String> {
         let seconds = u64::try_from(seconds).ok().filter(|&seconds| seconds > 0);
-        self.act(Action::Ui(UiAction::Every { name, seconds, event }))
+        self.act(Action::Ui(UiAction::Every {
+            name,
+            seconds,
+            event,
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1763,7 +1821,15 @@ impl Context {
             "range" => return Err("a range ends after it starts".to_owned()),
             other => return Err(format!("there is no kind of decoration {other}")),
         };
-        let decoration = Decoration { owner, key, line, kind, text, face, command };
+        let decoration = Decoration {
+            owner,
+            key,
+            line,
+            kind,
+            text,
+            face,
+            command,
+        };
         self.act(Action::Ui(UiAction::Decorate { buffer, decoration }))
     }
 

@@ -1,8 +1,8 @@
 # Project search and replace
 
 The engine of [M17](../../PLAN.md). Scheme starts a search of a project's files and
-replaces in what it found, with Rust doing the work. What a user sees is the package's,
-which waits for the terminal client (M13) and the multibuffer.
+replaces in what it found, with Rust doing the work. What a user sees is the `search`
+package's (`crates/vyne-script/packages/search`; user guide `docs/site/project-search.md`).
 
 ## Who does what
 
@@ -71,3 +71,33 @@ number each time; the changes join into one undo through the group.
 Searching is one thread a search, a file at a time. A match's place is its line number
 and columns when it was found; applying finds the line again by number and compares its
 text, so lines that moved because others were inserted above are skipped, not guessed.
+
+## What the package adds
+
+Beside the engine, three small primitives serve it:
+
+- `%project-grep` (`vyne_core::grep`) runs a search at once, for a prompt's source, which
+  has no command to ask beside: at most a limit of matches or what 0.4 s finds, by stopping
+  the job through its cancel flag. It leaves out unsaved buffers and context.
+- The option `around=N` gives each match the N lines either side of it, joined with the
+  lines that open what holds it in the same `context` string, sorted and without repeats.
+- `project-lines-apply!` (`ProjectAction::Lines`) makes the given lines the search's plan
+  and applies it as `project-replace-apply!` does, so lines edited by hand in a results
+  buffer are checked against the buffers, skipped if changed, one transaction a buffer,
+  one undo.
+
+### The results buffer is text
+
+M28's rule applies: edited text stays text. A results buffer is a normal buffer that only
+Scheme writes in, until `e` makes it editable. Its lines are `NNNNNN: text` (a match) or
+`NNNNNN  text` (context) under a header line of the file's name from the root; faces come
+from font-lock rules by line shape, and the matches themselves from `decorate-range!`.
+Both clients draw it with no new code, and a terminal draws headers as lines of text.
+The package keeps, for each line of the buffer, what it stands for (`rows`), so a line's
+file and place are known as long as the line count is what it drew. Edit mode keeps the
+count: `changed-lines` against a snapshot refuses added or removed lines, as wdired does,
+and refuses changes to headers and numbers.
+
+Deviations from the plan, for the owner to reverse: headers are protected by that check
+when the changes are made, not by refusing to type on them; stretches are not
+syntax-highlighted; there is no `Ctrl-click` or fold of a header.
