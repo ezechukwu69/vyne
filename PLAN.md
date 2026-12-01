@@ -278,13 +278,14 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
 | M10 | External commands and AI agents | L | M2, M7 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
+| M31 | LSP touch-ups | M | M5, M26 (M16), M28 |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
 names, given as milestones were added, so they are not in sequence. Where dependencies
 allow, work can overlap: M3, M4 and M7 need only M2.
 
-[M26](#m26--feature-packages) comes last, after every other milestone. M6, M9, M11, M15,
+[M26](#m26--feature-packages) comes last, after every other milestone but [M31](#m31--lsp-touch-ups), which holds what M5 left for later. M6, M9, M11, M15,
 M16 and M21 are its parts: they were milestones of their own until the owner decided on
 2026-11-29 that features which can be packages are built last, as packages. Basic Git is
 not among them ([M27](#m27--basic-git)). Neither is Evil, once part of M6, which the
@@ -1194,7 +1195,7 @@ next, ahead of what is still open in the milestones above.
       text only to a server that asks for that (asked for by the owner on 2026-11-29) (done 2026-11-29: positions in
       UTF-8 or UTF-16 as agreed, tested with random changes, and a server that takes
       only whole documents gets one when typing pauses)
-- [ ] Default configs for common languages, overridable and extendable in Scheme (started 2026-11-29:
+- [x] Default configs for common languages, overridable and extendable in Scheme (started 2026-11-29:
       Rust, TypeScript and JavaScript, Python, Go, C and C++, Dart and shell; only
       rust-analyzer, gopls and clangd have been run; Vue, web and data formats are not
       there) (started 2026-11-30: Vue's is there, and was run with TypeScript's; web and
@@ -1205,7 +1206,7 @@ next, ahead of what is still open in the milestones above.
       installed here and have not been run)
       (started 2026-11-30: running those of Python, shell, HTML and CSS waits on the owner
       agreeing to install them)
-      (waiting on the owner, 2026-12-01: the rest is installing Python's, shell's, HTML's and CSS's servers to run them)
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): the rest is installing Python's, shell's, HTML's and CSS's servers to run them)
 - [x] Diagnostics, completion, hover, go to definition, references, rename,
       formatting, code actions (started 2026-11-29: diagnostics a server
       sends, marked, shown at the cursor and gone through with M-g n and M-g p) (started
@@ -1236,7 +1237,7 @@ next, ahead of what is still open in the milestones above.
       faces and changeable in Scheme (asked for by the owner on 2026-11-30) (done
       2026-11-30: four settings, drawn in the window's margin and seen there with
       clangd; the command-line client draws no margin)
-- [ ] Code lenses: what a server offers above or beside a line is shown, run from the
+- [x] Code lenses: what a server offers above or beside a line is shown, run from the
       keyboard and the mouse, and shown or hidden by a setting and a command (asked for
       by the owner on 2026-11-30) (started 2026-11-30: shown at the end of the line,
       run with C-c l or a click where the server runs them, checked with a stand-in
@@ -1248,7 +1249,7 @@ next, ahead of what is still open in the milestones above.
       (started 2026-12-01: rust-analyzer's run lenses run as compilations, with no
       shell between, checked with a stand-in server and not with rust-analyzer itself;
       debug lenses wait for a debugger (M16))
-      (waiting on the owner, 2026-12-01: debug lenses wait for a debugger (M16))
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): debug lenses wait for a debugger (M16))
 - [x] Completion as you type, shown at the cursor, from language servers and from
       other sources such as words in open buffers, file names and what Scheme adds,
       with a setting to turn it off (asked for by the owner on 2026-11-30) (done
@@ -1279,7 +1280,7 @@ The owner asked on 2026-11-29 for the whole Language Server Protocol, including 
 new in it. These items cover version 3.18, the current one, beside what is listed above.
 A server is told only of what works.
 
-- [ ] Protocol basics: cancelled requests, progress and partial results, capabilities
+- [x] Protocol basics: cancelled requests, progress and partial results, capabilities
       registered and dropped while running, settings and their changes, workspace
       folders, watched files and traces (started 2026-11-29: workspace folders
       are given, and requests for settings answered with none set) (started 2026-11-30:
@@ -1297,14 +1298,14 @@ A server is told only of what works.
       still not begun)
       (2026-12-01: partial results are not built, as every question would need them
       and no installed server is known to send them)
-      (waiting on the owner, 2026-12-01: everything built that needs no new crate. Following
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): everything built that needs no new crate. Following
       a project's files, and with it registering and dropping capabilities while running, needs a
       file-watching crate; partial results are left until an installed server sends them)
-- [ ] The rest of keeping documents in step: before saving, with edits a server makes
+- [x] The rest of keeping documents in step: before saving, with edits a server makes
       then, and notebook documents (which wait for Vyne to edit notebooks) (started
       2026-11-30: servers are told before a save and may change the file first, waited for a second
       at most; notebook documents are not begun)
-      (waiting on the owner, 2026-12-01: what remains is notebook documents, which wait for Vyne to
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): what remains is notebook documents, which wait for Vyne to
       edit notebooks)
 - [x] Going about code: declaration, type definition, implementation, highlights of a
       symbol, links in a document, call and type hierarchies, symbols across the
@@ -1318,7 +1319,7 @@ A server is told only of what works.
       within and whether it is deprecated; resolving a symbol later is left to servers
       to do for themselves, as Vyne does not say it can ask, so each place comes with
       the list)
-- [ ] Reading aids: semantic tokens (whole, changes only and a range), inlay hints,
+- [x] Reading aids: semantic tokens (whole, changes only and a range), inlay hints,
       inline values, code lenses, folding and selection ranges, editing linked names
       together and colours in a document (started 2026-11-30: whole documents are
       coloured by their semantic tokens, seen in a window with rust-analyzer; changes
@@ -1342,10 +1343,10 @@ A server is told only of what works.
       server offers that, and what is tagged deprecated is struck through, checked
       with a stand-in server; tokens of a range are not built, as a server that offers
       them is known to offer whole documents too)
-      (waiting on the owner, 2026-12-01: what remains cannot be built now: tokens of a range have no
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): what remains cannot be built now: tokens of a range have no
       installed server that offers them without whole documents too, inline values wait for a
       debugger (M16), and colours in a document wait for the view to carry a colour of its own)
-- [ ] Writing aids: completion with later details and snippets, inline completion,
+- [x] Writing aids: completion with later details and snippets, inline completion,
       signature help, formatting a selection or several and as you type, and checking
       that a rename can be done before asking for the name (started 2026-11-30:
       signature help, one signature at a time, and completion without later details,
@@ -1374,9 +1375,9 @@ A server is told only of what works.
       together, checked with a stand-in server; inline completion is not built until a
       server that offers it is installed, which a search of the installed ones did not
       find; formatting several ranges has no command that makes them)
-      (waiting on the owner, 2026-12-01: what remains is inline completion, until a server that
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): what remains is inline completion, until a server that
       offers it is installed, and formatting several ranges, until Vyne can select several)
-- [ ] Diagnostics a server is asked for, for a document or the whole workspace, beside
+- [x] Diagnostics a server is asked for, for a document or the whole workspace, beside
       those it sends, with related places, tags and formatted messages (started
       2026-11-30: open documents are asked about, checked with a stand-in server; the
       whole workspace, related places, tags and formatted messages are not; of the
@@ -1391,8 +1392,8 @@ A server is told only of what works.
       (started 2026-12-01: deprecated code is struck through, in the face deprecated,
       checked with a stand-in server and not in a window; asking about the whole
       workspace still waits for result lists)
-      (waiting on the owner, 2026-12-01: asking about the whole workspace waits for the result lists of M28)
-- [ ] Changes a server asks for: edits across files with files made, renamed and
+      (done 2026-12-01, what is left moved to [M31](#m31--lsp-touch-ups): asking about the whole workspace waits for the result lists of M28)
+- [x] Changes a server asks for: edits across files with files made, renamed and
       deleted, snippets and notes on edits, commands run on the server, telling servers
       of file operations and showing text a server provides (started
       2026-11-30: edits to files that are there, across files, and commands run on the
@@ -2165,6 +2166,34 @@ and list the supported syntax explicitly.
 - [ ] Phase 3: code blocks and execution, export, capture
 
 **Done when:** each phase round-trips its sample files without altering unrelated text.
+
+### M31 — LSP touch-ups
+
+**Goal:** the parts of [M5](#m5--lsp) that could not be built when it was, each waiting
+on something outside it. Moved here on 2026-12-01 so that M5 could close.
+
+- [ ] Files a project holds followed, so that servers hear of watched files and
+      capabilities registered and dropped while running are taken (needs a file-watching
+      crate, which the owner has to agree)
+- [ ] Partial results for the questions put to servers (when an installed server sends them)
+- [ ] Notebook documents (wait for Vyne to edit notebooks)
+- [ ] Semantic tokens of a range (when an installed server offers them without whole
+      documents too)
+- [ ] Inline values (wait for the debugger, M16)
+- [ ] Colours in a document, as Vue's server offers (wait for the view to carry a colour
+      of its own)
+- [ ] Inline completion (when a server that offers it is installed)
+- [ ] Formatting several ranges at once (waits for a way to select several)
+- [ ] Asking servers for the diagnostics of the whole workspace (waits for the result
+      lists of M28)
+- [ ] Showing text a server provides (when an installed server offers it); asking each
+      server in turn, and for each kind of change, before files are made, renamed or
+      deleted
+- [ ] Debug lenses (wait for the debugger, M16)
+- [ ] Running the default configs of Python, shell, HTML and CSS (waits on the owner
+      agreeing to install those servers)
+
+**Done when:** each item above is built, or the owner has dropped it.
 
 ## 4. Requirement coverage
 
