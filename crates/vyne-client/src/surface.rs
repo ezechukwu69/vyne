@@ -4,7 +4,7 @@
 //!
 //! Sizes are columns and rows. Text is never wrapped unless asked and is cut at the edge
 //! of its box (a renderer draws the `…`). The kinds known so far are `text`, `column`,
-//! `row`, `box`, `spacer`, `separator` and `canvas`; any other is drawn as its name in
+//! `row`, `box`, `spacer`, `separator`, `canvas` and `image`; any other is drawn as its name in
 //! brackets, so a surface from a newer plugin shows what it could not be.
 
 use vyne_protocol::{Element, ModelPage, ModelRow, Node, Value};
@@ -45,6 +45,9 @@ pub enum Paint {
     Rule { across: bool },
     /// A drawing, or what is wrong with it.
     Canvas(Result<Box<Canvas>, String>),
+    /// A picture from a file: its path and what to read out for it. A renderer asks
+    /// [`crate::image::probe`] whether it may be shown.
+    Image { path: String, label: String },
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
     /// A button, toggle, field or choice, written out; the one with the keyboard is
@@ -250,7 +253,7 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -274,6 +277,7 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             if in_row { (1, 0) } else { (0, 1) }
         }
         "canvas" => (0, number(node, "rows", CANVAS_ROWS).max(1)),
+        "image" => (0, number(node, "rows", crate::image::ROWS).max(1)),
         "list" | "tree" => (0, number(node, "rows", LIST_ROWS).max(1)),
         // One more than a list: the line of column names.
         "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
@@ -366,6 +370,10 @@ fn place(
         "spacer" => {}
         "separator" => put(Paint::Rule { across: true }),
         "canvas" => put(Paint::Canvas(Canvas::from_node(node).map(Box::new))),
+        "image" => put(Paint::Image {
+            path: text_of(node, "path").unwrap_or_default().to_owned(),
+            label: text_of(node, "label").unwrap_or_default().to_owned(),
+        }),
         "list" | "tree" | "table" => put(Paint::Rows {
             element: u64::from(number(node, "id", 0)),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
@@ -461,7 +469,7 @@ fn place(
                 .map(|child| natural(child, width, true, measure))
                 .collect();
             // A canvas in a row takes the width that the others leave, shared.
-            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "list" | "tree" | "table");
+            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "image" | "list" | "tree" | "table");
             let fixed: u32 = children
                 .iter()
                 .zip(&sizes)
@@ -629,6 +637,22 @@ mod tests {
         // Below the room, left out.
         let tall = node("column", &[], (0..9).map(|_| text("x")).collect());
         assert_eq!(layout(&tall, 5, 4, count).len(), 4);
+    }
+
+    #[test]
+    fn an_image_takes_the_width_and_its_rows() {
+        let image = node(
+            "image",
+            &[("path", Value::Text("/a.png".into())), ("label", Value::Text("logo".into()))],
+            vec![],
+        );
+        let tall = node("image", &[("rows", Value::Integer(5))], vec![]);
+        let tree = node("column", &[], vec![text("t"), image, tall]);
+        let placed = layout(&tree, 20, 40, count);
+        let first = &placed[1];
+        assert_eq!((first.y, first.width, first.height), (1, 20, crate::image::ROWS));
+        assert_eq!(first.paint, Paint::Image { path: "/a.png".into(), label: "logo".into() });
+        assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));
     }
 
     #[test]

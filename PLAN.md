@@ -1676,7 +1676,11 @@ package can be disabled from a safe start mode.
 another approach ([decision 0005](docs/decisions/0005-embedded-browser.md)). The editor
 must also keep the keys it needs while the web view has focus.
 
-- [ ] Image viewing (lower risk, ship first; can be pulled forward)
+- [x] Image viewing (lower risk, ship first; can be pulled forward). Done 2026-12-01:
+      [pictures](docs/site/images.md). Files with a picture extension open as a read-only
+      surface of one `image` element; the window draws it with GPUI, a terminal with the
+      Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Not seen in
+      a real window or terminal
 - [ ] Embedded browser
 - [ ] Two-way communication between the browser and Scheme: Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
@@ -1715,8 +1719,9 @@ bindings and rich views will not work everywhere.
       nearest of xterm's 16, `NO_COLOR`; `--colours` and `--appearance` override. Themes'
       own ANSI-16 palettes are not used yet: the nearest of xterm's defaults is)
 - [ ] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
-      2026-12-01: they are text with faces; images and the browser wait for M12's
-      element kinds, since the server sends nothing a terminal must say it cannot draw)
+      2026-12-01: they are text with faces; images done 2026-12-01: Kitty where spoken,
+      else lines with the name, format and size; the browser waits for M12's element
+      kind, since the server sends nothing a terminal must say it cannot draw)
 - [x] Documented key alternatives where a terminal cannot report a binding (done
       2026-12-01: [the table](docs/site/terminal.md#keys))
 - [x] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on
@@ -1846,7 +1851,7 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
       lines above code, hover content (built except hover content, clicks on rows above
       code, and moving with edits)
-- [ ] Images through the support from M12, once it exists; no free drawing
+- [x] Images through the support from M12; no free drawing (done 2026-12-01: the `image` element, `(image options)`, drawn by both clients)
 - [x] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
       grids, scrolling and splits) from Scheme, from which components are composed, those
       Vyne comes with among them as examples (asked for by the owner on 2026-11-29)

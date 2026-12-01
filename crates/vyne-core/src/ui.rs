@@ -91,7 +91,7 @@ fn walk(node: &UiNode, depth: usize, elements: &mut usize, text: &mut usize) -> 
     // What can have the keyboard, or is a picture, must say what it is to someone who
     // cannot see it.
     if (CONTROLS.contains(&node.kind.as_str())
-        || matches!(node.kind.as_str(), "list" | "tree" | "table" | "canvas"))
+        || matches!(node.kind.as_str(), "list" | "tree" | "table" | "canvas" | "image"))
         && !matches!(node.attributes.get("label"), Some(UiData::Text(label)) if !label.trim().is_empty())
     {
         return Err(format!(

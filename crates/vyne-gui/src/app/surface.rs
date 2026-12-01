@@ -83,6 +83,26 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
+        Paint::Image { path, label } => match vyne_client::image::probe(std::path::Path::new(&path)) {
+            // GPUI decodes the file; it was checked against the limits first.
+            Ok(_) => spot()
+                .w(w)
+                .h(h)
+                .child(
+                    gpui::img(std::path::PathBuf::from(path))
+                        .w(w)
+                        .h(h)
+                        .object_fit(gpui::ObjectFit::Contain),
+                )
+                .into_any_element(),
+            Err(why) => spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .text_color(rgb(palette.foreground("ui-muted")))
+                .child(SharedString::from(format!("[picture: {label}] {why}")))
+                .into_any_element(),
+        },
         Paint::Control { element, text } => {
             let focused = shown.focus == Some(element);
             let look = palette.look(Some("ui-button"));

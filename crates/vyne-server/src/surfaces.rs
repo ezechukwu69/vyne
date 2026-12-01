@@ -29,7 +29,26 @@ fn value(data: &UiData) -> vyne_protocol::Value {
     }
 }
 
-fn node(tree: &UiNode) -> Node {
+/// A picture for a client that did not declare `image`: one line saying what it is,
+/// as a text element, so that the surface still tells what it holds.
+fn described(tree: &UiNode) -> Node {
+    let word = |name: &str| match tree.attributes.get(name) {
+        Some(UiData::Text(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let text = format!("[picture: {}]", word("label"));
+    Node {
+        kind: "text".to_owned(),
+        version: VERSION,
+        attributes: BTreeMap::from([("text".to_owned(), vyne_protocol::Value::Text(text))]),
+        children: Vec::new(),
+    }
+}
+
+fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
+    if tree.kind == "image" && !capabilities.draws("image", VERSION) {
+        return described(tree);
+    }
     Node {
         kind: tree.kind.clone(),
         version: VERSION,
@@ -38,7 +57,11 @@ fn node(tree: &UiNode) -> Node {
             .iter()
             .map(|(name, data)| (name.clone(), value(data)))
             .collect(),
-        children: tree.children.iter().map(|child| Element::Node(node(child))).collect(),
+        children: tree
+            .children
+            .iter()
+            .map(|child| Element::Node(node(child, capabilities)))
+            .collect(),
     }
 }
 
@@ -97,11 +120,11 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
 }
 
 /// What a client is told of a surface.
-pub fn message(surface: &Surface) -> vyne_protocol::Surface {
+pub fn message(surface: &Surface, capabilities: &Capabilities) -> vyne_protocol::Surface {
     vyne_protocol::Surface {
         id: surface.id,
         revision: surface.revision,
-        root: node(&surface.tree),
+        root: node(&surface.tree, capabilities),
         focus: surface.focus,
         pages: pages(surface),
     }
@@ -148,7 +171,7 @@ impl Sent {
                 continue;
             };
             if self.0.get(id) != Some(&surface.revision) {
-                outbox.push(ServerMessage::Surface(Box::new(message(surface))));
+                outbox.push(ServerMessage::Surface(Box::new(message(surface, capabilities))));
                 self.0.insert(*id, surface.revision);
             }
         }
@@ -176,11 +199,28 @@ mod tests {
         };
         text.attributes.insert("text".into(), UiData::Text("hi".into()));
         tree.children.push(text);
-        let sent = node(&tree);
+        let sent = node(&tree, &Capabilities::default());
         assert_eq!(sent.kind, "column");
         let Element::Node(child) = &sent.children[0] else {
             panic!("a node")
         };
         assert_eq!(child.attributes["text"], vyne_protocol::Value::Text("hi".into()));
+    }
+
+    #[test]
+    fn a_client_that_cannot_draw_pictures_is_sent_a_line() {
+        let mut picture = UiNode {
+            kind: "image".into(),
+            ..UiNode::default()
+        };
+        picture.attributes.insert("label".into(), UiData::Text("logo".into()));
+        let plain = node(&picture, &Capabilities::default());
+        assert_eq!(plain.kind, "text");
+        assert_eq!(plain.attributes["text"], vyne_protocol::Value::Text("[picture: logo]".into()));
+        let drawing = Capabilities {
+            versions: BTreeMap::from([("image".to_owned(), 1)]),
+            ..Capabilities::default()
+        };
+        assert_eq!(node(&picture, &drawing).kind, "image");
     }
 }

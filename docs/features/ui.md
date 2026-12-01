@@ -14,6 +14,7 @@ How a Scheme component becomes pixels or cells. What it does for the user is in
 | `vyne-client/src/surface.rs` | Layout in cells (once, for both clients) |
 | `vyne-client/src/canvas.rs` | Canvas model, braille rasteriser, Kitty bitmap |
 | `vyne-tui/src/draw.rs`, `canvas.rs` | Paints placed boxes; pictures go after the cell diff |
+| `vyne-client/src/image.rs`, `vyne-tui/src/canvas.rs::paint_picture` | The `image` element: see [pictures](images.md) |
 | `vyne-gui/src/app/surface.rs` | Paints placed boxes, and a canvas with GPUI paths and quads |
 
 ## Flow
@@ -36,7 +37,7 @@ A render runs in the command that opens or sets state, and an event's command ru
 command, not beside typing. The terminal paths are tested against a real server; the window
 and Kitty output have not been seen in a real window or terminal. Not built: mouse clicks on
 rows, controls, status items and `above` rows, a right-click context menu, `Popup::surface`,
-`decorate-hover!`, decorations that move with edits, and images (M12).
+`decorate-hover!` and decorations that move with edits. Images are in [pictures](images.md).
 
 ## Lists, trees and keys (U5)
 

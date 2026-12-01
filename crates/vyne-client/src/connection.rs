@@ -32,7 +32,11 @@ pub fn capabilities() -> Capabilities {
         style: true,
         clipboard: true,
         // The surfaces plugins make: see `crate::surface`.
-        versions: std::collections::BTreeMap::from([("surface".to_owned(), 1)]),
+        // `image`: a picture is drawn, or described where it cannot be: see `crate::image`.
+        versions: std::collections::BTreeMap::from([
+            ("surface".to_owned(), 1),
+            ("image".to_owned(), 1),
+        ]),
         ..Capabilities::default()
     }
 }

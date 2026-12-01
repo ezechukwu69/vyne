@@ -3,13 +3,78 @@
 
 use super::{Asked, Editor, Effect};
 use crate::key::{Key, KeyCode};
-use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction};
+use crate::format::FileFormat;
+use crate::text::Text;
+use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction, UiData, UiNode};
 use crate::{BufferId, SessionId};
 
 /// How long the command of a surface's event may run before it is stopped.
 pub const EVENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Extensions of the files shown as pictures, as `vyne_client::image::EXTENSIONS`.
+const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+/// Whether a file is shown as a picture, going by its extension.
+pub(super) fn is_picture(path: &std::path::Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    extension.is_some_and(|extension| PICTURES.iter().any(|known| known.eq_ignore_ascii_case(extension)))
+}
+
 impl Editor {
+    /// Shows a picture file in the window the session asked for, in a surface of its own
+    /// that holds one `image` element. Nothing of the file is read here: the clients
+    /// check its size and load it, so that a huge file never goes into the editor.
+    pub(super) fn open_picture(
+        &mut self,
+        session: SessionId,
+        path: &std::path::Path,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.forget_waiting(session);
+        let Some(shown) = path.to_str() else {
+            let text = format!("cannot open {}: its name is not text", path.display());
+            effects.push(Effect::Message { session, text });
+            return;
+        };
+        let known = self.surfaces.iter().find(|surface| {
+            surface.owner == "vyne"
+                && surface.component == "image"
+                && surface.tree.attributes.get("path") == Some(&UiData::Text(shown.to_owned()))
+        });
+        if let Some(buffer) = known.map(|surface| surface.buffer)
+            && self.buffers.contains_key(&buffer)
+        {
+            return self.display_opened(session, buffer, effects);
+        }
+        let name = super::visit::file_name(path);
+        let line = format!("{name} is a picture");
+        let id = self.add_buffer(&name, None, Text::from(line.as_str()), FileFormat::default());
+        let open = self.buffers.get_mut(&id).expect("it was just added");
+        open.read_only = true;
+        let name = open.name.clone();
+        effects.push(Effect::Opened {
+            buffer: id,
+            snapshot: open.buffer.snapshot(),
+        });
+        let mut tree = UiNode {
+            kind: "image".to_owned(),
+            ..UiNode::default()
+        };
+        let attributes = [
+            ("path", UiData::Text(shown.to_owned())),
+            ("label", UiData::Text(format!("Picture {name}"))),
+            // More rows than a window has: it is given what room there is.
+            ("rows", UiData::Integer(1000)),
+        ];
+        tree.attributes.extend(attributes.map(|(key, data)| (key.to_owned(), data)));
+        let opened = self.surfaces.open("vyne", &name, "image", id, UiData::Bool(false), tree);
+        if let Err(why) = opened {
+            effects.push(Effect::Message { session, text: why });
+            return;
+        }
+        self.display_opened(session, id, effects);
+    }
+
     /// Does what a command asked of a surface. An `Open` comes after the command's
     /// text of the same name, which made the buffer that holds the surface.
     pub(super) fn apply_surface(&mut self, action: UiAction) -> Result<(), String> {

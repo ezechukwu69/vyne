@@ -5565,6 +5565,9 @@ impl Editor {
             self.display_opened(session, id, effects);
             return;
         }
+        if surfaces::is_picture(&path) {
+            return self.open_picture(session, &path, effects);
+        }
         // Only the latest file a session asked for takes over its window.
         self.forget_waiting(session);
         if let Some(read) = self.reads.values_mut().find(|read| read.path == path) {

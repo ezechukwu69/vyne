@@ -150,7 +150,7 @@ Example:
 (define-component name render . more)
 ```
 
-Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator or canvas. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set.
+Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator, canvas or image. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set.
 
 Example:
 
@@ -187,6 +187,20 @@ Example:
 
 ```scheme
 (framed (list 'title "Load" 'border 'rounded) (text "fine"))
+```
+
+## `image`
+
+```scheme
+(image options)
+```
+
+Make a picture from a file: a PNG, JPEG, GIF, WebP or BMP. Options: 'path the absolute name of the file, 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 12 if not given. It is drawn whole, in its own shape, within the room it has. The window draws it; the terminal client sends a PNG to a terminal that speaks the Kitty graphics protocol (VYNE\_CANVAS=kitty or text overrides), and otherwise writes a line naming the file with its format and size. A file over 32 MiB or 64 million pixels is not loaded, and the element says so. A client that cannot draw pictures is sent a line of text.
+
+Example:
+
+```scheme
+(image (list 'path "/home/me/logo.png" 'label "The logo" 'rows 8))
 ```
 
 ## `row`

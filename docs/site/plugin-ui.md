@@ -43,6 +43,9 @@ reason, and nothing is opened.
 | `(framed options child ...)` | A border (`'border 'line`, `'rounded` or `'none`) with a `'title` |
 | `(spacer n)`, `(separator)` | Room, and a rule |
 | `(canvas options item ...)` | A drawing in data coordinates, below |
+| `(image options)` | A picture from a file: `'path`, `'label` (required), `'rows` (12) |
+
+An image is drawn whole in its own shape; where a terminal cannot draw it, it is a line naming the file. See [pictures](images.md).
 
 `box` is Scheme's own name, so the bordered element is `framed`.
 

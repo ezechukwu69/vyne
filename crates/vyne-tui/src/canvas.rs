@@ -74,6 +74,8 @@ pub struct Image {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// A PNG file, which the terminal decodes, in place of `rgba`.
+    pub png: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 /// The most pixels a bitmap has on a side: the terminal scales it to the box, and a
@@ -125,6 +127,7 @@ pub fn paint(
                 width,
                 height,
                 rgba: canvas::rgba(canvas, width, height, &colour),
+                png: None,
             })
         }
         _ => {
@@ -146,7 +149,13 @@ pub fn paint(
 /// cursor is saved and put back, and the picture goes under the text (`z=-1`) without
 /// moving the cursor. Payload is chunked as the protocol requires.
 pub fn kitty_place(image: &Image, id: u32) -> String {
-    let encoded = crate::base64(&image.rgba);
+    let encoded = crate::base64(image.png.as_deref().unwrap_or(&image.rgba));
+    // A PNG says its own size; a bitmap of pixels is told it.
+    let format = if image.png.is_some() {
+        "f=100".to_owned()
+    } else {
+        format!("f=32,s={},v={}", image.width, image.height)
+    };
     let mut out = format!("\x1b7\x1b[{};{}H", image.y + 1, image.x + 1);
     let mut chunks = encoded.as_bytes().chunks(4096).peekable();
     let mut first = true;
@@ -155,8 +164,8 @@ pub fn kitty_place(image: &Image, id: u32) -> String {
         let body = std::str::from_utf8(chunk).unwrap_or_default();
         if first {
             out.push_str(&format!(
-                "\x1b_Ga=T,f=32,s={},v={},c={},r={},i={id},z=-1,C=1,q=2,m={more};{body}\x1b\\",
-                image.width, image.height, image.columns, image.rows
+                "\x1b_Ga=T,{format},c={},r={},i={id},z=-1,C=1,q=2,m={more};{body}\x1b\\",
+                image.columns, image.rows
             ));
             first = false;
         } else {
@@ -167,6 +176,72 @@ pub fn kitty_place(image: &Image, id: u32) -> String {
     out
 }
 
+/// The box in cells that a picture of this many pixels fills in a room of `columns` by
+/// `rows`, keeping its shape (a cell is taken to be 8 by 16 pixels) and never drawn
+/// larger than it is, and where in the room it starts so that it is centred.
+pub fn fitted(
+    (width, height): (u32, u32),
+    (columns, rows): (usize, usize),
+) -> (usize, usize, usize, usize) {
+    let (cw, ch) = (f64::from(width) / 8.0, f64::from(height) / 16.0);
+    let scale = (columns as f64 / cw).min(rows as f64 / ch).min(1.0);
+    let c = ((cw * scale).ceil() as usize).clamp(1, columns.max(1));
+    let r = ((ch * scale).ceil() as usize).clamp(1, rows.max(1));
+    ((columns - c.min(columns)) / 2, (rows - r.min(rows)) / 2, c, r)
+}
+
+/// Draws the picture at `path` in the box at (`x`, `y`) of `columns` by `rows`: sent
+/// with the Kitty protocol if the mode allows and the file is a PNG that is not too big,
+/// else written as lines that say what it is and why it is not drawn.
+pub fn paint_picture(
+    grid: &mut Grid,
+    (x, y, columns, rows): (usize, usize, usize, usize),
+    (path, label): (&str, &str),
+    mode: Mode,
+    style: &dyn Fn(&str) -> Style,
+) -> Option<Image> {
+    grid.fill(x, y, columns, rows, style(""));
+    let found = vyne_client::image::probe(std::path::Path::new(path));
+    let sent = match (&found, mode) {
+        (Ok(info), Mode::Kitty) => vyne_client::image::png_for_terminal(std::path::Path::new(path))
+            .map(|png| (png, (info.width, info.height)))
+            .map_err(|why| why),
+        (Ok(_), _) => Err("this terminal does not draw pictures".to_owned()),
+        (Err(why), _) => Err(why.clone()),
+    };
+    match sent {
+        Ok((png, pixels)) if columns >= 2 && rows >= 1 => {
+            let (dx, dy, c, r) = fitted(pixels, (columns, rows));
+            Some(Image {
+                x: x + dx,
+                y: y + dy,
+                columns: c,
+                rows: r,
+                width: pixels.0,
+                height: pixels.1,
+                rgba: Vec::new(),
+                png: Some(png),
+            })
+        }
+        other => {
+            let why = other.err().unwrap_or_default();
+            let name = std::path::Path::new(path).file_name().map_or(path.to_owned(), |n| n.to_string_lossy().into_owned());
+            let lines = [
+                format!("[picture: {label}]"),
+                match &found {
+                    Ok(info) => format!("{name}: {}", info.describe()),
+                    Err(_) => name,
+                },
+                why,
+            ];
+            for (n, line) in lines.iter().enumerate().take(rows) {
+                grid.put(x, y + n, line, style(if n == 0 { "" } else { "muted" }), 0, x + columns);
+            }
+            None
+        }
+    }
+}
+
 /// Removes every picture put on the screen.
 pub fn kitty_clear() -> &'static str {
     "\x1b_Ga=d,d=A,q=2\x1b\\"
@@ -174,6 +249,16 @@ pub fn kitty_clear() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_keeps_its_shape_and_is_centred() {
+        // 160 by 160 pixels is 20 by 10 cells, centred in 40 by 20.
+        assert_eq!(super::fitted((160, 160), (40, 20)), (10, 5, 20, 10));
+        // Too big for the room: scaled down to the width, half as many rows as wide.
+        assert_eq!(super::fitted((1600, 1600), (40, 40)), (0, 10, 40, 20));
+        // Never made larger than it is.
+        assert_eq!(super::fitted((8, 16), (40, 20)), (19, 9, 1, 1));
+    }
+
     use std::collections::BTreeMap;
 
     use vyne_protocol::{Node, Value};
