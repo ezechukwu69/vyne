@@ -20,6 +20,7 @@ mod fontlock;
 mod format;
 mod git;
 mod hints;
+mod ignore;
 mod history;
 mod isearch;
 mod key;
@@ -44,6 +45,7 @@ mod vim;
 mod wrap;
 
 pub use ansi::{Ansi, Printed};
+pub use ignore::{Listing, Pattern, patterns, walk};
 pub use argument::{ARGUMENT_KEYS, Argument};
 pub use bookmark::{line_found, text_around};
 pub use buffer::{
