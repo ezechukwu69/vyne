@@ -1714,23 +1714,30 @@ after the search, are open with unsaved edits, or a replacement touches many of 
 
 #### Built into Vyne: primitives any package can use
 
-- [ ] Project search on workers, started and cancelled from Scheme, with matches handed
-      over as they are found
-- [ ] Regular expressions and literal text, case options, file filters; ignore files
-      are respected; unsaved buffer contents are searched
+- [x] Project search on workers, started and cancelled from Scheme, with matches handed
+      over as they are found (`project-search!` and `project-search-end!`; matches
+      come in batches to a command of the script's own)
+- [x] Regular expressions and literal text, case options, file filters; ignore files
+      are respected; unsaved buffer contents are searched (include and exclude patterns
+      are written as in a `.gitignore`; lines are matched one at a time, so a pattern
+      cannot span lines)
 - [ ] Multibuffer drawing: stretches of several files' text in one buffer, under headers
-      that cannot be edited, highlighted, with each line's file and place known
-- [ ] The lines that open the functions, types and blocks around a line, from its
-      tree-sitter tree (M4)
-- [ ] Changing lines in many files as versioned transactions with one undo, which skips
-      and reports lines that changed since they were read
+      that cannot be edited, highlighted, with each line's file and place known (waits
+      for M13: both clients draw it)
+- [x] The lines that open the functions, types and blocks around a line, from its
+      tree-sitter tree (M4) (given to each match by the `context` option)
+- [x] Changing lines in many files as versioned transactions with one undo, which skips
+      and reports lines that changed since they were read (`project-replace-plan!`,
+      `-apply!`, `-discard!` and `-undo!`; the files are left unsaved)
 
 #### The package, loaded by default
 
 - [ ] Live search in the command menu (M2): results update as you type, run on
-      workers and are cancelled when the input changes
-- [ ] Preview of the selected match, jump to it, next and previous match
-- [ ] Export the results to a persistent results buffer that can be refreshed
+      workers and are cancelled when the input changes (waits for M13: the menu is
+      drawn by both clients; the primitives are built)
+- [ ] Preview of the selected match, jump to it, next and previous match (waits for M13)
+- [ ] Export the results to a persistent results buffer that can be refreshed (waits
+      for M13, which draws it)
 - [ ] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
       stretches of its text under a header with the file's name, shown with their
       tree-sitter context (M4) and edited right there (asked for by the owner on
@@ -1743,12 +1750,19 @@ after the search, are open with unsaved edits, or a replacement touches many of 
 - [ ] Edit mode for that buffer: edit matched lines directly, including with multiple
       selections; show pending changes
 - [ ] Search and replace across the results, confirming each, by file or all at once
+      (done: the engine, which plans a replacement for any matches a script picks,
+      one by one, by file or all; the package's commands wait for M13)
 - [ ] Preview, then apply or discard; apply as versioned transactions with one undo
       for the whole operation; report and skip lines that changed since the search
+      (done: the engine; the preview is the package's, which waits for M13)
 - [ ] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour
 
-Whether to call the `rg` program or use its libraries is decided when the milestone
-starts.
+Whether to call the `rg` program or use its libraries was decided on 2026-12-01:
+neither. Searching uses the `regex` crate that searching a buffer already uses, and the
+file listing projects use (`vyne_core::walk`, which leaves out what `.gitignore` files
+do), so there is no new dependency and unsaved buffers can be searched. Each search
+reads one file at a time on one thread; searching files on several is the way to speed
+up a very large repository, if one is slow.
 
 **Done when:** a search of a large repository stays responsive while typing; the results
 show each file's name over its matches in their context; edits made in the results buffer

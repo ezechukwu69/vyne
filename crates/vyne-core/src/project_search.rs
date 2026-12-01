@@ -298,6 +298,42 @@ impl ProjectJob {
     }
 }
 
+/// What a script asks of project search. Each names the search by the number the script
+/// gave it, and those that tell something name the command that is told, with the
+/// words they come to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectAction {
+    /// Search the project at `root`. The command is told `hits`, the search's number,
+    /// how many came before and six words for each, as they are found, then `done`,
+    /// the number, how many files were searched, whether there were more matches
+    /// than are kept, and why it failed if it did.
+    Search {
+        id: u64,
+        root: PathBuf,
+        query: ProjectQuery,
+        then: String,
+    },
+    /// Work out what replacing in some matches, by their numbers, or all, would do,
+    /// and tell `plan`, the number, how many lines, and for each its file, line,
+    /// text and new text.
+    Plan {
+        id: u64,
+        which: Option<Vec<usize>>,
+        template: String,
+        then: String,
+    },
+    /// Make the plan, and tell `applied`, the number, how many lines were changed and
+    /// in how many buffers, and for each line left, its file, line and why.
+    Apply { id: u64, then: String },
+    /// Drop the plan.
+    Discard { id: u64 },
+    /// Undo what the search's replacements did, as one, and tell `undone` or
+    /// `not-undone` with the number and why.
+    Undo { id: u64, then: String },
+    /// Stop the search, if it is running, and forget it.
+    End { id: u64 },
+}
+
 /// A line to be given other text, if it still has what it had when it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineEdit {

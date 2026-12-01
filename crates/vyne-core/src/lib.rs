@@ -47,7 +47,7 @@ mod wrap;
 
 pub use ansi::{Ansi, Printed};
 pub use project_search::{
-    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectJob, ProjectQuery, ProjectReport, plan_replacement,
+    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery, ProjectReport, plan_replacement,
 };
 pub use ignore::{Listing, Pattern, patterns, walk};
 pub use argument::{ARGUMENT_KEYS, Argument};

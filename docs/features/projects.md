@@ -8,11 +8,12 @@ in [decision 0020](../decisions/0020-project-settings.md).
 
 | Part | Holds |
 |---|---|
-| `vyne-script/src/projects.rs` | Finding a root, listing files, the known projects, trusted settings and reading a settings file |
+| `vyne-script/src/projects.rs` | Finding a root, the known projects, trusted settings and reading a settings file |
+| `vyne-core/src/ignore.rs` | Listing a project's files, and the `.gitignore` patterns (also used by [project search](project-search.md)) |
 | `vyne-script/src/projects.scm` | The commands, the project API and what extends them |
 | `vyne-core` | The `under` rule of settings (`BufferMatch::Under`) and `match_texts` |
 
-The core knows nothing of projects. Nothing here runs a program: a root is found and a
+The core knows nothing of projects but how to list their files. Nothing here runs a program: a root is found and a
 project listed by reading directories, so that an untrusted repository's git settings
 are never used.
 
