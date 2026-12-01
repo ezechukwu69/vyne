@@ -71,7 +71,9 @@ as `j` and `k` do.
 
 `m` and a name marks the cursor's place. `'` and the name goes to its line, and `` ` ``
 to the very place; both work after an operator. A capital mark is remembered with its
-buffer. `''` goes back to where the cursor jumped from. `C-o` goes back through the
+file, from one run of Vyne to the next, so that `'A` opens the file again; it moves
+with your edits and is kept as it then is whenever you save. Opening a file for a mark
+goes to the very place, and does not work after an operator. `''` goes back to where the cursor jumped from. `C-o` goes back through the
 places jumps left, and `C-i` (or `TAB`) on again. `<` and `>` are the ends of what was
 selected last, and `gi` types again where typing last ended.
 
@@ -299,6 +301,7 @@ listing's names (`C-x C-q`) gives normal state.
   joined. More than one character pasted, or composed by an input method, goes into the
   buffer even in normal state; a single one counts as its key.
 - Registers, marks, jumps, macros and the last change are shared by everyone attached to
-  one Vyne.
+  one Vyne. Only capital marks are [kept between runs](bookmarks.md), and not digit
+  marks.
 
 [Every command and its keys](keys.md#evil).

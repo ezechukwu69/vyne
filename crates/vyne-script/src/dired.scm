@@ -130,9 +130,15 @@
     (set-buffer-text! cx name (string-append (%dired-header name) "\n  Listing...\n"))
     (%dired-keep! name 0 "" #f)
     (set! %dired-marks (hash-remove %dired-marks name))
-    (watch-directories! cx name (list name))
+    (watch-directories! cx name (%dired-watched name))
     (%dired-list! cx name))
   (display-buffer cx name))
+
+;; Directories to watch for a listing: those it shows, and where Git writes at each
+;; commit, so that the marks follow one.
+(define (%dired-watched . directories)
+  (define git (and (setting 'git-indicators) (%git-directory (car directories))))
+  (if git (append directories (list git)) directories))
 
 ;; Puts the marks a buffer's files had in the text of a new listing, and forgets
 ;; those of files that have gone.

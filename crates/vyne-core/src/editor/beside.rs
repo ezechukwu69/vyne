@@ -193,6 +193,7 @@ impl Editor {
                     .map(std::borrow::Cow::into_owned)
                     .collect(),
                 served: self.languages.is_document(buffer),
+                servers: self.languages.servers_of(buffer),
                 markers: open.markers(),
                 git: self.git_file(buffer),
             };

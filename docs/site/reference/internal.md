@@ -1281,6 +1281,20 @@ Example:
 (%explorer-set (list "a"))
 ```
 
+## `%file-there?`
+
+```scheme
+(%file-there? path)
+```
+
+Return whether there is a file or a directory at a path.
+
+Example:
+
+```scheme
+(%file-there? "/nowhere")
+```
+
 ## `%file-to-write`
 
 ```scheme
@@ -1447,6 +1461,20 @@ Example:
 
 ```scheme
 (%function-page "replace!")
+```
+
+## `%git-directory`
+
+```scheme
+(%git-directory path)
+```
+
+Return where the repository the directory at a full path is in keeps itself, or #f if it is in none.
+
+Example:
+
+```scheme
+(%git-directory "/home/ada/work")
 ```
 
 ## `%go-to-found`
@@ -1817,6 +1845,20 @@ Example:
 (%keep-answer! "find-file" "/tmp/a")
 ```
 
+## `%keep-bookmarks!`
+
+```scheme
+(%keep-bookmarks! directory list bookmarks)
+```
+
+Keep these bookmarks as a list in a directory, in place of those kept there.
+
+Example:
+
+```scheme
+(lambda () (%keep-bookmarks! "/tmp/vyne" "bookmarks" (list (list "a" "/tmp/a" "1" "0"))))
+```
+
 ## `%keep-projects!`
 
 ```scheme
@@ -1829,6 +1871,20 @@ Example:
 
 ```scheme
 (lambda () (%keep-projects! "/tmp/vyne" (list "/tmp")))
+```
+
+## `%kept-bookmarks`
+
+```scheme
+(%kept-bookmarks directory list)
+```
+
+Return the bookmarks of a list kept in a directory, each a name, a path, a line and the bytes into it.
+
+Example:
+
+```scheme
+(%kept-bookmarks "" "bookmarks")
 ```
 
 ## `%kept-projects`
@@ -2808,7 +2864,7 @@ Return what %project-matches found as a prompt's candidates of a kind, the first
 Example:
 
 ```scheme
-(%project-candidates (list (list "a") 2 #f) "file")
+(%project-candidates (list (list "a") 2 #f (list "modified")) "file")
 ```
 
 ## `%project-check-settings!`
@@ -2884,15 +2940,15 @@ Example:
 ## `%project-matches`
 
 ```scheme
-(%project-matches number root directories input style limit)
+(%project-matches number root directories input style limit git)
 ```
 
-Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked.
+Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match, whether there were files not listed, and what Git says has changed of each of those returned, or an empty string. The project is listed, and Git asked if so wanted, the first time its number is asked.
 
 Example:
 
 ```scheme
-(lambda () (%project-matches (%new-listing!) "/home/ada/work" #f "" "words" 10))
+(lambda () (%project-matches (%new-listing!) "/home/ada/work" #f "" "words" 10 #f))
 ```
 
 ## `%project-path`

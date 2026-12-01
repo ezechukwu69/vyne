@@ -657,6 +657,8 @@ struct Decided {
 struct Document {
     decided: Decided,
     served: bool,
+    /// The names of the servers it was given to.
+    servers: Vec<String>,
     /// What each server said last, in the text of this version.
     diagnostics: BTreeMap<String, (Version, Vec<Diagnostic>)>,
     /// What each server offers, in the same way.
@@ -771,6 +773,8 @@ impl Languages {
                     document.hinted = false;
                 }
                 document.served = !servers.is_empty();
+                let names = servers.iter().map(|(server, _)| server.name.clone());
+                document.servers = names.collect();
                 if document.served {
                     jobs[1] = Some(DocumentJob::Open {
                         buffer: id,
@@ -829,6 +833,12 @@ impl Languages {
     pub(crate) fn is_document(&self, buffer: BufferId) -> bool {
         let document = self.documents.get(&buffer);
         document.is_some_and(|document| document.served)
+    }
+
+    /// The names of the language servers a buffer is a document of.
+    pub(crate) fn servers_of(&self, buffer: BufferId) -> Vec<String> {
+        let document = self.documents.get(&buffer);
+        document.map_or_else(Vec::new, |document| document.servers.clone())
     }
 
     /// Takes in all that a server now says of a buffer, found in the text of a

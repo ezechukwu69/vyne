@@ -20,6 +20,7 @@
 - [Searching](search.md)
 - [Killing and yanking](killing.md)
 - [Projects](projects.md)
+- [Bookmarks](bookmarks.md)
 - [Language servers](language-servers.md)
 - [Completion](completion.md)
 - [Compiling](processes.md)
@@ -49,6 +50,7 @@
 
 - [Commands and keys](keys.md)
 - [Scheme function reference](reference/index.md)
+  - [bookmarks](reference/bookmarks.md)
   - [buffers](reference/buffers.md)
   - [commands](reference/commands.md)
   - [completion](reference/completion.md)

@@ -110,6 +110,8 @@ pub struct ScriptCall {
     pub lenses: Vec<Lens>,
     /// Whether the buffer is a document of a language server.
     pub served: bool,
+    /// The names of those it is a document of.
+    pub servers: Vec<String>,
     /// The places kept by name in the buffer, and where they were.
     pub markers: Vec<(String, usize)>,
     /// What Git says of the buffer's file, if it is asked and knows of it.

@@ -120,6 +120,7 @@ This changes every window of the server.
 | Setting | Starts as | Is |
 |---|---|---|
 | `cursor-shape` | `"block"` | `"block"`, `"bar"` or `"underline"` |
+| `editing-state` | `""` | What the [status line](status-line.md) reads as the editing state; Evil sets it for its states |
 | `cursorline` | `"row"` | What of the [cursor's line](themes.md#the-cursors-line) is marked: `"row"`, `"text"`, `"number"` or `"off"` |
 | `cursorline-unfocused` | `#f` | Whether windows without the keyboard mark theirs too |
 | `line-numbers` | `"absolute"` | [Beside each line](themes.md#line-numbers): `"absolute"`, `"relative"` or `"off"` |
@@ -148,6 +149,9 @@ This changes every window of the server.
 | `title-bar` | `#t` | Whether [the window](gui.md#how-the-window-looks) has a title bar and its buttons |
 | `scrollbar` | `#f` | Whether a window [marks which lines it shows](gui.md#scrollbars-dividers-and-prompts) |
 | `tab-line` | `#t` | Whether each window has a [line of tabs](tabs.md) |
+| `status-line` | `#t` | Whether each window has its [status line](status-line.md) |
+| `workspace-line` | `#t` | Whether the [bar of workspaces](workspaces.md) is shown |
+| `workspace-label` | `"{number} {name}"` | What a [workspace](workspaces.md) reads in the bar |
 | `prompt-position` | `'bottom` | Where [prompts are](gui.md#scrollbars-dividers-and-prompts): `'bottom` or `'top` |
 | `window-opacity` | `100` | How opaque the window is behind the text, in percent, from 20 |
 | `window-blur` | `#f` | Whether what shows through is blurred |

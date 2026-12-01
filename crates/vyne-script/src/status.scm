@@ -44,13 +44,46 @@
   (%remove-segment! (%name name))
   (remove-hook! "status-hook" (%name name)))
 
+(%document! "define-tab-label!"
+            "status"
+            "procedure"
+            "Say what tabs read. The procedure is given a command's context and returns the label of that buffer's tab, or #f for the usual one: the buffer's name, with directories where two files share a name. It is run as a status line segment's procedure is, so a tab reads the usual label until its buffer has been looked at, and the segment name \"tab-label\" is taken. A procedure that returns #f for every buffer gives the usual labels back."
+            "(define-tab-label!\n  (lambda (cx) (and (buffer-path cx) (string-append \"· \" (buffer-name cx)))))")
+
+(define (define-tab-label! procedure)
+  (unless (function? procedure)
+    (error "define-tab-label! needs a procedure"))
+  (add-hook! "status-hook" "tab-label"
+             (lambda (cx)
+               (set-segment! cx "tab-label" (%segment-text "tab-label" procedure cx)))))
+
+;; Reads the editing-state setting, which Evil sets for its states' modes.
+(define-status-segment! "state" 'left 1)
 (define-status-segment! "buffer" 'left 1)
 (define-status-segment! "project" 'left 4
   (lambda (cx)
     (define root (current-project cx))
     (and root (project-name root))))
 (define-status-segment! "position" 'right 2)
+(define-status-segment! "diagnostics" 'right 3
+  (lambda (cx)
+    (define (counted severity sign)
+      (define found
+        (length (filter (lambda (one) (equal? (list-ref one 2) severity)) (diagnostics cx))))
+      (if (= found 0) #f (string-append sign " " (number->string found))))
+    (define said (filter string? (list (counted "error" "✖") (counted "warning" "▲"))))
+    (cond
+      [(null? said) #f]
+      [(null? (cdr said)) (car said)]
+      [else (string-append (car said) "  " (car (cdr said)))])))
 (define-status-segment! "modes" 'right 6)
+(define-status-segment! "server" 'right 7
+  (lambda (cx)
+    (define names (buffer-language-servers cx))
+    (cond
+      [(null? names) #f]
+      [(null? (cdr names)) (car names)]
+      [else (string-append (car names) " +" (number->string (length (cdr names))))])))
 (define-status-segment! "tasks" 'right 7
   (lambda (cx)
     (define tasks (running-tasks))

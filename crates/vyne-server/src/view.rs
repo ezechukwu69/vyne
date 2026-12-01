@@ -115,6 +115,11 @@ fn window_settings(editor: &Editor, open: &OpenBuffer, window: &Window) -> BTree
     settings
 }
 
+/// The setting the status line's state segment reads.
+const STATE_SETTING: &str = "editing-state";
+/// The setting that says whether the bar of workspaces is shown.
+const WORKSPACE_SETTING: &str = "workspace-line";
+
 /// How many columns the margin where signs are shown takes.
 const MARGIN: &str = "margin-width";
 
@@ -448,6 +453,10 @@ fn text_window(
         .chain(said)
         .collect();
 
+    let segments = status(editor, open);
+    let state = segments.iter().find(|segment| segment.name == "state");
+    let state = state.map(|segment| segment.text.clone());
+
     Some(TextWindow {
         id: window.id.0,
         rows: u32::try_from(window.rows).unwrap_or(u32::MAX),
@@ -476,8 +485,13 @@ fn text_window(
             .chain(&open.modes().minor)
             .filter_map(|name| editor.modes().get(name))
             .map(|mode| mode.title.clone())
+            // A mode the editing state's segment names is not named again.
+            .filter(|title| {
+                let named = |state: &String| state.eq_ignore_ascii_case(title);
+                !state.as_ref().is_some_and(named)
+            })
             .collect(),
-        status: status(editor, open),
+        status: segments,
         tabs: tabs(editor, window),
     })
 }
@@ -509,6 +523,11 @@ fn status(editor: &Editor, open: &OpenBuffer) -> Vec<Segment> {
             let name = segment.name.as_str();
             let text = match open.segment(name) {
                 Some(text) => text.to_owned(),
+                // A mode's setting, so that it is right as soon as the mode is.
+                None if name == "state" => match editor.local_settings(open).get(STATE_SETTING) {
+                    Some(Setting::Text(word)) if !word.is_empty() => word.clone(),
+                    _ => return None,
+                },
                 None if name == "encoding" => encoding(open.buffer().format()),
                 None if name == "progress" => editor.progress()?.to_owned(),
                 None if ["buffer", "position", "modes"].contains(&name) => String::new(),
@@ -1275,7 +1294,8 @@ fn wrapped(
 /// The bar of workspaces, which one alone needs none of.
 fn workspaces(editor: &Editor, session: SessionId) -> Vec<Workspace> {
     let all = editor.workspaces();
-    if all.len() < 2 {
+    let hidden = editor.style().setting(WORKSPACE_SETTING) == Some(&Setting::Bool(false));
+    if all.len() < 2 || hidden {
         return Vec::new();
     }
     let here = editor.workspace_of(session);

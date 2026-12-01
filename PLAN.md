@@ -788,9 +788,10 @@ or feels right.
       `-horizontally` and `-vertically` forms and `C-x +`](docs/site/windows.md), with
       `C-w _`, `C-w |` and `C-w =` in Evil; panels and popups keep their size; not yet
       seen in a window)
-- [ ] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
+- [x] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
       draws it (added 2026-11-29): a panel set in from the window's sides and bottom,
-      rows with rounded corners, and keys as keycaps
+      rows with rounded corners, and keys as keycaps (done 2026-12-01, checked in drawn
+      images; the owner has yet to approve it)
 
 **Done when:** Vyne's own source can be edited in the window; a graphical and a
 command-line client on one server stay consistent; the owner has seen each screen.
@@ -998,6 +999,10 @@ project-local configuration can run untrusted code.
       applies only once agreed to; decision 0020)
 - [x] Extensible detection and command list from Scheme
       (done 2026-11-29: `add-project-finder!` and `define-project-command!`)
+- [x] Bookmarks: places in files kept by name between runs, as Emacs's (asked for by the
+      owner on 2026-12-01) (done 2026-12-01: [`C-x r m` and `C-x r b`](docs/site/bookmarks.md);
+      a place is a line and a column, not found again by its text as Emacs does, and
+      there is no list to edit; checked by tests)
 
 **Done when:** opening any file in a repository finds the right root; finding a file in
 a large project stays responsive; nothing from an untrusted project runs without
@@ -1013,12 +1018,13 @@ several clients can surprise the user.
 
 Appearance follows the [design scheme](docs/design/design-scheme.md).
 
-- [ ] Status line per window, made of Scheme segments with a side and a priority;
+- [x] Status line per window, made of Scheme segments with a side and a priority;
       defaults for editing state, buffer, position, mode, diagnostics, version
-      control, language server and task progress (started 2026-11-29: segments with a
-      side and a priority, and those of the buffer, position, modes, project, running
-      tasks and encoding; editing state, diagnostics, version control and language
-      server wait for what they report)
+      control, language server and task progress (done 2026-12-01: [the
+      segments](docs/site/status-line.md), with the editing state, such as Evil's, the
+      counts of errors and warnings and the buffer's language servers added; the state
+      is not coloured by which it is; tested with a stand-in server, not yet seen in a
+      window)
 - [x] Segments update from events and cached values, never by doing work while painting
       (done 2026-11-29: procedures run beside typing and the text is kept by buffer; a
       test holds one in a loop while keys are handled)
@@ -1029,9 +1035,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [x] Tabs as the [modernised design](docs/design/design-scheme.md#tab-line) draws them
       (added 2026-11-29): rounded outlines, with the focused window's active tab
       edged in the accent colour (done 2026-11-29, checked in a captured window)
-- [ ] The branch and diagnostics in the status line drawn as labels, as in the
+- [x] The branch and diagnostics in the status line drawn as labels, as in the
       [modernised design](docs/design/design-scheme.md#type-and-spacing) (added
-      2026-11-29)
+      2026-11-29) (done 2026-12-01, checked in drawn images, with sample counts for the
+      diagnostics; the owner has yet to approve it)
 - [x] Workspaces: create, rename, switch, close and reorder; each keeps its window
       layout, buffer list and working directory; move a buffer between workspaces
       (done 2026-11-29: reordering by command, not by dragging; a workspace keeps no
@@ -1047,6 +1054,11 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
 - [x] Each client chooses its workspace; define what two clients on one workspace see
       (done 2026-11-29: each has its own windows, built from the workspace as it was
       last left)
+- [x] The status, tab and workspace lines coloured and hidden from Scheme, and what tabs
+      and workspaces read said there (asked for by the owner on 2026-12-01) (done
+      2026-12-01: [writing your lines in
+      Scheme](docs/site/status-line.md#writing-your-lines-in-scheme); segments of your
+      own go on the status line only; checked by tests and drawn images)
 - [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
       terminal behaviour
       (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
@@ -1417,6 +1429,9 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       normal state; directory listings, help and a server's changes get motions beside
       their own keys; the explorer keeps its keys, which are Vim's; prompts, searching,
       completion and menus keep theirs)
+- [x] Evil's capital marks kept between runs (asked for by the owner on 2026-12-01)
+      (done 2026-12-01: [with their files](docs/site/bookmarks.md), updated when the file
+      is saved; digit marks are not; checked by tests)
 - [x] Evil's keys as Neovim's by default (asked for by the owner on 2026-11-30) (done
       2026-11-30: marks, jumps, window, scrolling, comment, replace-state and
       insert-state keys and Neovim's own mappings for the language server and lists,
@@ -1492,17 +1507,18 @@ repository nobody trusts can run what its configuration names.
 - [x] Move between changes, show what a change replaced, and put it back as one step that
       can be undone (proposed) (done 2026-11-30: `C-x v ]`, `C-x v [`, `C-x v =` and
       `C-x v u`, and `] c` and `[ c` with Evil)
-- [ ] Which files are changed or untracked, shown in file lists and the directory editor
-      (M3) (proposed) (started 2026-11-30: file prompts and directory listings; not the
-      explorer or the lists of a project's files, and a listing is not made again after a
-      commit)
+- [x] Which files are changed or untracked, shown in file lists and the directory editor
+      (M3) (proposed) (done 2026-12-01: file prompts, a project's files, directory
+      listings and the explorer, with listings made again after a commit; not the
+      prompt for a project's directories; checked by tests, not yet seen in a window)
 - [ ] Git is run and files compared off the interactive path, and cancelled when out of
-      date (started 2026-11-30: marks wait for neither, but file prompts and directory
-      listings are held back until Git answers, a second at most, so that keys typed
-      ahead of a listing in a repository can reach it before it is there; a comparison
-      is stopped when its buffer or the committed text goes, but one overtaken by typing is
-      let finish, so that a large file still gets marks, and a call to Git is only given
-      up after a time limit; delay while typing in a large file is not measured; see
+      date (started 2026-11-30: marks wait for neither, but file prompts, a project's
+      files, directory listings and the explorer, each in its own place in the code, are
+      held back until Git answers, a second at most, so that keys typed ahead of a
+      listing in a repository can reach it before it is there; a comparison is stopped
+      when its buffer or the committed text goes, but one overtaken by typing is let
+      finish, so that a large file still gets marks, and a call to Git is only given up
+      after a time limit; delay while typing in a large file is not measured; see
       [decision 0028](docs/decisions/0028-git-changes.md))
 
 Whether Jujutsu repositories get the same indicators here or with M9 is not decided.
@@ -1656,6 +1672,7 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       versioned schema and a documented compatibility policy
 - [ ] Places: side and bottom panels, buffers made of elements, status and tab line
       items, popups anchored to text, context menu entries
+      (asked about on 2026-12-01 for the tab line and workspace bar too; not built)
 - [ ] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators

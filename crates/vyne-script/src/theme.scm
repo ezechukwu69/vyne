@@ -116,7 +116,7 @@
 (%document! "set-setting-for!"
             "style"
             "where name value"
-            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
+            "Give a setting another value in some buffers: where is (list \"mode\" mode), (list \"buffer\" buffer) or (list \"pattern\" regexp) for buffers whose names match, or (list \"under\" directory) for those of files in a directory or below it. A buffer's rule counts before a directory's, the deepest first, that before a minor mode's, that before a major mode's, and that before a pattern's. Of Vyne's own settings only auto-pairs, code-lenses, comment-string, completion, completion-characters, cursor-blink, cursor-shape, cursorline, cursorline-unfocused, documentation-at-cursor, editing-state, format-on-type, git-indicators, grammar, indent-guides, indent-unit, inlay-hints, inline-diagnostics, inline-diagnostics-lines, language-servers, line-numbers, scroll-margin, self-insert, show-whitespace, signature-help, smart-indent, symbol-highlights, tab-width and wrap can differ; any setting you define can, and buffer-setting reads it."
             "(set-setting-for! (list 'mode 'help-mode) 'line-numbers 'off)")
 
 (define (set-setting-for! where name value)
@@ -199,6 +199,9 @@
 (define-setting 'text-scale 0)
 ;; "block", "bar" or "underline".
 (define-setting 'cursor-shape 'block)
+;; The word the status line's state segment reads, which what gives keys a state sets
+;; for each of its modes.
+(define-setting 'editing-state "")
 ;; What of the cursor's line is marked: "row", "text", "number" or "off"; and whether
 ;; windows without the keyboard mark theirs too.
 (define-setting 'cursorline 'row)
@@ -224,6 +227,11 @@
 (define-setting 'scrollbar #f)
 ;; Whether each window has a line of tabs above its text.
 (define-setting 'tab-line #t)
+;; Whether each window has its status line, and the bar of workspaces is shown.
+(define-setting 'status-line #t)
+(define-setting 'workspace-line #t)
+;; What a workspace reads in the bar.
+(define-setting 'workspace-label "{number} {name}")
 ;; Whether lines longer than a window is wide go on to further rows.
 (define-setting 'wrap #f)
 ;; The grammar a buffer's text is parsed by, for its syntax; none if empty.
@@ -489,6 +497,8 @@
                    "Steps of a tenth by which text is shown larger, or smaller if negative, from -10 to 10.")
 (document-setting! 'cursor-shape
                    "The shape of the cursor: block, bar or underline.")
+(document-setting! 'editing-state
+                   "What the status line's state segment reads, as Evil sets it for the mode of each of its states. Empty shows nothing.")
 (document-setting! 'cursorline
                    "What of the cursor's line is drawn in the face current-line: row, text, number or off.")
 (document-setting! 'line-numbers
@@ -525,6 +535,12 @@
                    "Whether a window with more lines than it shows marks at its right edge which of them are shown. The mark cannot be dragged.")
 (document-setting! 'tab-line
                    "Whether each window has a line of tabs above its text, one for each buffer it has shown, in a client that draws them.")
+(document-setting! 'status-line
+                   "Whether each window has a status line under its text. Without it, a line is still left between windows one above the other.")
+(document-setting! 'workspace-line
+                   "Whether the bar of workspaces is shown, once there are two or more, in a client that draws it.")
+(document-setting! 'workspace-label
+                   "What a workspace reads in the bar, with {number} for its place there and {name} for its name. Empty reads the same as \"{number} {name}\".")
 (document-setting! 'prompt-position
                    "Where a prompt and its candidates are shown: bottom, below the windows, or top, above them.")
 (document-setting! 'window-opacity

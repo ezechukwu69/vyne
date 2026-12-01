@@ -228,6 +228,16 @@ above, which apply only in it.
 | `explorer-paste` | `P` | Copy the file or folder whose path was last copied with y into the folder at the cursor. Nothing is written over. |
 | `explorer-revert` | `g` | Read the folders that are open in the explorer again. |
 
+## Bookmarks
+
+See [bookmarks](bookmarks.md).
+
+| Command | Keys | Does |
+|---|---|---|
+| `bookmark-delete` |  | Take away a bookmark. |
+| `bookmark-jump` | `C-x r b` | Go to the place of a bookmark. |
+| `bookmark-set` | `C-x r m` | Keep the cursor's place in this file under a name, the file's own unless you type another, to come back to in this run of Vyne or a later one. |
+
 ## Projects
 
 [Projects](projects.md) explains which files a project holds.

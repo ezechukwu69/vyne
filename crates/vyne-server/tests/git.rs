@@ -236,11 +236,33 @@ fn changed_files_are_marked_where_files_are_listed() {
     let same = found.iter().find(|(text, _)| text == "same").unwrap();
     assert!(!same.1.contains("modified"), "{same:?}");
 
+    // So do the names of the project's files.
+    client.run("C-g C-x p f");
+    client.until(|client| offered(client).iter().any(|(text, _)| text == "sub/inside"));
+    let found = offered(&client);
+    for (name, state) in [("file", "modified"), ("new", "untracked"), ("same", "")] {
+        let note = found.iter().find(|(text, _)| text == name).unwrap();
+        assert!(note.1.starts_with(state), "{name}: {note:?}");
+    }
+
     client.run("C-g C-x d RET");
     client.until(|client| listed(client, "file", 'M'));
     for (name, column) in [("new", '?'), ("added", 'A'), ("sub", 'M'), ("same", ' ')] {
         assert!(listed(&client, name, column), "{name}: {}", client.text());
     }
+    // A commit made elsewhere takes the marks off, with no key to ask for it.
+    git(&d.0, &["add", "-A"]);
+    git(&d.0, &["commit", "--quiet", "-m", "all"]);
+    client.until(|client| listed(client, "file", ' ') && listed(client, "new", ' '));
+
+    // The explorer writes the letters after names.
+    d.file("file", "c\n");
+    d.file("newer", "a\n");
+    client.run("M-x e x p l o r e r RET");
+    client.until(|client| {
+        let shown = format!("{:?}", client.view);
+        shown.contains("file  M") && shown.contains("newer  ?")
+    });
     server.stop().unwrap();
 }
 

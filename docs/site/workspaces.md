@@ -69,6 +69,35 @@ does not write over them. To start afresh every time:
 (set-setting! 'save-workspaces #f)
 ```
 
+## How the bar looks
+
+The `workspace-label` setting says what each workspace reads, with `{number}` for its
+place and `{name}` for its name:
+
+```scheme
+(set-setting! 'workspace-label "{name}")
+```
+
+| Face | Colours |
+|---|---|
+| `workspace-line` | The background of the bar |
+| `workspace` | Workspaces: their background and text |
+| `workspace-current` | The one you are in |
+
+```scheme
+(set-face! 'workspace-line 'background "#2b2038")
+(set-face! 'workspace-current 'foreground "#ffd166")
+```
+
+To do without the bar, which leaves the keys working:
+
+```scheme
+(set-setting! 'workspace-line #f)
+```
+
+[Writing your lines in Scheme](status-line.md#writing-your-lines-in-scheme) has all
+three lines together.
+
 ## From Scheme
 
 ```scheme

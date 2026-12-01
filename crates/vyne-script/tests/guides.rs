@@ -142,7 +142,7 @@ fn the_examples_of_the_language_servers_guide_run() {
 fn the_examples_of_the_workspaces_guide_run() {
     let page = include_str!("../../../docs/site/workspaces.md");
     let blocks = blocks(page);
-    assert_eq!(blocks.len(), 3);
+    assert_eq!(blocks.len(), 6);
     let mut s = Server::new();
     for block in blocks {
         s.eval(block).unwrap();
@@ -259,7 +259,22 @@ fn the_examples_of_the_status_line_guide_run() {
         .into_iter()
         .filter(|block| block.starts_with('('))
         .collect();
-    assert_eq!(scheme.len(), 4);
+    assert_eq!(scheme.len(), 6);
+    for block in scheme {
+        s.eval(block).unwrap();
+    }
+}
+
+#[test]
+fn the_examples_of_the_bookmarks_guide_run() {
+    let page = include_str!("../../../docs/site/bookmarks.md");
+    let blocks = blocks(page);
+    let scheme: Vec<_> = blocks
+        .iter()
+        .filter(|block| block.starts_with('('))
+        .collect();
+    assert_eq!(scheme.len(), 1);
+    let mut s = Server::new();
     for block in scheme {
         s.eval(block).unwrap();
     }
@@ -273,7 +288,7 @@ fn the_examples_of_the_tabs_guide_run() {
         .into_iter()
         .filter(|block| block.starts_with('('))
         .collect();
-    assert_eq!(scheme.len(), 2);
+    assert_eq!(scheme.len(), 4);
     for block in scheme {
         s.eval(block).unwrap();
     }

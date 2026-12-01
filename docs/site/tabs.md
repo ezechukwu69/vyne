@@ -50,6 +50,39 @@ A command of your own can open previews too:
     (open-file! cx (string-append (default-directory cx) "README.md"))))
 ```
 
+## What tabs read
+
+`define-tab-label!` takes a procedure that is given a command's context for a buffer and
+returns what its tab reads, or `#f` for the usual label:
+
+```scheme
+(define-tab-label!
+  (lambda (cx)
+    (and (buffer-path cx) (string-append "· " (buffer-name cx)))))
+```
+
+It runs [beside your typing](status-line.md#when-a-segment-is-worked-out), as status line
+segments do. A tab reads the usual label until its buffer has been looked at, such as
+after Vyne starts again. One that fails reads `tab-label: failed`. To go back to the
+usual labels, take it out of your init file and start Vyne again.
+
+## Colours
+
+| Face | Colours |
+|---|---|
+| `tab-line` | The background of the line |
+| `tab` | Tabs: their background and text |
+| `tab-current` | The tab shown, in the window with the keyboard |
+
+```scheme
+(set-face! 'tab-line 'background "#20262f")
+(set-face! 'tab 'foreground "#e5c07b")
+(set-face! 'tab-current 'background "#6ee7a8" 'foreground "#000000")
+```
+
+[Writing your lines in Scheme](status-line.md#writing-your-lines-in-scheme) has all
+three lines together.
+
 ## Without tabs
 
 ```scheme

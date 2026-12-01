@@ -144,8 +144,14 @@ pub struct Shown {
     pub right: bool,
     /// Whether to mark it as having unsaved changes.
     pub modified: bool,
+    /// Whether to set it apart as a label.
+    pub label: bool,
 }
 
+/// The segments drawn as labels, where a renderer has them.
+const LABELS: [&str; 2] = ["git", "diagnostics"];
+/// The columns a label's sides take.
+const LABEL: usize = 2;
 /// The columns left between two segments.
 const BETWEEN: usize = 2;
 /// The columns the mark of unsaved changes takes after a segment.
@@ -191,11 +197,16 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
                 text,
                 right,
                 modified,
+                label: LABELS.contains(&name),
             };
             Some((segment.priority, one))
         })
         .collect();
-    let wide = |one: &Shown| one.text.chars().count() + if one.modified { MARK } else { 0 };
+    let wide = |one: &Shown| {
+        let mark = if one.modified { MARK } else { 0 };
+        let label = if one.label { LABEL } else { 0 };
+        one.text.chars().count() + mark + label
+    };
     loop {
         let between = BETWEEN * shown.len().saturating_sub(1);
         let used = shown.iter().map(|(_, one)| wide(one)).sum::<usize>() + between;

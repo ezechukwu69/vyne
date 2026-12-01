@@ -17,6 +17,21 @@ Example:
   (lambda (cx) (string-append (number->string (line-count cx)) " lines")))
 ```
 
+## `define-tab-label!`
+
+```scheme
+(define-tab-label! procedure)
+```
+
+Say what tabs read. The procedure is given a command's context and returns the label of that buffer's tab, or #f for the usual one: the buffer's name, with directories where two files share a name. It is run as a status line segment's procedure is, so a tab reads the usual label until its buffer has been looked at, and the segment name "tab-label" is taken. A procedure that returns #f for every buffer gives the usual labels back.
+
+Example:
+
+```scheme
+(define-tab-label!
+  (lambda (cx) (and (buffer-path cx) (string-append "· " (buffer-name cx)))))
+```
+
 ## `remove-status-segment!`
 
 ```scheme

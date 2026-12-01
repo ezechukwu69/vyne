@@ -104,7 +104,8 @@ impl Renderer for Painter<'_> {
         let side = px(self.drawing.icon());
         Space {
             columns: width / cell,
-            inside: (width - px(4. * metrics.spacing)) / cell,
+            // Less the margins of the command menu, the widest of the panels'.
+            inside: (width - px(11. * metrics.spacing)) / cell,
             // The icon and the space after it, and the row's margins.
             icon: (side + px(4. * metrics.spacing)) / cell,
             hint_rows: (height.as_f32() * 0.4 / metrics.menu_row) as usize,
@@ -301,6 +302,16 @@ impl Painter<'_> {
         let Drawing {
             palette, metrics, ..
         } = self.drawing;
+        // The faces `workspace`, `workspace-current` and `workspace-line` colour them.
+        let other = palette.own_foreground("workspace");
+        let other = other.unwrap_or_else(|| palette.foreground("muted"));
+        let other_back = palette.own_background("workspace");
+        let current = palette.own_foreground("workspace-current");
+        let current = current.unwrap_or_else(|| palette.text());
+        let current_back = palette.own_background("workspace-current");
+        let current_back = current_back.unwrap_or_else(|| palette.background("raised"));
+        let back = palette.own_background("workspace-line");
+        let back = back.unwrap_or_else(|| palette.background("surface"));
         let names = workspaces
             .iter()
             .zip(1..)
@@ -313,19 +324,27 @@ impl Painter<'_> {
                     .rounded(px(TAB_RADIUS))
                     .border(px(metrics.border))
                     .border_color(gpui::transparent_black())
-                    .text_color(rgb(palette.foreground("muted")))
+                    .text_color(rgb(other))
+                    .when_some(other_back, |drawn, back| drawn.bg(rgb(back)))
                     .when(workspace.current, |drawn| {
                         drawn
-                            .bg(rgb(palette.background("raised")))
+                            .bg(rgb(current_back))
                             .border_color(rgb(palette.foreground("accent")))
-                            .text_color(rgb(palette.text()))
+                            .text_color(rgb(current))
                     })
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         editor.update(cx, |editor, cx| {
                             editor.happened(Event::Workspace(id), cx);
                         });
                     })
-                    .child(one_line(&format!("{number} {}", workspace.name)))
+                    .child(one_line(
+                        // The number first, so that a name that has the words is
+                        // left as it is.
+                        &metrics
+                            .workspace_label
+                            .replace("{number}", &number.to_string())
+                            .replace("{name}", &workspace.name),
+                    ))
             });
         div()
             .flex_none()
@@ -335,7 +354,7 @@ impl Painter<'_> {
             .h(px(WORKSPACE_BAR))
             .px(px(2. * metrics.spacing))
             .gap(px(metrics.spacing))
-            .bg(rgb(palette.background("surface")))
+            .bg(rgb(back))
             .border_b(px(metrics.border))
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
@@ -386,6 +405,12 @@ impl Painter<'_> {
                     .child(mark)
             })
         };
+        // The faces `tab`, `tab-current` and `tab-line` colour them. `tab-current` is
+        // for the window with the focus.
+        let other = palette.own_foreground("tab");
+        let other = other.unwrap_or_else(|| palette.foreground("muted"));
+        let other_back = palette.own_background("tab");
+        let line_back = palette.own_background("tab-line");
         let tabs = line.shown.iter().map(|tab| {
             let buffer = tab.buffer;
             let (mark, face) = if tab.modified {
@@ -396,17 +421,23 @@ impl Painter<'_> {
             boxed()
                 .px(px(3. * metrics.spacing))
                 .border_color(gpui::transparent_black())
-                .text_color(rgb(palette.foreground("muted")))
+                .text_color(rgb(other))
+                .when_some(other_back, |drawn, back| drawn.bg(rgb(back)))
                 .when(tab.active, |drawn| {
                     // The tab of the window with the focus stands out most.
                     let (back, edge) = match line.focused {
                         true => ("raised", "accent"),
                         false => ("surface", "border"),
                     };
+                    let own = |colour: Option<u32>| colour.filter(|_| line.focused);
+                    let back = own(palette.own_background("tab-current"))
+                        .unwrap_or_else(|| palette.background(back));
+                    let text = own(palette.own_foreground("tab-current"))
+                        .unwrap_or_else(|| palette.text());
                     drawn
-                        .bg(rgb(palette.background(back)))
+                        .bg(rgb(back))
                         .border_color(rgb(palette.foreground(edge)))
-                        .when(line.focused, |drawn| drawn.text_color(rgb(palette.text())))
+                        .when(line.focused, |drawn| drawn.text_color(rgb(text)))
                 })
                 .when(tab.preview, |drawn| drawn.italic())
                 .on_mouse_down(MouseButton::Left, click(buffer, false))
@@ -427,6 +458,7 @@ impl Painter<'_> {
             .h(px(high))
             .px(px(2. * metrics.spacing))
             .gap(px(metrics.spacing))
+            .when_some(line_back, |drawn, back| drawn.bg(rgb(back)))
             .border_b(px(metrics.border))
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
@@ -486,7 +518,19 @@ impl Painter<'_> {
                     .child(TextArea(self.editor.clone(), id))
                     .children(mark),
             )
-            .child(self.drawing.status_line(pane.status, high))
+            .children(match metrics.status_line > 0. {
+                true => Some(self.drawing.status_line(pane.status, high)),
+                // The server leaves a line between windows one above the other,
+                // which is left empty but for the division.
+                false => (!edges.bottom).then(|| {
+                    div()
+                        .flex_none()
+                        .h(px(high))
+                        .border_b(px(self.drawing.metrics.border))
+                        .border_color(rgb(self.drawing.palette.foreground("border")))
+                        .into_any_element()
+                }),
+            })
             .into_any_element()
     }
 }
@@ -514,6 +558,34 @@ impl Drawing<'_> {
             .bg(rgb(palette.either_background("menu", "raised")))
             .border_t(px(self.metrics.border))
             .border_color(rgb(palette.foreground("border")))
+    }
+
+    /// How far the command menu is set in from the window's sides, and its own
+    /// padding, as the design has them in spacing units.
+    fn menu_inset(&self) -> (f32, f32) {
+        (2. * self.metrics.spacing, 1.5 * self.metrics.spacing)
+    }
+
+    /// A key sequence as keycaps, one for each key.
+    fn keycaps(&self, keys: &str) -> gpui::Div {
+        let palette = self.palette;
+        let caps = keys.split_whitespace().map(|key| {
+            div()
+                .flex_none()
+                .px(px(self.metrics.spacing))
+                .rounded(px(self.metrics.spacing))
+                .bg(rgb(palette.either_background("raised", "surface")))
+                .border(px(self.metrics.border))
+                .border_color(rgb(palette.foreground("border")))
+                .text_color(rgb(palette.either_foreground("key", "number")))
+                .child(one_line(key))
+        });
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(self.metrics.spacing))
+            .children(caps)
     }
 
     /// Text with some stretches of it in the accent face.
@@ -583,12 +655,7 @@ impl Drawing<'_> {
         let palette = self.palette;
         let candidate = row.candidate;
         let icon = Icon::of(&candidate.kind, &candidate.text);
-        let key = (!candidate.key.is_empty()).then(|| {
-            div()
-                .pl(self.cell)
-                .text_color(rgb(palette.either_foreground("key", "number")))
-                .child(one_line(&format!("({})", candidate.key)))
-        });
+        let key = (!candidate.key.is_empty()).then(|| self.keycaps(&candidate.key).pl(self.cell));
         let faint = if row.chosen { "muted" } else { "subtle" };
         let note = row.noted.then(|| {
             div()
@@ -600,6 +667,7 @@ impl Drawing<'_> {
         let (editor, number) = (editor.clone(), row.number);
         let text = candidate.text.clone();
         self.row()
+            .rounded(px(self.menu_inset().1))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 let text = text.clone();
@@ -623,7 +691,8 @@ impl Drawing<'_> {
                 div()
                     .flex()
                     .flex_none()
-                    .min_w(self.cell * columns as f32)
+                    // Keycaps are a little wider than the keys written out.
+                    .min_w(self.cell * (columns + 2) as f32)
                     .pr(self.cell)
                     .child(self.marked(row.name.into(), &row.found))
                     .children(key),
@@ -635,10 +704,12 @@ impl Drawing<'_> {
     /// then the candidates.
     fn prompt(&self, prompt: PromptPanel<'_>, editor: &Entity<Editor>) -> AnyElement {
         let asked = rgb(self.asked());
+        let (inset, pad) = self.menu_inset();
+        let within = self.width - px(2. * (inset + pad + self.metrics.border));
         let list = prompt
             .preview
             .as_ref()
-            .map_or(self.width, |preview| self.width * preview.list);
+            .map_or(within, |preview| within * preview.list);
         let columns = prompt.name_columns;
         let candidates = prompt.candidates.into_iter();
         let candidates = candidates.flat_map(|mut row| {
@@ -663,13 +734,19 @@ impl Drawing<'_> {
                 .into_any_element(),
             None => rows.into_any_element(),
         };
-        self.panel()
-            // Above the windows, it is set off from them below.
-            .when(self.metrics.prompt_on_top, |panel| {
-                panel.border_t(px(0.)).border_b(px(self.metrics.border))
-            })
+        let palette = self.palette;
+        let menu = div()
+            .flex()
+            .flex_col()
+            .p(px(pad))
+            .bg(rgb(palette.either_background("menu", "raised")))
+            .border(px(self.metrics.border))
+            .border_color(rgb(palette.foreground("border")))
+            .rounded(px(self.metrics.popup_radius))
+            .overflow_hidden()
             .child(
                 self.row()
+                    .h(px(self.metrics.menu_row + self.metrics.spacing))
                     .child(
                         div()
                             .flex_none()
@@ -685,7 +762,20 @@ impl Drawing<'_> {
                     )
                     .child(self.input(prompt.input)),
             )
-            .child(rows)
+            .child(rows);
+        // Set in from the window's edges, under a line across it.
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(px(inset))
+            .border_t(px(self.metrics.border))
+            // Above the windows, it is set off from them below.
+            .when(self.metrics.prompt_on_top, |around| {
+                around.border_t(px(0.)).border_b(px(self.metrics.border))
+            })
+            .border_color(rgb(palette.foreground("border")))
+            .child(menu)
             .into_any_element()
     }
 
@@ -896,6 +986,21 @@ impl Drawing<'_> {
         let Self {
             palette, metrics, ..
         } = *self;
+        // The faces `status-line` and `status-line-inactive` give it its colours, and
+        // a line without the focus takes what the first has behind it if it must.
+        let face = match status.focused {
+            true => "status-line",
+            false => "status-line-inactive",
+        };
+        let text = palette.own_foreground(face);
+        // A window without the focus says so quietly.
+        let plain = if status.focused { "text" } else { "muted" };
+        let left = text.unwrap_or_else(|| palette.foreground(plain));
+        let right = text.unwrap_or_else(|| palette.foreground("muted"));
+        let back = palette
+            .own_background(face)
+            .or_else(|| palette.own_background("status-line"))
+            .unwrap_or_else(|| palette.background("surface"));
         let end = |right: bool| {
             let shown = status.segments.iter().filter(move |one| one.right == right);
             shown.map(move |one| {
@@ -908,6 +1013,18 @@ impl Drawing<'_> {
                 div()
                     .flex()
                     .gap(px(2. * metrics.spacing))
+                    // The branch and the diagnostics are labels, as the design has
+                    // them.
+                    .when(one.label, |label| {
+                        label
+                            .items_center()
+                            .h(px(5. * metrics.spacing))
+                            .px(px(1.5 * metrics.spacing))
+                            .rounded(px(metrics.spacing))
+                            .bg(rgb(palette.either_background("raised", "surface")))
+                            .border(px(metrics.border))
+                            .border_color(rgb(palette.foreground("border")))
+                    })
                     .child(SharedString::from(one.text.clone()))
                     .children(modified)
             })
@@ -918,13 +1035,10 @@ impl Drawing<'_> {
             .items_center()
             .justify_between()
             .h(px(high))
-            // A window without the focus says so quietly.
-            .when(!status.focused, |line| {
-                line.text_color(rgb(palette.foreground("muted")))
-            })
+            .text_color(rgb(left))
             .px(px(2. * metrics.spacing))
             .gap(px(4. * metrics.spacing))
-            .bg(rgb(palette.background("surface")))
+            .bg(rgb(back))
             .border_t(px(metrics.border))
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
@@ -941,7 +1055,7 @@ impl Drawing<'_> {
                     .flex_none()
                     .flex()
                     .gap(px(4. * metrics.spacing))
-                    .text_color(rgb(palette.foreground("muted")))
+                    .text_color(rgb(right))
                     .children(end(true)),
             )
             .into_any_element()

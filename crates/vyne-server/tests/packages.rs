@@ -437,7 +437,7 @@ fn evil_is_turned_on_and_off_while_vyne_runs() {
     })
     .unwrap();
     let mut client = TestClient::new(&server);
-    let normal = |client: &TestClient| format!("{:?}", client.view).contains("Normal");
+    let normal = |client: &TestClient| format!("{:?}", client.view).contains("NORMAL");
     assert!(!normal(&client));
     for _ in 0..2 {
         command(&mut client, "package-enable", &["evil"]);

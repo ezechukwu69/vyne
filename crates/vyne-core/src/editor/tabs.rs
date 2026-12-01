@@ -56,7 +56,8 @@ impl Editor {
         let open = open.into_iter().zip(labels);
         open.map(|((id, open), label)| Tab {
             buffer: id,
-            label,
+            // What Scheme gave the buffer to read, if anything: see `define-tab-label!`.
+            label: open.segment("tab-label").map_or(label, str::to_owned),
             modified: open.buffer.is_modified(),
             preview: window.preview == Some(id),
             active: window.buffer == id,

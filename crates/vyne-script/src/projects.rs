@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
@@ -14,6 +15,7 @@ use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Matching, match_texts, state_directory};
 
 use crate::directories::Pattern;
+use crate::repository;
 
 /// The directories of version control.
 const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
@@ -66,6 +68,21 @@ struct Listing {
     directories: Vec<String>,
     /// Whether there were more files than are listed.
     more: bool,
+    /// What Git says has changed, by path.
+    changed: BTreeMap<String, &'static str>,
+}
+
+/// The longest Git is waited for before a project's files are offered unmarked.
+const STATUSES: Duration = Duration::from_secs(1);
+
+/// What Git says of a path: itself, or a directory above it that is all untracked.
+fn state_of(changed: &BTreeMap<String, &'static str>, path: &str) -> &'static str {
+    if let Some(state) = changed.get(path) {
+        return state;
+    }
+    let mut above = path.match_indices('/').map(|(at, _)| &path[..=at]);
+    let untracked = above.any(|directory| changed.get(directory) == Some(&"untracked"));
+    if untracked { "untracked" } else { "" }
 }
 
 /// The patterns of a file of them, none if it is not a small file of text.
@@ -318,6 +335,16 @@ fn keep_in(directory: &str, name: &str, text: &str) -> Result<(), String> {
     write(&file, text).map_err(|error| format!("cannot write {}: {error}", file.display()))
 }
 
+/// The file a list of bookmarks is kept in. Its name can name no other file.
+fn bookmarks_file(list: &str) -> Result<String, String> {
+    let plain = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
+    match list {
+        "bookmarks" => Ok(list.to_owned()),
+        _ if !list.is_empty() && list.chars().all(plain) => Ok(format!("bookmarks-{list}")),
+        _ => Err("a list of bookmarks is named by letters, digits and -".to_owned()),
+    }
+}
+
 /// The settings files trusted, each by its project's root: what it held then.
 fn trusted(directory: &str) -> Result<BTreeMap<String, String>, String> {
     let text = kept(directory, "trusted-projects")?;
@@ -372,21 +399,28 @@ pub(crate) fn register(engine: &mut Engine) {
          directories: bool,
          input: String,
          style: String,
-         limit: isize| {
+         limit: isize,
+         git: bool| {
             // The lock is not held while the project is listed.
             let cell = cell(number);
             let listing = cell.get_or_init(|| {
-                let listed = walk(Path::new(&root), FILES);
+                let mut listed = walk(Path::new(&root), FILES);
+                if let (true, Ok(listed)) = (git, &mut listed) {
+                    listed.changed = repository::changed_files(Path::new(&root), STATUSES);
+                }
                 listed.map_err(|error| format!("cannot list {root}: {error}"))
             });
             let listing = listing.as_ref().map_err(String::clone)?;
             let limit = usize::try_from(limit).unwrap_or(0);
             let (found, all) = matches(listing, directories, &input, &style, limit);
+            let states = found.iter().map(|path| state_of(&listing.changed, path));
+            let states: Vec<SteelVal> = states.map(|state| string(state.to_owned())).collect();
             let found: Vec<SteelVal> = found.into_iter().map(string).collect();
             Ok::<_, String>(vec![
                 SteelVal::ListV(found.into()),
                 count(all),
                 SteelVal::BoolV(listing.more),
+                SteelVal::ListV(states.into()),
             ])
         },
     );
@@ -406,6 +440,26 @@ pub(crate) fn register(engine: &mut Engine) {
             keep_in(&directory, "projects", &text)
         },
     );
+    engine.register_fn("%kept-bookmarks", |directory: String, list: String| {
+        let text = kept(&directory, &bookmarks_file(&list)?)?;
+        let parts: Vec<&str> = text.split_terminator('\0').collect();
+        let (kept, _) = parts.as_chunks::<4>();
+        let kept = kept.iter().map(|one| one.map(str::to_owned).to_vec());
+        Ok::<_, String>(kept.collect::<Vec<Vec<String>>>())
+    });
+    engine.register_fn(
+        "%keep-bookmarks!",
+        |directory: String, list: String, bookmarks: Vec<Vec<String>>| {
+            // A part with the byte that parts them would shift all after it.
+            let whole = bookmarks
+                .iter()
+                .filter(|one| one.len() == 4 && !one.iter().any(|part| part.contains('\0')));
+            let parts = whole.flatten();
+            let text: String = parts.map(|part| format!("{part}\0")).collect();
+            keep_in(&directory, &bookmarks_file(&list)?, &text)
+        },
+    );
+    engine.register_fn("%file-there?", |path: String| Path::new(&path).exists());
     engine.register_fn("%project-settings-text", |root: String| {
         Ok::<_, String>(match small(&Path::new(&root).join(SETTINGS))? {
             Some(text) => string(text),

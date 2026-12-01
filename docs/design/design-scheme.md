@@ -3,9 +3,9 @@
 Status: agreed direction, 2026-11-28; modernised on 2026-11-29 at the project owner's
 request, keeping the structure. The colours and the sizes of text, rows, popups and the
 status line, and of borders, are in Vyne's [themes and settings](../features/style.md), which the
-[basic graphical client](../features/gui.md) draws with. Not drawn yet: the inset
-command menu with rounded rows and keycaps (planned in M24), and the outlined tabs and
-the labels in the status line (M18). The project owner has not yet checked the client's screens against the design. The
+[basic graphical client](../features/gui.md) draws with. The outlined tabs, the inset
+command menu with rounded rows and keycaps, and the status line's labels have been
+drawn since 2026-12-01 or before, and checked in drawn images. The project owner has not yet checked the client's screens against the design. The
 design, a set of screens titled "Vyne — modern redesign" after the owner's "Vyne —
 initial editor look", is the reference ([plan, section 1.10](../../PLAN.md)). It is kept
 privately by the owner; this page records its values so that the repository is enough to

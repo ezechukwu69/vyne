@@ -103,6 +103,8 @@ pub struct Metrics {
     /// How round the corners of what floats over the windows are.
     pub popup_radius: f32,
     pub status_line: f32,
+    /// What a workspace reads in the bar, with `{number}` and `{name}`.
+    pub workspace_label: String,
     pub message_area: f32,
     pub menu_row: f32,
     pub cursor: CursorShape,
@@ -258,6 +260,16 @@ impl<'a> Palette<'a> {
         self.face(name).foreground.unwrap_or_else(|| self.text())
     }
 
+    /// The text colour a theme gives a face itself, if it gives one.
+    pub fn own_foreground(&self, name: &str) -> Option<u32> {
+        self.face(name).foreground
+    }
+
+    /// The colour a theme gives behind a face itself, if it gives one.
+    pub fn own_background(&self, name: &str) -> Option<u32> {
+        self.face(name).background
+    }
+
     /// The colour behind a face, or the plain one if it has none.
     pub fn background(&self, name: &str) -> u32 {
         self.face(name).background.unwrap_or_else(|| self.base())
@@ -407,7 +419,15 @@ impl<'a> Palette<'a> {
             .filter(|&size| size != (0., 0.)),
             border: self.size("border-width", 1., 0., 16.),
             popup_radius: self.size("popup-radius", 10., 0., 64.),
-            status_line: fits(self.size("status-line-height", 32., 0., 200.), interface),
+            // Nothing, where there is none: no other height of it is below a row's.
+            status_line: match self.switch("status-line", true) {
+                true => fits(self.size("status-line-height", 32., 0., 200.), interface),
+                false => 0.,
+            },
+            workspace_label: self
+                .written("workspace-label")
+                .unwrap_or("{number} {name}")
+                .to_owned(),
             message_area: fits(self.size("message-area-height", 30., 0., 200.), interface),
             menu_row: fits(self.size("menu-row-height", 28., 6., 200.), interface),
             cursor: CursorShape::written(self.written("cursor-shape")),
@@ -500,10 +520,16 @@ mod tests {
         assert_eq!((metrics.opacity, metrics.window_size), (1., None));
         let mut set = |name: &str, value| style.settings.insert(name.to_owned(), value);
         set("title-bar", Value::Bool(false));
+        set("status-line", Value::Bool(false));
+        set("workspace-label", Value::Text("{name}".to_owned()));
         set("window-opacity", Value::Integer(0));
         set("window-width", Value::Integer(1200));
         let metrics = Palette::new(&style, false).metrics();
         assert!(!metrics.title_bar);
+        assert_eq!(
+            (metrics.status_line, metrics.workspace_label.as_str()),
+            (0., "{name}")
+        );
         // Never so clear that nothing can be seen, and one side may be left alone.
         assert_eq!(metrics.opacity, 0.2);
         assert_eq!(metrics.window_size, Some((1200., 0.)));

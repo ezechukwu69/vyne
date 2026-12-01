@@ -228,7 +228,11 @@ fn shown(client: &TestClient) -> String {
 }
 
 fn in_state(client: &TestClient, state: &str) -> bool {
-    client.window().modes.iter().any(|mode| mode == state)
+    let state = state.to_uppercase();
+    let segments = client.window().status.iter();
+    segments
+        .filter(|segment| segment.name == "state")
+        .any(|segment| segment.text == state)
 }
 
 const TOGGLE: &str = "M-x e v i l - m o d e RET";
@@ -452,5 +456,78 @@ fn evil_switches_on_and_off_while_the_editor_runs() {
     let line = client.window().cursor.line;
     client.run("j");
     assert_eq!(client.window().cursor.line, line + 1);
+    server.stop().unwrap();
+}
+
+#[test]
+fn capital_marks_and_bookmarks_are_kept_between_runs() {
+    let d = Directory::new();
+    let state = d.path("state");
+    let init = d.file(
+        "init.scm",
+        &format!("(set-setting! 'evil #t)\n(set-setting! 'project-state-directory \"{state}\")\n"),
+    );
+    let file = d.file("first", "one\ntwo\nthree\n");
+    let other = d.file("other", "x");
+    let start = || {
+        let options = Options {
+            init: Some(init.clone().into()),
+            ..Options::default()
+        };
+        let server = Server::start(options).unwrap();
+        let mut client = TestClient::new(&server);
+        client.until(|client| in_state(client, "Normal"));
+        (server, client)
+    };
+    let at = |client: &mut TestClient, expected: &str| {
+        client.until(|client| client.window().name == "first" && shown(client) == expected);
+    };
+
+    let (server, mut client) = start();
+    client.show(&file);
+    client.run("C-x r m RET");
+    client.hear("Bookmark first set");
+    client.run("j l m A g g O n e w ESC");
+    // Away and back within the run, following the edit.
+    client.show(&other);
+    client.run("` A");
+    at(&mut client, "new\none\nt|wo\nthree\n");
+    client.run(": w RET");
+    client.hear("Wrote ");
+    // Saving keeps where the mark has got to.
+    let marks = format!("{state}/bookmarks-evil-marks");
+    let moved = format!("A\0{file}\03\01\0");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while fs::read_to_string(&marks).unwrap() != moved {
+        assert!(std::time::Instant::now() < until, "the mark was not moved");
+        client.run("ESC");
+    }
+    server.stop().unwrap();
+
+    let (server, mut client) = start();
+    client.show(&other);
+    client.run("` A");
+    at(&mut client, "new\none\nt|wo\nthree\n");
+    // It moves with the edits of this run too.
+    client.run("g g O t o p ESC : w RET");
+    client.hear("Wrote ");
+    let moved = format!("A\0{file}\04\01\0");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while fs::read_to_string(&marks).unwrap() != moved {
+        assert!(
+            std::time::Instant::now() < until,
+            "the mark was not moved again"
+        );
+        client.run("ESC");
+    }
+    // A bookmark keeps its line.
+    client.show(&other);
+    client.run("C-x r b RET");
+    at(&mut client, "|top\nnew\none\ntwo\nthree\n");
+    // A file that has gone is said to have.
+    client.show(&other);
+    fs::remove_file(&file).unwrap();
+    client.run("C-x r b RET");
+    client.hear("The file of that bookmark is gone");
     server.stop().unwrap();
 }

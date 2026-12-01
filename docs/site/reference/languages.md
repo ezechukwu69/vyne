@@ -100,6 +100,20 @@ Example:
 (ask-language-server-question! cx)
 ```
 
+## `buffer-language-servers`
+
+```scheme
+(buffer-language-servers cx)
+```
+
+Return the names of the language servers this buffer is a document of, in the order of the names; none if no server serves it. A server that failed to start is among them.
+
+Example:
+
+```scheme
+(unless (null? (buffer-language-servers cx)) (message! cx (car (buffer-language-servers cx))))
+```
+
 ## `code-lenses`
 
 ```scheme

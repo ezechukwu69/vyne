@@ -25,6 +25,13 @@
             (set-setting-for! (list "mode" state) 'self-insert #f)
             (set-setting-for! (list "mode" state) 'cursor-shape 'block))
           (list "evil-normal-mode" "evil-visual-mode" "evil-operator-mode" "evil-motion-mode"))
+;; What the status line reads in each state.
+(for-each (lambda (said)
+            (set-setting-for! (list "mode" (car said)) 'editing-state (car (cdr said))))
+          (list (list "evil-normal-mode" "NORMAL") (list "evil-insert-mode" "INSERT")
+                (list "evil-visual-mode" "VISUAL") (list "evil-operator-mode" "OPERATOR")
+                (list "evil-motion-mode" "MOTION") (list "evil-emacs-mode" "EMACS")
+                (list "evil-replace-mode" "REPLACE")))
 (set-setting-for! (list "mode" "evil-insert-mode") 'cursor-shape 'bar)
 (set-setting-for! (list "mode" "evil-replace-mode") 'self-insert #f)
 (set-setting-for! (list "mode" "evil-replace-mode") 'cursor-shape 'underline)
@@ -271,7 +278,14 @@
 
 (define (%evil-arrive-at cx marker)
   (define position (marker-position cx marker))
-  (when position (%evil-go-to cx (%evil-clamp cx position))))
+  ;; A capital mark's buffer may have been closed and its file opened again.
+  (define kept
+    (and (not position)
+         (starts-with? marker "evil-mark-")
+         (substring marker 10 (string-length marker))))
+  (cond
+    [position (%evil-go-to cx (%evil-clamp cx position))]
+    [kept (jump-to-bookmark! cx kept "evil-marks")]))
 
 ;; Goes to a place, showing its buffer first if that is another.
 (define (%evil-go-place cx place)
@@ -1763,7 +1777,42 @@
        (when key
          (set-marker! cx (%evil-mark-name key) (%evil-point cx))
          (when (%evil-capital? key)
-           (set! %evil-file-marks (hash-insert %evil-file-marks key (buffer-name cx)))))))))
+           (set! %evil-file-marks (hash-insert %evil-file-marks key (buffer-name cx)))
+           ;; One in a buffer of no file lasts as long as the buffer does.
+           (unless (set-bookmark! cx key "evil-marks")
+             (delete-bookmark! key "evil-marks"))))))))
+
+;; Where in the buffer a mark kept from earlier is, if it is of this file.
+(define (%evil-kept-position cx kept)
+  (and (equal? (list-ref kept 1) (buffer-path cx))
+       (let ([line (min (- (string->number (list-ref kept 2)) 1) (- (line-count cx) 1))])
+         (%evil-clamp cx (min (+ (line-start cx line) (string->number (list-ref kept 3)))
+                              (line-end cx line))))))
+
+;; Marks kept from earlier are put back in a file as it is opened, to move with its
+;; text as those set in this run do.
+(add-hook! "file-opened-hook" "evil-marks"
+  (lambda (cx)
+    (for-each (lambda (kept)
+                (define key (car kept))
+                (define position (%evil-kept-position cx kept))
+                (when position
+                  (set-marker! cx (%evil-mark-name key) position)
+                  (set! %evil-file-marks
+                        (hash-insert %evil-file-marks key (buffer-name cx)))))
+              (bookmarks "evil-marks"))))
+
+;; A capital mark is kept as it was when set; saving its file keeps where it has got
+;; to since.
+(add-hook! "file-saved-hook" "evil-marks"
+  (lambda (cx)
+    (for-each (lambda (kept)
+                (define key (car kept))
+                (define position
+                  (and (equal? (hash-try-get %evil-file-marks key) (buffer-name cx))
+                       (marker-position cx (%evil-mark-name key))))
+                (when position (set-bookmark! cx key "evil-marks" position)))
+              (bookmarks "evil-marks"))))
 
 ;; Goes to the mark typed next: its line's first character, or the very place.
 (define (%evil-to-mark cx exact)
@@ -1788,15 +1837,28 @@
            (%evil-leaving cx)
            (%evil-go-place cx place)])]
        [else
-        (define other (and (%evil-capital? key) (hash-try-get %evil-file-marks key)))
-        (define position (marker-position cx (%evil-mark-name key)))
+        (define capital (%evil-capital? key))
+        ;; The open buffer a capital mark was set in, this run.
+        (define named (and capital (hash-try-get %evil-file-marks key)))
+        (define here (equal? named (buffer-name cx)))
+        (define other (and named (not here) (buffer-id cx named) named))
+        (define kept (and capital (not other) (find-bookmark key "evil-marks")))
+        (define position
+          (if capital
+              (or (and here (marker-position cx (%evil-mark-name key)))
+                  (and kept (%evil-kept-position cx kept)))
+              (marker-position cx (%evil-mark-name key))))
         (cond
-          [(and other (not (equal? other (buffer-name cx))) (not operating))
+          [(and other (not operating))
            (%evil-leaving cx)
            (%evil-go-place cx (list other (%evil-mark-name key)))]
           [position
            (unless operating (%evil-leaving cx))
            (%evil-go cx (motion position))]
+          [(and kept (not operating))
+           (%evil-leaving cx)
+           (unless (jump-to-bookmark! cx key "evil-marks")
+             (message! cx "The file of that mark is gone"))]
           [else
            (message! cx "Mark not set")
            (when operating (%evil-abandon cx))])]))))

@@ -23,9 +23,15 @@ text by buffer and name, so building a view runs no script. Declaring or removin
 segment forgets what was kept under its name.
 
 The hook is owed to a session when it starts, when its buffer changes, when it pauses
-after doing something, when a task of its own ends and when segments are declared. It is
+after doing something, when a task of its own ends, when segments are declared and when
+a language server reports on its buffer. It is
 a hook of its own, not an entry of `idle-hook`, so that a stuck segment turns off only
 the status line's procedures.
+
+`state` has no procedure: while nothing sets it, the server writes it from the
+`editing-state` setting, which Evil gives the mode of each of its states, so that it is
+right in every window as soon as the mode is. The server leaves a mode out of the
+window's modes when its name is what `state` reads.
 
 Only the buffer a session is on is worked out. Another window keeps what was said when
 its buffer was last current.

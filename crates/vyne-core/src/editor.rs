@@ -2271,6 +2271,13 @@ impl Editor {
                     let text = &open.buffer;
                     self.languages
                         .report(buffer, text, server, version, diagnostics);
+                    // The status line counts them, with no key to ask it to.
+                    let sessions = self.sessions.iter();
+                    let shown = sessions.filter(|(_, state)| state.window.buffer == buffer);
+                    let shown: Vec<SessionId> = shown.map(|(&session, _)| session).collect();
+                    for session in shown {
+                        self.owe_status(session);
+                    }
                 }
             }
             Event::FileWritten { request, result } => {
@@ -5129,6 +5136,7 @@ impl Editor {
                         .map(Cow::into_owned)
                         .collect(),
                     served: self.languages.is_document(buffer_id),
+                    servers: self.languages.servers_of(buffer_id),
                     markers,
                     git: self.git_file(buffer_id),
                 })));

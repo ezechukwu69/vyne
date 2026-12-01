@@ -117,6 +117,12 @@ The terminal colours are kept as faces too, `terminal-background`,
 compilation](processes.md) is drawn in `terminal-black` to `terminal-white`, which bright
 colours use too, with `terminal-bold` for bold. The built-in themes give those nine.
 
+## The status, tab and workspace lines
+
+No theme that comes with Vyne gives these lines faces of their own; yours or `set-face!`
+can. See [the status line](status-line.md#colours-and-hiding), [tabs](tabs.md#colours)
+and [workspaces](workspaces.md#how-the-bar-looks) for their names.
+
 ## One face of your own
 
 To change a face without writing a theme:

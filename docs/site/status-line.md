@@ -5,13 +5,18 @@ and the rest at the right:
 
 | Segment | End | Priority | Reads |
 |---|---|---|---|
+| `state` | left | 1 | The editing state, such as `NORMAL` with [Evil](evil.md) |
 | `buffer` | left | 1 | The buffer's name, and `●` if it has unsaved changes |
 | `project` | left | 4 | The [project](projects.md) you are in |
 | `position` | right | 2 | The cursor's line and column, and how many selections there are if more than one |
-| `modes` | right | 6 | The [modes](modes.md) that are on |
+| `diagnostics` | right | 3 | The errors (`✖ 1`) and warnings (`▲ 2`) [language servers](language-servers.md) report |
+| `modes` | right | 6 | The [modes](modes.md) that are on, less one `state` already names |
+| `server` | right | 7 | The buffer's language server, and how many more it has |
 | `tasks` | right | 7 | The task running, or how many are, while any is |
 | `progress` | right | 9 | What a [language server](language-servers.md) is busy with, while it says it is |
 | `encoding` | right | 8 | How the file is written, such as `UTF-8 LF` |
+
+The window draws the Git branch and the diagnostics as labels.
 
 Where a window is too narrow for all of them, the segment with the **highest** priority
 number is shortened with `…`, or left out once there would be little of it, and then the
@@ -70,10 +75,61 @@ without a procedure and set it from a command or a hook:
 What `set-segment!` gives stays on that buffer's line until it is set again; an empty
 string takes it off.
 
+## Colours and hiding
+
+These faces colour the line. What a theme or `set-face!` leaves out stays as usual.
+
+| Face | Colours |
+|---|---|
+| `status-line` | The line of the window with the keyboard, its background and text |
+| `status-line-inactive` | The others'. Without a background of its own it takes that of `status-line` |
+
+```scheme
+(set-face! 'status-line 'background "#1f3a5f" 'foreground "#ffffff")
+(set-face! 'status-line-inactive 'background "#222833")
+```
+
+To do without the line:
+
+```scheme
+(set-setting! 'status-line #f)
+```
+
+A line is still left between windows one above the other. The `status-line-height`
+setting says how high the line is.
+
+## Writing your lines in Scheme
+
+Put what follows in your [init file](configuration.md). It writes all three lines: the
+status line here, the [tab line](tabs.md) above each window and the [workspace
+bar](workspaces.md) at the top.
+
+```scheme
+;; The status line: choose its segments, then colour it.
+(remove-status-segment! "encoding")
+(define-status-segment! "lines" 'right 5
+  (lambda (cx) (string-append (number->string (line-count cx)) " lines")))
+(set-face! 'status-line 'background "#1f3a5f" 'foreground "#ffffff")
+
+;; The tab line: what each tab reads, then colours.
+(define-tab-label!
+  (lambda (cx)
+    (and (buffer-path cx) (string-append "· " (buffer-name cx)))))
+(set-face! 'tab-line 'background "#20262f")
+(set-face! 'tab-current 'background "#6ee7a8" 'foreground "#000000")
+
+;; The workspace bar: what each name reads, then colours.
+(set-setting! 'workspace-label "[{number}] {name}")
+(set-face! 'workspace-line 'background "#2b2038")
+(set-face! 'workspace-current 'foreground "#ffd166")
+```
+
+You can add segments of your own to the status line only. The tab and workspace lines
+hold their tabs and names.
+
 ## Limits
 
-- The editing state, diagnostics, version control and language server segments are not
-  there yet.
+- The editing state is not coloured by which state it is.
 - There can be 32 segments, and 200 characters of each are kept.
 - Segments are text in the line's own colours: no icons, faces or clicks yet.
 - Two windows on one buffer read the same.

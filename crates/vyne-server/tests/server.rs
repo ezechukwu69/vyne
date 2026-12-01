@@ -1581,7 +1581,7 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
     // Enough rules that find nothing to use up what one view may look through, and
     // then one more.
     // Vyne has some of its own too, none of them for this buffer.
-    let idle: String = (0..93)
+    let idle: String = (0..90)
         .map(|n| format!("(font-lock! \"idle{n}\" (list \"any\") \"z\" \"key\")"))
         .collect();
     let options = Options {
@@ -1855,4 +1855,39 @@ fn the_hooks_that_follow_typing_run_by_themselves_and_hold_up_no_key() {
     }
     a.hear("turned off text-changed-hook");
     assert_eq!(a.text(), "abcde");
+}
+
+#[test]
+fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
+    let d = Directory::new();
+    let file = d.path("notes.txt");
+    fs::write(&file, "x").unwrap();
+    let scheme = "(define-tab-label!
+                    (lambda (cx) (and (buffer-path cx) (string-append \"+ \" (buffer-name cx)))))
+                  (define-command \"hide\" \"user\" \"Hide.\" \"C-t\"
+                    (lambda (cx) (set-setting! 'workspace-line #f)))
+                  (bind-key \"C-t\" \"hide\")";
+    let options = Options {
+        scheme: Some(scheme.to_owned()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let capabilities = Capabilities {
+        elements: vec![TAB_LINE.to_owned()],
+        ..Capabilities::default()
+    };
+    let mut a = TestClient::declaring(&server, Attach::New, capabilities).unwrap();
+    a.send(Request::Resize { rows: 20 });
+    a.show(&file);
+    a.until(|a| {
+        let mut tabs = a.window().tabs.iter();
+        tabs.any(|tab| tab.label == "+ notes.txt")
+    });
+    // A buffer for which it says nothing keeps its own name.
+    assert!(a.window().tabs.iter().any(|tab| tab.label == "*scratch*"));
+    a.run("C-x t 2 o t h e r RET");
+    a.until(|a| a.view.as_ref().unwrap().workspaces.len() == 2);
+    a.run("C-t");
+    a.until(|a| a.view.as_ref().unwrap().workspaces.is_empty());
+    server.stop().unwrap();
 }

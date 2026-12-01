@@ -44,15 +44,17 @@ A [directory listing](dired.md) shows a letter before each file's mode:
 | `?` | untracked |
 | `U` | in conflict |
 
-A directory with changes in it is `M`, or `?` if all of it is untracked. A prompt for a
-file, such as that of `C-x C-f`, says the same in words beside each name. A listing
-shows how things stood when it was made: `g` lists again, as after a commit.
+A directory with changes in it is `M`, or `?` if all of it is untracked. The
+[explorer](explorer.md) writes the same letters after names. A prompt for a file, such
+as that of `C-x C-f` or of a [project's](projects.md) files (`C-x p f`), says it in
+words beside each name.
+
+A listing and the explorer are made again after a commit, a switch of branch or
+staging. A change another program makes to what is in a file is not seen until then, or
+until `g` lists again.
 
 In a repository, a listing and the names a file prompt offers appear once Git has
 answered. If that takes more than a second, they appear without these marks.
-
-The [explorer](explorer.md) and the lists of a [project's](projects.md) files do not
-show this yet.
 
 ## What has no marks
 

@@ -1510,9 +1510,15 @@
 
 (%document! "%project-matches"
             "internal"
-            "number root directories input style limit"
-            "Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match and whether there were files not listed. The project is listed the first time its number is asked."
-            "(lambda () (%project-matches (%new-listing!) \"/home/ada/work\" #f \"\" \"words\" 10))")
+            "number root directories input style limit git"
+            "Return up to limit of a project's files, or its directories if so asked, that match an input in a style, then how many match, whether there were files not listed, and what Git says has changed of each of those returned, or an empty string. The project is listed, and Git asked if so wanted, the first time its number is asked."
+            "(lambda () (%project-matches (%new-listing!) \"/home/ada/work\" #f \"\" \"words\" 10 #f))")
+
+(%document! "%git-directory"
+            "internal"
+            "path"
+            "Return where the repository the directory at a full path is in keeps itself, or #f if it is in none."
+            "(%git-directory \"/home/ada/work\")")
 
 (%document! "%default-state-directory"
             "internal"
@@ -1531,6 +1537,24 @@
             "directory roots"
             "Keep these roots in a directory, in place of those kept there."
             "(lambda () (%keep-projects! \"/tmp/vyne\" (list \"/tmp\")))")
+
+(%document! "%kept-bookmarks"
+            "internal"
+            "directory list"
+            "Return the bookmarks of a list kept in a directory, each a name, a path, a line and the bytes into it."
+            "(%kept-bookmarks \"\" \"bookmarks\")")
+
+(%document! "%keep-bookmarks!"
+            "internal"
+            "directory list bookmarks"
+            "Keep these bookmarks as a list in a directory, in place of those kept there."
+            "(lambda () (%keep-bookmarks! \"/tmp/vyne\" \"bookmarks\" (list (list \"a\" \"/tmp/a\" \"1\" \"0\"))))")
+
+(%document! "%file-there?"
+            "internal"
+            "path"
+            "Return whether there is a file or a directory at a path."
+            "(%file-there? \"/nowhere\")")
 
 (%document! "%project-settings-text"
             "internal"
@@ -1608,7 +1632,7 @@
             "internal"
             "found kind"
             "Return what %project-matches found as a prompt's candidates of a kind, the first saying if not all are shown."
-            "(%project-candidates (list (list \"a\") 2 #f) \"file\")")
+            "(%project-candidates (list (list \"a\") 2 #f (list \"modified\")) \"file\")")
 
 (%document! "%project-source"
             "internal"

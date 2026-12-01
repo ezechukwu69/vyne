@@ -18,10 +18,15 @@ What it does for the user is in [the user page](../site/git.md); why it is built
   changes shown in a window as `TextWindow::changes`.
 - `vyne-script/src/git.scm` is the status line's part and the commands, written with
   `git-branch`, `git-file-state`, `git-changes` and `git-change-texts`.
-- The directory editor asks `git-statuses` in the task that lists a directory. The
-  server adds the same to the notes of a file prompt's entries. Both lists are held
-  back until Git answers, a second at most, after which they show no changes. Where no
-  directory above holds a `.git`, Git is not started.
+- The directory editor and the explorer ask `git-statuses` in the task that lists a
+  directory. The server adds the same to the notes of a file prompt's entries, and
+  `%project-matches` to those of a project's files, from one `status` of the whole
+  project (`changed_files`). All of these lists are held back until Git answers, a
+  second at most, after which they show no changes. Where no directory above holds a
+  `.git`, Git is not started.
+- Both listings also watch the repository's own directory (`%git-directory`), whose
+  entries Git replaces at a commit, a switch and staging, and are made again then. Vyne
+  takes no optional locks, so its own questions do not write there and set this off.
 
 ## Keeping up
 
@@ -56,8 +61,10 @@ that none runs.
 
 - Files of more than 4 MiB, files with a null byte and large file storage pointers are
   not compared.
-- A listing is not made again after a commit; the directory must change, or `g`.
-- The explorer and the lists of a project's files show no changes.
+- A file changed in place by another program changes no watched directory, so its
+  letter waits for the next listing.
+- A commit in a worktree that moves only a branch of the common directory may not be
+  seen until the next listing.
 - A file outside a repository is asked about again only when it is saved, as after
   `git init`.
 - Jujutsu repositories are seen through Git where they are also Git repositories.

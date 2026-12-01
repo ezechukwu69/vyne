@@ -9,6 +9,9 @@ command backward-kill-word
 command backward-word
 command balance-windows
 command beginning-of-buffer
+command bookmark-delete
+command bookmark-jump
+command bookmark-set
 command c++-mode
 command c-mode
 command capitalize-word
@@ -563,9 +566,11 @@ function (ask-language-server-question! cx)
 function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
+function (bookmarks . list)
 function (buffer-directory cx)
 function (buffer-file cx id)
 function (buffer-id cx name)
+function (buffer-language-servers cx)
 function (buffer-major-mode cx id)
 function (buffer-modified? cx id)
 function (buffer-name cx)
@@ -616,9 +621,11 @@ function (define-project-command! name description procedure)
 function (define-setting name value)
 function (define-snippet-source! name procedure)
 function (define-status-segment! name side priority . procedure)
+function (define-tab-label! procedure)
 function (define-theme name appearance faces)
 function (definition-place name)
 function (definition-source name)
+function (delete-bookmark! name . list)
 function (delete-other-windows! cx)
 function (delete-window! cx)
 function (derive-theme name base faces)
@@ -638,6 +645,7 @@ function (evil-leader-bind keys command)
 function (evil-local-leader-bind mode keys command)
 function (feed-keys! cx keys)
 function (file-mode! pattern mode)
+function (find-bookmark name . list)
 function (folds cx)
 function (font-lock! name where pattern face . group)
 function (forget-project! root)
@@ -657,6 +665,7 @@ function (hook-data cx)
 function (ignored-entries number)
 function (inhibit-read-only! cx)
 function (join-undo! cx on)
+function (jump-to-bookmark! cx name . list)
 function (keep-tab! cx)
 function (key-bindings cx)
 function (key-count cx)
@@ -773,6 +782,7 @@ function (select-tab! cx by)
 function (select-window! cx window)
 function (select-window-beside! cx side)
 function (selections cx)
+function (set-bookmark! cx name . list position)
 function (set-buffer-read-only! cx on)
 function (set-buffer-text! cx name text)
 function (set-diff-text! cx name file old new grammar context)
@@ -933,6 +943,7 @@ setting diagnostic-info-sign string
 setting diagnostic-warning-sign string
 setting directory-view string
 setting documentation-at-cursor boolean
+setting editing-state string
 setting evil boolean
 setting evil-leader string
 setting evil-local-leader string
@@ -980,6 +991,7 @@ setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean
 setting spacing integer
+setting status-line boolean
 setting status-line-height integer
 setting symbol-highlights boolean
 setting tab-line boolean
@@ -997,4 +1009,6 @@ setting window-limit integer
 setting window-opacity integer
 setting window-padding integer
 setting window-width integer
+setting workspace-label string
+setting workspace-line boolean
 setting wrap boolean

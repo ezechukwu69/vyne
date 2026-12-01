@@ -1324,6 +1324,10 @@ impl Context {
         self.with(|run| Ok(run.call.served))
     }
 
+    pub(crate) fn buffer_language_servers(self) -> Result<Vec<String>, String> {
+        self.with(|run| Ok(run.call.servers.clone()))
+    }
+
     pub(crate) fn ask_language_server(self, question: String, then: String) -> Result<(), String> {
         let unknown = || format!("no question for a language server is named {question}");
         let query = Query::named(&question).ok_or_else(unknown)?;

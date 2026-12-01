@@ -247,6 +247,51 @@ pub fn statuses(directory: &Path, patience: Duration) -> BTreeMap<String, &'stat
 }
 
 fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'static str>> {
+    let mut found = BTreeMap::new();
+    for (path, state) in records(directory, patience)? {
+        let (name, deeper) = path.split_once('/').unwrap_or((&path, ""));
+        // A directory holds what has changed in it.
+        let state = match deeper {
+            "" => state,
+            _ => "modified",
+        };
+        found
+            .entry(name.to_owned())
+            .and_modify(|was| {
+                if *was != state {
+                    *was = "modified";
+                }
+            })
+            .or_insert(state);
+    }
+    Some(found)
+}
+
+/// What has changed of all that is in a directory and below it, by path from there,
+/// as [`statuses`] says it. A directory all of which is untracked stands for its
+/// files, with `/` at its end.
+pub fn changed_files(directory: &Path, patience: Duration) -> BTreeMap<String, &'static str> {
+    let found = records(directory, patience).unwrap_or_default();
+    found.into_iter().collect()
+}
+
+/// Where the repository a directory is in keeps itself, which Git writes to at each
+/// commit, switch and staging.
+pub fn git_directory(directory: &Path) -> Option<PathBuf> {
+    let found = directory
+        .ancestors()
+        .find(|one| one.join(".git").exists())?;
+    let git = found.join(".git");
+    if git.is_dir() {
+        return Some(git);
+    }
+    // A worktree has a file that says where it is.
+    let said = std::fs::read_to_string(&git).ok()?;
+    let place = said.strip_prefix("gitdir:")?.trim();
+    Some(found.join(place)).filter(|place| place.is_dir())
+}
+
+fn records(directory: &Path, patience: Duration) -> Option<Vec<(String, &'static str)>> {
     // Most listings outside a repository need not wait for Git to start and say so.
     let real = directory.canonicalize().ok()?;
     if !real.ancestors().any(|one| one.join(".git").exists()) {
@@ -284,7 +329,7 @@ fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'st
     }
     question.env("GIT_CONFIG_COUNT", given.to_string());
     let said = answer(question, LISTED, patience)?;
-    let mut found = BTreeMap::new();
+    let mut found = Vec::new();
     for record in String::from_utf8_lossy(&said).split_terminator('\0') {
         let (Some(code), Some(path)) = (record.get(..2), record.get(3..)) else {
             continue;
@@ -292,7 +337,6 @@ fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'st
         let Some(path) = path.strip_prefix(&prefix) else {
             continue;
         };
-        let (name, deeper) = path.split_once('/').unwrap_or((path, ""));
         let state = match code {
             "??" => "untracked",
             "DD" | "AA" => "conflicted",
@@ -300,19 +344,7 @@ fn changed(directory: &Path, patience: Duration) -> Option<BTreeMap<String, &'st
             "A " => "added",
             _ => "modified",
         };
-        // A directory holds what has changed in it.
-        let state = match deeper {
-            "" => state,
-            _ => "modified",
-        };
-        found
-            .entry(name.to_owned())
-            .and_modify(|was| {
-                if *was != state {
-                    *was = "modified";
-                }
-            })
-            .or_insert(state);
+        found.push((path.to_owned(), state));
     }
     Some(found)
 }

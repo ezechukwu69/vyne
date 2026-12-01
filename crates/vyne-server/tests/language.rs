@@ -185,6 +185,13 @@ fn a_server_is_told_what_changes_and_what_it_says_is_shown() {
         (1, 0, "▲")
     );
     assert_eq!(sign[0].face, "diagnostic-warning");
+    // The status line counts it and names the server, with no key typed since.
+    let reads = |client: &TestClient, name: &str| {
+        let mut all = client.window().status.iter();
+        all.find(|one| one.name == name).map(|one| one.text.clone())
+    };
+    a.until(|client| reads(client, "diagnostics").as_deref() == Some("▲ 1"));
+    assert_eq!(reads(&a, "server").as_deref(), Some("rust-analyzer"));
     // The `z` is a byte before it, and the face is four bytes long.
     assert_eq!(marked(&a), [(4, 8, "diagnostic-warning".to_owned())]);
     // On the cursor's line it is written in full below, and from elsewhere in brief.

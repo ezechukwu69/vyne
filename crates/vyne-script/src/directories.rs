@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime};
 
 use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with};
 use rustix::io::Errno;
+use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{age_text, size_text};
@@ -873,6 +874,13 @@ pub(crate) fn register(engine: &mut Engine) {
         Ok::<_, String>(counts.map(|count| count as isize).to_vec())
     });
     let theirs = Arc::clone(&listings);
+    engine.register_fn("%git-directory", |path: String| {
+        let found = repository::git_directory(Path::new(&path));
+        match found.and_then(|found| found.into_os_string().into_string().ok()) {
+            Some(found) => SteelVal::StringV(found.into()),
+            None => SteelVal::BoolV(false),
+        }
+    });
     engine.register_fn("git-statuses", |path: String| {
         let directory = PathBuf::from(&path);
         if !directory.is_absolute() {
