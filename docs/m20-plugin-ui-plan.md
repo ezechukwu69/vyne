@@ -3,7 +3,7 @@
 Written 2026-12-01 for the owner. Not built. This is a planning document; nothing in it is
 decided until the owner says so. It adds no dependency.
 
-Read with: [PLAN.md M20](../PLAN.md#m20--plugin-user-interface), [section 1.8](../PLAN.md#18-plugin-user-interface--proposed),
+Read with: [PLAN.md M20](../PLAN.md#m20--plugin-user-interface), [PLAN section 1.8](../PLAN.md#18-plugin-user-interface--proposed),
 [M28](../PLAN.md#m28--built-in-interface-on-the-ui-framework), [M30](../PLAN.md#m30--process-monitor),
 [the protocol](features/protocol.md), [the client](features/client.md),
 [hooks](decisions/0013-hooks.md), [tasks](decisions/0011-tasks.md),
@@ -34,7 +34,7 @@ Read with: [PLAN.md M20](../PLAN.md#m20--plugin-user-interface), [section 1.8](.
   that did not change.
 - Text decorations, popups and clickable lines already exist on the wire (`signs`,
   `changes`, `notes`, `highlights`, `Popup`, `Lens`). M20 gives them a public Scheme API
-  with an owner, not new wire types.
+  with an owner; the wire gains only two small flags.
 - **Everything a plugin makes has an owner.** Unloading a package, three failed renders or
   a rebuilt Scheme engine removes or stops what that owner made (section 10).
 - **First slice (section 12.3):** a surface in a side panel with text, rows, columns, a
@@ -109,7 +109,7 @@ ui-model-set!     ───────▶  model rows (Rust)  ── rows in si
 3. **Events change state.** An element names what an event does: either a **handler**
    `(lambda (state event) new-state)`, run beside typing like a render, which may not ask
    or edit; or a **command**, run in order with the session's keys, which may prompt, open
-   files and edit, and sets state with `(ui-set-state! cx surface value)`. Section 1.8's
+   files and edit, and sets state with `(ui-set-state! cx surface value)`. PLAN section 1.8's
    "events back as commands" is the second; the first keeps a slow plugin away from typing.
 4. **Navigation is Rust.** Moving between focusable elements, moving a list's cursor,
    scrolling, opening a tree node whose children are loaded, and editing a field's text are
@@ -169,7 +169,7 @@ Segments stay what they are, with two additions: a segment may name a **command*
 it is clicked or chosen from the keyboard, and a short **label** for accessibility. On the
 wire `Segment` gains `action: bool` and `label`. A click sends `Request::Ui` with a segment
 target (section 6). From the keyboard: a command `status-items` lists the clickable items of
-the focused window in the completion interface (section 1.4), so nothing needs the mouse.
+the focused window in the completion interface (PLAN section 1.4), so nothing needs the mouse.
 
 ### 4.3 Popups anchored to text
 
@@ -186,7 +186,7 @@ The terminal draws both in `draw.rs::popup`'s box; the surface case lays out ins
 
 `(define-context-entry! where title command)`, where `where` is a mode, a buffer, an element
 kind of a surface, or `'text`. A right click, or `C-c C-SPC` (proposed) from the keyboard,
-lists the entries that apply **in the completion interface** at the bottom, as section 1.4
+lists the entries that apply **in the completion interface** at the bottom, as PLAN section 1.4
 asks ("no modal dialogs"; choosing goes through it). The command reads the place with
 `(ui-event cx)`. On the wire `Request::Click` gains `context: bool`, and `Request::Ui` has a
 `context` event for elements.
@@ -205,7 +205,7 @@ All exist on the wire. M20 adds one Scheme API that writes them, with an owner a
 | `(undecorate! buffer [key])` | — | Removes the caller's own |
 
 The owner is taken from the loading context (section 10), never passed. Decorations are kept
-in Rust by buffer, owner and key and move with edits as selections do (section 1.3, rule 7).
+in Rust by buffer, owner and key and move with edits as selections do (PLAN section 1.3, rule 7).
 They are data, so building a view runs no script, as segments do.
 
 ## 5. Elements
@@ -242,7 +242,7 @@ They are data, so building a view runs no script, as segments do.
 | `button` | `text`, `label` | `activate` (RET, SPC, click) | `[ Stop ]`, reversed when focused |
 | `toggle` | `text`, `on`, `label` | `toggle` | `[x] Text` / `[ ] Text` |
 | `field` | `text`, `placeholder`, `label`, `secret` | `input` (coalesced), `submit` | One row; the terminal cursor sits in it; `secret` shows `•` |
-| `choice` | `options`, `chosen`, `label` | `choose` | The chosen option and `▾`; RET offers the options **in the completion interface**, not a drop-down (section 1.4) |
+| `choice` | `options`, `chosen`, `label` | `choose` | The chosen option and `▾`; RET offers the options **in the completion interface**, not a drop-down (PLAN section 1.4) |
 | `selection` | a list model, `multiple` | `choose`, `mark` | A list, with `[x]` marks when `multiple` |
 | `progress` | `done` (0–1000) or `#f` for unknown, `text` | — | `████░░░░ 40%`; unknown: a moving `░▒▓` stretch, redrawn only while shown |
 
@@ -285,7 +285,7 @@ for the `Welcome` change.
 | `Popup::surface: Option<u64>` | serde default | A surface at the cursor |
 | `Segment::action: bool`, `Segment::label: String` | serde default | Clickable items, accessible names |
 | `Note::above: bool` | serde default | Clickable lines above code |
-| `Request::Ui { target, event, value }` | `target`: `Element { surface, element }` or `Segment { window, name }`; `event`: a name (`activate`, `toggle`, `input`, `scroll`, `expand`, `sort`, `context`, …); `value: Option<Value>` | The one event request. Events are names, not an enum, so new ones need no new variant |
+| `Request::Ui { window, target, event, value }` | `window`: where it came from; `target`: `Element { surface, element }` or `Segment { name }`; `event`: a name (`activate`, `toggle`, `input`, `scroll`, `expand`, `sort`, `context`, …); `value: Option<Value>` | The one event request. Events are names, not an enum, so new ones need no new variant |
 | `Request::Click::context: bool` | serde default | A right click, for context entries |
 | `Welcome::accepts: Vec<String>` | serde default | Requests the server takes beyond the first set, so a client sends `Ui` only to a server that has it |
 
@@ -295,12 +295,21 @@ for the `Welcome` change.
   element costs two levels (its map and its children), so about 28 elements fit under the
   decoder's 63. Scheme trees are capped at **16 levels** (`MAX_SURFACE_DEPTH`), checked when
   a tree is stored and tested in `tests/wire.rs`.
-- **Ordering:** a view names surface ids through windows and popups; a client draws a
-  surface once it has its message, and an empty box before. The outbox keeps only the latest
-  `Surface` of each id waiting, as it keeps only the latest view, so a flood of updates costs
-  one message.
+- **Ordering and loss:** a view names surface ids through windows and popups. The outbox
+  keeps `Surface` messages apart from the queue of other messages, which drops its oldest past
+  `WAITING` (1,000): the latest of each id waits and none is dropped, so a flood of updates
+  costs one message and a panel is never left stale. Every surface a view names is sent
+  before that view, and all of them on attach (including after `Replaced`), so a client that
+  missed messages loses nothing, as the protocol promises for views.
 - **Model pages** carry `first`, `total` and the rows in sight plus a page either side, at
-  most 500 rows; scrolling past them sends `Ui` `scroll` and the server sends the next.
+  most 500 rows. The server does not lay out, so it does not know a container's height: the
+  client reports each container's rows and columns after layout, as it reports `Columns` for
+  windows (`Ui` event `measured`), and until it has, pages are bounded by the window's
+  `rows`. Scrolling past a page sends `Ui` `scroll` with the new first row.
+- **Several windows on one surface** (two sessions share one explorer, decision 0015): the
+  surface's state and models are shared; focus, container cursors, first rows, open tree
+  nodes and field cursors are per window, as a buffer's point is. Every `Ui` event carries
+  the window it came from, and a handler reads it with `(ui-event-window event)`.
 - A patch protocol inside a surface (sending only changed nodes) is left out until whole
   surfaces are measured to be too slow; trees stay small because the bulk is in models.
 
@@ -356,7 +365,7 @@ part of M20.
 
 - **Never unasked.** `ui-open!` shows without focus unless the command that called it was
   run by the user and asks for focus. Tasks, timers and agents cannot focus a surface; they
-  can only announce it in the message area, as prompts from the background do (section 1.4).
+  can only announce it in the message area, as prompts from the background do (PLAN section 1.4).
 - **Between elements:** focusable elements are buttons, toggles, fields, choices and
   containers. `TAB` goes to the next in reading order. The key model has no Shift or
   BackTab, so the previous is proposed as `C-c TAB` until it gains one (open question 7).
@@ -378,7 +387,7 @@ part of M20.
 ## 9. Theming
 
 - Elements name faces only; colours, weights and borders come from the theme, as everywhere
-  ([section 1.10](../PLAN.md#110-look-and-feel--decided)).
+  ([PLAN section 1.10](../PLAN.md#110-look-and-feel--decided)).
 - New faces in Vyne's themes, in the [design scheme](design/design-scheme.md)'s colours:
   `ui-text`, `ui-muted`, `ui-heading`, `ui-border`, `ui-focus`, `ui-selected`, `ui-button`,
   `ui-button-focused`, `ui-field`, `ui-toggle-on`, `ui-progress`, `ui-progress-track`,
@@ -426,7 +435,7 @@ part of M20.
 | docs | `docs/features/ui.md`, `docs/site/plugin-ui.md`, the function reference, `examples/plugins/` | Item M of section 12.1 |
 
 Rust does the drawing, checking, layout, models and navigation; Scheme declares and decides
-(section 1.9). No new dependency.
+(PLAN section 1.9). No new dependency.
 
 ## 12. Items, approach, order and size
 
@@ -486,6 +495,17 @@ PLAN.md says M30 starts once M20 "is complete". If the owner agrees, M30 can sta
 slice 2 while U8–U11 go on (open question 3). M9 needs slice 1 and the decorations of U8
 for hunk marks; its status buffer stays a text buffer with decorations, by section 13's rule.
 
+### 12.4 What the milestones that wait on M20 use
+
+| Milestone | Places and elements | Gaps it shows |
+|---|---|---|
+| M30 process monitor | A surface in a panel or buffer: text and progress for totals, a `sparkline` composed of text, a `table` with sort and `filter`, `ui-every!`, a `button` or command to stop with a question through the completion interface | None beyond slices 1–2; the confirmation is a prompt, not a dialog (PLAN section 1.4) |
+| M9 Git and JJ | Status buffer, log and diffs stay **text with decorations** (headings clickable as `Lens`, word-level differences as `highlights`); actions through transient menus (M2); the merge editor is window splits of editable text buffers with decorations and clickable lines above each conflict ("take ours / theirs / both") | Several decorations on one line (signs shared by priority, 4.5). Its screens are checked against the design scheme (`design-scheme.md` line 23) |
+| M21 forges | Topic lists as `list`/`table` with `filter`; a topic as a text buffer; checks as a `tree`; status items for notifications | **Review threads on diff lines** need a block of several rows under a line that folds and is clickable (reply, resolve). `Note` is one row today: M20 adds a `block` decoration (rows of text with faces and actions, folded by a key) or M21 does. Comments are written in a buffer, not a one-row `field`. Forge text is untrusted: element text reaches the terminal only through `vyne-tui`'s one sanitising write path, and links in it open only on the user's click |
+| M16 debugging | Variables, call stack and watches as `tree`s (children loaded on `expand`) and `table`s in panels; breakpoints as gutter decorations; the debug console as a text buffer; a status item for the session | Trees whose children load on expand, in slice 1 |
+| M11 Org | Stays text with decorations; links as clickable text; the agenda a text buffer; tables stay text | Nothing beyond decorations; folding is M4's |
+| M28 | Section 13 | Each feature that moves may add to the framework, not beside it |
+
 ## 13. How built-in screens move (M28)
 
 Rule: **what people edit, search or copy as text stays text,** and gains decorations and
@@ -498,7 +518,7 @@ tests pass before and after.
 | Explorer (M3) | A `tree` in a side panel | The first move, and slice 1's proof; filtering by `/` replaces `read-key-sequence!`; editing names stays in the directory editor |
 | Directory editor listing | Stays text | Editing names as text is its point |
 | Status, tab and workspace lines (M18) | Stay segments; gain clickable items (U8) | Already data; drawing them as general surfaces would cost every frame |
-| Transient menus, which-key, prompts, command menu (M2) | Stay fields of the view | Section 1.4 makes them the one choosing interface. Their drawing is shared with surfaces through the same `vyne-client` pieces (boxes, list rows), so each part is drawn in one place |
+| Transient menus, which-key, prompts, command menu (M2) | Stay fields of the view | PLAN section 1.4 makes them the one choosing interface. Their drawing is shared with surfaces through the same `vyne-client` pieces (boxes, list rows), so each part is drawn in one place |
 | Completion popup, signature, hover (M5) | `Popup` rows; structured hover becomes a surface popup | |
 | Help (M2) | Stays text; links already clickable | Searchable and copyable |
 | Diagnostics, compilation and project search lists (M5, M7, M17) | Stay text buffers with decorations | M28 requires they stay editable |
@@ -517,10 +537,10 @@ as the explorer's line formatting in `explorer.scm`.
 - **Layout:** unit tests in `vyne-client` for every element at narrow and wide sizes, with
   wide characters; both clients get the same boxes.
 - **Snapshots** of each element in the terminal (as `vyne-tui/tests/screen.rs`) and drawn
-  images in the GUI (`app/capture.rs`), shown to the owner as section 1.10 asks.
+  images in the GUI (`app/capture.rs`), shown to the owner as PLAN section 1.10 asks.
 - **Stall and flood:** a render that loops, a handler that sleeps 5 s, a task that sets state
   10,000 times a second, a model of a million rows; keys typed meanwhile are timed against
-  section 2's budget, as decision 0009's latency test does.
+  PLAN section 2's budget, as decision 0009's latency test does.
 - **Keyboard only:** the done-when sample driven by keys from a test client.
 - Quick tests while building; long soaks only after asking the owner.
 
@@ -560,14 +580,14 @@ as the explorer's line formatting in `explorer.scm`.
    tabs, workspaces and display rules apply unchanged (recommended), or a separate kind of
    place?
 2. **Events:** handlers beside typing by default and commands for what must prompt
-   (recommended), or every event a command, as section 1.8 now reads? Should an event's
+   (recommended), or every event a command, as PLAN section 1.8 now reads? Should an event's
    command have a time limit?
 3. **M30 early:** may M30 start after slice 2 rather than after all of M20?
 4. **Large data in Rust models** filled from Scheme, with sorting and filtering in Rust
    (recommended), or rows rendered by Scheme a page at a time?
 5. **Layout in the client** (`vyne-client`, shared by both renderers; recommended), or in the
    server with clients only painting?
-6. **Context menus** in the completion interface at the bottom (recommended, as section 1.4
+6. **Context menus** in the completion interface at the bottom (recommended, as PLAN section 1.4
    says), or a list at the pointer?
 7. **Previous element:** `C-c TAB` until the key model gains Shift, or add BackTab to the key
    model now (a core change)?
@@ -578,5 +598,7 @@ as the explorer's line formatting in `explorer.scm`.
 10. **Limits** in section 7.3: acceptable as defaults? Should any be settings?
 11. **Engine rebuilt:** stop every non-Vyne surface and keep its state (recommended), or close
     them?
-12. **Proposed keys:** `C-c C-o` into a popup surface, `C-c C-SPC` for context entries, `q`
+12. **Review threads (M21):** a several-row, foldable, clickable decoration under a line; in
+    M20 (as `block`) or left to M21?
+13. **Proposed keys:** `C-c C-o` into a popup surface, `C-c C-SPC` for context entries, `q`
     to close a panel surface.
