@@ -461,11 +461,20 @@ fn a_package_of_themes_adds_them() {
         &[&format!("plum {url}"), "yes"],
     );
     client.hear("Installed ");
-    answers(
-        &mut client,
-        "C-c t",
-        "midnight plum-day plum-night vyne-day vyne-night",
-    );
+    // The built-in themes are there too, so look for these among them.
+    client.said.clear();
+    client.run("C-c t");
+    client.until(|client| client.said.iter().any(|said| said.contains("vyne-night")));
+    let said = client.said.join(" ");
+    for name in [
+        "midnight",
+        "plum-day",
+        "plum-night",
+        "vyne-day",
+        "catppuccin-mocha",
+    ] {
+        assert!(said.split(' ').any(|word| word == name), "{name}: {said}");
+    }
 }
 
 #[test]

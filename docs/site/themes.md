@@ -1,8 +1,8 @@
 # Themes and settings
 
-Vyne ships two themes, **Vyne Night** (dark) and **Vyne Day** (light), and the
-[window](gui.md) follows your system's appearance between them. The command-line client
-shows text only.
+Vyne ships two themes of its own, **Vyne Night** (dark) and **Vyne Day** (light), and the
+[window](gui.md) follows your system's appearance between them. It also has
+[popular open-source themes](#built-in-themes). The command-line client shows text only.
 
 ## Your own theme
 
@@ -26,6 +26,35 @@ another theme. The face names are those of the
 If `theme-light` or `theme-dark` names a theme there is none of, the window says so below
 your text and draws with the other of the two. It does the same for a font that is not
 installed.
+
+## Built-in themes
+
+Vyne Night and Day are what you see until you choose another. These themes, written again
+from popular open-source ones with the original colours, are built in; choose one with
+`M-x load-theme`, or `(set-setting! 'theme-dark 'catppuccin-mocha)` in your
+[init file](configuration.md). Their authors, sources, versions and licences are in the
+[notices](https://github.com/ezechukwu69/vyne/blob/main/docs/theme-notices.md).
+
+| Theme | Names | Appearance |
+|---|---|---|
+| Catppuccin | `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` | Latte light, the rest dark |
+| Dracula | `dracula`, `alucard` | Alucard light |
+| Everforest | `everforest-dark-hard`, `-medium`, `-soft`, and `everforest-light-hard`, `-medium`, `-soft` | both |
+| Kanagawa | `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus` | Lotus light |
+| Nord | `nord` | dark only |
+| One | `one-dark`, `one-light` | both |
+| Rosé Pine | `rose-pine`, `rose-pine-moon`, `rose-pine-dawn` | Dawn light |
+| Solarized | `solarized-dark`, `solarized-light` | both |
+| Tokyo Night | `tokyo-night`, `tokyo-night-storm`, `tokyo-night-light` | Light light |
+
+Each gives every face Vyne Night gives, terminal colours too. Where an original has no
+colour for a face, such as the background of an added line, it is a blend of the theme's
+own colours into its background. One's originals have no terminal colours, so One's are
+its own palette's. On a light theme the terminal's black is a readable grey and its white
+the text colour, as in Vyne Day. A theme is not changed to meet the design's contrast: the
+colours below 4.5 to 1 against the theme's background are listed in the
+[contrast of the built-in themes](https://github.com/ezechukwu69/vyne/blob/main/docs/theme-notices.md#contrast).
+Gruvbox is not built in, as its repository gives no licence text.
 
 ## Building on another theme
 

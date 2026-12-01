@@ -417,15 +417,16 @@ fn wrong_themes_and_settings_are_refused() {
 #[test]
 fn there_are_only_so_many_themes_and_settings() {
     let mut s = Server::new();
-    // Two themes are there already, and replacing one is not another.
+    // Vyne's two and the 26 popular themes are there already, and replacing one is not
+    // another.
     let more = |from: usize, to: usize| {
         (from..to)
             .map(|n| format!(r#"(define-theme "t{n}" "dark" (list))"#))
             .collect::<String>()
     };
-    s.eval(&more(0, 98)).unwrap();
+    s.eval(&more(0, 72)).unwrap();
     s.eval(&more(0, 1)).unwrap();
-    let error = s.eval(&more(98, 99)).unwrap_err();
+    let error = s.eval(&more(72, 73)).unwrap_err();
     assert!(error.contains("100 themes"), "{error}");
 
     let many: String = (0..1000)
@@ -731,4 +732,61 @@ fn indent_guides_are_turned_on_and_off_in_one_buffer() {
     assert_eq!(toggled(&mut s), ["4"]);
     let set = s.editor.style().setting("indent-guides").cloned();
     assert_eq!(set, Some(Setting::Integer(2)));
+}
+
+/// The popular themes built in: each is there, has every face Vyne Night has, and is
+/// drawn with once chosen. Their notices name each one.
+const POPULAR: [&str; 26] = [
+    "catppuccin-latte",
+    "catppuccin-frappe",
+    "catppuccin-macchiato",
+    "catppuccin-mocha",
+    "dracula",
+    "alucard",
+    "everforest-dark-hard",
+    "everforest-light-hard",
+    "everforest-dark-medium",
+    "everforest-light-medium",
+    "everforest-dark-soft",
+    "everforest-light-soft",
+    "kanagawa-wave",
+    "kanagawa-dragon",
+    "kanagawa-lotus",
+    "nord",
+    "one-dark",
+    "one-light",
+    "rose-pine",
+    "rose-pine-moon",
+    "rose-pine-dawn",
+    "solarized-dark",
+    "solarized-light",
+    "tokyo-night",
+    "tokyo-night-storm",
+    "tokyo-night-light",
+];
+
+#[test]
+fn the_built_in_popular_themes_load_and_apply() {
+    let mut s = Server::new();
+    let night = chosen(&s, DARK_THEME);
+    let notices = include_str!("../../../docs/theme-notices.md");
+    for name in POPULAR {
+        let theme = s
+            .editor
+            .style()
+            .theme(name)
+            .expect("a built-in theme")
+            .clone();
+        assert_eq!(theme.faces.len(), night.faces.len(), "{name}");
+        assert!(
+            notices.contains(&format!("`{name}`")),
+            "{name} has no notice"
+        );
+        let setting = if theme.dark { DARK_THEME } else { LIGHT_THEME };
+        s.eval(&format!("(set-setting! '{setting} '{name})"))
+            .unwrap();
+        let drawn = chosen(&s, setting);
+        assert_eq!(drawn.name, name);
+        assert!(drawn.faces["bg"].background.is_some(), "{name}");
+    }
 }
