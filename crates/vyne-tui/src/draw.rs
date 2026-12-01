@@ -665,10 +665,10 @@ impl Painter<'_> {
                     self.grid = grid;
                     self.images.extend(image);
                 }
-                Paint::Rows { element, label: _ } => {
+                Paint::Rows { element, label: _, columns } => {
                     let focused = surface.focus == Some(element);
                     if let Some(page) = surface.pages.iter().find(|page| page.element == element) {
-                        self.surface_rows(page, focused, (x, y, w, h));
+                        self.surface_rows(page, &columns, focused, (x, y, w, h));
                     }
                 }
                 Paint::Canvas(Err(why)) => {
@@ -725,10 +725,21 @@ impl Painter<'_> {
     fn surface_rows(
         &mut self,
         page: &vyne_protocol::ModelPage,
+        columns: &[String],
         focused: bool,
         (x, y, w, h): (usize, usize, usize, usize),
     ) {
+        // A table's first line names its columns.
+        let table = !columns.is_empty();
+        let (y, h) = if table { (y + 1, h.saturating_sub(1)) } else { (y, h) };
         let (rows, cursor) = surface::visible(page, h);
+        let widths = surface::widths(columns, rows, w);
+        if table {
+            let mut style = self.style(&["ui-text"]);
+            style.bold = true;
+            let head = surface::header(columns, page, &widths);
+            self.grid.put(x, y - 1, &shortened(&head, w), style, 0, x + w);
+        }
         for (n, row) in rows.iter().enumerate() {
             let mark = match (row.children, row.open) {
                 (false, _) => "  ",
@@ -738,7 +749,12 @@ impl Painter<'_> {
             let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
             let cell = row.cells.first();
             let text = cell.map_or("", |cell| cell.text.as_str());
-            let line = format!("{}{mark}{icon}{text}", "  ".repeat(row.depth as usize));
+            let line = if table {
+                let cells: Vec<&str> = row.cells.iter().map(|cell| cell.text.as_str()).collect();
+                surface::line(&cells, &widths)
+            } else {
+                format!("{}{mark}{icon}{text}", "  ".repeat(row.depth as usize))
+            };
             let face = cell.map_or("", |cell| cell.face.as_str());
             let mut style = if face.is_empty() { self.style(&["ui-text"]) } else { self.style(&[face]) };
             if cursor == Some(n) {

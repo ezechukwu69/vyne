@@ -155,3 +155,45 @@ fn a_render_that_fails_three_times_stops_the_surface_and_a_restart_stops_the_res
     s.editor.handle(vyne_core::Event::ScriptRestarted);
     assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "box");
 }
+
+const TABLE: &str = r#"
+(define-component "procs"
+  (lambda (state)
+    (column (ui-table "procs" (list "Name" "CPU") 'label "Processes" 'rows 5)
+            (ui-progress 40 'label "Indexing")))
+  #f
+  (hash))
+"#;
+
+#[test]
+fn a_table_sorts_and_filters_in_rust_and_a_timer_is_due_while_shown() {
+    let mut s = Server::new();
+    s.eval(TABLE).unwrap();
+    s.command(
+        "open-procs",
+        "C-c 1",
+        r#"(ui-open! cx "procs" "*procs*")
+           (ui-model-set! cx "*procs*" "procs"
+             (list (ui-table-row "1" "vyne" "12") (ui-table-row "2" "zsh" "3") (ui-table-row "3" "kernel" "9")))
+           (ui-every! cx "*procs*" 1 "tick")"#,
+    );
+    s.command("narrow", "C-c 2", r#"(ui-model-filter! cx "*procs*" "procs" "ER")"#);
+    s.run("C-c 1");
+    let names = |s: &Server| -> Vec<String> {
+        let surface = s.editor.surfaces().by_name("*procs*").unwrap();
+        surface.shown("table", "procs").iter().map(|one| one.row.text.clone()).collect()
+    };
+    assert_eq!(names(&s), ["vyne", "zsh", "kernel"]);
+    // s sorts by the first column; again by the next, in numbers; again, backwards by the first.
+    s.run("s");
+    assert_eq!(names(&s), ["kernel", "vyne", "zsh"]);
+    s.run("s");
+    assert_eq!(names(&s), ["zsh", "kernel", "vyne"]);
+    s.run("s");
+    assert_eq!(names(&s), ["zsh", "vyne", "kernel"]);
+    // A filter keeps what has the text in a cell, in any case.
+    s.run("C-c 2");
+    assert_eq!(names(&s), ["kernel"]);
+    // The timer is due while a window shows the surface.
+    assert!(s.editor.surface_due().is_some());
+}

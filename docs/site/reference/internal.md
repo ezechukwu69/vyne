@@ -4576,6 +4576,20 @@ Example:
 (%ui-close! cx "panel")
 ```
 
+## `%ui-every!`
+
+```scheme
+(%ui-every! cx name seconds event)
+```
+
+Give the component's handler this event every so many seconds, at least one, while a window shows the surface; zero or less ends it.
+
+Example:
+
+```scheme
+(%ui-every! cx "clock" 1 "tick")
+```
+
 ## `%ui-failed!`
 
 ```scheme
@@ -4588,6 +4602,20 @@ Example:
 
 ```scheme
 (%ui-failed! cx "panel" "no such key")
+```
+
+## `%ui-filter!`
+
+```scheme
+(%ui-filter! cx name model text)
+```
+
+Show only the rows of a model with this text in a cell, in any case; empty shows all. Rust does it, so that a model of many rows is not walked in Scheme.
+
+Example:
+
+```scheme
+(%ui-filter! cx "procs" "procs" "vyne")
 ```
 
 ## `%ui-open!`
@@ -4630,6 +4658,20 @@ Example:
 
 ```scheme
 (%ui-rows! cx "files" "files" (list (list "a" "" "a")) #f)
+```
+
+## `%ui-sort!`
+
+```scheme
+(%ui-sort! cx name model column descending)
+```
+
+Sort the rows of a table by a column, counting from zero; numbers by value, the rest by text, in Rust.
+
+Example:
+
+```scheme
+(%ui-sort! cx "procs" "procs" 1 #t)
 ```
 
 ## `%ui-update!`

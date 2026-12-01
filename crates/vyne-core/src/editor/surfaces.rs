@@ -48,6 +48,37 @@ impl Editor {
                 Some(surface) => surface.set_rows(&model, rows, add),
                 None => Err(format!("there is no surface named {name}")),
             },
+            UiAction::Filter { name, model, text } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.set_filter(&model, &text);
+                }
+                Ok(())
+            }
+            UiAction::Sort {
+                name,
+                model,
+                column,
+                descending,
+            } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.set_sort(&model, column, descending);
+                }
+                Ok(())
+            }
+            UiAction::Every {
+                name,
+                seconds,
+                event,
+            } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.every = seconds.map(|seconds| crate::ui::Every {
+                        period: std::time::Duration::from_secs(seconds).max(crate::ui::LEAST_PERIOD),
+                        event,
+                        last: std::time::Instant::now(),
+                    });
+                }
+                Ok(())
+            }
             UiAction::RemoveRows { name, model, keys } => {
                 if let Some(surface) = self.surfaces.by_name_mut(&name) {
                     surface.remove_rows(&model, &keys);
@@ -61,6 +92,38 @@ impl Editor {
     #[must_use]
     pub fn surfaces(&self) -> &Surfaces {
         &self.surfaces
+    }
+
+    /// When the next timer of a surface that is shown falls due.
+    #[must_use]
+    pub fn surface_due(&self) -> Option<std::time::Instant> {
+        let shown: std::collections::BTreeSet<BufferId> =
+            self.sessions.values().map(|state| state.window.buffer).collect();
+        self.surfaces.next_due(|buffer| shown.contains(&buffer))
+    }
+
+    /// Sends each due timer's event to the component, as a session that shows it.
+    pub(super) fn surface_tick(&mut self, effects: &mut Vec<Effect>) {
+        let shown: std::collections::BTreeSet<BufferId> =
+            self.sessions.values().map(|state| state.window.buffer).collect();
+        let due = self
+            .surfaces
+            .take_due(std::time::Instant::now(), |buffer| shown.contains(&buffer));
+        for (id, event) in due {
+            let Some(buffer) = self.surfaces.get(id).map(|surface| surface.buffer) else {
+                continue;
+            };
+            let Some(session) = self
+                .sessions
+                .iter()
+                .find(|(_, state)| state.window.buffer == buffer)
+                .map(|(&session, _)| session)
+            else {
+                continue;
+            };
+            let happened = Happened { element: 0, event, key: String::new() };
+            self.surface_happened(session, id, happened, effects);
+        }
     }
 
     /// The surface a buffer holds, if it holds one.
@@ -106,6 +169,7 @@ impl Editor {
             Key { code: KeyCode::Char('>'), control: false, meta: true } => Move::Last,
             Key { code: KeyCode::Char('f'), control: true, meta: false } => Move::Expand,
             Key { code: KeyCode::Char('b'), control: true, meta: false } => Move::Collapse,
+            Key { code: KeyCode::Char('s'), .. } if plain => Move::Sort,
             _ => return false,
         };
         let Some(surface) = self.surfaces.get_mut(id) else {

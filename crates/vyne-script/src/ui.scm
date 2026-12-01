@@ -117,6 +117,9 @@
     (error "there is no surface named" name))
   (ui-set-state! cx name (procedure state)))
 
+;; The tasks a surface started, by its name, to be cancelled when it closes.
+(define %ui-tasks (hash))
+
 (%document! "ui-close!"
             "ui"
             "cx name"
@@ -130,6 +133,10 @@
         (set! %ui-owners (hash-remove %ui-owners name))
         (set! %ui-states (hash-remove %ui-states name))
         (%ui-close! cx name)
+        (%ui-every! cx name 0 "")
+        (for-each (lambda (task) (cancel-task! cx task))
+                  (or (hash-try-get %ui-tasks name) (list)))
+        (set! %ui-tasks (hash-remove %ui-tasks name))
         (let ([id (buffer-id cx name)])
           (if id (kill-buffer! cx id) #f)))
       #f))
@@ -327,6 +334,76 @@
 
 (define (ui-model-remove! cx surface model keys)
   (%ui-remove-rows! cx surface model keys))
+
+;;; Tables and progress.
+
+(%document! "ui-table"
+            "ui"
+            "model columns . options"
+            "As ui-list, for rows of several cells: columns is a list of the names of the columns, and each row of the model ends with its other cells after the face (ui-table-row makes one). S sorts by the next column, and by the first again the other way round after the last; the handler is given the event sort with the column. Sorting and ui-model-filter! are done in Rust, over every row of the model, not only those shown."
+            "(ui-table \"procs\" (list \"Name\" \"CPU\") 'label \"Processes\" 'rows 12)")
+
+(define (ui-table model columns . options)
+  (%ui-node "table"
+            (append (list (list "model" model) (list "columns" columns)) (%ui-options options))
+            (list)))
+
+(%document! "ui-table-row"
+            "ui"
+            "key . cells"
+            "Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row."
+            "(ui-table-row \"1\" \"vyne\" \"12\")")
+
+(define (ui-table-row key first . cells)
+  (append (list key "" first "" #f "") cells))
+
+(%document! "ui-progress"
+            "ui"
+            "done . options"
+            "Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are."
+            "(ui-progress 40 'label \"Indexing\")")
+
+(define (ui-progress done . options)
+  (%ui-node "progress" (append (list (list "done" done)) (%ui-options options)) (list)))
+
+(%document! "ui-model-filter!"
+            "ui"
+            "cx surface model text"
+            "After the command ends, show only the rows of the model that have this text in a cell, in any case; an empty text shows them all. Rust does it, over every row."
+            "(ui-model-filter! cx \"*procs*\" \"procs\" \"vyne\")")
+
+(define (ui-model-filter! cx surface model text)
+  (%ui-filter! cx surface model text))
+
+(%document! "ui-model-sort!"
+            "ui"
+            "cx surface model column descending"
+            "After the command ends, sort the rows of the model by a column, from zero; numbers by value, the rest by text. The reader's S key does the same, a column at a time."
+            "(ui-model-sort! cx \"*procs*\" \"procs\" 1 #t)")
+
+(define (ui-model-sort! cx surface model column descending)
+  (%ui-sort! cx surface model column descending))
+
+(%document! "ui-every!"
+            "ui"
+            "cx surface seconds event"
+            "Give the component's handler the event of a name (as text) every so many seconds while a window shows the surface, as a way to keep a clock or a chart up to date: at least one second, and none runs while nothing shows it. 0 ends it. The handler runs as for any event, within the same limits, and three refused renders in a row stop the surface."
+            "(ui-every! cx \"*clock*\" 1 \"tick\")")
+
+(define (ui-every! cx surface seconds event)
+  (%ui-every! cx surface seconds event))
+
+(%document! "ui-task!"
+            "ui"
+            "cx surface name command procedure"
+            "As start-task!, for work that belongs to a surface: closing the surface cancels the task, so that its answer does not arrive at nothing. Returns the task's number."
+            "(ui-task! cx \"*procs*\" \"processes\" \"procs-done\" (lambda () (list-processes)))")
+
+(define (ui-task! cx surface name command procedure)
+  (define id (start-task! cx name command procedure))
+  (set! %ui-tasks
+        (hash-insert %ui-tasks surface (cons id (or (hash-try-get %ui-tasks surface) (list)))))
+  id)
 
 ;; An event: (surface-name key event-name value).
 (%document! "ui-event-surface" "ui" "event"

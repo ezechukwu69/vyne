@@ -45,7 +45,7 @@ fn node(tree: &UiNode) -> Node {
 /// The rows in sight of each list and tree of a surface: those around the cursor.
 fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
     fn walk<'a>(node: &'a UiNode, into: &mut Vec<&'a UiNode>) {
-        if matches!(node.kind.as_str(), "list" | "tree") {
+        if matches!(node.kind.as_str(), "list" | "tree" | "table") {
             into.push(node);
         }
         node.children.iter().for_each(|child| walk(child, into));
@@ -73,10 +73,14 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
                 children: one.row.children,
                 open: one.open,
                 icon: one.row.icon.clone(),
-                cells: vec![vyne_protocol::Cell {
-                    text: one.row.text.clone(),
-                    face: one.row.face.clone(),
-                }],
+                cells: std::iter::once(&one.row.text)
+                    .chain(&one.row.cells)
+                    .enumerate()
+                    .map(|(n, text)| vyne_protocol::Cell {
+                        text: text.clone(),
+                        face: if n == 0 { one.row.face.clone() } else { String::new() },
+                    })
+                    .collect(),
             })
             .collect();
         pages.push(vyne_protocol::ModelPage {
@@ -84,6 +88,8 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
             first: first as u64,
             total: shown.len() as u64,
             cursor: cursor.map(|n| n as u64),
+            sort: surface.sorts.get(model).map(|&(column, _)| column as u32),
+            descending: surface.sorts.get(model).is_some_and(|&(_, down)| down),
             rows,
         });
     }

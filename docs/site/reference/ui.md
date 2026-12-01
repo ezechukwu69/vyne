@@ -273,6 +273,20 @@ Example:
 (ui-event-value event)
 ```
 
+## `ui-every!`
+
+```scheme
+(ui-every! cx surface seconds event)
+```
+
+Give the component's handler the event of a name (as text) every so many seconds while a window shows the surface, as a way to keep a clock or a chart up to date: at least one second, and none runs while nothing shows it. 0 ends it. The handler runs as for any event, within the same limits, and three refused renders in a row stop the surface.
+
+Example:
+
+```scheme
+(ui-every! cx "*clock*" 1 "tick")
+```
+
 ## `ui-list`
 
 ```scheme
@@ -299,6 +313,20 @@ Example:
 
 ```scheme
 (ui-model-add! cx "*files*" "files" (list (list "a/b" "a" "main.rs")))
+```
+
+## `ui-model-filter!`
+
+```scheme
+(ui-model-filter! cx surface model text)
+```
+
+After the command ends, show only the rows of the model that have this text in a cell, in any case; an empty text shows them all. Rust does it, over every row.
+
+Example:
+
+```scheme
+(ui-model-filter! cx "*procs*" "procs" "vyne")
 ```
 
 ## `ui-model-remove!`
@@ -329,6 +357,20 @@ Example:
 (ui-model-set! cx "*files*" "files" (list (list "a" "" "src" "" #t)))
 ```
 
+## `ui-model-sort!`
+
+```scheme
+(ui-model-sort! cx surface model column descending)
+```
+
+After the command ends, sort the rows of the model by a column, from zero; numbers by value, the rest by text. The reader's S key does the same, a column at a time.
+
+Example:
+
+```scheme
+(ui-model-sort! cx "*procs*" "procs" 1 #t)
+```
+
 ## `ui-open!`
 
 ```scheme
@@ -341,6 +383,20 @@ Example:
 
 ```scheme
 (ui-open! cx "clock" "*clock*")
+```
+
+## `ui-progress`
+
+```scheme
+(ui-progress done . options)
+```
+
+Make a bar of how far something is: done is a number from 0 to 100, or #f when how far is not known (a spinner, drawn as moving text). It says the percentage in text too, so it does not rest on colour alone; 'label names it, as other elements are.
+
+Example:
+
+```scheme
+(ui-progress 40 'label "Indexing")
 ```
 
 ## `ui-schema-version`
@@ -383,6 +439,48 @@ Example:
 
 ```scheme
 (ui-state "*clock*")
+```
+
+## `ui-table`
+
+```scheme
+(ui-table model columns . options)
+```
+
+As ui-list, for rows of several cells: columns is a list of the names of the columns, and each row of the model ends with its other cells after the face (ui-table-row makes one). S sorts by the next column, and by the first again the other way round after the last; the handler is given the event sort with the column. Sorting and ui-model-filter! are done in Rust, over every row of the model, not only those shown.
+
+Example:
+
+```scheme
+(ui-table "procs" (list "Name" "CPU") 'label "Processes" 'rows 12)
+```
+
+## `ui-table-row`
+
+```scheme
+(ui-table-row key . cells)
+```
+
+Make a row of a table for ui-model-set!: its key, then its cells, the first of which is the text of the row.
+
+Example:
+
+```scheme
+(ui-table-row "1" "vyne" "12")
+```
+
+## `ui-task!`
+
+```scheme
+(ui-task! cx surface name command procedure)
+```
+
+As start-task!, for work that belongs to a surface: closing the surface cancels the task, so that its answer does not arrive at nothing. Returns the task's number.
+
+Example:
+
+```scheme
+(ui-task! cx "*procs*" "processes" "procs-done" (lambda () (list-processes)))
 ```
 
 ## `ui-tree`

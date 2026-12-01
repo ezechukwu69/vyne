@@ -47,7 +47,80 @@ pub enum Paint {
     Canvas(Result<Box<Canvas>, String>),
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
-    Rows { element: u64, label: String },
+    Rows {
+        element: u64,
+        label: String,
+        /// The names of a table's columns; empty for a list or a tree.
+        columns: Vec<String>,
+    },
+}
+
+/// The widths of a table's columns in a box `width` wide: each as wide as its name and
+/// the cells of the rows there, shrunk from the last until all fit, a gap of two between.
+#[must_use]
+pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize> {
+    let mut widths: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(n, name)| {
+            let cells = rows.iter().filter_map(|row| row.cells.get(n));
+            let widest = cells.map(|cell| cell.text.chars().count()).max().unwrap_or(0);
+            // Room for the mark of a sort beside the name.
+            widest.max(name.chars().count() + 2).max(1)
+        })
+        .collect();
+    let gaps = 2 * widths.len().saturating_sub(1);
+    let mut over = (widths.iter().sum::<usize>() + gaps).saturating_sub(width);
+    for one in widths.iter_mut().rev() {
+        let cut = over.min(one.saturating_sub(1));
+        *one -= cut;
+        over -= cut;
+    }
+    widths
+}
+
+/// One line of a table: the cells cut or padded to `widths`.
+#[must_use]
+pub fn line(cells: &[&str], widths: &[usize]) -> String {
+    let parts: Vec<String> = widths
+        .iter()
+        .enumerate()
+        .map(|(n, &width)| {
+            let text: String = cells.get(n).copied().unwrap_or("").chars().take(width).collect();
+            format!("{text:<width$}")
+        })
+        .collect();
+    parts.join("  ")
+}
+
+/// The line of a table's column names, the sorted one marked with an arrow.
+#[must_use]
+pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String {
+    let named: Vec<String> = columns
+        .iter()
+        .enumerate()
+        .map(|(n, name)| match page.sort {
+            Some(sorted) if sorted as usize == n => {
+                format!("{name} {}", if page.descending { '▼' } else { '▲' })
+            }
+            _ => name.clone(),
+        })
+        .collect();
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    line(&named, widths)
+}
+
+/// The text of a progress bar `width` wide, with its percentage written out too.
+fn bar(label: &str, done: Option<i64>, width: u32) -> String {
+    let Some(done) = done else {
+        return format!("{label} …");
+    };
+    let done = done.clamp(0, 100);
+    let tail = format!(" {done}%");
+    let prefix = if label.is_empty() { String::new() } else { format!("{label} ") };
+    let room = (width as usize).saturating_sub(prefix.chars().count() + tail.len()).max(2);
+    let full = room * done as usize / 100;
+    format!("{prefix}{}{}{tail}", "█".repeat(full), "░".repeat(room - full))
 }
 
 /// The rows of a page a box `height` rows high shows, with where the cursor is among
@@ -142,7 +215,7 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree" | "table" | "progress")
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -167,6 +240,9 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         }
         "canvas" => (0, number(node, "rows", CANVAS_ROWS).max(1)),
         "list" | "tree" => (0, number(node, "rows", LIST_ROWS).max(1)),
+        // One more than a list: the line of column names.
+        "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
+        "progress" => (0, 1),
         "column" => stacked(node, across, false, measure),
         "row" => stacked(node, across, true, measure),
         "box" => {
@@ -224,10 +300,31 @@ fn place(
         "spacer" => {}
         "separator" => put(Paint::Rule { across: true }),
         "canvas" => put(Paint::Canvas(Canvas::from_node(node).map(Box::new))),
-        "list" | "tree" => put(Paint::Rows {
+        "list" | "tree" | "table" => put(Paint::Rows {
             element: u64::from(number(node, "id", 0)),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
+            columns: match node.attributes.get("columns") {
+                Some(Value::List(names)) => names
+                    .iter()
+                    .filter_map(|name| match name {
+                        Value::Text(name) => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
         }),
+        "progress" => {
+            let done = match node.attributes.get("done") {
+                Some(Value::Integer(done)) => Some(*done),
+                _ => None,
+            };
+            let label = text_of(node, "label").unwrap_or_default();
+            put(Paint::Text(vec![Span {
+                text: bar(label, done, width),
+                face: "ui-progress".into(),
+            }]));
+        }
         "row" => {
             let gap = number(node, "gap", 0);
             let children: Vec<&Node> = nodes(node).collect();
@@ -236,7 +333,7 @@ fn place(
                 .map(|child| natural(child, width, true, measure))
                 .collect();
             // A canvas in a row takes the width that the others leave, shared.
-            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "list" | "tree");
+            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "list" | "tree" | "table");
             let fixed: u32 = children
                 .iter()
                 .zip(&sizes)
@@ -449,7 +546,7 @@ mod tests {
         );
         let placed = layout(&node("column", &[], vec![list]), 20, 10, count);
         assert_eq!((placed[0].width, placed[0].height), (20, 3));
-        assert_eq!(placed[0].paint, Paint::Rows { element: 7, label: "Files".into() });
+        assert_eq!(placed[0].paint, Paint::Rows { element: 7, label: "Files".into(), columns: Vec::new() });
         let row = |key: &str| ModelRow {
             key: key.into(),
             depth: 0,
@@ -463,6 +560,8 @@ mod tests {
             first: 0,
             total: 5,
             cursor: Some(4),
+            sort: None,
+            descending: false,
             rows: ["a", "b", "c", "d", "e"].map(row).to_vec(),
         };
         // The cursor, at the end, is the last row of three shown.
@@ -471,5 +570,19 @@ mod tests {
         let at_top = ModelPage { cursor: Some(1), ..page };
         let (shown, cursor) = visible(&at_top, 3);
         assert_eq!((shown[0].key.as_str(), cursor), ("a", Some(1)));
+    }
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+
+    #[test]
+    fn a_progress_bar_says_its_percentage_and_columns_fit_the_width() {
+        assert_eq!(bar("Index", Some(50), 20), "Index █████░░░░░ 50%");
+        assert_eq!(bar("Index", None, 20), "Index …");
+        let columns = vec!["Name".to_owned(), "CPU".to_owned()];
+        assert_eq!(widths(&columns, &[], 13), vec![6, 5]);
+        assert_eq!(line(&["vyne", "12"], &[6, 5]), "vyne    12   ");
     }
 }

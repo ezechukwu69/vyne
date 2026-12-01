@@ -1902,7 +1902,7 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
       unload closes a package's surfaces and takes its components back, which only the
       Scheme side checks, not with a real package in a test; three refused renders stop a
       surface; a rebuilt engine stops every non-`vyne` surface and keeps its state)
-- [ ] U7 Table, progress, `ui-every!`, `ui-task!` (slice 2)
+- [x] U7 Table, progress, `ui-every!`, `ui-task!` (slice 2). Sorting (`s` cycles the columns) and the substring filter run in Rust over the whole model. A timer fires only while some session's window shows the surface (minimum one second); events go to the handler as the command `ui-event`, as in U5. `progress` takes 0–100 or `#f` (drawn as `…`, not animated). `ui-task!` records the task and `ui-close!` cancels it. Not wired: the sort column is not clickable with the mouse.
 - [ ] U8 Clickable segments, decorations, popups, context entries
 - [ ] U9 Buttons, toggles, fields, choices, selections, grid, stack, scroll, split
 - [ ] U10 Stall and flood tests, accessibility checks, faces

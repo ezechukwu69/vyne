@@ -83,12 +83,26 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
-        Paint::Rows { element, label: _ } => {
+        Paint::Rows { element, label: _, columns } => {
             let Some(page) = shown.pages.iter().find(|page| page.element == element) else {
                 return div().into_any_element();
             };
             let focused = shown.focus == Some(element);
-            let (rows, cursor) = surface::visible(page, one.height as usize);
+            let table = !columns.is_empty();
+            let height = (one.height as usize).saturating_sub(usize::from(table));
+            let (rows, cursor) = surface::visible(page, height);
+            let widths = surface::widths(&columns, rows, one.width as usize);
+            let head = table.then(|| {
+                let look = drawing.palette.look(Some("ui-text"));
+                div()
+                    .w(w)
+                    .h(line_height(drawing))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(look.foreground))
+                    .child(SharedString::from(surface::header(&columns, page, &widths)))
+            });
             let rows = rows.iter().enumerate().map(|(n, row)| {
                 let mark = match (row.children, row.open) {
                     (false, _) => "  ",
@@ -97,7 +111,12 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
                 };
                 let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
                 let cell = row.cells.first().cloned().unwrap_or_default();
-                let line = format!("{}{mark}{icon}{}", "  ".repeat(row.depth as usize), cell.text);
+                let line = if table {
+                    let cells: Vec<&str> = row.cells.iter().map(|cell| cell.text.as_str()).collect();
+                    surface::line(&cells, &widths)
+                } else {
+                    format!("{}{mark}{icon}{}", "  ".repeat(row.depth as usize), cell.text)
+                };
                 let face = if cursor == Some(n) { "ui-selected" } else if cell.face.is_empty() { "ui-text" } else { cell.face.as_str() };
                 let look = drawing.palette.look(Some(face));
                 div()
@@ -113,7 +132,7 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
                     })
                     .child(SharedString::from(line))
             });
-            spot().w(w).h(h).overflow_hidden().children(rows).into_any_element()
+            spot().w(w).h(h).overflow_hidden().children(head).children(rows).into_any_element()
         }
         Paint::Canvas(Err(why)) => spot()
             .w(w)

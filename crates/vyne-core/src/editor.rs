@@ -459,6 +459,8 @@ pub enum Event {
     },
     /// The script engine was rebuilt after a failure: what it drew is gone.
     ScriptRestarted,
+    /// Time to look at the timers of surfaces that are shown.
+    SurfaceTick,
     /// A session used an element of a surface its window shows: a click on a row, say.
     Ui {
         session: SessionId,
@@ -2360,6 +2362,7 @@ impl Editor {
                 line,
                 column,
             } => self.input(session, Input::Click(window, line, column), effects),
+            Event::SurfaceTick => self.surface_tick(effects),
             Event::ScriptRestarted => {
                 for name in self.surfaces.stop_foreign() {
                     let text = format!("{name} was stopped: the script runtime was restarted");

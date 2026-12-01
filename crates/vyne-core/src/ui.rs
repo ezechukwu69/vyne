@@ -5,7 +5,9 @@
 //! [`UiNode`] into a protocol node. A surface is the content of a buffer that holds no
 //! text, so panels, tabs and display rules apply to it unchanged.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use crate::BufferId;
 
@@ -136,6 +138,26 @@ pub enum UiAction {
         name: String,
         why: String,
     },
+    /// Narrow the rows of a model to those with this text in a cell (any case).
+    Filter {
+        name: String,
+        model: String,
+        text: String,
+    },
+    /// Sort a table's rows by a column, from zero.
+    Sort {
+        name: String,
+        model: String,
+        column: usize,
+        descending: bool,
+    },
+    /// Send the component's handler this event every so many seconds while the surface
+    /// is shown; none ends it.
+    Every {
+        name: String,
+        seconds: Option<u64>,
+        event: String,
+    },
     /// Fill a model of a surface with rows, or add to it.
     Rows {
         name: String,
@@ -176,7 +198,24 @@ pub struct Surface {
     pub focus: Option<u64>,
     /// How many renders or updates in a row were refused. Three stop the surface.
     pub failures: u8,
+    /// The column and direction each table is sorted by, and the text each model's rows
+    /// are narrowed to. Neither calls Scheme.
+    pub sorts: BTreeMap<String, (usize, bool)>,
+    pub filters: BTreeMap<String, String>,
+    /// An event to send the plugin on a schedule while the surface is shown.
+    pub every: Option<Every>,
 }
+
+/// A timer of a surface.
+#[derive(Clone, Debug)]
+pub struct Every {
+    pub period: Duration,
+    pub event: String,
+    pub last: Instant,
+}
+
+/// The shortest period of a timer.
+pub const LEAST_PERIOD: Duration = Duration::from_secs(1);
 
 /// All the surfaces of an editor.
 #[derive(Clone, Debug, Default)]
@@ -229,12 +268,18 @@ impl Surfaces {
             open: BTreeSet::new(),
             focus: None,
             failures: 0,
+            sorts: BTreeMap::new(),
+            filters: BTreeMap::new(),
+            every: None,
         };
         if let Some(before) = before {
             surface.models = before.models;
             surface.cursors = before.cursors;
             surface.open = before.open;
             surface.focus = before.focus;
+            surface.sorts = before.sorts;
+            surface.filters = before.filters;
+            surface.every = before.every;
         }
         surface.settle();
         self.list.insert(id, surface);
@@ -301,6 +346,34 @@ impl Surfaces {
         self.list.get(&id)
     }
 
+    /// The first moment a timer of a surface that `shown` says is on show falls due.
+    pub fn next_due(&self, shown: impl Fn(BufferId) -> bool) -> Option<Instant> {
+        self.list
+            .values()
+            .filter(|surface| shown(surface.buffer))
+            .filter_map(Surface::due)
+            .min()
+    }
+
+    /// The surfaces whose timers are due at `now` and on show, with their events,
+    /// counting each from now.
+    pub fn take_due(
+        &mut self,
+        now: Instant,
+        shown: impl Fn(BufferId) -> bool,
+    ) -> Vec<(u64, String)> {
+        let mut due = Vec::new();
+        for surface in self.list.values_mut().filter(|surface| shown(surface.buffer)) {
+            if let Some(every) = surface.every.as_mut()
+                && every.last + every.period <= now
+            {
+                every.last = now;
+                due.push((surface.id, every.event.clone()));
+            }
+        }
+        due
+    }
+
     pub fn get_mut(&mut self, id: u64) -> Option<&mut Surface> {
         self.list.get_mut(&id)
     }
@@ -358,6 +431,8 @@ pub struct Row {
     /// The name of a face, or empty for the usual.
     pub face: String,
     pub icon: String,
+    /// The cells of a table after the first, which is `text`.
+    pub cells: Vec<String>,
     /// Whether it has children, loaded or not: a tree marks it as one to open.
     pub children: bool,
 }
@@ -384,6 +459,9 @@ pub enum Move {
     Toggle,
     Expand,
     Collapse,
+    /// Sorts a table by the next column, and by the same one the other way round once
+    /// the columns are done.
+    Sort,
     NextElement,
     PreviousElement,
 }
@@ -432,7 +510,7 @@ impl Surface {
     /// The elements that can have the keyboard: those that hold a model.
     fn focusable(&self) -> Vec<(u64, String, String)> {
         fn walk(node: &UiNode, into: &mut Vec<(u64, String, String)>) {
-            if matches!(node.kind.as_str(), "list" | "tree")
+            if matches!(node.kind.as_str(), "list" | "tree" | "table")
                 && let (Some(UiData::Integer(id)), Some(UiData::Text(model))) =
                     (node.attributes.get("id"), node.attributes.get("model"))
             {
@@ -465,8 +543,34 @@ impl Surface {
             return Vec::new();
         };
         if kind != "tree" {
-            return rows
+            let wanted = self.filters.get(model).map(|text| text.to_lowercase());
+            let mut shown: Vec<&Row> = rows
                 .iter()
+                .filter(|row| {
+                    wanted.as_ref().is_none_or(|text| {
+                        text.is_empty()
+                            || std::iter::once(&row.text)
+                                .chain(&row.cells)
+                                .any(|cell| cell.to_lowercase().contains(text.as_str()))
+                    })
+                })
+                .collect();
+            if let Some(&(column, descending)) = self.sorts.get(model) {
+                let cell = |row: &Row| -> String {
+                    if column == 0 { row.text.clone() } else { row.cells.get(column - 1).cloned().unwrap_or_default() }
+                };
+                shown.sort_by(|a, b| {
+                    let (a, b) = (cell(a), cell(b));
+                    // Numbers by value, the rest by text.
+                    let order = match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+                        (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+                        _ => a.to_lowercase().cmp(&b.to_lowercase()),
+                    };
+                    if descending { order.reverse() } else { order }
+                });
+            }
+            return shown
+                .into_iter()
                 .map(|row| Shown { row, depth: 0, open: false })
                 .collect();
         }
@@ -568,6 +672,20 @@ impl Surface {
         let Some((id, kind, model)) = self.focused() else {
             return Pressed::default();
         };
+        if movement == Move::Sort {
+            if kind != "table" {
+                return Pressed::default();
+            }
+            let columns = self.columns_of(id);
+            let (column, descending) = self.sorts.get(&model).copied().unwrap_or((columns.saturating_sub(1), true));
+            let next = if column + 1 < columns { (column + 1, false) } else if descending { (0, false) } else { (0, true) };
+            // The first press sorts by the first column.
+            let next = if self.sorts.contains_key(&model) { next } else { (0, false) };
+            self.sorts.insert(model.clone(), next);
+            self.revision += 1;
+            let happened = Happened { element: id, event: "sort".into(), key: next.0.to_string() };
+            return Pressed { taken: true, changed: true, happened: Some(happened) };
+        }
         let (cursor, key, count, shown_open) = {
             let shown = self.shown(&kind, &model);
             let cursor = self.cursor_at(&shown, &model);
@@ -669,6 +787,37 @@ impl Surface {
             key: key.to_owned(),
         });
         Pressed { taken: true, changed: true, happened }
+    }
+
+    /// How many columns the table of this element has.
+    fn columns_of(&self, element: u64) -> usize {
+        fn find(node: &UiNode, id: u64) -> Option<&UiNode> {
+            if node.attributes.get("id") == Some(&UiData::Integer(id as i64)) {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| find(child, id))
+        }
+        match find(&self.tree, element).and_then(|node| node.attributes.get("columns")) {
+            Some(UiData::List(columns)) => columns.len().max(1),
+            _ => 1,
+        }
+    }
+
+    /// Narrows a model's rows to those with this text in a cell, and keeps the cursor
+    /// where it was if that row is still shown.
+    pub fn set_filter(&mut self, model: &str, text: &str) {
+        self.filters.insert(model.to_owned(), text.to_owned());
+        self.revision += 1;
+    }
+
+    pub fn set_sort(&mut self, model: &str, column: usize, descending: bool) {
+        self.sorts.insert(model.to_owned(), (column, descending));
+        self.revision += 1;
+    }
+
+    /// The moment the timer is next due, if there is one.
+    pub fn due(&self) -> Option<Instant> {
+        self.every.as_ref().map(|every| every.last + every.period)
     }
 
     /// The attribute of an element, by its `id`, that names what to run for an event.
@@ -795,6 +944,7 @@ mod tests {
             text: key.into(),
             face: String::new(),
             icon: String::new(),
+            cells: Vec::new(),
             children,
         };
         let s = surfaces.by_name_mut("s").unwrap();
@@ -844,7 +994,7 @@ mod tests {
         let mut surfaces = list_surface();
         let s = surfaces.by_name_mut("s").unwrap();
         let many = (0..=MAX_BATCH)
-            .map(|n| Row { key: n.to_string(), parent: None, text: String::new(), face: String::new(), icon: String::new(), children: false })
+            .map(|n| Row { key: n.to_string(), parent: None, text: String::new(), face: String::new(), icon: String::new(), cells: Vec::new(), children: false })
             .collect();
         assert!(s.set_rows("big", many, false).is_err());
         s.remove_rows("files", &["a".to_owned()]);

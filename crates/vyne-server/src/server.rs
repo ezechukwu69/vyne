@@ -679,7 +679,8 @@ impl Core {
             let look = self.look.filter(|_| !self.looking);
             let told = self.languages.deadline();
             let git = self.git_look.filter(|_| !self.git_looking);
-            let wakes = [due, pause, watch, look, told, git];
+            let ticks = self.editor.surface_due();
+            let wakes = [due, pause, watch, look, told, git, ticks];
             let first = match wakes.into_iter().flatten().min() {
                 Some(wake) => inputs.recv_timeout(wake.saturating_duration_since(Instant::now())),
                 None => inputs.recv().map_err(RecvTimeoutError::from),
@@ -725,6 +726,9 @@ impl Core {
             if self.languages.deadline().is_some_and(|at| at <= now) && !self.stopping {
                 let out = self.languages.tick(now);
                 self.language_said(out);
+            }
+            if ticks.is_some_and(|at| at <= now) && !self.stopping {
+                self.handle(Event::SurfaceTick);
             }
             self.runtime.stop_overdue(OVERRUN);
             // After the whole batch, so that a client taking another's place counts.

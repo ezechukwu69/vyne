@@ -573,6 +573,11 @@ pub struct ModelPage {
     /// The row with the cursor, counting as `first` does, if there is one.
     #[serde(default)]
     pub cursor: Option<u64>,
+    /// The column a table is sorted by, counting from zero, and whether downward.
+    #[serde(default)]
+    pub sort: Option<u32>,
+    #[serde(default)]
+    pub descending: bool,
     pub rows: Vec<ModelRow>,
 }
 

@@ -1720,6 +1720,26 @@ impl Context {
         self.act(Action::Ui(UiAction::RemoveRows { name, model, keys }))
     }
 
+    pub(crate) fn ui_filter(self, name: String, model: String, text: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Filter { name, model, text }))
+    }
+
+    pub(crate) fn ui_sort(
+        self,
+        name: String,
+        model: String,
+        column: usize,
+        descending: bool,
+    ) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Sort { name, model, column, descending }))
+    }
+
+    /// `seconds` of zero or less ends the timer.
+    pub(crate) fn ui_every(self, name: String, seconds: isize, event: String) -> Result<(), String> {
+        let seconds = u64::try_from(seconds).ok().filter(|&seconds| seconds > 0);
+        self.act(Action::Ui(UiAction::Every { name, seconds, event }))
+    }
+
     pub(crate) fn ui_close(self, name: String) -> Result<(), String> {
         self.act(Action::Ui(UiAction::Close { name }))
     }

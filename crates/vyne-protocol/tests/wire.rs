@@ -791,6 +791,8 @@ fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
             first: 0,
             total: 1,
             cursor: Some(0),
+            sort: Some(1),
+            descending: true,
             rows: vec![ModelRow {
                 key: "é".into(),
                 depth: 1,

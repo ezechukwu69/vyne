@@ -59,3 +59,16 @@ An event runs, in this order: the command named by the element's `on-<event>` at
 `on-select` command, since it is too frequent for a handler.
 
 Client side: a click sends `Request::Ui` (`activate` or `select` with the row key as value).
+
+## Tables, progress and timers (U7)
+
+A table is a list whose rows have more cells: `ui-table` takes the names of the columns,
+and `ui-table-row` makes a row of a key and its cells. The server sorts (`s` cycles the
+columns, numbers by value, and then backwards by the first) and filters
+(`ui-model-filter!`) in Rust, over every row, and sends the page around the cursor with the
+column sorted by. Clients cut each cell to its column (`vyne_client::surface::widths`,
+`line`, `header`). `ui-progress` is drawn as text with the percentage, so it does not
+rest on colour. `ui-every!` fires an event for the handler every n seconds (at least one)
+while a window shows the surface: the server's loop wakes for it (`Editor::surface_due`,
+`Event::SurfaceTick`). `ui-task!` is `start-task!` for a surface and is cancelled when it
+closes. Checked in tests only: no real window or terminal showed a table.

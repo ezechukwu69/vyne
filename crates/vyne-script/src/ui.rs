@@ -98,7 +98,7 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
 }
 
 /// Rows of a model, each a list of a key, the key of its parent (empty for none), the
-/// text, an icon, whether it has children and a face (all but the first three optional).
+/// text, an icon, whether it has children and a face (all but the first three optional), then the other cells of a table's row.
 pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
     let SteelVal::ListV(list) = value else {
         return Err("rows are a list of rows".to_owned());
@@ -126,6 +126,11 @@ pub(crate) fn rows(value: &SteelVal) -> Result<Vec<Row>, String> {
                 icon: text(parts.get(3).copied())?,
                 children: matches!(parts.get(4), Some(SteelVal::BoolV(true))),
                 face: text(parts.get(5).copied())?,
+                cells: parts
+                    .iter()
+                    .skip(6)
+                    .map(|cell| text(Some(cell)))
+                    .collect::<Result<_, _>>()?,
             })
         })
         .collect()

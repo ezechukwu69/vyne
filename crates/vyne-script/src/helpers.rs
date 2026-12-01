@@ -643,6 +643,15 @@ helpers! {
     Context::ui_remove_rows => "%ui-remove-rows!", "internal", "cx name model keys",
         "Take the rows of these keys, and the rows under them, out of the model of a name of the surface of a name.",
         "(%ui-remove-rows! cx \"files\" \"files\" (list \"a\"))";
+    Context::ui_filter => "%ui-filter!", "internal", "cx name model text",
+        "Show only the rows of a model with this text in a cell, in any case; empty shows all. Rust does it, so that a model of many rows is not walked in Scheme.",
+        "(%ui-filter! cx \"procs\" \"procs\" \"vyne\")";
+    Context::ui_sort => "%ui-sort!", "internal", "cx name model column descending",
+        "Sort the rows of a table by a column, counting from zero; numbers by value, the rest by text, in Rust.",
+        "(%ui-sort! cx \"procs\" \"procs\" 1 #t)";
+    Context::ui_every => "%ui-every!", "internal", "cx name seconds event",
+        "Give the component's handler this event every so many seconds, at least one, while a window shows the surface; zero or less ends it.",
+        "(%ui-every! cx \"clock\" 1 \"tick\")";
     Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
         "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
         "(set-buffer-read-only! cx #f)";
