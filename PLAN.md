@@ -1106,10 +1106,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),
       checked by tests and drawn images; they cannot be clicked, which waits for M20)
-- [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
-      terminal behaviour
-      (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
-      M13)
+- [x] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
+      terminal behaviour (done 2026-12-01: the commands and the Emacs keys earlier; the
+      terminal's lines are [described](docs/site/status-line.md#in-the-terminal) and
+      tested against a server, not seen in a real terminal)
 
 **Done when:** switching workspaces restores layout and buffers in both clients (the
 terminal client from M13); workspaces survive a restart; a slow segment does not delay
