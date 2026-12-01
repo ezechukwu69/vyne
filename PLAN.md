@@ -2265,6 +2265,25 @@ follow edits, and launching a program runs code.
 - [ ] Threads, call stack, variables, watches, debug console and program output
 - [ ] Debug sessions live in the server and survive a client reconnecting
 - [ ] Emacs keybindings (Evil and Helix come with M6), and defined terminal behaviour
+- [ ] Several adapters at once in one project, such as a Flutter app and its Dart or Rust
+      backend, each with its own threads, stack, breakpoint state and output; the user
+      switches the focused session, and commands act on it unless told which (asked for
+      by the owner on 2026-12-01)
+- [ ] Launch and attach configurations kept per project, and running sessions belonging
+      to a project, so that two projects each run their own adapters (asked for by the
+      owner on 2026-12-01)
+- [ ] Scheme hooks send any request to a running adapter, custom ones included, and get
+      the answer later, whether the adapter was launched or reached over TCP; shipped
+      and documented example: Flutter hot reload on saving a Dart file (asked for by the
+      owner on 2026-12-01)
+- [ ] New debug adapters registered from Scheme, with a guide to doing so (asked for by
+      the owner on 2026-12-01)
+- [x] Guides to adding a language: its major mode, its tree-sitter grammar and its
+      language server (asked for by the owner on 2026-12-01) (done 2026-12-01:
+      [Adding a language](docs/site/adding-a-language.md))
+
+Design: [docs/m16-debugging-plan.md](docs/m16-debugging-plan.md). Built ahead of the rest
+of M26, at the owner's request on 2026-12-01.
 
 **Done when:** a Rust program and one in another language can be debugged from
 launch to exit; a hung adapter does not affect editing; reconnecting a client

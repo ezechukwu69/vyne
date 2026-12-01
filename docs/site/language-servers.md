@@ -536,3 +536,5 @@ A project can do the same for itself with the line `language-servers false` in i
 `true` there is passed over. It applies once you have opened a file of the project and
 agreed to the file, so a server may already have started by then, and is closed. To keep
 one from ever starting in a directory, use the rule `under` above.
+
+See also [Adding a language](adding-a-language.md), which takes a new language through its mode, grammar and server.

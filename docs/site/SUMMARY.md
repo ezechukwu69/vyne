@@ -43,6 +43,7 @@
 - [Changing Vyne while it runs](live.md)
 - [Panels and charts from Scheme](plugin-ui.md)
 - [Modes and hooks](modes.md)
+- [Adding a language](adding-a-language.md)
 - [Where buffers open](display-rules.md)
 - [Tasks](tasks.md)
 - [What stays the same](stability.md)
