@@ -540,6 +540,8 @@ pub enum Value {
 pub enum UiTarget {
     /// An element of a surface, by the `id` attribute of its [`Node`].
     Element { surface: u64, element: u64 },
+    /// A status, tab or workspace item that has an action, by its name.
+    Segment { name: String },
 }
 
 /// The most elements a surface's tree holds one inside another, root included.
@@ -720,6 +722,11 @@ pub struct Note {
     /// it. Otherwise it follows the text of the line's last row.
     #[serde(default)]
     pub below: bool,
+    /// Whether it is a row of its own before the line's rows, which a click runs a
+    /// command of, as a code lens does. A client that does not lay such a row out writes
+    /// it after the line's text.
+    #[serde(default)]
+    pub above: bool,
     /// Where a client that can write within a line writes it instead, and in what
     /// words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -799,6 +806,12 @@ pub struct Segment {
     pub right: bool,
     /// The higher, the sooner it is shortened or left out where room is short.
     pub priority: u8,
+    /// Whether it can be clicked, or chosen from the keyboard with `status-items`.
+    #[serde(default)]
+    pub action: bool,
+    /// What it is called to a reader who cannot see it; empty if it has no action.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 /// A stretch of a buffer to show in a face.

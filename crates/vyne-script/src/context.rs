@@ -1740,6 +1740,56 @@ impl Context {
         self.act(Action::Ui(UiAction::Every { name, seconds, event }))
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn ui_decorate(
+        self,
+        buffer: String,
+        owner: String,
+        key: String,
+        kind: String,
+        line: usize,
+        start: usize,
+        end: usize,
+        text: String,
+        face: String,
+        command: String,
+    ) -> Result<(), String> {
+        use vyne_core::decorate::{Decoration, Kind};
+        let kind = match kind.as_str() {
+            "gutter" => Kind::Gutter,
+            "end" => Kind::End,
+            "above" => Kind::Above,
+            "range" if start <= end => Kind::Range { start, end },
+            "range" => return Err("a range ends after it starts".to_owned()),
+            other => return Err(format!("there is no kind of decoration {other}")),
+        };
+        let decoration = Decoration { owner, key, line, kind, text, face, command };
+        self.act(Action::Ui(UiAction::Decorate { buffer, decoration }))
+    }
+
+    pub(crate) fn ui_undecorate(
+        self,
+        buffer: String,
+        owner: String,
+        key: String,
+    ) -> Result<(), String> {
+        let key = (!key.is_empty()).then_some(key);
+        self.act(Action::Ui(UiAction::Undecorate { buffer, owner, key }))
+    }
+
+    pub(crate) fn ui_segment_action(
+        self,
+        name: String,
+        owner: String,
+        label: String,
+    ) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::SegmentAction { name, owner, label }))
+    }
+
+    pub(crate) fn ui_forget_owner(self, owner: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::ForgetOwner { owner }))
+    }
+
     pub(crate) fn ui_close(self, name: String) -> Result<(), String> {
         self.act(Action::Ui(UiAction::Close { name }))
     }

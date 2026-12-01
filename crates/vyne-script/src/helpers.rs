@@ -652,6 +652,18 @@ helpers! {
     Context::ui_every => "%ui-every!", "internal", "cx name seconds event",
         "Give the component's handler this event every so many seconds, at least one, while a window shows the surface; zero or less ends it.",
         "(%ui-every! cx \"clock\" 1 \"tick\")";
+    Context::ui_decorate => "%ui-decorate!", "internal", "cx buffer owner key kind line start end text face command",
+        "Draw on a buffer's text, once the command ends: kind is gutter, end, above or range; line counts from zero (not used by range), start and end are byte offsets of a range.",
+        "(%ui-decorate! cx \"a.rs\" \"user\" \"mark\" \"gutter\" 3 0 0 \"●\" \"warning\" \"\")";
+    Context::ui_undecorate => "%ui-undecorate!", "internal", "cx buffer owner key",
+        "Take back an owner's decorations of a buffer, those of the key, or all if it is empty.",
+        "(%ui-undecorate! cx \"a.rs\" \"user\" \"\")";
+    Context::ui_segment_action => "%ui-segment-action!", "internal", "cx name owner label",
+        "Say a status item can be clicked, under this name for a reader who cannot see it; an empty label says it cannot.",
+        "(%ui-segment-action! cx \"clock\" \"user\" \"Clock\")";
+    Context::ui_forget_owner => "%ui-forget-owner!", "internal", "cx owner",
+        "Take back the decorations and clickable items of an owner.",
+        "(%ui-forget-owner! cx \"git\")";
     Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
         "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
         "(set-buffer-read-only! cx #f)";

@@ -461,6 +461,8 @@ pub enum Event {
     ScriptRestarted,
     /// Time to look at the timers of surfaces that are shown.
     SurfaceTick,
+    /// A session clicked a status, tab or workspace item that has an action.
+    StatusItem { session: SessionId, name: String },
     /// A session used an element of a surface its window shows: a click on a row, say.
     Ui {
         session: SessionId,
@@ -1787,6 +1789,7 @@ pub struct Editor {
     failures: BTreeMap<&'static str, u8>,
     /// The trees plugins have made, each held by a buffer of no text.
     surfaces: crate::ui::Surfaces,
+    decorations: crate::decorate::Decorations,
     style: Style,
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
@@ -1854,6 +1857,7 @@ impl Editor {
             beside: BTreeMap::new(),
             failures: BTreeMap::new(),
             surfaces: crate::ui::Surfaces::default(),
+            decorations: crate::decorate::Decorations::default(),
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -2363,6 +2367,11 @@ impl Editor {
                 column,
             } => self.input(session, Input::Click(window, line, column), effects),
             Event::SurfaceTick => self.surface_tick(effects),
+            Event::StatusItem { session, name } => {
+                if self.segment_action(&name).is_some() {
+                    self.run(session, "status-item-run", Asked::About(&[name]), effects);
+                }
+            }
             Event::ScriptRestarted => {
                 for name in self.surfaces.stop_foreign() {
                     let text = format!("{name} was stopped: the script runtime was restarted");

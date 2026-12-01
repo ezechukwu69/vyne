@@ -138,6 +138,25 @@ pub enum UiAction {
         name: String,
         why: String,
     },
+    /// Draw on a buffer's text, as an owner's mark of a key.
+    Decorate {
+        buffer: String,
+        decoration: crate::decorate::Decoration,
+    },
+    /// Take back the owner's marks of a buffer, of one key or all.
+    Undecorate {
+        buffer: String,
+        owner: String,
+        key: Option<String>,
+    },
+    /// Say a status item can be clicked (a label), or not (empty).
+    SegmentAction {
+        name: String,
+        owner: String,
+        label: String,
+    },
+    /// Take back everything of an owner that is not a surface.
+    ForgetOwner { owner: String },
     /// Narrow the rows of a model to those with this text in a cell (any case).
     Filter {
         name: String,

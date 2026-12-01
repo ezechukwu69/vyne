@@ -38,6 +38,7 @@ mod script;
 mod search;
 mod selection;
 mod snippet;
+pub mod decorate;
 mod status;
 mod style;
 mod syntax;

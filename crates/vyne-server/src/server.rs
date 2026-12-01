@@ -967,6 +967,10 @@ impl Core {
                     _ => String::new(),
                 },
             }),
+            Request::Ui {
+                target: UiTarget::Segment { name },
+                ..
+            } => Ok(Event::StatusItem { session, name }),
             Request::Tab {
                 window,
                 buffer,

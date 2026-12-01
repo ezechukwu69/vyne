@@ -76,6 +76,20 @@ Example:
 (remove-status-segment! "project")
 ```
 
+## `segment-action!`
+
+```scheme
+(segment-action! cx name label command)
+```
+
+Make the status, tab or workspace item of a name something that can be clicked, or chosen from the keyboard with status-items: it runs the command of a name, and the label is what a reader who cannot see the item is told it is. The command is run with no more than the context; it belongs to the package that is loading, else to you.
+
+Example:
+
+```scheme
+(segment-action! cx "clock" "Clock" "show-clock")
+```
+
 ## `set-segment!`
 
 ```scheme

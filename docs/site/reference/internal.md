@@ -4576,6 +4576,20 @@ Example:
 (%ui-close! cx "panel")
 ```
 
+## `%ui-decorate!`
+
+```scheme
+(%ui-decorate! cx buffer owner key kind line start end text face command)
+```
+
+Draw on a buffer's text, once the command ends: kind is gutter, end, above or range; line counts from zero (not used by range), start and end are byte offsets of a range.
+
+Example:
+
+```scheme
+(%ui-decorate! cx "a.rs" "user" "mark" "gutter" 3 0 0 "●" "warning" "")
+```
+
 ## `%ui-every!`
 
 ```scheme
@@ -4616,6 +4630,20 @@ Example:
 
 ```scheme
 (%ui-filter! cx "procs" "procs" "vyne")
+```
+
+## `%ui-forget-owner!`
+
+```scheme
+(%ui-forget-owner! cx owner)
+```
+
+Take back the decorations and clickable items of an owner.
+
+Example:
+
+```scheme
+(%ui-forget-owner! cx "git")
 ```
 
 ## `%ui-open!`
@@ -4660,6 +4688,20 @@ Example:
 (%ui-rows! cx "files" "files" (list (list "a" "" "a")) #f)
 ```
 
+## `%ui-segment-action!`
+
+```scheme
+(%ui-segment-action! cx name owner label)
+```
+
+Say a status item can be clicked, under this name for a reader who cannot see it; an empty label says it cannot.
+
+Example:
+
+```scheme
+(%ui-segment-action! cx "clock" "user" "Clock")
+```
+
 ## `%ui-sort!`
 
 ```scheme
@@ -4672,6 +4714,20 @@ Example:
 
 ```scheme
 (%ui-sort! cx "procs" "procs" 1 #t)
+```
+
+## `%ui-undecorate!`
+
+```scheme
+(%ui-undecorate! cx buffer owner key)
+```
+
+Take back an owner's decorations of a buffer, those of the key, or all if it is empty.
+
+Example:
+
+```scheme
+(%ui-undecorate! cx "a.rs" "user" "")
 ```
 
 ## `%ui-update!`

@@ -195,6 +195,8 @@ pub fn segments(window: &TextWindow, columns: usize) -> Vec<Shown> {
         text: String::new(),
         right,
         priority,
+        action: false,
+        label: String::new(),
     };
     // What to show of a server that says nothing of the line.
     let own = [
@@ -316,6 +318,8 @@ mod tests {
             text: text.to_owned(),
             right: false,
             priority,
+            action: false,
+            label: String::new(),
         };
         let mut window = window();
         window.status = vec![

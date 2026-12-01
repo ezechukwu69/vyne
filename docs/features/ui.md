@@ -72,3 +72,14 @@ rest on colour. `ui-every!` fires an event for the handler every n seconds (at l
 while a window shows the surface: the server's loop wakes for it (`Editor::surface_due`,
 `Event::SurfaceTick`). `ui-task!` is `start-task!` for a surface and is cancelled when it
 closes. Checked in tests only: no real window or terminal showed a table.
+
+## Decorations, clickable status items and the context menu (U8)
+
+`crates/vyne-core/src/decorate.rs` keeps what plugins draw on text without changing it, by
+buffer, owner and key: gutter marks, text at the end of a line, a row above one, and a face
+over a stretch of bytes. `vyne-server/src/view.rs` merges them into `signs`, `notes` (with
+`Note::above`) and `font_lock` when it builds a view; no script runs then. A status item
+with an action carries `Segment::action` and a `label`; a click is `Request::Ui` with
+`UiTarget::Segment`, which runs `status-item-run`. `status-items` and `context-menu` use the
+completion interface, so nothing needs the mouse. Checked in tests only: no client sends the
+segment click yet, and clients write an `above` row after the line's text.

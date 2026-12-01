@@ -116,6 +116,34 @@ Example:
 (column (list 'gap 1) (text "one") (text "two"))
 ```
 
+## `decorate-line!`
+
+```scheme
+(decorate-line! cx buffer key line kind text face . command)
+```
+
+Draw on a line of the buffer of a name, from zero, once the command ends: kind is 'gutter (a mark beside the line, which gives way to a diagnostic's), 'end (text after the line's) or 'above (a row before it, which names a command, if given, that the click on it runs; a client that does not lay such a row out writes it after the line). Calling it again with the same key and line replaces it. The decoration belongs to the package that is loading, else to you, and goes with it; at most 5,000 a buffer.
+
+Example:
+
+```scheme
+(decorate-line! cx "main.rs" "todo" 3 'gutter "●" 'warning)
+```
+
+## `decorate-range!`
+
+```scheme
+(decorate-range! cx buffer key start end face)
+```
+
+Put a face over bytes start up to end of the buffer of a name, once the command ends, under selections; the same key replaces it. Owner and limits as decorate-line!.
+
+Example:
+
+```scheme
+(decorate-range! cx "main.rs" "todo" 10 14 'warning)
+```
+
 ## `define-component`
 
 ```scheme
@@ -131,6 +159,20 @@ Example:
   (lambda (state) (text (string-append "It is " (hash-ref state 'time))))
   #f
   (hash 'time "noon"))
+```
+
+## `define-context-entry!`
+
+```scheme
+(define-context-entry! where title command)
+```
+
+Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, or a buffer's name. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you.
+
+Example:
+
+```scheme
+(define-context-entry! 'text "Format buffer" "format-buffer")
 ```
 
 ## `framed`
@@ -509,4 +551,18 @@ Example:
 
 ```scheme
 (ui-update! cx "*clock*" (lambda (state) (hash-insert state 'time "two")))
+```
+
+## `undecorate!`
+
+```scheme
+(undecorate! cx buffer . key)
+```
+
+Take back your decorations of the buffer of a name, those of the key if given, otherwise all of yours; another owner's stay.
+
+Example:
+
+```scheme
+(undecorate! cx "main.rs" "todo")
 ```

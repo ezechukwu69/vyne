@@ -7,6 +7,7 @@ use std::ops::{Range, RangeInclusive};
 
 use vyne_core::change_mark;
 use vyne_core::markdown::{self, StyledLine};
+use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
     MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, SegmentLine, Session, SessionId,
@@ -466,6 +467,14 @@ fn text_window(
         .chain(locked)
         .chain(uses)
         .chain(said)
+        .chain(editor.decorations(window.buffer).iter().filter_map(|one| match one.kind {
+            DecorationKind::Range { start, end }
+                if start <= *shown.end() && end >= *shown.start() =>
+            {
+                Some(Highlight { start: at(start), end: at(end), face: one.face.clone() })
+            }
+            _ => None,
+        }))
         .collect();
 
     let segments = status(editor, open, SegmentLine::Status);
@@ -559,6 +568,8 @@ fn status(editor: &Editor, open: &OpenBuffer, line: SegmentLine) -> Vec<Segment>
                 text,
                 right: segment.right,
                 priority: segment.priority,
+                action: editor.segment_action(&segment.name).is_some(),
+                label: editor.segment_action(&segment.name).unwrap_or_default().to_owned(),
             })
         })
         .collect()
@@ -710,7 +721,22 @@ fn signs(editor: &Editor, buffer: BufferId, text: &Text, lines: Range<usize>) ->
             face: diagnostic_face(severity, false).to_owned(),
         })
     });
-    signs.collect()
+    let mut signs: Vec<Sign> = signs.collect();
+    // A plugin's mark gives way to a diagnostic's on the same line, and the first put
+    // of two marks on a line stays.
+    for one in editor.decorations(buffer) {
+        if one.kind == DecorationKind::Gutter
+            && lines.contains(&one.line)
+            && !signs.iter().any(|sign| sign.line == one.line as u64)
+        {
+            signs.push(Sign {
+                line: one.line as u64,
+                text: one.text.clone(),
+                face: one.face.clone(),
+            });
+        }
+    }
+    signs
 }
 
 /// How each of these lines differs from the file's last commit, where it does.
@@ -778,6 +804,7 @@ fn notes(
                 text: said(&one.text),
                 face: HINT_FACE.to_owned(),
                 below: false,
+                above: false,
                 within: within.then(|| Within {
                     column: column as u64,
                     text: said(&one.inline),
@@ -799,9 +826,28 @@ fn notes(
         text: titles.join(" | "),
         face: LENS_FACE.to_owned(),
         below: false,
+        above: false,
         within: None,
     });
     let mut notes: Vec<Note> = hinted.chain(offered).collect();
+    // What plugins put at the end of a line or above it.
+    for one in editor.decorations(window.buffer) {
+        let above = match one.kind {
+            DecorationKind::End => false,
+            DecorationKind::Above => true,
+            _ => continue,
+        };
+        if shown(one.line) {
+            notes.push(Note {
+                line: one.line as u64,
+                text: one.text[..one.text.floor_char_boundary(NOTE_BYTES)].to_owned(),
+                face: one.face.clone(),
+                below: false,
+                above,
+                within: None,
+            });
+        }
+    }
     if !editor.writes_diagnostics(window.buffer) {
         return notes;
     }
@@ -814,6 +860,7 @@ fn notes(
         text: said,
         face: diagnostic_face(severity, false).to_owned(),
         below,
+        above: false,
         within: None,
     };
     let only = editor.writes_diagnostics_at_cursor_only(window.buffer);

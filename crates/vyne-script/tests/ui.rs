@@ -197,3 +197,27 @@ fn a_table_sorts_and_filters_in_rust_and_a_timer_is_due_while_shown() {
     // The timer is due while a window shows the surface.
     assert!(s.editor.surface_due().is_some());
 }
+
+#[test]
+fn marks_on_text_and_clickable_status_items_belong_to_their_owner() {
+    let mut s = Server::new();
+    s.command(
+        "mark",
+        "C-c 1",
+        r#"(decorate-line! cx (buffer-name cx) 'todo 0 'gutter "●" 'warning)
+           (decorate-line! cx (buffer-name cx) 'note 0 'end "later" 'ui-muted)
+           (decorate-range! cx (buffer-name cx) 'word 0 1 'warning)
+           (segment-action! cx "buffer" "Buffer name" "mark")
+           (define-context-entry! 'text "Mark it" "mark")"#,
+    );
+    s.run("C-c 1");
+    let buffer = s.editor.session(common::A).unwrap().window().buffer;
+    assert_eq!(s.editor.decorations(buffer).len(), 3);
+    assert_eq!(s.editor.segment_action("buffer"), Some("Buffer name"));
+    // Marking again with the same keys changes nothing.
+    s.run("C-c 1");
+    assert_eq!(s.editor.decorations(buffer).len(), 3);
+    s.command("clear", "C-c 2", r#"(undecorate! cx (buffer-name cx) 'note)"#);
+    s.run("C-c 2");
+    assert_eq!(s.editor.decorations(buffer).len(), 2);
+}

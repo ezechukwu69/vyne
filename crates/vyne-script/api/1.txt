@@ -40,6 +40,8 @@ command completion-accept-chosen
 command completion-close
 command completion-next
 command completion-previous
+command context-menu
+command context-menu-run
 command contract-selection
 command css-mode
 command dart-mode
@@ -493,6 +495,9 @@ command snippet-next-place
 command snippet-previous-place
 command split-window-below
 command split-window-right
+command status-item-chosen
+command status-item-run
+command status-items
 command switch-to-buffer
 command switch-to-buffer-other-window
 command tab-close
@@ -687,10 +692,13 @@ function (copy! cx pieces)
 function (count-prompt-matches! cx forward)
 function (current-project cx)
 function (current-window cx)
+function (decorate-line! cx buffer key line kind text face . command)
+function (decorate-range! cx buffer key start end face)
 function (default-directory cx)
 function (define-command name category description example procedure)
 function (define-completion-source! name procedure)
 function (define-component name render . more)
+function (define-context-entry! where title command)
 function (define-documented (name . arguments) category description example body ...)
 function (define-error-pattern! name pattern)
 function (define-face name . attributes)
@@ -878,6 +886,7 @@ function (save-buffer-by-id! cx id)
 function (search-regexp cx id pattern from)
 function (search-regexp-backward cx id pattern before)
 function (search-text cx id text from)
+function (segment-action! cx name label command)
 function (select! cx selections primary)
 function (select-candidate! cx index)
 function (select-tab! cx by)
@@ -966,6 +975,7 @@ function (ui-task! cx surface name command procedure)
 function (ui-tree model . options)
 function (ui-update! cx name procedure)
 function (unbind-key-in keymap keys)
+function (undecorate! cx buffer . key)
 function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)

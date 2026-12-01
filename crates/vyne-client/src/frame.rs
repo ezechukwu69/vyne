@@ -714,6 +714,8 @@ mod tests {
             text: "abcdef".to_owned(),
             right: true,
             priority: 5,
+            action: false,
+            label: String::new(),
         }];
         let line = tab_line(&window, 50).unwrap();
         assert_eq!((line.segments.len(), line.shown.len()), (1, 3));

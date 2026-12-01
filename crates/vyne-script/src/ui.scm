@@ -405,6 +405,136 @@
         (hash-insert %ui-tasks surface (cons id (or (hash-try-get %ui-tasks surface) (list)))))
   id)
 
+;;; Decorations: marks on text that is not changed, with an owner and a key.
+
+(define (%ui-owner) (or %loading-package "user"))
+
+(%document! "decorate-line!"
+            "ui"
+            "cx buffer key line kind text face . command"
+            "Draw on a line of the buffer of a name, from zero, once the command ends: kind is 'gutter (a mark beside the line, which gives way to a diagnostic's), 'end (text after the line's) or 'above (a row before it, which names a command, if given, that the click on it runs; a client that does not lay such a row out writes it after the line). Calling it again with the same key and line replaces it. The decoration belongs to the package that is loading, else to you, and goes with it; at most 5,000 a buffer."
+            "(decorate-line! cx \"main.rs\" \"todo\" 3 'gutter \"●\" 'warning)")
+
+(define (decorate-line! cx buffer key line kind text face . command)
+  (%ui-decorate! cx buffer (%ui-owner) (%name key) (%name kind) line 0 0 text (%name face)
+                 (if (null? command) "" (car command))))
+
+(%document! "decorate-range!"
+            "ui"
+            "cx buffer key start end face"
+            "Put a face over bytes start up to end of the buffer of a name, once the command ends, under selections; the same key replaces it. Owner and limits as decorate-line!."
+            "(decorate-range! cx \"main.rs\" \"todo\" 10 14 'warning)")
+
+(define (decorate-range! cx buffer key start end face)
+  (%ui-decorate! cx buffer (%ui-owner) (%name key) "range" 0 start end "" (%name face) ""))
+
+(%document! "undecorate!"
+            "ui"
+            "cx buffer . key"
+            "Take back your decorations of the buffer of a name, those of the key if given, otherwise all of yours; another owner's stay."
+            "(undecorate! cx \"main.rs\" \"todo\")")
+
+(define (undecorate! cx buffer . key)
+  (%ui-undecorate! cx buffer (%ui-owner) (if (null? key) "" (%name (car key)))))
+
+;;; Items of the status line that can be clicked, and the context menu.
+
+;; The command of each clickable status item: name -> (owner command).
+(define %ui-segment-commands (hash))
+
+(define (hash-filter-owner table owner)
+  (foldl (lambda (name kept)
+           (if (equal? (car (hash-ref table name)) owner) kept (hash-insert kept name (hash-ref table name))))
+         (hash)
+         (hash-keys->list table)))
+
+(%document! "segment-action!"
+            "status"
+            "cx name label command"
+            "Make the status, tab or workspace item of a name something that can be clicked, or chosen from the keyboard with status-items: it runs the command of a name, and the label is what a reader who cannot see the item is told it is. The command is run with no more than the context; it belongs to the package that is loading, else to you."
+            "(segment-action! cx \"clock\" \"Clock\" \"show-clock\")")
+
+(define (segment-action! cx name label command)
+  (set! %ui-segment-commands
+        (hash-insert %ui-segment-commands name (list (%ui-owner) command label)))
+  (%ui-segment-action! cx name (%ui-owner) label))
+
+(define-command "status-item-run" "ui"
+  "Run the command of the clickable status item of the name it is given. Vyne runs it for a click; to use it from the keyboard use status-items."
+  "M-x s t a t u s - i t e m - r u n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define found (hash-try-get %ui-segment-commands (car data)))
+      (when found (run-command! cx (car (cdr found)))))))
+
+(define-command "status-items" "ui"
+  "Choose one of the status items that can be clicked and run what a click would, so that nothing needs the mouse."
+  "M-x s t a t u s - i t e m s RET"
+  (lambda (cx)
+    (define names (hash-keys->list %ui-segment-commands))
+    (if (null? names)
+        (message! cx "no status item can be clicked")
+        (prompt! cx "Status item: " "status-item-chosen"
+                 (map (lambda (name)
+                        (list (list-ref (hash-ref %ui-segment-commands name) 2) name))
+                      names)))))
+
+(define-command "status-item-chosen" "ui"
+  "Run the status item that status-items had chosen."
+  "M-x s t a t u s - i t e m - c h o s e n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define label (car data))
+      (for-each
+       (lambda (name)
+         (when (equal? (list-ref (hash-ref %ui-segment-commands name) 2) label)
+           (run-command! cx (car (cdr (hash-ref %ui-segment-commands name))))))
+       (hash-keys->list %ui-segment-commands)))))
+
+;; The entries of the context menu: (owner where title command).
+(define %ui-context-entries (list))
+
+(%document! "define-context-entry!"
+            "ui"
+            "where title command"
+            "Add an entry to the context menu, which context-menu shows in the completion interface: where is 'text (everywhere), the name of a major mode, or a buffer's name. Choosing it runs the command. An entry of the same title and place is replaced. It belongs to the package that is loading, else to you."
+            "(define-context-entry! 'text \"Format buffer\" \"format-buffer\")")
+
+(define (define-context-entry! where title command)
+  (define place (%name where))
+  (set! %ui-context-entries
+        (append (filter (lambda (entry)
+                          (not (and (equal? (list-ref entry 1) place) (equal? (list-ref entry 2) title))))
+                        %ui-context-entries)
+                (list (list (%ui-owner) place title command)))))
+
+(define-command "context-menu" "ui"
+  "List the entries of the context menu that apply here, in the completion interface, and run the one chosen. A right click runs it too."
+  "C-c C-SPC"
+  (lambda (cx)
+    (define here (buffer-name cx))
+    (define mode (%name (major-mode cx)))
+    (define applies
+      (filter (lambda (entry)
+                (define place (list-ref entry 1))
+                (or (equal? place "text") (equal? place mode) (equal? place here)))
+              %ui-context-entries))
+    (if (null? applies)
+        (message! cx "no context menu entries here")
+        (prompt! cx "Do: " "context-menu-run"
+                 (map (lambda (entry) (list (list-ref entry 2))) applies)))))
+
+(define-command "context-menu-run" "ui"
+  "Run the context menu entry context-menu had chosen."
+  "M-x c o n t e x t - m e n u - r u n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (define found (filter (lambda (entry) (equal? (list-ref entry 2) (car data))) %ui-context-entries))
+      (unless (null? found) (run-command! cx (list-ref (car found) 3))))))
+
 ;; An event: (surface-name key event-name value).
 (%document! "ui-event-surface" "ui" "event"
             "Return the name of the surface an event of a handler came from."
@@ -442,6 +572,11 @@
 ;; Closes every surface a package made, before its unload hook runs. Rust asks for it
 ;; (loading.rs) so that a package that is turned off leaves no element behind.
 (define (%ui-package-unload! cx package)
+  (%ui-forget-owner! cx package)
+  (set! %ui-context-entries
+        (filter (lambda (entry) (not (equal? (car entry) package))) %ui-context-entries))
+  (set! %ui-segment-commands
+        (hash-filter-owner %ui-segment-commands package))
   (for-each
    (lambda (name)
      (when (equal? (hash-try-get %ui-owners name) package)

@@ -13,6 +13,7 @@ impl Editor {
         // A surface whose buffer was killed is over.
         let buffers = &self.buffers;
         self.surfaces.retain_buffers(|id| buffers.contains_key(&id));
+        self.decorations.retain_buffers(|id| buffers.contains_key(&id));
         match action {
             UiAction::Open {
                 name,
@@ -48,6 +49,27 @@ impl Editor {
                 Some(surface) => surface.set_rows(&model, rows, add),
                 None => Err(format!("there is no surface named {name}")),
             },
+            UiAction::Decorate { buffer, decoration } => {
+                let found = self.buffers.iter().find(|(_, open)| open.name == buffer);
+                let Some((&id, _)) = found else {
+                    return Err(format!("there is no buffer named {buffer}"));
+                };
+                self.decorations.add(id, decoration)
+            }
+            UiAction::Undecorate { buffer, owner, key } => {
+                let found = self.buffers.iter().find(|(_, open)| open.name == buffer);
+                if let Some((&id, _)) = found {
+                    self.decorations.remove(id, &owner, key.as_deref());
+                }
+                Ok(())
+            }
+            UiAction::SegmentAction { name, owner, label } => {
+                self.decorations.set_action(name, owner, label)
+            }
+            UiAction::ForgetOwner { owner } => {
+                self.decorations.remove_owner(&owner);
+                Ok(())
+            }
             UiAction::Filter { name, model, text } => {
                 if let Some(surface) = self.surfaces.by_name_mut(&name) {
                     surface.set_filter(&model, &text);
@@ -124,6 +146,18 @@ impl Editor {
             let happened = Happened { element: 0, event, key: String::new() };
             self.surface_happened(session, id, happened, effects);
         }
+    }
+
+    /// What plugins draw on a buffer's text.
+    #[must_use]
+    pub fn decorations(&self, buffer: BufferId) -> &[crate::decorate::Decoration] {
+        self.decorations.of(buffer)
+    }
+
+    /// The accessible name of a status item that can be clicked, if it can be.
+    #[must_use]
+    pub fn segment_action(&self, name: &str) -> Option<&str> {
+        self.decorations.action(name)
     }
 
     /// The surface a buffer holds, if it holds one.

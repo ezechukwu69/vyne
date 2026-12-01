@@ -346,6 +346,8 @@ fn segment() -> Segment {
         text: "é".into(),
         right: true,
         priority: u8::MAX,
+        action: true,
+        label: "é".into(),
     }
 }
 
@@ -826,6 +828,13 @@ fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
         decode::<Request>(&encode(&event).unwrap()).unwrap(),
         event
     );
+    let click = Request::Ui {
+        window: 1,
+        target: UiTarget::Segment { name: "é".into() },
+        event: "activate".into(),
+        value: None,
+    };
+    assert_eq!(decode::<Request>(&encode(&click).unwrap()).unwrap(), click);
     // A welcome that says nothing of what is accepted still reads.
     #[derive(serde::Serialize)]
     enum Old {
