@@ -620,6 +620,8 @@
         (prompt! cx "Do: " "context-menu-run"
                  (map (lambda (entry) (list (list-ref entry 2))) applies)))))
 
+(bind-key "C-c C-SPC" "context-menu")
+
 (define-command "context-menu-run" "ui"
   "Run the context menu entry context-menu had chosen."
   "M-x c o n t e x t - m e n u - r u n RET"

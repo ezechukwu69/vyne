@@ -798,6 +798,20 @@ names. `evil-mode` turns it on and off.
 | `evil-yank-lines` | `Y` | Copy the lines that are selected. |
 | `evil-yank-to-end` | `Y` | Copy to the end of the line. |
 
+## Panels from plugins
+
+Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
+[Panels and charts from Scheme](plugin-ui.md); these commands are run for you or from `M-x`.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `context-menu` | `C-c C-SPC` | List the entries of the context menu that apply here, in the completion interface, and run the one chosen. A right click runs it too. |
+| `context-menu-run` |  | Run the context menu entry context-menu had chosen. |
+| `status-item-chosen` |  | Run the status item that status-items had chosen. |
+| `status-item-run` |  | Run the command of the clickable status item of the name it is given. Vyne runs it for a click; to use it from the keyboard use status-items. |
+| `status-items` |  | Choose one of the status items that can be clicked and run what a click would, so that nothing needs the mouse. |
+| `ui-event` |  | Give the handler of a component an event of one of its surface's elements: a row activated, a node opened or closed. Vyne runs it for what the user does; it does nothing for a component with no handler. |
+
 ## Session
 
 | Command | Keys | What it does |

@@ -271,6 +271,11 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "packages.lock names no package",
             "Every package is ",
             "There is nothing to roll back",
+            // The examples run in a buffer that is no compilation.
+            "This is for the output of a compilation",
+            // Nothing is declared in a server that has no plugins.
+            "no context menu entries here",
+            "no status item can be clicked",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {
