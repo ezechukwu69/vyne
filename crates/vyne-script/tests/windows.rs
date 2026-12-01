@@ -58,6 +58,9 @@ fn windows_stay_sound_whatever_is_done_to_them() {
         "C-u - 1 C-x o",
         "C-x 0",
         "C-x 1",
+        "C-x +",
+        "C-c m",
+        "C-c n",
         "C-x b RET",
         "C-x k RET",
         "C-x 4 b RET",
@@ -80,6 +83,8 @@ fn windows_stay_sound_whatever_is_done_to_them() {
     let wrapping = || {
         let mut server = Server::new();
         server.eval("(set-setting! 'wrap #t)").unwrap();
+        let keys = "(bind-key \"C-c m\" maximize-window) (bind-key \"C-c n\" minimize-window)";
+        server.eval(keys).unwrap();
         server
     };
     let mut server = wrapping();
@@ -245,6 +250,28 @@ fn a_script_lists_chooses_and_resizes_windows() {
     s.run("C-o");
     s.run("C-t");
     assert_ne!(s.heard().pop().unwrap(), other);
+}
+
+#[test]
+fn a_window_is_maximized_minimized_and_balanced() {
+    let mut s = Server::new();
+    s.command(
+        "tell",
+        "C-t",
+        "(message! cx (number->string (window-height cx (current-window cx))))",
+    );
+    let height = |s: &mut Server, keys: &str| {
+        s.run(keys);
+        s.run("C-t");
+        s.heard().pop().unwrap().parse::<usize>().unwrap()
+    };
+    s.run("C-x 2");
+    s.run("C-x 2");
+    let spawned = height(&mut s, "C-l");
+    let most = height(&mut s, "M-x m a x i m i z e - w i n d o w RET");
+    let least = height(&mut s, "M-x m i n i m i z e - w i n d o w RET");
+    assert!(most > spawned && least == 2, "{spawned} {most} {least}");
+    assert_eq!(height(&mut s, "C-x +"), spawned);
 }
 
 #[test]

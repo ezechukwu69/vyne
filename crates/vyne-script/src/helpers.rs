@@ -442,6 +442,15 @@ helpers! {
     Context::resize_window => "resize-window!", "windows", "cx side amount",
         "Make the window larger after the command ends, or smaller if the amount is negative, at the cost of the part beside it: \"below\" counts lines of height, and \"right\" percent of the width the two share. Panels and popups cannot be resized, and each part keeps some room.",
         "(begin (split-window! cx \"below\") (resize-window! cx \"below\" 3))";
+    Context::maximize_window => "maximize-window!", "windows", "cx side",
+        "After the command ends, give the window all the room it can have at the cost of every part beside it: \"below\" in height, \"right\" in width, or \"both\". Panels and popups cannot be resized, and each other window keeps some room.",
+        "(begin (split-window! cx \"below\") (maximize-window! cx \"below\"))";
+    Context::minimize_window => "minimize-window!", "windows", "cx side",
+        "After the command ends, leave the window the least room, giving the rest to the part beside it: \"below\" in height, \"right\" in width, or \"both\". Panels and popups cannot be resized.",
+        "(begin (split-window! cx \"below\") (minimize-window! cx \"below\"))";
+    Context::balance_windows => "balance-windows!", "windows", "cx",
+        "After the command ends, give every window the share of room its split was made with: a half, unless a display rule said otherwise. Panels and popups keep their size.",
+        "(balance-windows! cx)";
     Context::refresh_text => "refresh-buffer-text!", "buffers", "cx name text",
         "As set-buffer-text!, keeping each cursor on its line.",
         "(refresh-buffer-text! cx \"*list*\" \"one\\ntwo\")";

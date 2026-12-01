@@ -49,9 +49,16 @@ enum Part {
     Split {
         right: bool,
         share: u8,
+        /// A file written before this was kept has halves, as splitting makes them.
+        #[serde(default = "half")]
+        spawned: u8,
         first: Box<Part>,
         second: Box<Part>,
     },
+}
+
+fn half() -> u8 {
+    50
 }
 
 #[derive(Serialize, Deserialize)]
@@ -151,11 +158,13 @@ fn part(layout: &Layout) -> Part {
         Layout::Split {
             divide,
             share,
+            spawned,
             first,
             second,
         } => Part::Split {
             right: *divide == Divide::Right,
             share: *share,
+            spawned: *spawned,
             first: Box::new(part(first)),
             second: Box::new(part(second)),
         },
@@ -169,11 +178,13 @@ fn laid(part: Part) -> Layout {
         Part::Split {
             right,
             share,
+            spawned,
             first,
             second,
         } => Layout::Split {
             divide: if right { Divide::Right } else { Divide::Below },
             share: share.clamp(1, 99),
+            spawned: spawned.clamp(1, 99),
             first: Box::new(laid(*first)),
             second: Box::new(laid(*second)),
         },
@@ -185,6 +196,17 @@ mod tests {
     use std::{env, fs, process};
 
     use super::*;
+
+    #[test]
+    fn a_split_saved_without_the_share_it_was_made_with_was_a_half() {
+        let old =
+            r#"{"split":{"right":true,"share":70,"first":{"window":0},"second":{"window":1}}}"#;
+        let read = laid(serde_json::from_str(old).unwrap());
+        assert!(
+            matches!(read, Layout::Split { spawned: 50, .. }),
+            "{read:?}"
+        );
+    }
 
     #[test]
     fn workspaces_come_back_as_they_were_but_for_files_that_are_gone() {
@@ -209,6 +231,7 @@ mod tests {
                 layout: Layout::Split {
                     divide: Divide::Right,
                     share: 40,
+                    spawned: 25,
                     first: Box::new(Layout::Window(WindowId(0))),
                     second: Box::new(Layout::Window(WindowId(1))),
                 },

@@ -456,6 +456,42 @@
   (lambda (cx) (resize-window! cx "right" (- 0 (or (prefix-argument cx) 1)))))
 (bind-key "C-x {" "shrink-window-horizontally")
 
+(define-command "maximize-window" "windows"
+  "Give this window all the room it can have, in height and width."
+  "M-x m a x i m i z e - w i n d o w RET"
+  (lambda (cx) (maximize-window! cx "both")))
+
+(define-command "maximize-window-horizontally" "windows"
+  "Make this window as wide as it can be."
+  "M-x m a x i m i z e - w i n d o w - h o r i z o n t a l l y RET"
+  (lambda (cx) (maximize-window! cx "right")))
+
+(define-command "maximize-window-vertically" "windows"
+  "Make this window as tall as it can be."
+  "M-x m a x i m i z e - w i n d o w - v e r t i c a l l y RET"
+  (lambda (cx) (maximize-window! cx "below")))
+
+(define-command "minimize-window" "windows"
+  "Leave this window the least room, in height and width."
+  "M-x m i n i m i z e - w i n d o w RET"
+  (lambda (cx) (minimize-window! cx "both")))
+
+(define-command "minimize-window-horizontally" "windows"
+  "Make this window as narrow as it can be."
+  "M-x m i n i m i z e - w i n d o w - h o r i z o n t a l l y RET"
+  (lambda (cx) (minimize-window! cx "right")))
+
+(define-command "minimize-window-vertically" "windows"
+  "Make this window as short as it can be."
+  "M-x m i n i m i z e - w i n d o w - v e r t i c a l l y RET"
+  (lambda (cx) (minimize-window! cx "below")))
+
+(define-command "balance-windows" "windows"
+  "Give every window the room its split was made with again."
+  "C-x 3 C-x +"
+  (lambda (cx) (balance-windows! cx)))
+(bind-key "C-x +" "balance-windows")
+
 (define-command "delete-window" "windows"
   "Close this window, giving its room to its neighbour."
   "C-x 3 C-x 0"

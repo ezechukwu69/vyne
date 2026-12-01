@@ -12,6 +12,7 @@ that two buffers, or two places in one, are in sight at once.
 | `C-x 1` | Closes every other window |
 | `C-x ^` | Makes this window a line taller |
 | `C-x }`, `C-x {` | Makes this window wider, or narrower, by a percent of the width it shares |
+| `C-x +` | Gives every window the room its split was made with again |
 | `C-x b` | Shows another [buffer](buffers.md) in this window |
 | `C-x 4 b` | Shows a buffer in another window and moves there |
 | `C-x 4 C-f`, `C-x 4 f` | Opens a file in another window and moves there |
@@ -23,6 +24,21 @@ With an [argument](editing.md), `C-x o` moves that many windows on, and back if 
 negative. `C-x ^`, `C-x }` and `C-x {` resize by that many lines or percent, and the
 other way if it is negative; panels and popups keep their size. The keys that open something in another window split this one if there is only one. A
 [display rule](display-rules.md) can say which other window it is.
+
+Most of these have no Emacs keys; run them with `M-x`. Horizontally is width and
+vertically is height. [Evil](evil.md) has Vim's keys for some.
+
+| Command | Does |
+|---|---|
+| `maximize-window` | Gives this window all the room it can have, both ways |
+| `maximize-window-horizontally`, `maximize-window-vertically` | As wide, or as tall, as it can be |
+| `minimize-window` | Leaves this window the least room, both ways |
+| `minimize-window-horizontally`, `minimize-window-vertically` | As narrow, or as short, as it can be |
+| `balance-windows` (`C-x +`) | Gives every window the share its split was made with: a half, unless a [display rule](display-rules.md) said otherwise |
+
+Maximizing takes room from every window beside this one that way, and each keeps a
+little. Minimizing gives the room to the nearest one. No window is closed, so
+`balance-windows` undoes either.
 
 Clicking in a window gives it the keyboard, and the mouse wheel scrolls the window under
 the pointer.
@@ -41,7 +57,8 @@ the pointer.
 
 A [command](scheme.md) can arrange windows with `split-window!`, `delete-window!`,
 `delete-other-windows!`, `other-window!`, `use-other-window!`, `select-window!`,
-`resize-window!` and `quit-window!`, and look at them with `window-ids`,
+`resize-window!`, `maximize-window!`, `minimize-window!`, `balance-windows!` and
+`quit-window!`, and look at them with `window-ids`,
 `current-window`, `window-buffer` and `window-height`
 ([reference](reference/windows.md)). For example, in your [init
 file](configuration.md#the-init-file), a command that opens the messages beside what you
@@ -59,8 +76,9 @@ are reading:
 ## Limits
 
 - Windows you split start as halves; a [display rule](display-rules.md) can give a new
-  one another share. Resizing moves one division at a time: there is no balancing, and
-  the mouse cannot drag a division.
+  one another share. The mouse cannot drag a division.
+- Balancing goes back to the shares splits were made with. It does not even out several
+  windows in a row: three made by splitting twice are a half and two quarters.
 - A window needs five lines to be split one above the other. There can be 16 at most.
 - [Help](help.md) and other lists replace the buffer in the window you are in, unless a
   [display rule](display-rules.md) says otherwise.

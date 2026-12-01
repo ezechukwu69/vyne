@@ -3068,7 +3068,10 @@
        (list "C-w c" "delete-window")
        (list "C-w o" "delete-other-windows") (list "C-w C-o" "delete-other-windows")
        (list "C-w +" "evil-window-taller") (list "C-w -" "evil-window-shorter")
-       (list "C-w >" "evil-window-wider") (list "C-w <" "evil-window-narrower")))
+       (list "C-w >" "evil-window-wider") (list "C-w <" "evil-window-narrower")
+       (list "C-w _" "maximize-window-vertically")
+       (list "C-w |" "maximize-window-horizontally")
+       (list "C-w =" "balance-windows")))
 
 ;; In visual state these take what is selected.
 (for-each (lambda (binding) (bind-key-in "evil-visual-mode" (car binding) (cadr binding)))

@@ -111,7 +111,8 @@ fn the_documented_keys_are_the_bound_ones() {
             .filter(|&(_, _, bound)| bound == command.name)
             .map(|(_, keys, _)| {
                 let keys: Vec<String> = keys.iter().map(Key::to_string).collect();
-                format!("`{}`", keys.join(" "))
+                // A bar would end the table's cell.
+                format!("`{}`", keys.join(" ").replace('|', "\\|"))
             })
             .collect();
         keys.sort();
@@ -199,6 +200,8 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No file on this line",
             "Filter",
             "Nothing to paste",
+            // The examples run in one window.
+            "No window beside this one",
             // Evil, with nothing to have done again or to find.
             "No command line has been run",
             "No file name at the cursor",

@@ -182,6 +182,7 @@ fn tree(
             share: second_share,
             first,
             second,
+            ..
         } => {
             let divide = match divide {
                 Divide::Below => BELOW,

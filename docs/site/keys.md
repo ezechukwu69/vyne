@@ -260,19 +260,26 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `balance-windows` | `C-w =`, `C-x +` | Give every window the room its split was made with again. |
 | `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1` | Close every window but this one. |
+| `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
 | `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
 | `enlarge-window-horizontally` | `C-x }` | Make this window wider by a percent of the width it shares, or as many as the argument says. |
-| `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
-| `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
 | `find-file-other-window` | `C-x 4 C-f`, `C-x 4 f` | Show a file chosen by its path in another window, and move the keyboard there. |
+| `maximize-window` |  | Give this window all the room it can have, in height and width. |
+| `maximize-window-horizontally` | `C-w \|` | Make this window as wide as it can be. |
+| `maximize-window-vertically` | `C-w _` | Make this window as tall as it can be. |
+| `minimize-window` |  | Leave this window the least room, in height and width. |
+| `minimize-window-horizontally` |  | Make this window as narrow as it can be. |
+| `minimize-window-vertically` |  | Make this window as short as it can be. |
+| `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `other-window` | `C-w C-w`, `C-w w`, `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
-| `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
-| `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
+| `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
 | `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2` | Split the window in two, one above the other. |
 | `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3` | Split the window in two, side by side. |
 | `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
+| `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
 
 ## Tabs
 
@@ -572,7 +579,7 @@ names. `evil-mode` turns it on and off.
 | `evil-close-brace` | `] }` | Move on to the } that holds the cursor. |
 | `evil-close-fold` | `z c` | Fold away the part of the syntax at the cursor's line. |
 | `evil-close-paren` | `] )` | Move on to the ) that holds the cursor. |
-| `evil-column` | `|` | Move to the column of a number on the line. |
+| `evil-column` | `\|` | Move to the column of a number on the line. |
 | `evil-comment` | `g c` | Make the lines the motion after it covers comments, or take their comments off. |
 | `evil-copy-above` | `C-y` | Type the character above the cursor. |
 | `evil-copy-below` | `C-e` | Type the character below the cursor. |

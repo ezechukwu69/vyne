@@ -230,6 +230,7 @@ last command line again. Macros are kept apart from the text registers. Recordin
 | `C-w h j k l` | Go to the window on that side; `C-w w` the next, `C-w W` the one before |
 | `C-w c` `C-w q` `C-w o` | Close the window, or the others |
 | `C-w + - < >` | Change its size |
+| `C-w _` `C-w \|` `C-w =` | As tall, or as wide, as it can be; every window back to the size it was made with |
 | `ZZ` `ZQ` | Close the window, saving or not |
 | `C-^` | The buffer shown before |
 | `gt` `gT` | The next and previous tabs |

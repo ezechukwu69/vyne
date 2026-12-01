@@ -137,11 +137,13 @@ fn renumbered(layout: &Layout, number: &impl Fn(WindowId) -> WindowId) -> Layout
         Layout::Split {
             divide,
             share,
+            spawned,
             first,
             second,
         } => Layout::Split {
             divide: *divide,
             share: *share,
+            spawned: *spawned,
             first: Box::new(renumbered(first, number)),
             second: Box::new(renumbered(second, number)),
         },

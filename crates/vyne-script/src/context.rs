@@ -1682,6 +1682,18 @@ impl Context {
         self.act(Action::Window(WindowAction::Resize(divide, by)))
     }
 
+    pub(crate) fn maximize_window(self, side: String) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Maximize(way(&side)?)))
+    }
+
+    pub(crate) fn minimize_window(self, side: String) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Minimize(way(&side)?)))
+    }
+
+    pub(crate) fn balance_windows(self) -> Result<(), String> {
+        self.act(Action::Window(WindowAction::Balance))
+    }
+
     pub(crate) fn matched_rules(self, rules: Vec<String>) -> Result<(), String> {
         self.act(Action::Matched(rules))
     }
@@ -1873,6 +1885,14 @@ fn line_range(run: &Run, line: isize) -> Result<Range<usize>, String> {
         ));
     }
     Ok(text.line_range(line))
+}
+
+/// As [`divide`], or `both` for either way.
+fn way(side: &str) -> Result<Option<Divide>, String> {
+    match side {
+        "both" => Ok(None),
+        side => divide(side).map(Some),
+    }
 }
 
 /// The way windows are divided that a side names.

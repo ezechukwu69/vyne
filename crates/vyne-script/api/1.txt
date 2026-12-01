@@ -7,6 +7,7 @@ command apropos-command
 command backward-char
 command backward-kill-word
 command backward-word
+command balance-windows
 command beginning-of-buffer
 command c++-mode
 command c-mode
@@ -334,6 +335,9 @@ command lsp-restart
 command mark-whole-buffer
 command markdown-mode
 command markdown-preview
+command maximize-window
+command maximize-window-horizontally
+command maximize-window-vertically
 command minibuffer-accept
 command minibuffer-accept-input
 command minibuffer-backward-delete
@@ -345,6 +349,9 @@ command minibuffer-next-candidate
 command minibuffer-previous-answer
 command minibuffer-previous-candidate
 command minibuffer-toggle-history-order
+command minimize-window
+command minimize-window-horizontally
+command minimize-window-vertically
 command move-beginning-of-line
 command move-end-of-line
 command negative-argument
@@ -553,6 +560,7 @@ function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
 function (ask-language-server! cx question command)
 function (ask-language-server-question! cx)
+function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
 function (buffer-directory cx)
@@ -679,11 +687,13 @@ function (mark-active? cx)
 function (markdown-line cx markdown)
 function (marker-position cx name)
 function (matching-style cx)
+function (maximize-window! cx side)
 function (menu-action keys description procedure)
 function (menu-option keys description argument)
 function (menu-submenu keys description name)
 function (menu-switch keys description argument)
 function (message! cx text)
+function (minimize-window! cx side)
 function (minor-modes cx)
 function (move-buffer-to-workspace! cx name)
 function (move-tab! cx by)

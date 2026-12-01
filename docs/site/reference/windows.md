@@ -2,6 +2,20 @@
 
 # Scheme functions: windows
 
+## `balance-windows!`
+
+```scheme
+(balance-windows! cx)
+```
+
+After the command ends, give every window the share of room its split was made with: a half, unless a display rule said otherwise. Panels and popups keep their size.
+
+Example:
+
+```scheme
+(balance-windows! cx)
+```
+
 ## `current-window`
 
 ```scheme
@@ -70,6 +84,34 @@ Example:
 
 ```scheme
 (last-command-recentered cx)
+```
+
+## `maximize-window!`
+
+```scheme
+(maximize-window! cx side)
+```
+
+After the command ends, give the window all the room it can have at the cost of every part beside it: "below" in height, "right" in width, or "both". Panels and popups cannot be resized, and each other window keeps some room.
+
+Example:
+
+```scheme
+(begin (split-window! cx "below") (maximize-window! cx "below"))
+```
+
+## `minimize-window!`
+
+```scheme
+(minimize-window! cx side)
+```
+
+After the command ends, leave the window the least room, giving the rest to the part beside it: "below" in height, "right" in width, or "both". Panels and popups cannot be resized.
+
+Example:
+
+```scheme
+(begin (split-window! cx "below") (minimize-window! cx "below"))
 ```
 
 ## `next-popup!`

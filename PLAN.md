@@ -273,6 +273,7 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M17 | Project search and replace | L | M2, M4, M7, M19 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
 | M28 | Built-in interface on the UI framework | L | M3, M18, M20 |
+| M30 | Process monitor | M | M7, M20 |
 | M22 | Embedded terminal | L | M2, M7, M24 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
@@ -777,7 +778,13 @@ or feels right.
       budget of 16 ms is not met; most of the time is the wait for the window's next frame)
 - [ ] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
       with the mouse, resize panels and popups, give widths in columns as well as
-      percent, and even windows out with one command
+      percent
+- [x] Maximize and minimize a split, both ways or only in width or height, and give
+      every split the size it was made with using one command (asked for by the owner on
+      2026-12-01) (done 2026-12-01: [`M-x maximize-window`, `minimize-window`, their
+      `-horizontally` and `-vertically` forms and `C-x +`](docs/site/windows.md), with
+      `C-w _`, `C-w |` and `C-w =` in Evil; panels and popups keep their size; not yet
+      seen in a window)
 - [ ] The command menu as the [modernised design](docs/design/design-scheme.md#command-menu)
       draws it (added 2026-11-29): a panel set in from the window's sides and bottom,
       rows with rounded corners, and keys as keycaps
@@ -1697,6 +1704,40 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
 **Done when:** every feature listed as moving is drawn only through the framework, in the
 GUI and (from M13) the terminal; those that stay say why; the tests of each passed before
 and after the move.
+
+### M30 — Process monitor
+
+**Goal:** a view in the style of `btop`, built with the UI framework once that is
+complete (M20), that tracks every process Vyne starts and how much memory, CPU and GPU
+each uses, and from which certain processes can be stopped. Asked for by the owner on
+2026-12-01. Not started: it waits for M20.
+
+**Risk:** stopping a process the interface depends on takes away what it does. Per-process
+GPU use may not be readable without privileges, and what can be read differs between
+platforms: find out, macOS first, before building the view. Reading figures may need a
+new dependency, which needs the owner's OK, and reading them often costs CPU itself. A
+process's number can be given to another by the time it is stopped.
+
+- [ ] One list of every process Vyne starts, saying what started it and what it is for:
+      language servers, compilations and other processes (M7), Git, package fetches (M8),
+      and agents (M10) and terminals (M22) once they exist; the server and its clients
+      are listed too, and what any of them starts is shown under it
+- [ ] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
+      figure that cannot be read says so rather than showing none used
+- [ ] The view, in the style of `btop`: totals with a short history, and a table that
+      can be sorted and filtered, drawn only through the framework, worked by keyboard
+      and mouse, with terminal behaviour (M13)
+- [ ] Stop a chosen process, asking first, and forcibly only if it does not end; which
+      kinds can be stopped is decided for each, and nothing Vyne did not start can be
+- [ ] Tell the user that stopping some services might affect the user interface: a note
+      in the view, and before such a process is stopped, what will be affected, such as
+      completion and diagnostics going with a language server (asked for by the owner on
+      2026-12-01)
+- [ ] Scheme functions, user documentation and a function reference
+
+**Done when:** every process Vyne has started is listed with its figures, or with why one
+cannot be read; one can be stopped from the view; nothing the interface depends on is
+stopped without the user being told what will be affected and agreeing.
 
 ### M22 — Embedded terminal
 

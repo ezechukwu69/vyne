@@ -90,6 +90,12 @@ pub enum WindowAction {
     /// Give the window with the focus more room, or less if negative, from the
     /// nearest part beside it that way: lines below, and a percent to the right.
     Resize(Divide, i64),
+    /// Give the window with the focus all the room it can have one way, or both.
+    Maximize(Option<Divide>),
+    /// Leave the window with the focus the least room one way, or both.
+    Minimize(Option<Divide>),
+    /// Give every division the share it was made with.
+    Balance,
 }
 
 /// What a script is told of one of the windows.
@@ -113,6 +119,8 @@ pub enum Layout {
         divide: Divide,
         /// The percent of the room that the second part gets.
         share: u8,
+        /// The share it was made with, which balancing goes back to.
+        spawned: u8,
         first: Box<Layout>,
         second: Box<Layout>,
     },
@@ -148,6 +156,7 @@ impl Layout {
                 share,
                 first,
                 second,
+                ..
             } => {
                 let [left, top, right, bottom] = room;
                 let kept = f32::from(100u8.saturating_sub(*share)) / 100.0;
@@ -208,6 +217,7 @@ impl Layout {
         Layout::Split {
             divide,
             share,
+            spawned: share,
             first,
             second,
         }
@@ -221,6 +231,7 @@ impl Layout {
                 *self = Layout::Split {
                     divide,
                     share,
+                    spawned: share,
                     first: Box::new(Layout::Window(id)),
                     second: Box::new(Layout::Window(new)),
                 };
@@ -281,6 +292,7 @@ impl Layout {
             share,
             first,
             second,
+            ..
         } = self
         else {
             return false;
@@ -309,6 +321,82 @@ impl Layout {
         true
     }
 
+    /// The fewest lines these windows can be given and each still show its least.
+    fn fewest(&self) -> usize {
+        match self {
+            Layout::Window(_) => LEAST,
+            Layout::Split {
+                divide,
+                first,
+                second,
+                ..
+            } => match divide {
+                Divide::Right => first.fewest().max(second.fewest()),
+                Divide::Below => first.fewest() + STATUS + second.fewest(),
+            },
+        }
+    }
+
+    /// Moves every division that runs the way `wanted` says and has the window on one
+    /// side, outermost first, so that the window's side gets all the room it can of
+    /// `rows` lines. Returns whether there is such a division.
+    fn maximize(&mut self, id: WindowId, wanted: Divide, rows: usize) -> bool {
+        let Layout::Split {
+            divide,
+            share,
+            first,
+            second,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        let in_second = second.windows().contains(&id);
+        if !in_second && !first.windows().contains(&id) {
+            return false;
+        }
+        let moved = *divide == wanted;
+        if moved {
+            *share = match wanted {
+                Divide::Right if in_second => 95,
+                Divide::Right => 5,
+                Divide::Below => {
+                    let shared = rows.saturating_sub(STATUS).max(1);
+                    let other = if in_second { &*first } else { &*second };
+                    let other = other.fewest().min(shared);
+                    let below = if in_second { shared - other } else { other };
+                    // The least percent that comes to that many lines.
+                    (below * 100).div_ceil(shared).min(100) as u8
+                }
+            };
+        }
+        let rows = match *divide {
+            Divide::Right => rows,
+            Divide::Below => {
+                let (above, below) = parts(rows, *share);
+                if in_second { below } else { above }
+            }
+        };
+        let child = if in_second { second } else { first };
+        child.maximize(id, wanted, rows) || moved
+    }
+
+    /// Gives every division the share it was made with.
+    fn balance(&mut self) {
+        if let Layout::Split {
+            share,
+            spawned,
+            first,
+            second,
+            ..
+        } = self
+        {
+            *share = *spawned;
+            first.balance();
+            second.balance();
+        }
+    }
+
     /// Says how many lines of text each window shows, of `rows` in all. A window
     /// shows one at least, however little room there is.
     fn arrange(&self, rows: usize, each: &mut impl FnMut(WindowId, usize)) {
@@ -319,18 +407,15 @@ impl Layout {
                 share,
                 first,
                 second,
+                ..
             } => match divide {
                 Divide::Right => {
                     first.arrange(rows, each);
                     second.arrange(rows, each);
                 }
                 Divide::Below => {
-                    let shared = rows.saturating_sub(STATUS);
-                    // Neither part is left with next to nothing.
-                    let least = LEAST.min(shared / 2);
-                    let below = shared.saturating_mul(usize::from(*share)) / 100;
-                    let below = below.clamp(least, shared - least);
-                    first.arrange(shared - below, each);
+                    let (above, below) = parts(rows, *share);
+                    first.arrange(above, each);
                     second.arrange(below, each);
                 }
             },
@@ -512,6 +597,15 @@ impl Editor {
                 }
             }
             WindowAction::Resize(divide, by) => self.resize_window(session, divide, by),
+            WindowAction::Maximize(way) => self.stretch_window(session, way, true),
+            WindowAction::Minimize(way) => self.stretch_window(session, way, false),
+            WindowAction::Balance => {
+                if let Some(state) = self.sessions.get_mut(&session) {
+                    state.layout.balance();
+                    self.arrange(session);
+                }
+                Ok(())
+            }
             WindowAction::Delete => self.delete_window(session),
             WindowAction::DeleteOthers => self.delete_other_windows(session),
             WindowAction::Other(steps) => {
@@ -874,6 +968,53 @@ impl Editor {
         Ok(())
     }
 
+    /// Gives the window with the focus the most room, or the least, one way or both.
+    /// The most takes from every part beside it; the least gives to the nearest.
+    fn stretch_window(
+        &mut self,
+        session: SessionId,
+        way: Option<Divide>,
+        most: bool,
+    ) -> Result<(), &'static str> {
+        let mut moved = Err("No window beside this one to take room from");
+        for divide in [Divide::Below, Divide::Right] {
+            if way.is_some_and(|way| way != divide) {
+                continue;
+            }
+            let done = match most {
+                true => self.maximize_window(session, divide),
+                // More than any part has to give.
+                false => self.resize_window(session, divide, -10_000),
+            };
+            // One way is enough when both were asked for.
+            moved = moved.or(done);
+        }
+        moved
+    }
+
+    fn maximize_window(&mut self, session: SessionId, divide: Divide) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return Ok(());
+        };
+        let id = state.window.id;
+        if state.is_aside(id) {
+            return Err("A panel or popup cannot be resized");
+        }
+        // What the panels leave: the lines of the windows that are not panels.
+        let height = state.height;
+        let mut shown = BTreeMap::new();
+        state.layout().arrange(height, &mut |id, rows| {
+            shown.insert(id, rows);
+        });
+        let rows = |id| shown.get(&id).copied().unwrap_or(1);
+        let room = state.layout.lines(&rows);
+        if !state.layout.maximize(id, divide, room) {
+            return Err("No window beside this one to take room from");
+        }
+        self.arrange(session);
+        Ok(())
+    }
+
     /// What a script is told of a session's windows, in the order the focus goes
     /// round them.
     pub(super) fn window_states(&self, session: SessionId) -> Vec<WindowState> {
@@ -944,6 +1085,17 @@ impl Editor {
             }
         }
     }
+}
+
+/// The lines of text that a part above another and the one below it get of `rows`,
+/// the one below `share` percent of them.
+fn parts(rows: usize, share: u8) -> (usize, usize) {
+    let shared = rows.saturating_sub(STATUS);
+    // Neither part is left with next to nothing.
+    let least = LEAST.min(shared / 2);
+    let below = shared.saturating_mul(usize::from(share)) / 100;
+    let below = below.clamp(least, shared - least);
+    (shared - below, below)
 }
 
 /// The lines of text a floating popup shows, of `height` in all.
@@ -1039,6 +1191,42 @@ mod tests {
             );
         }
         assert!(!layout.resize(WindowId(1), Divide::Right, 1, &|_| 1));
+    }
+
+    #[test]
+    fn a_window_is_maximized_past_every_division_and_balanced_back() {
+        // 1 beside 2 beside 3, with 3 over 4 made a quarter.
+        let mut layout = window(1);
+        layout.split(WindowId(1), Divide::Right, HALF, WindowId(2));
+        layout.split(WindowId(2), Divide::Right, HALF, WindowId(3));
+        layout.split(WindowId(1), Divide::Below, HALF, WindowId(5));
+        layout.split(WindowId(3), Divide::Below, 25, WindowId(4));
+        layout.split(WindowId(4), Divide::Below, HALF, WindowId(6));
+        let spawned = layout.clone();
+        let rows = |layout: &Layout| {
+            let mut found = BTreeMap::new();
+            layout.arrange(40, &mut |id, rows| {
+                found.insert(id.0, rows);
+            });
+            found
+        };
+        // Both divisions above it give it all but the others' least.
+        assert!(layout.maximize(WindowId(6), Divide::Below, 40));
+        let shown = rows(&layout);
+        assert_eq!([shown[&3], shown[&4], shown[&6]], [2, 2, 34]);
+        // Both to its left give it all but a twentieth each.
+        assert!(layout.maximize(WindowId(3), Divide::Right, 40));
+        let mut places = Vec::new();
+        layout.places([0.0, 0.0, 1.0, 1.0], &mut places);
+        let three = places
+            .iter()
+            .find(|found| found.0 == WindowId(3))
+            .unwrap()
+            .1;
+        assert!(three[2] - three[0] > 0.89, "{three:?}");
+        assert!(!window(1).maximize(WindowId(1), Divide::Below, 40));
+        layout.balance();
+        assert_eq!(layout, spawned);
     }
 
     #[test]
