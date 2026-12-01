@@ -5,8 +5,8 @@ elements, and opening it puts the result in a buffer that holds no text. Display
 windows and tabs treat that buffer like any other, so it can sit in a panel, a split or a
 tab. The window draws the elements itself; the terminal draws them in cells.
 
-This is the first part: elements that show things. Keys, focus and clicks inside a panel
-come later.
+Elements show things, and some take the keyboard: lists, trees, tables, buttons, toggles,
+fields and choices. A panel can be worked wholly from the keyboard.
 
 ## A component
 
@@ -69,5 +69,111 @@ The window paints it with shapes. A terminal that has the Kitty graphics protoco
 picture; others get Unicode braille dots, and a terminal too small for either gets a line
 saying what the drawing is. Set `VYNE_CANVAS` to `kitty`, `braille` or `text` to choose.
 At most 512 items, and 4,096 points to an item.
+
+## Lists, trees and tables
+
+Large data does not go in the state: it lives in a *model* that Vyne keeps, filled from
+Scheme with rows, and sorted and filtered in Rust. A row is a key (unique in the model), the
+key of its parent (`""` for none), text, an icon, whether it has children, and a face; a
+table's row also carries its other cells (`ui-table-row` makes one). `ui-model-set!`
+replaces the rows, `ui-model-add!` adds, `ui-model-remove!` takes some away (with what is under
+them), `ui-model-filter!` narrows by text in any cell, and `ui-model-sort!` sorts by a column.
+
+Keys while an element has the keyboard: `TAB` and `M-TAB` move between elements; `C-n`,
+`C-p`, the arrows, `C-v`, `M-v`, `M-<` and `M->` move the cursor; `RET` activates a row;
+`SPC` or `C-f` and `C-b` open and close tree nodes; `s` sorts a table by the next column.
+The handler is given each event as `(ui-event-name event)`, `(ui-event-key event)` and
+`(ui-event-value event)`.
+
+```scheme
+(define-component "files"
+  (lambda (state)
+    (column
+      (text (hash-ref state 'last) 'face 'ui-muted)
+      (ui-tree "files" 'label "Files" 'rows 12)))
+  (lambda (state event)
+    (if (equal? (ui-event-name event) "expand")
+        (hash-insert state 'last (string-append "opened " (ui-event-key event)))
+        (hash-insert state 'last (string-append (ui-event-name event) " " (ui-event-key event)))))
+  (hash 'last "nothing yet"))
+
+(define-command 'open-files 'user "Show the file tree." "C-c 3"
+  (lambda (cx)
+    (ui-open! cx "files" "*files*")
+    (ui-model-set! cx "*files*" "files"
+      (list (list "src" "" "src" "" #t) (list "src/main.rs" "src" "main.rs")
+            (list "Cargo.toml" "" "Cargo.toml")))))
+```
+
+A table names its columns, and a progress bar says its percentage in text as well:
+
+```scheme
+(define-component "procs"
+  (lambda (state)
+    (column
+      (ui-table "procs" (list "Name" "CPU") 'label "Processes" 'rows 10)
+      (ui-progress 40 'label "Indexing")))
+  #f
+  (hash))
+
+(define-command 'open-procs 'user "Show processes." "C-c 4"
+  (lambda (cx)
+    (ui-open! cx "procs" "*procs*")
+    (ui-model-set! cx "*procs*" "procs"
+      (list (ui-table-row "1" "vyne" "12") (ui-table-row "2" "zsh" "3")))
+    (ui-every! cx "*procs*" 5 "refresh")))
+```
+
+`ui-every!` gives the handler an event every so many seconds (at least one) while a window
+shows the surface; `ui-task!` starts a task that is cancelled when the surface closes.
+
+## Controls
+
+`ui-button`, `ui-toggle`, `ui-field`, `ui-choice` and `ui-selection` take the keyboard and
+tell the handler what changed. A field is one line of text that stays text (no undo,
+search or selection: for more, use a buffer). `ui-grid`, `ui-stack`, `ui-scroll` and
+`ui-split` lay elements out. **Everything that takes keys, and every drawing, needs a
+`'label`**; it is read out in the message area when it takes the keyboard.
+
+```scheme
+(define-component "settings"
+  (lambda (state)
+    (column
+      (ui-field "Name" (hash-ref state 'name) 'width 24)
+      (ui-toggle "Show hidden" (hash-ref state 'hidden))
+      (ui-choice "Sort by" (list "name" "size") (hash-ref state 'sort))
+      (ui-button "Apply" 'on-activate "apply-settings")))
+  (lambda (state event)
+    (define name (ui-event-name event))
+    (cond
+      [(equal? name "input") (hash-insert state 'name (ui-event-value event))]
+      [(equal? name "toggle") (hash-insert state 'hidden (equal? (ui-event-value event) "true"))]
+      [(equal? name "choose") (hash-insert state 'sort (string->number (ui-event-value event)))]
+      [else state]))
+  (hash 'name "" 'hidden #f 'sort 0))
+```
+
+A handler that runs longer than two seconds is stopped, and three renders in a row that are
+refused stop the surface, which shows why. A panel from a package goes with the package.
+
+## Marks on text, status items and the context menu
+
+Text stays text. A plugin draws on it with decorations, which have an owner (the package
+that is loading, else you) and a key, and are replaced by the same key. `decorate-line!` draws in the
+gutter, at the end of a line or above it; `decorate-range!` puts a face over bytes;
+`undecorate!` takes them back. A status item becomes clickable with `segment-action!`
+(`status-items` chooses one from the keyboard), and `define-context-entry!` adds to the
+menu that `context-menu` (`C-c C-SPC`) shows.
+
+```scheme
+(define-command 'mark-todo 'user "Mark the first line." "C-c 5"
+  (lambda (cx)
+    (decorate-line! cx (buffer-name cx) 'todo 0 'gutter "●" 'warning)))
+
+(define-command 'click-buffer-name 'user "Make the buffer name clickable." "C-c 6"
+  (lambda (cx)
+    (segment-action! cx "buffer" "Buffer name" "mark-todo")
+    (define-context-entry! 'text "Mark the first line" "mark-todo")))
+```
 
 Every function is described in [the reference](reference/ui.md).

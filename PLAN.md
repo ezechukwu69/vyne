@@ -1835,31 +1835,33 @@ the rest of the editor, without a webview.
 **Risk:** a UI vocabulary that is too small pushes plugins into workarounds, and one
 that is too large is hard to keep stable and to reproduce in a terminal.
 
-- [ ] Scheme API to declare elements, update them and handle their events, with a
+- [x] Scheme API to declare elements, update them and handle their events, with a
       versioned schema and a documented compatibility policy
 - [ ] Places: side and bottom panels, buffers made of elements, status and tab line
-      items, popups anchored to text, context menu entries
-- [ ] Elements: text with faces and icons, rows and columns, lists, trees and tables
+      items, popups anchored to text, context menu entries (built except popups that hold a
+      surface, and clicks with the mouse on status items and a right click for the menu)
+- [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
 - [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
-      lines above code, hover content
+      lines above code, hover content (built except hover content, clicks on rows above
+      code, and moving with edits)
 - [ ] Images through the support from M12, once it exists; no free drawing
-- [ ] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
+- [x] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
       grids, scrolling and splits) from Scheme, from which components are composed, those
       Vyne comes with among them as examples (asked for by the owner on 2026-11-29)
 - [ ] Used for the interface of Vyne's own packages that need layout, and of the feature
       packages (M26), rather than each drawing its own (asked for by the owner on
       2026-11-29)
-- [ ] State: each view keeps its own, a component says how it looks for a state, events
+- [x] State: each view keeps its own, a component says how it looks for a state, events
       change the state and what changed is drawn again; it lasts while clients come and
       go, and is dropped with the view (asked for by the owner on 2026-11-29)
-- [ ] Incremental updates, limits on size and update rate, and cancellation when the
+- [x] Incremental updates, limits on size and update rate, and cancellation when the
       view closes
-- [ ] Keyboard navigation and focus, accessible names, theming through named faces
-- [ ] A plugin that errors or is unloaded leaves no elements behind
-- [ ] Terminal behaviour for every element
-- [ ] Examples, user documentation and a function reference
+- [x] Keyboard navigation and focus, accessible names, theming through named faces
+- [x] A plugin that errors or is unloaded leaves no elements behind
+- [x] Terminal behaviour for every element
+- [x] Examples, user documentation and a function reference
 - [ ] Graph canvas element (asked for by the owner on 2026-12-01): a canvas in data
       coordinates that a plugin fills with vector primitives (polylines and line series,
       points, rectangles and bars, filled areas, text labels, axes) coloured by faces, for
@@ -1906,7 +1908,7 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
 - [x] U8 Clickable segments, decorations, context entries (partly). Built: `decorate-line!` (gutter, end of line, above), `decorate-range!` and `undecorate!` with owners and keys, kept in Rust and merged into views as data (a diagnostic's sign wins a line); `segment-action!` makes a status item clickable (wire `Segment::action`/`label`, `UiTarget::Segment`, run by the command `status-item-run`) and `status-items` chooses one from the keyboard; `define-context-entry!` with `context-menu` (`C-c C-SPC`) in the completion interface; an unloaded package's decorations, items and entries go. Not built, owner to say if wanted now: mouse clicks on status items and on `above` rows in either client (the wire carries them; `above` notes are written after the line's text by the clients), a right click for the context menu, decorations that move with edits (lines stay as given), `Popup::surface`, and `decorate-hover!`.
 - [x] U9 Buttons, toggles, fields, choices, selections, grid, stack, scroll, split. Keys go to the element with the keyboard in Rust (a field takes plain characters and DEL; toggles, choices and fields change in the stored tree at once so fast typing loses nothing, then the plugin's render takes over). A selection is a column of toggles built in Scheme. Deviations: a scroll draws only boxes that fit whole and its `top` is kept by the component (no scroll keys yet); a split has no dragging; fields have no cursor movement, selection or undo (a line, not a buffer, by design); controls cannot be clicked with the mouse yet.
 - [x] U10 Stall and flood tests, accessibility checks, faces. Tested: a handler that never ends is stopped two seconds after it began (the limit is on the command of a surface event, not on typing, and the stop is a Quit with a message, not yet counted as one of the three failures); three thousand updates in one command leave the last state and the editor still takes keys; an element that takes keys or is a drawing needs a `label` or the tree is refused; moving focus says "label, kind, setting" in the message area. `ui-*` faces (`ui-muted`, `ui-border`, `ui-selected`, `ui-heading`, `ui-progress`, `ui-button`, `ui-error`) look as theme faces unless a theme defines them. Not done: a screen reader or the terminal cursor following focus (only the message), contrast checks of the new faces in the design scheme, and a flood checked against a real server and clients.
-- [ ] U11 Documentation, reference, examples
+- [x] U11 Documentation, reference, examples (`docs/site/plugin-ui.md` with seven examples run by a test, the generated reference, `docs/features/ui.md`; images wait for M12)
 
 Decisions taken on 2026-12-01 for the plan's open questions (section 17); the owner can
 reverse any: (1) surfaces are a new kind of buffer; (2) handlers run beside typing,

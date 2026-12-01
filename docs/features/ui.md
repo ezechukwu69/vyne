@@ -32,9 +32,11 @@ as the client has no width table. Unknown kinds draw as `[kind]`.
 
 ## Limits of what is built
 
-No focus, keys, models or events yet; every surface's owner is `user`. A render runs in
-the command that opens or sets state. The terminal paths are tested against a real
-server; the window and Kitty output have not been seen in a real window or terminal.
+A render runs in the command that opens or sets state, and an event's command runs as a
+command, not beside typing. The terminal paths are tested against a real server; the window
+and Kitty output have not been seen in a real window or terminal. Not built: mouse clicks on
+rows, controls, status items and `above` rows, a right-click context menu, `Popup::surface`,
+`decorate-hover!`, decorations that move with edits, and images (M12).
 
 ## Lists, trees and keys (U5)
 
