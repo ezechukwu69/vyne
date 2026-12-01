@@ -267,15 +267,15 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 | M7 | Processes and compilation mode | M | M2 |
 | M27 | Basic Git: change indicators | M | M2, M7, M24 |
 | M8 | Package manager | M | M2, M7 |
-| M10 | External commands and AI agents | L | M2, M7 |
 | M12 | Images and embedded browser | L | M2, M24 |
 | M13 | Terminal UI | L | M2, M24 |
-| M17 | Project search and replace | L | M2, M4, M7, M19 |
+| M17 | Project search and replace | L | M2, M4, M7, M8, M19 |
 | M20 | Plugin user interface | XL | M2, M14, M18 |
 | M28 | Built-in interface on the UI framework | L | M3, M18, M20 |
 | M30 | Process monitor | M | M7, M20 |
-| M22 | Embedded terminal | L | M2, M7, M24 |
+| M22 | Embedded terminal | L | M2, M7, M12, M24 |
 | M23 | Remote files over SSH | XL | M2, M3, M7 |
+| M10 | External commands and AI agents | L | M2, M7 |
 | M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
 
 **Order:** the table and the sections below list the milestones in the order they are to
@@ -286,11 +286,14 @@ allow, work can overlap: M3, M4 and M7 need only M2.
 [M26](#m26--feature-packages) comes last, after every other milestone. M6, M9, M11, M15,
 M16 and M21 are its parts: they were milestones of their own until the owner decided on
 2026-11-29 that features which can be packages are built last, as packages. Basic Git is
-not among them ([M27](#m27--basic-git)). Neither is Evil, once part of M6, which the owner
-decided on 2026-11-30 to have built straight after M5, as [M29](#m29--evil-keybindings),
-and turned into a package with M8. Where another milestone mentions something that is a
-part's, such as version control status in a project's commands, it arrives with the
-package.
+not among them ([M27](#m27--basic-git)). Neither is Evil, once part of M6, which the
+owner decided on 2026-11-30 to have built straight after M5, as
+[M29](#m29--evil-keybindings), and turned into a package with M8. Nor is project search
+and replace ([M17](#m17--project-search-and-replace)), which the owner decided on
+2026-12-01 to have as a package that comes with Vyne, built in its own place. The same
+day they put [M10](#m10--external-commands-and-ai-agents) after every milestone but M26.
+Where another milestone mentions something that is a part's, such as version control
+status in a project's commands, it arrives with the package.
 
 **Tracking:** these tasks are also shown in a GitHub project, which
 [a script fills from this file](docs/features/tracking.md) (asked for by the owner on
@@ -1535,32 +1538,6 @@ earlier than is comfortable.
 **Done when:** a lockfile reproduces the same setup on a clean machine, and a broken
 package can be disabled from a safe start mode.
 
-### M10 — External commands and AI agents
-
-**Goal:** let outside programs and agents drive the server safely.
-
-**Risk:** running commands or Scheme amounts to shell access. Permissions limit
-cooperating clients; they are not a sandbox against other processes run by the same
-operating system user.
-
-- [ ] Documented command API over the protocol, with discovery and typed arguments
-- [ ] `vyne-cli` evaluation and command invocation for outside callers
-- [ ] Per-client permissions: read, edit, run processes, evaluate Scheme
-- [ ] Authentication, audit log, rate limits
-- [ ] Agent edits are attributed, reviewable and undoable as a unit
-- [ ] Optional MCP adapter
-- [x] A way for AI agents to find every feature of the editor, to configure it and build
-      packages for it (asked for by the owner on 2026-11-29) (done: [`vyne api` and its
-      guide](docs/site/agents.md) list the functions, commands, settings, faces, modes
-      and hooks Vyne comes with, with examples and what functions return, as text or
-      JSON; not what the user or a package defines)
-
-Until M10 the socket supports only Vyne's own clients. From M10, outside callers
-default to read-only.
-
-**Done when:** an external process can edit a buffer while the user types in it,
-without lost edits, and cannot exceed its granted permissions through the API.
-
 ### M12 — Images and embedded browser
 
 **Goal:** view images and web pages inside editor windows.
@@ -1571,11 +1548,24 @@ must also keep the keys it needs while the web view has focus.
 
 - [ ] Image viewing (lower risk, ship first; can be pulled forward)
 - [ ] Embedded browser
+- [ ] Two-way communication between the browser and Scheme: Scheme controls the browser
+      and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
+      browsing only, as pages are not a way to build plugin interface (section 1.8), and
+      what a page sends is untrusted, reaching only the handlers Scheme declares
+- [ ] Opening links: a right click, a left click or Enter on any link, in a buffer or a
+      web page, asks whether to open it in the embedded or the external browser, and
+      opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
+      which a Mac hands to the window as a right click). Proposed: left click and Enter
+      ask in read-only buffers and web pages, and right click asks everywhere; where text
+      is typed, left click still places the cursor and Enter still breaks the line, so
+      `C-c RET` (`gx` with Evil) asks there. Links to places in files, such as compiler
+      messages, keep going to them
 
 The webview lives in the GUI client; the server only tracks its logical state.
 
 **Done when:** images display in a window; the browser works on macOS inside a
-window split with its platform limits documented.
+window split with its platform limits documented; Scheme can drive a page and is told what
+happens in it; choosing a link opens it in the browser chosen.
 
 ### M13 — Terminal UI
 
@@ -1590,6 +1580,9 @@ bindings and rich views will not work everywhere.
 - [ ] Color depth detection and theme fallbacks
 - [ ] Text rendering or clear fallbacks for diffs, images and the browser
 - [ ] Documented key alternatives where a terminal cannot report a binding
+- [ ] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on
+      2026-12-01). Proposed: Escape, which a terminal also sends before a key held with
+      Meta, is taken alone after a short wait, so that Evil leaves insert state at once
 
 **Done when:** Vyne can edit its own source from a terminal; a GUI and a terminal
 client attached to one server stay consistent; unsupported views say so instead of
@@ -1600,13 +1593,30 @@ failing. Running it over SSH on the server's machine uses the same local socket.
 **Goal:** search a whole project with live results, and edit the matches in one buffer
 to change the files, as with `consult-grep`, export and grep edit mode in Emacs.
 
+Vyne itself gets only the primitives this needs, in Rust behind Scheme functions. Every
+feature is in a package written in Scheme that comes with Vyne and is loaded unless
+`packages.lock` turns it off, as Evil is (asked for by the owner on 2026-12-01).
+
 **Risk:** writing edited results back can corrupt files, especially if they changed
 after the search, are open with unsaved edits, or a replacement touches many of them.
 
-- [ ] Live search in the command menu (M2): results update as you type, run on
-      workers and are cancelled when the input changes
+#### Built into Vyne: primitives any package can use
+
+- [ ] Project search on workers, started and cancelled from Scheme, with matches handed
+      over as they are found
 - [ ] Regular expressions and literal text, case options, file filters; ignore files
       are respected; unsaved buffer contents are searched
+- [ ] Multibuffer drawing: stretches of several files' text in one buffer, under headers
+      that cannot be edited, highlighted, with each line's file and place known
+- [ ] The lines that open the functions, types and blocks around a line, from its
+      tree-sitter tree (M4)
+- [ ] Changing lines in many files as versioned transactions with one undo, which skips
+      and reports lines that changed since they were read
+
+#### The package, loaded by default
+
+- [ ] Live search in the command menu (M2): results update as you type, run on
+      workers and are cancelled when the input changes
 - [ ] Preview of the selected match, jump to it, next and previous match
 - [ ] Export the results to a persistent results buffer that can be refreshed
 - [ ] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
@@ -1631,7 +1641,8 @@ starts.
 **Done when:** a search of a large repository stays responsive while typing; the results
 show each file's name over its matches in their context; edits made in the results buffer
 reach exactly the intended lines; a file changed after the search is never overwritten;
-the whole replacement can be undone.
+the whole replacement can be undone; with the package turned off, Vyne starts and Scheme
+can still call the primitives.
 
 ### M20 — Plugin user interface
 
@@ -1769,6 +1780,11 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       programs ask for
 - [ ] A program in the terminal cannot run editor commands or read the clipboard
       without permission
+- [ ] Ports opened from a terminal: when a program in it starts listening on a port, ask
+      whether to open it in the embedded browser, in the external browser or not at all
+      (asked for by the owner on 2026-12-01, who wrote "terminal" for the two places,
+      read here as browser). Proposed: the question takes none of the keys being typed
+      into the terminal, and is asked once for each port
 - [ ] The terminal client (M13) shows terminal windows
 - [ ] Optional: list and attach to the sessions of an installed Rex
 - [ ] Interface designed from the design scheme and shown to the owner first, as the
@@ -1811,6 +1827,35 @@ destroy a file; credentials must not leak; some features expect a local filesyst
 **Done when:** a file behind a jump host can be edited and saved; losing the network
 during a save damages no file and loses no text; an unreachable host never delays
 typing.
+
+### M10 — External commands and AI agents
+
+**Goal:** let outside programs and agents drive the server safely.
+
+The owner put this late in the order on 2026-12-01, as it matters less than the
+milestones before it.
+
+**Risk:** running commands or Scheme amounts to shell access. Permissions limit
+cooperating clients; they are not a sandbox against other processes run by the same
+operating system user.
+
+- [ ] Documented command API over the protocol, with discovery and typed arguments
+- [ ] `vyne-cli` evaluation and command invocation for outside callers
+- [ ] Per-client permissions: read, edit, run processes, evaluate Scheme
+- [ ] Authentication, audit log, rate limits
+- [ ] Agent edits are attributed, reviewable and undoable as a unit
+- [ ] Optional MCP adapter
+- [x] A way for AI agents to find every feature of the editor, to configure it and build
+      packages for it (asked for by the owner on 2026-11-29) (done: [`vyne api` and its
+      guide](docs/site/agents.md) list the functions, commands, settings, faces, modes
+      and hooks Vyne comes with, with examples and what functions return, as text or
+      JSON; not what the user or a package defines)
+
+Until M10 the socket supports only Vyne's own clients. From M10, outside callers
+default to read-only.
+
+**Done when:** an external process can edit a buffer while the user types in it,
+without lost edits, and cannot exceed its granted permissions through the API.
 
 ### M26 — Feature packages
 
