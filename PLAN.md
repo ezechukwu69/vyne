@@ -824,7 +824,9 @@ terminal client, and a bad configuration can leave the editor unusable.
 - [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
       features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
       scaling at runtime, listing installed fonts (all done in the window but a font
-      family and size for each face; a face can have [a weight](docs/site/themes.md#weights),
+      family and size for each face, which waits for the owner: a size other than the
+      editor's breaks the grid of cells that columns, cursors and wrapping count in, and
+      a family needs the wire's `Face` to carry it, which every client reads; a face can have [a weight](docs/site/themes.md#weights),
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
@@ -918,7 +920,8 @@ terminal client, and a bad configuration can leave the editor unusable.
       windows, and the width and colour of
       dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
       which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts)
+      or the message area, which changes how many lines the server counts, and so is
+      left to its own change to the protocol)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its
@@ -938,8 +941,10 @@ terminal client, and a bad configuration can leave the editor unusable.
       init file is reported, and `VYNE_NO_INIT` skips it; the window names a font or a
       theme there is none of, and draws with another, as checked on 2026-11-29 in a
       drawn image)
-- [ ] A documented terminal behaviour for each setting (a terminal chooses its own
-      font)
+- [x] A documented terminal behaviour for each setting (a terminal chooses its own
+      font) (done 2026-12-01: [every setting](docs/site/terminal.md#settings) is used,
+      ignored or not drawn there; read from what the terminal client draws, not tried in
+      each terminal)
 - [x] The margin beside the text, with its marks and line numbers, as wide as a setting
       says, and wider where what is set would not fit them (asked for by the owner on
       2026-11-30) (done 2026-11-30: the setting margin-width; seen in a window at 0,
