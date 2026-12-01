@@ -1883,7 +1883,11 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
       them before the view that names them. Owners are all `user` until U6; the render
       scheduler of `beside.rs` is not generalised yet: U3 renders in the command that
       asks, and handlers beside typing come with U5)
-- [ ] U3 Scheme: `define-component`, `ui-open!` and the first elements
+- [x] U3 Scheme: `define-component`, `ui-open!` and the first elements (`ui.scm`:
+      `ui-open!`, `ui-close!`, `ui-set-state!`, `ui-update!`, `ui-state`, `text`, `column`,
+      `row`, `spacer`, `separator`, `canvas` with its `canvas-*` items. The bordered box is
+      `framed`, because `box` is Steel's own and cannot be redefined; its kind on the wire
+      is still `box`. A render runs in the command that opens or sets, not beside typing)
 - [ ] U4 Client layout, painted in the GUI and the terminal
 - [ ] U5 Models with list and tree, navigation, focus, events
 - [ ] U6 Owner cleanup on unload, errors and engine rebuild (slice 1)

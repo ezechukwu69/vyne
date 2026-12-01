@@ -21,6 +21,7 @@ use vyne_core::{
     line_found, reindented, text_around, word_motion,
 };
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
+use vyne_core::ui::UiAction;
 use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
 use vyne_syntax::Tree;
 
@@ -1664,6 +1665,36 @@ impl Context {
 
     pub(crate) fn set_segment(self, name: String, text: String) -> Result<(), String> {
         self.act(Action::SetSegment { name, text })
+    }
+
+    pub(crate) fn ui_open(
+        self,
+        name: String,
+        component: String,
+        state: SteelVal,
+        tree: SteelVal,
+    ) -> Result<(), String> {
+        let (state, tree) = (crate::ui::data(&state)?, crate::ui::tree(&tree)?);
+        self.act(Action::Ui(UiAction::Open {
+            name,
+            component,
+            state,
+            tree,
+        }))
+    }
+
+    pub(crate) fn ui_update(
+        self,
+        name: String,
+        state: SteelVal,
+        tree: SteelVal,
+    ) -> Result<(), String> {
+        let (state, tree) = (crate::ui::data(&state)?, crate::ui::tree(&tree)?);
+        self.act(Action::Ui(UiAction::Update { name, state, tree }))
+    }
+
+    pub(crate) fn ui_close(self, name: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Close { name }))
     }
 
     pub(crate) fn set_read_only(self, on: bool) -> Result<(), String> {

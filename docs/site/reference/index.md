@@ -30,5 +30,6 @@
 - [syntax](syntax.md)
 - [tabs](tabs.md)
 - [tasks](tasks.md)
+- [ui](ui.md)
 - [windows](windows.md)
 - [workspaces](workspaces.md)

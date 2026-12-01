@@ -4562,6 +4562,48 @@ Example:
 (%typed-command "undo")
 ```
 
+## `%ui-close!`
+
+```scheme
+(%ui-close! cx name)
+```
+
+End the surface of a name, once the command ends. Its buffer is closed by ui-close!.
+
+Example:
+
+```scheme
+(%ui-close! cx "panel")
+```
+
+## `%ui-open!`
+
+```scheme
+(%ui-open! cx name component state tree)
+```
+
+Open the surface of a name, held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.
+
+Example:
+
+```scheme
+(%ui-open! cx "panel" "panel" (hash) (text "hi"))
+```
+
+## `%ui-update!`
+
+```scheme
+(%ui-update! cx name state tree)
+```
+
+Give the open surface of a name a new state and the tree made of it, once the command ends.
+
+Example:
+
+```scheme
+(%ui-update! cx "panel" (hash) (text "hi"))
+```
+
 ## `%unmarked`
 
 ```scheme

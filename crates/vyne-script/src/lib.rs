@@ -18,6 +18,7 @@ mod sources;
 mod style;
 mod syntax;
 mod tasks;
+mod ui;
 
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};

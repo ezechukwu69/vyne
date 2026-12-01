@@ -625,6 +625,15 @@ helpers! {
     Context::set_segment => "set-segment!", "status", "cx name text",
         "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
+    Context::ui_open => "%ui-open!", "internal", "cx name component state tree",
+        "Open the surface of a name, held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.",
+        "(%ui-open! cx \"panel\" \"panel\" (hash) (text \"hi\"))";
+    Context::ui_update => "%ui-update!", "internal", "cx name state tree",
+        "Give the open surface of a name a new state and the tree made of it, once the command ends.",
+        "(%ui-update! cx \"panel\" (hash) (text \"hi\"))";
+    Context::ui_close => "%ui-close!", "internal", "cx name",
+        "End the surface of a name, once the command ends. Its buffer is closed by ui-close!.",
+        "(%ui-close! cx \"panel\")";
     Context::set_read_only => "set-buffer-read-only!", "buffers", "cx on",
         "Stop the user typing in the command's buffer, or let them, after the command ends and before any text it sets with set-buffer-text!. *messages* and prompts cannot be changed so.",
         "(set-buffer-read-only! cx #f)";

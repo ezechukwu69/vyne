@@ -1,0 +1,69 @@
+//! Plugin surfaces: a component defined in Scheme, opened from a command, drawn again
+//! when its state is set, and gone with its buffer.
+
+mod common;
+
+use common::*;
+use vyne_core::ui::UiData;
+
+const CLOCK: &str = r#"
+(define-component "clock"
+  (lambda (state)
+    (column (list 'gap 1)
+      (text (string-append "It is " (hash-ref state 'time)) 'face 'ui-heading)
+      (row (text "a") (spacer 2) (text "b"))
+      (framed (list 'title "Load" 'border 'rounded) (separator))
+      (canvas (list 'bounds (list 0 0 100 10) 'label "Load" 'rows 4)
+        (canvas-axes 'ui-border 4 2)
+        (canvas-line 'ui-progress 0 2 50 8 100 4))))
+  #f
+  (hash 'time "noon"))
+"#;
+
+#[test]
+fn a_component_opens_as_a_surface_in_a_buffer_of_no_text_and_follows_its_state() {
+    let mut s = Server::new();
+    s.eval(CLOCK).unwrap();
+    s.command("open-clock", "C-c 1", r#"(ui-open! cx "clock" "*clock*")"#);
+    s.command(
+        "later",
+        "C-c 2",
+        r#"(ui-set-state! cx "*clock*" (hash 'time "one"))"#,
+    );
+    s.command("away", "C-c 3", r#"(ui-close! cx "*clock*")"#);
+    s.run("C-c 1");
+    let surface = s.editor.surfaces().by_name("*clock*").expect("it is open");
+    assert_eq!(surface.tree.kind, "column");
+    assert_eq!(surface.tree.children.len(), 4);
+    assert_eq!(
+        surface.state,
+        UiData::Map(vec![("time".into(), UiData::Text("noon".into()))])
+    );
+    let (id, first) = (surface.id, surface.revision);
+    // The window shows the buffer that holds it.
+    let held = s.editor.surface_of(surface.buffer).map(|held| held.id);
+    assert_eq!(held, Some(id));
+    let state = s.editor.session(A).unwrap();
+    assert_eq!(state.window().buffer, surface.buffer);
+
+    s.run("C-c 2");
+    let surface = s.editor.surfaces().get(id).unwrap();
+    assert!(surface.revision > first);
+    let Some(UiData::Text(words)) = surface.tree.children[0].attributes.get("text") else {
+        panic!("text")
+    };
+    assert_eq!(words, "It is one");
+
+    s.run("C-c 3");
+    assert!(s.editor.surfaces().by_name("*clock*").is_none());
+}
+
+#[test]
+fn what_a_component_makes_wrongly_is_refused_with_its_reason() {
+    let mut s = Server::new();
+    s.eval(r#"(define-component "bad" (lambda (state) "not a tree") #f (hash))"#)
+        .unwrap();
+    s.command("open-bad", "C-c 4", r#"(ui-open! cx "bad" "*bad*")"#);
+    s.run("C-c 4");
+    assert!(s.editor.surfaces().by_name("*bad*").is_none());
+}
