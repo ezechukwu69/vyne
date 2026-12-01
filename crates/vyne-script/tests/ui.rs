@@ -221,3 +221,56 @@ fn marks_on_text_and_clickable_status_items_belong_to_their_owner() {
     s.run("C-c 2");
     assert_eq!(s.editor.decorations(buffer).len(), 2);
 }
+
+const FORM: &str = r#"
+(define-component "form"
+  (lambda (state)
+    (column
+      (ui-button "Go")
+      (ui-toggle "Hidden" (hash-ref state 'hidden))
+      (ui-field "Name" (hash-ref state 'name))
+      (ui-choice "Sort" (list "a" "b" "c") (hash-ref state 'sort))
+      (ui-selection "Pick" (list "x" "y") (list 1))
+      (ui-grid 2 (text "1") (text "2") (text "3"))
+      (ui-split 'row 6 (text "left") (text "right"))))
+  (lambda (state event)
+    (define name (ui-event-name event))
+    (define value (ui-event-value event))
+    (cond
+      [(equal? name "toggle") (hash-insert state 'hidden (equal? value "true"))]
+      [(equal? name "input") (hash-insert state 'name value)]
+      [(equal? name "choose") (hash-insert state 'sort (string->number value))]
+      [else (hash-insert state 'last name)]))
+  (hash 'hidden #f 'name "" 'sort 0 'last "none"))
+"#;
+
+#[test]
+fn controls_take_keys_and_tell_the_handler_what_changed() {
+    let mut s = Server::new();
+    s.eval(FORM).unwrap();
+    s.command("open-form", "C-c 1", r#"(ui-open! cx "form" "*form*")"#);
+    s.run("C-c 1");
+    let state = |s: &Server, name: &str| -> UiData {
+        match &s.editor.surfaces().by_name("*form*").unwrap().state {
+            UiData::Map(pairs) => pairs.iter().find(|(key, _)| key == name).unwrap().1.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    // The button has the keyboard first.
+    s.run("RET");
+    assert_eq!(state(&s, "last"), UiData::Text("activate".into()));
+    // The toggle flips, the field takes text, the choice moves.
+    s.run("TAB");
+    s.run("SPC");
+    assert_eq!(state(&s, "hidden"), UiData::Bool(true));
+    s.run("TAB");
+    for key in ["h", "i", "SPC", "s"] {
+        s.run(key);
+    }
+    s.run("DEL");
+    assert_eq!(state(&s, "name"), UiData::Text("hi ".into()));
+    s.run("TAB");
+    s.run("<right>");
+    s.run("<right>");
+    assert_eq!(state(&s, "sort"), UiData::Integer(2));
+}

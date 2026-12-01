@@ -464,6 +464,12 @@ pub struct Shown<'a> {
     pub open: bool,
 }
 
+/// The kinds of element that take keys of their own and hold no rows.
+pub const CONTROLS: [&str; 4] = ["button", "toggle", "field", "choice"];
+
+/// The most bytes of a field's text.
+pub const MAX_FIELD: usize = 4096;
+
 /// What a key press or a click on an element asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
@@ -483,6 +489,10 @@ pub enum Move {
     Sort,
     NextElement,
     PreviousElement,
+    /// A character typed into a field.
+    Type(char),
+    /// A character taken back from a field.
+    Backspace,
 }
 
 /// What an element did that a plugin may want to hear of.
@@ -493,6 +503,9 @@ pub struct Happened {
     pub event: String,
     /// The key of the row, or empty.
     pub key: String,
+    /// What a control says: `true` or `false` for a toggle, the text of a field, the
+    /// number of the option of a choice. Empty for the rest.
+    pub value: String,
 }
 
 /// What `press` did.
@@ -535,6 +548,11 @@ impl Surface {
             {
                 into.push((*id as u64, node.kind.clone(), model.clone()));
             }
+            if CONTROLS.contains(&node.kind.as_str())
+                && let Some(UiData::Integer(id)) = node.attributes.get("id")
+            {
+                into.push((*id as u64, node.kind.clone(), String::new()));
+            }
             node.children.iter().for_each(|child| walk(child, into));
         }
         let mut found = Vec::new();
@@ -549,6 +567,12 @@ impl Surface {
         if !order.iter().any(|(id, ..)| Some(*id) == self.focus) {
             self.focus = order.first().map(|(id, ..)| *id);
         }
+    }
+
+    /// The kind of the element that has the keyboard, if one does.
+    #[must_use]
+    pub fn focused_kind(&self) -> Option<String> {
+        self.focused().map(|(_, kind, _)| kind)
     }
 
     /// The model and kind of the focused element.
@@ -691,6 +715,12 @@ impl Surface {
         let Some((id, kind, model)) = self.focused() else {
             return Pressed::default();
         };
+        if CONTROLS.contains(&kind.as_str()) {
+            return self.control(id, &kind, movement);
+        }
+        if matches!(movement, Move::Type(_) | Move::Backspace) {
+            return Pressed::default();
+        }
         if movement == Move::Sort {
             if kind != "table" {
                 return Pressed::default();
@@ -702,7 +732,7 @@ impl Surface {
             let next = if self.sorts.contains_key(&model) { next } else { (0, false) };
             self.sorts.insert(model.clone(), next);
             self.revision += 1;
-            let happened = Happened { element: id, event: "sort".into(), key: next.0.to_string() };
+            let happened = Happened { element: id, event: "sort".into(), key: next.0.to_string(), value: String::new() };
             return Pressed { taken: true, changed: true, happened: Some(happened) };
         }
         let (cursor, key, count, shown_open) = {
@@ -741,6 +771,7 @@ impl Surface {
                         element: id,
                         event: event.to_owned(),
                         key,
+                        value: String::new(),
                     }),
                 };
             }
@@ -757,6 +788,7 @@ impl Surface {
             element: id,
             event: event.to_owned(),
             key: key.clone(),
+            value: String::new(),
         };
         let opening = (model.clone(), key.clone());
         match movement {
@@ -804,8 +836,103 @@ impl Surface {
             element: id,
             event: event.to_owned(),
             key: key.to_owned(),
+            value: String::new(),
         });
         Pressed { taken: true, changed: true, happened }
+    }
+
+    /// What a key does to a button, toggle, field or choice. A toggle, a choice and a
+    /// field change at once in the stored tree too, so that keys typed faster than the
+    /// plugin answers lose nothing; the plugin's next tree takes the place of that.
+    fn control(&mut self, id: u64, kind: &str, movement: Move) -> Pressed {
+        // A control may carry a key of its own, as the toggles of a selection do.
+        let key = match self.attr(id, "key") {
+            Some(UiData::Text(key)) => key.clone(),
+            _ => String::new(),
+        };
+        let event = |name: &str, value: String| Happened {
+            element: id,
+            event: name.to_owned(),
+            key: key.clone(),
+            value,
+        };
+        let taken = |happened: Happened| Pressed { taken: true, changed: true, happened: Some(happened) };
+        let text = |this: &Self, name: &str| match this.attr(id, name) {
+            Some(UiData::Text(text)) => text.clone(),
+            _ => String::new(),
+        };
+        match (kind, movement) {
+            ("button", Move::Activate | Move::Toggle) => taken(event("activate", String::new())),
+            ("toggle", Move::Activate | Move::Toggle) => {
+                let on = !matches!(self.attr(id, "checked"), Some(UiData::Bool(true)));
+                self.set_attr(id, "checked", UiData::Bool(on));
+                taken(event("toggle", on.to_string()))
+            }
+            ("choice", Move::Next | Move::Previous | Move::Expand | Move::Collapse) => {
+                let count = match self.attr(id, "options") {
+                    Some(UiData::List(options)) => options.len(),
+                    _ => 0,
+                };
+                if count == 0 {
+                    return Pressed { taken: true, ..Pressed::default() };
+                }
+                let at = match self.attr(id, "selected") {
+                    Some(UiData::Integer(n)) => usize::try_from(*n).unwrap_or(0).min(count - 1),
+                    _ => 0,
+                };
+                let forward = matches!(movement, Move::Next | Move::Expand);
+                let to = if forward { (at + 1) % count } else { (at + count - 1) % count };
+                self.set_attr(id, "selected", UiData::Integer(to as i64));
+                taken(event("choose", to.to_string()))
+            }
+            ("field", Move::Type(c)) => {
+                let mut value = text(self, "value");
+                if value.len() + c.len_utf8() > MAX_FIELD {
+                    return Pressed { taken: true, ..Pressed::default() };
+                }
+                value.push(c);
+                self.set_attr(id, "value", UiData::Text(value.clone()));
+                taken(event("input", value))
+            }
+            ("field", Move::Backspace) => {
+                let mut value = text(self, "value");
+                if value.pop().is_none() {
+                    return Pressed { taken: true, ..Pressed::default() };
+                }
+                self.set_attr(id, "value", UiData::Text(value.clone()));
+                taken(event("input", value))
+            }
+            ("field", Move::Activate) => taken(event("submit", text(self, "value"))),
+            _ => Pressed { taken: kind == "field", ..Pressed::default() },
+        }
+    }
+
+    fn find(&self, id: u64) -> Option<&UiNode> {
+        fn find(node: &UiNode, id: u64) -> Option<&UiNode> {
+            if node.attributes.get("id") == Some(&UiData::Integer(id as i64)) {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| find(child, id))
+        }
+        find(&self.tree, id)
+    }
+
+    /// An attribute of the element of this `id`.
+    pub fn attr(&self, id: u64, name: &str) -> Option<&UiData> {
+        self.find(id)?.attributes.get(name)
+    }
+
+    fn set_attr(&mut self, id: u64, name: &str, value: UiData) {
+        fn find(node: &mut UiNode, id: u64) -> Option<&mut UiNode> {
+            if node.attributes.get("id") == Some(&UiData::Integer(id as i64)) {
+                return Some(node);
+            }
+            node.children.iter_mut().find_map(|child| find(child, id))
+        }
+        if let Some(node) = find(&mut self.tree, id) {
+            node.attributes.insert(name.to_owned(), value);
+            self.revision += 1;
+        }
     }
 
     /// How many columns the table of this element has.

@@ -83,3 +83,12 @@ with an action carries `Segment::action` and a `label`; a click is `Request::Ui`
 `UiTarget::Segment`, which runs `status-item-run`. `status-items` and `context-menu` use the
 completion interface, so nothing needs the mouse. Checked in tests only: no client sends the
 segment click yet, and clients write an `above` row after the line's text.
+
+## Controls and layouts (U9)
+
+`ui-button`, `ui-toggle`, `ui-field` and `ui-choice` take keys in Rust
+(`Surface::control`), tell the handler `activate`, `toggle`, `input`/`submit` and `choose`
+with the value in `ui-event-value`, and are drawn as one line of text (`Paint::Control`,
+the focused one reversed). `ui-selection` is a column of toggles. `ui-grid`, `ui-stack`,
+`ui-scroll` and `ui-split` are laid out in `vyne_client::surface`, once for both clients.
+Checked in tests only: nothing was typed in a real window or terminal.

@@ -718,6 +718,7 @@ mod tests {
             text: text.to_owned(),
             face: "diagnostic-error".to_owned(),
             below,
+            above: false,
             within: None,
         };
         shown.notes = vec![
@@ -742,6 +743,7 @@ mod tests {
             text: format!("end {text}"),
             face: "inlay-hint".to_owned(),
             below: false,
+            above: false,
             within: Some(Within {
                 column,
                 text: text.to_owned(),

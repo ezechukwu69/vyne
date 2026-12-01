@@ -47,6 +47,9 @@ pub enum Paint {
     Canvas(Result<Box<Canvas>, String>),
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
+    /// A button, toggle, field or choice, written out; the one with the keyboard is
+    /// drawn as chosen, which a renderer knows from the surface's `focus`.
+    Control { element: u64, text: String },
     Rows {
         element: u64,
         label: String,
@@ -108,6 +111,38 @@ pub fn header(columns: &[String], page: &ModelPage, widths: &[usize]) -> String 
         .collect();
     let named: Vec<&str> = named.iter().map(String::as_str).collect();
     line(&named, widths)
+}
+
+/// What a control reads, from its kind and attributes.
+fn control_text(node: &Node) -> String {
+    let label = text_of(node, "label").unwrap_or_default();
+    match node.kind.as_str() {
+        "button" => format!("[ {label} ]"),
+        "toggle" => {
+            let mark = if node.attributes.get("checked") == Some(&Value::Bool(true)) { 'x' } else { ' ' };
+            format!("[{mark}] {label}")
+        }
+        "field" => {
+            let room = number(node, "width", 20).max(1) as usize;
+            let value = text_of(node, "value").unwrap_or_default();
+            // The end is what is being typed.
+            let skip = value.chars().count().saturating_sub(room);
+            let shown: String = value.chars().skip(skip).collect();
+            format!("{label}: [{shown:<room$}]")
+        }
+        _ => {
+            let options = match node.attributes.get("options") {
+                Some(Value::List(options)) => options.as_slice(),
+                _ => &[],
+            };
+            let at = usize::try_from(number(node, "selected", 0)).unwrap_or(0);
+            let chosen = match options.get(at) {
+                Some(Value::Text(text)) => text.as_str(),
+                _ => "",
+            };
+            format!("{label}: ‹ {chosen} ›")
+        }
+    }
 }
 
 /// The text of a progress bar `width` wide, with its percentage written out too.
@@ -215,7 +250,7 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree" | "table" | "progress")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -243,6 +278,37 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         // One more than a list: the line of column names.
         "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
         "progress" => (0, 1),
+        "button" | "toggle" | "field" | "choice" => (measure(&control_text(node)) as u32, 1),
+        "grid" => {
+            let columns = number(node, "columns", 1).max(1) as usize;
+            let gap = number(node, "gap", 0);
+            let children: Vec<&Node> = nodes(node).collect();
+            let cell = across / columns as u32;
+            let height: u32 = children
+                .chunks(columns)
+                .map(|row| row.iter().map(|child| natural(child, cell, true, measure).1).max().unwrap_or(0))
+                .sum();
+            let rows = children.chunks(columns).count() as u32;
+            (0, height + gap * rows.saturating_sub(1))
+        }
+        "stack" => {
+            let shown = number(node, "shown", 0) as usize;
+            nodes(node).nth(shown).map_or((0, 0), |child| natural(child, across, in_row, measure))
+        }
+        "scroll" => (0, number(node, "rows", LIST_ROWS).max(1)),
+        "split" => {
+            let (first, second) = {
+                let mut both = nodes(node);
+                (both.next(), both.next())
+            };
+            let size = |child: Option<&Node>| child.map_or((0, 0), |child| natural(child, across, false, measure));
+            let (a, b) = (size(first), size(second));
+            if text_of(node, "direction") == Some("column") {
+                (0, number(node, "divide", a.1) + 1 + b.1)
+            } else {
+                (0, a.1.max(b.1))
+            }
+        }
         "column" => stacked(node, across, false, measure),
         "row" => stacked(node, across, true, measure),
         "box" => {
@@ -314,6 +380,68 @@ fn place(
                 _ => Vec::new(),
             },
         }),
+        "button" | "toggle" | "field" | "choice" => put(Paint::Control {
+            element: u64::from(number(node, "id", 0)),
+            text: control_text(node),
+        }),
+        "grid" => {
+            let columns = number(node, "columns", 1).max(1) as usize;
+            let gap = number(node, "gap", 0);
+            let cell = width.saturating_sub(gap * (columns as u32 - 1)) / columns as u32;
+            let children: Vec<&Node> = nodes(node).collect();
+            let mut at = y;
+            for row in children.chunks(columns) {
+                let sizes: Vec<(u32, u32)> =
+                    row.iter().map(|child| natural(child, cell, true, measure)).collect();
+                let tall = sizes.iter().map(|size| size.1).max().unwrap_or(0);
+                for (n, (child, &(w, _))) in row.iter().zip(&sizes).enumerate() {
+                    let w = if fills(child) { cell } else { w.min(cell) };
+                    place(child, (x + n as u32 * (cell + gap), at, w, tall), measure, out);
+                }
+                at += tall + gap;
+            }
+        }
+        "stack" => {
+            let shown = number(node, "shown", 0) as usize;
+            if let Some(child) = nodes(node).nth(shown) {
+                place(child, (x, y, width, height), measure, out);
+            }
+        }
+        "scroll" => {
+            let top = number(node, "top", 0);
+            let Some(child) = nodes(node).next() else { return };
+            let (_, tall) = natural(child, width, false, measure);
+            let mut inside = Vec::new();
+            place(child, (0, 0, width, tall), measure, &mut inside);
+            // Whole boxes only: one that is cut by the edge is left out.
+            out.extend(inside.into_iter().filter_map(|mut one| {
+                (one.y >= top && one.y + one.height <= top + height).then(|| {
+                    one.x += x;
+                    one.y = one.y - top + y;
+                    one
+                })
+            }));
+        }
+        "split" => {
+            let (first, second) = {
+                let mut both = nodes(node);
+                (both.next(), both.next())
+            };
+            let across_rows = text_of(node, "direction") != Some("column");
+            let divide = number(node, "divide", if across_rows { width / 2 } else { height / 2 });
+            let (Some(first), Some(second)) = (first, second) else { return };
+            if across_rows {
+                let left = divide.min(width.saturating_sub(2));
+                place(first, (x, y, left, height), measure, out);
+                out.push(Placed { x: x + left, y, width: 1, height, paint: Paint::Rule { across: false } });
+                place(second, (x + left + 1, y, width - left - 1, height), measure, out);
+            } else {
+                let top = divide.min(height.saturating_sub(2));
+                place(first, (x, y, width, top), measure, out);
+                out.push(Placed { x, y: y + top, width, height: 1, paint: Paint::Rule { across: true } });
+                place(second, (x, y + top + 1, width, height - top - 1), measure, out);
+            }
+        }
         "progress" => {
             let done = match node.attributes.get("done") {
                 Some(Value::Integer(done)) => Some(*done),
@@ -427,12 +555,12 @@ mod tests {
 
     use super::*;
 
-    fn count(text: &str) -> usize {
+    pub(super) fn count(text: &str) -> usize {
         // Two cells for what a terminal would draw wide.
         text.chars().map(|c| if c as u32 > 0x2e80 { 2 } else { 1 }).sum()
     }
 
-    fn node(kind: &str, attributes: &[(&str, Value)], children: Vec<Node>) -> Node {
+    pub(super) fn node(kind: &str, attributes: &[(&str, Value)], children: Vec<Node>) -> Node {
         Node {
             kind: kind.into(),
             version: 1,
@@ -444,11 +572,11 @@ mod tests {
         }
     }
 
-    fn text(words: &str) -> Node {
+    pub(super) fn text(words: &str) -> Node {
         node("text", &[("text", Value::Text(words.into()))], vec![])
     }
 
-    fn at(placed: &[Placed], words: &str) -> (u32, u32, u32, u32) {
+    pub(super) fn at(placed: &[Placed], words: &str) -> (u32, u32, u32, u32) {
         let found = placed.iter().find(|p| {
             matches!(&p.paint, Paint::Text(spans) if spans.iter().any(|s| s.text == words))
         });
@@ -575,6 +703,7 @@ mod tests {
 
 #[cfg(test)]
 mod table_tests {
+    use super::tests::{at, count, node, text};
     use super::*;
 
     #[test]
@@ -584,5 +713,37 @@ mod table_tests {
         let columns = vec!["Name".to_owned(), "CPU".to_owned()];
         assert_eq!(widths(&columns, &[], 13), vec![6, 5]);
         assert_eq!(line(&["vyne", "12"], &[6, 5]), "vyne    12   ");
+    }
+
+    #[test]
+    fn controls_read_out_a_grid_goes_in_rows_and_a_split_has_a_rule() {
+        let control = |kind: &str, extra: &[(&str, Value)]| {
+            let mut all = vec![("label", Value::Text("Name".into())), ("id", Value::Integer(4))];
+            all.extend_from_slice(extra);
+            node(kind, &all, vec![])
+        };
+        let tree = node(
+            "column",
+            &[],
+            vec![
+                control("toggle", &[("checked", Value::Bool(true))]),
+                control("field", &[("value", Value::Text("ab".into())), ("width", Value::Integer(4))]),
+                node("grid", &[("columns", Value::Integer(2))], vec![text("1"), text("2"), text("3")]),
+                node("split", &[("divide", Value::Integer(3))], vec![text("l"), text("r")]),
+            ],
+        );
+        let placed = layout(&tree, 20, 10, count);
+        let controls: Vec<&str> = placed
+            .iter()
+            .filter_map(|p| match &p.paint {
+                Paint::Control { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(controls, ["[x] Name", "Name: [ab  ]"]);
+        // The grid's second row starts under the first; the split has a rule at 3.
+        assert_eq!(at(&placed, "3"), (0, 3, 1, 1));
+        assert_eq!(at(&placed, "r"), (4, 4, 16, 1));
+        assert!(placed.iter().any(|p| p.paint == Paint::Rule { across: false } && p.x == 3));
     }
 }

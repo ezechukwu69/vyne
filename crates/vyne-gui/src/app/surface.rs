@@ -83,6 +83,23 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
+        Paint::Control { element, text } => {
+            let focused = shown.focus == Some(element);
+            let look = palette.look(Some("ui-button"));
+            spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_color(rgb(look.foreground))
+                .when(focused, |control| {
+                    control
+                        .bg(rgb(palette.either_background("ui-selected", "selection")))
+                        .font_weight(FontWeight::BOLD)
+                })
+                .child(SharedString::from(text))
+                .into_any_element()
+        }
         Paint::Rows { element, label: _, columns } => {
             let Some(page) = shown.pages.iter().find(|page| page.element == element) else {
                 return div().into_any_element();

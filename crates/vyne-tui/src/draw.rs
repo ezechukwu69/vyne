@@ -665,6 +665,14 @@ impl Painter<'_> {
                     self.grid = grid;
                     self.images.extend(image);
                 }
+                Paint::Control { element, text } => {
+                    let mut style = self.style(&["ui-button"]);
+                    if surface.focus == Some(element) {
+                        style.reverse = true;
+                        style.bold = true;
+                    }
+                    self.grid.put(x, y, &shortened(&text, w), style, 0, x + w);
+                }
                 Paint::Rows { element, label: _, columns } => {
                     let focused = surface.focus == Some(element);
                     if let Some(page) = surface.pages.iter().find(|page| page.element == element) {

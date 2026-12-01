@@ -143,7 +143,7 @@ impl Editor {
             else {
                 continue;
             };
-            let happened = Happened { element: 0, event, key: String::new() };
+            let happened = Happened { element: 0, event, key: String::new(), value: String::new() };
             self.surface_happened(session, id, happened, effects);
         }
     }
@@ -182,7 +182,12 @@ impl Editor {
             return false;
         };
         let plain = !key.control && !key.meta;
+        let typing = self.surfaces.get(id).and_then(Surface::focused_kind).as_deref() == Some("field");
         let movement = match key {
+            // A field takes what is typed, so that no key that means more elsewhere
+            // is lost to it but the plain ones.
+            Key { code: KeyCode::Char(c), .. } if typing && plain => Move::Type(c),
+            Key { code: KeyCode::Backspace, .. } if typing => Move::Backspace,
             Key { code: KeyCode::Tab, control: false, meta: false } => Move::NextElement,
             Key { code: KeyCode::Tab, control: false, meta: true } => Move::PreviousElement,
             Key { code: KeyCode::Down, .. } => Move::Next,
@@ -260,7 +265,7 @@ impl Editor {
             surface.name.clone(),
             happened.key,
             happened.event.clone(),
-            String::new(),
+            happened.value,
         ];
         match named {
             Some(command) => self.run(session, &command, Asked::About(&told), effects),

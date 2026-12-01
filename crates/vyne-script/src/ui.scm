@@ -405,6 +405,100 @@
         (hash-insert %ui-tasks surface (cons id (or (hash-try-get %ui-tasks surface) (list)))))
   id)
 
+;;; Controls: elements that take keys of their own. Each has a label, which is read out
+;;; when it takes the keyboard (TAB and M-TAB move between them), and gives the
+;;; component's handler an event; the value is ui-event-value.
+
+(%document! "ui-button"
+            "ui"
+            "label . options"
+            "Make a button, drawn [ label ]. RET or SPC on it gives the handler the event activate, or runs the command that 'on-activate names."
+            "(ui-button \"Refresh\" 'on-activate \"refresh-procs\")")
+
+(define (ui-button label . options)
+  (%ui-node "button" (append (list (list "label" label)) (%ui-options options)) (list)))
+
+(%document! "ui-toggle"
+            "ui"
+            "label checked . options"
+            "Make a switch, drawn [x] or [ ] before its label. RET or SPC flips it at once and gives the handler the event toggle, whose ui-event-value is \"true\" or \"false\"; the handler keeps it in the state it renders from. 'key names what ui-event-key says, for telling several apart."
+            "(ui-toggle \"Show hidden\" #f)")
+
+(define (ui-toggle label checked . options)
+  (%ui-node "toggle" (append (list (list "label" label) (list "checked" checked)) (%ui-options options)) (list)))
+
+(%document! "ui-field"
+            "ui"
+            "label value . options"
+            "Make a line of text to type in, drawn label: [value]. Typing, DEL and C-n or TAB away are taken while it has the keyboard; each change gives the handler the event input, whose ui-event-value is all the text, and RET gives submit. 'width is how many columns it shows, 20 if not given. The text stays text: it is not a buffer, so it has no undo, search or selection (use a buffer for more than a line), and it holds at most 4,096 bytes."
+            "(ui-field \"Filter\" \"\" 'width 24)")
+
+(define (ui-field label value . options)
+  (%ui-node "field" (append (list (list "label" label) (list "value" value)) (%ui-options options)) (list)))
+
+(%document! "ui-choice"
+            "ui"
+            "label options selected . options"
+            "Make a choice of one among a list of texts, drawn label: ‹ option ›. The arrows and C-n and C-p move it, and the handler is given the event choose, whose ui-event-value is the number of the option from zero. selected is the number now chosen."
+            "(ui-choice \"Sort by\" (list \"name\" \"cpu\") 0)")
+
+(define (ui-choice label choices selected . options)
+  (%ui-node "choice"
+            (append (list (list "label" label) (list "options" choices) (list "selected" selected))
+                    (%ui-options options))
+            (list)))
+
+(%document! "ui-selection"
+            "ui"
+            "label choices selected"
+            "Make a column of toggles, one for each of a list of texts, for choosing several. selected is the list of the numbers that are chosen, from zero. The handler is given the event toggle for each flip, with ui-event-key the number of the option and ui-event-value \"true\" or \"false\". It is made of ui-toggle."
+            "(ui-selection \"Columns\" (list \"name\" \"cpu\") (list 0))")
+
+(define (ui-selection label choices selected)
+  (apply column
+         (cons (text label 'face "ui-heading")
+               (map (lambda (n)
+                      (ui-toggle (list-ref choices n) (and (member n selected) #t)
+                                 'key (number->string n)))
+                    (range 0 (length choices))))))
+
+(%document! "ui-grid"
+            "ui"
+            "columns . elements"
+            "Make an element that puts the elements inside it in rows of this many, each column as wide as the room allows, each row as tall as its tallest. The first argument may instead be a list of options, with 'columns and 'gap."
+            "(ui-grid 2 (text \"a\") (text \"b\") (text \"c\") (text \"d\"))")
+
+(define (ui-grid columns . parts)
+  (define options (if (number? columns) (list 'columns columns) columns))
+  (%ui-node "grid" (%ui-options options) parts))
+
+(%document! "ui-stack"
+            "ui"
+            "shown . elements"
+            "Make an element that shows only one of the elements inside it, the one of this number from zero: a switcher for tabs, not layers."
+            "(ui-stack 1 (text \"first\") (text \"second\"))")
+
+(define (ui-stack shown . parts)
+  (%ui-node "stack" (list (list "shown" shown)) parts))
+
+(%document! "ui-scroll"
+            "ui"
+            "rows top element"
+            "Make a window of this many rows onto an element taller than it, from row top (from zero). Only the parts of it that fit whole are drawn; the component keeps top in its state and changes it on the events of its own keys."
+            "(ui-scroll 5 0 (column (text \"a\") (text \"b\")))")
+
+(define (ui-scroll rows top child)
+  (%ui-node "scroll" (list (list "rows" rows) (list "top" top)) (list child)))
+
+(%document! "ui-split"
+            "ui"
+            "direction divide first second"
+            "Make two elements side by side ('row) or one over the other ('column) with a rule between, the first taking this many columns or rows."
+            "(ui-split 'row 20 (text \"tree\") (text \"detail\"))")
+
+(define (ui-split direction divide first second)
+  (%ui-node "split" (list (list "direction" (%name direction)) (list "divide" divide)) (list first second)))
+
 ;;; Decorations: marks on text that is not changed, with an owner and a key.
 
 (define (%ui-owner) (or %loading-package "user"))
@@ -547,12 +641,12 @@
 (define (ui-event-key event) (list-ref event 1))
 
 (%document! "ui-event-name" "ui" "event"
-            "Return what happened, as text: activate, expand, collapse or toggle. A handler is given no other, since selecting is too frequent."
+            "Return what happened, as text: activate, expand, collapse, toggle, sort, input, submit or choose, or tick for a timer. A handler is given no other, since selecting is too frequent."
             "(ui-event-name event)")
 (define (ui-event-name event) (list-ref event 2))
 
 (%document! "ui-event-value" "ui" "event"
-            "Return the value an event carries, an empty string for those of lists and trees."
+            "Return the value an event carries: the text of a field, \"true\" or \"false\" for a toggle, the number of an option of a choice; an empty string for those of lists and trees."
             "(ui-event-value event)")
 (define (ui-event-value event) (list-ref event 3))
 
