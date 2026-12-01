@@ -21,7 +21,8 @@ XDG_RUNTIME_DIR or the temporary directory.
 Built with the `capture` feature, to check what is drawn without showing a window:
 --capture PNG      Draw to this file, then leave
 --keys KEYS        First press these keys, in GPUI's notation, or click at a place
-                   in pixels: \"ctrl-x b click:200,480\"
+                   in pixels: \"ctrl-x b click:200,480\", or drag from one
+                   place to another: \"drag:450,300:300,300\"
 --size WxH         The window's size in pixels, 900x600 if not given
 --appearance NAME  light or dark, whatever the system's is";
 

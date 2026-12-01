@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AsyncApp, Keystroke, MouseButton, MouseDownEvent, OperatingSystem, Pixels, PlatformInput,
-    Point, WindowHandle, point,
+    AsyncApp, Keystroke, MouseDownEvent, MouseUpEvent, OperatingSystem, PlatformInput,
+    WindowHandle, point,
 };
 
 use super::*;
@@ -12,6 +12,9 @@ use super::*;
 /// What a step that clicks begins with, before the place: `click:200,640`, in pixels
 /// from the window's top left.
 const CLICK: &str = "click:";
+/// What a step that drags begins with, before where from and where to:
+/// `drag:200,300:200,400`.
+const DRAG: &str = "drag:";
 
 fn place_of(place: &str) -> Result<Point<Pixels>, String> {
     let parsed = place.split_once(',').and_then(|(x, y)| {
@@ -82,6 +85,34 @@ async fn take(
                     ..Default::default()
                 };
                 window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            })
+            .map_err(|error| error.to_string())?;
+        } else if let Some(places) = key.strip_prefix(DRAG) {
+            let (from, to) = places
+                .split_once(':')
+                .ok_or_else(|| format!("not a drag: {places:?}"))?;
+            let (from, to) = (place_of(from)?, place_of(to)?);
+            cx.update_window(window.into(), |_, window, cx| {
+                let press = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: from,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+                let held = MouseMoveEvent {
+                    position: to,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseMove(held), cx);
+                let release = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseUp(release), cx);
             })
             .map_err(|error| error.to_string())?;
         } else {

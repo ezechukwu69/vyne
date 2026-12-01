@@ -112,6 +112,40 @@ fn windows_split_share_the_lines_and_take_the_keyboard_in_turn() {
 }
 
 #[test]
+fn a_dragged_division_moves_and_balancing_takes_it_back() {
+    let server = server();
+    let mut a = drawing_splits(&server);
+    a.send(Request::Resize { rows: 21 });
+    a.run("C-x 2 C-x 3");
+    let rows = |client: &TestClient| -> Vec<u32> {
+        windows(client).0.iter().map(|window| window.rows).collect()
+    };
+    let ids: Vec<u64> = windows(&a).0.iter().map(|window| window.id).collect();
+    assert_eq!(rows(&a), [10, 10, 10]);
+    // The division is named by the first window after it.
+    let drag = |client: &mut TestClient, window, share| {
+        client.send(Request::Divide { window, share });
+        client.settle();
+    };
+    drag(&mut a, ids[2], 25);
+    assert_eq!(rows(&a), [15, 15, 5]);
+    // The one between the two side by side is its own.
+    drag(&mut a, ids[1], 30);
+    assert_eq!(rows(&a), [15, 15, 5]);
+    // However far it is dragged, each part keeps some.
+    drag(&mut a, ids[2], 99);
+    assert_eq!(rows(&a), [2, 2, 18]);
+    drag(&mut a, ids[2], 0);
+    assert_eq!(rows(&a), [18, 18, 2]);
+    // No division comes before the first window.
+    drag(&mut a, ids[0], 40);
+    drag(&mut a, 9999, 40);
+    assert_eq!(rows(&a), [18, 18, 2]);
+    a.run("C-x +");
+    assert_eq!(rows(&a), [10, 10, 10]);
+}
+
+#[test]
 fn another_window_shows_a_buffer_and_loses_it_when_it_is_killed() {
     let d = Directory::new();
     let path = d.file("f", "text\n");

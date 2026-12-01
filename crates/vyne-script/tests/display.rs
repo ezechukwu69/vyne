@@ -775,3 +775,30 @@ fn a_floating_popup_changes_height_and_has_no_width() {
     s.run("M-x m a x i m i z e - w i n d o w RET");
     assert_eq!(height(&s), 20);
 }
+
+#[test]
+fn a_panel_is_resized_by_dragging_the_division_beside_it() {
+    let mut s = panelled(21, "bottom");
+    let state = s.editor.session(A).unwrap();
+    let panel = state.layout().windows()[1];
+    s.send(Event::Divide {
+        session: A,
+        window: panel,
+        share: 50,
+    });
+    assert_eq!(shown(&s)[1].1, 10);
+    // The size is the panel's, so it holds as the other windows are arranged.
+    s.run("C-x 2 C-x 1");
+    assert_eq!(shown(&s)[1].1, 10);
+    // A panel at the top or left is before its division, named by what follows.
+    let mut s = panelled(21, "left");
+    let rest = s.editor.session(A).unwrap().layout().windows()[1];
+    s.send(Event::Divide {
+        session: A,
+        window: rest,
+        share: 60,
+    });
+    s.run("C-x 2 C-x 1");
+    let layout = s.editor.session(A).unwrap().layout();
+    assert!(matches!(layout, Layout::Split { share: 60, .. }));
+}

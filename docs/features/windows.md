@@ -59,6 +59,15 @@ selections.
 height of its lines and status lines, one line of text each, and the last part what is
 left, so that the sizes agree with the server's. Only the focused window takes text input.
 
+## Dragging
+
+A division is named by the first window of its second part, which no other division's
+second part starts with. The window puts a strip over each division, and while the button
+is held sends `Request::Divide` when the pointer asks for another percent, worked out
+from where things were when it was pressed (`Drag` in `app/panels.rs`). The server fits
+the percent to what leaves each part its lines (`Editor::divide_windows`); a division
+beside a panel or popup becomes its size.
+
 ## Wrapping
 
 The server wraps ([decision 0017](../decisions/0017-wrapping.md)). The graphical client

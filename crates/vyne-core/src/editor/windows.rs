@@ -382,6 +382,56 @@ impl Layout {
         child.maximize(id, wanted, rows) || moved
     }
 
+    /// The share of the division whose second part starts with the window `before`.
+    /// There is one such division at most.
+    fn share_mut(&mut self, before: WindowId) -> Option<&mut u8> {
+        let Layout::Split {
+            share,
+            first,
+            second,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if second.windows().first() == Some(&before) {
+            return Some(share);
+        }
+        first.share_mut(before).or_else(|| second.share_mut(before))
+    }
+
+    /// The share nearest `wanted` that the division before a window can have, these
+    /// windows being given `rows` lines.
+    fn fitted(&self, before: WindowId, wanted: u8, rows: usize) -> Option<u8> {
+        let Layout::Split {
+            divide,
+            share,
+            first,
+            second,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if second.windows().first() == Some(&before) {
+            return Some(match divide {
+                Divide::Right => wanted.clamp(5, 95),
+                Divide::Below => {
+                    let shared = rows.saturating_sub(STATUS).max(1);
+                    let below = shared * usize::from(wanted.min(100)) / 100;
+                    share_of(first, second, below as i64, shared)
+                }
+            });
+        }
+        let (one, two) = match divide {
+            Divide::Right => (rows, rows),
+            Divide::Below => parts(rows, *share),
+        };
+        first
+            .fitted(before, wanted, one)
+            .or_else(|| second.fitted(before, wanted, two))
+    }
+
     /// Gives every division the share it was made with.
     fn balance(&mut self) {
         if let Layout::Split {
@@ -1095,6 +1145,29 @@ impl Editor {
         }
         self.arrange(session);
         Ok(())
+    }
+
+    /// Moves the division before a window, as a pointer drags it, so that what is
+    /// after it gets `share` percent of the room the two parts have, or as near to
+    /// that as leaves each some. A window with no division before it is ignored.
+    pub(super) fn divide_windows(&mut self, session: SessionId, before: WindowId, share: u8) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let mut shown = state.layout();
+        let Some(share) = shown.fitted(before, share, state.height) else {
+            return;
+        };
+        if let Some(found) = state.layout.share_mut(before) {
+            *found = share;
+        } else {
+            // A division that a panel or a popup is put beside the others with.
+            if let Some(found) = shown.share_mut(before) {
+                *found = share;
+            }
+            state.keep_sizes(&shown);
+        }
+        self.arrange(session);
     }
 
     /// What a script is told of a session's windows, in the order the focus goes

@@ -18,11 +18,11 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
     App, AssetSource, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Font,
-    FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent, Pixels,
-    Point, Render, ScrollDelta, ScrollEvent, SharedString, Task, TextRenderingMode, TextRun,
-    TitlebarOptions, UTF16Selection, UnderlineStyle, Window, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, font, point, prelude::*, px, rgb,
-    size,
+    FontFallbacks, FontFeatures, FontStyle, FontWeight, Hsla, IntoElement, KeyDownEvent,
+    MouseButton, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
+    Task, TextRenderingMode, TextRun, TitlebarOptions, UTF16Selection, UnderlineStyle, Window,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowOptions, font, point,
+    prelude::*, px, rgb, size,
 };
 use vyne_client::connection::{Connection, Incoming};
 use vyne_client::icons::Icon;
@@ -155,6 +155,8 @@ struct Editor {
     /// Turns the cursor off and on, where it is to blink, and whether it is off now.
     blinking: Option<Task<()>>,
     unlit: bool,
+    /// The division between windows being dragged, if one is.
+    drag: Option<panels::Drag>,
 }
 
 /// For each key, the microseconds until the server's next view had come and until the
@@ -226,6 +228,7 @@ impl Editor {
             framed: (WindowBackgroundAppearance::Opaque, true),
             blinking: None,
             unlit: false,
+            drag: None,
         }
     }
 
@@ -403,6 +406,18 @@ impl Editor {
                 times.pressed.get_or_insert(now);
             }
             cx.stop_propagation();
+        }
+    }
+
+    /// Moves the division being dragged to where the pointer is, if the button is
+    /// still held.
+    fn drag_to(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+        }
+        let moved = self.drag.as_mut().and_then(|drag| drag.to(event.position));
+        if let Some((window, share)) = moved {
+            self.happened(Event::Divide(window, share), cx);
         }
     }
 
@@ -606,6 +621,11 @@ impl Render for Editor {
             .draw(&self.frontend, frame)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_move(cx.listener(Self::drag_to))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|editor, _, _, _| editor.drag = None),
+            )
             .on_scroll(cx.listener(|editor, event, window, cx| {
                 editor.scroll(None, event, window, cx);
             }))

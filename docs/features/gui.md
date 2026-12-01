@@ -103,6 +103,9 @@ cargo run -p vyne-gui --features capture -- \
   --capture shot.png --appearance dark --keys "alt-x w o r d click:200,640" FILE
 ```
 
+`click:X,Y` presses the mouse button there, and `drag:X,Y:X,Y` presses at the first
+place, moves to the second and lets go.
+
 Keys are in GPUI's notation and go through its key dispatch. They do not pass through
 macOS, so the system's translation of a physical key, and the input method, are not checked
 this way. A simulated shifted digit or symbol types the unshifted one. Give `--socket` a

@@ -74,6 +74,9 @@ pub enum Event {
     Resize(u32),
     /// The window of this [`TextWindow::id`] has room for this many columns of text.
     Columns(u64, u32),
+    /// The division before this window, the first after it, was dragged to leave what
+    /// is after it this percent.
+    Divide(u64, u8),
 }
 
 /// Text from a clipboard, which may end lines as other systems do.
@@ -216,6 +219,7 @@ impl Frontend {
                     self.connection.send(Request::Columns { window, columns });
                 }
             }
+            Event::Divide(window, share) => self.send(Request::Divide { window, share }),
             Event::Resize(rows) => {
                 if rows != self.rows {
                     self.rows = rows;

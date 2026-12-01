@@ -891,6 +891,11 @@ impl Core {
                 }
             },
             Request::Text { text } => Ok(Event::Text { session, text }),
+            Request::Divide { window, share } => Ok(Event::Divide {
+                session,
+                window: WindowId(window),
+                share,
+            }),
             Request::Focus { window } => Ok(Event::Focus {
                 session,
                 window: WindowId(window),

@@ -49,6 +49,19 @@ little. Minimizing gives the room to the nearest one. No window is closed, so
 Clicking in a window gives it the keyboard, and the mouse wheel scrolls the window under
 the pointer.
 
+## Resizing with the mouse
+
+In the [window on screen](gui.md), drag a division to move it:
+
+- Between windows one above the other, drag the status line between them. It moves by
+  whole lines. Where status lines are [hidden](status-line.md), drag the line left in
+  its place.
+- Between windows side by side, drag the line between them.
+
+This resizes [panels and popups](display-rules.md) at an edge too. Each part keeps some
+room, and `balance-windows` (`C-x +`) takes the division back. A floating popup cannot
+be dragged.
+
 ## Each window's own
 
 - Every window has its own cursor, selection, marks and scroll position, even when two
@@ -82,7 +95,7 @@ are reading:
 ## Limits
 
 - Windows you split start as halves; a [display rule](display-rules.md) can give a new
-  one another share. The mouse cannot drag a division.
+  one another share.
 - Balancing goes back to the shares splits were made with. It does not even out several
   windows in a row: three made by splitting twice are a half and two quarters.
 - A window needs five lines to be split one above the other. There can be 16 at most.

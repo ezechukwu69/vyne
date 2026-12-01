@@ -83,7 +83,9 @@ off in System Settings, under Keyboard Shortcuts.
 
 Clicking a choice in a [prompt](prompts.md) chooses it, as `RET` on it would. Clicking in a
 [window](windows.md) gives it the keyboard. The mouse wheel and trackpad
-scroll the window under the pointer, by whole lines.
+scroll the window under the pointer, by whole lines. Drag the status line between two
+[windows](windows.md) one above the other, or the line between two side by side, to
+[move the division](windows.md#resizing-with-the-mouse).
 
 ## How the window looks
 
@@ -125,7 +127,6 @@ runs](live.md). Except for the size, an open window changes at once.
 
 ## Limits
 
-- [Windows](windows.md#limits) cannot be resized.
 - Clicking does not move the cursor.
 - Option cannot type characters of its own, such as `@` on some layouts, because it is
   `M-`.
@@ -136,6 +137,8 @@ runs](live.md). Except for the size, an open window changes at once.
   choice, and input methods, such as for Japanese, are not known to have been tried. Some
   Option keys, such as `M-n`, are ones macOS uses to compose characters. In a prompt, an
   input method's own window appears by the text's cursor.
+- Dragging a division between windows has been checked with simulated pointer events and
+  drawn images only: not by hand, so not the pointer's shape over it either.
 - Moving the window by its title bar, double-clicking it, where its buttons sit and the
   hollow cursor of a window without the keyboard, or of a split without it, have not been
   tried on a real window.

@@ -56,6 +56,10 @@ pub enum Request {
     /// The window of this [`TextWindow::id`] has room for this many columns of text,
     /// which lines are wrapped at where that is asked for. Without it none are.
     Columns { window: u64, columns: u32 },
+    /// The user dragged the division before this window, the first of the second of
+    /// the two parts it divides, which is now to have `share` percent of their room.
+    /// The server keeps some for each.
+    Divide { window: u64, share: u8 },
     /// Moves the window this many lines down, or up if negative, to start `offset`
     /// into the line it comes to: see [`TextWindow::offset`]. The offset is dropped if
     /// there are not that many lines that way.

@@ -311,6 +311,15 @@ pub enum Event {
         /// if there are not that many lines that way.
         offset: u16,
     },
+    /// The user moved the division before a window, as by dragging it: what is after
+    /// it is to have `share` percent of the room the two parts have. A window with no
+    /// division before it is ignored.
+    Divide {
+        session: SessionId,
+        /// The first window of the second of the two parts.
+        window: WindowId,
+        share: u8,
+    },
     /// The user chose a window, as with a pointer. A number no window of the
     /// session has is ignored.
     Focus {
@@ -2366,6 +2375,11 @@ impl Editor {
             Event::Focus { session, window } => {
                 self.input(session, Input::Focus(window), effects);
             }
+            Event::Divide {
+                session,
+                window,
+                share,
+            } => self.divide_windows(session, window, share),
             Event::Edit {
                 buffer,
                 transaction,

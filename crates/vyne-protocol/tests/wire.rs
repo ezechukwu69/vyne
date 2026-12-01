@@ -50,6 +50,10 @@ fn requests() -> Vec<Request> {
             offset: u16::MAX,
             window: Some(u64::MAX),
         },
+        Request::Divide {
+            window: u64::MAX,
+            share: u8::MAX,
+        },
         Request::Focus { window: u64::MAX },
         Request::SwitchWorkspace { workspace: 3 },
         Request::Choose {

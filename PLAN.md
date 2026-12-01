@@ -786,8 +786,9 @@ or feels right.
 - [ ] Resizing splits further (asked for by the owner on 2026-11-29): drag a division
       with the mouse, resize panels and popups, give widths in columns as well as
       percent (done: [the resize commands change panels and popups
-      too](docs/site/windows.md), a floating popup in height only; not yet: dragging and
-      widths in columns)
+      too](docs/site/windows.md), a floating popup in height only, and [divisions are
+      dragged with the mouse](docs/site/windows.md#resizing-with-the-mouse), checked
+      with simulated pointer events and not yet by hand; not yet: widths in columns)
 - [x] Maximize and minimize a split, both ways or only in width or height, and give
       every split the size it was made with using one command (asked for by the owner on
       2026-12-01) (done 2026-12-01: [`M-x maximize-window`, `minimize-window`, their

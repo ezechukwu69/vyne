@@ -8,8 +8,8 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Div, Entity, Font, MouseButton, MouseDownEvent, Pixels, SharedString, StyledText,
-    div, prelude::*, px, relative, rgb, rgba, svg,
+    AnyElement, Div, Entity, Font, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
+    StyledText, div, prelude::*, px, relative, rgb, rgba, svg,
 };
 use vyne_client::icons::Icon;
 use vyne_client::look::{Metrics, Palette};
@@ -29,6 +29,64 @@ const WORKSPACE_BAR: f32 = 26.;
 /// The height of a tab, and how round its corners are, as the design scheme has them.
 const TAB: f32 = 28.;
 const TAB_RADIUS: f32 = 6.;
+
+/// How wide the strip along a division between windows side by side is that a pointer
+/// takes hold of. One between windows one above the other is the line between them.
+const GRIP: f32 = 7.;
+
+/// A division between windows, as a pointer drags it.
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    /// The first window of what is after the division.
+    window: u64,
+    /// Whether it runs from top to bottom, and is dragged across.
+    across: bool,
+    /// Where the pointer took hold of it, along the way it moves.
+    from: f32,
+    /// What was after it then, and what the two parts had: in pixels, or in lines
+    /// for parts one above the other.
+    second: f32,
+    span: f32,
+    /// The pixels in each of those.
+    unit: f32,
+    /// The share asked for last.
+    asked: u8,
+}
+
+impl Drag {
+    fn new(window: u64, across: bool, second: f32, span: f32, unit: f32) -> Self {
+        Self {
+            window,
+            across,
+            from: 0.,
+            second,
+            span,
+            unit,
+            asked: dragged(second, span, 0.),
+        }
+    }
+
+    fn along(&self, place: Point<Pixels>) -> f32 {
+        if self.across { place.x } else { place.y }.as_f32()
+    }
+
+    /// The window to move the division before, and the share to give what is after
+    /// it, if the pointer at a place asks for another than it last did.
+    pub(super) fn to(&mut self, place: Point<Pixels>) -> Option<(u64, u8)> {
+        let moved = ((self.along(place) - self.from) / self.unit).round();
+        let share = dragged(self.second, self.span, moved);
+        (std::mem::replace(&mut self.asked, share) != share).then_some((self.window, share))
+    }
+}
+
+/// The percent of `span` that the second of two parts is to get once the division
+/// before it has moved `moved` into it, having had `second`.
+fn dragged(second: f32, span: f32, moved: f32) -> u8 {
+    // The least percent that comes to what is wanted, as the server counts lines. The
+    // hair taken off keeps a whole percent whole.
+    let share = (second - moved) * 100. / span - 0.001;
+    share.ceil().clamp(1., 99.) as u8
+}
 
 /// Which edges of the room for text some windows reach.
 #[derive(Clone, Copy)]
@@ -173,7 +231,11 @@ impl Renderer for Painter<'_> {
                     .flex_col()
                     .overflow_hidden()
                     .relative()
-                    .children(frame.panes.map(|panes| self.panes(panes, TOP_AND_BOTTOM)))
+                    .children(
+                        frame
+                            .panes
+                            .map(|panes| self.panes(panes, TOP_AND_BOTTOM, drawing.width.as_f32())),
+                    )
                     .children(frame.float.map(|float| self.float(float))),
             )
             .children(below)
@@ -184,8 +246,19 @@ impl Renderer for Painter<'_> {
 }
 
 impl Painter<'_> {
-    /// Windows as they are laid out, filling what holds them.
-    fn panes(&self, panes: Panes<'_>, edges: Edges) -> AnyElement {
+    /// Where a pointer takes hold of a division to drag it.
+    fn grip(&self, drag: Drag) -> Div {
+        let editor = self.editor.clone();
+        let taken = move |event: &MouseDownEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
+            let from = drag.along(event.position);
+            editor.update(cx, |editor, _| editor.drag = Some(Drag { from, ..drag }));
+        };
+        div().absolute().on_mouse_down(MouseButton::Left, taken)
+    }
+
+    /// Windows as they are laid out, filling what holds them, which is `width` pixels
+    /// across.
+    fn panes(&self, panes: Panes<'_>, edges: Edges, width: f32) -> AnyElement {
         let metrics = self.drawing.metrics;
         match panes {
             Panes::Window(pane) => self.pane(*pane, edges),
@@ -197,22 +270,35 @@ impl Painter<'_> {
             } => {
                 let half = || div().flex_1().min_w(px(0.)).flex().flex_col();
                 let border = rgb(self.drawing.palette.foreground("border"));
+                let part = f32::from(share) / 100.;
+                let after = width * part;
+                let before = second.windows()[0].text.window.id;
+                let grip = self
+                    .grip(Drag::new(before, true, after, width, 1.))
+                    .top_0()
+                    .h_full()
+                    .left(relative(1. - part))
+                    .ml(px(-GRIP / 2.))
+                    .w(px(GRIP))
+                    .cursor_col_resize()
+                    // Taking hold of it gives no window the keyboard.
+                    .occlude();
                 div()
                     .flex_1()
                     .min_h(px(0.))
                     .flex()
-                    .child(half().child(self.panes(*first, edges)))
+                    .relative()
+                    .child(half().child(self.panes(*first, edges, width - after)))
                     .child(
                         half()
                             // Equal halves share what there is; another share is
                             // that part of the width.
-                            .when(share != 50, |second| {
-                                second.flex_none().w(relative(f32::from(share) / 100.))
-                            })
+                            .when(share != 50, |second| second.flex_none().w(relative(part)))
                             .border_l(px(metrics.border))
                             .border_color(border)
-                            .child(self.panes(*second, edges)),
+                            .child(self.panes(*second, edges, after)),
                     )
+                    .child(grip)
                     .into_any_element()
             }
             Panes::Split {
@@ -225,6 +311,18 @@ impl Painter<'_> {
                 // one each, as the server counts them.
                 let top = if edges.top { metrics.padding } else { 0. };
                 let high = top + (first.rows() + 1) as f32 * metrics.line_height;
+                let (above_rows, below_rows) = (first.rows() as f32, second.rows() as f32);
+                let before = second.windows()[0].text.window.id;
+                let line = metrics.line_height;
+                let drag = Drag::new(before, false, below_rows, above_rows + below_rows, line);
+                // Over the line between them, which a click still goes through.
+                let grip = self
+                    .grip(drag)
+                    .left_0()
+                    .w_full()
+                    .top(px(high - line))
+                    .h(px(line))
+                    .cursor_row_resize();
                 let above = Edges {
                     bottom: false,
                     ..edges
@@ -238,6 +336,7 @@ impl Painter<'_> {
                     .min_h(px(0.))
                     .flex()
                     .flex_col()
+                    .relative()
                     .child(
                         div()
                             .flex_none()
@@ -245,9 +344,10 @@ impl Painter<'_> {
                             .flex()
                             .flex_col()
                             .overflow_hidden()
-                            .child(self.panes(*first, above)),
+                            .child(self.panes(*first, above, width)),
                     )
-                    .child(self.panes(*second, below))
+                    .child(self.panes(*second, below, width))
+                    .child(grip)
                     .into_any_element()
             }
         }
@@ -1059,5 +1159,30 @@ impl Drawing<'_> {
                     .children(end(true)),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dragged_division_asks_for_the_share_under_the_pointer() {
+        let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+        // Side by side, 400 pixels of 800 after the division.
+        let mut drag = Drag::new(7, true, 400., 800., 1.);
+        drag.from = 400.;
+        assert_eq!(drag.to(at(400., 90.)), None);
+        assert_eq!(drag.to(at(480., 0.)), Some((7, 40)));
+        assert_eq!(drag.to(at(480., 5.)), None);
+        assert_eq!(drag.to(at(2000., 0.)), Some((7, 1)));
+        assert_eq!(drag.to(at(-2000., 0.)), Some((7, 99)));
+        // One above the other, 10 lines of 30 after it: whole lines, as the server
+        // makes them of the percent, rounding down.
+        let mut drag = Drag::new(3, false, 10., 30., 20.);
+        for moved in [-9, -3, -1, 1, 3, 7] {
+            let (_, share) = drag.to(at(0., moved as f32 * 20.)).unwrap();
+            assert_eq!(30 * i32::from(share) / 100, 10 - moved);
+        }
     }
 }
