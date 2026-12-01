@@ -1,5 +1,5 @@
 //! `vyne attach`: a client with no window, which does what lines of input say and
-//! prints what it is told. A terminal interface comes later (plan, M13).
+//! prints what it is told. The terminal interface is `vyne-tui`.
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
