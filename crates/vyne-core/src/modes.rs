@@ -131,7 +131,7 @@ pub enum ModeChange {
 }
 
 /// The modes there are.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Modes {
     modes: BTreeMap<String, Mode>,
     /// Patterns and their modes, the latest declared last.

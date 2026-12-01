@@ -102,6 +102,8 @@ pub struct Matcher {
     /// `None` for an empty query.
     regex: Option<Regex>,
     folds: bool,
+    /// Whether the query is a regular expression, whose groups a replacement may use.
+    is_regex: bool,
 }
 
 impl Matcher {
@@ -115,7 +117,11 @@ impl Matcher {
             Case::Exact => false,
         };
         if query.is_empty() {
-            return Ok(Self { regex: None, folds });
+            return Ok(Self {
+                regex: None,
+                folds,
+                is_regex: false,
+            });
         }
         let pattern = match syntax {
             Syntax::Literal => regex::escape(query),
@@ -139,12 +145,42 @@ impl Matcher {
         Ok(Self {
             regex: Some(regex),
             folds,
+            is_regex: syntax == Syntax::Regex,
         })
     }
 
     /// Whether letters match their other case.
     pub fn folds_case(&self) -> bool {
         self.folds
+    }
+
+    /// Where the query matches in a text of one line, in bytes, in order. A match
+    /// of nothing is passed over.
+    pub fn find_all(&self, line: &str) -> Vec<Range<usize>> {
+        let Some(regex) = &self.regex else {
+            return Vec::new();
+        };
+        let found = regex.find_iter(line).map(|found| found.range());
+        found.filter(|range| !range.is_empty()).collect()
+    }
+
+    /// What `template` makes of the match at `range` in `line`: with a regular
+    /// expression `$1` and `${name}` stand for its groups and `$$` for a `$`; with
+    /// literal text, the template is as it is.
+    pub fn replacement(&self, line: &str, range: &Range<usize>, template: &str) -> String {
+        let Some(regex) = self.regex.as_ref().filter(|_| self.is_regex) else {
+            return template.to_owned();
+        };
+        let mut made = String::new();
+        // The match is looked for again at its place, with the text around it, so that
+        // `\b` and look-behind-like anchors mean what they did.
+        match regex.captures_at(line, range.start) {
+            Some(captures) if captures.get(0).is_some_and(|whole| whole.range() == *range) => {
+                captures.expand(template, &mut made);
+            }
+            _ => made.push_str(template),
+        }
+        made
     }
 
     /// The match that starts at `at`, if one does.
