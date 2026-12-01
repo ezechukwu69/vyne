@@ -83,6 +83,7 @@ mod questions;
 mod revert;
 mod rewrite;
 mod signature;
+mod surfaces;
 mod tabs;
 pub use tabs::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 mod visit;
@@ -1767,6 +1768,8 @@ pub struct Editor {
     /// a row have failed.
     beside: BTreeMap<(&'static str, SessionId), beside::Beside>,
     failures: BTreeMap<&'static str, u8>,
+    /// The trees plugins have made, each held by a buffer of no text.
+    surfaces: crate::ui::Surfaces,
     style: Style,
     pub(crate) buffers: BTreeMap<BufferId, OpenBuffer>,
     pub(crate) sessions: BTreeMap<SessionId, Session>,
@@ -1833,6 +1836,7 @@ impl Editor {
             scripts_complete_words: false,
             beside: BTreeMap::new(),
             failures: BTreeMap::new(),
+            surfaces: crate::ui::Surfaces::default(),
             style: Style::default(),
             buffers: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -3360,6 +3364,7 @@ impl Editor {
         let mut evaluate = None;
         let mut cursor_row = None;
         let (mut texts, mut back, mut reading) = (Vec::new(), false, None);
+        let mut surfaces = Vec::new();
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
         let mut writes = Vec::new();
@@ -3440,6 +3445,10 @@ impl Editor {
                 }
                 Action::SetSegment { name, text } => {
                     open.set_segment(&name, &text);
+                    continue;
+                }
+                Action::Ui(action) => {
+                    surfaces.push(action);
                     continue;
                 }
                 Action::SetMarker { name, position } => {
@@ -3818,6 +3827,7 @@ impl Editor {
                 | Action::SetMajorMode(_)
                 | Action::SetReadOnly(_)
                 | Action::SetSegment { .. }
+                | Action::Ui(_)
                 | Action::SetMarker { .. }
                 | Action::Watch { .. }
                 | Action::SetMinorMode { .. }
@@ -3928,6 +3938,12 @@ impl Editor {
         }
         for (name, text, marks, keep_lines, line) in texts {
             if let Err(text) = self.set_text(&name, &text, marks, keep_lines, line, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        // After the texts, which make the buffers the surfaces are held by.
+        for action in surfaces {
+            if let Err(text) = self.apply_surface(action) {
                 effects.push(Effect::Message { session, text });
             }
         }

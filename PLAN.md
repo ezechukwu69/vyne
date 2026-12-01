@@ -1878,7 +1878,11 @@ Build order (steps of [the plan](docs/m20-plugin-ui-plan.md), section 12.2), one
 - [x] U1 Protocol additions: `Request::Ui`, `Surface` and `Dropped` messages,
       `TextWindow::surface`, `Welcome::accepts` (`Popup::surface`, `Segment::action`,
       `Note::above` and `Click::context` come with U8, which uses them)
-- [ ] U2 Core: surfaces, state, limits, owners, element buffers
+- [x] U2 Core: surfaces, state, limits, owners, element buffers (`vyne-core/src/ui.rs`,
+      `editor/surfaces.rs`; the server converts trees to nodes in `surfaces.rs` and sends
+      them before the view that names them. Owners are all `user` until U6; the render
+      scheduler of `beside.rs` is not generalised yet: U3 renders in the command that
+      asks, and handlers beside typing come with U5)
 - [ ] U3 Scheme: `define-component`, `ui-open!` and the first elements
 - [ ] U4 Client layout, painted in the GUI and the terminal
 - [ ] U5 Models with list and tree, navigation, focus, events

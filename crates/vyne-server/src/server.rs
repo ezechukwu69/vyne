@@ -299,6 +299,8 @@ struct Connection {
     seen: u64,
     /// The view last sent, as it was sent.
     shown: Option<View>,
+    /// The surfaces the client has been sent.
+    surfaces: crate::surfaces::Sent,
 }
 
 impl Connection {
@@ -310,6 +312,7 @@ impl Connection {
             capabilities: Capabilities::default(),
             seen: 0,
             shown: None,
+            surfaces: crate::surfaces::Sent::default(),
         }
     }
 
@@ -1744,7 +1747,14 @@ impl Core {
                 continue;
             };
             let session = SessionId(session);
-            if let Some(now) = view(&self.editor, session, connection.seen, &mut wanted) {
+            if let Some(mut now) = view(&self.editor, session, connection.seen, &mut wanted) {
+                // Before the view, which names them.
+                connection.surfaces.before(
+                    &self.editor,
+                    &connection.capabilities,
+                    &mut now,
+                    &connection.outbox,
+                );
                 connection.show(now);
             }
         }

@@ -42,6 +42,7 @@ mod status;
 mod style;
 mod syntax;
 mod text;
+pub mod ui;
 mod vim;
 mod wrap;
 

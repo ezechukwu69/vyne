@@ -473,7 +473,7 @@ fn text_window(
     let state = state.map(|segment| segment.text.clone());
 
     Some(TextWindow {
-        surface: None,
+        surface: editor.surface_of(window.buffer).map(|surface| surface.id),
         id: window.id.0,
         rows: u32::try_from(window.rows).unwrap_or(u32::MAX),
         buffer: window.buffer.0,

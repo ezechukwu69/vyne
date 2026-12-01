@@ -1,0 +1,132 @@
+//! Surfaces on the wire: the core's trees turned into protocol nodes, and which of them
+//! a client is sent. See `docs/m20-plugin-ui-plan.md` section 6.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use vyne_core::Editor;
+use vyne_core::ui::{Surface, UiData, UiNode};
+use vyne_protocol::{Capabilities, Element, Node, ServerMessage, View};
+
+use crate::outbox::Outbox;
+
+/// The version of every kind of element a surface holds, until one changes.
+const VERSION: u32 = 1;
+
+fn value(data: &UiData) -> vyne_protocol::Value {
+    use vyne_protocol::Value;
+    match data {
+        UiData::Bool(on) => Value::Bool(*on),
+        UiData::Integer(n) => Value::Integer(*n),
+        UiData::Text(text) => Value::Text(text.clone()),
+        UiData::List(list) => Value::List(list.iter().map(value).collect()),
+        // The core refuses a table in a tree, so only state holds one, which is not sent.
+        UiData::Map(pairs) => Value::List(
+            pairs
+                .iter()
+                .map(|(key, data)| Value::List(vec![Value::Text(key.clone()), value(data)]))
+                .collect(),
+        ),
+    }
+}
+
+fn node(tree: &UiNode) -> Node {
+    Node {
+        kind: tree.kind.clone(),
+        version: VERSION,
+        attributes: tree
+            .attributes
+            .iter()
+            .map(|(name, data)| (name.clone(), value(data)))
+            .collect(),
+        children: tree.children.iter().map(|child| Element::Node(node(child))).collect(),
+    }
+}
+
+/// What a client is told of a surface.
+pub fn message(surface: &Surface) -> vyne_protocol::Surface {
+    vyne_protocol::Surface {
+        id: surface.id,
+        revision: surface.revision,
+        root: node(&surface.tree),
+        focus: None,
+        pages: Vec::new(),
+    }
+}
+
+/// The surfaces the windows of a view show.
+fn named(element: &Element, into: &mut BTreeSet<u64>) {
+    match element {
+        Element::Window(window) => into.extend(window.surface),
+        Element::Node(node) => node.children.iter().for_each(|child| named(child, into)),
+    }
+}
+
+fn unname(element: &mut Element) {
+    match element {
+        Element::Window(window) => window.surface = None,
+        Element::Node(node) => node.children.iter_mut().for_each(unname),
+    }
+}
+
+/// What a connection has been sent of surfaces: the revision of each.
+#[derive(Debug, Default)]
+pub struct Sent(BTreeMap<u64, u64>);
+
+impl Sent {
+    /// Sends the surfaces a view names that the client has not got at their latest, and
+    /// forgets those it no longer names, before the view goes. A client that did not
+    /// declare `surface` is sent none, and the view does not name them.
+    pub fn before(
+        &mut self,
+        editor: &Editor,
+        capabilities: &Capabilities,
+        now: &mut View,
+        outbox: &Outbox,
+    ) {
+        if !capabilities.draws("surface", VERSION) {
+            unname(&mut now.root);
+            return;
+        }
+        let mut wanted = BTreeSet::new();
+        named(&now.root, &mut wanted);
+        for id in &wanted {
+            let Some(surface) = editor.surfaces().get(*id) else {
+                continue;
+            };
+            if self.0.get(id) != Some(&surface.revision) {
+                outbox.push(ServerMessage::Surface(Box::new(message(surface))));
+                self.0.insert(*id, surface.revision);
+            }
+        }
+        let gone: Vec<u64> = self.0.keys().filter(|id| !wanted.contains(id)).copied().collect();
+        for id in gone {
+            self.0.remove(&id);
+            outbox.push(ServerMessage::Dropped { surface: id });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tree_goes_over_as_nodes() {
+        let mut tree = UiNode {
+            kind: "column".into(),
+            ..UiNode::default()
+        };
+        let mut text = UiNode {
+            kind: "text".into(),
+            ..UiNode::default()
+        };
+        text.attributes.insert("text".into(), UiData::Text("hi".into()));
+        tree.children.push(text);
+        let sent = node(&tree);
+        assert_eq!(sent.kind, "column");
+        let Element::Node(child) = &sent.children[0] else {
+            panic!("a node")
+        };
+        assert_eq!(child.attributes["text"], vyne_protocol::Value::Text("hi".into()));
+    }
+}

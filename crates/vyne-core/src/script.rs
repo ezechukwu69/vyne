@@ -327,6 +327,8 @@ pub enum Action {
     /// Make a [segment](crate::Segment) of the status line read this for the
     /// command's buffer. Nothing takes it off the line.
     SetSegment { name: String, text: String },
+    /// Open, change or end a [surface](crate::ui::Surface), once the command ends.
+    Ui(crate::ui::UiAction),
     /// Let the user type in the command's buffer, or not. Before any
     /// [`Action::SetText`] of the same command.
     SetReadOnly(bool),

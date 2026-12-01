@@ -45,9 +45,22 @@ impl Outbox {
             self.changed.notify_all();
             return;
         }
-        // A view or a style is the latest word on what it covers, and is never dropped
-        // for want of room.
-        let kept = |message: &ServerMessage| is_view(message) || is_style(message);
+        // A surface's tree is the latest word on its id: it takes the place of an
+        // older one, so that a flood of updates costs one message.
+        if let ServerMessage::Surface(new) = &message
+            && let Some(waiting) = state.queue.iter_mut().find(
+                |waiting| matches!(waiting, ServerMessage::Surface(old) if old.id == new.id),
+            )
+        {
+            *waiting = message;
+            self.changed.notify_all();
+            return;
+        }
+        // A view, a style or a surface is the latest word on what it covers, and is never
+        // dropped for want of room.
+        let kept = |message: &ServerMessage| {
+            is_view(message) || is_style(message) || matches!(message, ServerMessage::Surface(_))
+        };
         if is_view(&message) {
             // An older view says nothing the new one does not.
             state.queue.retain(|waiting| !is_view(waiting));

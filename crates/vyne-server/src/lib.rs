@@ -12,6 +12,7 @@ mod processes;
 mod recovery;
 mod server;
 mod socket;
+mod surfaces;
 mod view;
 mod workspaces;
 
