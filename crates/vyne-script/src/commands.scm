@@ -1080,39 +1080,45 @@
 
 (command-reads-clipboard! "yank")
 
+;; Inserts the kill so many before the latest at every cursor.
+(define (%yank-kill cx back)
+  (define pieces (kill-ring-ref cx back))
+  (define (place chosen pieces moved starts ends)
+    (if (null? chosen)
+        (begin
+          (push-mark! cx (reverse starts))
+          (set-mark-active! cx #f)
+          (%select-at cx (reverse ends))
+          (yanked! cx back))
+        (let* ([from (apply min (car chosen))]
+               [to (apply max (car chosen))]
+               [size (text-size cx (car pieces))]
+               [start (+ from moved)])
+          (replace! cx from to (car pieces))
+          (place (cdr chosen) (cdr pieces) (+ moved (- size (- to from)))
+                 (cons start starts) (cons (+ start size) ends)))))
+  (if pieces
+      (place (selections cx) pieces 0 '() '())
+      (message! cx "The kill ring is empty")))
+
 (define-command "yank" "killing"
   "Insert the latest kill at every cursor, replacing selections, and mark where it begins."
   "a C-a C-k C-y"
-  (lambda (cx)
-    (define pieces (kill-ring-ref cx 0))
-    (define (place chosen pieces moved starts ends)
-      (if (null? chosen)
-          (begin
-            (push-mark! cx (reverse starts))
-            (set-mark-active! cx #f)
-            (%select-at cx (reverse ends))
-            (yanked! cx 0))
-          (let* ([from (apply min (car chosen))]
-                 [to (apply max (car chosen))]
-                 [size (text-size cx (car pieces))]
-                 [start (+ from moved)])
-            (replace! cx from to (car pieces))
-            (place (cdr chosen) (cdr pieces) (+ moved (- size (- to from)))
-                   (cons start starts) (cons (+ start size) ends)))))
-    (if pieces
-        (place (selections cx) pieces 0 '() '())
-        (message! cx "The kill ring is empty"))))
+  (lambda (cx) (%yank-kill cx 0)))
 (bind-key "C-y" "yank")
 
 (define-command "yank-pop" "killing"
-  "Replace what was just yanked with the kill before it, going round to the latest."
+  "Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does."
   "a C-a C-k C-y M-y"
   (lambda (cx)
     (define back (last-command-yanked cx))
     (define marks (mark cx))
     (define end (car (%heads cx)))
     (cond
-      [(not back) (message! cx "The command before was not a yank")]
+      [(not back)
+       (if (prompt-command cx)
+           (message! cx "The command before was not a yank")
+           (run-command! cx "yank-from-kill-ring"))]
       [(> (length (selections cx)) 1)
        (message! cx "Only one cursor can go through the kills")]
       ;; Only what was yanked is replaced, not what others typed since.
@@ -1130,6 +1136,60 @@
          (%select-at cx (list (+ start (text-size cx piece))))
          (yanked! cx next))])))
 (bind-key "M-y" "yank-pop")
+
+;; The whole of a kill, as the command's cursors would get it.
+(define (%kill-whole cx back)
+  (string-join (kill-ring-ref cx back) "\n"))
+
+;; Each kill as a choice: its number, which tells equal beginnings apart, and as much
+;; of it as goes on a line, with the whole of it beside.
+(define (%kill-choices texts)
+  (define (cut text most)
+    (if (> (string-length text) most) (string-append (substring text 0 most) "…") text))
+  (define (choice number text)
+    (define lines (split-many (string-join (split-many text "\r") "") "\n"))
+    (define one-line (string-join (split-many (string-join lines "⏎") "\t") " "))
+    (list (string-append (number->string number) "  " (cut one-line 120))
+          ""
+          ""
+          ""
+          (cut text 4000)))
+  (let loop ([rest texts] [number 1] [made (list)])
+    (if (null? rest)
+        (reverse made)
+        (loop (cdr rest) (+ number 1) (cons (choice number (car rest)) made)))))
+
+(define-command "yank-from-kill-ring" "killing"
+  "Choose among the kills, the latest first, and insert the one chosen at every cursor."
+  "M-x y a n k - f r o m - k i l l - r i n g RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    ;; The kill chosen is found again by its text, as others may have come in
+    ;; meanwhile.
+    (define (insert-chosen texts)
+      (define text
+        (let loop ([choices (%kill-choices texts)] [rest texts])
+          (cond [(null? choices) #f]
+                [(equal? (car (car choices)) answer) (car rest)]
+                [else (loop (cdr choices) (cdr rest))])))
+      (define back
+        (let loop ([back 0])
+          (cond [(or (not text) (>= back (kill-ring-length cx))) #f]
+                [(equal? (%kill-whole cx back) text) back]
+                [else (loop (+ back 1))])))
+      (if back
+          (%yank-kill cx back)
+          (message! cx "No such kill")))
+    (cond
+      [answer (insert-chosen (command-data cx))]
+      [(= (kill-ring-length cx) 0) (message! cx "The kill ring is empty")]
+      [else
+       (define texts
+         (map (lambda (back) (%kill-whole cx back)) (range 0 (kill-ring-length cx))))
+       (prompt-with-data! cx "Yank from kill ring: " "yank-from-kill-ring"
+                          (%kill-choices texts) texts)
+       (set-history-order! cx #f)])))
+(command-reads-clipboard! "yank-from-kill-ring")
 
 ;; Changing the order and the case of text. Each cursor acts for itself; where two
 ;; would change the same text, the first does and they become one.

@@ -1943,6 +1943,20 @@ Example:
 (let ([id (buffer-id cx "notes.txt")]) (if id (%kill-buffer cx id) #f))
 ```
 
+## `%kill-choices`
+
+```scheme
+(%kill-choices texts)
+```
+
+Return a prompt's candidates for some killed texts, each numbered, on one line, with the whole text as its preview.
+
+Example:
+
+```scheme
+(%kill-choices (list "one" "two"))
+```
+
 ## `%kill-toward`
 
 ```scheme
@@ -1955,6 +1969,20 @@ Example:
 
 ```scheme
 (%kill-toward cx (list (list 0 (next-grapheme cx 0))) #t)
+```
+
+## `%kill-whole`
+
+```scheme
+(%kill-whole cx back)
+```
+
+Return the whole of the kill so many before the latest, as one string.
+
+Example:
+
+```scheme
+(lambda (cx) (%kill-whole cx 0))
 ```
 
 ## `%kill-words`
@@ -4574,6 +4602,20 @@ Example:
 
 ```scheme
 (%written "bar")
+```
+
+## `%yank-kill`
+
+```scheme
+(%yank-kill cx back)
+```
+
+Insert the kill so many before the latest at every cursor.
+
+Example:
+
+```scheme
+(%yank-kill cx 0)
 ```
 
 ## `%zed-colour`

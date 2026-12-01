@@ -72,7 +72,8 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `kill-region` | `C-w` | Remove the region, keeping it to be yanked. |
 | `kill-ring-save` | `M-w` | Keep a copy of the region to be yanked. |
 | `yank` | `C-y` | Insert the latest kill at every cursor, replacing selections, and mark where it begins. |
-| `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest. |
+| `yank-from-kill-ring` |  | Choose among the kills, the latest first, and insert the one chosen at every cursor. |
+| `yank-pop` | `M-y` | Replace what was just yanked with the kill before it, going round to the latest; after anything else, choose a kill to insert, as yank-from-kill-ring does. |
 
 ## Comments
 

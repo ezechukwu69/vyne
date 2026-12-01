@@ -96,3 +96,24 @@ fn a_client_without_a_clipboard_and_a_user_who_wants_none_are_asked_nothing() {
     a.run("M-> C-a C-k C-y");
     assert_eq!(a.clipboard, []);
 }
+
+#[test]
+fn the_list_of_kills_begins_with_what_was_copied_elsewhere() {
+    let server = server();
+    let mut a = with_clipboard(&server);
+    a.run("o n e C-a C-k");
+    a.clipboard.clear();
+    // M-y after a kill, not a yank, asks the clipboard and then which to insert.
+    a.press("M-y");
+    a.until(|a| !a.clipboard.is_empty());
+    let id = match a.clipboard.remove(0) {
+        ServerMessage::ReadClipboard { id } => id,
+        other => panic!("{other:?}"),
+    };
+    answer(&mut a, id, Some("outside"));
+    a.until(|a| a.view.as_ref().unwrap().prompt.is_some());
+    // The answer is taken without asking again.
+    a.press("RET");
+    a.until(|a| a.text() == "outside");
+    server.stop().unwrap();
+}

@@ -200,6 +200,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No file on this line",
             "Filter",
             "Nothing to paste",
+            "The kill ring is empty",
             // The examples run where none may have been set.
             "No bookmarks",
             // The examples run in one window.

@@ -492,6 +492,7 @@ command workspace-switch
 command write-file
 command yaml-mode
 command yank
+command yank-from-kill-ring
 command yank-pop
 face accent
 face bg

@@ -1550,6 +1550,24 @@
             "Keep these bookmarks as a list in a directory, in place of those kept there."
             "(lambda () (%keep-bookmarks! \"/tmp/vyne\" \"bookmarks\" (list (list \"a\" \"/tmp/a\" \"1\" \"0\"))))")
 
+(%document! "%yank-kill"
+            "internal"
+            "cx back"
+            "Insert the kill so many before the latest at every cursor."
+            "(%yank-kill cx 0)")
+
+(%document! "%kill-whole"
+            "internal"
+            "cx back"
+            "Return the whole of the kill so many before the latest, as one string."
+            "(lambda (cx) (%kill-whole cx 0))")
+
+(%document! "%kill-choices"
+            "internal"
+            "texts"
+            "Return a prompt's candidates for some killed texts, each numbered, on one line, with the whole text as its preview."
+            "(%kill-choices (list \"one\" \"two\"))")
+
 (%document! "%file-there?"
             "internal"
             "path"

@@ -162,9 +162,24 @@ fn yanking_again_goes_back_through_the_kills_and_round() {
     assert_eq!(s.text(), "  c");
     assert_eq!(cursor(&s), 3);
     assert_eq!(s.heard(), Vec::<String>::new());
+    // After anything else, M-y asks which kill to insert.
     s.run("C-b M-y");
-    assert_eq!(s.heard(), ["The command before was not a yank"]);
+    assert_eq!(s.heard(), Vec::<String>::new());
     assert_eq!(s.text(), "  c");
+}
+
+#[test]
+fn a_kill_is_chosen_from_all_of_them_and_yanking_goes_on_from_it() {
+    let mut s = with("a b c");
+    s.run("M-d C-f M-d C-f M-d");
+    // M-y after a kill asks, the latest first.
+    s.run("M-y");
+    assert_eq!(s.text(), "  ");
+    s.run("C-n RET");
+    assert_eq!(s.text(), "  b");
+    s.run("M-y");
+    assert_eq!(s.text(), "  a");
+    assert_eq!(s.heard(), Vec::<String>::new());
 }
 
 #[test]
@@ -186,7 +201,7 @@ fn an_empty_ring_has_nothing_to_yank() {
     s.run("C-y");
     assert_eq!(s.heard(), ["The kill ring is empty"]);
     s.run("M-y");
-    assert_eq!(s.heard(), ["The command before was not a yank"]);
+    assert_eq!(s.heard(), ["The kill ring is empty"]);
 }
 
 /// Binds `C-t` to put cursors at these positions.

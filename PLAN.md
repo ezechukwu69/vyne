@@ -443,6 +443,11 @@ of it, and the view's [tree of elements](docs/features/protocol.md#elements).
 - [x] Autosave and crash recovery, for buffers with a file
       ([how](docs/features/recovery.md); tested by killing a server, not by cutting
       power; `*scratch*` is not covered)
+- [x] Choosing any kill from a list, with `M-y` when it does not follow a yank (asked
+      for by the owner on 2026-12-01) (done 2026-12-01: [the list and `M-x
+      yank-from-kill-ring`](docs/site/killing.md#choosing-a-kill); the kills are a
+      session's own and are not kept between runs; checked by tests, not yet seen in a
+      window)
 
 Multiple selections come now because Helix editing depends on them.
 

@@ -38,6 +38,15 @@ the start of the line, and `M-3 M-d` three words.
 `C-y` inserts the latest kill. Straight afterwards, `M-y` replaces it with the one before,
 and again to go further back.
 
+## Choosing a kill
+
+After anything but a yank, `M-y` lists all the kills, the latest first, as `M-x
+yank-from-kill-ring` does. Move to one or type part of it, and `RET` inserts it; the
+whole of the selected one is shown beside the list. `M-y` then goes on back from the one
+you chose. In the list a line break shows as `⏎`, and only the beginning of a long kill
+is matched. What you cut, copied or [yanked in Evil](evil.md) is there, and what you
+copied last in another program.
+
 With several cursors, each keeps its own piece, and gets it back if you yank with as many
 cursors; otherwise each gets all the pieces, one to a line.
 
@@ -64,4 +73,5 @@ Down and Page Up) move by a window's height, keeping two lines in view.
 
 ## Limits
 
-Each session keeps its own kills, up to 120.
+Each session keeps its own kills, up to 120. They are not written to disk, as what is
+copied is often secret, so they end with the session.
