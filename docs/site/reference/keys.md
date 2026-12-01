@@ -36,7 +36,7 @@ Example:
 (evil-leader-bind keys command)
 ```
 
-Bind keys after Vim's leader key, which the evil-leader setting names as this is called, in normal, visual and motion state, to a command given as bind-key takes it. From then on the leader key by itself does nothing in those states.
+Bind keys after Vim's leader key, which the evil-leader setting names as this is called, in normal, visual and motion state, to a command given as bind-key takes it. Any of Evil's own leader keys that these overlap is taken away, and if the setting names another leader than before, the rest move to it.
 
 Example:
 

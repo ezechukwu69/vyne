@@ -66,7 +66,8 @@ A number before a motion repeats it: `3w`, `10j`.
 | `C-d` `C-u` `C-f` `C-b` | Half a window, or a window, down or up |
 
 Searches go round at the end of the buffer. Patterns are Vyne's
-[regular expressions](search.md), not Vim's.
+[regular expressions](search.md), not Vim's. While one is typed at `/` or `?`, the prompt
+shows how many matches there are and which of them `RET` goes to, as `2/5`.
 
 ### Marks and jumps
 
@@ -313,19 +314,51 @@ last command line again. Macros are kept apart from the text registers. Recordin
 
 ## The leader keys
 
-Mappings of your own begin with the leader key, `SPC` unless the `evil-leader` setting
-names another, or with the local leader, `M-SPC` (`evil-local-leader`), for those of one
-mode. As in Neovim, nothing is mapped until you map it. In your init file:
+The leader key, `SPC`, begins these in normal, visual and motion state:
+
+| After `SPC` | Does |
+|---|---|
+| `SPC` | Open a file of the project |
+| `:` | Run a command by name |
+| `,` | Switch buffer |
+| `e` | The [explorer](explorer.md) |
+| `bb` `bd` `bn` `bp` | Buffers: switch, kill, next, previous |
+| `ca` `cf` `cr` `cs` | Code: actions, format, rename, this buffer's symbols |
+| `fd` `ff` `fs` `fS` `fw` | Files: a directory, open, save, save several, write as |
+| `gd` `gn` `gp` `gu` | [Changed lines](git.md#going-between-changes): what was there, next, previous, put back |
+| `hb` `hf` `hk` `hm` `hv` `hx` | Help: bindings, function, key, mode, setting, command |
+| `pb` `pc` `pd` `pf` `pp` | [Project](projects.md): buffer, compile, directory, file, another project |
+| `qq` | Quit |
+| `wh` `wj` `wk` `wl` `ww` | Go to the window left, below, above, right, or the next |
+| `ws` `wv` `wq` `wo` `w=` | Windows: split below, split right, close, only this one, even sizes |
+
+`SPC` therefore does not move the cursor, except after an operator (`dSPC`). With
+[which-key](which-key.md) on, pausing after `SPC` lists what can follow.
+
+Mappings of your own go after the same key, or after the local leader, `M-SPC`, for
+those of one mode. In your init file:
 
 ```scheme
 (set-setting! 'evil #t)
-(evil-leader-bind "f f" "find-file")                  ; SPC f f
-(evil-leader-bind "w" "save-buffer")                  ; SPC w
+(evil-leader-bind "t t" "toggle-read-only")           ; SPC t t
+(evil-leader-bind "w" "save-buffer")                  ; SPC w, in place of SPC w …
 (evil-local-leader-bind "rust-mode" "c" "compile")    ; M-SPC c, in Rust files
 ```
 
-Set `evil-leader` and `evil-local-leader` before binding. Once a leader has a mapping,
-that key alone no longer does anything in normal, visual and motion state.
+A mapping takes the place of the keys in the table that it overlaps: one on `w` leaves
+none of `SPC w …`.
+
+Another key can lead, such as `,`. Set `evil-leader` before binding: the first
+`evil-leader-bind` or `evil-local-leader-bind` after it moves the table's keys there,
+and `SPC` moves the cursor again. Setting it alone moves nothing.
+
+```scheme
+(set-setting! 'evil-leader ",")
+(evil-leader-bind "w" "save-buffer")                  ; , w
+```
+
+Bind keys that begin with `SPC` with `evil-leader-bind`: `bind-key-in` on `SPC` alone
+is refused while longer keys begin with it.
 
 Any other key is changed with `bind-key-in` and `unbind-key-in`, naming a state's mode:
 
@@ -340,6 +373,9 @@ key is looked up in the state's mode first, then in the major mode and then ever
 so what Evil leaves unbound keeps its usual meaning.
 
 ## Listings and help
+
+The [leader key](#the-leader-keys) leads in these too, so `SPC` there no longer does
+what it does with Evil off.
 
 In a directory listing, help, a list of a language server's changes, a
 [list of bookmarks](bookmarks.md#the-list), compilation

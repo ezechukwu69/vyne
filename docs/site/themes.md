@@ -309,6 +309,10 @@ tab, in the colour of the face `subtle`.
 `(set-setting! 'indent-guides 4)` draws a line through indentation every four columns, in
 the colour of the face `border`. Empty lines have none. 0, the start, draws none.
 
+In the window with the keyboard, the line beside the block that holds the cursor, or that
+the cursor's line opens or closes, is drawn in the colour of the `subtle` face, so that
+it stands out.
+
 `M-x toggle-indent-guides` draws them in this buffer only, or stops. Turned on again, they
 are as far apart as they were; the first time, as the setting says, or one step of the
 buffer's indentation apart if that is 0.

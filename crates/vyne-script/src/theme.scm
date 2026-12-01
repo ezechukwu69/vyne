@@ -602,7 +602,7 @@
 (document-setting! 'evil
                    "Whether Vim's way of editing is used, in the buffers visited from then on. The command evil-mode turns it on or off in every buffer at once.")
 (document-setting! 'evil-leader
-                   "The key that begins the keys evil-leader-bind binds, as bind-key writes it. It is read as each is bound, so set it before them.")
+                   "The key that begins Evil's leader keys, as bind-key writes it. evil-leader-bind reads it and moves Evil's own leader keys to it, so set it before calling that.")
 (document-setting! 'evil-local-leader
                    "The key that begins the keys evil-local-leader-bind binds in a mode, as bind-key writes it. It is read as each is bound, so set it before them.")
 (document-setting! 'self-insert

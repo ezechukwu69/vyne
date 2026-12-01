@@ -344,6 +344,9 @@ pub enum Action {
     AcceptAnyInput,
     /// Draw with the theme the prompt's selected candidate names, while it is open.
     PreviewThemes,
+    /// Count what the input of the prompt the command asks matches in its buffer,
+    /// for a search onward or back.
+    CountMatches(bool),
     /// Forget every answer given to a prompt, those kept between runs too.
     ForgetHistory,
     /// Keep an answer under a name, as a prompt's answers are kept.

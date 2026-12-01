@@ -98,6 +98,49 @@ fn key(key: &str, control: bool, meta: bool) -> Event {
     }
 }
 
+/// A command is said to be waited for only once it has been for a while, so that one
+/// done at once, as a click's hooks are, changes nothing on the way.
+#[test]
+fn a_command_is_said_to_be_waited_for_only_after_a_while() {
+    let init = std::env::temp_dir().join(format!("vyne-slow-{}.scm", std::process::id()));
+    let spin = "(define-command \"spin\" \"test\" \"Never end.\" \"(spin cx)\"
+                    (lambda (cx) (let loop () (loop))))
+                (bind-key \"C-t\" \"spin\")";
+    std::fs::write(&init, spin).unwrap();
+    let server = Server::start(Options {
+        init: Some(init.clone()),
+        ..Options::default()
+    })
+    .unwrap();
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    server.connect(theirs).unwrap();
+    let (send, events) = mpsc::channel();
+    let from_server = send.clone();
+    let connection = Connection::open(ours, Attach::New, move |incoming| {
+        from_server.send(Event::Server(incoming)).is_ok()
+    })
+    .unwrap();
+    let (draw, screens) = mpsc::channel();
+    let running = thread::spawn(move || {
+        let mut frontend = Frontend::new(connection);
+        drive(&mut frontend, &mut Characters(draw), &events)
+    });
+    seen(&screens, "-- *scratch* 1:1");
+    let asked = Instant::now();
+    send.send(key("t", true, false)).unwrap();
+    seen(&screens, "waiting for spin");
+    assert!(asked.elapsed() >= Duration::from_millis(200));
+    send.send(key("g", true, false)).unwrap();
+    seen(&screens, "Quit");
+    // Leaves the session, which ends the loop.
+    for name in ["x", "c"] {
+        send.send(key(name, true, false)).unwrap();
+    }
+    drop(send);
+    running.join().unwrap();
+    let _ = std::fs::remove_file(init);
+}
+
 #[test]
 fn another_renderer_draws_what_the_server_says_and_sends_what_happens() {
     let server = Server::start(Options::default()).unwrap();

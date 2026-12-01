@@ -976,6 +976,10 @@ impl Context {
         self.act(Action::PreviewThemes)
     }
 
+    pub(crate) fn count_prompt_matches(self, forward: bool) -> Result<(), String> {
+        self.act(Action::CountMatches(forward))
+    }
+
     pub(crate) fn accept_any_input(self) -> Result<(), String> {
         self.act(Action::AcceptAnyInput)
     }

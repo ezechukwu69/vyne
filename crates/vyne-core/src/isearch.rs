@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::buffer::{Version, ViewId};
-use crate::editor::{Editor, Effect, RequestId, SessionId};
+use crate::editor::{BufferId, Editor, Effect, RequestId, SessionId};
 use crate::scan::{Case, Direction, QUERY_BYTES};
 use crate::search::{
     Count, From, Look, Pending, Query, SEARCHES, Search, SearchJob, SearchOp, SearchReport,
@@ -13,7 +13,126 @@ use crate::search::{
 };
 use crate::selection::{Selection, SelectionRange};
 
+/// A prompt that counts what its input, read as a regular expression, matches in
+/// the buffer it was asked from.
+#[derive(Debug)]
+pub(crate) struct MatchCount {
+    buffer: BufferId,
+    /// Where the cursor was, which says which match a search would go to.
+    from: usize,
+    forward: bool,
+    /// The versions of the input and of the text last asked about.
+    asked: Option<(Version, Version)>,
+    /// The question under way.
+    pending: Option<RequestId>,
+    /// Which match a search would go to, and how many there are.
+    pub(crate) found: (Option<usize>, usize),
+}
+
 impl Editor {
+    /// Has a session's prompt count the matches of its input in a buffer.
+    pub(crate) fn count_prompt_matches(
+        &mut self,
+        session: SessionId,
+        buffer: BufferId,
+        forward: bool,
+    ) {
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let Some(open) = self.buffers.get(&buffer) else {
+            return;
+        };
+        let at = (state.window.buffer == buffer)
+            .then(|| open.buffer.selection(state.window.view))
+            .flatten();
+        let from = at.map_or(0, |selection| selection.primary().head);
+        if let Some(prompt) = &mut state.prompt {
+            prompt.counting = Some(MatchCount {
+                buffer,
+                from,
+                forward,
+                asked: None,
+                pending: None,
+                found: (None, 0),
+            });
+        }
+    }
+
+    /// Counts again for each prompt whose input or buffer has changed. The numbers
+    /// of before stay until the new ones come.
+    pub(crate) fn count_matches(&mut self, effects: &mut Vec<Effect>) {
+        for (&session, state) in &mut self.sessions {
+            let Some(prompt) = &mut state.prompt else {
+                continue;
+            };
+            let typed = prompt.open.buffer.version();
+            let text = prompt.input();
+            let Some(count) = &mut prompt.counting else {
+                continue;
+            };
+            let Some(open) = self.buffers.get(&count.buffer) else {
+                continue;
+            };
+            let versions = (typed, open.buffer.version());
+            if count.asked == Some(versions) {
+                continue;
+            }
+            count.asked = Some(versions);
+            cancel(count.pending.take(), effects);
+            if text.is_empty() {
+                count.found = (None, 0);
+                continue;
+            }
+            self.next_request += 1;
+            let request = RequestId(self.next_request);
+            count.pending = Some(request);
+            effects.push(Effect::Search(Box::new(SearchJob {
+                session,
+                request,
+                snapshot: open.buffer.snapshot(),
+                // Capitals count, as they do for the search that follows.
+                query: Query {
+                    text,
+                    regex: true,
+                    case: Case::Exact,
+                },
+                work: Work::Count,
+                around: 0,
+            })));
+        }
+    }
+
+    /// Takes in a prompt's count, if that is what a job was for.
+    fn counted(&mut self, session: SessionId, request: RequestId, report: &SearchReport) -> bool {
+        let state = self.sessions.get_mut(&session);
+        let prompt = state.and_then(|state| state.prompt.as_mut());
+        let count = prompt.and_then(|prompt| prompt.counting.as_mut());
+        let Some(count) = count.filter(|count| count.pending == Some(request)) else {
+            return false;
+        };
+        count.pending = None;
+        count.found = match report {
+            SearchReport::Counted { starts, capped } => {
+                let total = starts.len();
+                let at = if count.forward {
+                    let after = starts.partition_point(|&start| start <= count.from);
+                    // Round to the first, unless there may be more than were kept.
+                    (after < total)
+                        .then_some(after)
+                        .or((!capped && total > 0).then_some(0))
+                } else {
+                    let before = starts.partition_point(|&start| start < count.from);
+                    before.checked_sub(1).or(total.checked_sub(1))
+                };
+                (at, total)
+            }
+            // Half of a pattern is often not one yet, which needs no saying.
+            _ => (None, 0),
+        };
+        true
+    }
+
     /// What a session's search has come to, if it is searching.
     pub fn search(&self, session: SessionId) -> Option<SearchStatus<'_>> {
         let search = self.sessions.get(&session)?.search.as_deref()?;
@@ -597,6 +716,9 @@ impl Editor {
         report: SearchReport,
         effects: &mut Vec<Effect>,
     ) {
+        if self.counted(session, request, &report) {
+            return;
+        }
         let Some(search) = self
             .sessions
             .get_mut(&session)

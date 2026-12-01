@@ -85,6 +85,11 @@ pub enum Event {
     Float(u64, Option<u16>, Option<u16>),
 }
 
+/// How long a command runs before the message area says it is waited for. Most are
+/// done at once, those of clicks and keys among them, and words that came and went
+/// would flicker.
+const SLOW: Duration = Duration::from_millis(250);
+
 /// Text from a clipboard, which may end lines as other systems do.
 fn lines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
@@ -112,6 +117,10 @@ pub struct Frontend {
     hinting: bool,
     /// When it is to be shown.
     deadline: Option<Instant>,
+    /// When a command under way has been waited for long enough to say so.
+    slow_at: Option<Instant>,
+    /// Whether it has.
+    slow: bool,
     /// What the server has asked of the clipboard and the renderer has not taken.
     clipboard: Vec<Clipboard>,
 }
@@ -130,6 +139,8 @@ impl Frontend {
             prefix: String::new(),
             hinting: false,
             deadline: None,
+            slow_at: None,
+            slow: false,
             clipboard: Vec::new(),
         }
     }
@@ -152,6 +163,7 @@ impl Frontend {
                 }
                 self.model.apply(incoming);
                 self.await_hints(now);
+                self.await_command(now);
             }
             Event::Key {
                 key,
@@ -317,6 +329,17 @@ impl Frontend {
         }
     }
 
+    /// Notes since when a command has been waited for.
+    fn await_command(&mut self, now: Instant) {
+        let view = self.model.view.as_ref();
+        if view.is_none_or(|view| view.running.is_none()) {
+            self.slow_at = None;
+            self.slow = false;
+        } else if !self.slow && self.slow_at.is_none() {
+            self.slow_at = Some(now + SLOW);
+        }
+    }
+
     /// How long after a prefix what can follow it is shown, if it is.
     fn delay(&self) -> Option<Duration> {
         // The sizes are the same in either appearance.
@@ -326,17 +349,22 @@ impl Frontend {
 
     /// When [`Frontend::tick`] next has something to do.
     pub fn deadline(&self) -> Option<Instant> {
-        self.deadline
+        self.deadline.into_iter().chain(self.slow_at).min()
     }
 
     /// Does what was due by `now`. Whether that changed what is to be drawn.
     pub fn tick(&mut self, now: Instant) -> bool {
-        let due = self.deadline.is_some_and(|deadline| deadline <= now);
-        if due {
+        let hints = self.deadline.is_some_and(|deadline| deadline <= now);
+        if hints {
             self.deadline = None;
             self.hinting = true;
         }
-        due
+        let slow = self.slow_at.is_some_and(|at| at <= now);
+        if slow {
+            self.slow_at = None;
+            self.slow = true;
+        }
+        hints || slow
     }
 
     pub fn model(&self) -> &Model {
@@ -351,6 +379,11 @@ impl Frontend {
     /// Whether what can follow a prefix is to be shown.
     pub(crate) fn hinting(&self) -> bool {
         self.hinting
+    }
+
+    /// Whether to say that a command is waited for.
+    pub(crate) fn slow(&self) -> bool {
+        self.slow
     }
 
     /// Why there is no connection any more, once there is none.

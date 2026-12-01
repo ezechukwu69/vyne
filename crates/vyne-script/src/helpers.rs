@@ -241,6 +241,9 @@ helpers! {
     Context::preview_themes => "preview-themes!", "prompts", "cx",
         "While a prompt is open, draw with the theme its selected candidate names, and with the settings' themes again once it closes. It is for the prompt the same command asks, or else the one the command runs in. With neither, the command says there is no prompt.",
         "(begin (prompt! cx \"Look: \" \"pick-look\" (theme-names))\n       (preview-themes! cx))";
+    Context::count_prompt_matches => "count-prompt-matches!", "prompts", "cx forward",
+        "Have the prompt the same command asks count what its input, read as a regular expression with capitals counting, matches in the buffer the command was run in. In place of the count of candidates it shows which match a search from the cursor would go to, onward if forward is true and back if not, and how many there are. With no prompt asked, the command says there is no prompt.",
+        "(begin (prompt-text! cx \"Pattern: \" \"take-pattern\" \"\")\n       (count-prompt-matches! cx #t))";
     Context::command_data => "command-data", "prompts", "cx",
         "Return the strings the command was run with: those a prompt-with-data! kept, for a command receiving its answer; the path in the way, for a command that write-file! runs; or what a task came to, for the command start-task! names. Otherwise the list is empty.",
         "(command-data cx)";

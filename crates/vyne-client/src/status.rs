@@ -76,8 +76,9 @@ fn search(search: &Search, composing: &str) -> Words {
 }
 
 /// What the message area shows, in order. `error` is a request the server could not
-/// carry out, and `composing` what an input method is composing into a search.
-pub fn message_area(view: &View, error: Option<&str>, composing: &str) -> Vec<Words> {
+/// carry out, `composing` what an input method is composing into a search, and
+/// `slow` whether a command has been waited for long enough to say so.
+pub fn message_area(view: &View, error: Option<&str>, composing: &str, slow: bool) -> Vec<Words> {
     let mut shown = Vec::new();
     if let Some(found) = &view.search {
         shown.push(search(found, composing));
@@ -89,7 +90,7 @@ pub fn message_area(view: &View, error: Option<&str>, composing: &str) -> Vec<Wo
     if !view.keys.is_empty() {
         shown.push(words(format!("{}-", view.keys), "text"));
     }
-    if let Some(command) = &view.running {
+    if let Some(command) = view.running.as_ref().filter(|_| slow) {
         shown.push(words(format!("waiting for {command}"), "muted"));
     }
     if let Some(path) = &view.opening {
@@ -123,7 +124,9 @@ pub fn scrollbar(first: u64, rows: u32, lines: u64) -> Option<(f32, f32)> {
 
 /// Which candidate of how many is chosen.
 pub fn count(prompt: &Prompt) -> String {
-    if prompt.loading {
+    // While more is asked for, the last numbers stay: words in their place at every
+    // key would flicker and move what is typed.
+    if prompt.loading && prompt.matches == 0 {
         return "reading…".to_owned();
     }
     let at = prompt.selected.map_or(0, |selected| selected + 1);
@@ -355,16 +358,23 @@ mod tests {
             workspaces: Vec::new(),
             workspace_status: Vec::new(),
         };
-        assert_eq!(message_area(&view, None, ""), []);
+        assert_eq!(message_area(&view, None, "", false), []);
         view.documentation = Some("(f x): Do.".to_owned());
-        assert_eq!(message_area(&view, None, "")[0].text, "(f x): Do.");
+        assert_eq!(message_area(&view, None, "", false)[0].text, "(f x): Do.");
+        // A command not yet waited for long takes nothing's place.
+        view.running = Some("run-hooks".to_owned());
+        assert_eq!(message_area(&view, None, "", false)[0].text, "(f x): Do.");
+        view.running = None;
         view.message = Some("saved".to_owned());
         view.keys = "C-x".to_owned();
         assert_eq!(
-            message_area(&view, None, ""),
+            message_area(&view, None, "", false),
             [words("saved", "text"), words("C-x-", "text")]
         );
-        assert_eq!(message_area(&view, Some("no"), "")[0], words("no", "error"));
+        assert_eq!(
+            message_area(&view, Some("no"), "", false)[0],
+            words("no", "error")
+        );
         view.message = None;
         view.keys.clear();
         view.running = Some("undo".to_owned());
@@ -382,7 +392,7 @@ mod tests {
             more: true,
         });
         assert_eq!(
-            message_area(&view, None, "c"),
+            message_area(&view, None, "c", true),
             [
                 words(
                     "Failing Wrapped Regexp I-search backward: abc  [2/9+]  [exact case]",
@@ -412,6 +422,8 @@ mod tests {
         prompt.selected = None;
         assert_eq!(count(&prompt), "0/128");
         prompt.loading = true;
+        assert_eq!(count(&prompt), "0/128");
+        prompt.matches = 0;
         assert_eq!(count(&prompt), "reading…");
     }
 }

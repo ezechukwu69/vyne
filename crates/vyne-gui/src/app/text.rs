@@ -73,6 +73,8 @@ pub(super) struct Prepared {
     /// The colour of the marks on blanks, and of the lines through indentation.
     subtle: u32,
     guide: u32,
+    /// The guide beside the cursor's block: its column and the rows it stands out in.
+    lit_guide: Option<(usize, std::ops::Range<usize>)>,
     /// Whether this window of text has the focus, and so takes text input.
     focused: bool,
     /// Whether it also has the keyboard.
@@ -110,8 +112,11 @@ impl TextArea {
             ..plain
         };
         let mut marks = Vec::new();
-        let rows: Vec<Drawn> = area
-            .rows(metrics.cursor_line_unfocused)
+        let laid = area.rows(metrics.cursor_line_unfocused);
+        let lit_guide = focused
+            .then(|| layout::active_guide(&laid, shown.cursor.line, metrics.indent_guides))
+            .flatten();
+        let rows: Vec<Drawn> = laid
             .into_iter()
             .map(|row| {
                 let mut at = 0;
@@ -205,6 +210,7 @@ impl TextArea {
             unlit,
             subtle: palette.foreground("subtle"),
             guide: palette.foreground("border"),
+            lit_guide,
             shape: metrics.cursor,
             focused,
             active,
@@ -292,7 +298,8 @@ impl Element for TextArea {
         );
         let mut cursor_at = None;
         let tops = (0..).map(|row| bounds.top() - prepared.raised + height * row as f32);
-        for ((drawn, marks), top) in prepared.rows.iter().zip(&prepared.marks).zip(tops) {
+        let drawn_rows = prepared.rows.iter().zip(&prepared.marks).zip(tops);
+        for (index, ((drawn, marks), top)) in drawn_rows.enumerate() {
             let stretch = match prepared.metrics.cursor_line {
                 CursorLine::Row => Some((bounds.left(), bounds.right())),
                 CursorLine::Text => Some((left, bounds.right())),
@@ -345,14 +352,17 @@ impl Element for TextArea {
                 let apart = prepared.metrics.indent_guides;
                 if apart > 0 {
                     // Through the indentation of a line that has text after it.
-                    let own = drawn.row.note.unwrap_or(drawn.row.text.len());
-                    let text = &drawn.row.text[..own];
-                    let indent = text.len() - text.trim_start_matches(' ').len();
-                    let indent = if indent == text.len() { 0 } else { indent };
+                    let indent = layout::indentation(&drawn.row).unwrap_or(0);
                     for column in (0..indent).step_by(apart) {
                         let from = point(x(column), top);
                         let line = Bounds::new(from, size(px(1.), height));
-                        window.paint_quad(fill(line, rgb(prepared.guide)));
+                        let lit = prepared.lit_guide.as_ref();
+                        let lit =
+                            lit.is_some_and(|(of, rows)| *of == column && rows.contains(&index));
+                        // shortcut: in the colour of subtle text, until a theme
+                        // asks for a face of its own.
+                        let colour = if lit { prepared.subtle } else { prepared.guide };
+                        window.paint_quad(fill(line, rgb(colour)));
                     }
                 }
                 if prepared.metrics.whitespace {

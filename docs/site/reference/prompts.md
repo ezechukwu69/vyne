@@ -73,6 +73,21 @@ Example:
 (command-data cx)
 ```
 
+## `count-prompt-matches!`
+
+```scheme
+(count-prompt-matches! cx forward)
+```
+
+Have the prompt the same command asks count what its input, read as a regular expression with capitals counting, matches in the buffer the command was run in. In place of the count of candidates it shows which match a search from the cursor would go to, onward if forward is true and back if not, and how many there are. With no prompt asked, the command says there is no prompt.
+
+Example:
+
+```scheme
+(begin (prompt-text! cx "Pattern: " "take-pattern" "")
+       (count-prompt-matches! cx #t))
+```
+
 ## `define-matching-style`
 
 ```scheme

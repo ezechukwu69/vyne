@@ -117,7 +117,7 @@ are.
 | `expand-selection` | `C-=` | Grow every selection to the part of the syntax around it. In a buffer without syntax the language server is asked what is around the cursor, and the primary selection grows. |
 | `fold-all` | `C-c @ C-M-h`, `z M` | Fold away every outermost part of the syntax, such as each function and type of the file. |
 | `grammar-installed` |  | Say that a grammar has been installed: what the task that installs one runs. |
-| `imenu` | `M-g i`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
+| `imenu` | `M-g i`, `SPC c s`, `g O` | Go to a symbol of this buffer, such as a function or a heading, chosen from them all, marking where the cursor was. Each is shown within those that hold it, and its first lines beside the list. A letter and a space narrow the list to the kinds that begin with it: f for functions. With C-u, those of each kind are listed under a heading. In a buffer a language server serves, they are the server's, and the grammar's if it gives none; and what is typed is also searched for in the whole project, whose symbols are listed after them. |
 | `install-grammar` |  | Fetch and compile a grammar, beside the editor, and load it. Give the name of one declared with grammar-source!, or a name, then a directory or repository address, then if wanted a revision (- for the default) and a subdirectory. |
 | `next-class` | `M-g k` | Move to the start of the next class, as the buffer's grammar finds them. |
 | `next-comment` | `M-g ;` | Move to the start of the next comment, as the buffer's grammar finds them. |
@@ -167,12 +167,12 @@ are.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `save-buffer` | `C-x C-s` | Save the buffer to its file. |
+| `save-buffer` | `C-x C-s`, `SPC f s` | Save the buffer to its file. |
 | `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
-| `save-some-buffers` | `C-x s` | Save buffers that have files and unsaved changes, asking about each. |
+| `save-some-buffers` | `C-x s`, `SPC f S` | Save buffers that have files and unsaved changes, asking about each. |
 | `recover-this-file` | `C-x M-r` | Put back the unsaved changes an earlier run of the server kept for this file. |
 | `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
-| `write-file` | `C-x C-w` | Write the buffer to another file, which it visits from then on. |
+| `write-file` | `C-x C-w`, `SPC f w` | Write the buffer to another file, which it visits from then on. |
 | `revert-buffer` | `C-x x g` | Read the buffer's file again, in place of its text. With unsaved changes it asks first, unless given an argument. Undo brings back what there was. |
 
 [Writing to another file](write-file.md) explains `write-file`.
@@ -183,7 +183,7 @@ are.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `dired` | `C-x d` | Show a directory as lines of text, to open, mark, delete, copy and rename its files. |
+| `dired` | `C-x d`, `SPC f d` | Show a directory as lines of text, to open, mark, delete, copy and rename its files. |
 | `dired-other-window` | `C-x 4 d` | Show a directory in another window, and move the keyboard there. |
 | `dired-find-file` | `RET`, `e`, `f` | Open the file or directory on this line. |
 | `dired-find-file-other-window` | `o` | Open the file or directory on this line in another window. |
@@ -210,7 +210,7 @@ above, which apply only in it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `explorer` | `C-x C-j` | Show a folder as a tree in a panel at the side, with the file you are on in it. |
+| `explorer` | `C-x C-j`, `SPC e` | Show a folder as a tree in a panel at the side, with the file you are on in it. |
 | `find-directory` |  | Show a directory, as a listing or in the explorer, as the setting directory-view says. Vyne runs it when a directory is opened; a command of this name of your own takes its place. |
 | `explorer-open` | `RET`, `l` | Open the file on this line in the main window, or open or close the folder. |
 | `explorer-close-folder` | `h` | Close the folder on this line, or else the one this line is in. |
@@ -256,12 +256,12 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `project-find-file` | `C-x p f` | Open a file of the current project, chosen from all that its .gitignore files do not leave out. |
-| `project-find-dir` | `C-x p d` | List a directory chosen from those of the current project. |
-| `project-switch-buffer` | `C-x p b` | Show a buffer chosen from those of the current project. |
+| `project-find-file` | `C-x p f`, `SPC SPC`, `SPC p f` | Open a file of the current project, chosen from all that its .gitignore files do not leave out. |
+| `project-find-dir` | `C-x p d`, `SPC p d` | List a directory chosen from those of the current project. |
+| `project-switch-buffer` | `C-x p b`, `SPC p b` | Show a buffer chosen from those of the current project. |
 | `project-dired` | `C-x p D` | List the root of the current project. |
 | `project-kill-buffers` | `C-x p k` | Close every buffer of the current project but those with unsaved changes, once you agree. |
-| `project-switch-project` | `C-x p p` | Choose a project that is known, or give the path of another, and then what to do in it. |
+| `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
 
@@ -270,9 +270,9 @@ list that `C-x r l` shows.
 | Command | Keys | What it does |
 |---|---|---|
 | `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
-| `next-buffer` | `C-x <right>`, `] b` | Show the buffer opened after this one, or the first after the last. |
-| `previous-buffer` | `C-x <left>`, `[ b` | Show the buffer opened before this one, or the last before the first. |
-| `kill-buffer` | `C-x k` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
+| `next-buffer` | `C-x <right>`, `SPC b n`, `] b` | Show the buffer opened after this one, or the first after the last. |
+| `previous-buffer` | `C-x <left>`, `SPC b p`, `[ b` | Show the buffer opened before this one, or the last before the first. |
+| `kill-buffer` | `C-x k`, `SPC b d` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
 
 [Killing and saving buffers](buffers.md) explains the questions asked.
 
@@ -282,8 +282,8 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `balance-windows` | `C-w =`, `C-x +` | Give every window the room its split was made with again. |
-| `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1` | Close every window but this one. |
+| `balance-windows` | `C-w =`, `C-x +`, `SPC w =` | Give every window the room its split was made with again. |
+| `delete-other-windows` | `C-w C-o`, `C-w o`, `C-x 1`, `SPC w o` | Close every window but this one. |
 | `delete-window` | `C-w c`, `C-x 0` | Close this window, giving its room to its neighbour. |
 | `dock-popup` | `C-w D`, `C-x w d` | Put the popup back where its window was popped up from. One that was always a popup becomes a panel. |
 | `enlarge-window` | `C-x ^` | Make this window a line taller, or as many lines as the argument says; shorter if it is negative. |
@@ -296,7 +296,7 @@ list that `C-x r l` shows.
 | `minimize-window-horizontally` |  | Make this window as narrow as it can be. |
 | `minimize-window-vertically` |  | Make this window as short as it can be. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
-| `other-window` | `C-w C-w`, `C-w w`, `C-x o` | Move the keyboard to the next window, or as many windows on as the argument says. |
+| `other-window` | `C-w C-w`, `C-w w`, `C-x o`, `SPC w w` | Move the keyboard to the next window, or as many windows on as the argument says. |
 | `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom. |
 | `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge. |
 | `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge. |
@@ -305,8 +305,8 @@ list that `C-x r l` shows.
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `set-window-width` |  | Give this window a width in columns of text: as the argument says, or ask for it. |
 | `shrink-window-horizontally` | `C-x {` | Make this window narrower by a percent of the width it shares, or as many as the argument says. |
-| `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2` | Split the window in two, one above the other. |
-| `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3` | Split the window in two, side by side. |
+| `split-window-below` | `C-w C-s`, `C-w s`, `C-x 2`, `SPC w s` | Split the window in two, one above the other. |
+| `split-window-right` | `C-w C-v`, `C-w v`, `C-x 3`, `SPC w v` | Split the window in two, side by side. |
 | `switch-to-buffer-other-window` | `C-x 4 b` | Show a buffer chosen by name in another window, and move the keyboard there. |
 | `toggle-popup` | `C-x w p` | Put the popup away, or bring back the one up last. Its buffer is kept. |
 
@@ -351,9 +351,9 @@ list that `C-x r l` shows.
 | `run-code-lens` | `C-c c l`, `g r x` | Run what the language server offers on the cursor's line, such as listing where something is used, choosing if there are several. |
 | `answer-language-server` | `C-c c A` | Choose among what a language server offers with a question it asks. One asked while carrying out something of yours comes to you by itself; run this for one asked at another time, or one you left. |
 | `signature-help` | `C-c c s`, `C-s` | Show the signature of the function being called at the cursor. Again, where the name has several, show the next. |
-| `rename-symbol` | `C-c c r`, `g r n` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
-| `format-buffer` | `C-c c f` | Have the language server lay out this buffer, or what is selected. |
-| `code-actions` | `C-c c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
+| `rename-symbol` | `C-c c r`, `SPC c r`, `g r n` | Give what is at the cursor another name everywhere the language server finds it. The files changed are left unsaved; undo is for each by itself. |
+| `format-buffer` | `C-c c f`, `SPC c f` | Have the language server lay out this buffer, or what is selected. |
+| `code-actions` | `C-c c a`, `SPC c a`, `g r a` | Choose from what the language server offers to do at the cursor, such as fixing what is wrong there. Files it changes are left unsaved. |
 | `toggle-code-lenses` | `C-c c L` | Show what language servers offer beside this buffer's lines, or stop. |
 | `toggle-inlay-hints` | `C-c c h` | Write what the language server would say of this buffer's code at the ends of its lines, such as the types of names, or stop. |
 | `toggle-inline-diagnostics` | `C-c c e` | Write what language servers say in this buffer's text, or stop. Margin symbols and underlines stay. |
@@ -390,14 +390,14 @@ The [list of completions](completion.md) at the cursor. Its keys apply while it 
 
 | Command | Keys | What it does |
 |---|---|---|
-| `execute-extended-command` | `M-x` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
-| `find-file` | `C-x C-f` | Show a file chosen by its path, creating it when first saved if it is not there. |
+| `execute-extended-command` | `M-x`, `SPC :` | Run a command chosen by name, from a list that shows each one's key, category and description, with those chosen lately first. |
+| `find-file` | `C-x C-f`, `SPC f f` | Show a file chosen by its path, creating it when first saved if it is not there. |
 | `forget-history` |  | Forget the answers given to prompts, those saved between runs too. |
 | `history-order-mode` |  | Turn on or off listing recently used choices first in every prompt. |
 | `minibuffer-cycle-matching` | `C-c C-s` | Match the input in the next way: words, prefix, substring, regexp, flex, then each style you define. |
 | `minibuffer-export` | `C-c C-e` | Close the prompt and show the candidates that match in a buffer, one to a line. |
 | `minibuffer-toggle-history-order` | `C-c C-o` | List the choices you made before first, latest first, or return to the usual order. |
-| `switch-to-buffer` | `C-x b` | Show a buffer chosen by name. |
+| `switch-to-buffer` | `C-x b`, `SPC ,`, `SPC b b` | Show a buffer chosen by name. |
 
 [Prompts](prompts.md) explains how to answer them. These keys apply while one is open,
 before the ones above:
@@ -469,16 +469,16 @@ evaluates it.
 
 | Command | Keys | What it does |
 |---|---|---|
-| `describe-function` | `C-h f` | Describe a function or command chosen by name: what it takes and does, and an example. |
-| `describe-command` | `C-h x` | Describe a command chosen by name: what it does, its keys and an example. |
-| `describe-key` | `C-h k` | Describe the command that a key sequence runs, typed after this one. |
+| `describe-function` | `C-h f`, `SPC h f` | Describe a function or command chosen by name: what it takes and does, and an example. |
+| `describe-command` | `C-h x`, `SPC h x` | Describe a command chosen by name: what it does, its keys and an example. |
+| `describe-key` | `C-h k`, `SPC h k` | Describe the command that a key sequence runs, typed after this one. |
 | `apropos` | `C-h a` | List the commands and functions whose name or description mentions what is typed. |
 | `apropos-command` |  | List the commands whose name or description mentions what is typed. |
 | `help-menu` | `C-h C-h` | Choose from a menu what to ask help about. |
 | `help-open-source` | `o` | In help, open the file where the command or function whose name is at the cursor is defined, at that line. Vyne's own files open as copies that cannot be changed. |
-| `describe-mode` | `C-h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
-| `describe-bindings` | `C-h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
-| `describe-variable` | `C-h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
+| `describe-mode` | `C-h m`, `SPC h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
+| `describe-bindings` | `C-h b`, `SPC h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
+| `describe-variable` | `C-h v`, `SPC h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
 | `describe-at-cursor` | `C-c c k`, `C-h p`, `K` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
 | `describe-symbol-at-point` | `C-h .` | Describe the command or function whose name is at the cursor. In a buffer a language server serves, show what the server says of what is at the cursor. |
 | `help-mode` |  | Read what help says. |
@@ -540,10 +540,10 @@ See [Git](git.md).
 
 | Command | Keys | What it does |
 |---|---|---|
-| `next-change` | `C-x v ]`, `] c` | Go to the next lines changed since the last commit, going round at the end. In a diff, to its next changed part. |
-| `previous-change` | `C-x v [`, `[ c` | Go to the changed lines before the cursor, going round at the start. In a diff, to the part before. |
-| `show-change` | `C-x v =` | Show what the change on the cursor's line replaced, as a diff of the file in the last commit and that text with this change. |
-| `revert-change` | `C-x v u` | Put back what the change on the cursor's line replaced. One undo takes it away again. |
+| `next-change` | `C-x v ]`, `SPC g n`, `] c` | Go to the next lines changed since the last commit, going round at the end. In a diff, to its next changed part. |
+| `previous-change` | `C-x v [`, `SPC g p`, `[ c` | Go to the changed lines before the cursor, going round at the start. In a diff, to the part before. |
+| `show-change` | `C-x v =`, `SPC g d` | Show what the change on the cursor's line replaced, as a diff of the file in the last commit and that text with this change. |
+| `revert-change` | `C-x v u`, `SPC g u` | Put back what the change on the cursor's line replaced. One undo takes it away again. |
 | `git-change-mode` |  | Read what a change replaced. |
 | `change-quit` | `q` | Close the window showing what a change replaced, or show what it showed before. |
 
@@ -553,7 +553,7 @@ See [Git](git.md).
 
 | Command | Keys | What it does |
 |---|---|---|
-| `compile` | `C-x p c` | Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*; from there, where the last one ran. Errors it names can be gone to with next-error. |
+| `compile` | `C-x p c`, `SPC p c` | Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*; from there, where the last one ran. Errors it names can be gone to with next-error. |
 | `recompile` | `g` | Run the last compile command again, in the directory it was run in. |
 | `kill-compilation` | `k` | End the command running in *compilation*, and everything it started. |
 | `next-error` | `M-g e`, `] q` | Go to the place the next error of *compilation* names. |
@@ -777,17 +777,17 @@ names. `evil-mode` turns it on and off.
 | `evil-visual-line` | `V` | Select whole lines, or stop selecting. |
 | `evil-visual-mode` |  | Motions select, and an operator takes what is selected. |
 | `evil-window-bottom` | `L` | Move to the last line the window shows. |
-| `evil-window-down` | `C-w <down>`, `C-w C-j`, `C-w j` | Go to the window below this one. |
-| `evil-window-left` | `C-w <left>`, `C-w C-h`, `C-w h` | Go to the window to the left. |
+| `evil-window-down` | `C-w <down>`, `C-w C-j`, `C-w j`, `SPC w j` | Go to the window below this one. |
+| `evil-window-left` | `C-w <left>`, `C-w C-h`, `C-w h`, `SPC w h` | Go to the window to the left. |
 | `evil-window-middle` | `M` | Move to the line in the middle of the window. |
 | `evil-window-narrower` | `C-w <` | Make the window narrower. |
 | `evil-window-previous` | `C-w W` | Go to the window before this one. |
-| `evil-window-quit` | `C-w C-q`, `C-w q` | Close the window, or leave from the last. |
-| `evil-window-right` | `C-w <right>`, `C-w C-l`, `C-w l` | Go to the window to the right. |
+| `evil-window-quit` | `C-w C-q`, `C-w q`, `SPC w q` | Close the window, or leave from the last. |
+| `evil-window-right` | `C-w <right>`, `C-w C-l`, `C-w l`, `SPC w l` | Go to the window to the right. |
 | `evil-window-shorter` | `C-w -` | Make the window a line shorter. |
 | `evil-window-taller` | `C-w +` | Make the window a line taller. |
 | `evil-window-top` | `H` | Move to the first line the window shows. |
-| `evil-window-up` | `C-w <up>`, `C-w C-k`, `C-w k` | Go to the window above this one. |
+| `evil-window-up` | `C-w <up>`, `C-w C-k`, `C-w k`, `SPC w k` | Go to the window above this one. |
 | `evil-window-wider` | `C-w >` | Make the window wider. |
 | `evil-word-end` | `e` | Move to the end of a word. |
 | `evil-write-quit` | `Z Z` | Save the buffer if it changed, and close the window. |
@@ -801,7 +801,7 @@ names. `evil-mode` turns it on and off.
 | Command | Keys | What it does |
 |---|---|---|
 | `keyboard-quit` | `C-g` | Cancel: drop extra cursors and selections. |
-| `save-buffers-kill-client` | `C-x C-c` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
+| `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
 
 ## How keys behave
 

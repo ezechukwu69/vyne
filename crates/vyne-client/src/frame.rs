@@ -506,7 +506,7 @@ impl Frontend {
                 Some(_) => "",
                 None => self.composing(),
             };
-            status::message_area(view, model.error.as_deref(), composing)
+            status::message_area(view, model.error.as_deref(), composing, self.slow())
         });
         words.extend(notices);
         // A prompt below the windows with nothing to say beneath it reaches the bottom

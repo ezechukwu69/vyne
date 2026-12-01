@@ -324,7 +324,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {kind} {name}"))
         };
         assert!(found("function", "set-setting!")["example"].is_string());
-        assert_eq!(found("command", "save-buffer")["keys"], "C-x C-s");
+        assert_eq!(found("command", "save-buffer-anyway")["keys"], "C-x M-s");
         assert_eq!(found("setting", "line-numbers")["default"], "'absolute");
         assert_eq!(found("setting", "font-family")["default"], "\"\"");
         found("face", "current-line");

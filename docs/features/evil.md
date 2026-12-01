@@ -87,10 +87,15 @@ buffer the lines came from is not shown or has changed.
 
 ## Leader keys
 
-`evil-leader-bind` binds `LEADER keys` in the states' keymaps and first unbinds the
-leader key there, as a keymap refuses a key that is both a command and a prefix. A mode's
-keymap comes after the states', which is why `evil-local-leader-bind` frees the key in
-the states too.
+`%evil-leader-defaults` is bound after `SPC` as the package loads, so Space is bound as
+a motion in operator state only. The package loads before the init file, so
+`evil-leader-bind` and `evil-local-leader-bind` call `%evil-follow-leader`, which moves
+the defaults if the setting has since named another key; changing the setting alone
+moves nothing. A keymap refuses a key that is both a command and a prefix, so
+`evil-leader-bind` first unbinds the defaults its keys overlap (kept in
+`%evil-leader-kept`, as it has no context to read keymaps with) and the leader key
+itself. A mode's keymap comes after the states', which is why `evil-local-leader-bind`
+frees the key in the states too.
 
 ## Marks and jumps
 

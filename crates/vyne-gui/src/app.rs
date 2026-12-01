@@ -341,6 +341,8 @@ impl Editor {
                 if editor.frontend.tick(at) {
                     cx.notify();
                 }
+                // Something else may be due later.
+                editor.wait(cx);
             });
         });
         self.timer = Some((at, task));

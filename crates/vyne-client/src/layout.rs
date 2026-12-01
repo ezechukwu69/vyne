@@ -369,6 +369,65 @@ pub fn rows(window: &TextWindow) -> Vec<Row> {
     noted(rows, window)
 }
 
+/// How many spaces a row's text starts with, or none for a row with nothing after
+/// them, which has no guides drawn through it.
+pub fn indentation(row: &Row) -> Option<usize> {
+    let own = &row.text[..row.note.unwrap_or(row.text.len())];
+    let indent = own.len() - own.trim_start_matches(' ').len();
+    (indent < own.len()).then_some(indent)
+}
+
+/// Of the guides `apart` columns apart, the one beside the block that holds the
+/// cursor's `line`, or that the line opens or closes: its column, and the first to
+/// last of the rows it stands out in. Only the rows given are looked at.
+pub fn active_guide(rows: &[Row], line: u64, apart: usize) -> Option<(usize, Range<usize>)> {
+    if apart == 0 {
+        return None;
+    }
+    // Blank rows and further rows of a line are inside whatever block surrounds them.
+    let lines: Vec<(usize, u64, usize)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| !row.continues)
+        .filter_map(|(index, row)| Some((index, row.number, indentation(row)?)))
+        .collect();
+    let from = lines.partition_point(|&(_, number, _)| number < line);
+    let after = lines.partition_point(|&(_, number, _)| number <= line);
+    let own = (from < after).then(|| lines[from].2);
+    let previous = lines[..from].last().map(|&(.., indent)| indent);
+    let next = lines.get(after).map(|&(.., indent)| indent);
+    // The column of a block deeper than the cursor's line, which it opens or closes.
+    let deeper = |indent: usize, other: Option<usize>| {
+        let column = indent.div_ceil(apart) * apart;
+        other.is_some_and(|other| column < other).then_some(column)
+    };
+    let around = |indent: usize| indent.checked_sub(1).map(|last| last / apart * apart);
+    let (column, start) = match own {
+        Some(indent) => {
+            if let Some(column) = deeper(indent, next) {
+                (column, after)
+            } else if let Some(column) = deeper(indent, previous) {
+                (column, from.checked_sub(1)?)
+            } else {
+                (around(indent)?, from)
+            }
+        }
+        None => {
+            let indent = previous.into_iter().chain(next).min()?;
+            let start = match next {
+                Some(next) if next >= indent && next > 0 => after,
+                _ => from.checked_sub(1)?,
+            };
+            (around(indent)?, start)
+        }
+    };
+    let inside = |&&(.., indent): &&(usize, u64, usize)| indent > column;
+    let above = lines[..start].iter().rev().take_while(inside).last();
+    let below = lines.get(start..)?.iter().take_while(inside).last()?;
+    let first = above.map_or(lines[start].0, |&(index, ..)| index);
+    Some((column, first..below.0 + 1))
+}
+
 /// Rows with the window's notes written among them, as far as the window is high.
 fn noted(rows: Vec<Row>, window: &TextWindow) -> Vec<Row> {
     if window.notes.is_empty() {
@@ -470,6 +529,36 @@ mod tests {
     use vyne_protocol::{Highlight, Selected, Within};
 
     use super::*;
+
+    #[test]
+    fn the_guide_of_the_cursors_block_stands_out() {
+        let text = [
+            "fn a() {",     // 0
+            "    if b {",   // 1
+            "        c();", // 2
+            "",             // 3
+            "        d();", // 4
+            "    }",        // 5
+            "    e();",     // 6
+            "}",            // 7
+            "fn f() {}",    // 8
+        ];
+        let guide = |line| {
+            let rows = rows(&window(0, &text, at(line, 0)));
+            active_guide(&rows, line, 4)
+        };
+        // The line that opens a block, those inside it, and the one that closes it.
+        for line in [1, 2, 3, 4, 5] {
+            assert_eq!(guide(line), Some((4, 2..5)), "{line}");
+        }
+        for line in [0, 6, 7] {
+            assert_eq!(guide(line), Some((0, 1..7)), "{line}");
+        }
+        // Nothing around the line, and nothing it opens.
+        assert_eq!(guide(8), None);
+        assert_eq!(active_guide(&[], 0, 4), None);
+        assert_eq!(active_guide(&rows(&window(0, &text, at(2, 0))), 2, 0), None);
+    }
 
     #[test]
     fn a_row_is_filled_by_a_face_of_lines_over_all_of_it() {

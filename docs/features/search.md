@@ -87,6 +87,16 @@ the window is high, at most 1,000 of them and 256 KiB of text. They are counted 
 
 The two faces are Vyne's additions to the design ([themes](style.md)).
 
+## A prompt that counts
+
+`count-prompt-matches!`, which Evil's `/` and `?` use, has a prompt count what its input
+matches in the buffer it was asked from. Each change of the input or the text cancels the
+job under way and asks for another (`Work::Count`, as a regular expression with capitals
+counting), on the session's counting thread. `Prompt::counted` then gives the view's
+`selected` and `matches`: the match a search from the cursor would go to, and how many
+there are, up to the same limit. The numbers of before stay until the new ones come, and an
+input that is not yet a pattern shows none.
+
 ## The server's threads
 
 A session that searches gets two threads, one that finds and marks and one that counts, so

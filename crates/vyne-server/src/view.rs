@@ -1193,8 +1193,13 @@ fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
             })
             .collect(),
         first: first as u64,
-        selected: prompt.selected().map(|selected| selected as u64),
-        matches: prompt.matches() as u64,
+        selected: prompt
+            .counted()
+            .map_or_else(|| prompt.selected(), |(at, _)| at)
+            .map(|selected| selected as u64),
+        matches: prompt
+            .counted()
+            .map_or_else(|| prompt.matches(), |(_, total)| total) as u64,
         loading: prompt.is_loading(),
         preview: prompt
             .selected()

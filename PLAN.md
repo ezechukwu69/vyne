@@ -939,6 +939,10 @@ terminal client, and a bad configuration can leave the editor unusable.
       says how far apart they are drawn (asked for by the owner on 2026-11-30)
       (started: the setting indent-guides draws them, for all buffers or some; there is
       no command yet) (done 2026-11-30: M-x toggle-indent-guides, which has no key)
+- [x] The indent guide of the cursor's block stands out (asked for by the owner on
+      2026-12-01) (done 2026-12-01: [in the window](docs/site/themes.md#blanks-and-indentation),
+      of the lines on screen; the terminal client draws no guides; checked by a layout
+      test)
 - [x] The columns between tab stops, and whether indenting inserts spaces and how many,
       as settings, with a file's EditorConfig files counting before what is set for its
       mode (asked for by the owner on 2026-11-30) (done 2026-11-30: tab-width, and
@@ -1496,6 +1500,19 @@ Helix stays a part of M26 ([M6](#m6--evil-and-helix-keybindings)).
       evil-local-leader, with evil-leader-bind and evil-local-leader-bind; as in Neovim
       nothing is mapped by default; tested while a server runs and seen in drawn
       windows)
+- [x] Default leader keys (asked for by the owner on 2026-12-01, in place of mapping
+      nothing) (done 2026-12-01: [files, buffers, windows, projects, code, changes and
+      help](docs/site/evil.md#the-leader-keys) under SPC, moved to another leader by
+      the first mapping made after it is set; SPC no longer moves the cursor except
+      after an operator; tested while a server runs, not tried by hand)
+- [x] / and ? say which match they would go to and how many there are as the pattern
+      is typed (reported by the owner on 2026-12-01) (done 2026-12-01: tested while a
+      server runs, not tried by hand)
+- [x] No flicker on a click or on typing a : command such as :g/ (reported by the
+      owner on 2026-12-01) (done 2026-12-01: a command is said to be waited for only
+      after a quarter of a second, and a prompt says it is reading only while it has
+      nothing to offer; tested in the client, not tried in a window; a list of
+      suggestions still shrinks as what is typed leaves fewer)
 - [x] A command line on : as Neovim's, with suggestions as you type, Vim's short names
       such as :w and :e, and every command of Vyne's (asked for by the owner on
       2026-11-30) (done 2026-11-30: ranges, Vim's common commands and Vyne's by any

@@ -30,13 +30,13 @@ two kinds. Each text area asks for `Frontend::text` of its window once it knows 
 
 | File | Holds |
 |---|---|
-| `frontend.rs` | Events, what is sent for them, and the delay of key hints |
+| `frontend.rs` | Events, what is sent for them, and the delays before key hints and before a command is said to be waited for |
 | `frame.rs` | What to draw, and how much of each thing there is room for |
 | `render.rs` | `Renderer` and `drive` |
 | `connection.rs` | The threads that receive from and send to the server, and the capabilities declared |
 | `model.rs` | The latest view, style, error and why the connection ended |
 | `keys.rs` | A key press written as the protocol writes keys |
-| `layout.rs` | A text window turned into rows: shown text, faces and cursors, by byte of the shown text |
+| `layout.rs` | A text window turned into rows: shown text, faces and cursors, by byte of the shown text, and which indent guide is that of the cursor's block |
 | `look.rs` | The faces, fonts and sizes to draw with, from the style |
 | `icons.rs` | The icons of candidates, as SVG, and which a candidate has |
 | `menu.rs` | Where the input matches a candidate, what of a long input shows, and the columns of key hints |

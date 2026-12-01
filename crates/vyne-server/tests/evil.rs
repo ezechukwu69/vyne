@@ -446,10 +446,45 @@ fn the_leader_keys_begin_what_the_user_binds() {
     // The space no longer moves by itself.
     client.run("M-SPC x");
     assert_eq!(shown(&client), "|bc");
+    // A key of your own takes the place of the defaults it overlaps.
     client.run("SPC w");
     client.hear("Wrote ");
     assert_eq!(fs::read_to_string(&file).unwrap(), "bc");
     client.run("v SPC d l");
+    assert_eq!(shown(&client), "|");
+    // The other defaults are still there.
+    client.run("SPC f s");
+    client.hear("Wrote ");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "");
+    server.stop().unwrap();
+}
+
+#[test]
+fn the_default_leader_keys_move_to_the_leader_you_name() {
+    let d = Directory::new();
+    let init = d.file(
+        "init.scm",
+        "(set-setting! 'evil #t)
+(set-setting! 'evil-leader \",\")
+(evil-leader-bind \"d l\" \"evil-delete-lines\")
+",
+    );
+    let server = Server::start(Options {
+        init: Some(init.into()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut client = TestClient::new(&server);
+    client.until(|client| in_state(client, "Normal"));
+    let file = d.file("first", "abc");
+    client.show(&file);
+    // The space moves again.
+    client.run("SPC x");
+    assert_eq!(shown(&client), "a|c");
+    client.run(", f s");
+    client.hear("Wrote ");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ac");
+    client.run("v , d l");
     assert_eq!(shown(&client), "|");
     server.stop().unwrap();
 }
@@ -629,6 +664,47 @@ fn capital_marks_and_bookmarks_are_kept_between_runs() {
     fs::remove_file(&file).unwrap();
     client.run("C-x r b RET");
     client.hear("The file of that bookmark is gone");
+    server.stop().unwrap();
+}
+
+#[test]
+fn a_search_counts_its_matches_as_it_is_typed() {
+    let d = Directory::new();
+    let init = d.file("init.scm", "(set-setting! 'evil #t)\n");
+    let options = Options {
+        init: Some(init.into()),
+        ..Options::default()
+    };
+    let server = Server::start(options).unwrap();
+    let mut client = TestClient::new(&server);
+    client.show(&d.file("text", "ab\nab Ab\nab (\n"));
+    client.until(|client| in_state(client, "Normal"));
+    /// What the prompt holds, and the numbers it shows.
+    #[track_caller]
+    fn then(client: &mut TestClient, keys: &str, input: &str, at: Option<u64>, matches: u64) {
+        client.run(keys);
+        client.until(|client| {
+            let prompt = client.view.as_ref().and_then(|view| view.prompt.as_ref());
+            prompt.is_some_and(|prompt| {
+                prompt.input == input && prompt.selected == at && prompt.matches == matches
+            })
+        });
+    }
+    // From the first line, onward goes to the second match. Capitals count.
+    then(&mut client, "/", "", None, 0);
+    then(&mut client, "a b", "ab", Some(1), 3);
+    // Half of a pattern counts nothing, quietly.
+    then(&mut client, "SPC (", "ab (", None, 0);
+    then(&mut client, "DEL DEL DEL DEL A", "A", Some(0), 1);
+    // Back from the first line goes round to the last.
+    client.run("ESC");
+    client.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_none())
+    });
+    then(&mut client, "? a b", "ab", Some(2), 3);
     server.stop().unwrap();
 }
 

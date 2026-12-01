@@ -11,6 +11,7 @@ use regex::RegexBuilder;
 use crate::argument::Argument;
 use crate::buffer::Version;
 use crate::editor::{OpenBuffer, ProjectSearch, RequestId, Window};
+use crate::isearch::MatchCount;
 use crate::scan::{NESTING, Syntax, has_capital};
 
 /// The keymap in effect while a prompt is open, above the global one.
@@ -423,9 +424,17 @@ pub struct Prompt {
     pub(crate) recent: bool,
     /// The search of the project that adds candidates for the input, if one does.
     pub(crate) search: Option<ProjectSearch>,
+    /// The count of what the input matches in a buffer, if the prompt has one.
+    pub(crate) counting: Option<MatchCount>,
 }
 
 impl Prompt {
+    /// Which match of the input a search would go to and how many there are, for a
+    /// prompt that counts them.
+    pub fn counted(&self) -> Option<(Option<usize>, usize)> {
+        self.counting.as_ref().map(|count| count.found)
+    }
+
     pub fn label(&self) -> &str {
         &self.label
     }

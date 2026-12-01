@@ -954,7 +954,9 @@
 (define (%evil-ask-search cx command label forward)
   (define pattern (prompt-answer cx))
   (cond
-    [(not pattern) (prompt-text! cx label command "")]
+    [(not pattern)
+     (prompt-text! cx label command "")
+     (count-prompt-matches! cx forward)]
     [else
      (define wanted
        (cond
@@ -2748,18 +2750,83 @@
 (define (%evil-free-key key)
   (for-each (lambda (state) (unbind-key-in state key)) %evil-leader-states))
 
+;; What follows the leader as Evil loads, each with its command.
+(define %evil-leader-defaults
+  (list
+   (list "SPC" "project-find-file") (list ":" "execute-extended-command")
+   (list "," "switch-to-buffer") (list "e" "explorer")
+   (list "b b" "switch-to-buffer") (list "b d" "kill-buffer")
+   (list "b n" "next-buffer") (list "b p" "previous-buffer")
+   (list "c a" "code-actions") (list "c f" "format-buffer")
+   (list "c r" "rename-symbol") (list "c s" "imenu")
+   (list "f d" "dired") (list "f f" "find-file") (list "f s" "save-buffer")
+   (list "f S" "save-some-buffers") (list "f w" "write-file")
+   (list "g d" "show-change") (list "g n" "next-change")
+   (list "g p" "previous-change") (list "g u" "revert-change")
+   (list "h b" "describe-bindings") (list "h f" "describe-function")
+   (list "h k" "describe-key") (list "h m" "describe-mode")
+   (list "h v" "describe-variable") (list "h x" "describe-command")
+   (list "p b" "project-switch-buffer") (list "p c" "compile")
+   (list "p d" "project-find-dir") (list "p f" "project-find-file")
+   (list "p p" "project-switch-project")
+   (list "q q" "save-buffers-kill-client")
+   (list "w h" "evil-window-left") (list "w j" "evil-window-down")
+   (list "w k" "evil-window-up") (list "w l" "evil-window-right")
+   (list "w o" "delete-other-windows") (list "w q" "evil-window-quit")
+   (list "w s" "split-window-below") (list "w v" "split-window-right")
+   (list "w w" "other-window") (list "w =" "balance-windows")))
+
+;; The leader the defaults are under, those no mapping of your own has taken the
+;; place of, and whether you have mapped anything under that leader.
+(define %evil-leader-at "SPC")
+(define %evil-leader-kept %evil-leader-defaults)
+(define %evil-leader-mapped #f)
+
+(define (%evil-bind-led keys command)
+  (for-each (lambda (state) (bind-key-in state keys command)) %evil-leader-states))
+
+(define (%evil-bind-default default)
+  (%evil-bind-led (string-append %evil-leader-at " " (car default)) (cadr default)))
+
+(define (%evil-unbind-default default)
+  (%evil-free-key (string-append %evil-leader-at " " (car default))))
+
+;; Whether two key sequences cannot both be bound: the same, or one begins the other.
+(define (%evil-overlaps? one other)
+  (or (equal? one other)
+      (starts-with? one (string-append other " "))
+      (starts-with? other (string-append one " "))))
+
+;; Takes the defaults along to a leader the setting has come to name.
+;; shortcut: of the keys left behind only Space gets its motion back, which is enough
+;; while the leader is changed once, in the init file.
+(define (%evil-follow-leader)
+  (define leader (setting 'evil-leader))
+  (unless (equal? leader %evil-leader-at)
+    (for-each %evil-unbind-default %evil-leader-kept)
+    (when (and (equal? %evil-leader-at "SPC") (not %evil-leader-mapped))
+      (bind-key-in "evil-normal-mode" "SPC" "evil-forward-char")
+      (bind-key-in "evil-visual-mode" "SPC" "evil-forward-char"))
+    (set! %evil-leader-at leader)
+    (set! %evil-leader-mapped #f)
+    (%evil-free-key leader)
+    (for-each %evil-bind-default %evil-leader-kept)))
+
 (%document! "evil-leader-bind"
             "keys"
             "keys command"
-            "Bind keys after Vim's leader key, which the evil-leader setting names as this is called, in normal, visual and motion state, to a command given as bind-key takes it. From then on the leader key by itself does nothing in those states."
+            "Bind keys after Vim's leader key, which the evil-leader setting names as this is called, in normal, visual and motion state, to a command given as bind-key takes it. Any of Evil's own leader keys that these overlap is taken away, and if the setting names another leader than before, the rest move to it."
             "(evil-leader-bind \"f f\" \"find-file\")")
 
 (define (evil-leader-bind keys command)
-  (define leader (setting 'evil-leader))
-  (%evil-free-key leader)
-  (for-each (lambda (state)
-              (bind-key-in state (string-append leader " " keys) command))
-            %evil-leader-states))
+  (%evil-follow-leader)
+  (define (apart? default) (not (%evil-overlaps? (car default) keys)))
+  (for-each (lambda (default) (unless (apart? default) (%evil-unbind-default default)))
+            %evil-leader-kept)
+  (set! %evil-leader-kept (filter apart? %evil-leader-kept))
+  (set! %evil-leader-mapped #t)
+  (%evil-free-key %evil-leader-at)
+  (%evil-bind-led (string-append %evil-leader-at " " keys) command))
 
 (%document! "evil-local-leader-bind"
             "keys"
@@ -2768,6 +2835,7 @@
             "(evil-local-leader-bind \"rust-mode\" \"r\" \"compile\")")
 
 (define (evil-local-leader-bind mode keys command)
+  (%evil-follow-leader)
   (define leader (setting 'evil-local-leader))
   ;; A state's keys come before a mode's, so no state may hold the key.
   (%evil-free-key leader)
@@ -4122,7 +4190,7 @@
        (list "|" "evil-column") (list "_" "evil-line-down")
        (list "RET" "evil-next-line-start") (list "+" "evil-next-line-start")
        (list "-" "evil-previous-line-start")
-       (list "SPC" "evil-forward-char") (list "DEL" "evil-backward-char")
+       (list "DEL" "evil-backward-char")
        (list "C-n" "evil-next-line") (list "C-p" "evil-previous-line")
        (list "C-j" "evil-next-line")
        (list "<down>" "evil-next-line") (list "<up>" "evil-previous-line")
@@ -4249,6 +4317,10 @@
        (list "C-w K" "popup-to-top") (list "C-w L" "popup-to-right")
        (list "C-w =" "balance-windows")
        (list "C-w d" "evil-line-diagnostics") (list "C-w C-d" "evil-line-diagnostics")))
+
+;; Elsewhere Space is the leader key.
+(bind-key-in "evil-operator-mode" "SPC" "evil-forward-char")
+(for-each %evil-bind-default %evil-leader-defaults)
 
 ;; In visual state these take what is selected.
 (for-each (lambda (binding) (bind-key-in "evil-visual-mode" (car binding) (cadr binding)))

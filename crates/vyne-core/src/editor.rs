@@ -1224,7 +1224,7 @@ pub struct Session {
     /// The latest thing said to the session since its latest input.
     echo: Option<String>,
     /// The question it is being asked. Its input goes there while there is one.
-    prompt: Option<Prompt>,
+    pub(crate) prompt: Option<Prompt>,
     /// The text it has killed.
     kills: KillRing,
     /// What its last command did, if it matters to the next.
@@ -3337,6 +3337,7 @@ impl Editor {
         let (mut choice, mut ending) = (None, None);
         let (mut matching_style, mut history_order) = (None, None);
         let mut preview_themes = false;
+        let mut count_matches = None;
         let mut any_input = false;
         let mut searching = false;
         let mut marked = None;
@@ -3671,6 +3672,10 @@ impl Editor {
                     preview_themes = true;
                     continue;
                 }
+                Action::CountMatches(forward) => {
+                    count_matches = Some(forward);
+                    continue;
+                }
                 Action::AcceptAnyInput => {
                     any_input = true;
                     continue;
@@ -3793,6 +3798,7 @@ impl Editor {
                 | Action::SetMatching(_)
                 | Action::SetHistoryOrder(_)
                 | Action::PreviewThemes
+                | Action::CountMatches(_)
                 | Action::AcceptAnyInput
                 | Action::PromptSearch
                 | Action::PromptMarks(_)
@@ -3989,6 +3995,10 @@ impl Editor {
                 }
             }
         }
+        if count_matches.is_some() && asked.is_none() {
+            let text = format!("{command}: there is no prompt");
+            effects.push(Effect::Message { session, text });
+        }
         if let Some(request) = asked {
             match self.open_prompt(session, request, argument) {
                 Ok(()) => {
@@ -4006,6 +4016,9 @@ impl Editor {
                         let git = self.style.setting(GIT_SETTING) == Some(&Setting::Bool(true));
                         let marked = marked.filter(|_| git);
                         prompt.marks = marked.map(|directory| Marks::new(directory, true));
+                    }
+                    if let Some(forward) = count_matches {
+                        self.count_prompt_matches(session, buffer_id, forward);
                     }
                 }
                 Err(text) => effects.push(Effect::Message { session, text }),
@@ -4348,6 +4361,7 @@ impl Editor {
             chosen_recent: None,
             themes: false,
             search: None,
+            counting: None,
             recent: false,
             style: MatchStyle::default(),
             styled: None,
@@ -4384,6 +4398,7 @@ impl Editor {
     /// directory a file prompt's input has come to name.
     fn refresh_prompts(&mut self, effects: &mut Vec<Effect>) {
         self.search_projects(effects);
+        self.count_matches(effects);
         let usual = self.usual();
         let git = self.style.setting(GIT_SETTING) == Some(&Setting::Bool(true));
         for state in self.sessions.values_mut() {
