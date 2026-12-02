@@ -186,8 +186,8 @@ fn the_project_api_gives_roots_open_projects_data_and_state() {
     // Data is kept for the project, from one run to the next, and goes with it.
     // What an expression is, said by a command.
     let ask = |s: &mut Server, code: &str| {
-        s.command("ask", "C-c a", &format!("(message! cx (to-string {code}))"));
-        told(s, "C-c a")
+        s.command("ask", "C-c 9", &format!("(message! cx (to-string {code}))"));
+        told(s, "C-c 9")
     };
     let got = |s: &mut Server, root: &str, name: &str| {
         ask(s, &format!("(project-data \"{root}\" \"{name}\")"))
