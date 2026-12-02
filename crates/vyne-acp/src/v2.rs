@@ -3,10 +3,21 @@
 //!
 //! The answer to `session/prompt` only says the prompt was accepted; the turn ends with an
 //! idle `state_update`. The agent owns its files and terminals, so Vyne serves neither: it
-//! shows `terminal_update` and `terminal_output_chunk` read-only and reloads files that
-//! changed. Modes are config options. A session comes back with `session/resume`. A tool
+//! shows `terminal_update` and `terminal_output_chunk` read-only and lists the files it
+//! says it changed, for the editor to reload. Modes are config options. A session comes back with `session/resume`. A tool
 //! call begins with its first `tool_call_update`, and every update patches: a field left
 //! out is unchanged, `null` clears it, a value replaces it, chunks append.
+//!
+//! # Files the agent changes itself
+//!
+//! Checked on 2026-12-02 against every method and `sessionUpdate` kind of
+//! `schema/v2/schema.json`: there is **no** file-change or file-watching notification.
+//! What v2 has is the `diff` content of a tool call, whose `changes` are authoritative for
+//! the affected absolute paths (`add`, `delete`, `modify`, `move`, `copy`; `oldPath` for
+//! the last two), and the migration guide asks agents to send no diff until the change is
+//! done. So the paths of a `completed` tool call's diff are taken as changed on disk
+//! (`State::changed`), once per call. A change an agent reports no diff for, such as by a
+//! command it ran, is not seen; the save check on the file's stamp still protects it.
 
 use serde_json::{Value, json};
 
@@ -68,12 +79,14 @@ pub fn update(state: &mut State, params: &Value) {
         "agent_thought" => state.message(Role::Thought, id, &blocks_text(&update["content"]), true),
         "state_update" => state_update(state, update),
         "tool_call_update" => {
-            let call = state.tool(update["toolCallId"].as_str().unwrap_or_default());
-            patch_tool(call, update);
+            let id = update["toolCallId"].as_str().unwrap_or_default();
+            patch_tool(state.tool(id), update);
+            report_changes(state, id);
         }
         "tool_call_content_chunk" => {
-            let call = state.tool(update["toolCallId"].as_str().unwrap_or_default());
-            content_items(call, &json!([update["content"]]), false);
+            let id = update["toolCallId"].as_str().unwrap_or_default();
+            content_items(state.tool(id), &json!([update["content"]]), false);
+            report_changes(state, id);
         }
         "terminal_update" => {
             let text = update["output"]["data"].as_str().unwrap_or_default();
@@ -146,6 +159,21 @@ pub fn update(state: &mut State, params: &Value) {
             state.note(format!("{title} {more}").trim().to_owned());
         }
         _ => {}
+    }
+}
+
+/// Once a tool call is complete, the paths of its diff are files changed on disk.
+fn report_changes(state: &mut State, id: &str) {
+    let call = state.tool(id);
+    if call.reported || call.status != Some(ToolStatus::Done) || call.changes.is_empty() {
+        return;
+    }
+    call.reported = true;
+    let paths: Vec<String> = call.changes.iter().map(|c| c.path.clone()).collect();
+    for path in paths {
+        if !path.is_empty() && !state.changed.contains(&path) {
+            state.changed.push(path);
+        }
     }
 }
 

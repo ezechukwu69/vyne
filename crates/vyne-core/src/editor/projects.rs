@@ -106,8 +106,48 @@ impl Editor {
                     text,
                     then,
                 } => self.agent_write(session, (agent, group), path, &text, &then, effects),
+                ProjectAction::AgentUndo { agent, group, then } => {
+                    self.agent_undo(session, (agent, group), then, effects);
+                }
             }
         }
+    }
+
+    fn agent_undo(
+        &mut self,
+        session: SessionId,
+        (agent, group): (String, u64),
+        then: String,
+        effects: &mut Vec<Effect>,
+    ) {
+        let author = Author::Agent(agent);
+        let mut found = Vec::new();
+        let mut blocked = None;
+        for (&id, open) in &self.buffers {
+            match open.buffer.undoable(&author, group) {
+                Ok(0) => {}
+                Ok(count) if !open.read_only => found.push((id, count)),
+                _ => blocked = Some(open.name.clone()),
+            }
+        }
+        let said =
+            |what: &str, which: String| vec!["agent-undone".to_owned(), what.to_owned(), which];
+        let data = match blocked {
+            Some(name) => said("blocked", name),
+            None => {
+                for &(id, count) in &found {
+                    for _ in 0..count {
+                        let open = self.buffers.get_mut(&id);
+                        let undone = open.map(|open| open.buffer.undo(&author, None));
+                        if let Some(Ok(Some(applied))) = undone {
+                            report(id, applied, effects);
+                        }
+                    }
+                }
+                said("done", found.len().to_string())
+            }
+        };
+        self.tell_project(session, &then, data, effects);
     }
 
     /// Puts what an agent's accepted edit made into the open buffer of its file, as the

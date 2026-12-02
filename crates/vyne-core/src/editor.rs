@@ -3530,7 +3530,7 @@ impl Editor {
                 continue;
             }
             let action = match action {
-                Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
+                Action::SaveBuffer(_) | Action::RevertBuffer(_) | Action::KillBuffer { .. } => {
                     of_buffers.push(action);
                     continue;
                 }
@@ -3978,6 +3978,7 @@ impl Editor {
                 | Action::ShowCursorAt(_)
                 | Action::Fold(_)
                 | Action::SaveBuffer(_)
+                | Action::RevertBuffer(_)
                 | Action::KillBuffer { .. }
                 | Action::PromptData(_)
                 | Action::SelectCandidate(_)
@@ -4067,6 +4068,7 @@ impl Editor {
         for action in of_buffers {
             match action {
                 Action::SaveBuffer(id) => self.save_buffer(session, id, false, effects),
+                Action::RevertBuffer(id) => self.revert_file(session, id, effects),
                 Action::KillBuffer { buffer, discard } => {
                     self.kill_buffer(session, buffer, discard, effects);
                 }
