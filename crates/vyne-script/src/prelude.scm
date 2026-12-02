@@ -27,10 +27,17 @@
             "Return the directory file names are asked in, ending with /: the one a directory listing shows, the one at the cursor in the explorer, and otherwise that of the buffer's file, as buffer-directory says."
             "(default-directory cx)")
 
+;; What ran in each compilation's buffer: the command line shown, the directory, the
+;; program's words if no shell read them or else #f, and whether it reads input.
+(define %compilations (hash))
+
 (define (default-directory cx)
-  (if (hash-try-get %dired (buffer-name cx))
-      (buffer-name cx)
-      (or (%explorer-directory cx) (buffer-directory cx))))
+  (define ran (hash-try-get %compilations (buffer-name cx)))
+  (cond
+    [(hash-try-get %dired (buffer-name cx)) (buffer-name cx)]
+    ;; A compilation has no file: it is in the directory it was run in.
+    [ran (if (ends-with? (cadr ran) "/") (cadr ran) (string-append (cadr ran) "/"))]
+    [else (or (%explorer-directory cx) (buffer-directory cx))]))
 
 ;; Set by the explorer, which is loaded later: the folder at its cursor, or #f in
 ;; any other buffer.

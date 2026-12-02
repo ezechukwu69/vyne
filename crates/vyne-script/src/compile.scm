@@ -9,9 +9,7 @@
   "Show this buffer as the output of a command, with its errors to go to."
   (list "*compilation*"))
 
-;; What ran in each compilation's buffer: the command line shown, the directory, the
-;; program's words if no shell read them or else #f, and whether it reads input.
-(define %compilations (hash))
+;; %compilations, what ran in each compilation's buffer, is in prelude.scm.
 ;; The buffer of the compilation run last.
 (define %compile-last %compile-buffer)
 ;; For each compilation, the line of its output whose place was gone to last.
