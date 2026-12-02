@@ -176,6 +176,12 @@
 
 ;;; Sessions.
 
+;; What debugging asks of projects goes through four functions only, so that they can
+;; turn to M19's project API once it is merged (claude/m19-projects-ed8729):
+;; %debug-root (to project-directory), %debug-file-configurations (reads the project's
+;; launch files), and %debug-write-breakpoints! and %debug-take-kept! (to project-data
+;; and project-data-set!). Debugging keeps no project system of its own.
+
 ;; The root of the project a command acts in.
 (define (%debug-root cx)
   (or (current-project cx) (default-directory cx)))
