@@ -159,6 +159,7 @@ pub fn tools() -> Vec<Value> {
                 "detail": text("More about it."),
                 "kind": { "type": "string", "enum": ["edit", "command", "test", "visual"] },
                 "status": { "type": "string", "enum": ["running", "done", "failed"] },
+                "files": files,
             }),
             &["card_id", "title", "kind"],
         ),

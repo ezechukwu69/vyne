@@ -363,6 +363,7 @@ impl Board {
                 d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no steps reported yet"))
             }))
             .children(answered.collect::<Vec<_>>())
+            .children(detail.and_then(|d| d.worktree.as_ref()).map(|changes| changes_view(p, changes)))
             .when(!card.files.is_empty(), |d| {
                 d.child(heading(p, "Files")).children(
                     card.files
@@ -613,3 +614,52 @@ impl Board {
     }
 }
 
+
+/// The most diff lines the panel draws; the rest is in the worktree.
+const DIFF_LINES: usize = 200;
+
+/// A deliverable's changes in the panel: its branch, commits, files and the diff.
+fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
+    let line_face = |line: &str| match line.chars().next() {
+        Some('+') if !line.starts_with("+++") => p.success,
+        Some('-') if !line.starts_with("---") => p.error,
+        Some('@') => p.info,
+        _ => p.muted,
+    };
+    let total = changes.diff.lines().count();
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(heading(p, "Changes"))
+        .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(format!(
+            "{} on {} · {} commit{} · {} file{}",
+            changes.branch,
+            changes.base,
+            changes.commits.len(),
+            plural(changes.commits.len()),
+            changes.files.len(),
+            plural(changes.files.len()),
+        )))
+        .children(changes.commits.iter().take(5).map(|c| {
+            div()
+                .text_size(px(12.))
+                .truncate()
+                .child(format!("{} {}", c.sha.chars().take(7).collect::<String>(), c.subject))
+        }))
+        .children(changes.files.iter().map(|f| div().text_size(px(12.)).text_color(rgb(p.muted)).child(f.clone())))
+        .child(
+            div().flex().flex_col().font_family("monospace").text_size(px(11.)).children(
+                changes
+                    .diff
+                    .lines()
+                    .take(DIFF_LINES)
+                    .map(|line| div().text_color(rgb(line_face(line))).child(line.to_owned()))
+                    .collect::<Vec<_>>(),
+            ),
+        )
+        .when(total > DIFF_LINES || changes.truncated, |d| {
+            d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("diff cut: see the worktree"))
+        })
+}

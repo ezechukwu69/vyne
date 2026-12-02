@@ -11,6 +11,7 @@ publish.workspace = true
 board-core = { path = "../board-core" }
 board-exec = { path = "../board-exec" }
 board-import = { path = "../board-import" }
+board-git = { path = "../board-git" }
 board-ipc = { path = "../board-ipc" }
 board-store = { path = "../board-store" }
 serde = { version = "1.0.228", features = ["derive"] }

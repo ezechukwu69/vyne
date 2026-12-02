@@ -170,6 +170,7 @@ CREATE TABLE orchestrator_calls (
     note TEXT NOT NULL DEFAULT ''
 );
 ",
+    "ALTER TABLE cards ADD COLUMN deliverable TEXT;",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -298,7 +299,7 @@ fn stored(value: u64) -> i64 {
 }
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
-    claim_until, files, attempt, created_ms, updated_ms FROM cards";
+    claim_until, files, attempt, created_ms, updated_ms, deliverable FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -323,6 +324,7 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         attempt: row.get(10)?,
         created_ms: number(row.get(11)?),
         updated_ms: number(row.get(12)?),
+        deliverable: row.get(13)?,
     })
 }
 
@@ -783,7 +785,7 @@ impl Tx<'_> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
             "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
-             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11 \
+             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12 \
              WHERE id = ?1",
             params![
                 card.id.0,
@@ -797,6 +799,7 @@ impl Tx<'_> {
                 files,
                 card.attempt,
                 stored(card.updated_ms),
+                card.deliverable,
             ],
         )?;
         Ok(())
@@ -1243,6 +1246,24 @@ mod tests {
             .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].status, KnowledgeStatus::Active);
+    }
+
+    #[test]
+    fn a_version_4_database_migrates_to_5_and_keeps_its_cards() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..4] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO cards (project, stage, status, title, detail, attempt, created_ms, updated_ms) \
+             VALUES ('/p', 'build', 'queued', 'T', 'd', 0, 1, 1);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        let store = Store::migrated(conn).unwrap();
+        let card = store.read().card(CardId(1)).unwrap().unwrap();
+        assert_eq!(card.deliverable, None);
+        assert_eq!(MIGRATIONS.len(), 5);
     }
 
     #[test]

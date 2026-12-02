@@ -657,6 +657,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-git"
+version = "0.1.0"
+dependencies = [
+ "board-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "board-import"
 version = "0.1.0"
 dependencies = [
@@ -725,6 +733,7 @@ version = "0.1.0"
 dependencies = [
  "board-core",
  "board-exec",
+ "board-git",
  "board-import",
  "board-ipc",
  "board-store",

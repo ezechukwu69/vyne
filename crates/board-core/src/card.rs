@@ -185,6 +185,8 @@ pub struct Card {
     pub files: Vec<String>,
     /// How many times it has failed and been retried.
     pub attempt: u32,
+    /// The slug of the deliverable it belongs to, whose worktree it works in.
+    pub deliverable: Option<String>,
     pub created_ms: u64,
     pub updated_ms: u64,
 }
@@ -209,6 +211,7 @@ impl Card {
             claim: None,
             files: Vec::new(),
             attempt: 0,
+            deliverable: None,
             created_ms: now,
             updated_ms: now,
         }

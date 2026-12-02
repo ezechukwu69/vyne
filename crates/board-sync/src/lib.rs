@@ -17,7 +17,9 @@
 //! The orchestrator's tools (`submit_plan`, `assign`, `propose_rule`) and the checking of
 //! its output are in `orchestrator` (M42), with `schema` for the JSON Schemas.
 //!
-//! Not built here, since their milestones are later: routing rules (M43), worktrees (M45).
+//! Worktrees (M45) are `board-git`'s; the claim and `report_step` path guards are here.
+//!
+//! Not built here, since its milestone is later: routing rules (M43).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -25,7 +27,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
     Card, CardError, CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId,
-    ProjectRegistry, Remote, Session, SessionId, Stage, Status, StepKind, StepStatus, overlapping,
+    ProjectRegistry, Remote, Session, SessionId, Stage, Status, StepKind, StepStatus, follow_up,
+    inside, overlapping, valid_slug,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -161,6 +164,9 @@ pub enum Command {
         detail: String,
         kind: StepKind,
         status: Option<StepStatus>,
+        /// The files the step touched: inside the deliverable's worktree.
+        #[serde(default)]
+        files: Vec<String>,
     },
     #[serde(rename = "attach_screenshot")]
     AttachScreenshot {
@@ -205,6 +211,8 @@ pub enum Command {
         #[serde(default)]
         detail: String,
         assignee: Option<String>,
+        /// The slug of the deliverable the card works on, which has a worktree.
+        deliverable: Option<String>,
     },
     #[serde(rename = "board.assign")]
     Assign { card_id: CardId, agent: String },
@@ -989,9 +997,10 @@ impl Context<'_> {
                 card_id,
                 files: named,
             } => {
-                files(&named)?;
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
+                let worktree = self.worktree(&card)?;
+                let named = self.named(worktree.as_deref(), &named)?;
                 card.claim(
                     session.id,
                     &session.agent,
@@ -1007,7 +1016,7 @@ impl Context<'_> {
                         overlaps.push(json!({ "card_id": other.id, "files": shared }));
                     }
                 }
-                Ok(json!({ "card": card_json(&card), "overlaps": overlaps }))
+                Ok(json!({ "card": card_json(&card), "overlaps": overlaps, "worktree": worktree }))
             }
             Command::Release {
                 session_id,
@@ -1100,6 +1109,7 @@ impl Context<'_> {
                 detail,
                 kind,
                 status,
+                files: touched,
             } => {
                 text("title", &title, TITLE)?;
                 if !detail.is_empty() {
@@ -1108,6 +1118,13 @@ impl Context<'_> {
                 let session = self.session(tx, session_id)?;
                 let card = self.card_of(tx, &session, card_id)?;
                 self.holds(&card, &session)?;
+                let touched = self.named(self.worktree(&card)?.as_deref(), &touched)?;
+                let detail = match touched.is_empty() {
+                    true => detail,
+                    false => format!("{detail}\nfiles: {}", touched.join(", "))
+                        .trim_start()
+                        .to_owned(),
+                };
                 let id = tx.add_step(
                     card.id,
                     session.id,
@@ -1136,7 +1153,7 @@ impl Context<'_> {
                 let session = self.session(tx, session_id)?;
                 let card = self.card_of(tx, &session, card_id)?;
                 self.holds(&card, &session)?;
-                self.screenshot(&path)?;
+                let path = self.screenshot(&card, &path)?;
                 let title = title.unwrap_or_else(|| "Screenshot".to_owned());
                 text("title", &title, TITLE)?;
                 let id = tx.add_step(
@@ -1196,7 +1213,8 @@ impl Context<'_> {
                     )?;
                 }
                 self.save(tx, &card, "card.completed", Some(session.id))?;
-                Ok(json!({ "card": card_json(&card) }))
+                let next = self.follow(tx, &card, &summary)?;
+                Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
             }
             Command::FailCard {
                 session_id,
@@ -1218,7 +1236,8 @@ impl Context<'_> {
                     self.now,
                 )?;
                 self.save(tx, &card, "card.failed", Some(session.id))?;
-                Ok(json!({ "card": card_json(&card) }))
+                let next = self.follow(tx, &card, &reason)?;
+                Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
             }
             Command::AddCard {
                 project,
@@ -1226,13 +1245,25 @@ impl Context<'_> {
                 title,
                 detail,
                 assignee,
+                deliverable,
             } => {
                 text("title", &title, TITLE)?;
                 if !detail.is_empty() {
                     text("detail", &detail, TEXT)?;
                 }
+                if let Some(slug) = &deliverable
+                    && !valid_slug(slug)
+                {
+                    return Err(Error::refused(format!(
+                        "{slug:?} is not a deliverable slug: use a-z, 0-9 and -"
+                    )));
+                }
                 let project = self.project(&project)?;
                 let mut card = tx.new_card(&project, stage, &title, &detail, self.now)?;
+                if deliverable.is_some() {
+                    card.deliverable = deliverable;
+                    tx.save_card(&card)?;
+                }
                 tx.log(
                     self.now,
                     "card.created",
@@ -1311,11 +1342,18 @@ impl Context<'_> {
             Command::CardDetail { card_id } => {
                 let card = self.card(tx, card_id)?;
                 let read = tx.read();
+                // The worktree's changes are for the panel; a repository that cannot be read
+                // shows none, rather than failing the card.
+                let changes = match (&card.deliverable, self.root(&card.project)) {
+                    (Some(slug), Some(root)) => board_git::changes(&root, slug).ok(),
+                    _ => None,
+                };
                 Ok(json!({
                     "card": card_json(&card),
                     "steps": read.steps(card.id)?,
                     "questions": read.questions(card.id)?,
                     "assignment": self.assignment_of(tx, card.id)?,
+                    "worktree": changes,
                 }))
             }
             Command::Sessions {} => {
@@ -1346,8 +1384,7 @@ impl Context<'_> {
                 Ok(Value::Object(settings))
             }
             Command::SetSetting { key, value } => {
-                let port =
-                    key == HTTP_PORT && value.parse::<u16>().is_ok_and(|port| port >= 1024);
+                let port = key == HTTP_PORT && value.parse::<u16>().is_ok_and(|port| port >= 1024);
                 if !port
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
@@ -1444,7 +1481,87 @@ impl Context<'_> {
         }
     }
 
-    fn screenshot(&self, path: &str) -> Result<()> {
+    /// A project's root, where Vyne knows it.
+    fn root(&self, project: &ProjectId) -> Option<PathBuf> {
+        self.registry?.project(project).map(|info| info.root)
+    }
+
+    /// The worktree a card works in, made if it is not there yet. Cards of no deliverable
+    /// have none, and neither do those of a project Vyne has no root for.
+    fn worktree(&self, card: &Card) -> Result<Option<PathBuf>> {
+        let (Some(slug), Some(root)) = (&card.deliverable, self.root(&card.project)) else {
+            return Ok(None);
+        };
+        board_git::ensure(&root, slug)
+            .map(Some)
+            .map_err(|error| Error::refused(format!("the worktree of {slug}: {error}")))
+    }
+
+    /// File names an agent gives. Without a worktree they are relative to the project;
+    /// with one they must lie inside it (relative to it, or absolute under it), and come
+    /// back relative to it: nothing outside the deliverable's worktree is named.
+    fn named(&self, worktree: Option<&Path>, names: &[String]) -> Result<Vec<String>> {
+        let Some(worktree) = worktree else {
+            files(names)?;
+            return Ok(names.to_vec());
+        };
+        if names.len() > FILES {
+            return Err(Error::refused(format!("name at most {FILES} files")));
+        }
+        names
+            .iter()
+            .map(|name| {
+                inside(worktree, name)
+                    .filter(|_| name.len() <= FILE && !name.contains(['\0', '\\']))
+                    .ok_or_else(|| {
+                        Error::refused(format!(
+                            "{name:?} is outside this deliverable's worktree {}: agents write only \
+                             inside it, so use a path relative to it",
+                            worktree.display()
+                        ))
+                    })
+            })
+            .collect()
+    }
+
+    /// The card that the end of `card` makes (a completed Build is tested; a failed Test
+    /// goes back to Build), in the same deliverable. `why` is what the holder said.
+    fn follow(&self, tx: &Tx<'_>, card: &Card, why: &str) -> Result<Option<Card>> {
+        let Some(stage) = follow_up(card.stage, card.status) else {
+            return Ok(None);
+        };
+        let plain = card
+            .title
+            .trim_start_matches("Test: ")
+            .trim_start_matches("Fix: ");
+        let (title, detail) = match stage {
+            Stage::Test => (
+                format!("Test: {plain}"),
+                format!("{}\n\nBuilt: {why}", card.detail),
+            ),
+            _ => (
+                format!("Fix: {plain}"),
+                format!("The test failed: {why}\n\n{}", card.detail),
+            ),
+        };
+        let title: String = title.chars().take(TITLE).collect();
+        let detail: String = detail.trim().chars().take(TEXT).collect();
+        let mut next = tx.new_card(&card.project, stage, &title, &detail, self.now)?;
+        next.deliverable.clone_from(&card.deliverable);
+        tx.save_card(&next)?;
+        tx.log(
+            self.now,
+            "card.created",
+            None,
+            Some(next.id),
+            &json!({ "title": next.title, "after": card.id }),
+        )?;
+        Ok(Some(next))
+    }
+
+    /// Checks a screenshot and, where the project's root is known, keeps a copy of it in
+    /// `<root>/.vyne/screenshots`, so it outlives the temporary file the agent took it to.
+    fn screenshot(&self, card: &Card, path: &str) -> Result<String> {
         text("path", path, FILE * 2)?;
         let file = Path::new(path);
         let meta = std::fs::metadata(file).map_err(|_| {
@@ -1455,7 +1572,20 @@ impl Context<'_> {
                 "the screenshot must be an absolute path to a file of at most 20 MiB",
             ));
         }
-        Ok(())
+        let ext = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .filter(|e| ["png", "jpg", "jpeg", "gif", "webp"].contains(&e.as_str()))
+            .ok_or_else(|| Error::refused("the screenshot must be a png, jpg, gif or webp"))?;
+        let Some(root) = self.root(&card.project) else {
+            return Ok(path.to_owned());
+        };
+        let dir = root.join(".vyne").join("screenshots");
+        let kept = dir.join(format!("card{}-{}.{ext}", card.id.0, self.now));
+        let copy = std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(file, &kept));
+        copy.map_err(|error| Error::refused(format!("could not keep the screenshot: {error}")))?;
+        Ok(kept.to_string_lossy().into_owned())
     }
 }
 

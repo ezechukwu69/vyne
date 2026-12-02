@@ -12,11 +12,15 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::with(None)
+    }
+
+    fn with(registry: Option<Arc<dyn ProjectRegistry>>) -> Self {
         let time = Arc::new(AtomicU64::new(1_000));
         let clock = Arc::clone(&time);
         let engine = Engine::new(
             Store::in_memory().unwrap(),
-            None,
+            registry,
             Arc::new(move || clock.load(Ordering::SeqCst)),
             Timing {
                 lease_ms: 1_000,
@@ -490,7 +494,8 @@ fn every_change_of_state_is_in_the_event_log() {
             "card.created",
             "card.assigned",
             "card.claimed",
-            "card.completed"
+            "card.completed",
+            "card.created"
         ]
     );
 }
@@ -548,7 +553,10 @@ fn the_user_cancels_a_card_whoever_holds_it_and_may_retry_it() {
         "complete_card",
         json!({ "session_id": session, "card_id": done }),
     );
-    assert!(rig.call("board.cancel", json!({ "card_id": done })).is_err());
+    assert!(
+        rig.call("board.cancel", json!({ "card_id": done }))
+            .is_err()
+    );
 }
 
 #[test]
@@ -596,4 +604,222 @@ fn the_http_port_is_a_setting_of_1024_or_more() {
             .is_err()
         );
     }
+}
+
+/// One project, a real repository in a temp directory.
+struct Repo {
+    root: PathBuf,
+}
+
+impl Repo {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("board-sync-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "first",
+            ],
+        ] {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        Self { root }
+    }
+
+    fn id(&self) -> String {
+        self.root.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl ProjectRegistry for Repo {
+    fn projects(&self) -> Vec<board_core::ProjectInfo> {
+        vec![board_core::ProjectInfo {
+            id: ProjectId(self.id()),
+            name: "p".into(),
+            root: self.root.clone(),
+        }]
+    }
+    fn project_for_path(&self, path: &Path) -> Option<board_core::ProjectInfo> {
+        path.starts_with(&self.root)
+            .then(|| self.projects().remove(0))
+    }
+    fn add_project(&self, _: &Path) -> std::result::Result<board_core::ProjectInfo, String> {
+        Err("no".into())
+    }
+    fn remove_project(&self, _: &ProjectId) -> std::result::Result<(), String> {
+        Err("no".into())
+    }
+}
+
+fn deliverable_rig(name: &str) -> (Rig, Arc<Repo>, i64, i64) {
+    let repo = Arc::new(Repo::new(name));
+    let rig = Rig::with(Some(repo.clone()));
+    let started = rig.ok("sync_start", json!({ "agent": "claude", "cwd": repo.id() }));
+    let session = started["session_id"].as_i64().unwrap();
+    let made = rig.ok(
+        "board.add_card",
+        json!({ "project": repo.id(), "stage": "build", "title": "Login", "assignee": "claude", "deliverable": "login" }),
+    );
+    (rig, repo, session, made["card"]["id"].as_i64().unwrap())
+}
+
+#[test]
+fn a_claim_makes_the_worktree_and_names_only_files_inside_it() {
+    let (rig, repo, session, card) = deliverable_rig("claim");
+    let wt = repo.root.join(".vyne/worktrees/login");
+    let inside = wt.join("src/a.rs").to_string_lossy().into_owned();
+    // Outside the worktree: refused, and the card stays unclaimed.
+    for bad in [
+        "/etc/passwd",
+        "../x",
+        "a/../../x",
+        "",
+        "a\\b",
+        &repo.root.join("src/a.rs").to_string_lossy(),
+    ] {
+        let said = rig
+            .call(
+                "claim",
+                json!({"session_id": session, "card_id": card, "files": [bad]}),
+            )
+            .unwrap_err();
+        assert!(
+            said.contains("outside this deliverable's worktree"),
+            "{bad:?}: {said}"
+        );
+    }
+    assert_eq!(rig.status(card), "assigned");
+    let claimed = rig.ok(
+        "claim",
+        json!({"session_id": session, "card_id": card, "files": [inside, "b.rs"]}),
+    );
+    assert_eq!(claimed["worktree"], wt.to_string_lossy().as_ref());
+    assert_eq!(claimed["card"]["files"], json!(["src/a.rs", "b.rs"]));
+    assert!(wt.join(".git").exists());
+    // report_step names files under the same rule.
+    let step = |files: Value| {
+        rig.call(
+            "report_step",
+            json!({"session_id": session, "card_id": card, "title": "edit", "kind": "edit", "files": files}),
+        )
+    };
+    assert!(
+        step(json!(["/p/other.rs"]))
+            .unwrap_err()
+            .contains("outside")
+    );
+    step(json!(["src/a.rs"])).unwrap();
+    let steps = rig.ok("board.card", json!({"card_id": card}))["steps"].clone();
+    assert_eq!(steps[0]["detail"], "files: src/a.rs");
+}
+
+#[test]
+fn a_completed_build_makes_a_test_card_and_a_failed_test_goes_back_to_build() {
+    let (rig, repo, session, build) = deliverable_rig("flow");
+    rig.ok("claim", json!({"session_id": session, "card_id": build}));
+    let done = rig.ok(
+        "complete_card",
+        json!({"session_id": session, "card_id": build, "summary": "login form"}),
+    );
+    let test = &done["follow_up"];
+    assert_eq!(
+        (test["stage"].as_str(), test["status"].as_str()),
+        (Some("test"), Some("queued"))
+    );
+    assert_eq!(test["deliverable"], "login");
+    assert_eq!(test["title"], "Test: Login");
+    // Cancelling and releasing make nothing.
+    let cards = |rig: &Rig| {
+        rig.ok("board.cards", json!({}))["cards"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(cards(&rig), 2);
+    // The test card is assigned, held and fails: a Build card comes back.
+    let test = test["id"].as_i64().unwrap();
+    rig.ok("board.assign", json!({"card_id": test, "agent": "claude"}));
+    rig.ok("claim", json!({"session_id": session, "card_id": test}));
+    let failed = rig.ok(
+        "fail_card",
+        json!({"session_id": session, "card_id": test, "reason": "the button is blue"}),
+    );
+    let back = &failed["follow_up"];
+    assert_eq!(
+        (back["stage"].as_str(), back["title"].as_str()),
+        (Some("build"), Some("Fix: Login"))
+    );
+    assert_eq!(back["deliverable"], "login");
+    assert!(
+        back["detail"]
+            .as_str()
+            .unwrap()
+            .contains("the button is blue")
+    );
+    assert_eq!(rig.status(test), "failed");
+    // A failed Build, or a cancelled Test, makes nothing.
+    let again = rig.ok(
+        "board.add_card",
+        json!({"project": repo.id(), "stage": "test", "title": "t"}),
+    );
+    rig.ok("board.cancel", json!({"card_id": again["card"]["id"]}));
+    assert_eq!(cards(&rig), 4);
+}
+
+#[test]
+fn the_card_detail_shows_the_worktrees_diff_and_screenshots_are_kept() {
+    let (rig, repo, session, card) = deliverable_rig("diff");
+    rig.ok("claim", json!({"session_id": session, "card_id": card}));
+    let wt = repo.root.join(".vyne/worktrees/login");
+    std::fs::write(wt.join("new.txt"), "hello\n").unwrap();
+    let detail = rig.ok("board.card", json!({"card_id": card}));
+    assert_eq!(detail["worktree"]["branch"], "deliv/login");
+    assert_eq!(detail["worktree"]["files"], json!(["new.txt"]));
+    // A screenshot is copied into the project, so the temp file may go.
+    let shot = std::env::temp_dir().join(format!("board-sync-{}-shot.png", std::process::id()));
+    std::fs::write(&shot, b"png").unwrap();
+    rig.ok(
+        "attach_screenshot",
+        json!({"session_id": session, "card_id": card, "path": shot.to_string_lossy()}),
+    );
+    std::fs::remove_file(&shot).unwrap();
+    let steps = rig.ok("board.card", json!({"card_id": card}))["steps"].clone();
+    let kept = steps[0]["screenshot"].as_str().unwrap();
+    assert!(
+        kept.starts_with(repo.root.join(".vyne/screenshots").to_str().unwrap()),
+        "{kept}"
+    );
+    assert_eq!(std::fs::read(kept).unwrap(), b"png");
+    let text = std::env::temp_dir().join(format!("board-sync-{}-note.txt", std::process::id()));
+    std::fs::write(&text, b"x").unwrap();
+    let said = rig
+        .call(
+            "attach_screenshot",
+            json!({"session_id": session, "card_id": card, "path": text.to_string_lossy()}),
+        )
+        .unwrap_err();
+    std::fs::remove_file(&text).unwrap();
+    assert!(said.contains("png, jpg"), "{said}");
 }

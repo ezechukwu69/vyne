@@ -2642,8 +2642,19 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
 
 **Bucket B, step 4.** Spec milestone 9. Depends on M39.
 
-- [ ] `board-git`: one worktree per deliverable, diffs, commit watching (M)
-- [ ] Test steps with screenshots (M)
+- [x] `board-git`: one worktree per deliverable, diffs, commit watching (M). Worktrees are
+      made at the first claim of a card of a deliverable; the rules (a completed Build makes
+      a Test card, a failed Test makes a Build card) and the guardrails are in the engine
+- [x] Test steps with screenshots (M): `attach_screenshot` keeps a copy in the project; the
+      panel draws every step, a screenshot under each visual one, and a deliverable's diff
+      (the "diffs in the panel" item M39 left open)
+
+Built on branch `claude/m45-worktrees` ([how it is wired](docs/board/wiring.md#worktrees-build-and-test-m45)).
+Seen: nothing on screen; the panel's Changes section was compiled and its data parsed in a
+test. Not built: the Deliverables screen (M39), so a card gets its deliverable only from
+`board.add_card`; removing a worktree when a deliverable ends; a Plan card's approval making
+Build cards (`submit_plan`, M42); commit watching is a library (`board_git::Watcher`) no
+engine thread runs yet.
 
 ### M46 — Board 10: more agents
 

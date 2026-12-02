@@ -8,6 +8,7 @@ mod model;
 mod orchestrator;
 mod remote;
 mod terminal;
+mod worktree;
 
 pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, VyneAcpAgent};
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
@@ -19,6 +20,9 @@ pub use orchestrator::*;
 pub use remote::{Auth, Remote};
 pub use terminal::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
+};
+pub use worktree::{
+    Changes, Commit, DIFF_MAX, branch_of, follow_up, inside, valid_slug, worktree_dir,
 };
 
 /// Names a project, as the board and `vyne board --project` say it.

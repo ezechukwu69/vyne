@@ -1,0 +1,15 @@
+[package]
+name = "board-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# One worktree and branch per deliverable, its diff against the default branch, and a
+# watcher for new commits. Runs the system's `git`; no Vyne types come in here.
+[dependencies]
+board-core = { path = "../board-core" }
+thiserror = "2"
+
+[lints]
+workspace = true

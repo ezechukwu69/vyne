@@ -17,6 +17,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-orchestrator` | The orchestrator: backends, prompts, the capability catalogue and outcome stats (M42) | `board-core` |
+| `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45) | `board-core`, the system's `git` |
 | `board-ui` | The Board window, the state machine behind its keys, and Needs You notifications (M33, M39) | `board-core`, `board-ipc`, `board-integrations`, GPUI, `mac-notification-sys` |
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
@@ -380,3 +381,42 @@ engine; `board-sync` checks it. It knows the engine only as a `Sink` (a closure 
   --orchestrator`) does not exist, so the agent answers in JSON and the orchestrator
   submits it. The plan-approval screen and the orchestrator settings screen (M39).
   `AgentSession` and `DirectApi`. Priced cost.
+
+## Worktrees, Build and Test (M45)
+
+**`board-git`** runs the system's `git`. `ensure(root, slug)` makes `<root>/.vyne/worktrees/<slug>`
+on `deliv/<slug>`, started at the default branch (`origin/HEAD`, else `main`, `master`, else
+the checked-out one); it reuses an existing branch, does nothing if the worktree is there, and
+adds `.vyne/worktrees/` to `.git/info/exclude`. `remove(root, slug, branch)` removes the
+worktree, and the branch only with git's safe `-d`. `changes` is the branch's commits, its files
+(committed, edited or new) and the diff of tracked files against the merge base, cut at 64 KiB.
+`Watcher::poll` returns commits made since its last call. Slugs are `a-z0-9-` (`board-core`),
+checked before git runs. The pure parts (slug, paths, `follow_up`, `Changes`) are in
+`board-core::worktree`.
+
+**Cards.** A card has an optional `deliverable` (a slug; store migration 3). `board.add_card`
+takes it. A card of a deliverable gets its worktree at its first `claim`, whose answer carries
+`worktree`.
+
+**Rules** (`follow_up`, tested by table): a completed Build makes a queued Test card in the same
+deliverable ("Test: <title>"); a Test that an agent fails (`fail_card`, not `board.cancel`) makes
+a queued Build card ("Fix: <title>", with the reason). Both come back as `follow_up` in the
+answer. Plan cards make Build cards through `submit_plan` (M42), not yet built.
+
+**Guardrails.** For a card with a deliverable, `claim` and `report_step` (new `files` argument,
+also in the MCP schema) take files relative to the worktree or absolute under it, and refuse
+anything else, including `..`. They are stored relative to the worktree. Only what the engine
+sees can be refused: an agent that edits outside it with its own tools is not stopped here.
+Without a registry, or for a card of no deliverable, the older rule applies (relative to the
+project, no `..`).
+
+**Screenshots.** `attach_screenshot` takes png, jpg, gif or webp up to 20 MiB, and where Vyne
+knows the project's root copies the file to `<root>/.vyne/screenshots/card<id>-<ms>.<ext>`, so
+the step does not point at a temp file.
+
+**Panel.** `board.card` adds `worktree` (the `Changes`, or null if the card has no deliverable
+or its repository cannot be read). The panel draws a Changes section: branch, commits, files, and
+up to 200 diff lines coloured by `+`, `-` and `@`. Steps and their screenshots were M39's.
+
+**Not built.** Running the watcher in the engine; removing a worktree when its deliverable ends;
+the Deliverables screen.
