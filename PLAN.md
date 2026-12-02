@@ -1693,9 +1693,13 @@ must also keep the keys it needs while the web view has focus.
 - [x] Image viewing (lower risk, ship first; can be pulled forward). Done 2026-12-01:
       [pictures](docs/site/images.md). Files with a picture extension open as a read-only
       surface of one `image` element; the window draws it with GPUI, a terminal with the
-      Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Not seen in
-      a real window or terminal
-- [ ] Embedded browser (built 2026-12-02, not yet seen in a window: the `browser` element,
+      Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Seen
+      2026-12-02 in a live macOS window and in Kitty (the screenshot build's blank picture was
+      that build, not the window); in Kitty it is drawn at its own pixel size, not scaled up
+- [ ] Embedded browser (built 2026-12-02; seen 2026-12-02 in a live macOS window: it draws,
+      the command menu and prompts draw over it, editor keys still work after a click in the
+      page, and a click on a page link navigates; not seen: a page's events reaching Scheme
+      handlers: the `browser` element,
       `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
       handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); not yet:
       reserving editor keys while a page has the keyboard, Linux and Windows)
@@ -1706,10 +1710,10 @@ must also keep the keys it needs while the web view has focus.
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares
 - [ ] Opening links (started 2026-12-02: `C-c RET` and the context menu entry, which a
-      right click runs, ask which browser for the first web address on the cursor's line;
-      `browse!` and `open-external!` do it; not yet: left click and Enter in read-only
-      buffers and pages, `gx` with Evil, the address under the cursor rather than the
-      line's first): a right click, a left click or Enter on any link, in a buffer or a
+      right click runs, ask which browser for the address under the cursor, else the line's
+      first; Enter in a read-only buffer and Evil's `gx` do the same; `browse!` and
+      `open-external!` do it; seen in a live window; not yet: left click in read-only
+      buffers and pages, Enter on a link inside a page): a right click, a left click or Enter on any link, in a buffer or a
       web page, asks whether to open it in the embedded or the external browser, and
       opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
       which a Mac hands to the window as a right click). Proposed: left click and Enter
