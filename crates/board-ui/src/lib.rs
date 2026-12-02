@@ -14,6 +14,7 @@ pub mod engine;
 pub mod model;
 pub mod notify;
 pub mod state;
+pub mod views;
 
 /// The faces the window draws with, as `0xRRGGBB`: the design scheme's table
 /// (`docs/design/design-scheme.md`, "Faces"), copied because this crate takes nothing from
@@ -97,6 +98,8 @@ pub struct Options {
 
 #[cfg(target_os = "macos")]
 mod screens;
+#[cfg(target_os = "macos")]
+mod screens_work;
 #[cfg(target_os = "macos")]
 mod window;
 

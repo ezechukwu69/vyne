@@ -13,6 +13,11 @@ use board_ipc::Client;
 use serde_json::{Value, json};
 
 use crate::model::{Detail, Snapshot, parse_knowledge};
+use crate::views::{
+    CandidateView, Coverage, DeliverableView, PlanView, RuleView, parse_candidates,
+    parse_coverage, parse_deliverables, parse_plans, parse_preview, parse_rules,
+};
+use board_core::Rule;
 use board_core::Knowledge;
 
 /// Where the engine listens.
@@ -70,6 +75,16 @@ pub fn poll(link: &Link, after: i64, first: bool, refresh: bool, card: Option<Ca
         let settings = call(&mut client, "board.settings", json!({}))?;
         let mut snapshot = Snapshot::parse(&cards, &sessions, &projects, &remotes, &settings)?;
         snapshot.paused = status.paused;
+        snapshot.orchestrator = client
+            .call("board.orchestrator_settings", json!({}))
+            .ok()
+            .and_then(|said| serde_json::from_value(said).ok())
+            .unwrap_or_default();
+        snapshot.import = client
+            .call("board.import_settings", json!({}))
+            .ok()
+            .and_then(|said| serde_json::from_value(said).ok())
+            .unwrap_or_default();
         polled.snapshot = Some(snapshot);
         if let Some(id) = card {
             polled.detail = detail(&mut client, id).ok().map(|d| (id, d));
@@ -95,6 +110,76 @@ pub fn knowledge(link: &Link, project: &str, query: &str) -> Result<Vec<Knowledg
         json!({ "project": project, "query": query, "limit": 100 }),
     )?;
     parse_knowledge(&said)
+}
+
+pub fn rules(link: &Link, project: &str) -> Result<Vec<RuleView>, String> {
+    parse_rules(&link.call("board.rules", json!({ "project": project }))?)
+}
+
+pub fn coverage(link: &Link, project: &str) -> Result<Coverage, String> {
+    Ok(parse_coverage(&link.call("board.rule_coverage", json!({ "project": project }))?))
+}
+
+pub fn preview(link: &Link, args: Value) -> Result<Vec<String>, String> {
+    Ok(parse_preview(&link.call("board.rule_preview", args)?))
+}
+
+/// The rule the engine drafts of a card.
+pub fn draft(link: &Link, card: CardId) -> Result<Rule, String> {
+    let said = link.call("board.rule_draft", json!({ "card_id": card }))?;
+    serde_json::from_value(said["rule"].clone()).map_err(|e| format!("rule: {e}"))
+}
+
+/// What the Deliverables screen shows: its three tabs' data and the last scan's state.
+#[derive(Clone, Debug, Default)]
+pub struct Work {
+    pub deliverables: Vec<DeliverableView>,
+    pub plans: Vec<PlanView>,
+    pub candidates: Vec<CandidateView>,
+    pub scan: String,
+}
+
+pub fn work(link: &Link, project: &str) -> Result<Work, String> {
+    let mut client = link.client()?;
+    let mut ask = |tool: &str, args: Value| client.call(tool, args).map_err(|e| e.to_string());
+    let arg = json!({ "project": project });
+    let deliverables = parse_deliverables(&ask("board.deliverables", arg.clone())?)?;
+    let plans = parse_plans(&ask("board.plans", arg.clone())?)?;
+    let mut candidates = parse_candidates(&ask(
+        "board.import_candidates",
+        json!({ "project": project, "state": "pending" }),
+    )?);
+    candidates.sort_by(|a, b| a.group.cmp(&b.group));
+    let status = ask("board.import_status", arg)?;
+    let scan = status["state"].as_str().unwrap_or("idle").to_owned();
+    Ok(Work {
+        deliverables,
+        plans,
+        candidates,
+        scan,
+    })
+}
+
+/// Writes the project's rules to `path` as JSON, for another project or a teammate.
+pub fn export_rules(link: &Link, project: &str, path: &Path) -> Result<String, String> {
+    let said = link.call("board.rules_export", json!({ "project": project }))?;
+    let text = serde_json::to_string_pretty(&said).map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let n = said["rules"].as_array().map_or(0, Vec::len);
+    Ok(format!("{n} rules written to {}", path.display()))
+}
+
+/// Reads rules from `path` (`{ "rules": [...] }` or a list) and adds them, active.
+pub fn import_rules(link: &Link, project: &str, path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let said: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rules = if said.is_array() { said } else { said["rules"].clone() };
+    let n = rules.as_array().map_or(0, Vec::len);
+    link.call("board.rules_import", json!({ "project": project, "rules": rules }))?;
+    Ok(format!("{n} rules read from {}", path.display()))
 }
 
 /// A tool of the agents that the board may be detected with, as the Agents screen shows it.

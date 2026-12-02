@@ -97,6 +97,8 @@ pub struct Snapshot {
     pub remotes: Vec<Remote>,
     pub settings: BTreeMap<String, String>,
     pub paused: bool,
+    pub orchestrator: board_core::OrchestratorSettings,
+    pub import: crate::views::ImportSettings,
 }
 
 impl Snapshot {
@@ -127,6 +129,8 @@ impl Snapshot {
             remotes: list(remotes, "remotes")?,
             paused: settings.get("paused").is_some_and(|v| v == "true"),
             settings,
+            orchestrator: board_core::OrchestratorSettings::default(),
+            import: crate::views::ImportSettings::default(),
         })
     }
 
@@ -157,6 +161,8 @@ pub struct Detail {
     pub questions: Vec<Question>,
     /// What the deliverable's branch changed, if the card has one and its repository reads.
     pub worktree: Option<Changes>,
+    /// Why the card has its agent: a user's pick, a rule, or the orchestrator.
+    pub assignment: Option<board_core::Assignment>,
 }
 
 impl Detail {
@@ -168,6 +174,7 @@ impl Detail {
                 .map_err(|e| format!("questions: {e}"))?,
             worktree: serde_json::from_value(part("worktree"))
                 .map_err(|e| format!("worktree: {e}"))?,
+            assignment: serde_json::from_value(part("assignment")).unwrap_or(None),
         })
     }
 
