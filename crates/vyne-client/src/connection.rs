@@ -36,6 +36,7 @@ pub fn capabilities() -> Capabilities {
         versions: std::collections::BTreeMap::from([
             ("surface".to_owned(), 1),
             ("image".to_owned(), 1),
+            ("terminal".to_owned(), 1),
         ]),
         ..Capabilities::default()
     }

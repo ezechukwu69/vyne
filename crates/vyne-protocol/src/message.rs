@@ -609,8 +609,62 @@ pub struct Cell {
     pub face: String,
 }
 
+/// The colour of a terminal cell, packed so that a screen stays shallow on the wire:
+/// 0 is the default; `1 << 24 | n` is the palette colour `n`, of which 0 to 15 are the
+/// theme's faces `term-black` to `term-bright-white`; `2 << 24 | 0xRRGGBB` is RGB.
+pub type TermColour = u32;
+
+/// A stretch of cells of one row of a terminal that are drawn alike, left to right.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermRun {
+    pub row: u16,
+    pub col: u16,
+    pub text: String,
+    #[serde(default)]
+    pub fg: TermColour,
+    #[serde(default)]
+    pub bg: TermColour,
+    /// Bits: 1 bold, 2 faint, 4 italic, 8 underline, 16 strike, 32 inverse, 64 hidden.
+    #[serde(default)]
+    pub attrs: u8,
+}
+
+/// What a terminal window shows: see `docs/design/terminal.md`. A cell not in a run is
+/// blank in the default colours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermScreen {
+    pub cols: u16,
+    pub rows: u16,
+    /// Changes whenever the screen does.
+    pub revision: u64,
+    pub runs: Vec<TermRun>,
+    /// Where the cursor is, if it shows.
+    #[serde(default)]
+    pub cursor: Option<(u16, u16)>,
+    /// 0 block, 1 bar, 2 underline.
+    #[serde(default)]
+    pub shape: u8,
+    /// The title the program set, cleaned.
+    #[serde(default)]
+    pub title: String,
+    /// What the program asked of the mouse: 0 none, 1 clicks, 2 drags, 3 all motion.
+    #[serde(default)]
+    pub mouse: u8,
+    /// How many rows of scrollback there are.
+    #[serde(default)]
+    pub history: u32,
+    /// Why the program is no longer running, once it is not.
+    #[serde(default)]
+    pub ended: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextWindow {
+    /// The screen of the terminal this window shows in place of lines of text, for a
+    /// client that declared `terminal` in [`Capabilities::versions`]. `lines` is then
+    /// a line saying so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Box<TermScreen>>,
     /// The surface this window shows in place of lines of text, if it shows one: see
     /// [`ServerMessage::Surface`]. `lines` is then a line saying so for a client that
     /// cannot draw surfaces.

@@ -45,6 +45,35 @@ pub enum ProcessJob {
     Kill { buffer: BufferId },
 }
 
+/// What is to be done with the programs that run on a pseudoterminal, whose screen the
+/// server keeps: see `docs/decisions/0030-embedded-terminal.md`.
+#[derive(Clone, Debug)]
+pub enum TerminalJob {
+    /// Run this command in this directory on a terminal of this size, ending any that
+    /// ran in the buffer. Its end is an [`crate::Event::ProcessEnded`] of `process`.
+    Start {
+        buffer: BufferId,
+        process: u64,
+        command: Vec<String>,
+        directory: PathBuf,
+        cols: u16,
+        rows: u16,
+    },
+    /// A key typed in the terminal, which the program is sent as the modes it asked
+    /// for say.
+    Key { buffer: BufferId, key: crate::Key },
+    /// Text for the program to read as it is, as a paste if it asked for pastes.
+    Paste { buffer: BufferId, text: String },
+    Resize { buffer: BufferId, cols: u16, rows: u16 },
+    Signal { buffer: BufferId, name: String },
+    Kill { buffer: BufferId },
+}
+
+/// The size a terminal has until its window says what fits.
+pub const TERMINAL_SIZE: (u16, u16) = (80, 24);
+/// The key that makes the next one an editor key, in a terminal.
+pub const TERMINAL_ESCAPE: &str = "C-]";
+
 /// How a process ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcessEnd {
@@ -91,6 +120,8 @@ pub(super) struct Running {
     pub(super) ended: bool,
     /// What the command is yet to be told, once its session is free.
     told: Option<Vec<String>>,
+    /// The size of the terminal it runs on, if it runs on one.
+    pub(super) terminal: Option<(u16, u16)>,
 }
 
 /// A program a script asks to have run.
@@ -106,6 +137,8 @@ pub struct Program {
     pub follow: bool,
     /// Whether it reads what is sent to it.
     pub input: bool,
+    /// Whether it runs on a terminal, whose screen is shown in place of text.
+    pub terminal: bool,
 }
 
 impl Editor {
@@ -135,8 +168,16 @@ impl Editor {
             input: program.input,
             ended: false,
             told: None,
+            terminal: program.terminal.then_some(TERMINAL_SIZE),
         };
         self.processes.insert(buffer, running);
+        if program.terminal {
+            let (cols, rows) = TERMINAL_SIZE;
+            let (command, directory) = (program.command, program.directory);
+            let job = TerminalJob::Start { buffer, process, command, directory, cols, rows };
+            effects.push(Effect::Terminal(job));
+            return Ok(());
+        }
         effects.push(Effect::Process(ProcessJob::Start {
             buffer,
             label: program.buffer.clone(),
@@ -156,6 +197,13 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) -> Result<(), String> {
         let buffer = self.running_in(name)?;
+        if self.processes[&buffer].terminal.is_some() {
+            effects.push(Effect::Terminal(match signal {
+                Some(name) => TerminalJob::Signal { buffer, name },
+                None => TerminalJob::Kill { buffer },
+            }));
+            return Ok(());
+        }
         effects.push(Effect::Process(match signal {
             Some(name) => ProcessJob::Signal { buffer, name },
             None => ProcessJob::Kill { buffer },
@@ -176,10 +224,19 @@ impl Editor {
         if !self.processes[&buffer].input {
             return Err(format!("{name} was not started to read input"));
         }
+        let terminal = self.processes[&buffer].terminal.is_some();
         let Some(text) = text else {
-            effects.push(Effect::Process(ProcessJob::EndInput { buffer }));
+            if !terminal {
+                effects.push(Effect::Process(ProcessJob::EndInput { buffer }));
+            }
             return Ok(());
         };
+        if terminal {
+            // The screen shows what the program makes of it, so there is no echo.
+            let job = TerminalJob::Paste { buffer, text };
+            effects.push(Effect::Terminal(job));
+            return Ok(());
+        }
         // A pipe shows nothing of what goes into it.
         if echo {
             let printed = Printed {
@@ -330,5 +387,91 @@ fn too_much(text: &Text) -> usize {
     match next < text.line_count() {
         true => text.line_range(next).start,
         false => from,
+    }
+}
+
+impl Editor {
+    /// Whether a program runs on a terminal in this buffer.
+    #[must_use]
+    pub fn is_terminal(&self, buffer: BufferId) -> bool {
+        self.processes.get(&buffer).is_some_and(|running| running.terminal.is_some())
+    }
+
+    /// The line a terminal that has ended leaves under its last screen, if it has.
+    #[must_use]
+    pub fn terminal_ended(&self, buffer: BufferId) -> Option<String> {
+        let running = self.processes.get(&buffer)?;
+        running.terminal.is_some().then_some(())?;
+        let open = self.buffers.get(&buffer)?;
+        let text = open.buffer.text();
+        let last = text.line_range(text.line_count().saturating_sub(2));
+        running.ended.then(|| text.slice(last).unwrap_or_default().trim().to_owned())
+    }
+
+    /// A key typed where a terminal is shown. Goes to the program at once, without
+    /// waiting for Scheme, unless it is the escape key or follows it, which the
+    /// keymaps are left to read. Returns whether it was taken.
+    pub(super) fn terminal_key(
+        &mut self,
+        session: SessionId,
+        key: crate::Key,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let Some(state) = self.sessions.get(&session) else {
+            return false;
+        };
+        let buffer = state.window.buffer;
+        let live = self
+            .processes
+            .get(&buffer)
+            .is_some_and(|running| running.terminal.is_some() && !running.ended);
+        let escape = key.to_string() == TERMINAL_ESCAPE;
+        if !live || escape || !state.pending.is_empty() {
+            return false;
+        }
+        effects.push(Effect::Terminal(TerminalJob::Key { buffer, key }));
+        true
+    }
+
+    /// Tells each terminal the size of the window that shows it, when that changed.
+    pub(super) fn sync_terminal_sizes(&mut self, effects: &mut Vec<Effect>) {
+        let mut sizes: Vec<(BufferId, u16, u16)> = Vec::new();
+        for state in self.sessions.values() {
+            let window = &state.window;
+            if window.columns == 0 || sizes.iter().any(|(buffer, ..)| *buffer == window.buffer) {
+                continue;
+            }
+            let (cols, rows) = (window.columns.clamp(1, 1000), window.rows.clamp(1, 1000));
+            sizes.push((window.buffer, cols as u16, rows as u16));
+        }
+        for (buffer, cols, rows) in sizes {
+            let Some(running) = self.processes.get_mut(&buffer) else {
+                continue;
+            };
+            if running.terminal.is_some() && running.terminal != Some((cols, rows)) {
+                running.terminal = Some((cols, rows));
+                effects.push(Effect::Terminal(TerminalJob::Resize { buffer, cols, rows }));
+            }
+        }
+    }
+
+    /// A program on a terminal started listening on a port: asks what to do about it.
+    pub(super) fn terminal_port(&mut self, buffer: BufferId, port: u16, effects: &mut Vec<Effect>) {
+        let Some(open) = self.buffers.get(&buffer) else {
+            return;
+        };
+        let name = open.name.clone();
+        let sessions: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| state.window.buffer == buffer)
+            .map(|(&id, _)| id)
+            .collect();
+        for session in sessions {
+            let text = format!(
+                "{name} listens on port {port}: {TERMINAL_ESCAPE} 1 opens it in the embedded browser, 2 in the external one, 3 not at all"
+            );
+            effects.push(Effect::Message { session, text });
+        }
     }
 }

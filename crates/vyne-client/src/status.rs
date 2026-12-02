@@ -278,6 +278,7 @@ mod tests {
     fn window() -> TextWindow {
         TextWindow {
             surface: None,
+            terminal: None,
             id: 0,
             rows: 0,
             buffer: 0,

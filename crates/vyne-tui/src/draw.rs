@@ -491,6 +491,10 @@ impl Painter<'_> {
 
     fn text_area(&mut self, text: &TextArea<'_>, room: Rect) {
         let window = text.window;
+        if let Some(screen) = &window.terminal {
+            self.terminal(screen, window.focused, window.id, room);
+            return;
+        }
         // A window that shows a surface that has come shows it in place of text.
         if let Some(surface) = window.surface.and_then(|id| self.surfaces.get(&id)) {
             self.surface(surface, room);
@@ -627,6 +631,45 @@ impl Painter<'_> {
                 if let Some(popup) = &window.popup {
                     self.popup(popup, x, y, room);
                 }
+            }
+        }
+    }
+
+    /// A terminal's screen, as its runs say, in the faces the theme gives its colours.
+    /// Its size is told to the server by the window's columns and rows.
+    fn terminal(&mut self, screen: &vyne_protocol::TermScreen, focused: bool, id: u64, room: Rect) {
+        let plain = Style { foreground: None, ..self.style(&[]) };
+        let back = self.palette.own_background("term-background");
+        let plain = Style { background: back.or(plain.background), ..plain };
+        self.grid.fill(room.x, room.y, room.width, room.height, plain);
+        self.measures.push((id, room.width as u32, 0));
+        for run in &screen.runs {
+            let (row, col) = (usize::from(run.row), usize::from(run.col));
+            if row >= room.height || col >= room.width {
+                continue;
+            }
+            let looked = vyne_client::term::looks(&self.palette, run);
+            let style = Style {
+                foreground: (!looked.hidden).then_some(looked.foreground),
+                background: looked.background.or(plain.background),
+                bold: looked.bold,
+                italic: looked.italic,
+                underline: looked.underline,
+                strikethrough: looked.strike,
+                reverse: false,
+            };
+            let text = if looked.hidden { " ".repeat(run.text.chars().count()) } else { run.text.clone() };
+            self.grid.put(room.x + col, room.y + row, &text, style, 0, room.x + room.width);
+        }
+        if let (true, Some((col, row))) = (focused, screen.cursor) {
+            let (x, y) = (room.x + usize::from(col), room.y + usize::from(row));
+            if x < room.x + room.width && y < room.y + room.height {
+                let shape = match screen.shape {
+                    1 => 6,
+                    2 => 4,
+                    _ => 2,
+                };
+                self.cursor = Some(Cursor { x, y, shape });
             }
         }
     }

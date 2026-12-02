@@ -92,7 +92,10 @@ mod visit;
 mod windows;
 mod workspaces;
 
-pub use processes::{OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SIGNALS};
+pub use processes::{
+    OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SIGNALS, TERMINAL_ESCAPE, TERMINAL_SIZE,
+    TerminalJob,
+};
 
 pub use clipboard::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
 
@@ -401,6 +404,11 @@ pub enum Event {
         process: u64,
         printed: Printed,
     },
+    /// The screen of the terminal in this buffer changed. Nothing is read from this:
+    /// it makes the views be made again.
+    TerminalChanged { buffer: BufferId },
+    /// A program on the terminal in this buffer said it listens on this port.
+    TerminalPort { buffer: BufferId, port: u16 },
     /// That process has ended, and all of its output has come.
     ProcessEnded {
         buffer: BufferId,
@@ -653,6 +661,8 @@ pub enum Effect {
     Process(ProcessJob),
     /// Reach, ask or end a debug adapter.
     Debug(DebugJob),
+    /// Run, type to, resize or end a program on a pseudoterminal.
+    Terminal(TerminalJob),
     /// Read and decode a file, then send [`Event::FileRead`].
     ReadFile { request: RequestId, path: PathBuf },
     /// [`Editor::watched`] has changed: send [`Event::DirectoryChanged`] for those
@@ -2076,6 +2086,7 @@ impl Editor {
         self.recorded = 0;
         self.dispatch(event, &mut effects);
         self.want_history(&mut effects);
+        self.sync_terminal_sizes(&mut effects);
         self.refresh_prompts(&mut effects);
         self.questions
             .retain(|_, question| self.sessions.contains_key(&question.session));
@@ -2316,6 +2327,8 @@ impl Editor {
                 process,
                 printed,
             } => self.process_output(buffer, process, printed, effects),
+            Event::TerminalChanged { .. } => {}
+            Event::TerminalPort { buffer, port } => self.terminal_port(buffer, port, effects),
             Event::ProcessEnded {
                 buffer,
                 process,
@@ -5131,6 +5144,15 @@ impl Editor {
             self.tell_key(session, &reader, &[key], "", effects);
             return;
         }
+        if state.prompt.is_none()
+            && state.search.is_none()
+            && self.terminal_key(session, key, effects)
+        {
+            return;
+        }
+        let Some(state) = self.sessions.get_mut(&session) else {
+            return;
+        };
         if state.pending.is_empty()
             && state.prompt.is_none()
             && state.search.is_none()

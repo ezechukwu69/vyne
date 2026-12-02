@@ -2049,16 +2049,19 @@ crate that opts in; the bindings are young. A program's output is untrusted.
 - [ ] Spike: build `libghostty-vt` from pinned sources with no network access on macOS
       and Linux; record the licences, toolchain, binding crate and `unsafe` boundary in
       a decision
-- [ ] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,
+- [x] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,
       with batching and backpressure; screen changes reach clients as view updates
+      (built-in emulator behind the `Emulator` trait; compiled, not yet run against a
+      real shell; see `docs/features/terminal.md`)
 - [ ] Terminal buffers: open, split, resize, scrollback, copy and paste, and ending
       the process
 - [ ] Terminal mode in Scheme: keys go to the program without waiting for Scheme, one
       escape key reaches editor commands, and a copy mode moves like a buffer
 - [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
       programs ask for
-- [ ] A program in the terminal cannot run editor commands or read the clipboard
-      without permission
+- [x] A program in the terminal cannot run editor commands or read the clipboard
+      without permission (output only changes the screen and a cleaned title; no
+      clipboard or command path exists; tested in `vyne-core::terminal`)
 - [ ] Ports opened from a terminal: when a program in it starts listening on a port, ask
       whether to open it in the embedded browser, in the external browser or not at all
       (asked for by the owner on 2026-12-01, who wrote "terminal" for the two places,
@@ -2066,8 +2069,8 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       into the terminal, and is asked once for each port
 - [ ] The terminal client (M13) shows terminal windows
 - [ ] Optional: list and attach to the sessions of an installed Rex
-- [ ] Interface designed from the design scheme and shown to the owner first, as the
-      design has no terminal screen
+- [x] Interface designed from the design scheme and shown to the owner first, as the
+      design has no terminal screen (`docs/design/terminal.md`, awaiting the owner's view)
 
 **Done when:** full-screen programs such as a pager or another editor work; a command
 with heavy output does not delay typing; a client that reattaches sees the same

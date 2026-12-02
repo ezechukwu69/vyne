@@ -664,6 +664,7 @@ mod tests {
     fn the_tabs_shown_hold_the_one_the_window_shows() {
         let mut window = TextWindow {
             surface: None,
+            terminal: None,
             id: 0,
             rows: 0,
             buffer: 0,
@@ -727,6 +728,7 @@ mod tests {
     fn the_gutter_numbers_lines_as_the_setting_says() {
         let window = TextWindow {
             surface: None,
+            terminal: None,
             id: 0,
             rows: 0,
             buffer: 0,

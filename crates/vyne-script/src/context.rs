@@ -1430,6 +1430,7 @@ impl Context {
             then,
             follow,
             input: false,
+            terminal: false,
         })
     }
 
@@ -1448,6 +1449,25 @@ impl Context {
             then,
             follow,
             input: true,
+            terminal: false,
+        })
+    }
+
+    pub(crate) fn start_terminal(
+        self,
+        buffer: String,
+        command: Vec<String>,
+        directory: String,
+        then: String,
+    ) -> Result<(), String> {
+        self.run_program(Program {
+            buffer,
+            command,
+            directory: PathBuf::from(directory),
+            then,
+            follow: false,
+            input: true,
+            terminal: true,
         })
     }
 

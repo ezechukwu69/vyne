@@ -28,6 +28,12 @@ fn failed(why: &str, code: u8) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // A terminal's program is started by this binary again: see `vyne_server::terminals`.
+    let all: Vec<String> = std::env::args().collect();
+    if let Some(error) = vyne_server::terminal_helper(&all) {
+        eprintln!("vyne: cannot start the program: {error}");
+        return ExitCode::from(127);
+    }
     let args: Option<Vec<String>> = std::env::args_os()
         .skip(1)
         .map(|argument| argument.into_string().ok())
