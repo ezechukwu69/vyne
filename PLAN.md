@@ -2062,8 +2062,9 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       a decision
 - [x] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,
       with batching and backpressure; screen changes reach clients as view updates
-      (built-in emulator behind the `Emulator` trait; compiled, not yet run against a
-      real shell; see `docs/features/terminal.md`)
+      (built-in emulator behind the `Emulator` trait; run against a real `sh` through the
+      server with both emulators, `crates/vyne-server/tests/terminal.rs`; not yet seen in a
+      real window; see `docs/features/terminal.md`)
 - [x] Terminal buffers: open (`M-x terminal`, `C-x p s`), split, resize, scrollback (wheel,
       copy mode), copy and paste, and ending the process (`C-] k`, the line under the last
       screen, `q`)
