@@ -2366,11 +2366,16 @@ register its launcher entry. Depends on M32.
 **Risk:** the Linux window has never been built (M25), and the embedded browser on Linux
 needs a different web view (M12).
 
-- [ ] `Vyne.app` bundle: `Info.plist`, icon, `vyne` as its one executable, built by a
-      script (M)
+- [x] `Vyne.app` bundle: `Info.plist`, icon, `vyne` as its one executable, built by a
+      script (M): `scripts/package-macos.sh`, docs/packaging.md; placeholder icon, ad hoc
+      signature, not opened from the Dock by hand
 - [ ] Linux: the window and the terminal build and run, with the browser left out where
-      it cannot be drawn; CI builds Linux (L)
-- [ ] Linux install: the binary, `vyne.desktop` and an icon (S)
+      it cannot be drawn; CI builds Linux (L). Not done: CI already builds and tests
+      Linux without the window; the window needs GPUI declared for Linux and `app` compiled
+      there, which cannot be tried from macOS (docs/packaging.md)
+- [x] Linux install: the binary, `vyne.desktop` and an icon (S): `scripts/install-linux.sh`,
+      tried only into a temporary prefix on macOS; the entry opens a build with no window
+      until the Linux window item above is done
 - [ ] M22's Linux check, which waits for this build (S)
 
 **Done when:** a built `Vyne.app` opens from the Dock, and Vyne opens from the Linux
