@@ -51,8 +51,27 @@ is not touched: the panel asks, with **Reload** and **Keep mine** buttons. The p
 no other notice of changed files, so a change made by a command the agent ran is not seen;
 saving over it is still refused.
 
+## Mentions, plans, folding and resuming
+
+- `@` (in the panel, or `C-c a @` anywhere) adds what the agent should look at: the
+  selection when a buffer has one, otherwise a file or an open buffer you choose. Each
+  mention is a chip above the field (`x` removes it) and goes with the next message.
+- `p` (`C-c a p`) asks the agent to stop when the plan step now running ends; ACP has no
+  pause, so Vyne cancels the turn at that point. `e` (`C-c a e`) lets you retype the steps
+  that are left, separated by semicolons, and tells the agent to go on from them.
+- Each step has an arrow that folds its output; `f` (`C-c a f`) folds or unfolds all.
+- `C-c a r` brings back an earlier agent session of this run.
+- The mode line shows "N agents need you" while agents wait for an answer.
+
+## Agents in terminals
+
+`C-c a t` starts a coding agent in a Vyne terminal, in this project, with the Board's MCP
+server set up. `C-c a o` shows the terminal of an agent (the Board's Agents screen asks for
+one with `t`). `C-c b b`, `C-c b n` and `C-c b k` dock the Board, Needs You and Knowledge
+panels below the text of the window; press them again to take the panel away.
+
 ## What is left out
 
 The panel updates once a second while it is shown (changed files are read again then too);
-the sessions list likewise. There is no redo for an undone agent turn. Agents that
-run in terminals, one worktree per agent, and links to cards belong to the Board.
+the sessions list likewise. There is no redo for an undone agent turn. One worktree per
+agent and links to cards belong to the Board.

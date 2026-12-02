@@ -163,7 +163,12 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `GET` answered 405. All its clients share one engine session. `vyne mcp --rotate-token`
   writes a new token; a running endpoint keeps the old one until restarted.
 - **Terminals.** `board_core::TerminalLauncher` and `TerminalRequest::agent`, which sets
-  `VYNE_BOARD_TERMINAL`; `vyne mcp` with that variable set makes `vyne_terminal` sessions.
+  `VYNE_BOARD_TERMINAL`; `vyne mcp` with that variable set makes `vyne_terminal` sessions
+  and sends the tab with `sync_start` (`Session.tab`, migration 9). `VyneTerminals` in
+  `vyne-script` implements the trait; see [the contract](../vyne-integration.md#terminallauncher).
+- **ACP versions.** `vyne-acp` writes `<state>/board/acp-agents` (agent, command, version
+  asked and settled); the Agents screen lists it through `Host.acp`. There is no generic ACP
+  adapter: an ACP agent is configured per session, not by a file.
 - **Not verified.** Nothing was run against a live Codex, Gemini, Copilot, Cursor, Amp or
   Goose, and the pages were read through a fetch tool that summarises. Cursor's page
   redirected away, so its format is from a search result that cited the official page; the
@@ -193,6 +198,15 @@ Agents screen is not engine state: it is `board-integrations`, as `vyne integrat
 sessions, projects, remotes and settings when it moved (and on every fifth poll, for the
 sessions' ages). It keeps no connection: each poll connects, so an engine that restarts
 is found at the next one, and the header says why when it cannot be reached.
+
+**Host and docking (M46).** `Options.host` carries two closures from the window process:
+`jump` (a session's tab: `Request::JumpTerminal` to the server, which runs the
+`agent-terminal-jump` command in a session) and `acp` (the listing above). `t` on the
+Agents screen and in a card's panel runs `Job::Jump`. `board_ui::Dock` is the same screens
+as an entity the `vyne-gui` `Editor` hosts below its text (`board-dock!` sends
+`Action::OpenBoard("dock:<panel>")`, which the server maps to `WindowKind::BoardDock`);
+digits 1-3 switch tab, `Esc` with nothing to dismiss hands the focus back. The needs-you
+panel is `State::show(screen, needs_only)`. Never seen in a real window.
 
 **New engine commands.** `board.cancel` (the lifecycle's `Cancel`: any unfinished card goes
 to Failed and loses its holder, and can be retried), `board.changes`, `board.knowledge
