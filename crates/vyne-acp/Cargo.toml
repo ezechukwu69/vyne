@@ -1,0 +1,18 @@
+[package]
+name = "vyne-acp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = "1.0.150"
+
+# The agent the tests talk to: speaks ACP v1, v2 or both, over its standard input and output.
+[[bin]]
+name = "fake-acp-agent"
+path = "src/bin/fake_agent.rs"
+test = false
+
+[lints]
+workspace = true
