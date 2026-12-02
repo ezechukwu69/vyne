@@ -12,10 +12,12 @@
 //! them. A lease that lapses is found when the next command runs, so nothing here needs
 //! a timer.
 //!
+//! Initial sync (M40) is in `import`: scanning, and the review of what it found.
+//!
 //! Not built here, since their milestones are later: `submit_plan`, `assign` and
 //! `propose_rule` (the orchestrator's tools, M42), rules (M43), worktrees (M45).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,6 +28,8 @@ use board_core::{
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+mod import;
 
 /// How long a claim lasts without a heartbeat.
 pub const LEASE_MS: u64 = 60_000;
@@ -220,6 +224,66 @@ pub enum Command {
     SetRemote { remote: Remote },
     #[serde(rename = "board.remove_remote")]
     RemoveRemote { name: String },
+    /// Scans the project in the background (initial sync). With `remote`, the scan runs
+    /// on that host, at `root` there.
+    #[serde(rename = "board.import_scan")]
+    ImportScan {
+        project: String,
+        remote: Option<String>,
+        root: Option<String>,
+        depth: Option<usize>,
+    },
+    #[serde(rename = "board.import_status")]
+    ImportStatus { project: String },
+    /// The candidates, all or of one state (`pending`, `accepted`, `rejected`, ...), and
+    /// the pending ones grouped by heading or module.
+    #[serde(rename = "board.import_candidates")]
+    ImportCandidates {
+        project: String,
+        state: Option<String>,
+    },
+    #[serde(rename = "board.import_accept")]
+    ImportAccept {
+        project: String,
+        fingerprints: Vec<String>,
+    },
+    /// Accepts every pending candidate whose confidence is at least `threshold` percent.
+    #[serde(rename = "board.import_accept_above")]
+    ImportAcceptAbove { project: String, threshold: u8 },
+    #[serde(rename = "board.import_reject")]
+    ImportReject {
+        project: String,
+        fingerprints: Vec<String>,
+    },
+    #[serde(rename = "board.import_edit")]
+    ImportEdit {
+        project: String,
+        fingerprint: String,
+        title: Option<String>,
+        detail: Option<String>,
+        target: Option<board_import::Target>,
+    },
+    /// Folds the others into the first.
+    #[serde(rename = "board.import_merge")]
+    ImportMerge {
+        project: String,
+        fingerprints: Vec<String>,
+        title: Option<String>,
+    },
+    #[serde(rename = "board.import_split")]
+    ImportSplit {
+        project: String,
+        fingerprint: String,
+        titles: Vec<String>,
+    },
+    #[serde(rename = "board.import_settings")]
+    ImportSettings {},
+    #[serde(rename = "board.set_import_settings")]
+    SetImportSettings { settings: board_import::Settings },
+    /// Opt-in (the `write_back` import setting): ticks the roadmap items of completed
+    /// imported cards, as a commit on a new branch in a new worktree.
+    #[serde(rename = "board.import_write_back")]
+    ImportWriteBack { project: String },
 }
 
 impl Command {
@@ -244,6 +308,18 @@ impl Command {
                 | Command::Remotes {}
                 | Command::SetRemote { .. }
                 | Command::RemoveRemote { .. }
+                | Command::ImportScan { .. }
+                | Command::ImportStatus { .. }
+                | Command::ImportCandidates { .. }
+                | Command::ImportAccept { .. }
+                | Command::ImportAcceptAbove { .. }
+                | Command::ImportReject { .. }
+                | Command::ImportEdit { .. }
+                | Command::ImportMerge { .. }
+                | Command::ImportSplit { .. }
+                | Command::ImportSettings {}
+                | Command::SetImportSettings { .. }
+                | Command::ImportWriteBack { .. }
         )
     }
 }
@@ -277,10 +353,13 @@ pub fn system_clock() -> Clock {
 
 /// The engine. One per user, hosted by the server; its one lock is the one writer.
 pub struct Engine {
-    store: Mutex<Store>,
+    store: Arc<Mutex<Store>>,
     registry: Option<Arc<dyn ProjectRegistry>>,
     clock: Clock,
     timing: Timing,
+    jobs: Arc<import::Jobs>,
+    /// The program that stands for `ssh` (tests); `ssh` itself when absent.
+    ssh: Option<PathBuf>,
 }
 
 impl Engine {
@@ -291,10 +370,26 @@ impl Engine {
         timing: Timing,
     ) -> Self {
         Self {
-            store: Mutex::new(store),
+            store: Arc::new(Mutex::new(store)),
             registry,
             clock,
             timing,
+            jobs: Arc::default(),
+            ssh: None,
+        }
+    }
+
+    /// Reaches remote hosts with `program` in place of `ssh`.
+    pub fn with_ssh_program(mut self, program: impl Into<PathBuf>) -> Self {
+        self.ssh = Some(program.into());
+        self
+    }
+
+    fn context(&self) -> Context<'_> {
+        Context {
+            now: (self.clock)(),
+            timing: self.timing,
+            registry: self.registry.as_deref(),
         }
     }
 
@@ -324,6 +419,21 @@ impl Engine {
 
     /// Runs one command alone, in one transaction.
     pub fn run(&self, command: Command) -> Result<Value> {
+        // These do not run inside a transaction: a scan takes its time and a write-back
+        // runs `git`, and neither may hold the one lock.
+        match &command {
+            Command::ImportScan {
+                project,
+                remote,
+                root,
+                depth,
+            } => {
+                return self.start_scan(project, remote.clone(), root.clone(), *depth);
+            }
+            Command::ImportStatus { project } => return self.import_status(project),
+            Command::ImportWriteBack { project } => return self.write_back(project),
+            _ => {}
+        }
         let now = (self.clock)();
         let mut store = self.lock();
         if command.is_agents() && paused(&store.read())? {
@@ -642,6 +752,20 @@ impl Context<'_> {
 
     fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
+            command @ (Command::ImportCandidates { .. }
+            | Command::ImportAccept { .. }
+            | Command::ImportAcceptAbove { .. }
+            | Command::ImportReject { .. }
+            | Command::ImportEdit { .. }
+            | Command::ImportMerge { .. }
+            | Command::ImportSplit { .. }
+            | Command::ImportSettings {}
+            | Command::SetImportSettings { .. }) => self.import_command(tx, command),
+            Command::ImportScan { .. }
+            | Command::ImportStatus { .. }
+            | Command::ImportWriteBack { .. } => {
+                Err(Error::refused("this command does not run in a transaction"))
+            }
             Command::SyncStart {
                 agent,
                 cwd,
@@ -1191,3 +1315,6 @@ fn save_remotes(tx: &Tx<'_>, all: &[Remote]) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod import_tests;
