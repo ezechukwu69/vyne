@@ -162,6 +162,7 @@ impl Context<'_> {
                 let sure = given.confidence >= threshold;
                 if sure {
                     card.assign(&given.agent, self.now)?;
+                    self.settle(tx, &mut card)?;
                     self.save(tx, &card, "card.assigned", Some(session.id))?;
                 } else {
                     card.escalate(self.now)?;
@@ -274,8 +275,11 @@ impl Context<'_> {
                         let list: Vec<&str> = tags.iter().map(|t| t.as_str()).collect();
                         detail.push_str(&format!("\n\nTags: {}", list.join(", ")));
                     }
+                    if !item.files.is_empty() {
+                        detail.push_str(&format!("\nFiles: {}", item.files.join(", ")));
+                    }
                     let detail = board_import::truncate(detail.trim(), TEXT);
-                    let card =
+                    let mut card =
                         tx.new_card(&row.project, Stage::Build, &item.title, &detail, self.now)?;
                     tx.log(
                         self.now,
@@ -284,6 +288,7 @@ impl Context<'_> {
                         Some(card.id),
                         &json!({ "title": item.title, "plan": plan_id }),
                     )?;
+                    self.route(tx, &mut card)?;
                     made.push(card.id);
                 }
                 tx.decide_plan(plan_id, "approved", &made, self.now)?;
@@ -316,18 +321,6 @@ impl Context<'_> {
                     &json!({ "plan": plan_id }),
                 )?;
                 Ok(json!({}))
-            }
-            Command::Rules { project, status } => {
-                let project = self.project(&project)?;
-                let mut rules = Vec::new();
-                for row in tx.read().rules(&project, status.as_deref())? {
-                    let data: Value = serde_json::from_str(&row.data).map_err(|e| damaged(&e))?;
-                    rules.push(json!({
-                        "id": row.id, "author": row.author, "status": row.status,
-                        "rule": data, "at_ms": row.at_ms,
-                    }));
-                }
-                Ok(json!({ "rules": rules }))
             }
             Command::OrchestratorSettings {} => Ok(json!(settings(&tx.read())?)),
             Command::SetOrchestratorSettings { settings } => {

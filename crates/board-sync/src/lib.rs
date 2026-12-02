@@ -19,7 +19,8 @@
 //!
 //! Worktrees (M45) are `board-git`'s; the claim and `report_step` path guards are here.
 //!
-//! Not built here, since its milestone is later: routing rules (M43).
+//! Routing rules (M43) and deliverables (M39) are in `rules`: the rules apply before the
+//! orchestrator, and a card with no live agent waits for one.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -36,9 +37,11 @@ use serde_json::{Value, json};
 
 mod import;
 mod orchestrator;
+mod rules;
 mod schema;
 
 pub use orchestrator::CallEntry;
+pub use rules::{GLOBAL, kind_of};
 pub use schema::validate;
 
 /// How long a claim lasts without a heartbeat.
@@ -357,12 +360,67 @@ pub enum Command {
     },
     #[serde(rename = "board.reject_plan")]
     RejectPlan { plan_id: i64 },
-    /// A project's routing rules, by status (`suggested`, ...). Only suggestions exist yet.
+    /// A project's routing rules and the global ones (`project` `*` is only those), by
+    /// status, in the user's order.
     #[serde(rename = "board.rules")]
     Rules {
         project: String,
         status: Option<String>,
     },
+    /// Adds an active rule of the user's. `project` is `*` for a global rule.
+    #[serde(rename = "board.add_rule")]
+    AddRule {
+        project: String,
+        rule: board_core::Rule,
+    },
+    #[serde(rename = "board.edit_rule")]
+    EditRule {
+        rule_id: i64,
+        rule: board_core::Rule,
+    },
+    /// Accepts (`active`), rejects (`rejected`), disables or restores a rule: the user's call.
+    #[serde(rename = "board.set_rule_status")]
+    SetRuleStatus { rule_id: i64, status: String },
+    /// Moves a rule one place up (`by` below 0) or down, among those of its status.
+    #[serde(rename = "board.move_rule")]
+    MoveRule { rule_id: i64, by: i64 },
+    #[serde(rename = "board.delete_rule")]
+    DeleteRule { rule_id: i64 },
+    /// Which rule would win for a card like this, or what the orchestrator would be asked.
+    #[serde(rename = "board.rule_preview")]
+    RulePreview {
+        project: String,
+        stage: Stage,
+        #[serde(default)]
+        tags: Vec<String>,
+        #[serde(default)]
+        files: Vec<String>,
+        kind: Option<String>,
+        #[serde(default)]
+        attempt: u32,
+    },
+    /// How many open cards the active rules cover, and which cards and rules are left over.
+    #[serde(rename = "board.rule_coverage")]
+    RuleCoverage { project: String },
+    #[serde(rename = "board.rules_export")]
+    RulesExport { project: String },
+    #[serde(rename = "board.rules_import")]
+    RulesImport {
+        project: String,
+        rules: Vec<board_core::Rule>,
+    },
+    /// A rule made of a card: its stage, kind, tags and the agent it has.
+    #[serde(rename = "board.rule_draft")]
+    RuleDraft { card_id: CardId },
+    #[serde(rename = "board.deliverables")]
+    Deliverables { project: String },
+    #[serde(rename = "board.set_deliverable")]
+    SetDeliverable {
+        project: String,
+        deliverable: board_core::Deliverable,
+    },
+    #[serde(rename = "board.remove_deliverable")]
+    RemoveDeliverable { project: String, slug: String },
     #[serde(rename = "board.orchestrator_settings")]
     OrchestratorSettings {},
     #[serde(rename = "board.set_orchestrator_settings")]
@@ -421,6 +479,19 @@ impl Command {
                 | Command::ApprovePlan { .. }
                 | Command::RejectPlan { .. }
                 | Command::Rules { .. }
+                | Command::AddRule { .. }
+                | Command::EditRule { .. }
+                | Command::SetRuleStatus { .. }
+                | Command::MoveRule { .. }
+                | Command::DeleteRule { .. }
+                | Command::RulePreview { .. }
+                | Command::RuleCoverage { .. }
+                | Command::RulesExport { .. }
+                | Command::RulesImport { .. }
+                | Command::RuleDraft { .. }
+                | Command::Deliverables { .. }
+                | Command::SetDeliverable { .. }
+                | Command::RemoveDeliverable { .. }
                 | Command::OrchestratorSettings {}
                 | Command::SetOrchestratorSettings { .. }
                 | Command::OrchestratorBudget {}
@@ -874,12 +945,25 @@ impl Context<'_> {
             | Command::Plans { .. }
             | Command::ApprovePlan { .. }
             | Command::RejectPlan { .. }
-            | Command::Rules { .. }
             | Command::OrchestratorSettings {}
             | Command::SetOrchestratorSettings { .. }
             | Command::OrchestratorBudget {}
             | Command::OrchestratorLog { .. }
             | Command::OrchestratorCalls { .. }) => self.orchestrator_command(tx, command),
+            command @ (Command::Rules { .. }
+            | Command::AddRule { .. }
+            | Command::EditRule { .. }
+            | Command::SetRuleStatus { .. }
+            | Command::MoveRule { .. }
+            | Command::DeleteRule { .. }
+            | Command::RulePreview { .. }
+            | Command::RuleCoverage { .. }
+            | Command::RulesExport { .. }
+            | Command::RulesImport { .. }
+            | Command::RuleDraft { .. }
+            | Command::Deliverables { .. }
+            | Command::SetDeliverable { .. }
+            | Command::RemoveDeliverable { .. }) => self.rules_command(tx, command),
             Command::ImportScan { .. }
             | Command::ImportStatus { .. }
             | Command::ImportWriteBack { .. } => {
@@ -928,6 +1012,7 @@ impl Context<'_> {
                     None,
                     &json!({ "agent": agent, "cwd": cwd }),
                 )?;
+                self.wake(tx, session.project.as_ref())?;
                 let context = self.context(tx, &session)?;
                 Ok(json!({
                     "session_id": session.id,
@@ -978,6 +1063,7 @@ impl Context<'_> {
             }
             Command::NextWork { session_id } => {
                 let session = self.session(tx, session_id)?;
+                self.wake(tx, session.project.as_ref())?;
                 let cards = tx.read().cards(session.project.as_ref())?;
                 let offered: Vec<&Card> = cards
                     .iter()
@@ -1027,6 +1113,7 @@ impl Context<'_> {
                 card.release(session.id, self.now)?;
                 tx.withdraw_questions(card.id)?;
                 self.save(tx, &card, "card.released", Some(session.id))?;
+                self.wake(tx, Some(&card.project))?;
                 Ok(json!({ "card": card_json(&card) }))
             }
             Command::GetContext { session_id } => {
@@ -1214,6 +1301,8 @@ impl Context<'_> {
                 }
                 self.save(tx, &card, "card.completed", Some(session.id))?;
                 let next = self.follow(tx, &card, &summary)?;
+                // A card less for its agent: another that waited for room may go.
+                self.wake(tx, Some(&card.project))?;
                 Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
             }
             Command::FailCard {
@@ -1237,6 +1326,7 @@ impl Context<'_> {
                 )?;
                 self.save(tx, &card, "card.failed", Some(session.id))?;
                 let next = self.follow(tx, &card, &reason)?;
+                self.wake(tx, Some(&card.project))?;
                 Ok(json!({ "card": card_json(&card), "follow_up": next.as_ref().map(card_json) }))
             }
             Command::AddCard {
@@ -1274,7 +1364,10 @@ impl Context<'_> {
                 if let Some(agent) = assignee {
                     text("assignee", &agent, 100)?;
                     card.assign(&agent, self.now)?;
+                    self.settle(tx, &mut card)?;
                     self.save(tx, &card, "card.assigned", None)?;
+                } else {
+                    self.route(tx, &mut card)?;
                 }
                 Ok(json!({ "card": card_json(&card) }))
             }
@@ -1287,6 +1380,7 @@ impl Context<'_> {
                     tx.withdraw_questions(card.id)?;
                 } else {
                     card.assign(&agent, self.now)?;
+                    self.settle(tx, &mut card)?;
                 }
                 self.record_override(tx, card.id, &agent)?;
                 self.save(tx, &card, "card.assigned", None)?;
@@ -1306,6 +1400,7 @@ impl Context<'_> {
                 let mut card = self.card(tx, card_id)?;
                 card.retry(self.now)?;
                 self.save(tx, &card, "card.retried", None)?;
+                self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
             Command::Cancel { card_id } => {
@@ -1319,7 +1414,12 @@ impl Context<'_> {
                 let events = tx.read().events(after, 500)?;
                 let seq = events.last().map_or(after, |event| event.0);
                 let kinds: Vec<&str> = events.iter().map(|event| event.2.as_str()).collect();
-                Ok(json!({ "seq": seq, "more": events.len() == 500, "kinds": kinds }))
+                let more = events.len() == 500;
+                let events: Vec<Value> = events
+                    .iter()
+                    .map(|event| json!({ "kind": event.2, "data": event.3 }))
+                    .collect();
+                Ok(json!({ "seq": seq, "more": more, "kinds": kinds, "events": events }))
             }
             Command::Knowledge {
                 project,
@@ -1556,6 +1656,7 @@ impl Context<'_> {
             Some(next.id),
             &json!({ "title": next.title, "after": card.id }),
         )?;
+        self.route(tx, &mut next)?;
         Ok(Some(next))
     }
 
@@ -1607,3 +1708,6 @@ mod import_tests;
 
 #[cfg(test)]
 mod orchestrator_tests;
+
+#[cfg(test)]
+mod rules_tests;

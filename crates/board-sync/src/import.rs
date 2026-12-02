@@ -543,7 +543,7 @@ impl Context<'_> {
         let body = board_import::truncate(&item.body(), TEXT);
         let (card, knowledge) = match item.target {
             Target::Card { stage } => {
-                let made = tx.new_card(project, stage, &item.title, &body, self.now)?;
+                let mut made = tx.new_card(project, stage, &item.title, &body, self.now)?;
                 tx.log(
                     self.now,
                     "card.created",
@@ -551,6 +551,7 @@ impl Context<'_> {
                     Some(made.id),
                     &json!({ "title": item.title, "import": fingerprint }),
                 )?;
+                self.route(tx, &mut made)?;
                 (Some(made.id), None)
             }
             Target::Knowledge { kind } => {
