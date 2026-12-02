@@ -196,9 +196,11 @@ longer.
 
 Docking acts on the popup that is up: bring one you have put away back with `C-x w p`
 first. A window you popped out is not among those a [workspace](workspaces.md) keeps
-until you dock it, so dock it before you switch workspaces. The only window that is not
-a panel stays where it is. Where a client cannot draw a floating popup, a window pops
-out at the bottom.
+until you dock it, so dock it before you switch workspaces. Popping out the only window
+that is not a panel leaves a window in its place showing what it showed before, as
+`previous-buffer` (`C-x <left>`) would, and docking puts it back beside that one. A
+window that has shown nothing else stays where it is. Where a client cannot draw a
+floating popup, a window pops out at the bottom.
 
 ## Which rule counts
 

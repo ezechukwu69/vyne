@@ -740,7 +740,7 @@ helpers! {
         "Put away what the window shows after the command ends. A window that a display rule made for the buffer is closed, and the keyboard goes back to where it was; any other shows what it showed before.",
         "(quit-window! cx)";
     Context::popup_window => "popup-window!", "windows", "cx",
-        "After the command ends, make the window a floating popup, taking it out of its place: a panel or an ordinary window, with what it shows and where it is in it. A popup at an edge is made to float. The only window that is not a panel stays, with a message. A client that cannot draw a floating popup has it at the bottom.",
+        "After the command ends, make the window a floating popup, taking it out of its place: a panel or an ordinary window, with what it shows and where it is in it. A popup at an edge is made to float. The only window that is not a panel leaves a window beside it showing what it showed before, as previous-buffer would; with nothing before, it stays, with a message. A client that cannot draw a floating popup has it at the bottom.",
         "(popup-window! cx)";
     Context::dock_popup => "dock-popup!", "windows", "cx",
         "After the command ends, make the popup that is up what it was before popup-window!: a panel at its edge, or a window where it was among the others. One that was always a popup becomes a panel at its edge, or at the bottom if it floats. It is a popup no longer.",
