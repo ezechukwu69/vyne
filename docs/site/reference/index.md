@@ -2,6 +2,7 @@
 
 # Scheme function reference
 
+- [agents](agents.md)
 - [bookmarks](bookmarks.md)
 - [browser](browser.md)
 - [buffers](buffers.md)

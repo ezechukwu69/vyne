@@ -1,0 +1,311 @@
+<!-- Generated from the functions' documentation; do not edit. -->
+
+# Scheme functions: agents
+
+## `acp-agents`
+
+```scheme
+(acp-agents)
+```
+
+Return the agents that can be started, as rows of text: the name, the program, its arguments, yes or no for whether version 2 is asked for, and yes or no for whether the program is found on the PATH.
+
+Example:
+
+```scheme
+(map car (acp-agents))
+```
+
+## `acp-answer!`
+
+```scheme
+(acp-answer! session ask answer)
+```
+
+Answer a question the agent put: answer is "once", "always" (for a command, until the session ends) or "deny". Nothing is done to a file or run until it is allowed.
+
+Example:
+
+```scheme
+(acp-answer! 1 3 "once")
+```
+
+## `acp-cancel!`
+
+```scheme
+(acp-cancel! session)
+```
+
+Ask the agent to stop what it is doing this turn. The session stays.
+
+Example:
+
+```scheme
+(acp-cancel! 1)
+```
+
+## `acp-cancel-tool!`
+
+```scheme
+(acp-cancel-tool! session tool)
+```
+
+Ask the agent to cancel one tool call (version 2 only; an error says so on version 1).
+
+Example:
+
+```scheme
+(acp-cancel-tool! 1 "call-1")
+```
+
+## `acp-decide!`
+
+```scheme
+(acp-decide! session ask file hunk accept)
+```
+
+Accept (#t) or reject (#f) one hunk of a proposed edit. When every hunk is decided the agent is told, and only the accepted hunks are written.
+
+Example:
+
+```scheme
+(acp-decide! 1 3 0 0 #t)
+```
+
+## `acp-define-agent!`
+
+```scheme
+(acp-define-agent! name command args v2)
+```
+
+Add an ACP agent that can be started, or replace the one of this name: its program, its arguments (a list of texts) and whether protocol version 2 is asked for (#t) or only version 1 (#f). Returns the name.
+
+Example:
+
+```scheme
+(acp-define-agent! "mine" "my-agent" (list "--acp") #t)
+```
+
+## `acp-login!`
+
+```scheme
+(acp-login! session method)
+```
+
+Sign in to the agent with one of the methods it offers.
+
+Example:
+
+```scheme
+(acp-login! 1 "oauth")
+```
+
+## `acp-logout!`
+
+```scheme
+(acp-logout! session)
+```
+
+Sign out of the agent (version 2 only).
+
+Example:
+
+```scheme
+(acp-logout! 1)
+```
+
+## `acp-overlay!`
+
+```scheme
+(acp-overlay! session buffers)
+```
+
+Give the agent the unsaved text of open files to read in place of the disk: a list of lists of a whole path and the text.
+
+Example:
+
+```scheme
+(acp-overlay! 1 (list (list "/home/ada/work/a.rs" "fn main() {}")))
+```
+
+## `acp-prompt!`
+
+```scheme
+(acp-prompt! session text attachments)
+```
+
+Send the agent a prompt. Attachments are lists of a file's path and its text. Returns at once; the answer arrives in the session's state.
+
+Example:
+
+```scheme
+(acp-prompt! 1 "Fix the failing test" (list))
+```
+
+## `acp-resume!`
+
+```scheme
+(acp-resume! session saved)
+```
+
+Load or resume an earlier session of the agent by its identifier, as the version of the connection does it.
+
+Example:
+
+```scheme
+(acp-resume! 1 "sess-1")
+```
+
+## `acp-revision`
+
+```scheme
+(acp-revision session)
+```
+
+Return how many times the state of this agent session has changed, to see whether to draw it again.
+
+Example:
+
+```scheme
+(acp-revision 1)
+```
+
+## `acp-sessions`
+
+```scheme
+(acp-sessions)
+```
+
+Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, and why it ended.
+
+Example:
+
+```scheme
+(length (acp-sessions))
+```
+
+## `acp-set-config!`
+
+```scheme
+(acp-set-config! session option value)
+```
+
+Set an option of the session, such as the model or the mode, to one of its choices.
+
+Example:
+
+```scheme
+(acp-set-config! 1 "model" "opus")
+```
+
+## `acp-set-v2!`
+
+```scheme
+(acp-set-v2! name v2)
+```
+
+Set whether ACP version 2 is asked for when the agent of this name is started. An agent that only speaks version 1 is served as version 1 either way.
+
+Example:
+
+```scheme
+(acp-set-v2! "Claude" #f)
+```
+
+## `acp-snapshot`
+
+```scheme
+(acp-snapshot session)
+```
+
+Return all that the panel of an agent session shows as rows of text whose first cell says what the row is: meta, msg, tool, change, note, plan, ask, hunk, config, choice or auth. See agent.scm for the cells of each.
+
+Example:
+
+```scheme
+(length (acp-snapshot 1))
+```
+
+## `acp-start!`
+
+```scheme
+(acp-start! name folder)
+```
+
+Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.
+
+Example:
+
+```scheme
+(acp-start! "Claude" "/home/ada/work")
+```
+
+## `acp-stop!`
+
+```scheme
+(acp-stop! session)
+```
+
+End an agent session and its process. What it was doing is lost, so ask the user first.
+
+Example:
+
+```scheme
+(acp-stop! 1)
+```
+
+## `acp-take-writes!`
+
+```scheme
+(acp-take-writes! session)
+```
+
+Return the edits the user accepted that are not in place yet, as rows of the write's number, the whole path and the whole new text, and forget them.
+
+Example:
+
+```scheme
+(acp-take-writes! 1)
+```
+
+## `acp-write-to-disk!`
+
+```scheme
+(acp-write-to-disk! session write)
+```
+
+Write an accepted edit to its file, for a file no buffer holds, and tell the agent. Only inside the agent's project.
+
+Example:
+
+```scheme
+(acp-write-to-disk! 1 4)
+```
+
+## `acp-wrote!`
+
+```scheme
+(acp-wrote! session write why)
+```
+
+Tell the agent that an accepted write was put in place, with an empty why, or that it was not, and why.
+
+Example:
+
+```scheme
+(acp-wrote! 1 4 "")
+```
+
+## `agent-write!`
+
+```scheme
+(agent-write! cx agent group path text command)
+```
+
+After the command ends, put text as the whole text of the open buffer of the file at the whole path, as a change of the named agent that undo takes back with the others of the same group number. Then run the command with the command-data "agent-wrote", the path, "done", "not-open" or "refused", and why. Nothing is saved.
+
+Example:
+
+```scheme
+(agent-write! cx "Claude" 1 "/home/ada/work/a.rs" "fn main() {}" "show-wrote")
+```

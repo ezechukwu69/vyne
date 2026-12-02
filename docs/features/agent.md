@@ -44,3 +44,7 @@ its own ask. Accepted text waits in an outbox; Scheme puts it in the buffer with
   mode-line "agents need you" item is not built because of that.
 - v1 commands run as children of the server, not in M22 terminals.
 - No `@` mentions, plan pause or edit, `session/list`, or fold of one step.
+- Accepted writes are put in place only while the panel is shown (the tick drains them); close
+  the panel right after accepting and the agent waits until it is shown again.
+- A command to undo an agent's turn is not built: `undo` is per author and skips its changes.
+- `C-c a a` shows the panel, not `C-c a`, which is also the prefix of `C-c a s`.

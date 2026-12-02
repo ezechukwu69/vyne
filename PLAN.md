@@ -2509,13 +2509,15 @@ needs its interface. Depends on M7 and M22.
       `terminal_update`, and reloads files it changed. On v2, review before a write comes
       only from the agent asking permission, which the panel says (M). **Not as planned:**
       v1 commands run as children of the server, not in M22 terminals; v2 terminal output
-      is shown from `terminal_update`
+      is shown from `terminal_update`; reloading files an agent changed itself (v2) is not built
 - [x] Table-driven tests of the negotiation against fake agents that speak v1 only, v2
       only and both, as decision 6 keeps for protocol state (S)
 - [x] `VyneAcpAgent` implemented, as [the contract](docs/vyne-integration.md#vyneacpagent)
       says (S)
-- [x] The agent's edits are attributed and undoable as a unit, through per-author undo
-      (M)
+- [ ] The agent's edits are attributed and undoable as a unit, through per-author undo
+      (M). **Half done:** accepted writes go into the buffer as the agent's own change, one
+      group per turn (`ProjectAction::AgentWrite`, tested); the user's `undo` leaves an
+      agent's change alone and there is no command yet to undo an agent's turn
 
 - [x] The agent panel, approvals per hunk (v1) and per whole edit (v2) and per command, the
       live plan, the picker and the sessions overview, in Scheme on the M20/M28 surface
