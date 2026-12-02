@@ -12,6 +12,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
 | `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
+| `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38) | `serde_json`, `thiserror` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
 
@@ -80,13 +81,43 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
-- **Not built.** `hook`, `relay --remote` and `integrations` still say so. The Projects
+- **Not built.** `relay --remote` still says so. The Projects
   and Settings screens, the Board window's commands for the tray's actions, and acting on
   `keep_background` and `start_at_login` are open M37 items. Orchestrator tools (M42) and
   the HTTP endpoint (M46) come later.
 
+## Claude Code (M38)
+
+`board-integrations` (`serde_json` with `preserve_order`, `thiserror`) holds the `Adapter`
+trait (`detect`, `status`, `config_diff`, `install`, `uninstall`; the last two take a
+`Scope`) and the Claude Code adapter. What was checked of Claude Code's MCP and hook
+configuration is in its module docs. In short: user scope writes MCP `vyne-board`
+(`<vyne> mcp`) to `~/.claude.json` and hooks to `~/.claude/settings.json`, project scope to
+`.mcp.json` and `.claude/settings.local.json`, and the desktop app's
+`claude_desktop_config.json` gets the MCP entry if it exists. Hooks: `SessionStart`,
+`PostToolUse`, `Stop`, `SessionEnd`, each `<vyne> hook <Event>`.
+
+- **`vyne integrations install|uninstall|status [--scope user|project] [--dry-run]`**
+  prints the diff, then writes. Files keep their order, indentation and final newline;
+  a moved `vyne` is found by its hooks and its path rewritten; a file that is not JSON is
+  never written.
+- **`vyne hook EVENT`** reads the event on stdin, sends `board.hook` to the engine (started
+  if none runs, except for `SessionEnd`) and prints the answer. It exits 0 even when the
+  board cannot be reached, so it never shows Claude Code an error.
+- **`board.hook`** (engine). Claude's own session id is not kept: a hook is matched to the
+  live `claude-code` session of the same `cwd`, which `vyne mcp` made if the agent has the
+  board tools, else one is started. Every hook counts as hearing from the session. A
+  `PostToolUse` of `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or `Bash` becomes a step of
+  the card that session holds; reading tools are not steps. No hook ends a session (`SessionEnd`
+  also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
+  directory share a session.
+- **Not built.** The Agents screen (the last M38 item). `uninstall` of a file that was `{}`
+  before the install removes it.
+- **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
+  are from the documentation, whose hooks page was only partly readable. Whether the
+  desktop app's Code tab reads `~/.claude.json` and `settings.json` is assumed.
+
 ## Not built yet
 
-`hook`, `relay --remote` and `integrations` parse and
-say they are not built yet. The Board window shows the sidebar and an empty Workflow
+`relay --remote` parses and says it is not built yet. The Board window shows the sidebar and an empty Workflow
 area; it has not been looked at on screen.

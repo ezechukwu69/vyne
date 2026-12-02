@@ -149,6 +149,10 @@ pub enum Command {
     Heartbeat { session_id: SessionId },
     #[serde(rename = "board.end_session")]
     EndSession { session_id: SessionId },
+    /// An agent's lifecycle hook, as `vyne hook` forwards it: Claude Code's event name and
+    /// the JSON it wrote to the hook's standard input.
+    #[serde(rename = "board.hook")]
+    Hook { event: String, payload: Value },
     #[serde(rename = "board.add_card")]
     AddCard {
         project: String,
@@ -308,6 +312,35 @@ fn bad_call(tool: &str, error: &serde_json::Error) -> String {
     } else {
         format!("bad arguments to {tool}: {text}")
     }
+}
+
+/// The step a tool use of Claude Code is, if it is one worth showing: reading is not.
+fn step_of(payload: &Value) -> Option<(String, StepKind)> {
+    let tool = payload["tool_name"].as_str()?;
+    let input = &payload["tool_input"];
+    let (what, kind) = match tool {
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => (
+            input["file_path"]
+                .as_str()
+                .or(input["notebook_path"].as_str()),
+            StepKind::Edit,
+        ),
+        "Bash" => {
+            let command = input["command"].as_str();
+            let test = command.is_some_and(|c| c.contains("test"));
+            (
+                command,
+                if test {
+                    StepKind::Test
+                } else {
+                    StepKind::Command
+                },
+            )
+        }
+        _ => return None,
+    };
+    let what: String = what.unwrap_or_default().chars().take(120).collect();
+    Some((format!("{tool} {what}").trim().to_owned(), kind))
 }
 
 fn paused(read: &Reader<'_>) -> Result<bool> {
@@ -492,6 +525,82 @@ impl Context<'_> {
         }))
     }
 
+    /// A hook of Claude Code. Hooks carry Claude's own session id, which the board does not
+    /// keep: a hook is matched to the live `claude-code` session of its directory (the
+    /// one `vyne mcp` made, if the agent has the board's tools), and starts one if there
+    /// is none. Any hook counts as hearing from the session. A tool the agent used becomes
+    /// a step of the card that session holds. Nothing here ends a session: `SessionEnd`
+    /// also fires on `/clear`, and a quiet session lapses by itself.
+    fn hook(&self, tx: &Tx<'_>, event: &str, payload: &Value) -> Result<Value> {
+        const AGENT: &str = "claude-code";
+        let cwd = payload["cwd"].as_str().unwrap_or_default();
+        text("cwd", cwd, FILE * 4)?;
+        let mine: Vec<Session> = tx
+            .read()
+            .open_sessions()?
+            .into_iter()
+            .filter(|s| {
+                s.agent == AGENT && s.cwd == cwd && s.live(self.now, self.timing.session_ms)
+            })
+            .collect();
+        for session in &mine {
+            tx.heard_from(session.id, self.now)?;
+        }
+        if mine.is_empty() && event != "SessionEnd" {
+            let project = self
+                .registry
+                .and_then(|registry| registry.project_for_path(Path::new(cwd)))
+                .map(|found| found.id);
+            let model = payload["model"].as_str();
+            let session = tx.new_session(
+                AGENT,
+                Origin::External,
+                model,
+                cwd,
+                project.as_ref(),
+                self.now,
+            )?;
+            tx.log(
+                self.now,
+                "session.started",
+                Some(session.id),
+                None,
+                &json!({ "agent": AGENT, "cwd": cwd, "hook": event }),
+            )?;
+            return Ok(json!({}));
+        }
+        if event == "PostToolUse"
+            && let Some((title, kind)) = step_of(payload)
+        {
+            let holder = tx.read().claimed_cards()?.into_iter().find_map(|card| {
+                let session = card.claim?.session;
+                mine.iter()
+                    .any(|s| s.id == session)
+                    .then_some((card.id, session))
+            });
+            if let Some((card, session)) = holder {
+                let id = tx.add_step(
+                    card,
+                    session,
+                    &title,
+                    "",
+                    kind,
+                    StepStatus::Done,
+                    None,
+                    self.now,
+                )?;
+                tx.log(
+                    self.now,
+                    "step.reported",
+                    Some(session),
+                    Some(card),
+                    &json!({ "id": id }),
+                )?;
+            }
+        }
+        Ok(json!({}))
+    }
+
     fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
         match command {
             Command::SyncStart {
@@ -540,6 +649,7 @@ impl Context<'_> {
                     "heartbeat_every_secs": self.timing.lease_ms / 3000,
                 }))
             }
+            Command::Hook { event, payload } => self.hook(tx, &event, &payload),
             Command::Heartbeat { session_id } => {
                 // Extends the leases of the cards it holds, too.
                 let session = self.session(tx, session_id)?;
