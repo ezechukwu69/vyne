@@ -521,6 +521,11 @@ evaluates it.
 | `isearch-backward` | `C-r` | Search backward for what is typed, or go on to the match before. |
 | `isearch-forward-regexp` | `C-M-s` | Search forward for the regular expression typed, or go on to the next match. |
 | `isearch-backward-regexp` | `C-M-r` | Search backward for the regular expression typed, or go on to the match before. |
+| `query-replace` | `M-%` | Replace the matches of some text with another, asking about each: y or SPC replaces it, n or DEL leaves it, ! replaces this and all the rest, . replaces this and stops, ^ goes back to the match before, u takes back the last replacement, q or RET stops. With a region, only in it. C-g stops with nothing changed. |
+| `query-replace-begin` |  | Start stepping through the matches. |
+| `query-replace-key` |  | Take the answer to a question of query-replace. |
+| `query-replace-pattern` |  | Take the text to replace. |
+| `query-replace-regexp` | `C-M-%` | Replace the matches of a regular expression with a text in which \& is what was matched and \1 to \9 are its groups, asking about each as query-replace does. |
 
 These keys also apply during a search. Typed text is added to what is searched for, and
 any other key ends the search and does what it always does.

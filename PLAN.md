@@ -2030,6 +2030,12 @@ after the search, are open with unsaved edits, or a replacement touches many of 
 - [x] Preview, then apply or discard; apply as versioned transactions with one undo
       for the whole operation; report and skip lines that changed since the search
       (the preview is `*search changes*` with a yes or no question; `u` undoes)
+- [x] Query replace in a buffer: `M-%` and `C-M-%` ask for the text or regular expression
+      and its replacement, then step through the matches from the cursor (or in the
+      region) with y, n, !, ., q, ^ and u; `\1` and `\&` stand for groups in the regexp
+      version, the run is one undo step, and the echo area says how many were replaced
+      (done: the matching is Rust, `query-replace-matches`; the answers are noted and the
+      buffer changes once at the end, so C-g changes nothing)
 - [x] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour (the
       buffer is text, so a terminal draws it as it is; tested against a real server, not
       seen in a real terminal or window)

@@ -281,6 +281,9 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             // Nothing is declared in a server that has no plugins.
             "no context menu entries here",
             "no status item can be clicked",
+            // Query replace says how many it replaced.
+            "Replaced ",
+            "Query replacing ",
         ];
         // Evaluating says the value the example comes to, and nothing else may be said.
         let value = match command.name.as_str() {

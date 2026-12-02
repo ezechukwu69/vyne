@@ -986,6 +986,12 @@
             "Return a list of a text and how many matches were replaced in it, written in digits: in each of its lines the first match of a regular expression, or with every as #t all of them, is replaced. In the replacement & and \\0 stand for what was matched, \\1 to \\9 for its groups, \\n for a new line, \\t for a tab, and \\ before anything else for that character."
             "(replace-regexp-lines \"a=1\" \"([a-z])=([0-9])\" \"\\\\2=\\\\1\" #f)")
 
+(%document! "query-replace-matches"
+            "editing"
+            "text pattern replacement from to regexp every"
+            "Return the matches that query-replace steps through in a text, from byte from while they end by byte to, as strings, three for each: where it starts, where it ends, in digits, and what replaces it. With regexp #t the pattern is a regular expression, whose ^ and $ are of lines, and in the replacement \\& and \\0 stand for what was matched, \\1 to \\9 for its groups and \\\\ for a backslash; otherwise the pattern and the replacement are text as they are. With every #f only the first is returned. A match of nothing is passed over."
+            "(query-replace-matches \"a1 a2\" \"a([0-9])\" \"b\\\\1\" 0 5 #t #t)")
+
 (%document! "changed-lines"
             "editing"
             "before after"

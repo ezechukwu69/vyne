@@ -257,6 +257,70 @@ pub fn replace_in_lines(
     Ok((lines.join("\n"), count))
 }
 
+/// What a replacement of `query-replace-regexp` stands for: `\&` for what was matched,
+/// `\1` to `\9` for its groups, `\\` for a backslash; `\` before anything else is
+/// that character.
+fn emacs_expanded(replacement: &str, found: &Captures<'_>) -> String {
+    let group = |at: usize| found.get(at).map_or("", |one| one.as_str());
+    let mut out = String::new();
+    let mut chars = replacement.chars();
+    while let Some(c) = chars.next() {
+        match (c, if c == '\\' { chars.next() } else { None }) {
+            ('\\', Some('&')) => out.push_str(group(0)),
+            ('\\', Some(digit @ '0'..='9')) => out.push_str(group(usize::from(digit as u8 - b'0'))),
+            ('\\', Some(other)) => out.push(other),
+            (c, _) => out.push(c),
+        }
+    }
+    out
+}
+
+/// The matches of a text that `query-replace` steps through, each as where it starts,
+/// where it ends and what replaces it, from byte `from` while they end by `to`:
+/// `pattern` is a regular expression where `regexp` is set, else the text itself, and
+/// then the replacement is too. A match of nothing is passed over. With `every` false
+/// only the first is found.
+pub fn query_replace_matches(
+    text: &str,
+    pattern: &str,
+    replacement: &str,
+    (from, to): (usize, usize),
+    regexp: bool,
+    every: bool,
+) -> Result<Vec<(usize, usize, String)>, String> {
+    let source = if regexp { pattern.to_owned() } else { regex::escape(pattern) };
+    let found = RegexBuilder::new(&source)
+        .multi_line(true)
+        .size_limit(PATTERN_BYTES)
+        .build()
+        .map_err(|error| error.to_string())?;
+    if from > text.len() || !text.is_char_boundary(from) {
+        return Err("the place to search from is not in the text".to_owned());
+    }
+    let mut matches = Vec::new();
+    let mut at = from;
+    while let Some(held) = found.captures_at(text, at) {
+        let whole = held.get(0).expect("a match has its whole");
+        if whole.end() > to {
+            break;
+        }
+        at = whole.end();
+        if whole.is_empty() {
+            match text[at..].chars().next() {
+                Some(next) => at += next.len_utf8(),
+                None => break,
+            }
+            continue;
+        }
+        let with = if regexp { emacs_expanded(replacement, &held) } else { replacement.to_owned() };
+        matches.push((whole.start(), whole.end(), with));
+        if !every {
+            break;
+        }
+    }
+    Ok(matches)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,5 +383,26 @@ mod tests {
         );
         assert_eq!(done("^b ", "\\r", true), Ok(("a1 a2\n\na3".to_owned(), 1)));
         assert!(done("(", "", true).is_err());
+    }
+
+    #[test]
+    fn query_replace_finds_matches_and_expands_groups() {
+        let find = |pattern, with, regexp, every| {
+            query_replace_matches("ab1 ab2\nab3", pattern, with, (0, 11), regexp, every)
+        };
+        let all = find("ab", "X", false, true).unwrap();
+        assert_eq!(all.iter().map(|m| m.0).collect::<Vec<_>>(), [0, 4, 8]);
+        assert_eq!(find("ab", "X", false, false).unwrap().len(), 1);
+        // A pattern that is not a regular expression has nothing special in it.
+        assert_eq!(find("b.", "X", false, true).unwrap(), []);
+        let swapped = find("([a-z]+)([0-9])", "\\2\\1 \\& \\\\ &", true, true).unwrap();
+        assert_eq!(swapped[0], (0, 3, "1ab ab1 \\ &".to_owned()));
+        assert_eq!(swapped.len(), 3);
+        // The region ends the matches, and ^ is a line's start.
+        let limited = query_replace_matches("ab ab ab", "ab", "", (3, 5), false, true);
+        assert_eq!(limited.unwrap().len(), 1);
+        assert_eq!(find("^ab", "", true, true).unwrap().len(), 2);
+        assert_eq!(find("x*", "", true, true).unwrap(), []);
+        assert!(find("(", "", true, true).is_err());
     }
 }

@@ -133,7 +133,9 @@ pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange, SegmentLine};
 pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;
-pub use vim::{WordMotion, enclosing_pair, enclosing_tag, replace_in_lines, word_motion};
+pub use vim::{
+    WordMotion, enclosing_pair, enclosing_tag, query_replace_matches, replace_in_lines, word_motion,
+};
 /// The syntax of a text, as [`ParseJob::run`] makes it.
 pub use vyne_syntax::Tree;
 pub use wrap::{
