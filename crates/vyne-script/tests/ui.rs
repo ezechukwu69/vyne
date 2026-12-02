@@ -354,3 +354,16 @@ fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
         Some(&UiData::Text("https://a.test/x?y=1".into()))
     );
 }
+
+#[test]
+fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers() {
+    let mut s = Server::new();
+    s.open(A, "/notes.txt", "https://a.test/one then https://b.test/two\n");
+    s.command("under", "C-c 6", r#"(browse! cx (link-at cx))"#);
+    s.command("lock", "C-c 5", r#"(set-buffer-read-only! cx #t)"#);
+    s.run("C-e C-b C-c 5 RET");
+    assert!(s.editor.session(A).unwrap().prompt().is_some(), "Enter on a link in a read-only buffer asks");
+    s.run("C-g C-c 6");
+    let page = s.editor.surfaces().by_name("*browser*").unwrap();
+    assert_eq!(page.tree.attributes.get("url"), Some(&UiData::Text("https://b.test/two".into())));
+}

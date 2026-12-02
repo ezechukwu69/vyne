@@ -20,16 +20,26 @@
 (%document! "link-at"
             "browser"
             "cx"
-            "Return the first web address (http or https) on the line the cursor is on, or #f if there is none."
+            "Return the web address (http or https) under the cursor, else the first on its line, or #f if there is none."
             "(link-at cx)")
 
 (define (link-at cx)
   (define position (car (cdr (list-ref (selections cx) (primary-selection cx)))))
   (define line (line-at cx position))
-  (define words (split-whitespace (buffer-substring cx (line-start cx line) (line-end cx line))))
+  (define start (line-start cx line))
+  (define text (buffer-substring cx start (line-end cx line)))
+  (define size (string-length text))
+  (define column (min (max (- position start) 0) size))
+  (define (blank? at) (member (string-ref text at) (list #\space #\tab)))
+  (define (back at) (if (and (> at 0) (not (blank? (- at 1)))) (back (- at 1)) at))
+  (define (forward at) (if (and (< at size) (not (blank? at))) (forward (+ at 1)) at))
+  (define under (%browser-trim (substring text (back column) (forward column))))
   (define found
-    (filter %browser-web-address? (map %browser-trim words)))
-  (if (null? found) #f (car found)))
+    (filter %browser-web-address? (map %browser-trim (split-whitespace text))))
+  (cond
+    [(%browser-web-address? under) under]
+    [(null? found) #f]
+    [else (car found)]))
 
 (define-component "browser"
   (lambda (state)
@@ -99,3 +109,21 @@
       (set! %browser-pending #f))))
 
 (define-context-entry! 'text "Open link" "open-link")
+
+;; Enter on a link in a read-only buffer asks where to open it; anywhere else it is the newline it was.
+(define-command "newline-or-open-link" "browser"
+  "In a read-only buffer with a web address under the cursor, ask where to open it (open-link); otherwise break the line as newline-and-indent does."
+  "M-x n e w l i n e - o r - o p e n - l i n k RET"
+  (lambda (cx)
+    (if (and (buffer-read-only? cx (buffer-id cx (buffer-name cx))) (link-at cx))
+        (run-command! cx "open-link")
+        (run-command! cx "newline-and-indent"))))
+
+(bind-key "RET" "newline-or-open-link")
+
+;; Evil's gx: a web address on the line, else the language server's document link.
+(define-command "follow-link" "browser"
+  "Ask where to open the web address under the cursor; with none on the line, follow the language server's document link."
+  "M-x f o l l o w - l i n k RET"
+  (lambda (cx)
+    (run-command! cx (if (link-at cx) "open-link" "follow-document-link"))))
