@@ -126,7 +126,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "get_context",
-            "The project's recent knowledge, the cards you hold and the answers to your questions.",
+            "The knowledge that bears on the cards and files you hold, the project's conventions, issues and decisions, the cards you hold and the answers to your questions.",
             json!({}),
             &[],
         ),
@@ -145,6 +145,7 @@ pub fn tools() -> Vec<Value> {
                 "body": text("What to know."),
                 "card_id": number("The card it came from, if any."),
                 "files": files,
+                "supersedes": number("The id of an entry this one replaces: it is no longer found or handed out."),
             }),
             &["kind", "title", "body"],
         ),

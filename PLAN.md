@@ -2575,8 +2575,12 @@ external agent open.
 
 **Bucket B, step 4.** Spec milestone 8. Depends on M37.
 
-- [ ] Entries, search, and injection at session start (M)
-- [ ] The Knowledge screen, searched and browsed by keyboard (S)
+- [x] Entries, search, and injection at session start (M)
+- [ ] The Knowledge screen, searched and browsed by keyboard (S). The engine side is
+      done (`board.*` commands read entries through `search_knowledge`); the Board
+      window (M39) has only a sidebar and an empty area, so there is nowhere to put it yet
+
+Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#knowledge-m44)).
 
 ### M45 — Board 9: worktrees, Build and Test
 

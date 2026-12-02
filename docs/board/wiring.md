@@ -117,6 +117,21 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   are from the documentation, whose hooks page was only partly readable. Whether the
   desktop app's Code tab reads `~/.claude.json` and `settings.json` is assumed.
 
+## Knowledge (M44)
+
+- **Store.** Migration 2 adds `knowledge.status` (`active`, `resolved`, `superseded`) and
+  `knowledge_files(knowledge, file)`, filled from the `files` JSON of entries that
+  already exist. An entry links to one card (`card`) and to any number of files. FTS5
+  (`knowledge_fts`, words quoted, prefix match) and every read skip closed entries.
+- **`record_knowledge`** takes an optional `supersedes` (an entry id of the same project).
+  The old entry is closed in the same transaction: a known issue becomes `resolved`,
+  anything else `superseded` (`KnowledgeKind::closed_as`). Closing twice is refused.
+- **Injection.** `sync_start` and `get_context` return at most 20 active entries: those
+  linked to the cards the session holds or to their files first, then the project's
+  conventions, known issues and decisions, then the latest. Nothing is read from a
+  session's `cwd`, so at `sync_start` (nothing held yet) the first group is empty.
+- **Not built.** The Knowledge screen (Board UI, M39) and editing an entry's text.
+
 ## Not built yet
 
 `relay --remote` parses and says it is not built yet. The Board window shows the sidebar and an empty Workflow

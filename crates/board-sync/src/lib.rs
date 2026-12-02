@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
-    Card, CardError, CardId, KnowledgeKind, Origin, ProjectId, ProjectRegistry, Session, SessionId,
-    Stage, Status, StepKind, StepStatus, overlapping,
+    Card, CardError, CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId,
+    ProjectRegistry, Session, SessionId, Stage, Status, StepKind, StepStatus, overlapping,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -62,7 +62,34 @@ impl Error {
     }
 }
 
+const INJECTED: usize = 20;
+
 type Result<T> = std::result::Result<T, Error>;
+
+/// The entries a session starts with, at most `INJECTED`: those linked to the cards it
+/// holds or to their files first, then the project's conventions, known issues and
+/// decisions, then the latest of the rest. Closed entries are never in it.
+fn relevant_knowledge(
+    read: &board_store::Reader<'_>,
+    project: &ProjectId,
+    held: &[Card],
+) -> Result<Vec<Knowledge>> {
+    let cards: Vec<CardId> = held.iter().map(|card| card.id).collect();
+    let files: Vec<String> = held.iter().flat_map(|card| card.files.clone()).collect();
+    let mut found = read.knowledge_linked(project, &cards, &files, INJECTED)?;
+    for kind in [
+        KnowledgeKind::Convention,
+        KnowledgeKind::KnownIssue,
+        KnowledgeKind::Decision,
+    ] {
+        found.extend(read.knowledge_of_kind(project, kind, INJECTED)?);
+    }
+    found.extend(read.recent_knowledge(project, INJECTED)?);
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|entry| seen.insert(entry.id));
+    found.truncate(INJECTED);
+    Ok(found)
+}
 
 /// What the agents' tools and the board's commands are.
 #[derive(Debug, Deserialize)]
@@ -107,6 +134,8 @@ pub enum Command {
         card_id: Option<CardId>,
         #[serde(default)]
         files: Vec<String>,
+        /// An entry this one replaces: it leaves search and injection.
+        supersedes: Option<KnowledgeId>,
     },
     #[serde(rename = "report_step")]
     ReportStep {
@@ -496,15 +525,15 @@ impl Context<'_> {
 
     fn context(&self, tx: &Tx<'_>, session: &Session) -> Result<Value> {
         let read = tx.read();
-        let knowledge = match &session.project {
-            Some(project) => read.recent_knowledge(project, 10)?,
-            None => Vec::new(),
-        };
         let held: Vec<Card> = read
             .claimed_cards()?
             .into_iter()
             .filter(|card| card.claim.is_some_and(|c| c.session == session.id))
             .collect();
+        let knowledge = match &session.project {
+            Some(project) => relevant_knowledge(&read, project, &held)?,
+            None => Vec::new(),
+        };
         let mut answers = Vec::new();
         for card in &held {
             for question in read.questions(card.id)? {
@@ -766,6 +795,7 @@ impl Context<'_> {
                 body,
                 card_id,
                 files: named,
+                supersedes,
             } => {
                 text("title", &title, TITLE)?;
                 text("body", &body, TEXT)?;
@@ -780,8 +810,30 @@ impl Context<'_> {
                 if let Some(id) = card_id {
                     self.card_of(tx, &session, id)?;
                 }
+                let old = match supersedes {
+                    Some(old) => Some(
+                        tx.read()
+                            .knowledge(old)?
+                            .filter(|entry| entry.project == project)
+                            .ok_or_else(|| {
+                                Error::refused(format!(
+                                    "there is no entry {} in this project",
+                                    old.0
+                                ))
+                            })?,
+                    ),
+                    None => None,
+                };
                 let id =
                     tx.add_knowledge(&project, kind, &title, &body, card_id, &named, self.now)?;
+                if let Some(old) = old
+                    && !tx.close_knowledge(old.id, old.kind.closed_as())?
+                {
+                    return Err(Error::refused(format!(
+                        "entry {} is closed already",
+                        old.id.0
+                    )));
+                }
                 tx.log(
                     self.now,
                     "knowledge.recorded",
