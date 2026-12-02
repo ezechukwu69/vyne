@@ -72,6 +72,18 @@ pub fn serve(socket: &Path) -> io::Result<()> {
         ..Options::default()
     };
     let server = Server::start(options).map_err(other)?;
+    vyne_script::monitor::track(vyne_script::monitor::Tracked {
+        pid: std::process::id(),
+        name: "vyne server".to_owned(),
+        kind: "server".to_owned(),
+        started_by: "the first client to need it".to_owned(),
+        why: "holds every buffer, window and session".to_owned(),
+        group: false,
+        stop: vyne_script::monitor::Stop::Never(
+            "Stopping the server ends every window and loses what is unsaved; quit the editor instead"
+                .to_owned(),
+        ),
+    });
     let listening = claim.listen(server.connector()).map_err(other)?;
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);

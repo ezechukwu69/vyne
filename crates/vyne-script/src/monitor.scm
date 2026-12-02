@@ -1,0 +1,189 @@
+;; The process monitor (M30): every process Vyne started, with what it uses, in the style
+;; of btop: totals with a short history above a table that can be sorted and filtered.
+;; Rust reads the figures and stops processes (monitor.rs); this is the view, made of the
+;; elements of ui.scm. Figures are read only while a window shows the view, by the timer
+;; of ui-every!. See docs/features/process-monitor.md.
+
+(define %monitor-surface "*processes*")
+(define %monitor-seconds 2)
+;; How many readings the history keeps.
+(define %monitor-history 60)
+
+(define (%monitor-keep history value)
+  (define all (append history (list value)))
+  (if (> (length all) %monitor-history)
+      (cdr all)
+      all))
+
+(define (%monitor-peak history floor)
+  (foldl (lambda (value peak) (if (> value peak) value peak)) floor history))
+
+;; x y x y ... for a history, oldest at the left.
+(define (%monitor-points history)
+  (define (go rest x)
+    (if (null? rest)
+        (list)
+        (cons x (cons (car rest) (go (cdr rest) (+ x 1))))))
+  (go history 0))
+
+(define (%monitor-chart label face history top)
+  (define points (%monitor-points history))
+  (define shown (if (null? history) (list 0 0 1 0) points))
+  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) top) 'label label 'rows 5)
+          (canvas-axes 'ui-border 0 2)
+          (apply canvas-area face 0 shown)
+          (apply canvas-line face shown)))
+
+(define (%monitor-totals-text totals)
+  (string-append
+   (number->string (quotient (list-ref totals 0) 10)) "% of one core in use, "
+   (number->string (quotient (list-ref totals 1) 1024)) " MiB of memory, "
+   (number->string (list-ref totals 3)) " processes, "
+   (number->string (list-ref totals 2)) " cores"))
+
+(define-component "process-monitor"
+  (lambda (state)
+    (define cpu (hash-ref state 'cpu))
+    (define mem (hash-ref state 'mem))
+    (column
+     (framed (list 'title "Vyne's processes" 'border 'rounded)
+             (row (list 'gap 2)
+                  (%monitor-chart "CPU use of what Vyne started, over the last readings"
+                                  'ui-progress cpu (%monitor-peak cpu 100))
+                  (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
+                                  'ui-link mem (%monitor-peak mem 64)))
+             (text (%monitor-totals-text (hash-ref state 'totals)) 'face 'ui-heading))
+     (ui-field "Filter" (hash-ref state 'filter) 'width 24)
+     (ui-table "procs"
+               (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
+               'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop")
+     (if (equal? (hash-ref state 'note) "")
+         (spacer 0)
+         (text (hash-ref state 'note) 'face 'ui-heading))
+     (if (equal? (hash-ref state 'asked) "")
+         (spacer 0)
+         (ui-button "Force it to end: it did not end when asked" 'on-activate "process-monitor-force"))
+     (text "RET on a process asks before stopping it; S sorts. Stopping a language server or a script's process can take completion, diagnostics or running output away, and is said before it is done."
+           'face 'ui-muted 'wrap #t)
+     (text (hash-ref state 'gpu) 'face 'ui-muted 'wrap #t)))
+  (lambda (state event)
+    (define name (ui-event-name event))
+    (cond
+      [(equal? name "tick") (%monitor-refresh (ui-event-context) state)]
+      [(equal? name "input")
+       (ui-model-filter! (ui-event-context) %monitor-surface "procs" (ui-event-value event))
+       (hash-insert state 'filter (ui-event-value event))]
+      [else state]))
+  (hash 'cpu (list) 'mem (list) 'totals (list 0 0 1 0) 'filter "" 'note "" 'asked ""
+        'pending "" 'gpu ""))
+
+(define (%monitor-row cells)
+  (apply ui-table-row
+         (list-ref cells 0)
+         (list-ref cells 1)
+         (list (list-ref cells 0) (list-ref cells 2) (list-ref cells 3) (list-ref cells 4)
+               (list-ref cells 5) (list-ref cells 6) (list-ref cells 7))))
+
+;; Reads the system once, fills the table, and returns the state with its history longer.
+;; A failure to read is said in the view, not hidden as no use.
+(define (%monitor-refresh cx state)
+  (define rows
+    (with-handler
+     (lambda (failure) (to-string failure))
+     (process-sample)))
+  (cond
+    [(string? rows) (hash-insert state 'note (string-append "Cannot read figures: " rows))]
+    [else
+     (ui-model-set! cx %monitor-surface "procs" (map %monitor-row rows))
+     (define totals (process-totals))
+     (define still-there
+       (and (not (equal? (hash-ref state 'asked) ""))
+            (not (null? (filter (lambda (cells) (equal? (list-ref cells 0) (hash-ref state 'asked))) rows)))))
+     (hash-insert
+      (hash-insert
+       (hash-insert
+        (hash-insert
+         (hash-insert
+          (hash-insert state 'cpu (%monitor-keep (hash-ref state 'cpu) (quotient (list-ref totals 0) 10)))
+          'mem (%monitor-keep (hash-ref state 'mem) (quotient (list-ref totals 1) 1024)))
+         'totals totals)
+        'note (if (or still-there (equal? (hash-ref state 'asked) "")) (hash-ref state 'note) ""))
+       'asked (if still-there (hash-ref state 'asked) ""))
+      'gpu (process-gpu-note))]))
+
+(define-command "process-monitor" "processes"
+  "Show every process Vyne has started, and what each uses, with a short history of the totals. Figures are read only while the view is shown."
+  "M-x p r o c e s s - m o n i t o r RET"
+  (lambda (cx)
+    (ui-open! cx "process-monitor" %monitor-surface)
+    (ui-every! cx %monitor-surface %monitor-seconds "tick")
+    (ui-set-state! cx %monitor-surface
+                   (%monitor-refresh cx (hash 'cpu (list) 'mem (list) 'totals (list 0 0 1 0)
+                                              'filter "" 'note "" 'asked "" 'pending "" 'gpu "")))))
+
+(define-command "process-monitor-close" "processes"
+  "Close the process monitor, which stops it reading figures."
+  "M-x p r o c e s s - m o n i t o r - c l o s e RET"
+  (lambda (cx) (ui-close! cx %monitor-surface)))
+
+(define (%monitor-say cx failure)
+  (message! cx (to-string failure)))
+
+;; RET on a row: says what stopping it will affect and asks, naming the process.
+(define-command "process-monitor-stop" "processes"
+  "Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never."
+  "M-x p r o c e s s - m o n i t o r - s t o p RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (pair? (cdr data)))
+      (define pid (list-ref data 1))
+      (with-handler
+       (lambda (failure) (%monitor-say cx failure))
+       (let ([affects (process-stop-warning (string->number pid))])
+         (ui-update! cx %monitor-surface (lambda (state) (hash-insert state 'pending pid)))
+         (prompt! cx (string-append "Stop process " pid "? ") "process-monitor-stopped"
+                  (list (list "Yes, ask it to end"
+                              (if (equal? affects "") "nothing the interface needs is lost" affects))
+                        (list "No" "leave it running"))))))))
+
+(define-command "process-monitor-stopped" "processes"
+  "Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it."
+  "M-x p r o c e s s - m o n i t o r - s t o p p e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define pid (hash-ref (ui-state %monitor-surface) 'pending))
+    (when (and (pair? data) (equal? (car data) "Yes, ask it to end") (not (equal? pid "")))
+      (with-handler
+       (lambda (failure) (%monitor-say cx failure))
+       (begin
+         (process-stop! (string->number pid) #f)
+         (message! cx (string-append "Asked process " pid " to end"))
+         (ui-update! cx %monitor-surface
+                     (lambda (state)
+                       (hash-insert
+                        (hash-insert state 'asked pid)
+                        'note (string-append "Asked process " pid " to end; if it is still there in a few seconds it can be forced.")))))))))
+
+(define-command "process-monitor-force" "processes"
+  "Ask whether to force the process the process monitor asked to end, which did not end."
+  "M-x p r o c e s s - m o n i t o r - f o r c e RET"
+  (lambda (cx)
+    (define pid (hash-ref (ui-state %monitor-surface) 'asked))
+    (unless (equal? pid "")
+      (prompt! cx (string-append "Process " pid " did not end. Force it? ") "process-monitor-forced"
+               (list (list "Yes, force it" "it is killed at once and cannot save anything")
+                     (list "No" "leave it running"))))))
+
+(define-command "process-monitor-forced" "processes"
+  "Force the process that did not end when asked, if the answer was yes."
+  "M-x p r o c e s s - m o n i t o r - f o r c e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define pid (hash-ref (ui-state %monitor-surface) 'asked))
+    (when (and (pair? data) (equal? (car data) "Yes, force it") (not (equal? pid "")))
+      (with-handler
+       (lambda (failure) (%monitor-say cx failure))
+       (begin
+         (process-stop! (string->number pid) #t)
+         (message! cx (string-append "Forced process " pid " to end"))
+         (ui-update! cx %monitor-surface (lambda (state) (hash-insert state 'asked ""))))))))

@@ -44,6 +44,20 @@ Example:
 (kill-process! cx "*compilation*")
 ```
 
+## `process-gpu-note`
+
+```scheme
+(process-gpu-note)
+```
+
+Return why per-process GPU use is not shown on this system.
+
+Example:
+
+```scheme
+(process-gpu-note)
+```
+
 ## `process-running?`
 
 ```scheme
@@ -56,6 +70,62 @@ Example:
 
 ```scheme
 (process-running? cx "*compilation*")
+```
+
+## `process-sample`
+
+```scheme
+(process-sample)
+```
+
+Read the processes Vyne has started, and what each started, once, from the system: only a process monitor that is open should call it. Returns a list of rows, each a list of texts: the number, the name (indented under what started it), CPU use in percent of one core (as a number, or n/a), memory in MiB, GPU (n/a: see process-gpu-note), the kind, what started it, what it is for, yes or no for whether it may be stopped, and what is lost if it is stopped or why not. An error says why the figures could not be read.
+
+Example:
+
+```scheme
+(map (lambda (row) (car (cdr row))) (process-sample))
+```
+
+## `process-stop!`
+
+```scheme
+(process-stop! pid force)
+```
+
+Stop a process Vyne started: with force #f it is asked to end (and what it started, if it leads a group) and "asked" is returned; with force #t it is made to, "forced" is returned, which is refused unless it was asked at least three seconds ago and is still there. A process Vyne did not start, one that may never be stopped, and one whose number now belongs to another process are refused with an error. The caller should ask the user first: see process-stop-warning.
+
+Example:
+
+```scheme
+(process-stop! 4242 #f)
+```
+
+## `process-stop-warning`
+
+```scheme
+(process-stop-warning pid)
+```
+
+Return what stopping the process of this number would take away from the interface, empty if nothing, or an error saying why it may not be stopped: Vyne did not start it, or it is one the interface cannot do without.
+
+Example:
+
+```scheme
+(process-stop-warning 4242)
+```
+
+## `process-totals`
+
+```scheme
+(process-totals)
+```
+
+Return the sums of the latest process-sample as numbers: CPU use in tenths of a percent of one core, memory in KiB, the number of cores, and the number of processes.
+
+Example:
+
+```scheme
+(car (process-totals))
 ```
 
 ## `run-compilation!`

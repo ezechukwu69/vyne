@@ -475,6 +475,12 @@ command previous-error
 command previous-function
 command previous-line
 command previous-syntax-capture
+command process-monitor
+command process-monitor-close
+command process-monitor-force
+command process-monitor-forced
+command process-monitor-stop
+command process-monitor-stopped
 command project-dired
 command project-find-dir
 command project-find-file
@@ -889,7 +895,12 @@ function (preview-themes! cx)
 function (previous-grapheme cx position)
 function (previous-word cx position)
 function (primary-selection cx)
+function (process-gpu-note)
 function (process-running? cx buffer)
+function (process-sample)
+function (process-stop! pid force)
+function (process-stop-warning pid)
+function (process-totals)
 function (project-buffers cx root)
 function (project-lines-apply! cx id changes command)
 function (project-name root)
@@ -1021,6 +1032,7 @@ function (typed-text cx)
 function (ui-button label . options)
 function (ui-choice label options selected . options)
 function (ui-close! cx name)
+function (ui-event-context)
 function (ui-event-key event)
 function (ui-event-name event)
 function (ui-event-surface event)

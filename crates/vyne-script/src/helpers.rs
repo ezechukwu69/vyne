@@ -589,6 +589,24 @@ helpers! {
     Context::process_running => "process-running?", "processes", "cx buffer",
         "Return whether a program started into the buffer of this name is still running, as the command began.",
         "(process-running? cx \"*compilation*\")";
+    crate::monitor::process_sample => "process-sample", "processes",
+        "",
+        "Read the processes Vyne has started, and what each started, once, from the system: only a process monitor that is open should call it. Returns a list of rows, each a list of texts: the number, the name (indented under what started it), CPU use in percent of one core (as a number, or n/a), memory in MiB, GPU (n/a: see process-gpu-note), the kind, what started it, what it is for, yes or no for whether it may be stopped, and what is lost if it is stopped or why not. An error says why the figures could not be read.",
+        "(map (lambda (row) (car (cdr row))) (process-sample))";
+    crate::monitor::process_totals => "process-totals", "processes",
+        "",
+        "Return the sums of the latest process-sample as numbers: CPU use in tenths of a percent of one core, memory in KiB, the number of cores, and the number of processes.",
+        "(car (process-totals))";
+    crate::monitor::process_stop_warning => "process-stop-warning", "processes", "pid",
+        "Return what stopping the process of this number would take away from the interface, empty if nothing, or an error saying why it may not be stopped: Vyne did not start it, or it is one the interface cannot do without.",
+        "(process-stop-warning 4242)";
+    crate::monitor::process_stop => "process-stop!", "processes", "pid force",
+        "Stop a process Vyne started: with force #f it is asked to end (and what it started, if it leads a group) and \"asked\" is returned; with force #t it is made to, \"forced\" is returned, which is refused unless it was asked at least three seconds ago and is still there. A process Vyne did not start, one that may never be stopped, and one whose number now belongs to another process are refused with an error. The caller should ask the user first: see process-stop-warning.",
+        "(process-stop! 4242 #f)";
+    crate::monitor::process_gpu_note => "process-gpu-note", "processes",
+        "",
+        "Return why per-process GPU use is not shown on this system.",
+        "(process-gpu-note)";
     Context::tell_servers_of_files => "tell-servers-of-files!", "languages", "cx changes",
         "After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.",
         "(tell-servers-of-files! cx (take-file-changes))";

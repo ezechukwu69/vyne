@@ -26,6 +26,8 @@ pub enum ProcessJob {
     /// end an [`crate::Event::ProcessEnded`].
     Start {
         buffer: BufferId,
+        /// The name of the buffer, which says what started it.
+        label: String,
         process: u64,
         command: Vec<String>,
         directory: PathBuf,
@@ -137,6 +139,7 @@ impl Editor {
         self.processes.insert(buffer, running);
         effects.push(Effect::Process(ProcessJob::Start {
             buffer,
+            label: program.buffer.clone(),
             process,
             command: program.command,
             directory: program.directory,

@@ -48,6 +48,7 @@ const SOURCES: [(&str, &str); 23] = [
     ("bookmarks.scm", include_str!("bookmarks.scm")),
     ("status.scm", include_str!("status.scm")),
     ("ui.scm", include_str!("ui.scm")),
+    ("monitor.scm", include_str!("monitor.scm")),
     ("workspaces.scm", include_str!("workspaces.scm")),
     ("language.scm", include_str!("language.scm")),
     ("compile.scm", include_str!("compile.scm")),
