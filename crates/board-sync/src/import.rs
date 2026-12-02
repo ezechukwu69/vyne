@@ -160,7 +160,7 @@ fn apply_scan(
         &context.now.to_string(),
     )?;
     let data = json!({
-        "new": found.new.len(), "changed": found.changed.len(),
+        "project": project.0, "new": found.new.len(), "changed": found.changed.len(),
         "vanished": found.vanished.len(), "accepted": accepted,
     });
     tx.log(context.now, "import.scanned", None, None, &data)?;
