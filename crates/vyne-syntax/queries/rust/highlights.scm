@@ -66,6 +66,30 @@
 (macro_definition
   name: (identifier) @function.special.definition)
 
+; Calls within a macro's arguments, which the grammar reads only as tokens: a name
+; right before a parenthesis.
+(token_tree
+  (identifier) @function
+  .
+  (token_tree
+    .
+    "("))
+
+; Not when a comma or an operator comes between, as in `f!(a, (b, c))`.
+(token_tree
+  (identifier) @variable
+  .
+  [
+    "," ";" ":" "::" "=" "=>" "->" "." "?" "&" "|" "^" "+" "-" "*" "/" "%" "<" ">"
+    "==" "!=" "<=" ">=" "&&" "||" "+=" "-=" "*=" "/=" ".." "..="
+  ])
+
+; A macro within a macro's arguments.
+(token_tree
+  (identifier) @function.special
+  .
+  "!")
+
 ; Identifier conventions
 ; Assume uppercase names are types/enum-constructors
 ((identifier) @type

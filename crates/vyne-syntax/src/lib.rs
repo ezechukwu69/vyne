@@ -404,6 +404,30 @@ mod tests {
     }
 
     #[test]
+    fn calls_within_a_macro_are_functions_and_the_rest_of_its_names_are_not() {
+        let text = "fn t(p: P) { assert_eq!(fit(a, (b, c)), Some(x.len())); f!(d != e, g!(h)); }\n";
+        let found = faces(&parse("rust", text), text);
+        for expected in [
+            ("t", "function"),
+            ("p", "warning"),
+            ("P", "type"),
+            ("fit", "function"),
+            ("len", "function"),
+            ("Some", "type"),
+            ("g", "function"),
+            ("!=", "muted"),
+        ] {
+            assert!(found.contains(&expected), "{expected:?} in {found:?}");
+        }
+        for plain in ["a", "b", "c", "x", "d", "e", "h"] {
+            assert!(
+                !found.iter().any(|&(part, _)| part == plain),
+                "{plain} in {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_tree_told_of_a_change_moves_its_faces_before_it_is_parsed_again() {
         let text = "fn a() {}\n";
         let mut tree = parse("rust", text);

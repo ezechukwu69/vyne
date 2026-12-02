@@ -56,8 +56,23 @@ a grammar of their own. A rule for the buffer's name counts before both.
 Parts are drawn in Vyne's faces `keyword`, `function`, `type`, `string`, `number`,
 `comment` and `link`, and the lines a diff adds and takes away in `diff-added` and
 `diff-removed`. A grammar's queries name each part more finely, such as
-`function.method` or `variable.parameter`, and you can give any of those names a face
-of its own: `syntax.` and the name. A longer name's face is drawn over a shorter one's.
+`function.method.call`, and a name takes the face of its longest start that has one,
+here `function`:
+
+| Parts | Face |
+|---|---|
+| Functions, methods, macros, decorators | `function` |
+| Types, constructors, modules and namespaces | `type` |
+| Keywords, attributes, labels and lifetimes, `self` and `this` | `keyword` |
+| Strings, characters, escapes | `string` |
+| Numbers, booleans, constants | `number` |
+| Parameters | `warning` |
+| Properties and fields | `error` |
+| Operators and punctuation | `muted` |
+| Other variables | plain text |
+
+You can give any of those names a face of its own: `syntax.` and the name. A longer
+name's face is drawn over a shorter one's.
 
 ```scheme
 (set-face! 'syntax.keyword 'foreground "#c99cf0" 'bold)
