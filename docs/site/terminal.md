@@ -82,8 +82,9 @@ its own cell size and its own window, so what is about those is ignored.
 
 ## Limits
 
-- Images and the browser (M12) and terminal windows (M22) are not there yet; when they are,
-  they are to show a box saying they cannot be shown.
+- The browser (M12) and terminal windows (M22) are not there yet; when they are, they are
+  to show a box saying they cannot be shown. [Pictures](images.md) are drawn where the
+  terminal speaks the Kitty graphics protocol (PNG only), and described elsewhere.
 - Characters take the width the terminal's table gives, while the server wraps wide ones by
   Unicode block, so a line of wide characters may be cut short.
 - A paste that never ends (a terminal that does not send the closing mark) is waited for.
