@@ -101,9 +101,9 @@
   "Open the link open-link asked about, where it was told."
   "M-x o p e n - l i n k - r u n RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (when (and %browser-pending (pair? data))
-      (if (equal? (car data) "Vyne's browser")
+    (define answer (prompt-answer cx))
+    (when (and %browser-pending answer)
+      (if (equal? answer "Vyne's browser")
           (browse! cx %browser-pending)
           (open-external! cx %browser-pending))
       (set! %browser-pending #f))))

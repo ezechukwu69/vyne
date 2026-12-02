@@ -363,7 +363,7 @@ fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers(
     s.command("lock", "C-c 5", r#"(set-buffer-read-only! cx #t)"#);
     s.run("C-e C-b C-c 5 RET");
     assert!(s.editor.session(A).unwrap().prompt().is_some(), "Enter on a link in a read-only buffer asks");
-    s.run("C-g C-c 6");
-    let page = s.editor.surfaces().by_name("*browser*").unwrap();
+    s.run("RET");
+    let page = s.editor.surfaces().by_name("*browser*").expect("the answer opens the page");
     assert_eq!(page.tree.attributes.get("url"), Some(&UiData::Text("https://b.test/two".into())));
 }
