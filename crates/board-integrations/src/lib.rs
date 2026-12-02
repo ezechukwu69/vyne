@@ -4,7 +4,7 @@
 //! `config_diff`. Installs write the absolute path of `vyne`, merge into what is already
 //! there, change nothing when repeated, can be previewed (`config_diff` returns the
 //! [`Change`]s without writing them) and are undone exactly by `uninstall`. [`claude_code`] and [`others`] (Codex and ChatGPT desktop, Gemini CLI, Copilot CLI,
-//! Cursor, Amp, Goose and Aider) are the adapters.
+//! Cursor, Amp, Goose, OpenCode and Aider) are the adapters.
 //!
 //! The files an adapter is given are paths of its [`claude_code::ClaudeCode`] or of the tools in [`others`]; nothing
 //! here reads `$HOME`, so tests run on copies of fixtures.
@@ -238,15 +238,18 @@ pub fn write(changes: &[Change]) -> Result<(), Error> {
             }
             None => {
                 fs::remove_file(path).map_err(io_error(path))?;
-                // Best effort, and only if empty: `remove_dir` refuses otherwise. Then the
-                // directories above it that are dot directories (`.config` over `goose`).
+                // Best effort, and only if empty: `remove_dir` refuses otherwise. Only dot
+                // directories and those in one (`goose` in `.config`), never a project's
+                // root that holds a file such as `opencode.json`.
+                let dotted = |dir: &Path| {
+                    dir.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                };
                 let mut parent = path.parent();
                 let mut first = true;
                 while let Some(dir) = parent {
-                    let dotted = dir
-                        .file_name()
-                        .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-                    if !(first || dotted) || fs::remove_dir(dir).is_err() {
+                    let in_dotted = first && dir.parent().is_some_and(dotted);
+                    if !(dotted(dir) || in_dotted) || fs::remove_dir(dir).is_err() {
                         break;
                     }
                     first = false;

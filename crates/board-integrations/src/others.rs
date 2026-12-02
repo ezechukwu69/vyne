@@ -1,5 +1,5 @@
-//! The other agents: Codex and ChatGPT desktop, Gemini CLI, Copilot CLI, Cursor, Amp, Goose
-//! and Aider. One [`Tool`] with a [`Kind`] each, because what differs is only where the
+//! The other agents: Codex and ChatGPT desktop, Gemini CLI, Copilot CLI, Cursor, Amp, Goose,
+//! OpenCode and Aider. One [`Tool`] with a [`Kind`] each, because what differs is only where the
 //! file is, what it is written in and what an entry looks like.
 //!
 //! # What was checked (2026-12-02)
@@ -16,6 +16,7 @@
 //! | Cursor | `~/.cursor/mcp.json` / `.cursor/mcp.json` | JSON `mcpServers.<name>` with `command`, `args`, `env` | cursor.com/docs/mcp (through a search result: the page itself redirected away) |
 //! | Amp | `~/.config/amp/settings.json` / `.amp/settings.json` (workspace servers need `amp mcp approve`) | JSON, the literal key `amp.mcpServers`, entries `command`, `args`, `env` | ampcode.com/docs/customize/mcp |
 //! | Goose | `~/.config/goose/config.yaml` (no project file confirmed) | YAML `extensions.<id>` with `name`, `type: stdio`, `cmd`, `args`, `enabled`, `timeout` | goose-docs.ai, "Using extensions" |
+//! | OpenCode | `~/.config/opencode/opencode.jsonc` if there is one, else `opencode.json` / `opencode.json` in the project | JSON `mcp.<name>` with `type: "local"`, `command` (the program and its arguments, one list), `enabled` | working files on the owner's machine (2026-12-02), with `$schema` `https://opencode.ai/config.json` |
 //!
 //! The entry is always the absolute `vyne` with `mcp` as its argument, named `vyne-board`.
 //!
@@ -34,12 +35,12 @@
 //! **Aider** has no MCP support (as the spec says; its MCP page returned 404): nothing is
 //! written. It is detected, and its progress comes from the worktree and git log.
 //!
-//! **Left out.** OpenCode: its documentation shows `mcp.servers.<name>` and says "V2 does
-//! not place server names directly under `mcp`", which means the older layout differs, and
-//! its config path was not stated. Writing either could break a user's file, so there is no
-//! adapter until the version and path are confirmed. A generic ACP adapter is not here
-//! either: an ACP agent is configured per session by its client (`vyne-acp`, M41), not by a
-//! file.
+//! **OpenCode** is written as the files OpenCode reads today put it: servers directly under
+//! `mcp`. Its documentation also shows a "V2" layout (`mcp.servers.<name>`); that is not
+//! written. A `.jsonc` with comments does not parse as JSON, so it is refused, not rewritten.
+//!
+//! **Left out.** A generic ACP adapter: an ACP agent is configured per session by its
+//! client (`vyne-acp`, M41), not by a file.
 //!
 //! JSON files keep their key order, indentation and final newline. TOML and YAML are not
 //! parsed: Vyne owns a block of lines between two marker lines (see `text.rs`), added at
@@ -65,17 +66,19 @@ pub enum Kind {
     Cursor,
     Amp,
     Goose,
+    OpenCode,
     Aider,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Codex,
         Kind::Gemini,
         Kind::Copilot,
         Kind::Cursor,
         Kind::Amp,
         Kind::Goose,
+        Kind::OpenCode,
         Kind::Aider,
     ];
 
@@ -88,6 +91,7 @@ impl Kind {
             Kind::Cursor => "cursor",
             Kind::Amp => "amp",
             Kind::Goose => "goose",
+            Kind::OpenCode => "opencode",
             Kind::Aider => "aider",
         }
     }
@@ -100,6 +104,7 @@ impl Kind {
             Kind::Cursor => &["cursor", "cursor-agent"],
             Kind::Amp => &["amp"],
             Kind::Goose => &["goose"],
+            Kind::OpenCode => &["opencode"],
             Kind::Aider => &["aider"],
         }
     }
@@ -113,6 +118,7 @@ impl Kind {
             Kind::Cursor => &[".cursor", "/Applications/Cursor.app"],
             Kind::Amp => &[".config/amp"],
             Kind::Goose => &[".config/goose"],
+            Kind::OpenCode => &[".config/opencode"],
             Kind::Aider => &[".aider.conf.yml"],
         }
     }
@@ -195,6 +201,17 @@ impl Tool {
             (Kind::Goose, Scope::User) => {
                 vec![block(h.join(".config/goose/config.yaml"), Kind::Goose)]
             }
+            (Kind::OpenCode, Scope::User) => {
+                let dir = h.join(".config/opencode");
+                let jsonc = dir.join("opencode.jsonc");
+                let path = if jsonc.exists() {
+                    jsonc
+                } else {
+                    dir.join("opencode.json")
+                };
+                vec![json(path, "mcp")]
+            }
+            (Kind::OpenCode, Scope::Project) => vec![json(p.join("opencode.json"), "mcp")],
             // No file confirmed, or no MCP at all.
             (Kind::Copilot | Kind::Goose | Kind::Aider, _) => Vec::new(),
         }
@@ -206,6 +223,7 @@ impl Tool {
             Kind::Copilot => json!({
                 "type": "local", "command": vyne, "args": ["mcp"], "env": {}, "tools": ["*"]
             }),
+            Kind::OpenCode => json!({ "type": "local", "command": [vyne, "mcp"], "enabled": true }),
             _ => json!({ "command": vyne, "args": ["mcp"] }),
         })
     }
@@ -320,6 +338,7 @@ impl Adapter for Tool {
             Kind::Cursor => "Cursor",
             Kind::Amp => "Amp",
             Kind::Goose => "Goose",
+            Kind::OpenCode => "OpenCode",
             Kind::Aider => "Aider",
         }
     }

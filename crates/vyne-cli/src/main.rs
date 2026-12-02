@@ -54,7 +54,7 @@ hook    Claude Code's hook: reads the event's JSON on standard input, hands it t
         engine and prints the answer. Never fails the agent.
 integrations
         `install`, `uninstall` or `status` of an agent's config (`--agent`: claude-code, the
-        default, codex, gemini, copilot, cursor, amp, goose, aider, or all; `--scope user`,
+        default, codex, gemini, copilot, cursor, amp, goose, opencode, aider, or all; `--scope user`,
         the default, or `project`). It prints the diff first; `--dry-run` writes nothing.
 relay   `--remote`: the agents' MCP server on a remote host, relaying to the desktop engine
         through the forwarded socket. It never starts an engine.

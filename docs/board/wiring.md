@@ -150,13 +150,17 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   (`~/.gemini/settings.json`), Copilot CLI (`~/.copilot/mcp-config.json`), Cursor
   (`~/.cursor/mcp.json`), Amp (`~/.config/amp/settings.json`, key `amp.mcpServers`, plus a
   block in `~/.config/amp/AGENTS.md`), Goose (`~/.config/goose/config.yaml`, inside
-  `extensions:`), Aider (nothing to write). JSON files are merged like Claude Code's;
+  `extensions:`), OpenCode (`~/.config/opencode/opencode.jsonc` if there is one, else
+  `opencode.json`, or `opencode.json` in the project; key `mcp`, an entry of `type: "local"`
+  with the command as one list; a `.jsonc` with comments is refused), Aider (nothing to
+  write). JSON files are merged like Claude Code's;
   TOML, YAML and Markdown are not parsed: Vyne owns a block between marker lines, and
   uninstall gives back the original bytes. A JSON file is re-rendered with its own indent,
   so a file whose inner objects were written compactly on one line comes back expanded.
   `vyne integrations install|uninstall|status --agent NAME|all`.
-- **Not built.** OpenCode and the generic ACP adapter (see PLAN.md, M46), hooks for these
-  tools, and instruction blocks other than Amp's.
+- **Not built.** The generic ACP adapter (see PLAN.md, M46), hooks for these tools, and
+  instruction blocks other than Amp's. OpenCode's "V2" layout (`mcp.servers.<name>`) is
+  not written: the files OpenCode reads today put servers directly under `mcp`.
 - **HTTP.** `vyne mcp --http PORT` serves `POST http://127.0.0.1:PORT/mcp` for clients
   that take only a URL: loopback only, `Authorization: Bearer` with a token in
   `<state dir>/board/http-token` (mode 0600), `Host` and `Origin` limited to local names,

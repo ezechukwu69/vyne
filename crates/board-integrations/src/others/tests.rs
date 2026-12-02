@@ -97,13 +97,14 @@ fn json_tools_round_trip_from_existing_and_from_nothing() {
         (Kind::Cursor, "home/.cursor/mcp.json"),
         (Kind::Copilot, "home/.copilot/mcp-config.json"),
         (Kind::Amp, "home/.config/amp/settings.json"),
+        (Kind::OpenCode, "home/.config/opencode/opencode.json"),
     ] {
         for existing in [false, true] {
             let fixture = Fixture::new(&format!("{}-{}", line!(), kind.slug()));
-            let key = if kind == Kind::Amp {
-                "amp.mcpServers"
-            } else {
-                "mcpServers"
+            let key = match kind {
+                Kind::Amp => "amp.mcpServers",
+                Kind::OpenCode => "mcp",
+                _ => "mcpServers",
             };
             if existing {
                 fixture.put(file, &GEMINI.replace("mcpServers", key));
@@ -127,6 +128,7 @@ fn project_scope_where_a_file_is_known() {
         (Kind::Gemini, "work/.gemini/settings.json"),
         (Kind::Cursor, "work/.cursor/mcp.json"),
         (Kind::Amp, "work/.amp/settings.json"),
+        (Kind::OpenCode, "work/opencode.json"),
         (Kind::Codex, "work/.codex/config.toml"),
     ] {
         let fixture = Fixture::new(&format!("{}-{}", line!(), kind.slug()));
@@ -237,4 +239,33 @@ fn a_moved_binary_is_stale_then_mended_and_bad_input_is_refused() {
     assert_eq!(fixture.read("home/.gemini/settings.json"), "{ not json");
     let relative = fixture.tool(Kind::Cursor, "vyne");
     assert!(matches!(relative.install(Scope::User), Err(Error::Path(_))));
+}
+
+/// OpenCode's entry is one command list, enabled; a `.jsonc` is used when there is one, and
+/// one with comments is refused rather than rewritten without them.
+#[test]
+fn opencode_writes_its_own_shape_and_leaves_commented_jsonc_alone() {
+    let fixture = Fixture::new("opencode-shape");
+    let tool = fixture.tool(Kind::OpenCode, "/opt/vyne");
+    tool.install(Scope::Project).unwrap();
+    let written: Value = serde_json::from_str(&fixture.read("work/opencode.json")).unwrap();
+    assert_eq!(
+        written["mcp"]["vyne-board"],
+        json!({ "type": "local", "command": ["/opt/vyne", "mcp"], "enabled": true })
+    );
+
+    let jsonc = "home/.config/opencode/opencode.jsonc";
+    fixture.put(jsonc, "{\n  \"mcp\": {\n    \"other\": {}\n  }\n}\n");
+    round_trip(&fixture, &tool, Scope::User);
+    assert!(
+        !fixture
+            .root
+            .join("home/.config/opencode/opencode.json")
+            .exists()
+    );
+
+    fixture.put(jsonc, "{\n  // mine\n  \"mcp\": {}\n}\n");
+    let before = fixture.snapshot();
+    assert!(tool.install(Scope::User).is_err());
+    assert_eq!(fixture.snapshot(), before);
 }

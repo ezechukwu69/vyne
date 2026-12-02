@@ -2687,8 +2687,10 @@ server's host thread.
       round-trip fixture test each (L). Aider has no MCP: it is detected and nothing is
       written. Instruction-file blocks only for Amp (`~/.config/amp/AGENTS.md`); no hooks
       for any of them (their payloads were not readable, and `vyne hook` reads Claude Code's)
-- [ ] OpenCode adapter: its docs show a V2 layout (`mcp.servers`) that differs from the
-      older one and name no config path, so the format cannot be confirmed yet
+- [x] OpenCode adapter: written as the files OpenCode reads today put it (`mcp.<name>`,
+      `type: "local"`, the command as one list, `enabled`), in `~/.config/opencode/`
+      (`opencode.jsonc` if there is one) or the project's `opencode.json`; a `.jsonc` with
+      comments is refused. Its docs' "V2" layout (`mcp.servers`) is not written
 - [x] The Agents screen's "which ACP version each agent was given": `vyne-acp` publishes
       the agents defined and the version each settled on to `<state>/board/acp-agents`, and
       the screen lists them (`board_ui::AcpAgent`). Not built, on purpose: a generic ACP

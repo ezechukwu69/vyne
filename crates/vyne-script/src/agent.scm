@@ -1055,6 +1055,7 @@
         (list "Copilot CLI" "copilot" (list))
         (list "Amp" "amp" (list))
         (list "Goose" "goose" (list "session"))
+        (list "OpenCode" "opencode" (list))
         (list "Aider" "aider" (list))))
 
 ;; Starts every queued agent terminal in this editor. Returns the buffer names started.

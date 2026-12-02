@@ -327,7 +327,7 @@ pub struct State {
 }
 
 /// The agents a card may be given to, besides those with a live session.
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 9] = [
     "claude-code",
     "codex",
     "gemini",
@@ -335,6 +335,7 @@ const KINDS: [&str; 8] = [
     "cursor",
     "amp",
     "goose",
+    "opencode",
     "aider",
 ];
 
