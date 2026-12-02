@@ -48,6 +48,9 @@ pub enum Paint {
     /// A picture from a file: its path and what to read out for it. A renderer asks
     /// [`crate::image::probe`] whether it may be shown.
     Image { path: String, label: String },
+    /// A web page: its address and what to read out for it. Only a client that declared
+    /// `browser` is sent one; the window shows the page there.
+    Browser { url: String, label: String },
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
     /// A button, toggle, field or choice, written out; the one with the keyboard is
@@ -253,7 +256,7 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
-    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -278,6 +281,8 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         }
         "canvas" => (0, number(node, "rows", CANVAS_ROWS).max(1)),
         "image" => (0, number(node, "rows", crate::image::ROWS).max(1)),
+        // A page wants room: it fills what the surface gives unless it is told its rows.
+        "browser" => (0, number(node, "rows", 1000).max(1)),
         "list" | "tree" => (0, number(node, "rows", LIST_ROWS).max(1)),
         // One more than a list: the line of column names.
         "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
@@ -370,6 +375,10 @@ fn place(
         "spacer" => {}
         "separator" => put(Paint::Rule { across: true }),
         "canvas" => put(Paint::Canvas(Canvas::from_node(node).map(Box::new))),
+        "browser" => put(Paint::Browser {
+            url: text_of(node, "url").unwrap_or_default().to_owned(),
+            label: text_of(node, "label").unwrap_or_default().to_owned(),
+        }),
         "image" => put(Paint::Image {
             path: text_of(node, "path").unwrap_or_default().to_owned(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
@@ -469,7 +478,7 @@ fn place(
                 .map(|child| natural(child, width, true, measure))
                 .collect();
             // A canvas in a row takes the width that the others leave, shared.
-            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "image" | "list" | "tree" | "table");
+            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table");
             let fixed: u32 = children
                 .iter()
                 .zip(&sizes)
@@ -653,6 +662,18 @@ mod tests {
         assert_eq!((first.y, first.width, first.height), (1, 20, crate::image::ROWS));
         assert_eq!(first.paint, Paint::Image { path: "/a.png".into(), label: "logo".into() });
         assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));
+    }
+
+    #[test]
+    fn a_web_page_takes_the_room_it_is_given() {
+        let page = node(
+            "browser",
+            &[("url", Value::Text("https://a.test/".into())), ("label", Value::Text("docs".into()))],
+            vec![],
+        );
+        let placed = layout(&page, 30, 10, count);
+        assert_eq!((placed[0].width, placed[0].height), (30, 10));
+        assert_eq!(placed[0].paint, Paint::Browser { url: "https://a.test/".into(), label: "docs".into() });
     }
 
     #[test]

@@ -1681,7 +1681,10 @@ must also keep the keys it needs while the web view has focus.
       surface of one `image` element; the window draws it with GPUI, a terminal with the
       Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Not seen in
       a real window or terminal
-- [ ] Embedded browser
+- [ ] Embedded browser (started 2026-12-02: the `browser` element, its address, the
+      fallback line and `(browser options)` exist, and `wry` 0.58.2 is approved and added
+      for macOS; the window does not yet show a page: waits for the owner's answer on one
+      `unsafe` call, see below)
 - [ ] Two-way communication between the browser and Scheme: Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
@@ -1718,10 +1721,10 @@ bindings and rich views will not work everywhere.
 - [x] Color depth detection and theme fallbacks (done 2026-12-01: 24-bit, nearest of 256,
       nearest of xterm's 16, `NO_COLOR`; `--colours` and `--appearance` override. Themes'
       own ANSI-16 palettes are not used yet: the nearest of xterm's defaults is)
-- [ ] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
+- [x] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
       2026-12-01: they are text with faces; images done 2026-12-01: Kitty where spoken,
-      else lines with the name, format and size; the browser waits for M12's element
-      kind, since the server sends nothing a terminal must say it cannot draw)
+      else lines with the name, format and size; the browser done 2026-12-02: a client
+      that does not declare `browser` is sent `[web page: label] address` as text)
 - [x] Documented key alternatives where a terminal cannot report a binding (done
       2026-12-01: [the table](docs/site/terminal.md#keys))
 - [x] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on

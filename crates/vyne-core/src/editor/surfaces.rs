@@ -12,6 +12,10 @@ use crate::{BufferId, SessionId};
 pub const EVENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Extensions of the files shown as pictures, as `vyne_client::image::EXTENSIONS`.
+/// Events a web page element sends, which only a handler that the script names receives.
+const BROWSER_EVENTS: [&str; 4] = ["message", "navigated", "title", "link"];
+/// The most bytes of what a page says that reach Scheme.
+const BROWSER_VALUE: usize = 64 * 1024;
 const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 /// Whether a file is shown as a picture, going by its extension.
@@ -374,9 +378,13 @@ impl Editor {
         ];
         let before = self.next_ticket;
         match named {
+            Some(_) if told[3].len() > BROWSER_VALUE && BROWSER_EVENTS.contains(&told[2].as_str()) => {}
             Some(command) => self.run(session, &command, Asked::About(&told), effects),
             // Selecting is too frequent to run a handler for unless one is asked for.
             None if happened.event == "select" => {}
+            // What a web page sends is untrusted: only a handler the script named gets it,
+            // and never an unbounded value.
+            None if BROWSER_EVENTS.contains(&happened.event.as_str()) => {}
             None => self.run(session, "ui-event", Asked::About(&told), effects),
         }
         // Only a script this began has the limit, not one that was running already.

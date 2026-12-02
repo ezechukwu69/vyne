@@ -44,6 +44,7 @@ reason, and nothing is opened.
 | `(spacer n)`, `(separator)` | Room, and a rule |
 | `(canvas options item ...)` | A drawing in data coordinates, below |
 | `(image options)` | A picture from a file: `'path`, `'label` (required), `'rows` (12) |
+| `(browser options)` | A web page: `'url`, `'label` (required), `'rows`, `'script` with `'serial`, and `'on-message`, `'on-navigated`, `'on-title`, `'on-link` commands. See [pictures](images.md#web-pages) |
 
 An image is drawn whole in its own shape; where a terminal cannot draw it, it is a line naming the file. See [pictures](images.md).
 

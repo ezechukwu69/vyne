@@ -103,6 +103,15 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
                 .child(SharedString::from(format!("[picture: {label}] {why}")))
                 .into_any_element(),
         },
+        // The web view is placed over this box by the browser module; until it is, the
+        // address says what is meant to be here.
+        Paint::Browser { url, label } => spot()
+            .w(w)
+            .h(h)
+            .overflow_hidden()
+            .text_color(rgb(palette.foreground("ui-muted")))
+            .child(SharedString::from(format!("[web page: {label}] {url}")))
+            .into_any_element(),
         Paint::Control { element, text } => {
             let focused = shown.focus == Some(element);
             let look = palette.look(Some("ui-button"));

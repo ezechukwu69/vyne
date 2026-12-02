@@ -29,14 +29,18 @@ fn value(data: &UiData) -> vyne_protocol::Value {
     }
 }
 
-/// A picture for a client that did not declare `image`: one line saying what it is,
-/// as a text element, so that the surface still tells what it holds.
+/// A picture or web page for a client that did not declare it: one line saying what it
+/// is, as a text element, so that the surface still tells what it holds.
 fn described(tree: &UiNode) -> Node {
     let word = |name: &str| match tree.attributes.get(name) {
         Some(UiData::Text(text)) => text.clone(),
         _ => String::new(),
     };
-    let text = format!("[picture: {}]", word("label"));
+    let text = if tree.kind == "browser" {
+        format!("[web page: {}] {}", word("label"), word("url"))
+    } else {
+        format!("[picture: {}]", word("label"))
+    };
     Node {
         kind: "text".to_owned(),
         version: VERSION,
@@ -46,7 +50,7 @@ fn described(tree: &UiNode) -> Node {
 }
 
 fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
-    if tree.kind == "image" && !capabilities.draws("image", VERSION) {
+    if matches!(tree.kind.as_str(), "image" | "browser") && !capabilities.draws(&tree.kind, VERSION) {
         return described(tree);
     }
     Node {
@@ -222,5 +226,15 @@ mod tests {
             ..Capabilities::default()
         };
         assert_eq!(node(&picture, &drawing).kind, "image");
+        let mut page = UiNode {
+            kind: "browser".into(),
+            ..UiNode::default()
+        };
+        page.attributes.insert("label".into(), UiData::Text("docs".into()));
+        page.attributes.insert("url".into(), UiData::Text("https://a.test/".into()));
+        assert_eq!(
+            node(&page, &drawing).attributes["text"],
+            vyne_protocol::Value::Text("[web page: docs] https://a.test/".into())
+        );
     }
 }

@@ -17,3 +17,12 @@ terminal reads the file, and the server holds only its name.
 
 Plugins show one with `(image (list 'path "/absolute/file.png" 'label "What it shows" 'rows 8))`:
 see [panels and charts](plugin-ui.md).
+
+# Web pages
+
+A `browser` element (`(browser (list 'url "https://example.com" 'label "Example"))`) is a
+web page for browsing, not a way to build interface. The window on macOS is meant to show it;
+any other client, and a window that cannot, is sent the line `[web page: Example]
+https://example.com` instead. Options and events are in [panels and charts](plugin-ui.md).
+What a page sends reaches only the command that `'on-message` (or `'on-navigated`,
+`'on-title`, `'on-link`) names, never `ui-event`, and over 64 KiB is dropped.
