@@ -76,6 +76,8 @@ pub struct ToolCall {
     pub cancellable: bool,
     /// What it was asked to do, as the agent sent it (`rawInput`), shortened.
     pub input: String,
+    /// v2: its changed files have been listed in `State::changed`.
+    pub reported: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +216,8 @@ pub struct State {
     /// What signing in offers: id and name.
     pub auth_methods: Vec<(String, String)>,
     pub commands: Vec<String>,
+    /// v2: files the agent says it changed itself, not yet taken by the editor.
+    pub changed: Vec<String>,
     pub revision: u64,
     next_ask: u64,
 }
@@ -232,6 +236,7 @@ impl State {
             agent: String::new(),
             auth_methods: Vec::new(),
             commands: Vec::new(),
+            changed: Vec::new(),
             revision: 0,
             next_ask: 1,
         }

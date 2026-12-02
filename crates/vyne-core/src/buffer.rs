@@ -405,6 +405,12 @@ impl Buffer {
         self.revert(Direction::Redo, author, view)
     }
 
+    /// How many calls of [`Buffer::undo`] take back all of `author`'s changes of the
+    /// group `key` (see `Transaction::group`), or who is in the way of that.
+    pub fn undoable(&self, author: &Author, key: u64) -> Result<usize, Author> {
+        self.history.undoable(author, key, &self.text)
+    }
+
     /// The command that made what [`Buffer::undo`] would reverse for `author`.
     pub fn undo_command(&self, author: &Author) -> Option<&str> {
         self.history.undo_command(author)

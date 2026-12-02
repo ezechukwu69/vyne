@@ -1,0 +1,113 @@
+//! The start screen: it opens as a surface, lists the known projects, and its tiles and
+//! keys ask for the Board window.
+
+mod common;
+
+use common::*;
+
+/// A server that keeps its projects in this directory, two of them known.
+fn server(state: &Directory, roots: &[&str]) -> Server {
+    let mut s = Server::new();
+    let state = state.0.display();
+    s.eval(&format!(
+        "(set-setting! 'project-state-directory \"{state}\")"
+    ))
+    .unwrap();
+    for root in roots {
+        s.eval(&format!("(remember-project! \"{root}\")")).unwrap();
+    }
+    s.command(
+        "known-start",
+        "C-c 9",
+        r#"(message! cx (to-string (%start-recent)))"#,
+    );
+    s
+}
+
+#[test]
+fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
+    let state = Directory::with("start-state", &[]);
+    let mut s = server(&state, &["/work/alpha", "/work/beta"]);
+    s.run("C-c s");
+    let surface = s.editor.surfaces().by_name("*start*").expect("it is open");
+    assert_eq!(surface.tree.kind, "column");
+    let text = format!("{:?}", surface.tree);
+    for wanted in [
+        "Open Board",
+        "Open file",
+        "Open project",
+        "Start an agent",
+        "alpha",
+        "beta",
+    ] {
+        assert!(text.contains(wanted), "{wanted}");
+    }
+    // The tile's key, the key of a recent project (the last known is first), and a
+    // number with none.
+    s.run("C-c v");
+    s.run("b 2");
+    s.run("1");
+    assert_eq!(s.boards, vec![None, Some("/work/alpha".to_owned())]);
+    s.run("b 9");
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("No such project"))
+    );
+}
+
+#[test]
+fn return_on_the_first_button_and_on_a_boards_button_ask_for_the_board() {
+    let state = Directory::with("start-activate", &[]);
+    let mut s = server(&state, &["/work/alpha"]);
+    s.run("C-c s");
+    // The first button, Open Board, has the keyboard.
+    s.run("RET");
+    // Four tiles, the project's link, then its board button.
+    for _ in 0..5 {
+        s.run("TAB");
+    }
+    s.run("RET");
+    assert_eq!(s.boards, vec![None, Some("/work/alpha".to_owned())]);
+    s.run("q");
+    assert!(s.editor.surfaces().by_name("*start*").is_none());
+}
+
+#[test]
+fn the_toggle_sets_the_setting_that_a_new_session_reads() {
+    let state = Directory::with("start-toggle", &[]);
+    let mut s = server(&state, &[]);
+    s.command(
+        "shown",
+        "C-c 8",
+        r#"(message! cx (to-string (setting 'start-screen)))"#,
+    );
+    s.run("C-c 8");
+    assert_eq!(s.heard(), vec!["#true".to_owned()]);
+    s.run("C-c s");
+    // The tiles, then the toggle, which RET flips.
+    for _ in 0..4 {
+        s.run("TAB");
+    }
+    s.run("RET");
+    s.run("C-c 8");
+    assert_eq!(s.heard().last().map(String::as_str), Some("#false"));
+}
+
+#[test]
+fn it_shows_at_start_unless_the_setting_is_off() {
+    let state = Directory::with("start-at-start", &[]);
+    let mut s = server(&state, &[]);
+    assert!(s.editor.surfaces().by_name("*start*").is_none());
+    s.command(
+        "greet",
+        "C-c 6",
+        r#"(run-command! cx "start-screen-at-start")"#,
+    );
+    s.eval("(set-setting! 'start-screen #f)").unwrap();
+    s.run("C-c 6");
+    assert!(s.editor.surfaces().by_name("*start*").is_none());
+    s.eval("(set-setting! 'start-screen #t)").unwrap();
+    s.run("C-c 6");
+    assert!(s.editor.surfaces().by_name("*start*").is_some());
+}

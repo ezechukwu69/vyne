@@ -184,6 +184,20 @@ Example:
 (revert! cx)
 ```
 
+## `revert-buffer-by-id!`
+
+```scheme
+(revert-buffer-by-id! cx id)
+```
+
+As revert!, for the buffer of a number, after the command's edits, with its other requests about buffers in the order made. Unsaved changes are replaced; ask first. A number no buffer had when the command began is an error.
+
+Example:
+
+```scheme
+(let ([id (buffer-id cx "notes.txt")]) (if id (revert-buffer-by-id! cx id) #f))
+```
+
 ## `save!`
 
 ```scheme

@@ -365,6 +365,14 @@ pub enum ProjectAction {
         text: String,
         then: String,
     },
+    /// Undo what the named agent's changes of one `group` did, in every buffer, or in none
+    /// if one cannot be. Tells `agent-undone`, then `done` and how many buffers changed,
+    /// or `blocked` and the name of the buffer in the way.
+    AgentUndo {
+        agent: String,
+        group: u64,
+        then: String,
+    },
 }
 
 /// Matches found at once for a prompt that shows them as the text changes: at most

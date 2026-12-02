@@ -231,6 +231,8 @@ pub enum Action {
     Redo,
     /// End the session's connection.
     Disconnect,
+    /// Ask for a Vyne Board window, on a project if one is named.
+    OpenBoard(Option<String>),
     /// Show the buffer of this name in the session's window.
     Show(String),
     /// Put back the text an earlier run kept for this file and never saved.
@@ -239,6 +241,8 @@ pub enum Action {
     DiscardRecovery,
     /// Read the buffer's file again, in place of its text.
     Revert,
+    /// The same for another buffer, open when the command began.
+    RevertBuffer(BufferId),
     /// Ask the user something.
     Prompt(Box<PromptRequest>),
     /// Show the file at this absolute path in the session's window.

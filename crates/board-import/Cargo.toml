@@ -1,0 +1,22 @@
+[package]
+name = "board-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Initial sync (M40): deterministic scanners that turn a codebase's planning docs, code
+# markers, skipped tests and Git history into `ImportCandidate`s. No model, no GPUI, no
+# Vyne types. Remote projects are scanned through `board-exec`'s executor.
+[dependencies]
+board-core = { path = "../board-core" }
+board-exec = { path = "../board-exec" }
+serde = { version = "1.0.228", features = ["derive"] }
+sha2 = "0.10.9"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

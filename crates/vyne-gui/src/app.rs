@@ -62,10 +62,15 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
                 .map_err(|_| format!("{} is not UTF-8", file.display()))
         })
         .transpose()?;
-    let (connection, incoming) = connect(socket, options.session, file)?;
+    let greet = options.session.is_none() && file.is_none();
+    let (mut connection, incoming) = connect(socket, options.session, file)?;
+    if greet {
+        start_screen(&mut connection);
+    }
     let capture = options.capture;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
+    open_links(&application, &socket);
     application.run(move |cx: &mut App| {
         if let Err(why) = open(cx, connection, incoming, capture, socket) {
             eprintln!("vyne: cannot open a window: {why}");
@@ -73,6 +78,27 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Has a `vyne://board/...` link, which macOS hands to the running app as an event and not
+/// as an argument, asked for of the window process, which may be this one. A thread, as
+/// the callback has no way to wait. The card waits for M39.
+fn open_links(application: &gpui::Application, socket: &Path) {
+    let socket = socket.to_owned();
+    application.on_open_urls(move |urls| {
+        for link in urls
+            .iter()
+            .filter_map(|url| vyne_protocol::parse_board_link(url))
+        {
+            let (socket, kind) = (
+                socket.clone(),
+                WindowKind::Board {
+                    project: link.project,
+                },
+            );
+            std::thread::spawn(move || vyne_server::request_window(&socket, None, None, kind));
+        }
+    });
 }
 
 /// Connects a window to the server at `socket`, starting one if none is running, to
@@ -103,6 +129,13 @@ fn connect(
         connection.send(Request::Open { path });
     }
     Ok((connection, incoming))
+}
+
+/// A new window with no file begins on the start screen, if the setting says so.
+fn start_screen(connection: &mut Connection) {
+    connection.send(Request::Command {
+        name: "start-screen-at-start".to_owned(),
+    });
 }
 
 fn open(
@@ -162,8 +195,15 @@ fn open(
 /// Opens the window the server asked this process for.
 fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
     let opened = match asked.kind {
-        WindowKind::Editor => connect(&socket, asked.session, asked.file)
-            .and_then(|(connection, incoming)| open(cx, connection, incoming, None, socket)),
+        WindowKind::Editor => {
+            let greet = asked.session.is_none() && asked.file.is_none();
+            connect(&socket, asked.session, asked.file).and_then(|(mut connection, incoming)| {
+                if greet {
+                    start_screen(&mut connection);
+                }
+                open(cx, connection, incoming, None, socket)
+            })
+        }
         WindowKind::Board { project } => open_board(cx, project),
     };
     if let Err(why) = opened {
@@ -188,6 +228,7 @@ pub fn run_board(socket: &Path, project: Option<String>) -> Result<(), String> {
     let (connection, mut incoming) = connect(socket, None, None)?;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
+    open_links(&application, &socket);
     application.run(move |cx: &mut App| {
         if let Err(why) = open_board(cx, project) {
             eprintln!("vyne: cannot open a window: {why}");

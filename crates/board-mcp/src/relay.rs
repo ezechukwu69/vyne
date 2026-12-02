@@ -66,9 +66,17 @@ pub struct Relay {
     /// What `sync_start` is told when its caller says nothing.
     cwd: String,
     project: Option<String>,
+    /// What `sync_start` says of where the agent runs, when its caller does not.
+    origin: Option<String>,
 }
 
 impl Relay {
+    /// Sessions of this relay are of `origin` (`vyne_terminal` in a Vyne terminal).
+    pub fn with_origin(mut self, origin: Option<String>) -> Self {
+        self.origin = origin;
+        self
+    }
+
     pub fn new(connect: Connect, cwd: String, project: Option<String>) -> Self {
         Self {
             connect,
@@ -78,6 +86,7 @@ impl Relay {
             heartbeats: false,
             cwd,
             project,
+            origin: None,
         }
     }
 
@@ -149,6 +158,9 @@ impl Backend for Relay {
             args["cwd"] = args.get("cwd").cloned().unwrap_or(json!(self.cwd));
             if let Some(project) = &self.project {
                 args["project"] = args.get("project").cloned().unwrap_or(json!(project));
+            }
+            if let Some(origin) = &self.origin {
+                args["origin"] = args.get("origin").cloned().unwrap_or(json!(origin));
             }
             let started = self.send(tool, &args)?;
             if let Some(id) = started["session_id"].as_i64() {

@@ -10,9 +10,11 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry` | `serde`, `thiserror` |
 | `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
-| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
+| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec` |
+| `board-import` | The scanners of the initial sync, `ImportCandidate`, grouping, re-scan diffing, write-back (M40) | `board-core`, `board-exec`, `sha2` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
-| `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38) | `serde_json`, `thiserror` |
+| `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
+| `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
 
@@ -44,6 +46,15 @@ version the engine does not speak is refused. One line of JSON per message.
 3. Otherwise this process becomes the window process: `vyne_gui::app::run_board` connects
    (starting a server if none runs), declares `open_windows`, opens the Board window, and
    keeps answering `OpenWindow` requests. It leaves with its last window.
+
+## Launcher entries and links (M36)
+
+`vyne launchers` (and a first run) registers `Vyne Board.app` on macOS and the `.desktop`
+files on Linux: [docs/packaging.md](../packaging.md#launcher-entries-m36).
+`vyne_protocol::parse_board_link` reads `vyne://board[/<project>[/<card>]]`; `vyne
+vyne://board/p/c` is `vyne board --project p`, and the card rides in `Asked::Board` until
+M39 opens it. On macOS the window process takes the link as an event (`on_open_urls`) and
+requests a Board window with `request_window`, as `vyne board` does.
 
 ## The server stays
 
@@ -81,7 +92,7 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
-- **Not built.** `relay --remote` still says so. The Projects
+- **Not built.** The Projects
   and Settings screens, the Board window's commands for the tray's actions, and acting on
   `keep_background` and `start_at_login` are open M37 items. Orchestrator tools (M42) and
   the HTTP endpoint (M46) come later.
@@ -132,7 +143,126 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   session's `cwd`, so at `sync_start` (nothing held yet) the first group is empty.
 - **Not built.** The Knowledge screen (Board UI, M39) and editing an entry's text.
 
+## More agents (M46)
+
+- **Adapters.** `board_integrations::others::Tool` with a `Kind`: Codex and ChatGPT desktop
+  (TOML block in `~/.codex/config.toml`, project `.codex/config.toml`), Gemini CLI
+  (`~/.gemini/settings.json`), Copilot CLI (`~/.copilot/mcp-config.json`), Cursor
+  (`~/.cursor/mcp.json`), Amp (`~/.config/amp/settings.json`, key `amp.mcpServers`, plus a
+  block in `~/.config/amp/AGENTS.md`), Goose (`~/.config/goose/config.yaml`, inside
+  `extensions:`), Aider (nothing to write). JSON files are merged like Claude Code's;
+  TOML, YAML and Markdown are not parsed: Vyne owns a block between marker lines, and
+  uninstall gives back the original bytes. A JSON file is re-rendered with its own indent,
+  so a file whose inner objects were written compactly on one line comes back expanded.
+  `vyne integrations install|uninstall|status --agent NAME|all`.
+- **Not built.** OpenCode and the generic ACP adapter (see PLAN.md, M46), hooks for these
+  tools, and instruction blocks other than Amp's.
+- **HTTP.** `vyne mcp --http PORT` serves `POST http://127.0.0.1:PORT/mcp` for clients
+  that take only a URL: loopback only, `Authorization: Bearer` with a token in
+  `<state dir>/board/http-token` (mode 0600), `Host` and `Origin` limited to local names,
+  `GET` answered 405. All its clients share one engine session. `vyne mcp --rotate-token`
+  writes a new token; a running endpoint keeps the old one until restarted.
+- **Terminals.** `board_core::TerminalLauncher` and `TerminalRequest::agent`, which sets
+  `VYNE_BOARD_TERMINAL`; `vyne mcp` with that variable set makes `vyne_terminal` sessions.
+- **Not verified.** Nothing was run against a live Codex, Gemini, Copilot, Cursor, Amp or
+  Goose, and the pages were read through a fetch tool that summarises. Cursor's page
+  redirected away, so its format is from a search result that cited the official page; the
+  trust prompt for workspace servers (Amp, Claude Code's `.mcp.json`) is not handled.
+
 ## Not built yet
 
-`relay --remote` parses and says it is not built yet. The Board window shows the sidebar and an empty Workflow
+Nothing in the subcommand list is unbuilt. The Board window shows the sidebar and an empty Workflow
 area; it has not been looked at on screen.
+
+## Remotes (M47)
+
+`board-core::Remote` is the config: name, host, port, user, auth (`Default`, meaning the
+user's own `ssh_config`, agent and keys, or a key file; no password is ever stored) and an
+optional jump host. The engine keeps the list as JSON in the `remotes` setting (no
+migration) and offers `board.remotes`, `board.set_remote` (adds or replaces by name) and
+`board.remove_remote`. Fields that `ssh` would read as options (a leading `-`) or that have
+spaces are refused.
+
+`board-exec` runs the system's `ssh` (`-o BatchMode=yes`, `-p`, `-i`, `-J`, `-l`, then `--
+host script`), so there is no SSH library. For a remote it does, in order:
+
+1. **Detects** the target with `uname -sm`: Linux and macOS, x86_64 and aarch64, to the
+   triples `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`
+   and `aarch64-apple-darwin`. Anything else is `Error::Unsupported`, which says the OS
+   and CPU, for the UI to show.
+2. **Installs** `~/.vyne/bin/<triple>/vyne`. The local build is `<builds dir>/<triple>/vyne`,
+   or the running executable when the remote has the same triple. With none, `Error::NoBuild`
+   names the triple. The remote's `sha256sum` (or `shasum -a 256`) is compared with the
+   local hash and the upload (`cat` into `vyne.part`, then `mv`) is skipped when they match;
+   after an upload the hash is checked again. Linux builds are `gnu`, not `musl`: the
+   build for a remote has to be made by the release process, which is not in place.
+3. **Tunnels** with `ssh -N -R $HOME/.vyne/run/engine.sock:<engine socket>` (with
+   `ExitOnForwardFailure` and `StreamLocalBindUnlink`), and waits until the remote socket
+   exists. Dropping the `Tunnel` kills `ssh`.
+4. `Session::command` is what the agent's MCP config on the remote runs:
+   `~/.vyne/bin/<triple>/vyne relay --remote --socket <that socket>`.
+
+`vyne relay --remote [--socket S]` is the same stdio MCP relay as `vyne mcp` (board-mcp's
+`Relay`), except it never starts an engine and its socket defaults to
+`$HOME/.vyne/run/engine.sock`. `board-ipc`, `board-mcp` and `board-exec` are linked
+always, and `vyne-cli` built with `--no-default-features` (the build a remote gets) has
+no GPUI, SQLite or tray; the `board` feature is only the engine, the tray and the window.
+`vyne mcp` still needs `board`.
+
+`Executor::fetch` and `put` read and write files on the target (artifact sync, one file
+at a time). Initial sync of a remote project is not wired: the scan is M44's.
+
+Tests use `crates/board-exec/tests/fake-ssh`, a script that runs the command here with a
+sandbox `HOME` and turns `-R` into a symlink; `vyne-cli/tests/remote.rs` runs a fake agent
+through a real engine, an uploaded build and the tunnel. No real host is reached.
+
+Not built: the Remotes settings screen; one shared connection per host; passwords and
+unknown host keys (with `BatchMode` they fail, so the user connects once with `ssh`);
+the engine does not yet open a `Session` when a remote project is connected.
+
+## Initial sync (M40)
+
+`board-import` finds work in a project; `board-sync` keeps and reviews what it found.
+Nothing here is shown yet: the Import review screen belongs to `board-ui` (M39).
+
+**Scanning.** `Repo` reads a project through `board-exec`'s `Executor`, so a remote project
+is scanned over `ssh` (`board.import_scan` with `remote` and `root`) the same way as a local
+one (no remote Git needed beyond `git` itself). Files are listed with
+`git ls-files --cached --others --exclude-standard`, so `.gitignore` applies; outside Git a
+local project is walked and a remote one is refused. Files over 512 KiB are skipped. The
+scanners, in the order a duplicate is settled in: planning docs, agent plan files, code
+markers, skipped tests, branches and worktrees, history. Scanners that are not built: issue
+trackers (the plan says "optional, later").
+
+**Candidates.** An `ImportCandidate` has a `fingerprint` (the source kind and a key that
+does not move with the line number: file, headings and normalised text for docs; file,
+marker and text for code; the commit; the branch), a `content_hash` (class, target, title,
+detail), a `confidence` in percent, and its `provenance` (file:line, heading path, commit,
+branch, worktree). A TODO and a roadmap line with the same text, in one class, become one
+candidate with both provenances. Without an orchestrator, `group` clusters by heading
+(docs) or module path (code).
+
+**Commands** (the board's own, so they are not paused with syncing):
+
+| Command | Does |
+|---|---|
+| `board.import_scan {project, remote?, root?, depth?}` | Starts the scan on its own thread; returns at once |
+| `board.import_status {project}` | `idle`, `running` with the scanner and counts, `done` with new/changed/vanished/accepted, or `failed` |
+| `board.import_candidates {project, state?}` | The candidates and the pending ones grouped |
+| `board.import_accept {project, fingerprints}` | A card (open, in progress) or a knowledge entry (done, known issue, decision) |
+| `board.import_accept_above {project, threshold}` | Accepts every pending candidate at or above `threshold` percent |
+| `board.import_reject`, `import_edit`, `import_merge`, `import_split` | The rest of the review |
+| `board.import_settings`, `board.set_import_settings` | Sources, history depth, threshold, auto-accept, write-back |
+| `board.import_write_back {project}` | Opt-in: ticks completed items in a new worktree and branch |
+
+**The store.** Migration 3 adds `import_candidates` (state, the hash of the scanned source,
+the candidate as JSON, the card or entry it made). A re-scan: a new fingerprint is proposed;
+a changed hash updates it, and proposes it again if it was rejected, merged, split or had
+vanished; an accepted item is updated and keeps its card; an item gone from the source is
+marked `vanished` once. Rejected items stay rejected while their source is unchanged. Splits
+are marked `manual` so that no scan calls them vanished.
+
+**Decisions.** An in-progress branch becomes a `Build` card that is queued, not "Ongoing":
+`Claimed` needs a session. The engine's watching of planning docs and git refs ("3 new TODOs
+found") is not built. Write-back's worktree is in the system temp directory and is left for
+the user to merge or remove.

@@ -799,6 +799,11 @@ pub enum Effect {
     Document(Box<DocumentJob>),
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
+    /// The user asked for a Vyne Board window: the server passes it to a window process.
+    OpenBoard {
+        session: SessionId,
+        project: Option<String>,
+    },
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
     /// order asked for.
     RunScript(Box<ScriptCall>),
@@ -1698,6 +1703,7 @@ fn takes_over(action: &Action) -> bool {
             | Action::Workspace(_)
             | Action::ShowPrevious
             | Action::Disconnect
+            | Action::OpenBoard(_)
             | Action::WriteTo { .. }
     )
 }
@@ -3530,7 +3536,7 @@ impl Editor {
                 continue;
             }
             let action = match action {
-                Action::SaveBuffer(_) | Action::KillBuffer { .. } => {
+                Action::SaveBuffer(_) | Action::RevertBuffer(_) | Action::KillBuffer { .. } => {
                     of_buffers.push(action);
                     continue;
                 }
@@ -3922,6 +3928,10 @@ impl Editor {
                     context.effects.push(Effect::Disconnect { session });
                     Ok(())
                 }
+                Action::OpenBoard(project) => {
+                    context.effects.push(Effect::OpenBoard { session, project });
+                    Ok(())
+                }
                 Action::Recover => recover(&mut context),
                 Action::PopMark => commands::pop_mark(&mut context),
                 Action::DiscardRecovery => discard_recovery(&mut context),
@@ -3978,6 +3988,7 @@ impl Editor {
                 | Action::ShowCursorAt(_)
                 | Action::Fold(_)
                 | Action::SaveBuffer(_)
+                | Action::RevertBuffer(_)
                 | Action::KillBuffer { .. }
                 | Action::PromptData(_)
                 | Action::SelectCandidate(_)
@@ -4067,6 +4078,7 @@ impl Editor {
         for action in of_buffers {
             match action {
                 Action::SaveBuffer(id) => self.save_buffer(session, id, false, effects),
+                Action::RevertBuffer(id) => self.revert_file(session, id, effects),
                 Action::KillBuffer { buffer, discard } => {
                     self.kill_buffer(session, buffer, discard, effects);
                 }

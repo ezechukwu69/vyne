@@ -70,6 +70,12 @@ fn project_number(number: isize) -> Result<u64, String> {
     u64::try_from(number).map_err(|_| "a search's number is not negative".to_owned())
 }
 
+/// The undo group of an agent's turn: past the numbers searches use, so that the groups of
+/// the two never meet.
+fn agent_group(number: isize) -> Result<u64, String> {
+    Ok((1 << 62) | project_number(number)?)
+}
+
 /// Candidates as Scheme gives them: each a list of a text and then perhaps a note,
 /// a kind, a key, a preview, where in the buffer that begins and a heading.
 pub(crate) fn candidates(listed: Vec<Vec<String>>) -> Result<Vec<Candidate>, String> {
@@ -945,6 +951,10 @@ impl Context {
         self.act(Action::Revert)
     }
 
+    pub(crate) fn revert_buffer_by_id(self, id: isize) -> Result<(), String> {
+        self.act_on(id, Action::RevertBuffer)
+    }
+
     pub(crate) fn discard_recovery(self) -> Result<(), String> {
         self.act(Action::DiscardRecovery)
     }
@@ -1661,13 +1671,27 @@ impl Context {
         if !path.is_absolute() {
             return Err("a file's path is a whole path".to_owned());
         }
-        // Past the numbers searches use, so that the groups of the two never meet.
-        let group = (1 << 62) | project_number(group)?;
+        let group = agent_group(group)?;
         self.act(Action::Project(ProjectAction::AgentWrite {
             agent,
             group,
             path,
             text,
+            then,
+        }))
+    }
+
+    /// Takes back one turn's writes of an agent, in every buffer.
+    pub(crate) fn agent_undo(
+        self,
+        agent: String,
+        group: isize,
+        then: String,
+    ) -> Result<(), String> {
+        let group = agent_group(group)?;
+        self.act(Action::Project(ProjectAction::AgentUndo {
+            agent,
+            group,
             then,
         }))
     }
@@ -2351,6 +2375,11 @@ impl Context {
             }
             Ok(directory)
         })
+    }
+
+    pub(crate) fn open_board(self, project: String) -> Result<(), String> {
+        let project = (!project.is_empty()).then_some(project);
+        self.act(Action::OpenBoard(project))
     }
 
     pub(crate) fn disconnect(self) -> Result<(), String> {

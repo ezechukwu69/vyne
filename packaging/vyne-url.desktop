@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vyne links
+Comment=Opens vyne:// links
+Exec=vyne %u
+Icon=vyne
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/vyne;

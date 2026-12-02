@@ -118,6 +118,20 @@ CREATE INDEX knowledge_by_file ON knowledge_files(file);
 INSERT INTO knowledge_files (knowledge, file)
     SELECT DISTINCT k.id, j.value FROM knowledge k, json_each(k.files) j;
 ",
+    "
+CREATE TABLE import_candidates (
+    project TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    data TEXT NOT NULL,
+    manual INTEGER NOT NULL DEFAULT 0,
+    card INTEGER REFERENCES cards(id),
+    knowledge INTEGER REFERENCES knowledge(id),
+    seen_ms INTEGER NOT NULL,
+    PRIMARY KEY (project, fingerprint)
+);
+",
 ];
 
 /// The board's store.
@@ -302,6 +316,38 @@ fn match_expression(text: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// A candidate of the initial sync, as the store keeps it. The engine reads `data`; the
+/// store does not look inside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportRow {
+    pub fingerprint: String,
+    pub state: String,
+    /// The hash of the scanned source text, which an edit does not change.
+    pub content_hash: String,
+    pub data: String,
+    /// Made by the user (a split), so that no scan can find it and call it vanished.
+    pub manual: bool,
+    pub card: Option<CardId>,
+    pub knowledge: Option<KnowledgeId>,
+    pub seen_ms: u64,
+}
+
+const IMPORT: &str = "SELECT fingerprint, state, content_hash, data, manual, card, knowledge, \
+    seen_ms FROM import_candidates";
+
+fn import_row(row: &Row<'_>) -> rusqlite::Result<ImportRow> {
+    Ok(ImportRow {
+        fingerprint: row.get(0)?,
+        state: row.get(1)?,
+        content_hash: row.get(2)?,
+        data: row.get(3)?,
+        manual: row.get::<_, i64>(4)? != 0,
+        card: row.get::<_, Option<i64>>(5)?.map(CardId),
+        knowledge: row.get::<_, Option<i64>>(6)?.map(KnowledgeId),
+        seen_ms: u64::try_from(row.get::<_, i64>(7)?).unwrap_or(0),
+    })
+}
+
 /// What can be read, from the store or from inside a transaction.
 pub struct Reader<'a>(&'a Connection);
 
@@ -469,6 +515,22 @@ impl Reader<'_> {
         let found =
             statement.query_map(params![expression, project.0, limit as i64], knowledge_row)?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The import candidates of a project, in the order they were first found.
+    pub fn import_rows(&self, project: &ProjectId) -> Result<Vec<ImportRow>> {
+        let sql = format!("{IMPORT} WHERE project = ?1 ORDER BY rowid");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([&project.0], import_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn import_row(&self, project: &ProjectId, fingerprint: &str) -> Result<Option<ImportRow>> {
+        let sql = format!("{IMPORT} WHERE project = ?1 AND fingerprint = ?2");
+        Ok(self
+            .0
+            .query_row(&sql, params![project.0, fingerprint], import_row)
+            .optional()?)
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -716,6 +778,30 @@ impl Tx<'_> {
             params![id.0, name(&status)],
         )?;
         Ok(changed > 0)
+    }
+
+    /// Writes a candidate, replacing the one of its fingerprint.
+    pub fn put_import(&self, project: &ProjectId, row: &ImportRow) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO import_candidates (project, fingerprint, state, content_hash, data, \
+             manual, card, knowledge, seen_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+             ON CONFLICT(project, fingerprint) DO UPDATE SET state = excluded.state, \
+             content_hash = excluded.content_hash, data = excluded.data, \
+             manual = excluded.manual, card = excluded.card, knowledge = excluded.knowledge, \
+             seen_ms = excluded.seen_ms",
+            params![
+                project.0,
+                row.fingerprint,
+                row.state,
+                row.content_hash,
+                row.data,
+                i64::from(row.manual),
+                row.card.map(|c| c.0),
+                row.knowledge.map(|k| k.0),
+                stored(row.seen_ms)
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {

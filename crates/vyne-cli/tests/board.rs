@@ -212,15 +212,13 @@ fn the_server_stays_after_the_last_client_leaves_unless_told_not_to() {
 }
 
 #[test]
-fn the_board_subcommands_parse_and_say_not_yet() {
+fn the_board_subcommands_parse() {
     let place = Place::new("not-yet");
-    let said = place.vyne(&["relay", "--remote"]).output().unwrap();
-    assert_eq!(said.status.code(), Some(1));
     // `hook` starts an engine and `integrations install` writes config, so only the
     // read-only `integrations status` is run here: it parses and exits 0.
     let said = place.vyne(&["integrations", "status"]).output().unwrap();
     assert_eq!(said.status.code(), Some(0));
-    // What does not parse is a usage error, not a "not yet".
+    // What does not parse is a usage error.
     for arguments in [&["engine"][..], &["relay"], &["integrations"], &["hook"]] {
         let said = place.vyne(arguments).output().unwrap();
         assert_eq!(said.status.code(), Some(2), "{arguments:?}");

@@ -404,6 +404,11 @@ pub(crate) fn acp_take_writes(id: isize) -> Result<Vec<Vec<String>>, String> {
         .collect())
 }
 
+/// The paths the agent says it changed itself, each once.
+pub(crate) fn acp_take_changed(id: isize) -> Result<Vec<String>, String> {
+    Ok(agent(id)?.take_changed())
+}
+
 /// Says that a write was put in the buffer, or why it was not.
 pub(crate) fn acp_wrote(id: isize, write: isize, why: String) -> Result<(), String> {
     agent(id)?.wrote(

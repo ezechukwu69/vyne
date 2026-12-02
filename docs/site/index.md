@@ -19,6 +19,7 @@ development: it can be tried, but is not ready for daily work.
 - [Writing to another file](write-file.md): saving under another name
 - [Directories](dired.md): listing, deleting, copying and renaming files
 - [The explorer](explorer.md): a folder as a tree at the side
+- [The start screen](start-screen.md): Open Board, recent projects, each with its board
 - [Scheme](scheme.md): how commands are written
 - [Configuring Vyne](configuration.md): the init file, trying code live, and fonts
 - [Packages](packages.md): installing Scheme shared from Git, and safe start

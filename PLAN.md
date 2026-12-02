@@ -2388,11 +2388,15 @@ it. Depends on M19, M20 and M33.
 
 **Goal:** a start screen in the window with recent projects and an "Open Board" tile.
 
-- [ ] A start screen drawn with M20's framework, in Scheme, over a Rust helper that opens
+- [x] A start screen drawn with M20's framework, in Scheme, over a Rust helper that opens
       the Board window (S)
-- [ ] Recent projects from M19's known-projects list, each opening its project or its
+- [x] Recent projects from M19's known-projects list, each opening its project or its
       board; every row chosen by keys (S)
-- [ ] A setting for whether it shows at start, editable in the UI (S)
+- [x] A setting for whether it shows at start, editable in the UI (S)
+
+Built on branch `claude/cranky-bell-0fb26b` ([how it works](docs/features/start-screen.md)).
+The board's key is `C-c v`, as `C-c B` is `browse-url`. The toggle lasts as long as the
+server; it is not written to a file. Not yet seen in a real window or terminal.
 
 **Done when:** opening Vyne with no file shows the start screen, and its tile opens the
 board.
@@ -2401,12 +2405,18 @@ board.
 
 **Bucket B, step 2.** Spec milestone 2. Depends on M33, M34 and M35.
 
-- [ ] macOS: `Vyne Board.app` inside `Vyne.app/Contents/Library/`, whose stub runs
+- [x] macOS: `Vyne Board.app` inside `Vyne.app/Contents/Library/`, whose stub runs
       `../../MacOS/vyne board`, linked into `/Applications` on first run (M)
-- [ ] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S)
-- [ ] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
-- [ ] Settings: repair and re-register the launcher entries (S)
+- [x] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S): parsed and routed
+      through `vyne board --project`; the card is carried and M39 opens it
+- [x] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
+- [ ] Settings: repair and re-register the launcher entries (S). Done as `vyne launchers`
+      (also run once on a first run of an installed Vyne); a button in the Settings UI is not
 - [ ] Windows' Start-menu entry waits for M49
+
+Built on branch `claude/m36-launchers` ([how it works](docs/packaging.md#launcher-entries-m36)).
+Checked: the bundle's structure, `plutil` and `codesign`. Not seen: a link opened from the
+Dock, Launch Services delivering a `vyne://` event, or anything on Linux.
 
 **Done when:** "Vyne Board" opens the board directly from the Dock and from the Linux
 application menu, and a `vyne://` link opens a card.
@@ -2485,15 +2495,23 @@ user as a notification that opens the card, and all of it is done without a poin
 
 **Bucket B, step 2.** Spec milestone 5b, "Initial sync". Depends on M37 and M39.
 
-- [ ] `board-import` scanners: planning docs, agent plan files, code markers, skipped
+- [x] `board-import` scanners: planning docs, agent plan files, code markers, skipped
       tests, Git branches and worktrees, Git history (L)
-- [ ] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
-      diffing (M)
+- [x] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
+      diffing (M). The engine side too (`board-sync`: `board.import_*` commands to scan in
+      the background, list, accept, edit, merge, split, reject, bulk accept and auto-accept)
 - [ ] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
-      a threshold, each by a key (M)
-- [ ] Read-only by default; write-back is opt-in and only as a commit in a worktree (S)
-- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S)
-- [ ] Fixture repositories in `tests/fixtures/import/` (S)
+      a threshold, each by a key (M). **Left open:** it is GPUI, in `board-ui`, which M39
+      is building; the engine commands it needs are done (see `docs/board/wiring.md`)
+- [x] Read-only by default; write-back is opt-in and only as a commit in a worktree (S).
+      `board.import_write_back` ticks the roadmap items of completed imported cards, on a new
+      branch in a new worktree, local projects only; it is a command, not run by
+      `complete_card`, and "suggest removing a resolved TODO" is not built
+- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S).
+      **Left open:** the UI is M39's. The settings exist (`board.import_settings`,
+      `board.set_import_settings`)
+- [x] Fixture repositories in `tests/fixtures/import/` (S): `crates/board-import/tests/fixtures/import/project`,
+      with its Git history, branches and worktree built in the tests by `git init`
 
 **Done when:** connecting Vyne's own repository proposes PLAN.md's open items, the
 unmerged branches and the ignored tests for review, and a re-scan proposes nothing twice.
@@ -2529,15 +2547,16 @@ needs its interface. Depends on M7 and M22.
       `terminal_update`, and reloads files it changed. On v2, review before a write comes
       only from the agent asking permission, which the panel says (M). **Not as planned:**
       v1 commands run as children of the server, not in M22 terminals; v2 terminal output
-      is shown from `terminal_update`; reloading files an agent changed itself (v2) is not built
+      is shown from `terminal_update`. Files the agent changed are reloaded from the diffs of completed
+      tool calls, since v2 has no file-change notification (checked against the schema
+      2026-12-02); a buffer with unsaved changes is asked about
 - [x] Table-driven tests of the negotiation against fake agents that speak v1 only, v2
       only and both, as decision 6 keeps for protocol state (S)
 - [x] `VyneAcpAgent` implemented, as [the contract](docs/vyne-integration.md#vyneacpagent)
       says (S)
-- [ ] The agent's edits are attributed and undoable as a unit, through per-author undo
-      (M). **Half done:** accepted writes go into the buffer as the agent's own change, one
-      group per turn (`ProjectAction::AgentWrite`, tested); the user's `undo` leaves an
-      agent's change alone and there is no command yet to undo an agent's turn
+- [x] The agent's edits are attributed and undoable as a unit, through per-author undo
+      (M): accepted writes go into the buffer as the agent's own change, one group per turn,
+      and `agent-undo-turn` (`u` in the panel) takes the last turn back in every buffer
 
 - [x] The agent panel, approvals per hunk (v1) and per whole edit (v2) and per command, the
       live plan, the picker and the sessions overview, in Scheme on the M20/M28 surface
@@ -2593,23 +2612,41 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
 
 **Bucket B, step 4.** Spec milestone 10. Depends on M38 and M22.
 
-- [ ] Adapters for Codex and ChatGPT desktop, Gemini, Copilot, Cursor, OpenCode, Amp,
-      Goose, Aider and any ACP agent, each checked against the tool's current
-      configuration first; the generic ACP adapter speaks v1 and v2 through M41's
-      client and shows on the Agents screen which version each agent was given (L)
+- [x] Adapters for Codex and ChatGPT desktop (one shared `~/.codex/config.toml`), Gemini CLI,
+      Copilot CLI, Cursor, Amp, Goose and Aider, each checked against the tool's
+      documentation first (what was read is in `board-integrations/src/others.rs`), with a
+      round-trip fixture test each (L). Aider has no MCP: it is detected and nothing is
+      written. Instruction-file blocks only for Amp (`~/.config/amp/AGENTS.md`); no hooks
+      for any of them (their payloads were not readable, and `vyne hook` reads Claude Code's)
+- [ ] OpenCode adapter: its docs show a V2 layout (`mcp.servers`) that differs from the
+      older one and name no config path, so the format cannot be confirmed yet
+- [ ] The generic ACP adapter and the Agents screen's "which ACP version each agent was
+      given": an ACP agent is configured per session by its client (`vyne-acp`, M41), not
+      by a file, and the Agents screen is the open M38 item
 - [ ] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
-      terminal" (M)
-- [ ] The MCP endpoint over HTTP on `127.0.0.1` with a token, off until a client needs it
-      (M; allowed by the owner on 2026-12-02, see section 1.1); its port and token
-      rotation in Settings (S)
+      terminal" (M). The trait, `TerminalRequest::agent` and the reading of
+      `VYNE_BOARD_TERMINAL` by `vyne mcp` (sessions of origin `vyne_terminal`) exist in
+      `board-core` and `board-mcp`; nothing implements the trait over M22's terminals, the
+      tab id is not kept on the session, and there is no "Jump to terminal"
+- [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
+      --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
+- [ ] Its port and the token rotation in Settings (S): there is no Settings screen
+
+Built on branch `claude/m46-more-agents` ([how it is wired](docs/board/wiring.md#more-agents-m46)).
 
 ### M47 — Board 11: remotes
 
 **Bucket B, step 4.** Spec milestone 11. Depends on M37.
 
-- [ ] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
-      --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later)
-- [ ] The Remotes settings: host, port, user, authentication and jump host (S)
+- [x] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
+      --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later). Built
+      against a fake `ssh`, never a real host; artifact sync is `fetch` and `put` of single
+      files; no shared connection per host
+- [ ] The Remotes settings: host, port, user, authentication and jump host (S). The engine
+      keeps and validates the config (`board.remotes`, `board.set_remote`,
+      `board.remove_remote`); the screen is a GPUI item and is not built
+
+Built on branch `claude/m47-remotes` ([how it is wired](docs/board/wiring.md#remotes-m47)).
 
 ### M48 — Board 12: polish
 

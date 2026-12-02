@@ -5,6 +5,7 @@
 //! - `ask`: asks permission to run `cargo test`, then says what was chosen.
 //! - `write PATH`: (v1) writes `PATH`, then says what came back.
 //! - `run`: (v1) starts `echo hi` in a terminal and says its output.
+//! - `wrote PATH`: (v2) changes `PATH` on disk itself and reports the diff.
 //! - `edit`: asks permission for an edit that changes two places of a file.
 //! - `json`: answers with a JSON value.
 //! - `loop`: works until it is cancelled.
@@ -336,6 +337,18 @@ fn turn(
                 None => "cancelled".to_owned(),
             };
             say(peer, &said);
+        }
+        // v2: the agent changes a file itself and reports the diff of what it did.
+        "wrote" => {
+            let path = text.split_whitespace().nth(1).unwrap_or("/tmp/none");
+            let _ = std::fs::write(path, "changed by the agent\n");
+            peer.update(
+                session,
+                json!({"sessionUpdate": "tool_call_update", "toolCallId": "w1",
+                "title": "Write", "kind": "edit", "status": "completed",
+                "content": [{"type": "diff", "changes": [{"operation": "modify", "path": path}]}]}),
+            );
+            say(peer, "wrote");
         }
         "json" => say(peer, "Here it is: {\"answer\": 42}"),
         "loop" => {

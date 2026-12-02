@@ -18,11 +18,16 @@ vyne-tui = { path = "../vyne-tui" }
 # GPUI and the web view. Headless commands, `vyne relay --remote` on a remote host among
 # them, are built with `--no-default-features`, which links none of it.
 vyne-gui = { path = "../vyne-gui", optional = true }
-# `vyne mcp`, `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
+# `vyne relay --remote` runs in the headless build on a remote host, so these are
+# always linked (a few KiB of `serde_json`); the engine and the tray are not.
+board-exec = { path = "../board-exec" }
+board-ipc = { path = "../board-ipc" }
+board-mcp = { path = "../board-mcp" }
+# `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
 board-integrations = { path = "../board-integrations", optional = true }
-board-ipc = { path = "../board-ipc", optional = true }
-board-mcp = { path = "../board-mcp", optional = true }
 board-tray = { path = "../board-tray", optional = true }
+# Where the HTTP endpoint keeps its token: the state directory.
+vyne-core = { path = "../vyne-core", optional = true }
 serde_json = { version = "1.0.150", optional = true }
 
 [features]
@@ -34,9 +39,8 @@ board = [
     "vyne-server/board",
     "vyne-gui?/board",
     "dep:board-integrations",
-    "dep:board-ipc",
-    "dep:board-mcp",
     "dep:board-tray",
+    "dep:vyne-core",
     "dep:serde_json",
 ]
 # Draws the window to a PNG file: see `vyne --capture`.
@@ -45,7 +49,7 @@ capture = ["gui", "vyne-gui/capture"]
 ghostty = ["vyne-server/ghostty", "vyne-tui/ghostty", "vyne-gui?/ghostty"]
 
 [dev-dependencies]
-board-ipc = { path = "../board-ipc" }
+board-core = { path = "../board-core" }
 serde_json = "1.0.150"
 
 [lints]

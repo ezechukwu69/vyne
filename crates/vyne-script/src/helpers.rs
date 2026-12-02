@@ -172,6 +172,9 @@ helpers! {
     Context::revert => "revert!", "files", "cx",
         "Read the buffer's file again and put what it holds in place of the text, after the command's own edits. Unsaved changes are replaced; undo brings them back. A text changed while the file is read is left as it is.",
         "(revert! cx)";
+    Context::revert_buffer_by_id => "revert-buffer-by-id!", "files", "cx id",
+        "As revert!, for the buffer of a number, after the command's edits, with its other requests about buffers in the order made. Unsaved changes are replaced; ask first. A number no buffer had when the command began is an error.",
+        "(let ([id (buffer-id cx \"notes.txt\")]) (if id (revert-buffer-by-id! cx id) #f))";
     Context::discard_recovery => "discard-recovery!", "files", "cx",
         "Remove the text an earlier run kept for the buffer's file.",
         "(discard-recovery! cx)";
@@ -676,6 +679,12 @@ helpers! {
     Context::agent_write => "agent-write!", "agents", "cx agent group path text command",
         "After the command ends, put text as the whole text of the open buffer of the file at the whole path, as a change of the named agent that undo takes back with the others of the same group number. Then run the command with the command-data \"agent-wrote\", the path, \"done\", \"not-open\" or \"refused\", and why. Nothing is saved.",
         "(agent-write! cx \"Claude\" 1 \"/home/ada/work/a.rs\" \"fn main() {}\" \"show-wrote\")";
+    Context::agent_undo => "agent-undo!", "agents", "cx agent group command",
+        "After the command ends, undo what agent-write! of the named agent did with the group number, in every buffer, or in none if a later change is in the way in one of them or it is read-only. Then run the command with the command-data \"agent-undone\" and either \"done\" and how many buffers changed, or \"blocked\" and the name of the buffer in the way.",
+        "(agent-undo! cx \"Claude\" 1 \"show-undone\")";
+    crate::acp::acp_take_changed => "acp-take-changed!", "agents", "session",
+        "The paths of the files an ACP v2 agent says it has changed itself since the last call: those of its completed tool calls. Vyne writes none of them.",
+        "(acp-take-changed! 1)";
     Context::tell_servers_of_files => "tell-servers-of-files!", "languages", "cx changes",
         "After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.",
         "(tell-servers-of-files! cx (take-file-changes))";
@@ -898,6 +907,9 @@ helpers! {
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
+    Context::open_board => "board-open!", "session", "cx project",
+        "Ask for a Vyne Board window, on the project whose id is given or, with \"\", on none in particular, when the command returns. A window process opens it, the same as `vyne board` does, so it is the graphical window; with none connected there is a message saying so.",
+        "(board-open! cx \"\")";
     Context::disconnect => "disconnect!", "session", "cx",
         "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
         "(disconnect! cx)";

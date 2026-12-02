@@ -46,6 +46,7 @@
 - [Changing Vyne while it runs](live.md)
 - [Panels and charts from Scheme](plugin-ui.md)
 - [The process monitor](process-monitor.md)
+- [The start screen](start-screen.md)
 - [Coding agents](agent-panel.md)
 - [Modes and hooks](modes.md)
 - [Adding a language](adding-a-language.md)

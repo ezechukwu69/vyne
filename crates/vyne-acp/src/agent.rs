@@ -796,6 +796,11 @@ impl Agent {
             .collect()
     }
 
+    /// The files the agent has changed itself (v2) since the last call.
+    pub fn take_changed(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.shared.state).changed)
+    }
+
     /// The editor has put (or failed to put) a write in place: tells the agent.
     pub fn wrote(&self, id: u64, result: Result<(), String>) {
         let mut writes = lock(&self.shared.writes);

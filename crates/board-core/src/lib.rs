@@ -4,11 +4,17 @@ use serde::{Deserialize, Serialize};
 
 mod card;
 mod model;
+mod remote;
+mod terminal;
 
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
+pub use remote::{Auth, Remote};
 pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
+};
+pub use terminal::{
+    TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
 };
 
 /// Names a project, as the board and `vyne board --project` say it.
