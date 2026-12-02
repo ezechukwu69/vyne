@@ -2415,6 +2415,9 @@ board.
 
 **Bucket B, step 2.** Spec milestone 5. Depends on M37 and M38.
 
+The screens are designed in [docs/design/board.md](docs/design/board.md) (with a
+[mockup](docs/design/board-mockup.html)), for the owner to see before building.
+
 - [ ] Plan, Build and Test swimlanes with live cards (L)
 - [ ] The detail panel: steps, answer box, and retry, reassign and cancel (M)
 - [ ] Needs You, and desktop notifications with deep links (M; new dependency)

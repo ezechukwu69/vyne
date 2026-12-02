@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vyne Board — design mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Faces from docs/design/design-scheme.md. No colour here is new. */
+:root, .night {
+  --bg:#0f1115; --surface:#151821; --raised:#1c2029; --menu:#151821; --menu-selected:#1e2637;
+  --prompt:#f2c97d; --key:#ffab7a; --border:#262b36; --text:#e4e7ee; --muted:#a2aaba;
+  --subtle:#6f788a; --accent:#6ee7a8; --error:#ff7a85; --warning:#f2c97d; --info:#74b8ff;
+  --success:#6ee7a8; --keyword:#c7a0ff; --type:#5fdccd; --diff-added:#132b22; --diff-removed:#331c24;
+}
+.day {
+  --bg:#ffffff; --surface:#f5f6f8; --raised:#eef0f4; --menu:#f5f6f8; --menu-selected:#e3ecfd;
+  --prompt:#805000; --key:#9a420a; --border:#e1e4ea; --text:#1a1e27; --muted:#4b5365;
+  --subtle:#737c8d; --accent:#0f7048; --error:#b4232c; --warning:#805000; --info:#1857b0;
+  --success:#0f7048; --keyword:#6f35b0; --type:#0a655f; --diff-added:#dff3e6; --diff-removed:#fbe3e4;
+}
+* { box-sizing:border-box; }
+body { margin:0; padding:24px; background:#08090c; font:14px/22px Menlo, ui-monospace, monospace; color:#e4e7ee; }
+body.day-page { background:#d9dce2; color:#1a1e27; }
+h1 { font-size:16px; margin:0 0 4px; }
+.lede { color:#a2aaba; margin:0 0 16px; max-width:900px; }
+.day-page .lede { color:#4b5365; }
+.toggle { margin-bottom:20px; }
+.toggle button { font:inherit; padding:4px 12px; border-radius:6px; border:1px solid #262b36; background:#1c2029; color:inherit; cursor:pointer; }
+.day-page .toggle button { background:#eef0f4; border-color:#c9ced8; }
+h2 { font-size:14px; margin:28px 0 8px; }
+.frame { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+
+/* Board window */
+.board { display:grid; grid-template-columns:200px 1fr; height:720px; min-width:1440px; }
+.frame:has(.board) { overflow-x:auto; }
+.side { background:var(--surface); border-right:1px solid var(--border); padding:12px 0; display:flex; flex-direction:column; }
+.brand { padding:0 12px 12px; font-weight:bold; }
+.brand b { color:var(--accent); }
+.sect { color:var(--subtle); font-size:12px; padding:8px 12px 0; letter-spacing:.04em; }
+.nav { display:flex; justify-content:space-between; align-items:center; height:28px; margin:0 6px; padding:0 6px; border-radius:6px; color:var(--muted); }
+.nav.on { background:var(--menu-selected); color:var(--text); }
+.proj { height:28px; padding:0 12px; color:var(--muted); }
+.proj.on { color:var(--text); } .proj.on::before { content:"● "; color:var(--accent); }
+.kc { color:var(--key); background:var(--raised); border:1px solid var(--border); border-radius:4px; padding:0 5px; font-size:12px; line-height:18px; }
+.main { display:grid; grid-template-rows:40px 1fr 30px; min-width:0; }
+.head { display:flex; align-items:center; gap:12px; padding:0 12px; border-bottom:1px solid var(--border); }
+.lab { background:var(--raised); border:1px solid var(--border); border-radius:4px; padding:0 8px; line-height:20px; font-size:12px; color:var(--muted); white-space:nowrap; }
+.lab .dot { color:var(--success); } .lab.warn { color:var(--warning); }
+.spacer { flex:1; }
+.body { display:grid; grid-template-columns:1fr 34%; min-height:0; }
+.lanes { overflow:hidden; padding:8px 12px; }
+.lane { margin-bottom:10px; }
+.lanehead { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)) 56px 44px; gap:8px; color:var(--subtle); font-size:12px; }
+.lanehead .name { font-weight:bold; grid-column:1/-1; }
+.cols > div:first-child { display:none; }
+.lane.plan .name { color:var(--keyword); } .lane.build .name { color:var(--info); } .lane.test .name { color:var(--type); }
+.cols { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)) 56px 44px; gap:8px; margin-top:4px; }
+.col { min-height:20px; }
+.count { color:var(--muted); font-size:12px; text-align:center; background:var(--surface); border:1px dashed var(--border); border-radius:6px; line-height:24px; }
+.count.ok { color:var(--success); } .count.bad { color:var(--error); }
+.card { background:var(--raised); border:1px solid var(--border); border-radius:10px; padding:6px 8px; margin-bottom:6px; font-size:12px; line-height:18px; position:relative; }
+.card.sel { border-color:var(--accent); }
+.card.ny { border-left:3px solid var(--warning); }
+.card .t { color:var(--text); font-size:13px; display:flex; justify-content:space-between; gap:6px; }
+.card .ov { color:var(--warning); white-space:nowrap; }
+.chip { color:var(--muted); }
+.chip .src { color:var(--key); border:1px solid var(--border); border-radius:4px; padding:0 3px; margin-left:4px; }
+.st { color:var(--subtle); }
+.st.on { color:var(--info); } .st.ny { color:var(--warning); }
+.msg { border-top:1px solid var(--border); display:flex; align-items:center; padding:0 12px; color:var(--muted); font-size:12px; }
+
+.panel { background:var(--surface); border-left:1px solid var(--border); padding:10px 14px; overflow:hidden; font-size:13px; }
+.panel .top { display:flex; justify-content:space-between; color:var(--subtle); font-size:12px; }
+.panel h3 { margin:2px 0 4px; font-size:15px; }
+.panel .why { color:var(--accent); }
+.ph { color:var(--subtle); font-size:12px; letter-spacing:.04em; margin-top:12px; }
+.step { display:grid; grid-template-columns:18px 72px 1fr auto; gap:4px; line-height:24px; }
+.ok { color:var(--success); } .run { color:var(--info); } .wait { color:var(--subtle); }
+.add { color:var(--success); } .del { color:var(--error); }
+.link { color:var(--info); text-decoration:underline; text-underline-offset:3px; }
+.ask { margin-top:10px; border:1px solid var(--border); border-left:3px solid var(--warning); border-radius:6px; padding:8px 10px; background:var(--bg); }
+.ask .q { color:var(--warning); font-size:12px; }
+.choice { display:flex; gap:8px; line-height:26px; }
+.choice.sel { background:var(--menu-selected); border-radius:6px; padding:0 4px; margin:0 -4px; }
+.input { margin-top:6px; border:1px solid var(--border); border-radius:6px; padding:0 8px; line-height:26px; color:var(--subtle); display:flex; justify-content:space-between; }
+.input i { color:var(--prompt); font-style:normal; }
+.acts { margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; color:var(--muted); font-size:12px; }
+
+/* Import review */
+.imp { padding:12px 16px; }
+.imp .sum { color:var(--muted); }
+.imp .bar { display:flex; gap:14px; align-items:center; margin:8px 0 12px; color:var(--muted); font-size:12px; }
+.meter { display:inline-block; width:90px; height:8px; background:var(--raised); border:1px solid var(--border); border-radius:4px; overflow:hidden; vertical-align:middle; }
+.meter span { display:block; height:100%; background:var(--accent); }
+.row { display:grid; grid-template-columns:1fr 110px 120px 140px; gap:8px; line-height:28px; border-radius:6px; padding:0 6px; }
+.row.sel { background:var(--menu-selected); }
+.row .kind { color:var(--subtle); } .row .src { color:var(--info); }
+.row .new { color:var(--accent); } .row .chg { color:var(--warning); } .row .gone { color:var(--error); }
+.ind { padding-left:28px; }
+.box { color:var(--accent); }
+
+/* Start screen and tray */
+.duo { display:grid; grid-template-columns:1fr 300px; gap:20px; align-items:start; }
+.start { height:380px; display:flex; justify-content:center; align-items:center; }
+.startin { width:480px; }
+.startin .logo { font-size:20px; font-weight:bold; margin-bottom:6px; }
+.startin .logo b { color:var(--accent); }
+.srow { display:flex; justify-content:space-between; line-height:28px; padding:0 8px; border-radius:6px; }
+.srow.sel { background:var(--menu-selected); }
+.srow .p { color:var(--subtle); }
+.tray { background:var(--raised); border:1px solid var(--border); border-radius:10px; padding:6px; font-size:13px; }
+.tray .ti { line-height:28px; padding:0 8px; border-radius:6px; }
+.tray .ti.sel { background:var(--menu-selected); }
+.tray hr { border:0; border-top:1px solid var(--border); margin:4px 0; }
+.tray .hd { color:var(--muted); font-size:12px; }
+.note { color:#a2aaba; font-size:12px; margin-top:6px; }
+.day-page .note { color:#4b5365; }
+</style>
+</head>
+<body>
+<h1>Vyne Board: design mockup</h1>
+<p class="lede">These are proposed screens for the owner to review before anything is built (docs/design/board.md). Colours and sizes are the design scheme's faces. Every state shows a symbol or a word as well as a colour. There are no dialogs and no chat. The data is sample data.</p>
+<div class="toggle"><button id="tg">Show Vyne Day</button></div>
+
+<h2>1. Board window: Workflow, with a card's detail panel answering a question</h2>
+<div class="frame night th">
+ <div class="board">
+  <div class="side">
+   <div class="brand"><b>◆</b> Vyne Board</div>
+   <div class="sect">PROJECTS</div>
+   <div class="proj on">vyne</div>
+   <div class="proj">dotfiles</div>
+   <div class="sect" style="margin-top:8px">SCREENS</div>
+   <div class="nav on">Workflow <span class="kc">1</span></div>
+   <div class="nav">Deliverables <span class="kc">2</span></div>
+   <div class="nav">Agents <span class="kc">3</span></div>
+   <div class="nav">Rules <span class="kc">4</span></div>
+   <div class="nav">Knowledge <span class="kc">5</span></div>
+   <div class="nav">Import <span class="kc">6</span></div>
+   <div class="nav">Settings <span class="kc">7</span></div>
+  </div>
+  <div class="main">
+   <div class="head">
+    <strong>vyne ▾</strong>
+    <span class="lab"><span class="dot">●</span> Orchestrator · VyneAcp · idle</span>
+    <span class="lab"><span class="dot">●</span> 3 sessions</span>
+    <span class="lab warn">? 2 need you</span>
+    <span class="spacer"></span>
+    <span class="lab">⏸ Pause sync</span>
+   </div>
+   <div class="body">
+    <div class="lanes">
+     <div class="lane plan">
+      <div class="lanehead"><span class="name">▾ PLAN</span><span>○ Queued 1</span><span>◌ Waiting 0</span><span>⟳ Ongoing 1</span><span>? Needs you 0</span><span>✓ Done</span><span>✖</span></div>
+      <div class="cols">
+       <div></div>
+       <div class="col"><div class="card"><div class="t">Knowledge screen</div><div class="chip">no assignment yet</div><div class="st">○ queued · 4 min</div></div></div>
+       <div class="col"></div>
+       <div class="col"><div class="card"><div class="t">Plan: board-import scanners</div><div class="chip">⌂ vyne-acp · model A<span class="src">O</span></div><div class="st on">⟳ drafting plan · 3 s</div></div></div>
+       <div class="col"></div>
+       <div class="col"><div class="count ok">✓ 4</div></div>
+       <div class="col"><div class="count">✖ 0</div></div>
+      </div>
+     </div>
+     <div class="lane build">
+      <div class="lanehead"><span class="name">▾ BUILD</span><span>○ Queued 2</span><span>◌ Waiting 1</span><span>⟳ Ongoing 2</span><span>? Needs you 1</span><span>✓ Done</span><span>✖</span></div>
+      <div class="cols">
+       <div></div>
+       <div class="col"><div class="card"><div class="t">Tray icon and menu</div><div class="chip">↗ codex · model B<span class="src">R</span></div><div class="st">○ queued</div></div><div class="card"><div class="t">Event log migration</div><div class="chip">↗ claude-code · model C<span class="src">✎</span></div><div class="st">○ queued</div></div></div>
+       <div class="col"><div class="card"><div class="t">vyne-board.desktop</div><div class="chip">↗ gemini · model D<span class="src">R</span></div><div class="st">◌ no live session</div></div></div>
+       <div class="col"><div class="card sel"><div class="t">Wire the stdio MCP relay <span class="ov">▲ 2</span></div><div class="chip">⌂ claude-code · model C<span class="src">R</span></div><div class="st on">⟳ step 3 of 4 · cargo test · 12 s</div></div><div class="card"><div class="t">Single-instance lock test</div><div class="chip">↗ claude-code · model C<span class="src">O</span></div><div class="st on">⟳ step 2 of 5 · 40 s</div></div></div>
+       <div class="col"><div class="card ny"><div class="t">Engine auto-start</div><div class="chip">↗ claude-code · model C<span class="src">R</span></div><div class="st ny">? needs you · 3 min</div></div></div>
+       <div class="col"><div class="count ok">✓ 9</div></div>
+       <div class="col"><div class="count bad">✖ 1</div></div>
+      </div>
+     </div>
+     <div class="lane test">
+      <div class="lanehead"><span class="name">▾ TEST</span><span>○ Queued 0</span><span>◌ Waiting 0</span><span>⟳ Ongoing 1</span><span>? Needs you 1</span><span>✓ Done</span><span>✖</span></div>
+      <div class="cols">
+       <div></div><div class="col"></div><div class="col"></div>
+       <div class="col"><div class="card"><div class="t">Board window opens from Dock</div><div class="chip">⌂ terminal · model C<span class="src">R</span></div><div class="st on">⟳ visual step · 1 screenshot</div></div></div>
+       <div class="col"><div class="card ny"><div class="t">Lock left by a crash</div><div class="chip">↗ codex · model B<span class="src">O</span></div><div class="st ny">? needs you · plan approval</div></div></div>
+       <div class="col"><div class="count ok">✓ 2</div></div>
+       <div class="col"><div class="count">✖ 0</div></div>
+      </div>
+     </div>
+    </div>
+    <div class="panel">
+     <div class="top"><span>BUILD · NEEDS YOU</span><span><span class="kc">q</span> close</span></div>
+     <h3>Engine auto-start</h3>
+     <div class="chip">↗ claude-code · model C <span class="src">R</span> rule “Rust in crates/board-*” &nbsp;<span class="why">Why this agent? ▸</span></div>
+     <div class="ask">
+      <div class="q">? claude-code asks · 3 min ago</div>
+      <div>Should the relay start the engine when none is running, or fail?</div>
+      <div class="choice sel"><span class="kc">1</span> start it in the background <span class="wait">(spec default)</span></div>
+      <div class="choice"><span class="kc">2</span> fail and tell the user</div>
+      <div class="input"><span><i>▌</i> or type an answer</span><span><span class="kc">RET</span> send</span></div>
+     </div>
+     <div class="ph">STEPS</div>
+     <div class="step"><span class="ok">✓</span><span class="wait">edit</span><span>board-mcp/src/relay.rs</span><span><span class="add">+84</span> <span class="del">−3</span></span></div>
+     <div class="step"><span class="ok">✓</span><span class="wait">command</span><span>cargo build -p vyne-cli</span><span class="wait">ok</span></div>
+     <div class="step"><span class="run">⟳</span><span class="wait">test</span><span>cargo test -p board-mcp</span><span class="wait">12 s</span></div>
+     <div class="step"><span class="wait">○</span><span class="wait">visual</span><span class="wait">screenshot when it runs</span><span></span></div>
+     <div class="ph">SOURCES</div>
+     <div><span class="link">PLAN.md:2374</span> &nbsp; <span class="link">crates/vyne-cli/src/main.rs:12</span></div>
+     <div class="acts"><span><span class="kc">r</span> retry</span><span><span class="kc">a</span> reassign</span><span><span class="kc">u</span> turn into rule</span><span><span class="kc">c</span> cancel</span></div>
+    </div>
+   </div>
+   <div class="msg">board: 14 cards · 3 sessions · synced 2 s ago</div>
+  </div>
+ </div>
+</div>
+<p class="note">Lanes fold with ▾. Completed and Failed show a count until opened. ⌂ means the agent is Vyne's own and ↗ that it is external. R, O and ✎ say whether a rule, the orchestrator or a card override chose the agent. ▲ 2 means two files overlap another claim. The model names are placeholders, as the spec forbids hard-coded model names.</p>
+
+<h2>2. Import review (Board 5b)</h2>
+<div class="frame night th">
+ <div class="imp">
+  <div><strong>IMPORT REVIEW</strong> <span class="imp sum" style="padding:0">· vyne · 41 found · <span class="new" style="color:var(--accent)">12 new</span> · <span style="color:var(--warning)">3 changed</span> · <span style="color:var(--error)">1 gone</span></span></div>
+  <div class="bar">Accept everything above <span class="kc">0.80</span> <span class="meter"><span style="width:80%"></span></span>
+   <span><span class="kc">a</span> accept</span><span><span class="kc">r</span> reject</span><span><span class="kc">e</span> edit</span><span><span class="kc">m</span> merge</span><span><span class="kc">s</span> split</span></div>
+  <div class="row sel"><span><span class="box">▾ [x]</span> One vyne binary and the window shell</span><span class="kind">deliverable</span><span>0.92 <span class="meter" style="width:50px"><span style="width:92%"></span></span></span><span class="new">new</span></div>
+  <div class="row"><span class="ind"><span class="box">[x]</span> fold vyne-gui into vyne</span><span class="kind">plan item</span><span>0.90</span><span class="src">PLAN.md:2280</span></div>
+  <div class="row"><span class="ind"><span class="box">[x]</span> headless subcommands load no GUI</span><span class="kind">plan item</span><span>0.88</span><span class="src">PLAN.md:2284</span></div>
+  <div class="row"><span><span class="box">▾ [ ]</span> M22 Kitty keyboard protocol</span><span class="kind">deliverable</span><span>0.61 <span class="meter" style="width:50px"><span style="width:61%"></span></span></span><span class="chg">changed</span></div>
+  <div class="row"><span class="ind"><span class="box">[ ]</span> Kitty keyboard protocol</span><span class="kind">plan item</span><span>0.61</span><span class="src">PLAN.md:2257</span></div>
+  <div class="row"><span><span class="box">▸ [x]</span> Done: project search and replace</span><span class="kind">knowledge</span><span>0.97</span><span class="src">833a4f0</span></div>
+  <div class="row"><span><span class="box">▸ [ ]</span> Branch agent-keys-wip</span><span class="kind">deliverable</span><span>0.40</span><span class="gone">gone</span></div>
+ </div>
+</div>
+<p class="note">Nothing reaches the board until it is accepted. Auto-accept above the threshold is off unless it is turned on in Settings.</p>
+
+<h2>3. Vyne's start screen, and the tray menu</h2>
+<div class="duo">
+ <div class="frame night th"><div class="start"><div class="startin">
+  <div class="logo"><b>◆</b> Vyne</div>
+  <div style="border-top:1px solid var(--border);margin:4px 0 8px"></div>
+  <div class="srow sel"><span>Open Board</span><span><span class="kc">C-x B b</span></span></div>
+  <div class="srow"><span>Open file</span><span><span class="kc">C-x C-f</span></span></div>
+  <div class="srow"><span>Open project</span><span><span class="kc">C-x p p</span></span></div>
+  <div class="sect" style="padding:12px 8px 2px">RECENT PROJECTS</div>
+  <div class="srow"><span>vyne <span class="p">~/development/rust/vyne</span></span><span><span class="kc">b</span> board</span></div>
+  <div class="srow"><span>dotfiles <span class="p">~/dotfiles</span></span><span><span class="kc">b</span> board</span></div>
+ </div></div></div>
+ <div class="frame night th" style="padding:10px;background:var(--bg)"><div class="tray">
+  <div class="ti hd">◆ 3 sessions · <span style="color:var(--warning)">? 2 need you</span></div><hr>
+  <div class="ti sel">Open Board</div><div class="ti">Pause sync</div><hr><div class="ti">Quit Vyne</div>
+ </div><p class="note" style="margin:8px 4px 0">The engine keeps syncing with every window closed.</p></div>
+</div>
+<p class="note">The <span class="kc" style="color:inherit">C-x B b</span> binding is a proposal; the owner can change it.</p>
+
+<script>
+const tg = document.getElementById('tg');
+tg.onclick = () => {
+  const day = !document.body.classList.contains('day-page');
+  document.body.classList.toggle('day-page', day);
+  document.querySelectorAll('.th').forEach(e => { e.classList.toggle('day', day); e.classList.toggle('night', !day); });
+  tg.textContent = day ? 'Show Vyne Night' : 'Show Vyne Day';
+};
+</script>
+</body>
+</html>
