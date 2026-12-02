@@ -23,3 +23,8 @@ ghostty = ["dep:libghostty-vt"]
 
 [lints]
 workspace = true
+
+# The program of a terminal is started by this binary again, so it has its own main.
+[[test]]
+name = "terminal"
+harness = false

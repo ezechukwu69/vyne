@@ -656,6 +656,24 @@ pub struct TermScreen {
     /// Why the program is no longer running, once it is not.
     #[serde(default)]
     pub ended: Option<String>,
+    /// How many rows back the view is scrolled; the cursor is not shown then.
+    #[serde(default)]
+    pub offset: u32,
+    /// In copy mode, the row of the copy cursor and of the mark, if one is set.
+    #[serde(default)]
+    pub copy: Option<(u16, Option<u16>)>,
+    /// The web addresses in the text on view, to draw underlined.
+    #[serde(default)]
+    pub links: Vec<TermLink>,
+}
+
+/// A web address in the text of a terminal, where it stands in cells.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermLink {
+    pub row: u16,
+    pub col: u16,
+    pub len: u16,
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

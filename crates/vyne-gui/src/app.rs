@@ -3,6 +3,7 @@
 mod browser;
 mod panels;
 mod surface;
+mod terminal;
 mod text;
 
 #[cfg(feature = "capture")]
@@ -33,6 +34,7 @@ use vyne_client::{Clipboard, Event, Frontend, Renderer, status};
 use vyne_protocol::{Attach, Request, ServerMessage};
 
 use self::panels::{Drawing, Painter};
+use self::terminal::TerminalArea;
 use self::text::TextArea;
 use crate::args::{Capture, Options};
 

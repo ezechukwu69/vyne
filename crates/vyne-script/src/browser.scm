@@ -127,3 +127,32 @@
   "M-x f o l l o w - l i n k RET"
   (lambda (cx)
     (run-command! cx (if (link-at cx) "open-link" "follow-document-link"))))
+
+;; A program in a terminal listens on a port, and the user answered the question of
+;; where to open it (C-] 1 and C-] 2).
+(define-command "terminal-port-embedded" "browser"
+  "Open the port a program in a terminal listens on in Vyne's browser."
+  "M-x t e r m i n a l - p o r t - e m b e d d e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (browse! cx (string-append "http://localhost:" (car data))))))
+
+(define-command "terminal-port-external" "browser"
+  "Open the port a program in a terminal listens on in the browser of the system."
+  "M-x t e r m i n a l - p o r t - e x t e r n a l RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (open-external! cx (string-append "http://localhost:" (car data))))))
+
+;; A web address in a terminal was clicked: ask where to open it, as open-link does.
+(define-command "terminal-open-link" "browser"
+  "Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system."
+  "M-x t e r m i n a l - o p e n - l i n k RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (%browser-web-address? (car data)))
+      (set! %browser-pending (car data))
+      (prompt! cx "Open link in: " "open-link-run"
+               (list (list "Vyne's browser") (list "The system's browser"))))))

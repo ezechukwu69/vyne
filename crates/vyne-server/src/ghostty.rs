@@ -163,6 +163,11 @@ impl Ghostty {
         screen.title = vyne_core::terminal::clean_title(self.terminal.title().unwrap_or(""));
         screen.modes = self.modes;
         screen.set_history(self.terminal.scrollback_rows().unwrap_or(0));
+        let back = self
+            .terminal
+            .scrollbar()
+            .map_or(0, |bar| bar.total.saturating_sub(bar.offset + bar.len));
+        screen.set_offset(back as usize);
         screen.revision += 1;
         Ok(())
     }
@@ -193,6 +198,17 @@ impl Emulator for Ghostty {
 
     fn screen(&self) -> &Screen {
         &self.screen
+    }
+
+    fn scroll(&mut self, rows: isize) {
+        use libghostty_vt::terminal::ScrollViewport;
+        // The library counts up as negative.
+        self.terminal.scroll_viewport(match rows {
+            isize::MAX => ScrollViewport::Top,
+            isize::MIN => ScrollViewport::Bottom,
+            rows => ScrollViewport::Delta(-rows),
+        });
+        let _ = self.sync();
     }
 
     fn resize(&mut self, cols: usize, rows: usize) {

@@ -468,9 +468,24 @@
     [else (%project-show-dired cx root)
           (run-command! cx (car found))]))
 
+;; A shell in a window of its own: the user's, as $SHELL names it, else sh. Each is in a
+;; buffer of its own, named *terminal*, *terminal<2>* and so on.
+(define (%terminal-name cx n)
+  (define name (if (= n 1) "*terminal*" (string-append "*terminal<" (to-string n) ">*")))
+  (if (buffer-id cx name) (%terminal-name cx (+ n 1)) name))
+
+(define (%start-terminal! cx directory)
+  (define name (%terminal-name cx 1))
+  (start-terminal! cx name (list "sh" "-c" "exec \"${SHELL:-/bin/sh}\"") directory "")
+  (display-buffer cx name))
+
+(define-command "terminal" "processes"
+  "Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, and any other key after it is an editor key."
+  "M-x t e r m i n a l RET"
+  (lambda (cx) (%start-terminal! cx (default-directory cx))))
+
 (define (%project-shell cx root)
-  (%project-via cx root (list "terminal" "vterm" "shell")
-                "There is no terminal yet; project-run-command runs one command in the root"))
+  (%start-terminal! cx root))
 
 (define (%project-search cx root)
   (%project-via cx root (list "project-search" "search-project")
@@ -490,7 +505,7 @@
   %project-vc)
 
 (define-command "project-shell" "projects"
-  "Start a terminal in the root of the current project, once Vyne has one."
+  "Start a terminal in the root of the current project."
   "C-x p s"
   (lambda (cx) (%in-project cx %project-shell)))
 (bind-key "C-x p s" "project-shell")

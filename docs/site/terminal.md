@@ -82,8 +82,8 @@ its own cell size and its own window, so what is about those is ignored.
 
 ## Limits
 
-- The browser (M12) and terminal windows (M22) are not there yet; when they are, they are
-  to show a box saying they cannot be shown. [Pictures](images.md) are drawn where the
+- Terminal windows (M22) are drawn in cells, as the program makes them; the browser (M12)
+  is not there yet, and is to show a box saying it cannot be shown. [Pictures](images.md) are drawn where the
   terminal speaks the Kitty graphics protocol (PNG only), and described elsewhere.
 - Characters take the width the terminal's table gives, while the server wraps wide ones by
   Unicode block, so a line of wide characters may be cut short.

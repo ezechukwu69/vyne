@@ -2066,23 +2066,29 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       a decision
 - [x] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,
       with batching and backpressure; screen changes reach clients as view updates
-      (built-in emulator behind the `Emulator` trait; compiled, not yet run against a
-      real shell; see `docs/features/terminal.md`)
-- [ ] Terminal buffers: open, split, resize, scrollback, copy and paste, and ending
-      the process
-- [ ] Terminal mode in Scheme: keys go to the program without waiting for Scheme, one
-      escape key reaches editor commands, and a copy mode moves like a buffer
+      (built-in emulator behind the `Emulator` trait; run against a real `sh` through the
+      server with both emulators, `crates/vyne-server/tests/terminal.rs`; not yet seen in a
+      real window; see `docs/features/terminal.md`)
+- [x] Terminal buffers: open (`M-x terminal`, `C-x p s`), split, resize, scrollback (wheel,
+      copy mode), copy and paste, and ending the process (`C-] k`, the line under the last
+      screen, `q`)
+- [x] Terminal mode: keys go to the program without waiting for Scheme, one escape key
+      (`C-]`, `C-] C-]` sends it) reaches editor commands, and a copy mode moves by rows and
+      copies them (done in Rust, as it must not wait for Scheme; it is not a buffer, so
+      search and region commands are not in it)
 - [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
-      programs ask for
+      programs ask for (done: faces, shapes, text links by click, a click and the wheel
+      sent to a program that asked for the mouse; left: drags and motion, OSC 8 links, the
+      Kitty keyboard protocol)
 - [x] A program in the terminal cannot run editor commands or read the clipboard
       without permission (output only changes the screen and a cleaned title; no
       clipboard or command path exists; tested in `vyne-core::terminal`)
-- [ ] Ports opened from a terminal: when a program in it starts listening on a port, ask
+- [x] Ports opened from a terminal: when a program in it starts listening on a port, ask
       whether to open it in the embedded browser, in the external browser or not at all
       (asked for by the owner on 2026-12-01, who wrote "terminal" for the two places,
       read here as browser). Proposed: the question takes none of the keys being typed
       into the terminal, and is asked once for each port
-- [ ] The terminal client (M13) shows terminal windows
+- [x] The terminal client (M13) shows terminal windows; so does the window (GPUI)
 - [ ] Optional: list and attach to the sessions of an installed Rex
 - [x] Interface designed from the design scheme and shown to the owner first, as the
       design has no terminal screen (`docs/design/terminal.md`, awaiting the owner's view)

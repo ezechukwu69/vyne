@@ -3,7 +3,7 @@
 //! `term-red` and so on; a theme that gives none gets the face the design maps it to
 //! (`docs/design/terminal.md`), so every theme works unchanged.
 
-use vyne_protocol::TermRun;
+use vyne_protocol::{TermRun, TermScreen};
 
 use crate::look::Palette;
 
@@ -110,9 +110,105 @@ pub fn looks(palette: &Palette<'_>, run: &TermRun) -> Looks {
     }
 }
 
+/// A piece of a run, and whether it is part of a web address.
+pub struct Piece {
+    pub run: TermRun,
+    pub link: bool,
+}
+
+/// The screen as to be drawn once the line saying the program ended is made room for:
+/// the first row goes, the rest move up one, and the line goes in the last row. The
+/// number is how many rows the runs move up.
+#[must_use]
+pub fn lifted(screen: &TermScreen) -> usize {
+    usize::from(screen.ended.is_some() && screen.rows > 1)
+}
+
+/// What a terminal says of its view in a label, if it has something to: copy mode,
+/// or how far back the view is scrolled.
+#[must_use]
+pub fn state(screen: &TermScreen) -> Option<String> {
+    match (screen.copy, screen.offset) {
+        (Some(_), 0) => Some("⏸ copy".to_owned()),
+        (Some(_), back) => Some(format!("⏸ copy ⇧ {back}")),
+        (None, 0) => None,
+        (None, back) => Some(format!("⇧ {back}")),
+    }
+}
+
+/// Whether a row is in what copy mode has under the cursor and the mark.
+#[must_use]
+pub fn selected(screen: &TermScreen, row: u16) -> bool {
+    screen.copy.is_some_and(|(cursor, mark)| {
+        let (a, b) = (cursor.min(mark.unwrap_or(cursor)), cursor.max(mark.unwrap_or(cursor)));
+        (a..=b).contains(&row)
+    })
+}
+
+/// The runs, cut where a web address begins and ends. One cell is taken to be one
+/// character.
+#[must_use]
+pub fn pieces(screen: &TermScreen) -> Vec<Piece> {
+    let mut out = Vec::new();
+    for run in &screen.runs {
+        let chars: Vec<char> = run.text.chars().collect();
+        let (from, to) = (usize::from(run.col), usize::from(run.col) + chars.len());
+        let mut cuts = vec![from, to];
+        for link in screen.links.iter().filter(|link| link.row == run.row) {
+            let (a, b) = (usize::from(link.col), usize::from(link.col) + usize::from(link.len));
+            cuts.extend([a, b].into_iter().filter(|cut| (from..=to).contains(cut)));
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        for pair in cuts.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let link = screen
+                .links
+                .iter()
+                .any(|link| link.row == run.row && usize::from(link.col) <= a && b <= usize::from(link.col) + usize::from(link.len));
+            out.push(Piece {
+                run: TermRun {
+                    col: a as u16,
+                    text: chars[a - from..b - from].iter().collect(),
+                    ..run.clone()
+                },
+                link,
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_is_cut_at_a_link_and_the_view_says_where_it_is() {
+        let run = TermRun { row: 0, col: 0, text: "see http://a.b now".to_owned(), fg: 0, bg: 0, attrs: 0 };
+        let screen = TermScreen {
+            cols: 20,
+            rows: 2,
+            revision: 0,
+            runs: vec![run],
+            cursor: None,
+            shape: 0,
+            title: String::new(),
+            mouse: 0,
+            history: 5,
+            ended: None,
+            offset: 3,
+            copy: Some((1, None)),
+            links: vec![vyne_protocol::TermLink { row: 0, col: 4, len: 10, url: "http://a.b".to_owned() }],
+        };
+        let parts: Vec<(String, bool)> = pieces(&screen).into_iter().map(|p| (p.run.text, p.link)).collect();
+        assert_eq!(
+            parts,
+            [("see ".to_owned(), false), ("http://a.b".to_owned(), true), (" now".to_owned(), false)]
+        );
+        assert_eq!(state(&screen).as_deref(), Some("⏸ copy ⇧ 3"));
+        assert!(selected(&screen, 1) && !selected(&screen, 0));
+    }
 
     #[test]
     fn the_cube_and_the_grey_ramp() {

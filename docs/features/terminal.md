@@ -5,6 +5,38 @@ Status: built; the full emulator is the optional `ghostty` feature; see
 [design](../design/terminal.md). A shell or other program runs on a pseudoterminal and
 its screen is shown in a window.
 
+## Using it
+
+`M-x terminal` (or `C-x p s` in a project) starts your shell, `$SHELL`, in the directory
+file names are asked in, in a buffer of its own: `*terminal*`, `*terminal<2>*` and so on.
+The window and the terminal client both draw it; the window uses the editor's font.
+
+| Key | Does |
+|---|---|
+| anything | goes to the program |
+| `C-]` | the escape key: the next key is an editor key (`C-] M-x`, `C-] C-x o`) |
+| `C-] C-]` | sends `C-]` to the program |
+| `C-] [` | copy mode (below) |
+| `C-] 1`, `2`, `3` | answer the oldest question about a port: embedded browser, system browser, no |
+| `C-] k` | hang up the program |
+| `q` | once it has ended, closes the buffer |
+
+The wheel scrolls back through the scrollback (10,000 rows), unless the program asked
+for the mouse, which is then told of the wheel. Typing returns the view to the program.
+New output leaves a scrolled view on the text it shows. A click is sent to a program that
+asked for the mouse; otherwise a click on a web address (`http` or `https` text, drawn
+underlined) asks where to open it. Shift with the mouse is left to the terminal (the
+terminal client) or not used (the window).
+
+**Copy mode** keeps its own cursor row: `up`/`down` (`k`/`j`, `C-p`/`C-n`) move it and scroll
+at the edges, `PageUp`/`PageDown` a screen, `g`/`G` the ends, `SPC` or `v` mark a row, `w`
+(`y`, `M-w`, `RET`) copy the marked rows up to the cursor (or the cursor's row) to the kill
+ring and the clipboard and leave, `q` leaves. The view is drawn with a `⏸ copy` label at its
+top right and the marked rows highlighted.
+
+When the program ends, the window keeps its last screen, moved up a row, and says under
+it why (`... — q closes`). The tab is `❯` and the title the program set, else the buffer's name.
+
 ## Using it from Scheme
 
 ```scheme
@@ -30,7 +62,9 @@ when it ends, as for `start-process!`.
 | Helper that starts the program (`vyne __pty-exec`) | `vyne_server::terminal_helper`, called first in every binary's `main` |
 | Wire | `TextWindow::terminal` (`TermScreen`, `TermRun`), sent to clients that declare `terminal` |
 | Faces and colours both clients share | `vyne-client/src/term.rs` |
-| Drawing | `vyne-tui/src/draw.rs` (`Painter::terminal`) |
+| Drawing | `vyne-tui/src/draw.rs` (`Painter::terminal`), `vyne-gui/src/app/terminal.rs`; pieces, state label and ended line in `vyne-client/src/term.rs` |
+| Keys, copy mode, port answers | `vyne-core/src/editor/processes.rs` (`terminal_key`); copy, scroll, click and links in `vyne-server/src/terminals.rs` |
+| Tests with a real shell | `crates/vyne-server/tests/terminal.rs` (run it with and without `--features ghostty`) |
 
 ## What a program cannot do
 
@@ -46,7 +80,13 @@ from output. Pasted text has the end of a bracketed paste removed from it.
   every character in one cell; full screen programs need the Ghostty emulator:
   `eval "$(scripts/ghostty.sh env)"` after `scripts/ghostty.sh prepare` (once, needs Zig
   0.15.2 and the network), then `cargo build --features ghostty`.
-- Scrollback is kept on the server and its length is on the wire, but it is not yet
-  shown: copy mode is to show it as a read-only buffer.
+- Copy mode copies whole rows that are on view when `w` is pressed (a mark that has
+  scrolled out of view is held to the first or last row). It is not a buffer: search and
+  region commands are not there.
+- A click needs no modifier key to open a link, as the clients' clicks carry none.
+  A wide character takes one cell in the drawing of a link's underline.
+- Only text addresses are links: OSC 8 links are dropped.
+- The keyboard protocols a program asks for (Kitty's) are not spoken; the keys sent are
+  the classic ones.
 - Output is read at most every 16 ms and a program that prints faster waits at its full
   terminal.

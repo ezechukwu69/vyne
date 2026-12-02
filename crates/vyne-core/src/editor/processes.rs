@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::{Editor, Effect, SessionId};
+use super::{Asked, Editor, Effect, SessionId};
 use crate::BufferId;
 use crate::ansi::Printed;
 use crate::text::Text;
@@ -64,9 +64,35 @@ pub enum TerminalJob {
     Key { buffer: BufferId, key: crate::Key },
     /// Text for the program to read as it is, as a paste if it asked for pastes.
     Paste { buffer: BufferId, text: String },
+    /// Text an input method made, which the program reads as typed.
+    Type { buffer: BufferId, text: String },
     Resize { buffer: BufferId, cols: u16, rows: u16 },
     Signal { buffer: BufferId, name: String },
     Kill { buffer: BufferId },
+    /// Scroll the view of the terminal back (positive) or forward (negative) by rows,
+    /// or to either end with `isize::MAX` and `isize::MIN`.
+    Scroll { buffer: BufferId, rows: isize },
+    /// A move in copy mode.
+    Copy { buffer: BufferId, step: CopyStep },
+    /// A click at a place in the terminal: sent to the program if it asked for the
+    /// mouse, else it opens a link that is there.
+    Click { buffer: BufferId, col: u16, row: u16 },
+}
+
+/// What a key does in a terminal's copy mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyStep {
+    /// The copy cursor moves this many rows down (up if negative), scrolling the view
+    /// where it leaves it.
+    Move(isize),
+    Top,
+    Bottom,
+    /// Marks the row the copy cursor is on, or takes the mark off.
+    Mark,
+    /// Copies the marked rows up to the copy cursor, or the row it is on.
+    Yank,
+    /// Leaves copy mode, and the view returns to the live screen.
+    Leave,
 }
 
 /// The size a terminal has until its window says what fits.
@@ -122,6 +148,11 @@ pub(super) struct Running {
     told: Option<Vec<String>>,
     /// The size of the terminal it runs on, if it runs on one.
     pub(super) terminal: Option<(u16, u16)>,
+    /// Whether its keys move the view and copy, in place of going to the program.
+    pub(super) copying: bool,
+    /// The ports it was found listening on that the user has not answered for, the
+    /// oldest first.
+    pub(super) ports: std::collections::VecDeque<u16>,
 }
 
 /// A program a script asks to have run.
@@ -169,6 +200,8 @@ impl Editor {
             ended: false,
             told: None,
             terminal: program.terminal.then_some(TERMINAL_SIZE),
+            copying: false,
+            ports: std::collections::VecDeque::new(),
         };
         self.processes.insert(buffer, running);
         if program.terminal {
@@ -295,8 +328,11 @@ impl Editor {
             return;
         };
         running.ended = true;
+        // A terminal stays, ended, so that its last screen says how it ended.
         if running.then.is_empty() {
-            self.processes.remove(&buffer);
+            if running.terminal.is_none() {
+                self.processes.remove(&buffer);
+            }
         } else {
             let mut told = vec!["ended".to_owned(), open.name.clone()];
             told.extend(end.told());
@@ -409,8 +445,10 @@ impl Editor {
     }
 
     /// A key typed where a terminal is shown. Goes to the program at once, without
-    /// waiting for Scheme, unless it is the escape key or follows it, which the
-    /// keymaps are left to read. Returns whether it was taken.
+    /// waiting for Scheme, unless it is the escape key or follows it. The escape key
+    /// makes the next key an editor key, with a few of Vyne's own: the escape key again
+    /// sends it on, `[` starts copy mode, `1` to `3` answer the question of a port,
+    /// `k` ends the program. Returns whether it was taken.
     pub(super) fn terminal_key(
         &mut self,
         session: SessionId,
@@ -421,16 +459,167 @@ impl Editor {
             return false;
         };
         let buffer = state.window.buffer;
-        let live = self
-            .processes
-            .get(&buffer)
-            .is_some_and(|running| running.terminal.is_some() && !running.ended);
-        let escape = key.to_string() == TERMINAL_ESCAPE;
-        if !live || escape || !state.pending.is_empty() {
+        let Some(running) = self.processes.get(&buffer).filter(|r| r.terminal.is_some()) else {
+            return false;
+        };
+        let name = key.to_string();
+        if running.copying {
+            return self.copy_key(session, buffer, &name, effects);
+        }
+        if running.ended {
+            // The line under the last screen says q closes it.
+            if name == "q" && state.pending.is_empty() {
+                self.run(session, "kill-buffer", Asked::Nothing, effects);
+                return true;
+            }
+            return false;
+        }
+        let escape: crate::Key = TERMINAL_ESCAPE.parse().expect("the escape key is a key");
+        let state = self.sessions.get_mut(&session).expect("it was there");
+        if state.pending.as_slice() == [escape] {
+            state.pending.clear();
+            match name.as_str() {
+                TERMINAL_ESCAPE => effects.push(Effect::Terminal(TerminalJob::Key { buffer, key })),
+                "[" => {
+                    self.processes.get_mut(&buffer).expect("it runs").copying = true;
+                    effects.push(Effect::Terminal(TerminalJob::Copy { buffer, step: CopyStep::Move(0) }));
+                    let text = "Copy mode: up and down move, SPC marks, w copies, q leaves".to_owned();
+                    effects.push(Effect::Message { session, text });
+                }
+                "k" => effects.push(Effect::Terminal(TerminalJob::Kill { buffer })),
+                "1" | "2" | "3" => self.answer_port(session, buffer, &name, effects),
+                // Any other key is an editor key as usual.
+                _ => return false,
+            }
+            return true;
+        }
+        if key == escape && state.pending.is_empty() {
+            state.pending.push(key);
+            return true;
+        }
+        if !state.pending.is_empty() {
             return false;
         }
         effects.push(Effect::Terminal(TerminalJob::Key { buffer, key }));
         true
+    }
+
+    /// A key typed in a terminal's copy mode. Every key is taken, so that none reaches
+    /// the program.
+    fn copy_key(&mut self, session: SessionId, buffer: BufferId, name: &str, effects: &mut Vec<Effect>) -> bool {
+        let page = self.sessions.get(&session).map_or(10, |state| state.window.rows.max(2) as isize - 1);
+        let step = match name {
+            "<up>" | "k" | "C-p" => CopyStep::Move(-1),
+            "<down>" | "j" | "C-n" => CopyStep::Move(1),
+            "<prior>" | "M-v" | "C-b" => CopyStep::Move(-page),
+            "<next>" | "C-v" | "C-f" => CopyStep::Move(page),
+            "g" | "<home>" | "M-<" => CopyStep::Top,
+            "G" | "<end>" | "M->" => CopyStep::Bottom,
+            "SPC" | "C-SPC" | "v" => CopyStep::Mark,
+            "w" | "y" | "M-w" | "RET" => CopyStep::Yank,
+            "q" | "C-g" | TERMINAL_ESCAPE | "ESC" => CopyStep::Leave,
+            _ => return true,
+        };
+        effects.push(Effect::Terminal(TerminalJob::Copy { buffer, step }));
+        if matches!(step, CopyStep::Leave) {
+            self.processes.get_mut(&buffer).expect("it runs").copying = false;
+        }
+        true
+    }
+
+    /// The wheel over a window: scrolls the view of a terminal, if that is what it
+    /// shows. Returns whether it did.
+    pub(super) fn terminal_scroll(
+        &mut self,
+        session: SessionId,
+        window: Option<super::WindowId>,
+        lines: i64,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let mut buffer = None;
+        let mut seen = |editor: &mut Self| buffer = editor.sessions.get(&session).map(|state| state.window.buffer);
+        match window {
+            Some(id) => self.in_window(session, id, seen),
+            None => seen(self),
+        }
+        let Some(buffer) = buffer.filter(|buffer| self.is_terminal(*buffer)) else {
+            return false;
+        };
+        // The wheel down moves the text up, which is forward in time.
+        let rows = -(lines.clamp(-1000, 1000) as isize);
+        let mut step = |rows| effects.push(Effect::Terminal(TerminalJob::Scroll { buffer, rows }));
+        match self.processes.get(&buffer).is_some_and(|running| running.copying) {
+            true => effects.push(Effect::Terminal(TerminalJob::Copy { buffer, step: CopyStep::Move(-rows) })),
+            false => step(rows),
+        }
+        true
+    }
+
+    /// A click in the window with the focus, at a row and column of cells.
+    pub(super) fn terminal_click(
+        &mut self,
+        session: SessionId,
+        row: u64,
+        col: u64,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        let Some(buffer) = self.sessions.get(&session).map(|state| state.window.buffer) else {
+            return false;
+        };
+        if !self.is_terminal(buffer) {
+            return false;
+        }
+        let (col, row) = (col.min(1000) as u16, row.min(1000) as u16);
+        effects.push(Effect::Terminal(TerminalJob::Click { buffer, col, row }));
+        true
+    }
+
+    /// The user answered the oldest question about a port a program listens on.
+    fn answer_port(&mut self, session: SessionId, buffer: BufferId, answer: &str, effects: &mut Vec<Effect>) {
+        let Some(port) = self.processes.get_mut(&buffer).and_then(|running| running.ports.pop_front()) else {
+            effects.push(Effect::Message { session, text: "No port is waiting for an answer".to_owned() });
+            return;
+        };
+        let command = match answer {
+            "1" => "terminal-port-embedded",
+            "2" => "terminal-port-external",
+            _ => return,
+        };
+        self.run(session, command, Asked::About(&[port.to_string()]), effects);
+    }
+
+    /// What copy mode copied: it is kept and put on the clipboard of the sessions that
+    /// show the terminal, and copy mode ends.
+    pub(super) fn terminal_copied(&mut self, buffer: BufferId, text: String, effects: &mut Vec<Effect>) {
+        if let Some(running) = self.processes.get_mut(&buffer) {
+            running.copying = false;
+        }
+        let sessions: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| state.window.buffer == buffer)
+            .map(|(&id, _)| id)
+            .collect();
+        for session in sessions {
+            if let Some(state) = self.sessions.get_mut(&session) {
+                state.kills.push(vec![text.clone()], crate::Join::New);
+            }
+            effects.push(Effect::SetClipboard { session, text: text.clone() });
+            effects.push(Effect::Message { session, text: "Copied".to_owned() });
+        }
+    }
+
+    /// A link was clicked in a terminal: asks where to open it.
+    pub(super) fn terminal_link(&mut self, buffer: BufferId, url: String, effects: &mut Vec<Effect>) {
+        let sessions: Vec<SessionId> = self
+            .sessions
+            .iter()
+            .filter(|(_, state)| state.window.buffer == buffer)
+            .map(|(&id, _)| id)
+            .collect();
+        for session in sessions {
+            self.run(session, "terminal-open-link", Asked::About(std::slice::from_ref(&url)), effects);
+        }
     }
 
     /// Tells each terminal the size of the window that shows it, when that changed.
@@ -461,6 +650,9 @@ impl Editor {
             return;
         };
         let name = open.name.clone();
+        if let Some(running) = self.processes.get_mut(&buffer) {
+            running.ports.push_back(port);
+        }
         let sessions: Vec<SessionId> = self
             .sessions
             .iter()

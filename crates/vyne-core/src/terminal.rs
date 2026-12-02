@@ -107,6 +107,8 @@ pub struct Screen {
     saved_main: Option<(Vec<Vec<Cell>>, usize, usize)>,
     /// The scrollback an emulator that holds it itself has, if it says.
     history_rows: Option<usize>,
+    /// How many rows back the view is scrolled; 0 is the live screen.
+    offset: usize,
 }
 
 impl Screen {
@@ -128,13 +130,42 @@ impl Screen {
             revision: 0,
             saved_main: None,
             history_rows: None,
+            offset: 0,
         }
     }
 
-    /// The row on the screen, counting from the top.
+    /// The row on view, counting from the top: of the scrollback where the view is
+    /// scrolled back into it.
     #[must_use]
     pub fn row(&self, row: usize) -> &[Cell] {
+        if self.offset > 0 && !self.scrollback.is_empty() {
+            let at = (self.scrollback.len() + row).saturating_sub(self.offset);
+            return match at.checked_sub(self.scrollback.len()) {
+                None => &self.scrollback[at],
+                Some(live) => &self.grid[live],
+            };
+        }
         &self.grid[row]
+    }
+
+    /// How many rows back the view is scrolled.
+    #[must_use]
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// Scrolls the view back (positive) or forward (negative) by rows, held to the
+    /// scrollback there is. An emulator that keeps its own sets [`Self::set_offset`].
+    pub fn scroll_view(&mut self, rows: isize) {
+        let most = self.scrollback.len() as isize;
+        let to = (self.offset as isize).saturating_add(rows).clamp(0, most);
+        self.offset = to as usize;
+        self.revision += 1;
+    }
+
+    /// Takes the offset of a view an emulator has scrolled itself.
+    pub fn set_offset(&mut self, rows: usize) {
+        self.offset = rows;
     }
 
     #[must_use]
@@ -163,10 +194,16 @@ impl Screen {
     /// is large and which a view does not carry.
     #[must_use]
     pub fn without_history(&self) -> Self {
+        let grid = (0..self.rows).map(|row| self.row(row).to_vec()).collect();
         Self {
+            grid,
+            cols: self.cols,
+            rows: self.rows,
             scrollback: VecDeque::new(),
+            scrollback_limit: self.scrollback_limit,
+            title: self.title.clone(),
             saved_main: None,
-            ..self.clone()
+            ..*self
         }
     }
 
@@ -186,7 +223,7 @@ impl Screen {
     /// The screen's rows as text, for tests and for a script that reads it.
     #[must_use]
     pub fn text(&self) -> Vec<String> {
-        self.grid.iter().map(|row| Self::text_of(row)).collect()
+        (0..self.rows).map(|row| Self::text_of(self.row(row))).collect()
     }
 
     pub fn set_scrollback_limit(&mut self, limit: usize) {
@@ -242,6 +279,10 @@ impl Screen {
         let top = self.grid.remove(0);
         if !self.modes.alternate {
             self.push_scrollback(top);
+            // A view scrolled back stays on the text it shows.
+            if self.offset > 0 {
+                self.offset = (self.offset + 1).min(self.scrollback.len());
+            }
         }
         self.grid.push(vec![Cell::BLANK; self.cols]);
     }
@@ -285,6 +326,9 @@ pub trait Emulator {
     fn screen(&self) -> &Screen;
     /// Makes the screen this size, keeping what fits.
     fn resize(&mut self, cols: usize, rows: usize);
+    /// Scrolls the view back (positive) or forward (negative) by rows, `isize::MAX`
+    /// and `isize::MIN` going to either end.
+    fn scroll(&mut self, rows: isize);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -624,6 +668,10 @@ impl Emulator for Basic {
     fn resize(&mut self, cols: usize, rows: usize) {
         self.screen.resize(cols, rows);
     }
+
+    fn scroll(&mut self, rows: isize) {
+        self.screen.scroll_view(rows);
+    }
 }
 
 /// The bytes a key sends a program, or none for a key a terminal has no byte for.
@@ -737,6 +785,26 @@ mod tests {
         assert_eq!(screen.text(), ["c", "d", "e"]);
         assert_eq!(screen.scrollback_len(), 2);
         assert_eq!(Screen::text_of(screen.scrolled(0).unwrap()), "0123456789");
+    }
+
+    #[test]
+    fn the_view_scrolls_back_into_history_and_stays_on_its_text() {
+        let (mut emulator, _) = run(b"a\r\nb\r\nc\r\nd\r\ne");
+        assert_eq!(emulator.screen().text(), ["c", "d", "e"]);
+        emulator.scroll(2);
+        assert_eq!(emulator.screen().offset(), 2);
+        assert_eq!(emulator.screen().text(), ["a", "b", "c"]);
+        // What is sent to the client has no history, only the view.
+        let sent = emulator.screen().without_history();
+        assert_eq!((sent.text(), sent.offset()), (vec!["a".into(), "b".into(), "c".into()], 2));
+        // Output scrolls the live screen, and the view stays on what it showed.
+        let mut reply = Vec::new();
+        emulator.feed(b"\r\nf", &mut reply);
+        assert_eq!(emulator.screen().text(), ["a", "b", "c"]);
+        emulator.scroll(isize::MIN);
+        assert_eq!(emulator.screen().text(), ["d", "e", "f"]);
+        emulator.scroll(isize::MAX);
+        assert_eq!(emulator.screen().text()[0], "a");
     }
 
     #[test]
