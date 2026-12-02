@@ -16,6 +16,28 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | Command | Keys | What it does |
 |---|---|---|
 | `self-insert-command` |  | Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection. |
+| `agent-accept-all` | `A` | Accept every hunk of the edit the agent waits on. |
+| `agent-always` | `a` | Allow the command the agent waits on for the rest of this session. |
+| `agent-close` |  | Close the agent panel. The agent keeps running; open the panel again from the sessions. |
+| `agent-full-output` | `d` | Show the whole output of the agent's tool calls, or only the first lines. |
+| `agent-mode` |  | Show this buffer as an agent surface. |
+| `agent-model` | `C-c m` | Choose the model of the agent, among those it offers. |
+| `agent-model-chosen` |  | Set the model the user chose. |
+| `agent-no` | `n` | Reject the hunk the agent waits on, or deny the command it waits on. |
+| `agent-panel` | `C-c a a` | Show the panel of the agent you were last working with, or the sessions if there is none. |
+| `agent-reject-all` | `R` | Reject every hunk of the edit the agent waits on. |
+| `agent-send` |  | Send what is typed in the panel's message field to the agent. |
+| `agent-session-close` | `x` | Forget the ended agent session of the row the cursor is on. |
+| `agent-session-open` |  | Open the panel of the agent session of the row the cursor is on. |
+| `agent-session-stop` | `k` | Ask whether to end the agent session of the row the cursor is on. |
+| `agent-session-stopped` |  | End the agent session that agent-session-stop asked about, if the answer was yes. |
+| `agent-sessions` | `C-c j` | Show every agent session, what each is doing and which wait for you. |
+| `agent-start` | `C-c a s`, `s` | Start an agent: pick which, in which project, and what to ask it first. |
+| `agent-started` |  | Show the agent that was started, or say why it did not start. |
+| `agent-stop` | `C-c C-k` | Interrupt what the agent is doing, or end its session. Asks first. |
+| `agent-stopped` |  | Do what the answer to the question of agent-stop was. |
+| `agent-wrote` |  | Tell the agent that an edit it was allowed to make has been made in the buffer of its file, or write the file itself when no buffer holds it. |
+| `agent-yes` | `y` | Accept the hunk the agent waits on, or allow the command it waits on once. |
 | `newline` |  | Break the line at every cursor. |
 | `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |

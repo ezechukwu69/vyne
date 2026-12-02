@@ -6821,6 +6821,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyne-acp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "vyne-cli"
 version = "0.1.0"
 dependencies = [
@@ -6891,6 +6898,7 @@ dependencies = [
  "rustix",
  "steel-core",
  "steel-parser",
+ "vyne-acp",
  "vyne-core",
  "vyne-syntax",
 ]

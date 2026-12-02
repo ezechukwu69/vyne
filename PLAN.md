@@ -403,7 +403,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
 | M1 known limit: one soak test hung once, unexplained | A, flagged: may hide a hang | S to find out | M1 | `vyne-script` | Not looked into |
-| M41 ACP agent add-on, ACP v1 and v2, and the `VyneAcpAgent` interface | A and B, new | L | M7, M22 | new crate, `vyne-script` | Not started; only an idea in SCRATCH.md |
+| M41 ACP agent add-on, ACP v1 and v2, and the `VyneAcpAgent` interface | A and B, new | L | M7, M22 | `crates/vyne-acp`, `vyne-script` | Built and tested with a fake agent; not seen in a window, not run against a real agent |
 
 **Step 4: Board 6 onwards**, in this order: M42 (waits for M41), M43, M44, M45, M46, M47,
 M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
@@ -2497,10 +2497,11 @@ needs its interface. Depends on M7 and M22.
 
 **Risk:** an agent's output is untrusted, and an agent can edit files.
 
-- [ ] An ACP client over the process API: start an agent, send requests, receive
-      structured answers, cancel, through the ACP Rust SDK (allowed by the owner on
-      2026-12-02) (L)
-- [ ] **ACP v1 and v2** (asked for by the owner on 2026-12-02), chosen per connection at
+- [x] An ACP client over the process API: start an agent, send requests, receive
+      structured answers, cancel (L). **Deviation:** built on a thin JSON-RPC layer, not
+      the ACP Rust SDK: v2 is behind the SDK's `unstable_protocol_v2` feature and changes
+      between alphas, and each version has its own handlers anyway (`crates/vyne-acp`)
+- [x] **ACP v1 and v2** (asked for by the owner on 2026-12-02), chosen per connection at
       `initialize`: Vyne asks for version 2; the agent answers with the highest version it
       speaks at or below that; an answer of 1 is accepted and served by the v1 handlers;
       error -32022 (unsupported version) is shown to the user with the versions both
@@ -2508,22 +2509,33 @@ needs its interface. Depends on M7 and M22.
       between them. While v2 is a Preview of the protocol, asking for it is a setting per
       agent, on in this plan (chosen; the owner can change it). Checked against the spec
       on 2026-12-02: see [ACP versions](docs/vyne-integration.md#acp-versions) (M)
-- [ ] The differences served on each version: turn end from the `session/prompt` answer
+- [x] The differences served on each version: turn end from the `session/prompt` answer
       (v1) or an idle `state_update` (v2); `session/load` (v1) or `session/resume` (v2);
       modes (v1) or config options (v2); `authenticate` (v1) or `auth/login` and
       `auth/logout` (v2); `tool_call/cancel` and `terminal/cancel` (v2) (M)
-- [ ] Files and terminals: on v1 Vyne serves `fs/*` (an agent reads unsaved buffers) and
+- [x] Files and terminals: on v1 Vyne serves `fs/*` (an agent reads unsaved buffers) and
       `terminal/*` (commands run in M22 terminals); v2 removed both, so the agent owns its
       files and terminals, Vyne shows its terminal output read-only from
       `terminal_update`, and reloads files it changed. On v2, review before a write comes
-      only from the agent asking permission, which the [agent screens'](docs/design/board.md)
-      "nothing is written until you accept" must say (M)
-- [ ] Table-driven tests of the negotiation against fake agents that speak v1 only, v2
+      only from the agent asking permission, which the panel says (M). **Not as planned:**
+      v1 commands run as children of the server, not in M22 terminals; v2 terminal output
+      is shown from `terminal_update`; reloading files an agent changed itself (v2) is not built
+- [x] Table-driven tests of the negotiation against fake agents that speak v1 only, v2
       only and both, as decision 6 keeps for protocol state (S)
-- [ ] `VyneAcpAgent` implemented, as [the contract](docs/vyne-integration.md#vyneacpagent)
+- [x] `VyneAcpAgent` implemented, as [the contract](docs/vyne-integration.md#vyneacpagent)
       says (S)
 - [ ] The agent's edits are attributed and undoable as a unit, through per-author undo
-      (M)
+      (M). **Half done:** accepted writes go into the buffer as the agent's own change, one
+      group per turn (`ProjectAction::AgentWrite`, tested); the user's `undo` leaves an
+      agent's change alone and there is no command yet to undo an agent's turn
+
+- [x] The agent panel, approvals per hunk (v1) and per whole edit (v2) and per command, the
+      live plan, the picker and the sessions overview, in Scheme on the M20/M28 surface
+      framework (`agent.scm`, `acp.rs`), after the designs on the Agents page (L)
+- [ ] Not built from those designs: `@` mentions, plan pause and edit, a fold per step, the
+      mode-line "agents need you" item (the panel polls once a second while shown), a
+      session picker for resume, and terminal agents, worktrees and card links (M46)
+- [ ] Seen in a real window and a real terminal, and run against a real agent (S)
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.

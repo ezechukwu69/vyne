@@ -3,6 +3,7 @@
 //! [`Runtime`] runs the commands the editor's core asks for, giving them the helpers
 //! listed by [`Runtime::documentation`]. See `docs/features/scheme-runtime.md`.
 
+mod acp;
 mod context;
 mod directories;
 mod documentation;

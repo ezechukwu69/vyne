@@ -204,6 +204,10 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "The kill ring is empty",
             // The examples run where none may have been set.
             "No bookmarks",
+            // The agent commands, run where no agent panel or session is open.
+            "No agent panel is open",
+            "No session is chosen",
+            "This agent offers no choice of model",
             // A list of bookmarks run where there are none.
             "No bookmark on this line",
             "No bookmarks are flagged",

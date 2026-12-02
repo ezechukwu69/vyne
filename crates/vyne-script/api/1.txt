@@ -1,5 +1,27 @@
 # What version 1 of Vyne's Scheme interface keeps. Names are only added.
 # See docs/decisions/0012-api-stability.md.
+command agent-accept-all
+command agent-always
+command agent-close
+command agent-full-output
+command agent-mode
+command agent-model
+command agent-model-chosen
+command agent-no
+command agent-panel
+command agent-reject-all
+command agent-send
+command agent-session-close
+command agent-session-open
+command agent-session-stop
+command agent-session-stopped
+command agent-sessions
+command agent-start
+command agent-started
+command agent-stop
+command agent-stopped
+command agent-wrote
+command agent-yes
 command answer-language-server
 command apply-server-changes
 command apropos
@@ -22,6 +44,9 @@ command bookmark-list-rename
 command bookmark-list-unflag
 command bookmark-rename
 command bookmark-set
+command browse-url
+command browse-url-open
+command browser-navigated
 command c++-mode
 command c-mode
 command capitalize-word
@@ -360,6 +385,7 @@ command flutter-hot-reload
 command flutter-hot-restart
 command fold-all
 command follow-document-link
+command follow-link
 command forget-history
 command format-buffer
 command forward-char
@@ -440,6 +466,7 @@ command move-end-of-line
 command negative-argument
 command newline
 command newline-and-indent
+command newline-or-open-link
 command next-buffer
 command next-change
 command next-class
@@ -451,6 +478,8 @@ command next-function
 command next-line
 command next-popup
 command next-syntax-capture
+command open-link
+command open-link-run
 command other-window
 command package-continue
 command package-disable
@@ -486,6 +515,7 @@ command process-monitor-stopped
 command project-dired
 command project-find-dir
 command project-find-file
+command project-find-regexp
 command project-forget-project
 command project-kill-buffers
 command project-reload-settings
@@ -508,13 +538,21 @@ command project-results-replace-in
 command project-results-undo
 command project-results-undone
 command project-results-widen
+command project-run-command
 command project-search
 command project-search-export
 command project-search-open
 command project-search-preview
+command project-shell
 command project-switch-buffer
 command project-switch-project
+command project-vc-dir
 command python-mode
+command query-replace
+command query-replace-begin
+command query-replace-key
+command query-replace-pattern
+command query-replace-regexp
 command quit-window
 command recenter-top-bottom
 command recompile
@@ -566,6 +604,10 @@ command tab-move-right
 command tab-move-to-other-window
 command tab-next
 command tab-previous
+command terminal
+command terminal-open-link
+command terminal-port-embedded
+command terminal-port-external
 command text-mode
 command text-scale-decrease
 command text-scale-increase
@@ -693,9 +735,31 @@ face warning
 function (accept-any-input! cx)
 function (accept-candidate! cx)
 function (accept-input! cx)
+function (acp-agents)
+function (acp-answer! session ask answer)
+function (acp-cancel! session)
+function (acp-cancel-tool! session tool)
+function (acp-decide! session ask file hunk accept)
+function (acp-define-agent! name command args v2)
+function (acp-login! session method)
+function (acp-logout! session)
+function (acp-overlay! session buffers)
+function (acp-prompt! session text attachments)
+function (acp-resume! session saved)
+function (acp-revision session)
+function (acp-sessions)
+function (acp-set-config! session option value)
+function (acp-set-v2! name v2)
+function (acp-snapshot session)
+function (acp-start! name folder)
+function (acp-stop! session)
+function (acp-take-writes! session)
+function (acp-write-to-disk! session write)
+function (acp-wrote! session write why)
 function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
 function (add-project-finder! name procedure)
+function (agent-write! cx agent group path text command)
 function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
 function (ask-language-server! cx question command)
@@ -705,6 +769,8 @@ function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
 function (bookmarks . list)
+function (browse! cx address)
+function (browser options)
 function (buffer-directory cx)
 function (buffer-file cx id)
 function (buffer-id cx name)
@@ -834,6 +900,7 @@ function (grammar-source! name from . revision-and-subdirectory)
 function (history-order cx)
 function (hook-data cx)
 function (ignored-entries number)
+function (image options)
 function (inhibit-read-only! cx)
 function (join-undo! cx on)
 function (jump-to-bookmark! cx name . list)
@@ -856,6 +923,7 @@ function (line-at cx position)
 function (line-count cx)
 function (line-end cx line)
 function (line-start cx line)
+function (link-at cx)
 function (list-directory path)
 function (listing-entries number)
 function (listing-entry number index)
@@ -884,7 +952,10 @@ function (new-workspace! cx name directory)
 function (next-grapheme cx position)
 function (next-popup! cx)
 function (next-word cx position)
+function (open-external! cx address)
 function (open-file! cx path)
+function (open-link! cx address)
+function (open-projects cx)
 function (other-window! cx count)
 function (override-language-server-settings! name settings)
 function (plain-prefix-argument? cx)
@@ -904,6 +975,11 @@ function (process-stop! pid force)
 function (process-stop-warning pid)
 function (process-totals)
 function (project-buffers cx root)
+function (project-data root name)
+function (project-data-keys root)
+function (project-data-remove! root name)
+function (project-data-set! root name text)
+function (project-directory cx)
 function (project-lines-apply! cx id changes command)
 function (project-name root)
 function (project-replace-apply! cx id command)
@@ -913,16 +989,22 @@ function (project-replace-undo! cx id command)
 function (project-root path)
 function (project-search! cx id root text options command)
 function (project-search-end! cx id)
+function (project-state root name)
+function (project-state-remove! root name)
+function (project-state-set! root name value)
 function (prompt! cx label command candidates)
 function (prompt-answer cx)
 function (prompt-candidates cx)
 function (prompt-command cx)
 function (prompt-file! cx label command initial)
 function (prompt-for-file? cx)
+function (prompt-history name)
+function (prompt-history-add! cx name text)
 function (prompt-selected cx)
 function (prompt-text! cx label command initial)
 function (prompt-with-data! cx label command candidates data)
 function (push-mark! cx positions)
+function (query-replace-matches text pattern replacement from to regexp every)
 function (quit-window! cx)
 function (read-buffer label)
 function (read-choice label choices)
@@ -1012,8 +1094,8 @@ function (spacer size)
 function (split-window! cx side)
 function (start-process! cx buffer command directory then follow)
 function (start-process-with-input! cx buffer command directory then follow)
-function (start-terminal! cx buffer command directory then)
 function (start-task! cx name command procedure)
+function (start-terminal! cx buffer command directory then)
 function (step-workspace! cx by)
 function (switch-workspace! cx name)
 function (syntax-capture-names cx)
@@ -1116,6 +1198,7 @@ hook status-hook
 hook text-changed-hook
 hook universal-argument-exit-hook
 hook universal-argument-hook
+mode agent-mode major
 mode bookmark-list-mode major
 mode c++-mode major
 mode c-mode major
