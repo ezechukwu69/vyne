@@ -8,6 +8,8 @@ mod dap;
 mod files;
 #[cfg(feature = "ghostty")]
 mod ghostty;
+#[cfg(feature = "board")]
+mod host;
 mod history;
 mod launch;
 mod lsp;

@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 
 mod acp;
 mod card;
+mod deliverable;
 mod model;
 mod orchestrator;
 mod remote;
+mod rules;
 mod terminal;
 mod worktree;
 
@@ -16,8 +18,13 @@ pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
 };
+pub use deliverable::{Deliverable, DeliverableError, slug_of};
 pub use orchestrator::*;
 pub use remote::{Auth, Remote};
+pub use rules::{
+    Entry, Fleet, Live, Resolution, Resolved, Rule, RuleError, RuleStatus, Scope, Subject,
+    first_match, glob_match, resolve,
+};
 pub use terminal::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
 };

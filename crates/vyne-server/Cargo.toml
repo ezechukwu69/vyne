@@ -18,6 +18,8 @@ vyne-script = { path = "../vyne-script" }
 board-core = { path = "../board-core", optional = true }
 board-ipc = { path = "../board-ipc", optional = true }
 board-sync = { path = "../board-sync", optional = true }
+board-orchestrator = { path = "../board-orchestrator", optional = true }
+vyne-acp = { path = "../vyne-acp", optional = true }
 
 # Ghostty's terminal emulator, built by Zig: see docs/decisions/0030-embedded-terminal.md
 # and scripts/ghostty.sh. Off by default; the built-in emulator is used without it.
@@ -25,7 +27,17 @@ libghostty-vt = { version = "=0.2.2", default-features = false, optional = true 
 
 [features]
 ghostty = ["dep:libghostty-vt"]
-board = ["dep:board-core", "dep:board-ipc", "dep:board-sync"]
+board = [
+    "dep:board-core",
+    "dep:board-ipc",
+    "dep:board-sync",
+    "dep:board-orchestrator",
+    "dep:vyne-acp",
+]
+
+# The host's tests run a real engine in memory.
+[dev-dependencies]
+board-store = { path = "../board-store" }
 
 [lints]
 workspace = true

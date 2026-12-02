@@ -2445,9 +2445,12 @@ application menu, and a `vyne://` link opens a card.
       is `P` on every screen, Needs You is the header and the Workflow's `?` column, and the
       window is Open Board; Quit stays the tray's, since quitting the server from a window
       would end every agent's session
-- [ ] Settings: keep syncing in background and start at login (S). The engine keeps the
-      two settings (`board.settings`, `board.set_setting`) and the Settings screen toggles them;
-      nothing reads them yet, so they are kept and not acted on
+- [x] Settings: keep syncing in background and start at login (S). The engine keeps the
+      two settings (`board.settings`, `board.set_setting`) and the Settings screen toggles them.
+      M43 acts on them in `vyne-server` (`host.rs`): `start_at_login` writes a macOS
+      LaunchAgent plist in `~/Library/LaunchAgents` when it is turned on and removes it when
+      off (never at any other time); `keep_background` is read once as the server starts, so
+      a change is for the next start
 - [x] An end-to-end test with a fake agent (S)
 
 Built on branch `claude/m37-board-engine` ([how it is wired](docs/board/wiring.md#the-engine-m37)).
@@ -2489,12 +2492,15 @@ design canvas (Agents page, Vyne Board row), for the owner to see before buildin
       focus is in them. The window asks `board.changes` once a second (a push subscription
       would need a channel in `board-ipc`) and refetches when something changed, and on
       every fifth poll
-- [ ] The Deliverables screen: create and edit deliverables and their acceptance criteria (M)
-- [ ] Everything driven by the keyboard (asked for by the owner on 2026-12-02): move between
+- [x] The Deliverables screen: create and edit deliverables and their acceptance criteria (M).
+      M43 added what the engine lacked: `board.deliverables`, `board.set_deliverable` and
+      `board.remove_deliverable` (migration 6 keeps them). The screen has the tabs
+      Deliverables, Plans (M42) and Import (M40)
+- [x] Everything driven by the keyboard (asked for by the owner on 2026-12-02): move between
       lanes, columns and cards, open and close the panel, answer, retry, reassign, turn into a
       rule and cancel by keys, with focus always visible; mouse optional (M). Done for every
-      screen built, with the keys drawn as keycaps in the sidebar; "turn into a rule" waits
-      for the Rules screen (M43), and the window handles no pointer at all
+      screen, with the keys drawn as keycaps in the sidebar; the window handles no pointer at
+      all, so there is no dragging: rules are reordered with `J` and `K`
 - [x] The detail panel: steps, answer box, and retry, reassign and cancel (M). `board.cancel`
       is new: it fails a card whoever holds it, and it can be retried. Not built: "Why this
       agent?", the plan editor and diffs, since the engine keeps no assignment reasons yet
@@ -2524,16 +2530,16 @@ user as a notification that opens the card, and all of it is done without a poin
 - [x] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
       diffing (M). The engine side too (`board-sync`: `board.import_*` commands to scan in
       the background, list, accept, edit, merge, split, reject, bulk accept and auto-accept)
-- [ ] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
-      a threshold, each by a key (M). **Left open:** it is GPUI, in `board-ui`, which M39
-      is building; the engine commands it needs are done (see `docs/board/wiring.md`)
+- [x] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
+      a threshold, each by a key (M). The Import tab of the Deliverables screen: candidates
+      grouped, with their sources and confidence, `SPC` marks, `a x e m S` act, `A` takes a
+      second press, `+` and `-` move the threshold, `s` scans
 - [x] Read-only by default; write-back is opt-in and only as a commit in a worktree (S).
       `board.import_write_back` ticks the roadmap items of completed imported cards, on a new
       branch in a new worktree, local projects only; it is a command, not run by
       `complete_card`, and "suggest removing a resolved TODO" is not built
-- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S).
-      **Left open:** the UI is M39's. The settings exist (`board.import_settings`,
-      `board.set_import_settings`)
+- [x] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S).
+      Rows of the Settings screen, with write-back
 - [x] Fixture repositories in `tests/fixtures/import/` (S): `crates/board-import/tests/fixtures/import/project`,
       with its Git history, branches and worktree built in the tests by `git init`
 
@@ -2599,9 +2605,9 @@ external agent open.
 
 - [x] Plan, assign and approve, with reasons, confidence and alternatives (L). The engine
       side: `submit_plan`, `assign`, `propose_rule` and `board.approve_plan`
-- [ ] The plan-approval screen (S). Board UI, M39's (`board-ui` is not touched here):
-      `board.plans`, `board.approve_plan` (all items or some) and `board.reject_plan` are
-      what it calls, and `board.card` carries the assignment for "Why this agent?"
+- [x] The plan-approval screen (S). The Plans tab of the Deliverables screen: `SPC` picks
+      items, `a` approves them (all if none are picked), `r` rejects after asking; the card
+      panel shows "Why this agent?" from `board.card`
 - [x] Capability catalogue (M), with outcome stats
 - [x] Grouping and classifying import candidates (M), the scanners' heuristic grouping kept
       as the fallback
@@ -2609,9 +2615,9 @@ external agent open.
       cost log and the budget checks
 - [x] Works over ACP v1 and v2 alike: M41's client hides the version, so the backend sees
       only the `VyneAcpAgent` contract (S). Tested over both with the fake agent
-- [ ] Orchestrator settings in the UI: backend, model, thresholds and budget (S). The
-      engine side is done (`board.orchestrator_settings`, `board.set_orchestrator_settings`);
-      the screen is the Board UI's (M39)
+- [x] Orchestrator settings in the UI: backend, model, thresholds and budget (S). Rows of the
+      Settings screen, and an on/off row: `enabled` is new in M43 and is off until the user
+      turns it on (M42 had no switch)
 
 Built on branch `claude/m42-orchestrator` ([how it is wired](docs/board/wiring.md#orchestrator-m42)).
 Not built: the `AgentSession` and `DirectApi` backends (M42 does not list them; the settings
@@ -2622,10 +2628,15 @@ name them and they are refused), and the host that runs the orchestrator inside 
 
 **Bucket B, step 4.** Spec milestone 7. Depends on M39 and M42.
 
-- [ ] The resolver as a pure function, with table-driven tests (M)
-- [ ] The Rules screen, and Waiting for agent; rules reordered by keys as well as by
-      dragging (M)
-- [ ] Rules co-authored and suggested by the orchestrator (M)
+- [x] The resolver as a pure function, with table-driven tests (M): `board_core::resolve`.
+      The engine applies it before the orchestrator, and a card whose rule names an agent
+      with no live session waits (`WaitingForAgent`) and is given when one appears
+- [x] The Rules screen, and Waiting for agent; rules reordered by keys as well as by
+      dragging (M). Tabs Active, Suggested and Rejected, a form, a preview, coverage, JSON
+      export and import (`.vyne/board-rules.json`), and "Turn into rule" (`u` on a card).
+      Reordering is by keys (`J` `K`); dragging is not built, as the window has no pointer
+- [x] Rules co-authored and suggested by the orchestrator (M): `propose_rule` stores a
+      Suggested rule, and only the user's key accepts or rejects it
 
 ### M44 — Board 8: knowledge store
 
@@ -2650,6 +2661,8 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
       (the "diffs in the panel" item M39 left open)
 
 Built on branch `claude/m45-worktrees` ([how it is wired](docs/board/wiring.md#worktrees-build-and-test-m45)).
+M43 built the Deliverables screen and the card's deliverable (`board.set_deliverable`).
+Still not built: the commit watcher on an engine thread.
 Seen: nothing on screen; the panel's Changes section was compiled and its data parsed in a
 test. Not built: the Deliverables screen (M39), so a card gets its deliverable only from
 `board.add_card`; removing a worktree when a deliverable ends; a Plan card's approval making

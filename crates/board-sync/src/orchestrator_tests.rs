@@ -275,6 +275,7 @@ fn a_rejected_plan_makes_no_cards_and_too_many_waiting_plans_are_refused() {
 #[test]
 fn a_sure_assignment_assigns_and_an_unsure_one_goes_to_needs_you() {
     let rig = Rig::new();
+    rig.session("claude-code");
     let sure = rig.card();
     let unsure = rig.card();
     // The default threshold is 70.
@@ -385,7 +386,8 @@ fn settings_round_trip_and_bad_ones_are_refused() {
         assert!(why.contains(wrong), "{why}");
     }
     let set = json!({
-        "backend": "vyne_acp", "agent": "main", "model": "m1", "confidence_threshold": 50,
+        "enabled": true, "backend": "vyne_acp", "agent": "main", "model": "m1",
+        "confidence_threshold": 50,
         "timeout_secs": 30, "budget": { "max_calls_per_day": 5, "max_cost_micros_per_day": 0 },
         "strengths": { "claude-code": ["rust", "tests"] },
     });

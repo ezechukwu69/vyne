@@ -171,6 +171,20 @@ CREATE TABLE orchestrator_calls (
 );
 ",
     "ALTER TABLE cards ADD COLUMN deliverable TEXT;",
+    // Rules have an order (M43), and deliverables are kept (M39). A rule's `project` is `*`
+    // for the user's global rules.
+    "
+ALTER TABLE rules ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+UPDATE rules SET position = id;
+CREATE TABLE deliverables (
+    project TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL,
+    PRIMARY KEY (project, slug)
+);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -196,6 +210,18 @@ pub struct RuleRow {
     pub status: String,
     pub data: String,
     pub at_ms: u64,
+    /// The user's order, within a project and a status.
+    pub position: i64,
+}
+
+/// A deliverable. `data` is the `board_core::Deliverable` as JSON.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeliverableRow {
+    pub project: ProjectId,
+    pub slug: String,
+    pub data: String,
+    pub created_ms: u64,
+    pub updated_ms: u64,
 }
 
 /// One call to the orchestrator's backend, with what it cost.
@@ -659,8 +685,8 @@ impl Reader<'_> {
     /// A project's rules of one status (all if `None`), the latest first.
     pub fn rules(&self, project: &ProjectId, status: Option<&str>) -> Result<Vec<RuleRow>> {
         let mut statement = self.0.prepare(
-            "SELECT id, project, author, status, data, at_ms FROM rules \
-             WHERE project = ?1 AND (?2 IS NULL OR status = ?2) ORDER BY id DESC",
+            "SELECT id, project, author, status, data, at_ms, position FROM rules \
+             WHERE project = ?1 AND (?2 IS NULL OR status = ?2) ORDER BY position, id",
         )?;
         let found = statement.query_map(params![project.0, status], |row| {
             Ok(RuleRow {
@@ -670,6 +696,44 @@ impl Reader<'_> {
                 status: row.get(3)?,
                 data: row.get(4)?,
                 at_ms: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+                position: row.get(6)?,
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn rule(&self, id: i64) -> Result<Option<RuleRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, project, author, status, data, at_ms, position FROM rules WHERE id = ?1",
+        )?;
+        Ok(statement
+            .query_row([id], |row| {
+                Ok(RuleRow {
+                    id: row.get(0)?,
+                    project: ProjectId(row.get(1)?),
+                    author: row.get(2)?,
+                    status: row.get(3)?,
+                    data: row.get(4)?,
+                    at_ms: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+                    position: row.get(6)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// A project's deliverables, the latest first.
+    pub fn deliverables(&self, project: &ProjectId) -> Result<Vec<DeliverableRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT project, slug, data, created_ms, updated_ms FROM deliverables \
+             WHERE project = ?1 ORDER BY created_ms DESC, slug",
+        )?;
+        let found = statement.query_map([&project.0], |row| {
+            Ok(DeliverableRow {
+                project: ProjectId(row.get(0)?),
+                slug: row.get(1)?,
+                data: row.get(2)?,
+                created_ms: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                updated_ms: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
             })
         })?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
@@ -1020,10 +1084,71 @@ impl Tx<'_> {
         now: u64,
     ) -> Result<i64> {
         self.0.execute(
-            "INSERT INTO rules (project, author, status, data, at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO rules (project, author, status, data, at_ms, position) VALUES \
+             (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(position), 0) + 1 FROM rules))",
             params![project.0, author, status, data, stored(now)],
         )?;
         Ok(self.0.last_insert_rowid())
+    }
+
+    /// Changes a rule's status, and its data if given.
+    pub fn update_rule(&self, id: i64, status: &str, data: Option<&str>) -> Result<()> {
+        self.0.execute(
+            "UPDATE rules SET status = ?2, data = COALESCE(?3, data) WHERE id = ?1",
+            params![id, status, data],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_rule(&self, id: i64) -> Result<()> {
+        self.0.execute("DELETE FROM rules WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Swaps the places of two rules.
+    pub fn swap_rules(&self, a: i64, b: i64) -> Result<()> {
+        let place = |id: i64| -> Result<i64> {
+            Ok(self
+                .0
+                .query_row("SELECT position FROM rules WHERE id = ?1", [id], |r| r.get(0))?)
+        };
+        let (first, second) = (place(a)?, place(b)?);
+        self.0
+            .execute("UPDATE rules SET position = ?2 WHERE id = ?1", params![a, second])?;
+        self.0
+            .execute("UPDATE rules SET position = ?2 WHERE id = ?1", params![b, first])?;
+        Ok(())
+    }
+
+    /// Makes or replaces a deliverable; returns whether it was new.
+    pub fn put_deliverable(
+        &self,
+        project: &ProjectId,
+        slug: &str,
+        data: &str,
+        now: u64,
+    ) -> Result<bool> {
+        let changed = self.0.execute(
+            "UPDATE deliverables SET data = ?3, updated_ms = ?4 WHERE project = ?1 AND slug = ?2",
+            params![project.0, slug, data, stored(now)],
+        )?;
+        if changed > 0 {
+            return Ok(false);
+        }
+        self.0.execute(
+            "INSERT INTO deliverables (project, slug, data, created_ms, updated_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![project.0, slug, data, stored(now)],
+        )?;
+        Ok(true)
+    }
+
+    pub fn delete_deliverable(&self, project: &ProjectId, slug: &str) -> Result<bool> {
+        let gone = self.0.execute(
+            "DELETE FROM deliverables WHERE project = ?1 AND slug = ?2",
+            params![project.0, slug],
+        )?;
+        Ok(gone > 0)
     }
 
     pub fn add_call(&self, call: &CallRow) -> Result<i64> {
@@ -1263,7 +1388,36 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 5);
+        assert_eq!(MIGRATIONS.len(), 6);
+    }
+
+    #[test]
+    fn rules_keep_an_order_that_swaps_and_deliverables_are_replaced_by_slug() {
+        let mut store = Store::in_memory().unwrap();
+        store
+            .transaction(|tx| {
+                let p = project();
+                let a = tx.add_rule(&p, "user", "active", "{}", 1)?;
+                let b = tx.add_rule(&p, "user", "active", "{}", 2)?;
+                let ids = |tx: &Tx<'_>| {
+                    tx.read().rules(&p, Some("active")).map(|rows| {
+                        rows.iter().map(|r| r.id).collect::<Vec<_>>()
+                    })
+                };
+                assert_eq!(ids(tx)?, [a, b]);
+                tx.swap_rules(a, b)?;
+                assert_eq!(ids(tx)?, [b, a]);
+                tx.update_rule(a, "rejected", Some("{\"name\":\"x\"}"))?;
+                assert_eq!(tx.read().rule(a)?.unwrap().status, "rejected");
+                tx.delete_rule(a)?;
+                assert!(tx.read().rule(a)?.is_none());
+                assert!(tx.put_deliverable(&p, "d", "{}", 1)?);
+                assert!(!tx.put_deliverable(&p, "d", "{\"x\":1}", 2)?);
+                assert_eq!(tx.read().deliverables(&p)?.len(), 1);
+                assert!(tx.delete_deliverable(&p, "d")?);
+                Ok::<_, Error>(())
+            })
+            .unwrap();
     }
 
     #[test]

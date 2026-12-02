@@ -19,7 +19,7 @@ fn project(name: &str) -> ProjectInfo {
 }
 
 /// A board with a queued card, a card that needs the user and a failed one.
-fn state() -> State {
+pub(super) fn state() -> State {
     let mut state = State::new(None, None);
     let mut snapshot = Snapshot {
         cards: vec![
@@ -49,7 +49,7 @@ fn state() -> State {
     state
 }
 
-fn press(state: &mut State, keys: &str) {
+pub(super) fn press(state: &mut State, keys: &str) {
     for word in keys.split(' ') {
         let key = match word {
             "ctrl-x" => Key::ctrl("x"),
@@ -66,15 +66,16 @@ fn press(state: &mut State, keys: &str) {
     }
 }
 
-fn type_text(state: &mut State, text: &str) {
+pub(super) fn type_text(state: &mut State, text: &str) {
     for c in text.chars() {
         state.key(&Key::new(&c.to_string()));
     }
 }
 
-fn question(card: i64) -> Detail {
+pub(super) fn question(card: i64) -> Detail {
     Detail {
         worktree: None,
+        assignment: None,
         steps: vec![],
         questions: vec![Question {
             id: QuestionId(1),

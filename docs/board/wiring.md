@@ -221,8 +221,7 @@ notification with the question; its click runs `open vyne://board/<project>/<car
 tray does not notify, so nothing does while no window process runs.
 
 **Known gaps.** No pointer handling; no scrolling to a card inside a column, only to its
-lane; Rules and Deliverables are empty screens; "Why this agent?" waits for the
-orchestrator; "Jump to terminal" for M46's launcher; the saved HTTP port is not yet read by
+lane; "Jump to terminal" for M46's launcher; the saved HTTP port is not yet read by
 `vyne mcp --http`. The window has been compiled and its state machine tested, and has not
 been looked at on screen.
 
@@ -358,8 +357,8 @@ engine; `board-sync` checks it. It knows the engine only as a `Sink` (a closure 
   `confidence_threshold` (setting, 70) assigns; below it the card is escalated to Needs You
   with a question, and the user's pick answers it. The reason, confidence and alternatives
   are stored per card (`assignments`) and returned as `assignment` by `board.card`. A rule is
-  stored `suggested`, author `orchestrator`, whatever it says (`board.rules`); nothing
-  applies rules yet (M43).
+  stored `suggested`, author `orchestrator`, whatever it says (`board.rules`); M43 applies
+  the active ones (see Routing rules below).
 - **Cost and budget.** `board.orchestrator_log` records a call (purpose, backend, agent,
   model, ok, cost, sizes, note); `board.orchestrator_budget` counts the last 24 hours against
   `budget.max_calls_per_day` and `max_cost_micros_per_day` (0 is no limit), and the
@@ -418,5 +417,62 @@ the step does not point at a temp file.
 or its repository cannot be read). The panel draws a Changes section: branch, commits, files, and
 up to 200 diff lines coloured by `+`, `-` and `@`. Steps and their screenshots were M39's.
 
-**Not built.** Running the watcher in the engine; removing a worktree when its deliverable ends;
-the Deliverables screen.
+**Not built.** Running the watcher in the engine (it needs a command to record a commit as a
+step through the claim holder's session); removing a worktree when its deliverable ends.
+
+## Routing rules (M43)
+
+**Model.** `board-core/src/rules.rs`: `Rule` (name, stage, tags, files, kind, projects,
+attempt range, `allow` list of `{agent, model}`, fallback, escalate on retry, max concurrent,
+require approval, evidence), `Scope` (project, or global, stored with project `*`) and
+`RuleStatus` (active, suggested, rejected, disabled). Order is the `position` column
+(migration 6); `board.move_rule` swaps neighbours of one status.
+
+**Resolver.** `resolve(subject, chosen, rules, fleet)` is pure: a card's own agent (the
+card's override, or its deliverable's) beats the first matching rule, which beats the
+orchestrator (`Resolution::{Override, Rule, Waiting, Orchestrator}`). `Fleet` says which
+agents have a live session and how many cards each holds. The table in `rules.rs` has the
+cases. A card's kind comes from its title (`Fix:` fix, `Test:` test, else feature); its tags
+and files from `Tags:` and `Files:` lines of its detail, which plan approval writes.
+File globs only see files named there or claimed.
+
+**Engine.** `board-sync/src/rules.rs` calls the resolver where a card appears or is retried
+(`route`: add_card without an assignee, retry, follow-up cards, plan approval, import accept)
+and where it is given (`settle`: a user's pick, a sure orchestrator pick). A rule naming an
+agent with no live session leaves the card `waiting_for_agent`; `wake` runs at sync start,
+next_work, complete, fail and release, so it is given when the agent appears or capacity
+frees. A rule requiring approval puts the card in Needs You with its proposed agent as the
+assignment (no question): the user's `board.assign`, or `y` in the panel, approves it. Rules
+are only ever activated, rejected or disabled by the user's commands. Commands:
+`board.rules`, `add_rule`, `edit_rule`, `set_rule_status`, `move_rule`, `delete_rule`,
+`rule_preview`, `rule_coverage`, `rules_export`, `rules_import`, `rule_draft`; none is
+offered to agents. `board.changes` now also returns `events: [{kind, data}]`.
+
+**Deliverables.** `board.deliverables`, `set_deliverable`, `remove_deliverable` (table
+`deliverables`, migration 6). The deliverable's `agent`/`model` act as the card override.
+
+## The orchestrator host (M43)
+
+`board-orchestrator/src/host.rs` is a loop over `Orchestrator`: it plans a new deliverable,
+assigns a queued card no rule covers, and groups candidates after an import scan, one
+operation per tick, with a 30-tick cooldown after Unavailable, OverBudget or NotBuilt. It does
+nothing while the new `enabled` orchestrator setting is off, which is the default.
+`vyne-server/src/host.rs` builds it over `vyne-acp` (`VyneAcp` as the backend) on its own thread
+at server start (`launch.rs`). The scan-to-group trigger has no test, as it needs a real scan.
+
+The same module acts on the settings M37 left unread: `start_at_login` writes
+`~/Library/LaunchAgents/dev.vyne.Vyne.Engine.plist` when on and removes it when off;
+`keep_background` is read once at server start.
+
+## Rules, Deliverables and settings screens (M43)
+
+`board-ui/src/views.rs` reads the engine's answers; `state/rules.rs` and `state/work.rs` hold
+the keys; `screens_work.rs` draws. Rules: tabs `[ ]`, `n` new (form: `j k`, RET, `s` saves),
+`e`, `a` accept, `r` reject, `d` turn off, `x` x delete, `J K` reorder, `p` preview, `c`
+coverage, `E I` export and import `<project>/.vyne/board-rules.json`. Deliverables has tabs
+Deliverables, Plans and Import (see the key hints in the sidebar). The orchestrator and import
+settings are rows of Settings. `u` in the card panel drafts a rule (`board.rule_draft`) and
+opens the form; "Why this agent?" shows `board.card`'s assignment.
+
+**Not built.** Dragging (no pointer); the commit watcher; nothing here has been seen on
+screen: the state machine is tested, the drawing compiled.

@@ -35,7 +35,7 @@ fn column_face(p: Palette, column: Column) -> u32 {
 }
 
 /// A row of a list screen: the chosen one is raised and marked.
-fn row(p: Palette, chosen: bool) -> Div {
+pub(crate) fn row(p: Palette, chosen: bool) -> Div {
     div()
         .min_h(px(34.))
         .px(px(12.))
@@ -49,7 +49,7 @@ fn row(p: Palette, chosen: bool) -> Div {
         .when(chosen, |d| d.bg(rgb(p.raised)))
 }
 
-fn page(p: Palette) -> Scroll {
+pub(crate) fn page(p: Palette) -> Scroll {
     div()
         .id("page")
         .flex_1()
@@ -71,13 +71,8 @@ impl Board {
             Section::Agents => self.agents(p).into_any_element(),
             Section::Knowledge => self.knowledge(p).into_any_element(),
             Section::Settings => self.settings(p).into_any_element(),
-            Section::Rules | Section::Deliverables => page(p)
-                .child(
-                    div()
-                        .text_color(rgb(p.subtle))
-                        .child(format!("{} is not built yet.", self.state.screen.label())),
-                )
-                .into_any_element(),
+            Section::Rules => self.rules(p).into_any_element(),
+            Section::Deliverables => self.deliverables(p).into_any_element(),
         }
     }
 
@@ -274,6 +269,9 @@ impl Board {
             .child(hint(p, "r", "retry"))
             .child(hint(p, "a", "reassign"))
             .child(hint(p, "u", "turn into rule"))
+            .when(card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()), |d| {
+                d.child(hint(p, "y", "approve the agent"))
+            })
             .child(hint(p, "c", "cancel"))
             .when(open_question.is_some(), |d| d.child(hint(p, "i", "answer")));
         div()
@@ -358,6 +356,31 @@ impl Board {
                         ),
                 )
             })
+            .children(detail.and_then(|d| d.assignment.as_ref()).map(|found| {
+                let source = match found.source {
+                    board_core::AssignSource::Override => "your pick".to_owned(),
+                    board_core::AssignSource::Rule(id) => format!("rule #{id}"),
+                    board_core::AssignSource::Orchestrator => "the orchestrator".to_owned(),
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(heading(p, "Why this agent?"))
+                    .child(div().text_size(px(12.)).child(format!(
+                        "{}{} by {source}{}",
+                        found.agent,
+                        found.model.as_ref().map(|m| format!(" · {m}")).unwrap_or_default(),
+                        if found.source == board_core::AssignSource::Orchestrator {
+                            format!(" ({}% sure)", found.confidence)
+                        } else {
+                            String::new()
+                        }
+                    )))
+                    .when(!found.reason.is_empty(), |d| {
+                        d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(found.reason.clone()))
+                    })
+            }))
             .child(heading(p, "Steps"))
             .child(div().flex().flex_col().gap(px(6.)).children(step_rows).when(steps.is_empty(), |d| {
                 d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no steps reported yet"))
@@ -569,6 +592,8 @@ impl Board {
                 SettingRow::Flag("keep_background", _) => Some("Background sync"),
                 SettingRow::Launchers => Some("Launcher entries"),
                 SettingRow::Port => Some("HTTP MCP endpoint"),
+                SettingRow::OrchEnabled => Some("Orchestrator"),
+                SettingRow::ImportSource("planning_doc") => Some("Importing"),
                 SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => Some("Remotes"),
                 _ => None,
             };
@@ -598,10 +623,43 @@ impl Board {
                         .child(hint(p, "x", "remove"))
                 }
                 SettingRow::AddRemote => line.child(div().text_color(rgb(p.muted)).child("+ Add a remote")),
+                SettingRow::OrchEnabled => {
+                    let on = state.snapshot.orchestrator.enabled;
+                    line.child(div().flex_1().child("Let the orchestrator plan, group and assign"))
+                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
+                }
+                SettingRow::OrchBackend => line
+                    .child(div().flex_1().child("Backend"))
+                    .child(value(format!("{:?}", state.snapshot.orchestrator.backend), p.muted)),
+                SettingRow::Orch(field) => line
+                    .child(div().flex_1().child(orch_label(field)))
+                    .child(value(shown(state.setting_text(field)), p.text)),
+                SettingRow::ImportSource(source) => {
+                    let on = state.snapshot.import.scans(source);
+                    line.child(div().flex_1().child(format!("Scan {}", source.replace('_', " "))))
+                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
+                }
+                SettingRow::ImportNumber(field) => line
+                    .child(div().flex_1().child(if *field == "depth" {
+                        "Commits of history to read (0 reads none)"
+                    } else {
+                        "Confidence from which bulk accept takes a candidate, in percent"
+                    }))
+                    .child(value(state.setting_text(field), p.text)),
+                SettingRow::ImportAuto => {
+                    let on = state.snapshot.import.auto_accept;
+                    line.child(div().flex_1().child("Accept candidates above the threshold without review"))
+                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.warning } else { p.muted }))
+                }
+                SettingRow::ImportWriteBack => {
+                    let on = state.snapshot.import.write_back;
+                    line.child(div().flex_1().child("Tick finished roadmap items in a new branch (never in place)"))
+                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.warning } else { p.muted }))
+                }
             });
         }
         page.child(div().pt(px(12.)).text_size(px(12.)).text_color(rgb(p.subtle)).child(
-            "Keep running and Start at login are saved here; the engine does not act on them yet. Orchestrator settings come with the orchestrator.",
+            "Start at login writes a login item when it is turned on and removes it when off. Keep running is read when the server starts. The orchestrator starts an agent only while it is on.",
         ))
     }
 
@@ -614,6 +672,21 @@ impl Board {
     }
 }
 
+
+fn orch_label(field: &str) -> &'static str {
+    match field {
+        "agent" => "Agent that plays the orchestrator (empty: the first one available)",
+        "model" => "Model (empty: the agent's own)",
+        "confidence" => "Below this confidence, in percent, an assignment goes to Needs You",
+        "timeout" => "Seconds a call may take",
+        "calls" => "Most calls a day (0: no calls)",
+        _ => "Most cost a day, in millionths of the backend's currency",
+    }
+}
+
+fn shown(text: String) -> String {
+    if text.is_empty() { "(none)".to_owned() } else { text }
+}
 
 /// The most diff lines the panel draws; the rest is in the worktree.
 const DIFF_LINES: usize = 200;

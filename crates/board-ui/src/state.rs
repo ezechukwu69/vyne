@@ -6,10 +6,17 @@
 use board_core::{Card, CardId, Knowledge, ProjectId, Remote, Section, Status};
 use serde_json::{Value, json};
 
-use crate::engine::{AgentRow, Polled};
+use crate::engine::{AgentRow, Polled, Work};
+use crate::views::{Coverage, RuleView};
 use crate::model::{
     self, Detail, Layout, Move, Snapshot, find_project, focused_column, step,
 };
+
+mod rules;
+mod work;
+
+pub use rules::{FIELDS as RULE_FIELDS, Pane, RuleEditor, RulesTab, RulesView};
+pub use work::{DeliverableEditor, FIELDS as DELIVERABLE_FIELDS, WorkTab, WorkView};
 
 /// One keystroke, as the window reads it.
 #[derive(Clone, Debug, Default)]
@@ -90,6 +97,15 @@ pub enum Target {
     Port,
     Remote,
     AddProject,
+    /// The preview's description of a card.
+    Preview,
+    /// One field of the rule form.
+    RuleField(usize),
+    DeliverableField(usize),
+    ImportTitle,
+    ImportSplit,
+    /// An orchestrator or import setting, by name.
+    Setting(&'static str),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -132,6 +148,10 @@ pub enum Armed {
     RemoveProject(String),
     RemoveRemote(String),
     RotateToken,
+    DeleteRule(i64),
+    RemoveDeliverable(String),
+    RejectPlan(i64),
+    AcceptAbove,
 }
 
 /// The detail panel of one card.
@@ -168,6 +188,29 @@ pub enum Job {
     },
     Launchers,
     RotateToken,
+    Rules {
+        project: String,
+    },
+    Coverage {
+        project: String,
+    },
+    Preview {
+        project: String,
+        args: Value,
+    },
+    RulesExport {
+        project: String,
+        path: std::path::PathBuf,
+    },
+    RulesImport {
+        project: String,
+        path: std::path::PathBuf,
+    },
+    /// The engine drafts a rule of the card.
+    RuleDraft(CardId),
+    Work {
+        project: String,
+    },
 }
 
 /// What a job, or a poll, found.
@@ -183,6 +226,11 @@ pub enum Reply {
         install: bool,
         result: Result<String, String>,
     },
+    Rules(Result<Vec<RuleView>, String>),
+    Coverage(Result<Coverage, String>),
+    Preview(Result<Vec<String>, String>),
+    Draft(Result<board_core::Rule, String>),
+    Work(Result<Work, String>),
 }
 
 /// The agents screen's own state.
@@ -209,6 +257,16 @@ pub enum SettingRow {
     Rotate,
     Remote(usize),
     AddRemote,
+    OrchEnabled,
+    OrchBackend,
+    /// A number or a name of the orchestrator's settings: `agent`, `model`, `confidence`,
+    /// `timeout`, `calls` or `cost`.
+    Orch(&'static str),
+    ImportSource(&'static str),
+    /// `depth` or `threshold`.
+    ImportNumber(&'static str),
+    ImportAuto,
+    ImportWriteBack,
 }
 
 pub struct State {
@@ -233,6 +291,8 @@ pub struct State {
     pub list: usize,
     pub agents: Agents,
     pub knowledge: KnowledgeView,
+    pub rules: RulesView,
+    pub work: WorkView,
     /// What the window was asked to open, until the board has it.
     open_project: Option<String>,
     open_card: Option<CardId>,
@@ -274,6 +334,8 @@ impl State {
             list: 0,
             agents: Agents::default(),
             knowledge: KnowledgeView::default(),
+            rules: RulesView::default(),
+            work: WorkView::default(),
             open_project: project,
             open_card: card,
             jobs: Vec::new(),
@@ -353,6 +415,23 @@ impl State {
         ];
         rows.extend((0..self.snapshot.remotes.len()).map(SettingRow::Remote));
         rows.push(SettingRow::AddRemote);
+        rows.extend([
+            SettingRow::OrchEnabled,
+            SettingRow::OrchBackend,
+            SettingRow::Orch("agent"),
+            SettingRow::Orch("model"),
+            SettingRow::Orch("confidence"),
+            SettingRow::Orch("timeout"),
+            SettingRow::Orch("calls"),
+            SettingRow::Orch("cost"),
+        ]);
+        rows.extend(crate::views::SOURCES.iter().map(|s| SettingRow::ImportSource(s)));
+        rows.extend([
+            SettingRow::ImportNumber("depth"),
+            SettingRow::ImportNumber("threshold"),
+            SettingRow::ImportAuto,
+            SettingRow::ImportWriteBack,
+        ]);
         rows
     }
 
@@ -363,7 +442,9 @@ impl State {
             Section::Agents => self.agents.rows.len(),
             Section::Knowledge => self.knowledge.entries.len(),
             Section::Settings => self.settings_rows().len(),
-            _ => 0,
+            Section::Rules => self.rules_shown().len(),
+            Section::Deliverables => self.work.len(),
+            Section::Workflow => 0,
         }
     }
 
@@ -382,6 +463,7 @@ impl State {
                     if self.list >= self.rows().max(1) {
                         self.list = 0;
                     }
+                    self.refetch();
                 }
                 self.first = false;
                 if let Some((id, detail)) = polled.detail {
@@ -391,9 +473,27 @@ impl State {
             Reply::Polled(Err(why)) => self.error = Some(why),
             Reply::Done(Ok(message)) => {
                 self.message = message;
-                // Whatever it changed arrives as an event on the next poll.
+                // Whatever it changed arrives as an event on the next poll; a list screen
+                // asks again now, so that its own change shows at once.
+                self.refetch();
             }
             Reply::Done(Err(why)) => self.message = why,
+            Reply::Rules(Ok(rows)) => {
+                self.rules.rows = rows;
+                self.list = self.list.min(self.rows().saturating_sub(1));
+            }
+            Reply::Coverage(Ok(found)) => self.rules.coverage = Some(found),
+            Reply::Preview(Ok(lines)) => self.rules.preview = lines,
+            Reply::Draft(Ok(rule)) => self.draft_arrived(rule),
+            Reply::Work(Ok(found)) => {
+                self.work_arrived(found);
+                self.list = self.list.min(self.rows().saturating_sub(1));
+            }
+            Reply::Rules(Err(why))
+            | Reply::Coverage(Err(why))
+            | Reply::Preview(Err(why))
+            | Reply::Draft(Err(why))
+            | Reply::Work(Err(why)) => self.message = why,
             Reply::Detail(id, Ok(detail)) => self.set_detail(id, detail),
             Reply::Detail(_, Err(why)) => self.message = why,
             Reply::Knowledge(Ok(entries)) => {
@@ -414,6 +514,15 @@ impl State {
                 Ok(text) => self.agents.diff = Some((slug, install, text)),
                 Err(why) => self.message = why,
             },
+        }
+    }
+
+    /// Asks again for what the screen being shown lists.
+    fn refetch(&mut self) {
+        match self.screen {
+            Section::Rules => self.fetch_rules(),
+            Section::Deliverables => self.fetch_work(),
+            _ => {}
         }
     }
 
@@ -508,6 +617,7 @@ impl State {
                 }
                 _ => {}
             }
+            self.message.clear();
             return;
         }
         if key.name == "enter" {
@@ -546,6 +656,12 @@ impl State {
                 );
             }
             Target::Filter | Target::Knowledge => {}
+            Target::Preview => self.preview_entered(text),
+            Target::RuleField(field) => self.rule_field_entered(field, text),
+            Target::DeliverableField(field) => self.deliverable_field_entered(field, text),
+            Target::ImportTitle => self.import_title_entered(text),
+            Target::ImportSplit => self.import_split_entered(text),
+            Target::Setting(field) => self.setting_entered(field, text),
             Target::Port => self.call(
                 "board.set_setting",
                 json!({ "key": "http_port", "value": text }),
@@ -627,6 +743,38 @@ impl State {
         });
     }
 
+    /// A command about the project being worked in: `args` gains its `project`.
+    fn project_call(&mut self, tool: &'static str, mut args: Value, done: impl Into<String>) {
+        match self.working_project() {
+            Some(project) => {
+                args["project"] = json!(project);
+                self.call(tool, args, done);
+            }
+            None => self.message = "choose a project first".to_owned(),
+        }
+    }
+
+    /// The folder of the project being worked in.
+    fn project_root(&self) -> Option<std::path::PathBuf> {
+        let id = self.working_project()?;
+        self.snapshot
+            .projects
+            .iter()
+            .find(|p| p.id.0 == id)
+            .map(|p| p.root.clone())
+    }
+
+    /// The tab a key moves to, in a screen with `count` tabs.
+    fn tab_key(&self, key: &Key, count: usize, current: usize) -> Option<usize> {
+        if key.is("]") || key.is("l") || key.name == "tab" || key.name == "right" {
+            Some((current + 1) % count)
+        } else if key.is("[") || key.is("h") || key.name == "left" {
+            Some((current + count - 1) % count)
+        } else {
+            None
+        }
+    }
+
     fn search(&mut self) {
         if let Some(project) = self.working_project() {
             self.jobs.push(Job::Knowledge {
@@ -643,6 +791,8 @@ impl State {
         match screen {
             Section::Agents => self.jobs.push(Job::Detect),
             Section::Knowledge => self.search(),
+            Section::Rules => self.fetch_rules(),
+            Section::Deliverables => self.fetch_work(),
             _ => {}
         }
     }
@@ -662,12 +812,15 @@ impl State {
             self.chord = Some("C-x");
             return;
         }
-        if let Some(number) = key.typed().and_then(|t| t.parse::<usize>().ok())
+        // A form being filled keeps its keys: a digit or P in it must not leave the screen.
+        let editing = self.rules.editor.is_some() || self.work.editor.is_some();
+        if !editing
+            && let Some(number) = key.typed().and_then(|t| t.parse::<usize>().ok())
             && (1..=Section::ALL.len()).contains(&number)
         {
             return self.goto(Section::ALL[number - 1]);
         }
-        if key.is("P") {
+        if !editing && key.is("P") {
             let value = if self.snapshot.paused { "false" } else { "true" };
             let done = if self.snapshot.paused { "sync resumed" } else { "sync paused" };
             return self.call("board.set_setting", json!({ "key": "paused", "value": value }), done);
@@ -678,7 +831,8 @@ impl State {
             Section::Agents => self.agents(key),
             Section::Knowledge => self.knowledge(key),
             Section::Settings => self.settings(key, armed),
-            Section::Rules | Section::Deliverables => {}
+            Section::Rules => self.rules_key(key, armed),
+            Section::Deliverables => self.work_key(key, armed),
         }
     }
 
@@ -781,7 +935,9 @@ impl State {
                 self.message = "press c again to cancel this card".to_owned();
             }
         } else if key.is("u") {
-            self.message = "turning a card into a rule needs the Rules screen, which is not built yet".to_owned();
+            self.jobs.push(Job::RuleDraft(card));
+        } else if key.is("y") {
+            self.approve_proposal(card);
         } else if key.is("i") {
             let open = self
                 .panel
@@ -793,6 +949,23 @@ impl State {
             } else {
                 self.message = "this card asks nothing".to_owned();
             }
+        }
+    }
+
+    /// `y` on a card the rules proposed an agent for, and that waits for the user to approve.
+    fn approve_proposal(&mut self, card: CardId) {
+        let proposal = self
+            .panel
+            .as_ref()
+            .and_then(|p| p.detail.as_ref())
+            .and_then(|d| d.assignment.clone());
+        match (self.snapshot.card(card).map(|c| c.status), proposal) {
+            (Some(Status::NeedsYou), Some(found)) => self.call(
+                "board.assign",
+                json!({ "card_id": card, "agent": found.agent }),
+                format!("approved: given to {}", found.agent),
+            ),
+            _ => self.message = "nothing waits for your approval on this card".to_owned(),
         }
     }
 
@@ -869,6 +1042,9 @@ impl State {
             return;
         };
         let activate = key.name == "enter" || key.is(" ") || key.name == "space";
+        if activate && self.setting_row(&row) {
+            return;
+        }
         match row {
             SettingRow::Remote(i) if key.is("x") => {
                 let name = self.snapshot.remotes[i].name.clone();
@@ -910,6 +1086,7 @@ impl State {
                 self.mode = Mode::Typing(Target::Remote, Input(text));
             }
             SettingRow::AddRemote => self.mode = Mode::Typing(Target::Remote, Input::default()),
+            _ => {}
         }
     }
 }
@@ -962,3 +1139,5 @@ pub fn format_remote(remote: &Remote) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod screens_tests;

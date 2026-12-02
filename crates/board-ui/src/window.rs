@@ -13,7 +13,7 @@ use gpui::{
 
 use crate::engine::{self, Link};
 use crate::model::{focused_column, ago};
-use crate::state::{Job, Key, Mode, Reply, State, Target};
+use crate::state::{Job, Key, Mode, Reply, State, Target, WorkTab};
 use crate::{DAY, NIGHT, Options, Palette};
 
 /// The size of the window when it opens, in pixels.
@@ -191,6 +191,17 @@ fn execute(link: &Link, job: Job, _scoped: bool, working: &std::path::Path) -> V
             engine::run_vyne(&["launchers"]).map(|said| format!("launcher entries: {said}")),
         )],
         Job::RotateToken => vec![Reply::Done(engine::run_vyne(&["mcp", "--rotate-token"]))],
+        Job::Rules { project } => vec![Reply::Rules(engine::rules(link, &project))],
+        Job::Coverage { project } => vec![Reply::Coverage(engine::coverage(link, &project))],
+        Job::Preview { args, .. } => vec![Reply::Preview(engine::preview(link, args))],
+        Job::RulesExport { project, path } => {
+            vec![Reply::Done(engine::export_rules(link, &project, &path))]
+        }
+        Job::RulesImport { project, path } => {
+            vec![Reply::Done(engine::import_rules(link, &project, &path))]
+        }
+        Job::RuleDraft(card) => vec![Reply::Draft(engine::draft(link, card))],
+        Job::Work { project } => vec![Reply::Work(engine::work(link, &project))],
     }
 }
 
@@ -342,7 +353,25 @@ impl Board {
             Section::Agents => vec![("j k", "move"), ("c", "connect"), ("d", "disconnect"), ("g", "detect again")],
             Section::Knowledge => vec![("/", "search"), ("j k", "move"), ("RET", "show text")],
             Section::Settings => vec![("j k", "move"), ("RET", "change"), ("x", "remove remote")],
-            Section::Rules | Section::Deliverables => vec![],
+            Section::Rules => vec![
+                ("[ ]", "tab"),
+                ("n", "new rule"),
+                ("a r d", "accept reject off"),
+                ("J K", "reorder"),
+                ("p c", "preview coverage"),
+                ("E I", "export import"),
+            ],
+            Section::Deliverables => match self.state.work.tab {
+                WorkTab::Deliverables => vec![("[ ]", "tab"), ("n", "new"), ("e", "edit"), ("x", "remove")],
+                WorkTab::Plans => vec![("[ ]", "tab"), ("SPC", "pick item"), ("a", "approve"), ("r", "reject")],
+                WorkTab::Import => vec![
+                    ("[ ]", "tab"),
+                    ("s", "scan"),
+                    ("a x", "accept reject"),
+                    ("SPC m S", "mark merge split"),
+                    ("A", "accept above"),
+                ],
+            },
         };
         all.push(("C-x p p", "project"));
         all.push(("P", "pause sync"));
@@ -368,7 +397,11 @@ impl Board {
                     .text_color(rgb(p.text))
                     .child(format!("{} ▾", state.project_name())),
             )
-            .child(label(p, p.subtle, "Orchestrator off".to_owned()))
+            .child(if state.snapshot.orchestrator.enabled {
+                label(p, p.success, "Orchestrator on".to_owned())
+            } else {
+                label(p, p.subtle, "Orchestrator off".to_owned())
+            })
             .child(label(
                 p,
                 if sessions > 0 { p.success } else { p.subtle },
@@ -482,6 +515,12 @@ fn prompt(target: Target) -> &'static str {
         Target::Port => "HTTP port:",
         Target::Remote => "remote (name host [user=U] [port=N] [key=PATH] [jump=J]):",
         Target::AddProject => "add a project, its folder:",
+        Target::Preview => "preview a card (stage= tags= files= kind= attempt=):",
+        Target::RuleField(_) => "rule:",
+        Target::DeliverableField(_) => "deliverable:",
+        Target::ImportTitle => "new title:",
+        Target::ImportSplit => "split into (titles separated by ;):",
+        Target::Setting(_) => "setting:",
     }
 }
 

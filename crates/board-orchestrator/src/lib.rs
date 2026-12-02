@@ -20,6 +20,7 @@
 //!   scanner's own heuristic grouping (by heading or module) stays as it was.
 
 mod catalogue;
+mod host;
 mod prompts;
 
 use std::path::PathBuf;
@@ -33,6 +34,7 @@ use board_core::{
 use serde_json::{Value, json};
 
 pub use catalogue::{Capability, Catalogue, Outcome};
+pub use host::{Done, Host, Work};
 pub use prompts::PlanRequest;
 
 #[derive(Debug, thiserror::Error)]
@@ -202,6 +204,11 @@ impl<S: Sink> Orchestrator<S> {
     pub fn with_tools(mut self, tools: Vec<McpServer>) -> Self {
         self.tools = tools;
         self
+    }
+
+    /// The engine, for whoever hosts this orchestrator.
+    pub fn sink(&self) -> &S {
+        &self.sink
     }
 
     pub fn settings(&self) -> Result<OrchestratorSettings> {

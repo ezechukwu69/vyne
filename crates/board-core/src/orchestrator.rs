@@ -39,6 +39,9 @@ pub struct Budget {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OrchestratorSettings {
+    /// Whether the host may use the orchestrator at all (M43). Off by default: it starts
+    /// an agent, which the user turns on knowingly.
+    pub enabled: bool,
     pub backend: BackendKind,
     /// The ACP agent's configured name; the first available one if none.
     pub agent: Option<String>,
@@ -54,6 +57,7 @@ pub struct OrchestratorSettings {
 impl Default for OrchestratorSettings {
     fn default() -> Self {
         Self {
+            enabled: false,
             backend: BackendKind::default(),
             agent: None,
             model: None,
@@ -128,6 +132,8 @@ pub struct AssignOutput {
 #[serde(rename_all = "snake_case")]
 pub enum AssignSource {
     Override,
+    /// An active routing rule of this id (M43).
+    Rule(i64),
     Orchestrator,
 }
 

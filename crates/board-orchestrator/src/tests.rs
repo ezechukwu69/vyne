@@ -212,6 +212,8 @@ fn an_answer_the_engine_refuses_is_an_error_and_changes_nothing() {
 #[test]
 fn assigning_follows_the_confidence_threshold_and_the_prompt_names_the_card() {
     let (rig, orchestrator) = Rig::new(vec![], true);
+    // Without a live session of the agent, an assigned card would wait for one.
+    rig.ok("sync_start", json!({ "agent": "claude-code", "cwd": "/p", "project": "/p" }));
     let sure = rig.card();
     let unsure = rig.card();
     rig.answer(assignment(sure, 80));
@@ -526,5 +528,82 @@ mod acp {
                 (found, wanted) => panic!("{stop}: {found:?} against {wanted:?}"),
             }
         }
+    }
+}
+
+fn enable(rig: &Rig) {
+    rig.ok(
+        "board.set_orchestrator_settings",
+        json!({ "settings": { "enabled": true } }),
+    );
+}
+
+#[test]
+fn the_host_asks_nothing_while_the_orchestrator_is_off() {
+    let (rig, orchestrator) = Rig::new(vec![Ok(assignment(1, 90))], true);
+    let mut host = Host::new(orchestrator);
+    rig.card();
+    assert!(host.tick(&Cancel::default()).is_none());
+    rig.ok(
+        "board.set_deliverable",
+        json!({ "project": "/p", "deliverable": { "slug": "d", "title": "D" } }),
+    );
+    assert!(host.tick(&Cancel::default()).is_none());
+    assert!(rig.asked.lock().unwrap().is_empty());
+    // Turning it on does not plan a deliverable made while it was off.
+    enable(&rig);
+    let done = host.tick(&Cancel::default()).unwrap();
+    assert!(matches!(done.work, Work::Assign { .. }), "{done:?}");
+}
+
+#[test]
+fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
+    let (rig, orchestrator) = Rig::new(vec![Ok(plan())], true);
+    enable(&rig);
+    let mut host = Host::new(orchestrator);
+    assert!(host.tick(&Cancel::default()).is_none(), "the first tick only looks");
+    rig.ok(
+        "board.set_deliverable",
+        json!({ "project": "/p", "deliverable": {
+            "slug": "export", "title": "Export", "criteria": ["it writes JSON"] } }),
+    );
+    let done = host.tick(&Cancel::default()).unwrap();
+    assert_eq!(
+        done.work,
+        Work::Plan { project: "/p".into(), slug: "export".into() }
+    );
+    assert!(done.result.unwrap().contains("waits for approval"));
+    assert_eq!(rig.ok("board.plans", json!({ "project": "/p" }))["plans"][0]["status"], "proposed");
+    assert_eq!(rig.asked.lock().unwrap()[0].purpose, "plan");
+    assert!(host.tick(&Cancel::default()).is_none(), "nothing more to do");
+
+    // A card a rule covers is not the orchestrator's; one that no rule covers is.
+    rig.ok("sync_start", json!({ "agent": "codex", "cwd": "/p", "project": "/p" }));
+    rig.ok(
+        "board.add_rule",
+        json!({ "project": "/p", "rule": { "name": "plans", "stage": "plan", "allow": [{ "agent": "codex" }] } }),
+    );
+    rig.ok(
+        "board.add_card",
+        json!({ "project": "/p", "stage": "plan", "title": "covered" }),
+    );
+    let loose = rig.card();
+    rig.answer(assignment(loose, 90));
+    let done = host.tick(&Cancel::default()).unwrap();
+    assert_eq!(done.work, Work::Assign { project: "/p".into(), card: loose });
+    assert!(done.result.unwrap().contains("assigned"));
+    assert!(host.tick(&Cancel::default()).is_none(), "each card is asked about once");
+}
+
+#[test]
+fn an_unavailable_orchestrator_backs_off_instead_of_asking_every_tick() {
+    let (rig, orchestrator) = Rig::new(vec![], false);
+    enable(&rig);
+    let mut host = Host::new(orchestrator);
+    rig.card();
+    let first = host.tick(&Cancel::default()).unwrap();
+    assert!(first.result.is_err());
+    for _ in 0..10 {
+        assert!(host.tick(&Cancel::default()).is_none());
     }
 }

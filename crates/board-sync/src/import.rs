@@ -160,7 +160,7 @@ fn apply_scan(
         &context.now.to_string(),
     )?;
     let data = json!({
-        "new": found.new.len(), "changed": found.changed.len(),
+        "project": project.0, "new": found.new.len(), "changed": found.changed.len(),
         "vanished": found.vanished.len(), "accepted": accepted,
     });
     tx.log(context.now, "import.scanned", None, None, &data)?;
@@ -543,7 +543,7 @@ impl Context<'_> {
         let body = board_import::truncate(&item.body(), TEXT);
         let (card, knowledge) = match item.target {
             Target::Card { stage } => {
-                let made = tx.new_card(project, stage, &item.title, &body, self.now)?;
+                let mut made = tx.new_card(project, stage, &item.title, &body, self.now)?;
                 tx.log(
                     self.now,
                     "card.created",
@@ -551,6 +551,7 @@ impl Context<'_> {
                     Some(made.id),
                     &json!({ "title": item.title, "import": fingerprint }),
                 )?;
+                self.route(tx, &mut made)?;
                 (Some(made.id), None)
             }
             Target::Knowledge { kind } => {
