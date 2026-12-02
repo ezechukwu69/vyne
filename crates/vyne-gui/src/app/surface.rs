@@ -9,6 +9,7 @@ use gpui::{
 use vyne_client::canvas::{Canvas, Shape};
 use vyne_client::surface::{self, Border, Paint, Placed, Span};
 
+use super::browser::Pages;
 use super::panels::Drawing;
 
 /// Columns are counted by characters: the window's font has no table of wide ones.
@@ -19,13 +20,14 @@ fn count(text: &str) -> usize {
 /// The surface, `columns` by `rows` cells.
 pub(super) fn draw(
     drawing: &Drawing<'_>,
+    pages: &Pages,
     shown: &vyne_protocol::Surface,
     columns: u32,
     rows: u32,
 ) -> AnyElement {
     let line = px(drawing.metrics.line_height);
     let placed = surface::layout(&shown.root, columns, rows, count);
-    let pieces: Vec<AnyElement> = placed.into_iter().map(|one| piece(drawing, shown, one)).collect();
+    let pieces: Vec<AnyElement> = placed.into_iter().map(|one| piece(drawing, pages, shown, one)).collect();
     div()
         .relative()
         .w(drawing.cell * columns as f32)
@@ -35,7 +37,7 @@ pub(super) fn draw(
         .into_any_element()
 }
 
-fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> AnyElement {
+fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, one: Placed) -> AnyElement {
     let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
     let palette = drawing.palette;
     let (x, y) = (cell * one.x as f32, line * one.y as f32);
@@ -105,13 +107,16 @@ fn piece(drawing: &Drawing<'_>, shown: &vyne_protocol::Surface, one: Placed) -> 
         },
         // The web view is placed over this box by the browser module; until it is, the
         // address says what is meant to be here.
-        Paint::Browser { url, label } => spot()
-            .w(w)
-            .h(h)
-            .overflow_hidden()
-            .text_color(rgb(palette.foreground("ui-muted")))
-            .child(SharedString::from(format!("[web page: {label}] {url}")))
-            .into_any_element(),
+        Paint::Browser { element, url, label } => match pages.view(shown.id, element) {
+            Some(page) => spot().w(w).h(h).child(page).into_any_element(),
+            None => spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .text_color(rgb(palette.foreground("ui-muted")))
+                .child(SharedString::from(format!("[web page: {label}] {url}")))
+                .into_any_element(),
+        },
         Paint::Control { element, text } => {
             let focused = shown.focus == Some(element);
             let look = palette.look(Some("ui-button"));

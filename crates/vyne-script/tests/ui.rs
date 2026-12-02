@@ -334,3 +334,23 @@ fn the_process_monitor_opens_and_lists_what_vyne_started() {
     assert_eq!(surface.tree.kind, "column");
     vyne_script::monitor::forget(std::process::id());
 }
+
+#[test]
+fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
+    let mut s = Server::new();
+    s.open(A, "/notes.txt", "see (https://a.test/x?y=1). ok\n");
+    s.command("browse-here", "C-c 6", r#"(browse! cx (link-at cx))"#);
+    s.run("C-c 6");
+    let surface = s.editor.surfaces().by_name("*browser*").expect("the page is open");
+    assert_eq!(surface.tree.kind, "browser");
+    assert_eq!(
+        surface.tree.attributes.get("url"),
+        Some(&UiData::Text("https://a.test/x?y=1".into()))
+    );
+    s.command("bad-link", "C-c 7", r#"(browse! cx "file:///etc/passwd")"#);
+    s.run("C-c 7");
+    assert_eq!(
+        s.editor.surfaces().by_name("*browser*").unwrap().tree.attributes.get("url"),
+        Some(&UiData::Text("https://a.test/x?y=1".into()))
+    );
+}

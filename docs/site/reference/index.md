@@ -3,6 +3,7 @@
 # Scheme function reference
 
 - [bookmarks](bookmarks.md)
+- [browser](browser.md)
 - [buffers](buffers.md)
 - [commands](commands.md)
 - [completion](completion.md)

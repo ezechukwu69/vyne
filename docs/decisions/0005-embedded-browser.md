@@ -37,3 +37,14 @@ Vyne first (`NativeView::reserve_action`).
   keyboard focus and input methods inside the page need the
   [manual check](README.md).
 - The native view is treated as opaque and ignores element opacity and transforms.
+
+## Update 2026-12-02: built with `wry`
+
+`wry` 0.58.2 (Apache-2.0 OR MIT) makes the web view, with the owner's approval, as a
+macOS-only dependency of `vyne-gui`. The view is taken out of the window's own view and
+handed to GPUI's `NativeView`, so that popups and the command menu are drawn over it as the
+spike showed. `NativeView::new` is an `unsafe fn`, so `vyne-gui` denies unsafe code
+instead of forbidding it, and the one call is allowed in `app/browser.rs` with a safety
+comment (the owner agreed to exactly that one). Not reserved yet: `NativeView::reserve_action`
+for the keys the editor needs while a page has the keyboard; clicking outside the page gives
+the keyboard back. Not seen in a real window.

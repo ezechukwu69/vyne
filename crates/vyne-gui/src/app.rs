@@ -1,5 +1,6 @@
 //! The window: all that touches GPUI.
 
+mod browser;
 mod panels;
 mod surface;
 mod text;
@@ -65,7 +66,10 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let stream = vyne_server::connect_or_start(socket, &program)?;
     let attach = options.session.map_or(Attach::New, Attach::Session);
     let (send, incoming) = unbounded();
-    let mut connection = Connection::open(stream, attach, capabilities(), move |message| {
+    // This window draws web pages; a client that cannot is sent a line instead.
+    let mut declared = capabilities();
+    declared.versions.insert("browser".to_owned(), 1);
+    let mut connection = Connection::open(stream, attach, declared, move |message| {
         send.unbounded_send(message).is_ok()
     })
     .map_err(|error| error.to_string())?;
@@ -158,6 +162,8 @@ struct Editor {
     unlit: bool,
     /// The division between windows being dragged, if one is.
     drag: Option<panels::Drag>,
+    /// The web pages of the surfaces' browser elements.
+    pages: browser::Pages,
 }
 
 /// For each key, the microseconds until the server's next view had come and until the
@@ -210,6 +216,15 @@ impl Editor {
             }
         })
         .detach();
+        let (tell, mut said) = unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Some(posted) = said.next().await {
+                if this.update(cx, |editor, _| editor.page_said(posted)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
@@ -230,7 +245,30 @@ impl Editor {
             blinking: None,
             unlit: false,
             drag: None,
+            pages: browser::Pages::new(tell),
         }
+    }
+
+    /// Tells the server what a web page did, to the window that shows its surface.
+    fn page_said(&mut self, posted: browser::Posted) {
+        let Some(window) = self
+            .frontend
+            .model()
+            .view
+            .as_ref()
+            .and_then(|view| browser::window_showing(&view.root, posted.surface))
+        else {
+            return;
+        };
+        self.frontend.send(Request::Ui {
+            window,
+            target: vyne_protocol::UiTarget::Element {
+                surface: posted.surface,
+                element: posted.element,
+            },
+            event: posted.event.to_owned(),
+            value: Some(vyne_protocol::Value::Text(posted.value)),
+        });
     }
 
     /// The text of the window with the keyboard has been painted.
@@ -598,6 +636,7 @@ impl Render for Editor {
             window.set_traffic_light_position(point(px(across), px(BUTTONS_AT.1)));
         }
         self.blink(&metrics, window, cx);
+        self.pages.sync(&self.frontend.model().surfaces, window, cx);
         let viewport = window.viewport_size();
         let view = self.frontend.model().view.as_ref();
         let workspaces = view.is_some_and(|view| !view.workspaces.is_empty());
@@ -622,6 +661,7 @@ impl Render for Editor {
             },
             editor: cx.entity(),
             surfaces: self.frontend.model().surfaces.clone(),
+            pages: &self.pages,
             missing,
             themes,
             workspaces,
