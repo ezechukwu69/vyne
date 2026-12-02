@@ -53,12 +53,12 @@ pub fn bind(port: u16) -> io::Result<TcpListener> {
 
 /// The token kept at `path`, made if there is none, or made anew if `rotate`.
 pub fn token_at(path: &Path, rotate: bool) -> io::Result<String> {
-    if !rotate {
-        if let Ok(text) = fs::read_to_string(path) {
-            let token = text.trim();
-            if token.len() >= 32 {
-                return Ok(token.to_owned());
-            }
+    if !rotate
+        && let Ok(text) = fs::read_to_string(path)
+    {
+        let token = text.trim();
+        if token.len() >= 32 {
+            return Ok(token.to_owned());
         }
     }
     let mut bytes = [0u8; 32];

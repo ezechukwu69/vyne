@@ -132,7 +132,87 @@ CREATE TABLE import_candidates (
     PRIMARY KEY (project, fingerprint)
 );
 ",
+    "
+CREATE TABLE plans (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL,
+    cards TEXT NOT NULL DEFAULT '[]',
+    created_ms INTEGER NOT NULL,
+    decided_ms INTEGER
+);
+CREATE TABLE assignments (
+    card INTEGER PRIMARY KEY REFERENCES cards(id),
+    data TEXT NOT NULL,
+    at_ms INTEGER NOT NULL
+);
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    author TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL,
+    at_ms INTEGER NOT NULL
+);
+CREATE TABLE orchestrator_calls (
+    id INTEGER PRIMARY KEY,
+    at_ms INTEGER NOT NULL,
+    project TEXT,
+    purpose TEXT NOT NULL,
+    backend TEXT NOT NULL,
+    agent TEXT,
+    model TEXT,
+    ok INTEGER NOT NULL,
+    cost_micros INTEGER NOT NULL,
+    input_chars INTEGER NOT NULL,
+    output_chars INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
+",
 ];
+
+/// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanRow {
+    pub id: i64,
+    pub project: ProjectId,
+    /// `proposed`, `approved` or `rejected`.
+    pub status: String,
+    pub data: String,
+    /// The Build cards an approval made.
+    pub cards: Vec<CardId>,
+    pub created_ms: u64,
+    pub decided_ms: Option<u64>,
+}
+
+/// A routing rule. `data` is JSON the store does not look inside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleRow {
+    pub id: i64,
+    pub project: ProjectId,
+    pub author: String,
+    pub status: String,
+    pub data: String,
+    pub at_ms: u64,
+}
+
+/// One call to the orchestrator's backend, with what it cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRow {
+    pub id: i64,
+    pub at_ms: u64,
+    pub project: Option<String>,
+    pub purpose: String,
+    pub backend: String,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub ok: bool,
+    pub cost_micros: u64,
+    pub input_chars: u64,
+    pub output_chars: u64,
+    pub note: String,
+}
 
 /// The board's store.
 pub struct Store {
@@ -348,6 +428,25 @@ fn import_row(row: &Row<'_>) -> rusqlite::Result<ImportRow> {
     })
 }
 
+const PLAN: &str = "SELECT id, project, status, data, cards, created_ms, decided_ms FROM plans";
+
+fn plan_row(row: &Row<'_>) -> rusqlite::Result<PlanRow> {
+    let cards: String = row.get(4)?;
+    let cards: Vec<i64> =
+        serde_json::from_str(&cards).map_err(|e| corrupt("plan cards", &e.to_string()))?;
+    Ok(PlanRow {
+        id: row.get(0)?,
+        project: ProjectId(row.get(1)?),
+        status: row.get(2)?,
+        data: row.get(3)?,
+        cards: cards.into_iter().map(CardId).collect(),
+        created_ms: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+        decided_ms: row
+            .get::<_, Option<i64>>(6)?
+            .map(|ms| u64::try_from(ms).unwrap_or(0)),
+    })
+}
+
 /// What can be read, from the store or from inside a transaction.
 pub struct Reader<'a>(&'a Connection);
 
@@ -531,6 +630,79 @@ impl Reader<'_> {
             .0
             .query_row(&sql, params![project.0, fingerprint], import_row)
             .optional()?)
+    }
+
+    pub fn plan(&self, id: i64) -> Result<Option<PlanRow>> {
+        let sql = format!("{PLAN} WHERE id = ?1");
+        Ok(self.0.query_row(&sql, [id], plan_row).optional()?)
+    }
+
+    /// A project's plans, the latest first.
+    pub fn plans(&self, project: &ProjectId) -> Result<Vec<PlanRow>> {
+        let sql = format!("{PLAN} WHERE project = ?1 ORDER BY id DESC");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([&project.0], plan_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Why a card has its agent: the assignment's JSON.
+    pub fn assignment(&self, card: CardId) -> Result<Option<String>> {
+        let sql = "SELECT data FROM assignments WHERE card = ?1";
+        Ok(self
+            .0
+            .query_row(sql, [card.0], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// A project's rules of one status (all if `None`), the latest first.
+    pub fn rules(&self, project: &ProjectId, status: Option<&str>) -> Result<Vec<RuleRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, project, author, status, data, at_ms FROM rules \
+             WHERE project = ?1 AND (?2 IS NULL OR status = ?2) ORDER BY id DESC",
+        )?;
+        let found = statement.query_map(params![project.0, status], |row| {
+            Ok(RuleRow {
+                id: row.get(0)?,
+                project: ProjectId(row.get(1)?),
+                author: row.get(2)?,
+                status: row.get(3)?,
+                data: row.get(4)?,
+                at_ms: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The calls since `since_ms`, the latest first, at most `limit`.
+    pub fn calls(&self, since_ms: u64, limit: usize) -> Result<Vec<CallRow>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, at_ms, project, purpose, backend, agent, model, ok, cost_micros, \
+             input_chars, output_chars, note FROM orchestrator_calls WHERE at_ms >= ?1 \
+             ORDER BY id DESC LIMIT ?2",
+        )?;
+        let unsigned = |row: &Row<'_>, at| -> rusqlite::Result<u64> {
+            Ok(u64::try_from(row.get::<_, i64>(at)?).unwrap_or(0))
+        };
+        let found = statement.query_map(
+            params![stored(since_ms), i64::try_from(limit).unwrap_or(i64::MAX)],
+            |row| {
+                Ok(CallRow {
+                    id: row.get(0)?,
+                    at_ms: unsigned(row, 1)?,
+                    project: row.get(2)?,
+                    purpose: row.get(3)?,
+                    backend: row.get(4)?,
+                    agent: row.get(5)?,
+                    model: row.get(6)?,
+                    ok: row.get::<_, i64>(7)? != 0,
+                    cost_micros: unsigned(row, 8)?,
+                    input_chars: unsigned(row, 9)?,
+                    output_chars: unsigned(row, 10)?,
+                    note: row.get(11)?,
+                })
+            },
+        )?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -802,6 +974,75 @@ impl Tx<'_> {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn add_plan(&self, project: &ProjectId, data: &str, now: u64) -> Result<i64> {
+        self.0.execute(
+            "INSERT INTO plans (project, status, data, created_ms) VALUES (?1, 'proposed', ?2, ?3)",
+            params![project.0, data, stored(now)],
+        )?;
+        Ok(self.0.last_insert_rowid())
+    }
+
+    /// Settles a plan, with the cards its approval made.
+    pub fn decide_plan(&self, id: i64, status: &str, cards: &[CardId], now: u64) -> Result<()> {
+        let cards: Vec<i64> = cards.iter().map(|card| card.0).collect();
+        self.0.execute(
+            "UPDATE plans SET status = ?2, cards = ?3, decided_ms = ?4 WHERE id = ?1",
+            params![
+                id,
+                status,
+                serde_json::to_string(&cards).unwrap_or_default(),
+                stored(now)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn put_assignment(&self, card: CardId, data: &str, now: u64) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO assignments (card, data, at_ms) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(card) DO UPDATE SET data = excluded.data, at_ms = excluded.at_ms",
+            params![card.0, data, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_rule(
+        &self,
+        project: &ProjectId,
+        author: &str,
+        status: &str,
+        data: &str,
+        now: u64,
+    ) -> Result<i64> {
+        self.0.execute(
+            "INSERT INTO rules (project, author, status, data, at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project.0, author, status, data, stored(now)],
+        )?;
+        Ok(self.0.last_insert_rowid())
+    }
+
+    pub fn add_call(&self, call: &CallRow) -> Result<i64> {
+        self.0.execute(
+            "INSERT INTO orchestrator_calls (at_ms, project, purpose, backend, agent, model, ok, \
+             cost_micros, input_chars, output_chars, note) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                stored(call.at_ms),
+                call.project,
+                call.purpose,
+                call.backend,
+                call.agent,
+                call.model,
+                i64::from(call.ok),
+                stored(call.cost_micros),
+                stored(call.input_chars),
+                stored(call.output_chars),
+                call.note
+            ],
+        )?;
+        Ok(self.0.last_insert_rowid())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {

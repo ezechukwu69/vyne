@@ -14,8 +14,10 @@
 //!
 //! Initial sync (M40) is in `import`: scanning, and the review of what it found.
 //!
-//! Not built here, since their milestones are later: `submit_plan`, `assign` and
-//! `propose_rule` (the orchestrator's tools, M42), rules (M43), worktrees (M45).
+//! The orchestrator's tools (`submit_plan`, `assign`, `propose_rule`) and the checking of
+//! its output are in `orchestrator` (M42), with `schema` for the JSON Schemas.
+//!
+//! Not built here, since their milestones are later: routing rules (M43), worktrees (M45).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,6 +32,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod import;
+mod orchestrator;
+mod schema;
+
+pub use orchestrator::CallEntry;
+pub use schema::validate;
 
 /// How long a claim lasts without a heartbeat.
 pub const LEASE_MS: u64 = 60_000;
@@ -305,6 +312,63 @@ pub enum Command {
     /// imported cards, as a commit on a new branch in a new worktree.
     #[serde(rename = "board.import_write_back")]
     ImportWriteBack { project: String },
+    /// The orchestrator's tools (M42): only a session of the `orchestrator` agent may call
+    /// them, and the arguments are the orchestrator's output, checked against a schema.
+    #[serde(rename = "submit_plan")]
+    SubmitPlan {
+        session_id: SessionId,
+        #[serde(flatten)]
+        output: serde_json::Map<String, Value>,
+    },
+    #[serde(rename = "assign")]
+    OrchestratorAssign {
+        session_id: SessionId,
+        #[serde(flatten)]
+        output: serde_json::Map<String, Value>,
+    },
+    #[serde(rename = "propose_rule")]
+    ProposeRule {
+        session_id: SessionId,
+        #[serde(flatten)]
+        output: serde_json::Map<String, Value>,
+    },
+    /// The orchestrator's grouping and classification of the pending import candidates.
+    #[serde(rename = "board.import_group")]
+    ImportGroup {
+        project: String,
+        #[serde(flatten)]
+        output: serde_json::Map<String, Value>,
+    },
+    #[serde(rename = "board.plans")]
+    Plans { project: String },
+    /// Makes Build cards of the plan's items: all of them, or those at these positions.
+    #[serde(rename = "board.approve_plan")]
+    ApprovePlan {
+        plan_id: i64,
+        items: Option<Vec<usize>>,
+    },
+    #[serde(rename = "board.reject_plan")]
+    RejectPlan { plan_id: i64 },
+    /// A project's routing rules, by status (`suggested`, ...). Only suggestions exist yet.
+    #[serde(rename = "board.rules")]
+    Rules {
+        project: String,
+        status: Option<String>,
+    },
+    #[serde(rename = "board.orchestrator_settings")]
+    OrchestratorSettings {},
+    #[serde(rename = "board.set_orchestrator_settings")]
+    SetOrchestratorSettings {
+        settings: board_core::OrchestratorSettings,
+    },
+    /// What the orchestrator's calls cost today, against its budget.
+    #[serde(rename = "board.orchestrator_budget")]
+    OrchestratorBudget {},
+    /// Logs one call to the orchestrator's backend, with its cost.
+    #[serde(rename = "board.orchestrator_log")]
+    OrchestratorLog { entry: CallEntry },
+    #[serde(rename = "board.orchestrator_calls")]
+    OrchestratorCalls { limit: Option<usize> },
 }
 
 impl Command {
@@ -344,6 +408,16 @@ impl Command {
                 | Command::ImportSettings {}
                 | Command::SetImportSettings { .. }
                 | Command::ImportWriteBack { .. }
+                | Command::ImportGroup { .. }
+                | Command::Plans { .. }
+                | Command::ApprovePlan { .. }
+                | Command::RejectPlan { .. }
+                | Command::Rules { .. }
+                | Command::OrchestratorSettings {}
+                | Command::SetOrchestratorSettings { .. }
+                | Command::OrchestratorBudget {}
+                | Command::OrchestratorLog { .. }
+                | Command::OrchestratorCalls { .. }
         )
     }
 }
@@ -785,6 +859,19 @@ impl Context<'_> {
             | Command::ImportSplit { .. }
             | Command::ImportSettings {}
             | Command::SetImportSettings { .. }) => self.import_command(tx, command),
+            command @ (Command::SubmitPlan { .. }
+            | Command::OrchestratorAssign { .. }
+            | Command::ProposeRule { .. }
+            | Command::ImportGroup { .. }
+            | Command::Plans { .. }
+            | Command::ApprovePlan { .. }
+            | Command::RejectPlan { .. }
+            | Command::Rules { .. }
+            | Command::OrchestratorSettings {}
+            | Command::SetOrchestratorSettings { .. }
+            | Command::OrchestratorBudget {}
+            | Command::OrchestratorLog { .. }
+            | Command::OrchestratorCalls { .. }) => self.orchestrator_command(tx, command),
             Command::ImportScan { .. }
             | Command::ImportStatus { .. }
             | Command::ImportWriteBack { .. } => {
@@ -813,6 +900,11 @@ impl Context<'_> {
                     .as_deref()
                     .and_then(Origin::parse)
                     .unwrap_or(Origin::External);
+                if agent == board_core::ORCHESTRATOR_AGENT && origin != Origin::VyneAcp {
+                    return Err(Error::refused(
+                        "the orchestrator is Vyne's own session: choose another agent name",
+                    ));
+                }
                 let session = tx.new_session(
                     &agent,
                     origin,
@@ -1160,9 +1252,12 @@ impl Context<'_> {
                 let mut card = self.card(tx, card_id)?;
                 if card.status == Status::NeedsYou {
                     card.pick(&agent, self.now)?;
+                    // The orchestrator's question about whom to pick is answered.
+                    tx.withdraw_questions(card.id)?;
                 } else {
                     card.assign(&agent, self.now)?;
                 }
+                self.record_override(tx, card.id, &agent)?;
                 self.save(tx, &card, "card.assigned", None)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
@@ -1220,6 +1315,7 @@ impl Context<'_> {
                     "card": card_json(&card),
                     "steps": read.steps(card.id)?,
                     "questions": read.questions(card.id)?,
+                    "assignment": self.assignment_of(tx, card.id)?,
                 }))
             }
             Command::Sessions {} => {
@@ -1378,3 +1474,6 @@ mod tests;
 
 #[cfg(test)]
 mod import_tests;
+
+#[cfg(test)]
+mod orchestrator_tests;

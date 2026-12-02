@@ -2,17 +2,21 @@
 
 use serde::{Deserialize, Serialize};
 
+mod acp;
 mod card;
 mod model;
+mod orchestrator;
 mod remote;
 mod terminal;
 
+pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, VyneAcpAgent};
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
-pub use remote::{Auth, Remote};
 pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
 };
+pub use orchestrator::*;
+pub use remote::{Auth, Remote};
 pub use terminal::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
 };

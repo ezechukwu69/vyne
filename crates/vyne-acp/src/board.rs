@@ -1,7 +1,7 @@
 //! `VyneAcpAgent`: what the Vyne Board's orchestrator (M42) needs of Vyne's own ACP agent,
 //! as `docs/vyne-integration.md` says. The board's crates may not depend on Vyne's, so the
-//! trait belongs in `board-core` and this crate implements it; until `board-core` exists the
-//! declaration is here, and M42 moves it. It depends on no editor crate either.
+//! trait is declared in `board-core` (M42) and this crate implements it. It depends on no
+//! editor crate.
 //!
 //! The version is hidden: `run` means the same on v1 and v2 (the turn ends on the prompt's
 //! answer or on an idle `state_update`), and [`VyneAcpAgent::version`] only reports it.
@@ -9,106 +9,17 @@
 //! said so in the response), and no file or terminal API is offered to the agent. Its answer
 //! is untrusted: the board validates it.
 
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::agent::{Agent, Config, McpServer, Options, StartError};
+pub use board_core::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, VyneAcpAgent};
+
+use crate::agent::{Agent, Config, Options, StartError};
 use crate::model::{Entry, Role, Turn};
 use crate::registry::on_path;
 use crate::version::Version;
-
-/// A request for structured output, with the tools it may call.
-#[derive(Clone, Debug)]
-pub struct AcpRequest {
-    /// What to ask.
-    pub prompt: String,
-    /// A JSON Schema, as text, that the answer is to fit. It is put to the agent; fitting
-    /// it is checked by the caller, not here.
-    pub schema: Option<String>,
-    /// The agent's name as configured; the first one if none.
-    pub agent: Option<String>,
-    /// A model, as the agent names it in its `model` option; its own choice if none.
-    pub model: Option<String>,
-    /// The tools it may call, as MCP servers (the store's tools are one).
-    pub tools: Vec<McpServer>,
-    /// Where it works.
-    pub cwd: PathBuf,
-    pub timeout: Duration,
-}
-
-/// The agent's structured answer. Untrusted.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AcpResponse {
-    /// Everything the agent said in answer.
-    pub text: String,
-    /// The JSON in it, if there was some.
-    pub json: Option<Value>,
-    /// Why the turn stopped: end_turn, max_tokens, refusal, cancelled, error ...
-    pub stop: String,
-    pub version: Version,
-    /// What it asked to do and was refused, because nobody could be asked.
-    pub refused: Vec<String>,
-    /// The agent's name and version, as it said them.
-    pub agent: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AcpModel {
-    pub agent: String,
-    /// Empty when the agent names none.
-    pub model: String,
-}
-
-#[derive(Debug)]
-pub enum AcpError {
-    /// No agent is configured, or its program is not found.
-    Unavailable(String),
-    Start(String),
-    Failed(String),
-    Cancelled,
-    TimedOut,
-}
-
-impl std::fmt::Display for AcpError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unavailable(why) | Self::Start(why) | Self::Failed(why) => write!(f, "{why}"),
-            Self::Cancelled => write!(f, "cancelled"),
-            Self::TimedOut => write!(f, "the agent took too long"),
-        }
-    }
-}
-
-/// Cancels a run from another thread.
-#[derive(Clone, Debug, Default)]
-pub struct Cancel(Arc<AtomicBool>);
-
-impl Cancel {
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
-
-pub trait VyneAcpAgent: Send + Sync {
-    /// Whether an agent is configured and can be reached.
-    fn available(&self) -> bool;
-
-    /// The agents and models it can use, for the capability catalogue.
-    fn models(&self) -> Vec<AcpModel>;
-
-    /// Runs one request to completion, with cancellation. On v1 completion is the
-    /// `session/prompt` answer; on v2 it is an idle `state_update`.
-    fn run(&self, request: &AcpRequest, cancel: &Cancel) -> Result<AcpResponse, AcpError>;
-
-    /// The ACP version the latest connection settled on, for the Agents screen.
-    fn version(&self) -> Option<Version>;
-}
 
 /// Vyne's implementation: starts the configured agent for each run.
 pub struct VyneAcp {
@@ -179,8 +90,12 @@ impl VyneAcpAgent for VyneAcp {
         outcome
     }
 
-    fn version(&self) -> Option<Version> {
-        self.seen.lock().unwrap_or_else(PoisonError::into_inner).0
+    fn version(&self) -> Option<u32> {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .map(Version::number)
     }
 }
 
@@ -232,8 +147,8 @@ impl VyneAcp {
             None => request.prompt.clone(),
         };
         agent.prompt(&prompt, &[]).map_err(AcpError::Failed)?;
-        let turn = agent.wait_idle(request.timeout, &cancel.0);
-        if cancel.0.load(Ordering::Relaxed) {
+        let turn = agent.wait_idle(request.timeout, cancel.flag());
+        if cancel.is_cancelled() {
             agent.cancel();
             return Err(AcpError::Cancelled);
         }
@@ -271,7 +186,7 @@ impl VyneAcp {
                 json: extract_json(&text),
                 text,
                 stop,
-                version: s.version,
+                version: s.version.number(),
                 refused,
                 agent: s.agent.clone(),
             }

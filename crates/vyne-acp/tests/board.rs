@@ -46,9 +46,9 @@ fn a_run_gives_the_same_answer_on_both_versions_and_reports_which_one_it_used() 
         );
         assert_eq!(
             (answer.stop.as_str(), answer.version),
-            ("end_turn", version)
+            ("end_turn", version.number())
         );
-        assert_eq!(acp.version(), Some(version));
+        assert_eq!(acp.version(), Some(version.number()));
     }
 }
 

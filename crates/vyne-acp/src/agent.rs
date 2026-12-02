@@ -41,14 +41,7 @@ pub struct Config {
     pub v2: bool,
 }
 
-/// An MCP server the agent is given, as the board's store tools are.
-#[derive(Clone, Debug, PartialEq)]
-pub struct McpServer {
-    pub name: String,
-    pub command: String,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-}
+pub use board_core::McpServer;
 
 #[derive(Clone, Debug)]
 pub struct Options {

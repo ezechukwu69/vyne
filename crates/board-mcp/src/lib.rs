@@ -194,6 +194,34 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
+/// The tools only the orchestrator is offered (M42): `submit_plan`, `assign` and
+/// `propose_rule`. Their input schemas are `board-core`'s, which `board-sync` checks every
+/// call against. A server made with [`Server::for_orchestrator`] lists them after the
+/// agents' tools; the engine refuses them from any session that is not the orchestrator's.
+pub fn orchestrator_tools() -> Vec<Value> {
+    let tool = |name: &str, description: &str, schema: Value| json!({ "name": name, "description": description, "inputSchema": schema });
+    vec![
+        tool(
+            "submit_plan",
+            "Submit a plan: a deliverable and its ordered items. It waits for the user's \
+             approval, and only then becomes cards.",
+            board_core::plan_schema(),
+        ),
+        tool(
+            "assign",
+            "Assign a queued card to an agent, with the reason, your confidence in percent and \
+             the alternatives. Below the user's threshold the card goes to the user instead.",
+            board_core::assign_schema(),
+        ),
+        tool(
+            "propose_rule",
+            "Suggest a routing rule, with the evidence for it. It is only a suggestion: the \
+             user decides whether it ever applies.",
+            board_core::rule_schema(),
+        ),
+    ]
+}
+
 fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> Value {
     let mut error = json!({ "code": code, "message": message });
     if let Some(data) = data {
@@ -211,6 +239,8 @@ pub struct Server<B> {
     backend: B,
     /// What the client calls itself, which an agent's kind defaults to.
     client: Option<String>,
+    /// Whether the orchestrator's tools are offered too.
+    orchestrator: bool,
 }
 
 impl<B: Backend> Server<B> {
@@ -218,7 +248,25 @@ impl<B: Backend> Server<B> {
         Self {
             backend,
             client: None,
+            orchestrator: false,
         }
+    }
+
+    /// A server that also offers the orchestrator-only tools, for the orchestrator's own
+    /// connection (the in-process one, with a closure over the engine as its backend).
+    pub fn for_orchestrator(backend: B) -> Self {
+        Self {
+            orchestrator: true,
+            ..Self::new(backend)
+        }
+    }
+
+    fn offered(&self) -> Vec<Value> {
+        let mut all = tools();
+        if self.orchestrator {
+            all.extend(orchestrator_tools());
+        }
+        all
     }
 
     pub fn backend(&mut self) -> &mut B {
@@ -287,7 +335,7 @@ impl<B: Backend> Server<B> {
                 "ttlMs": 3_600_000,
                 "cacheScope": "public",
             }),
-            "tools/list" => json!({ "tools": tools() }),
+            "tools/list" => json!({ "tools": self.offered() }),
             "tools/call" => match self.call(params) {
                 Ok(result) => result,
                 Err(reason) => return Some(error(&id, -32602, &reason, None)),
@@ -324,7 +372,7 @@ impl<B: Backend> Server<B> {
             .get("name")
             .and_then(Value::as_str)
             .ok_or("tools/call needs a name")?;
-        if !tools().iter().any(|tool| tool["name"] == name) {
+        if !self.offered().iter().any(|tool| tool["name"] == name) {
             return Err(format!("unknown tool: {name}"));
         }
         let mut args = match params.get("arguments") {
@@ -499,6 +547,46 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn the_orchestrators_tools_are_offered_to_its_own_server_only() {
+        let names = |server: &mut Server<Fake>| -> Vec<String> {
+            let said = ask(
+                server,
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+            );
+            said["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let call = |server: &mut Server<Fake>, tool: &str| {
+            ask(
+                server,
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+                    "params":{"name": tool, "arguments": {"title": "t"}}}),
+            )
+        };
+        let mut agents = Server::new(Fake::default());
+        let mut orchestrator = Server::for_orchestrator(Fake::default());
+        for tool in ["submit_plan", "assign", "propose_rule"] {
+            assert!(!names(&mut agents).contains(&tool.to_owned()), "{tool}");
+            assert!(
+                names(&mut orchestrator).contains(&tool.to_owned()),
+                "{tool}"
+            );
+            assert_eq!(call(&mut agents, tool)["error"]["code"], -32602, "{tool}");
+            assert_eq!(
+                call(&mut orchestrator, tool)["result"]["isError"],
+                false,
+                "{tool}"
+            );
+        }
+        assert_eq!(names(&mut orchestrator).len(), names(&mut agents).len() + 3);
+        assert_eq!(orchestrator.backend().calls.len(), 3);
     }
 
     #[test]
