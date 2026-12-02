@@ -370,3 +370,26 @@ fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers(
     s.run("C-x b");
     assert!(s.editor.session(A).unwrap().prompt().is_some(), "C-x b from a page asks");
 }
+
+#[test]
+fn the_browse_url_package_keeps_what_was_visited_latest_first_and_offers_it() {
+    let mut s = Server::new();
+    s.open(A, "/n.txt", "x\n");
+    s.command("go-x", "C-c 6", r#"(browse! cx "https://b.test/x")"#);
+    s.command("go-y", "C-c 7", r#"(browse! cx "https://b.test/y")"#);
+    s.run("C-c 6");
+    s.run("C-c 7");
+    s.eval(
+        r#"(unless (equal? (prompt-history "browse-url") (list "https://b.test/y" "https://b.test/x"))
+             (error "history:" (prompt-history "browse-url")))
+           (unless (equal? (browse-url-source "") (list "https://b.test/y" "https://b.test/x"))
+             (error "source:" (browse-url-source "")))
+           (unless (equal? (browse-url-source "test/x") (list "https://b.test/x"))
+             (error "narrowed:" (browse-url-source "test/x")))
+           (unless (equal? (browse-url-source "new.test") (list (list "https://new.test" "new address")))
+             (error "new:" (browse-url-source "new.test")))
+           (unless (equal? (browse-url-source "not an address") (list))
+             (error "none"))"#,
+    )
+    .unwrap();
+}

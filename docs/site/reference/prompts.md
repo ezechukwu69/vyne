@@ -233,6 +233,34 @@ Example:
 (prompt-for-file? cx)
 ```
 
+## `prompt-history`
+
+```scheme
+(prompt-history name)
+```
+
+Return the texts kept under a name, the latest first, as a list of strings. The answers to a command's prompts are kept under the command's name; a script may keep a list of its own under any other. They outlast the server only if the setting save-history is on.
+
+Example:
+
+```scheme
+(prompt-history "my-package-urls")
+```
+
+## `prompt-history-add!`
+
+```scheme
+(prompt-history-add! cx name text)
+```
+
+Keep a text first in the list kept under a name, in the place of the same text if it was there, and have it kept between runs as the answers to prompts are. An empty text is not kept.
+
+Example:
+
+```scheme
+(prompt-history-add! cx "my-package-urls" "https://example.com")
+```
+
 ## `prompt-selected`
 
 ```scheme

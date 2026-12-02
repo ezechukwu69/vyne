@@ -43,3 +43,17 @@ Example:
 ```scheme
 (open-external! cx "https://example.com")
 ```
+
+## `open-link!`
+
+```scheme
+(open-link! cx address)
+```
+
+Ask whether to open a web address (http or https) in Vyne's browser or in the browser of the system, and open it there. An address of another kind is an error.
+
+Example:
+
+```scheme
+(open-link! cx "https://example.com")
+```

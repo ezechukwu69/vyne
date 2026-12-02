@@ -1721,6 +1721,11 @@ must also keep the keys it needs while the web view has focus.
       is typed, left click still places the cursor and Enter still breaks the line, so
       `C-c RET` (`gx` with Evil) asks there. Links to places in files, such as compiler
       messages, keep going to them
+- [x] Opening any address (done 2026-12-02, asked for by the owner): the bundled package
+      `browse-url`, `C-c B`, asks for an address with what was typed first, then those
+      visited, latest first (kept between runs with `save-history`), and asks which browser.
+      Core gained only primitives: `browser-visited-hook`, `open-link!`, `prompt-history`
+      and `prompt-history-add!`
 
 The webview lives in the GUI client; the server only tracks its logical state.
 

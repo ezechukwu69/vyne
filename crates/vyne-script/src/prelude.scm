@@ -352,7 +352,7 @@
 (%document! "add-hook!"
             "modes"
             "hook name procedure"
-            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. Vyne runs these hooks by itself, and hook-data says what they are about. <mode>-hook: a window first shows a buffer in which the mode has been turned on. <mode>-exit-hook: the same once it has been turned off. session-started-hook: a client attaches. buffer-switched-hook: the buffer you are on has changed, whether your window shows another or you have moved to a window or popup that does. buffer-killed-hook: you have killed a buffer. file-opened-hook: a window first shows a file just opened. before-save-hook: before the buffer you are in is saved by a command such as save-buffer, with its edits saved too. file-saved-hook: a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. directory-changed-hook: a directory a buffer watches has changed and a window shows the buffer: see watch-directories!. debug-event-hook: a debug adapter sent an event other than output, or its session ended, with the session's number, the event's name (\"ended\" for the end) and its body as JSON (or why it ended); it runs in the session that last started, focused, asked or stopped it, or another if that one has ended: see debug-request!. The input modes minibuffer, isearch, universal-argument and completion have the two hooks of a mode, run on coming into a prompt, a search, an argument or the completions offered for a word, with the prompt's input as the buffer in a prompt, and after leaving, once no prompt or search is open. A hook of completion's runs as a command does, so keys wait for it. What a procedure does is done as a command's is; if one fails, none of that run's edits happen. status-hook sets the status line: add to it with define-status-segment!. Four more hooks follow typing: text-changed-hook, after the text you look at has changed; cursor-moved-hook, after your cursor has moved or your window shows another buffer; post-command-hook, after a command you gave has finished, told the last one's name if several have; and idle-hook, once you pause. These run beside typing, which never waits for them, over the text as it was when each run began, one run of a hook at a time. Only their edits and messages are kept, the edits only if the text has not changed since, and those edits set off neither of the first two. A hook that fails three times running, takes more than two seconds or asks for anything else is turned off until it is added to again."
+            "Run a procedure, given a command's context, each time a hook runs, in place of one added to it under the same name before. Vyne runs these hooks by itself, and hook-data says what they are about. <mode>-hook: a window first shows a buffer in which the mode has been turned on. <mode>-exit-hook: the same once it has been turned off. session-started-hook: a client attaches. buffer-switched-hook: the buffer you are on has changed, whether your window shows another or you have moved to a window or popup that does. buffer-killed-hook: you have killed a buffer. file-opened-hook: a window first shows a file just opened. before-save-hook: before the buffer you are in is saved by a command such as save-buffer, with its edits saved too. file-saved-hook: a buffer has been written to its file, if a window shows it, or else when one next does; a save that hooks ask for runs neither. directory-changed-hook: a directory a buffer watches has changed and a window shows the buffer: see watch-directories!. browser-visited-hook: a web address has been opened in Vyne's browser or the system's, or a page has gone to one, with hook-data giving it. debug-event-hook: a debug adapter sent an event other than output, or its session ended, with the session's number, the event's name (\"ended\" for the end) and its body as JSON (or why it ended); it runs in the session that last started, focused, asked or stopped it, or another if that one has ended: see debug-request!. The input modes minibuffer, isearch, universal-argument and completion have the two hooks of a mode, run on coming into a prompt, a search, an argument or the completions offered for a word, with the prompt's input as the buffer in a prompt, and after leaving, once no prompt or search is open. A hook of completion's runs as a command does, so keys wait for it. What a procedure does is done as a command's is; if one fails, none of that run's edits happen. status-hook sets the status line: add to it with define-status-segment!. Four more hooks follow typing: text-changed-hook, after the text you look at has changed; cursor-moved-hook, after your cursor has moved or your window shows another buffer; post-command-hook, after a command you gave has finished, told the last one's name if several have; and idle-hook, once you pause. These run beside typing, which never waits for them, over the text as it was when each run began, one run of a hook at a time. Only their edits and messages are kept, the edits only if the text has not changed since, and those edits set off neither of the first two. A hook that fails three times running, takes more than two seconds or asks for anything else is turned off until it is added to again."
             "(add-hook! 'scheme-mode-hook 'greet\n  (lambda (cx) (message! cx \"Scheme\")))")
 
 (define (add-hook! hook name procedure)
@@ -535,6 +535,25 @@
     (filter (lambda (past) (not (equal? past answer))) (%past-answers name)))
   (set! %answers
         (hash-insert %answers name (%first-hundred (cons answer others)))))
+
+(%document! "prompt-history"
+            "prompts"
+            "name"
+            "Return the texts kept under a name, the latest first, as a list of strings. The answers to a command's prompts are kept under the command's name; a script may keep a list of its own under any other. They outlast the server only if the setting save-history is on."
+            "(prompt-history \"my-package-urls\")")
+
+(define (prompt-history name) (%past-answers name))
+
+(%document! "prompt-history-add!"
+            "prompts"
+            "cx name text"
+            "Keep a text first in the list kept under a name, in the place of the same text if it was there, and have it kept between runs as the answers to prompts are. An empty text is not kept."
+            "(prompt-history-add! cx \"my-package-urls\" \"https://example.com\")")
+
+(define (prompt-history-add! cx name text)
+  (unless (equal? text "")
+    (%keep-answer! name text)
+    (%remember! cx name text)))
 
 (define (%remember-answer! name context)
   (define answer (prompt-answer context))

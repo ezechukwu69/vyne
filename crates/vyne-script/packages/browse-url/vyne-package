@@ -1,0 +1,4 @@
+name browse-url
+api 1
+load browse-url.scm
+description Open any web address, typed or from a history of those visited, most recent first.
