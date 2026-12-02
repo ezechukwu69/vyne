@@ -1397,7 +1397,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 6);
+        assert_eq!(MIGRATIONS.len(), 7);
     }
 
     #[test]
