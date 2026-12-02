@@ -93,7 +93,14 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     let listening = claim.listen(server.connector()).map_err(other)?;
     // With the lock held, a board socket left here belongs to no running engine.
     #[cfg(feature = "board")]
-    let _engine = board_ipc::listen(&board_ipc::socket_beside(socket)).map_err(other)?;
+    let _engine = {
+        let path = board_ipc::socket_beside(socket);
+        match crate::board::engine() {
+            Some(engine) => board_ipc::listen_with(&path, engine),
+            None => board_ipc::listen(&path),
+        }
+        .map_err(other)?
+    };
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);
     drop(listening);

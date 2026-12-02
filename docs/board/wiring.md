@@ -7,8 +7,12 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `board-core` | Types: `ProjectId`, `Section` (the sidebar's seven screens) | `serde` |
-| `board-ipc` | The engine's socket: versioned handshake, `Status`; `listen` and `Client` | `serde_json`, `thiserror` |
+| `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry` | `serde`, `thiserror` |
+| `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
+| `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
+| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
+| `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
+| `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
@@ -46,8 +50,43 @@ version the engine does not speak is refused. One line of JSON per message.
 client leaves. `vyne server` passes it in a build with the `board` feature, unless
 `--no-keep` is given or `VYNE_NO_KEEP` is set (the server's own tests use it). `vyne stop` stops it; the tray's Quit comes in M37.
 
+## The engine (M37)
+
+`vyne-server` (feature `board`) opens the store at `<state dir>/board/board.db` and passes
+`board_sync::Engine` to `board_ipc::listen_with`, so the engine lives in the server process
+under its lock. Vyne's known projects (the `projects` file of the state directory, as
+`(known-projects)` keeps it) are its `ProjectRegistry`; a project's id is its root path.
+
+- **Commands.** `board-sync`'s `Command` is the one bus. Agents' tools have plain names
+  (`sync_start`, `next_work`, `claim`, `release`, `get_context`, `search_knowledge`,
+  `record_knowledge`, `report_step`, `attach_screenshot`, `ask_user`, `complete_card`,
+  `fail_card`); the board's own start with `board.` (`add_card`, `assign`, `answer`,
+  `retry`, `cards`, `card`, `sessions`, `settings`, `set_setting`, `projects`,
+  `add_project`, `remove_project`, `heartbeat`, `end_session`) and `tools/list` never
+  offers them. Each runs alone in one transaction with its event in the log; a refusal
+  rolls back. Lapsed leases are found at the start of every command.
+- **Sessions.** `sync_start` makes one; it counts as live for 60 s since it was last
+  heard. A claim's lease is 60 s and every heartbeat extends it. The relay heartbeats
+  every 20 s and ends the session when the agent closes its end, freeing what it held.
+- **Guardrails.** Sizes, NUL bytes, file names relative and without `..`, only the holder
+  reports on a card, only the assigned kind of agent claims, a session touches only its
+  project's cards, and pausing refuses agents (not the user).
+- **`vyne mcp [--project ID]`.** Dual-era MCP over stdio: see `board-mcp`'s module docs
+  for what was checked (current revision 2026-07-28, with the 2025-11-25 handshake
+  still served). It adds `session_id`, `cwd` and `project` to calls, so agents see
+  neither. With no engine it starts `vyne engine --background --socket S` detached and
+  waits up to 60 s. Needs the `board` feature.
+- **`vyne engine --background`.** Runs the server (kept up) and, on macOS, the tray:
+  sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
+  If a server already runs it exits with code 3: that server is the engine, and has no
+  tray, since only this subcommand makes one.
+- **Not built.** `hook`, `relay --remote` and `integrations` still say so. The Projects
+  and Settings screens, the Board window's commands for the tray's actions, and acting on
+  `keep_background` and `start_at_login` are open M37 items. Orchestrator tools (M42) and
+  the HTTP endpoint (M46) come later.
+
 ## Not built yet
 
-`vyne mcp`, `hook`, `engine --background`, `relay --remote` and `integrations` parse and
+`hook`, `relay --remote` and `integrations` parse and
 say they are not built yet. The Board window shows the sidebar and an empty Workflow
 area; it has not been looked at on screen.

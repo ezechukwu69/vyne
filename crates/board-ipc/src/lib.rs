@@ -16,6 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The version of this protocol. An engine serves only clients of its version.
 pub const VERSION: u32 = 1;
@@ -33,14 +34,25 @@ pub enum ClientMessage {
     Hello { version: u32 },
     /// Asks what the engine is.
     Status,
+    /// Calls a tool of the engine: one of the MCP tools, or a command of the board's own
+    /// (named `board.`), which MCP does not offer to agents.
+    Call { tool: String, args: Value },
 }
 
 /// What the engine says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServerMessage {
-    Welcome { version: u32 },
-    Refused { reason: String },
+    Welcome {
+        version: u32,
+    },
+    Refused {
+        reason: String,
+    },
     Status(Status),
+    /// What a call returned.
+    Reply(Value),
+    /// Why a call failed, in words an agent can act on.
+    Failed(String),
 }
 
 /// What an engine says of itself.
@@ -48,6 +60,43 @@ pub enum ServerMessage {
 pub struct Status {
     /// The process the engine runs in.
     pub pid: u32,
+    /// Sessions heard from lately: what the tray shows.
+    #[serde(default)]
+    pub sessions: u32,
+    /// Cards that wait for the user.
+    #[serde(default)]
+    pub needs_you: u32,
+    /// Whether syncing is paused.
+    #[serde(default)]
+    pub paused: bool,
+}
+
+/// What answers on an engine's socket. It lives in whoever listens; this crate knows
+/// nothing of what it does.
+pub trait Engine: Send + Sync {
+    /// Runs a tool. The error is a message for whoever called.
+    fn call(&self, tool: &str, args: Value) -> Result<Value, String>;
+
+    /// What the engine says of itself.
+    fn status(&self) -> Status;
+}
+
+/// An engine that has nothing to offer, for a server built without one.
+struct Bare;
+
+impl Engine for Bare {
+    fn call(&self, tool: &str, _: Value) -> Result<Value, String> {
+        Err(format!("this engine has no tool {tool}"))
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            pid: std::process::id(),
+            sessions: 0,
+            needs_you: 0,
+            paused: false,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +107,8 @@ pub enum Error {
     Bad(#[from] serde_json::Error),
     #[error("the engine refused: {0}")]
     Refused(String),
+    #[error("{0}")]
+    Failed(String),
     #[error("the engine answered out of turn")]
     Unexpected,
 }
@@ -79,6 +130,11 @@ pub struct Listening {
 /// Listens on `path`, which is in a directory that only the user can enter and whose
 /// lock the caller holds, so that a socket found there belongs to no running engine.
 pub fn listen(path: &Path) -> io::Result<Listening> {
+    listen_with(path, Arc::new(Bare))
+}
+
+/// Like [`listen`], with an engine to answer.
+pub fn listen_with(path: &Path, engine: Arc<dyn Engine>) -> io::Result<Listening> {
     match fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -97,11 +153,12 @@ pub fn listen(path: &Path) -> io::Result<Listening> {
                 }
                 match stream {
                     Ok(stream) => {
+                        let engine = Arc::clone(&engine);
                         // A client that goes wrong costs only its own thread.
                         let _ = thread::Builder::new()
                             .name("board-client".to_owned())
                             .spawn(move || {
-                                let _ = serve(stream);
+                                let _ = serve(stream, &*engine);
                             });
                     }
                     // Such as too many open files: give it time to pass.
@@ -145,20 +202,23 @@ fn receive<T: for<'a> Deserialize<'a>>(from: &mut BufReader<UnixStream>) -> Resu
     Ok(serde_json::from_str(&line)?)
 }
 
-fn serve(mut stream: UnixStream) -> Result<(), Error> {
+fn serve(mut stream: UnixStream, engine: &dyn Engine) -> Result<(), Error> {
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
     let mut from = BufReader::new(stream.try_clone()?);
     match receive(&mut from)? {
         ClientMessage::Hello { version } if version == VERSION => {
             send(&mut stream, &ServerMessage::Welcome { version: VERSION })?;
+            // A greeted client may be idle for as long as it likes: an agent between
+            // calls. Its thread ends when it leaves.
+            stream.set_read_timeout(None)?;
         }
         other => {
             let reason = match other {
                 ClientMessage::Hello { version } => {
                     format!("this engine speaks version {VERSION}, not {version}")
                 }
-                ClientMessage::Status => "say hello first".to_owned(),
+                ClientMessage::Status | ClientMessage::Call { .. } => "say hello first".to_owned(),
             };
             return send(&mut stream, &ServerMessage::Refused { reason });
         }
@@ -166,10 +226,14 @@ fn serve(mut stream: UnixStream) -> Result<(), Error> {
     loop {
         match receive(&mut from) {
             Ok(ClientMessage::Status) => {
-                let status = Status {
-                    pid: std::process::id(),
+                send(&mut stream, &ServerMessage::Status(engine.status()))?;
+            }
+            Ok(ClientMessage::Call { tool, args }) => {
+                let said = match engine.call(&tool, args) {
+                    Ok(value) => ServerMessage::Reply(value),
+                    Err(why) => ServerMessage::Failed(why),
                 };
-                send(&mut stream, &ServerMessage::Status(status))?;
+                send(&mut stream, &said)?;
             }
             Ok(ClientMessage::Hello { .. }) => {
                 let reason = "already greeted".to_owned();
@@ -200,7 +264,7 @@ impl Client {
         match receive(&mut from)? {
             ServerMessage::Welcome { .. } => Ok(Self { stream, from }),
             ServerMessage::Refused { reason } => Err(Error::Refused(reason)),
-            ServerMessage::Status(_) => Err(Error::Unexpected),
+            _ => Err(Error::Unexpected),
         }
     }
 
@@ -210,7 +274,22 @@ impl Client {
         match receive(&mut self.from)? {
             ServerMessage::Status(status) => Ok(status),
             ServerMessage::Refused { reason } => Err(Error::Refused(reason)),
-            ServerMessage::Welcome { .. } => Err(Error::Unexpected),
+            _ => Err(Error::Unexpected),
+        }
+    }
+
+    /// Calls a tool of the engine. The engine's own refusals are [`Error::Failed`].
+    pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, Error> {
+        let call = ClientMessage::Call {
+            tool: tool.to_owned(),
+            args,
+        };
+        send(&mut self.stream, &call)?;
+        match receive(&mut self.from)? {
+            ServerMessage::Reply(value) => Ok(value),
+            ServerMessage::Failed(why) => Err(Error::Failed(why)),
+            ServerMessage::Refused { reason } => Err(Error::Refused(reason)),
+            _ => Err(Error::Unexpected),
         }
     }
 }
@@ -233,8 +312,44 @@ mod tests {
         let listening = listen(&path).unwrap();
         let status = Client::connect(&path).unwrap().status().unwrap();
         assert_eq!(status.pid, std::process::id());
+        assert_eq!(status.sessions, 0);
         drop(listening);
         assert!(!path.exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    struct Echo;
+
+    impl Engine for Echo {
+        fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+            match tool {
+                "echo" => Ok(args),
+                _ => Err(format!("no {tool}")),
+            }
+        }
+
+        fn status(&self) -> Status {
+            Status {
+                pid: 1,
+                sessions: 2,
+                needs_you: 3,
+                paused: true,
+            }
+        }
+    }
+
+    #[test]
+    fn calls_reach_the_engine_and_its_refusals_come_back_as_failures() {
+        let directory = directory("call");
+        let path = directory.join("b.sock");
+        let _listening = listen_with(&path, Arc::new(Echo)).unwrap();
+        let mut client = Client::connect(&path).unwrap();
+        let said = client.call("echo", serde_json::json!({"a": 1})).unwrap();
+        assert_eq!(said, serde_json::json!({"a": 1}));
+        let refused = client.call("nope", Value::Null);
+        assert!(matches!(refused, Err(Error::Failed(why)) if why == "no nope"));
+        // The connection is still good after a failure.
+        assert_eq!(client.status().unwrap().needs_you, 3);
         fs::remove_dir_all(directory).unwrap();
     }
 

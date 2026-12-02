@@ -2415,21 +2415,31 @@ application menu, and a `vyne://` link opens a card.
 
 **Bucket B, step 2.** Spec milestone 3. Depends on M33 and M19.
 
-- [ ] `board-store`: SQLite with FTS5, migrations and the event log (M; new dependency)
-- [ ] `board-sync`: sessions, heartbeats, claims, the command bus and guardrails; only it
+- [x] `board-store`: SQLite with FTS5, migrations and the event log (M; new dependency)
+- [x] `board-sync`: sessions, heartbeats, claims, the command bus and guardrails; only it
       changes state (L)
-- [ ] `board-core` state machines and claims, with table-driven tests (M)
-- [ ] `ProjectRegistry` implemented over M19's project API (S)
-- [ ] `board-mcp`: the MCP server in process and the `vyne mcp` stdio relay, which starts
+- [x] `board-core` state machines and claims, with table-driven tests (M)
+- [x] `ProjectRegistry` implemented over M19's project API (S)
+- [x] `board-mcp`: the MCP server in process and the `vyne mcp` stdio relay, which starts
       `vyne engine --background` when no engine runs (M)
-- [ ] Background mode and a tray or menu-bar icon with sessions, Needs You, Open Board,
-      Pause sync and Quit (M; new dependency)
+- [x] Background mode and a tray or menu-bar icon with sessions, Needs You, Open Board,
+      Pause sync and Quit (M; new dependency). Built for macOS, and not looked at on screen
 - [ ] The Projects screen: connect, edit and remove a project, through `ProjectRegistry`,
-      by keyboard as well as pointer (S)
+      by keyboard as well as pointer (S). The engine commands exist (`board.projects`,
+      `board.add_project`, `board.remove_project`); the screen does not
 - [ ] The tray and menu-bar menu reachable from the keyboard where the platform allows,
-      and each of its actions also a command in the Board window (S)
-- [ ] Settings: keep syncing in background and start at login (S)
-- [ ] An end-to-end test with a fake agent (S)
+      and each of its actions also a command in the Board window (S). The menu is the
+      platform's own, so macOS reaches it by its menu-bar keys; the Board window's commands
+      are not built
+- [ ] Settings: keep syncing in background and start at login (S). The engine keeps the
+      two settings (`board.settings`, `board.set_setting`); nothing reads them yet, and
+      there is no screen
+- [x] An end-to-end test with a fake agent (S)
+
+Built on branch `claude/m37-board-engine` ([how it is wired](docs/board/wiring.md#the-engine-m37)).
+Not built, since their milestones are later: the orchestrator's tools `submit_plan`,
+`assign` and `propose_rule` (M42), and the localhost HTTP endpoint (M46, decided by the
+owner on 2026-12-02).
 
 **Done when:** a fake agent connected through `vyne mcp` claims a card with every Vyne
 window closed, and the tray shows its session.

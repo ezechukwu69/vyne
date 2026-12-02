@@ -30,8 +30,9 @@ built the skeleton of it: see [how it is wired](board/wiring.md).
 Built in M33: the engine so far is `board-ipc`'s listener, hosted by `vyne server`
 (the `board` feature of `vyne-server`); `vyne board` reuses `Request::OpenWindow`, which
 now carries a `WindowKind`. The server stays by default; `vyne server --no-keep` turns
-that off for a run, and a setting for it comes with the Settings screen (M37). `ProjectRegistry`
-and the other traits below are still empty.
+that off for a run, and a setting for it comes with the Settings screen (M37). The engine
+proper (store, sync, MCP relay, tray) is M37: see [how it is wired](board/wiring.md#the-engine-m37).
+`ProjectRegistry` is filled in (below); the other traits are still empty.
 
 ## `ProjectRegistry`
 
@@ -43,31 +44,25 @@ Lets the board share Vyne's project model instead of keeping its own copy.
 - **Threading:** called from engine threads, so it must not wait on the Scheme thread.
 
 ```rust
-/// A project as the board sees it. Fields are filled in by M37.
-pub struct ProjectInfo {}
+/// A project as the board sees it: its id (its root path), a name and its root.
+pub struct ProjectInfo { pub id: ProjectId, pub name: String, pub root: PathBuf }
 
 pub trait ProjectRegistry: Send + Sync {
-    /// Every project Vyne knows.
-    fn projects(&self) /* -> ... */;
-
-    /// One project by its id.
-    fn project(&self /* , id */) /* -> ... */;
-
-    /// The project that holds a path, found as Vyne finds roots.
-    fn project_for_path(&self /* , path */) /* -> ... */;
-
-    /// Add a project that was connected from the board's UI.
-    fn add_project(&self /* , location */) /* -> ... */;
-
-    /// Called when Vyne's projects change.
-    fn subscribe(&self /* , listener */) /* -> ... */;
+    fn projects(&self) -> Vec<ProjectInfo>;                       // latest first
+    fn project(&self, id: &ProjectId) -> Option<ProjectInfo>;     // default: a search of projects()
+    fn project_for_path(&self, path: &Path) -> Option<ProjectInfo>;
+    fn add_project(&self, root: &Path) -> Result<ProjectInfo, String>;
+    fn remove_project(&self, id: &ProjectId) -> Result<(), String>; // the list only, never the disk
 }
 ```
 
-Open questions:
-- How a remote `Location` (board milestone 11) is represented while Vyne has no remote
-  projects (M23 is not built).
-- The board's project id, compared with Vyne's root path.
+Built in M37 (`board-core`; implemented by `vyne-server`'s `board::KnownProjects` over the
+`projects` file of the state directory, which `(known-projects)` reads and writes). The
+board's project id is the root path. `subscribe` was dropped: nothing needs it yet.
+Remote projects are still open.
+
+Open question: how a remote `Location` (board milestone 11) is represented while Vyne has
+no remote projects (M23 is not built).
 
 ## `TerminalLauncher`
 

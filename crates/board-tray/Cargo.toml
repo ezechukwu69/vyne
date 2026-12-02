@@ -1,0 +1,20 @@
+[package]
+name = "board-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The tray and menu-bar icon of `vyne engine --background`: session count, Needs You,
+# Open Board, Pause sync and Quit. macOS for now, like the Board window; elsewhere `run`
+# says it is not built. The two crates are the owner's allowed "tray crate"
+# (PLAN.md, "Order with Vyne Board"). No Vyne types come in here.
+[dependencies]
+board-ipc = { path = "../board-ipc" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tao = "0.38"
+tray-icon = "0.27"
+
+[lints]
+workspace = true

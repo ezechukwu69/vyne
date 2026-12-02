@@ -2518,7 +2518,10 @@ fn a_server_is_asked_before_a_file_is_made() {
     fake.expect("textDocument/didOpen");
     a.run("M-x m a k e RET");
     let wanted = fake.expect_request("workspace/willCreateFiles");
-    assert_eq!(wanted["params"]["files"], json!([{ "uri": format!("file://{made}") }]));
+    assert_eq!(
+        wanted["params"]["files"],
+        json!([{ "uri": format!("file://{made}") }])
+    );
     fake.say(json!({ "id": wanted["id"], "result": null }));
 }
 

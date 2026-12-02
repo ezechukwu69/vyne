@@ -1,0 +1,18 @@
+[package]
+name = "board-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# SQLite with FTS5 (allowed by the owner: PLAN.md, "Order with Vyne Board"), bundled, so
+# that one binary is all there is to install. No Vyne types come in here.
+[dependencies]
+board-core = { path = "../board-core" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = "1.0.228"
+serde_json = "1.0.150"
+thiserror = "2"
+
+[lints]
+workspace = true

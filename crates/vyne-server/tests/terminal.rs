@@ -35,7 +35,11 @@ fn client() -> (Server, TestClient) {
     a.until(|c| c.terminal().is_some());
     // The window says how many cells it has, and the program is given them.
     let window = a.window().id;
-    a.send(Request::Columns { window, columns: 60, margin: 0 });
+    a.send(Request::Columns {
+        window,
+        columns: 60,
+        margin: 0,
+    });
     a.until(|c| c.terminal().is_some_and(|t| t.cols == 60 && t.rows <= 10));
     (server, a)
 }
@@ -59,7 +63,12 @@ trait Screens {
 
 impl Screens for TestClient {
     fn terminal(&self) -> Option<&TermScreen> {
-        self.view.as_ref()?.root.focused_window()?.terminal.as_deref()
+        self.view
+            .as_ref()?
+            .root
+            .focused_window()?
+            .terminal
+            .as_deref()
     }
 
     /// The text of each row of the screen, from its runs.
@@ -94,7 +103,11 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
     a.until(|c| c.rows().iter().any(|row| row == "100"));
     assert!(a.terminal().unwrap().history > 50);
     let id = a.window().id;
-    a.send(Request::Scroll { lines: -9, offset: 0, window: Some(id) });
+    a.send(Request::Scroll {
+        lines: -9,
+        offset: 0,
+        window: Some(id),
+    });
     a.until(|c| c.terminal().is_some_and(|t| t.offset == 9));
     assert!(!a.rows().iter().any(|row| row == "100"));
     assert_eq!(a.terminal().unwrap().cursor, None);
@@ -118,9 +131,17 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
 
 fn a_title_a_link_a_port_and_the_end_of_the_program() {
     let (_server, mut a) = client();
-    type_in(&mut a, "printf '\\033]0;my title\\007see http://localhost:3000/x.\\n'\n");
+    type_in(
+        &mut a,
+        "printf '\\033]0;my title\\007see http://localhost:3000/x.\\n'\n",
+    );
     let output = |c: &TestClient| {
-        c.terminal().and_then(|t| t.links.iter().find(|l| l.col == 4 && l.url.ends_with("/x")).cloned())
+        c.terminal().and_then(|t| {
+            t.links
+                .iter()
+                .find(|l| l.col == 4 && l.url.ends_with("/x"))
+                .cloned()
+        })
     };
     a.until(|c| c.terminal().is_some_and(|t| t.title == "my title") && output(c).is_some());
     let link = output(&a).unwrap();
@@ -133,7 +154,11 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
     // A click on the link asks where to open it.
     let (row, col) = (u64::from(link.row), u64::from(link.col));
     let id = a.window().id;
-    a.send(Request::Click { window: id, line: row, column: col });
+    a.send(Request::Click {
+        window: id,
+        line: row,
+        column: col,
+    });
     a.until(|c| c.view.as_ref().is_some_and(|view| view.prompt.is_some()));
     a.press("C-g");
 

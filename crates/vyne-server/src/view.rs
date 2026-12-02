@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 
 use vyne_core::change_mark;
-use vyne_core::markdown::{self, StyledLine};
 use vyne_core::decorate::Kind as DecorationKind;
+use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
     MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, SegmentLine, Session, SessionId,
@@ -467,14 +467,23 @@ fn text_window(
         .chain(locked)
         .chain(uses)
         .chain(said)
-        .chain(editor.decorations(window.buffer).iter().filter_map(|one| match one.kind {
-            DecorationKind::Range { start, end }
-                if start <= *shown.end() && end >= *shown.start() =>
-            {
-                Some(Highlight { start: at(start), end: at(end), face: one.face.clone() })
-            }
-            _ => None,
-        }))
+        .chain(
+            editor
+                .decorations(window.buffer)
+                .iter()
+                .filter_map(|one| match one.kind {
+                    DecorationKind::Range { start, end }
+                        if start <= *shown.end() && end >= *shown.start() =>
+                    {
+                        Some(Highlight {
+                            start: at(start),
+                            end: at(end),
+                            face: one.face.clone(),
+                        })
+                    }
+                    _ => None,
+                }),
+        )
         .collect();
 
     let segments = status(editor, open, SegmentLine::Status);
@@ -570,7 +579,10 @@ fn status(editor: &Editor, open: &OpenBuffer, line: SegmentLine) -> Vec<Segment>
                 right: segment.right,
                 priority: segment.priority,
                 action: editor.segment_action(&segment.name).is_some(),
-                label: editor.segment_action(&segment.name).unwrap_or_default().to_owned(),
+                label: editor
+                    .segment_action(&segment.name)
+                    .unwrap_or_default()
+                    .to_owned(),
             })
         })
         .collect()

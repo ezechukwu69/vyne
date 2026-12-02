@@ -50,7 +50,8 @@ fn described(tree: &UiNode) -> Node {
 }
 
 fn node(tree: &UiNode, capabilities: &Capabilities) -> Node {
-    if matches!(tree.kind.as_str(), "image" | "browser") && !capabilities.draws(&tree.kind, VERSION) {
+    if matches!(tree.kind.as_str(), "image" | "browser") && !capabilities.draws(&tree.kind, VERSION)
+    {
         return described(tree);
     }
     Node {
@@ -81,9 +82,10 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
     walk(&surface.tree, &mut elements);
     let mut pages = Vec::new();
     for element in elements {
-        let (Some(UiData::Integer(id)), Some(UiData::Text(model))) =
-            (element.attributes.get("id"), element.attributes.get("model"))
-        else {
+        let (Some(UiData::Integer(id)), Some(UiData::Text(model))) = (
+            element.attributes.get("id"),
+            element.attributes.get("model"),
+        ) else {
             continue;
         };
         let shown = surface.shown(&element.kind, model);
@@ -105,7 +107,11 @@ fn pages(surface: &Surface) -> Vec<vyne_protocol::ModelPage> {
                     .enumerate()
                     .map(|(n, text)| vyne_protocol::Cell {
                         text: text.clone(),
-                        face: if n == 0 { one.row.face.clone() } else { String::new() },
+                        face: if n == 0 {
+                            one.row.face.clone()
+                        } else {
+                            String::new()
+                        },
                     })
                     .collect(),
             })
@@ -150,7 +156,11 @@ fn unname(element: &mut Element) {
         Element::Window(window) => {
             window.surface = None;
             // What is not rows is no popup to a client that draws none.
-            if window.popup.as_ref().is_some_and(|popup| popup.surface.is_some()) {
+            if window
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.surface.is_some())
+            {
                 window.popup = None;
             }
         }
@@ -184,11 +194,19 @@ impl Sent {
                 continue;
             };
             if self.0.get(id) != Some(&surface.revision) {
-                outbox.push(ServerMessage::Surface(Box::new(message(surface, capabilities))));
+                outbox.push(ServerMessage::Surface(Box::new(message(
+                    surface,
+                    capabilities,
+                ))));
                 self.0.insert(*id, surface.revision);
             }
         }
-        let gone: Vec<u64> = self.0.keys().filter(|id| !wanted.contains(id)).copied().collect();
+        let gone: Vec<u64> = self
+            .0
+            .keys()
+            .filter(|id| !wanted.contains(id))
+            .copied()
+            .collect();
         for id in gone {
             self.0.remove(&id);
             outbox.push(ServerMessage::Dropped { surface: id });
@@ -210,14 +228,18 @@ mod tests {
             kind: "text".into(),
             ..UiNode::default()
         };
-        text.attributes.insert("text".into(), UiData::Text("hi".into()));
+        text.attributes
+            .insert("text".into(), UiData::Text("hi".into()));
         tree.children.push(text);
         let sent = node(&tree, &Capabilities::default());
         assert_eq!(sent.kind, "column");
         let Element::Node(child) = &sent.children[0] else {
             panic!("a node")
         };
-        assert_eq!(child.attributes["text"], vyne_protocol::Value::Text("hi".into()));
+        assert_eq!(
+            child.attributes["text"],
+            vyne_protocol::Value::Text("hi".into())
+        );
     }
 
     #[test]
@@ -226,10 +248,15 @@ mod tests {
             kind: "image".into(),
             ..UiNode::default()
         };
-        picture.attributes.insert("label".into(), UiData::Text("logo".into()));
+        picture
+            .attributes
+            .insert("label".into(), UiData::Text("logo".into()));
         let plain = node(&picture, &Capabilities::default());
         assert_eq!(plain.kind, "text");
-        assert_eq!(plain.attributes["text"], vyne_protocol::Value::Text("[picture: logo]".into()));
+        assert_eq!(
+            plain.attributes["text"],
+            vyne_protocol::Value::Text("[picture: logo]".into())
+        );
         let drawing = Capabilities {
             versions: BTreeMap::from([("image".to_owned(), 1)]),
             ..Capabilities::default()
@@ -239,8 +266,10 @@ mod tests {
             kind: "browser".into(),
             ..UiNode::default()
         };
-        page.attributes.insert("label".into(), UiData::Text("docs".into()));
-        page.attributes.insert("url".into(), UiData::Text("https://a.test/".into()));
+        page.attributes
+            .insert("label".into(), UiData::Text("docs".into()));
+        page.attributes
+            .insert("url".into(), UiData::Text("https://a.test/".into()));
         assert_eq!(
             node(&page, &drawing).attributes["text"],
             vyne_protocol::Value::Text("[web page: docs] https://a.test/".into())

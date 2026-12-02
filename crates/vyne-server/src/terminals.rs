@@ -25,7 +25,9 @@ use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
-use vyne_core::terminal::{Emulator, Modes, MouseMode, PortWatcher, Screen, encode_key, encode_paste};
+use vyne_core::terminal::{
+    Emulator, Modes, MouseMode, PortWatcher, Screen, encode_key, encode_paste,
+};
 use vyne_core::{BufferId, CopyStep, Event, ProcessEnd, TerminalJob};
 
 /// The word that makes a binary the helper that starts a terminal's program.
@@ -120,7 +122,14 @@ impl Terminals {
                 rows,
             } => {
                 self.closed(buffer);
-                match start(&command, &directory, cols, rows, (buffer, process), &self.notify) {
+                match start(
+                    &command,
+                    &directory,
+                    cols,
+                    rows,
+                    (buffer, process),
+                    &self.notify,
+                ) {
                     Ok(terminal) => {
                         self.running.insert(buffer, terminal);
                         None
@@ -181,7 +190,9 @@ impl Terminals {
             }
             TerminalJob::Copy { buffer, step } => {
                 let terminal = self.running.get_mut(&buffer)?;
-                terminal.copy_step(step).map(|text| Event::TerminalCopied { buffer, text })
+                terminal
+                    .copy_step(step)
+                    .map(|text| Event::TerminalCopied { buffer, text })
             }
             TerminalJob::Paste { buffer, text } => {
                 let terminal = self.running.get(&buffer)?;
@@ -246,7 +257,11 @@ impl Terminals {
             let at = |row: isize| row.clamp(0, rows) as usize;
             (at(copy.cursor), copy.mark.map(at))
         });
-        Some(Snapshot { screen: shared.screen.clone(), history: shared.history, copy })
+        Some(Snapshot {
+            screen: shared.screen.clone(),
+            history: shared.history,
+            copy,
+        })
     }
 
     /// The title a terminal's program set, without telling the editor it was looked at.
@@ -269,7 +284,10 @@ impl Terminal {
     fn copy_step(&mut self, step: CopyStep) -> Option<String> {
         let mut shared = locked(&self.shared);
         let rows = shared.screen.rows as isize;
-        let mut copy = self.copy.unwrap_or(Copy { cursor: rows - 1, mark: None });
+        let mut copy = self.copy.unwrap_or(Copy {
+            cursor: rows - 1,
+            mark: None,
+        });
         let mut scroll = 0;
         match step {
             CopyStep::Move(by) => {
@@ -284,11 +302,17 @@ impl Terminal {
             }
             CopyStep::Top => {
                 shared.scrolls.push(isize::MAX);
-                copy = Copy { cursor: 0, mark: None };
+                copy = Copy {
+                    cursor: 0,
+                    mark: None,
+                };
             }
             CopyStep::Bottom => {
                 shared.scrolls.push(isize::MIN);
-                copy = Copy { cursor: rows - 1, mark: None };
+                copy = Copy {
+                    cursor: rows - 1,
+                    mark: None,
+                };
             }
             CopyStep::Mark => copy.mark = copy.mark.is_none().then_some(copy.cursor),
             CopyStep::Yank => {
@@ -296,8 +320,13 @@ impl Terminal {
                     Some(mark) => (mark.min(copy.cursor), mark.max(copy.cursor)),
                     None => (copy.cursor, copy.cursor),
                 };
-                let (from, to) = (from.clamp(0, rows - 1) as usize, to.clamp(0, rows - 1) as usize);
-                let lines: Vec<String> = (from..=to).map(|row| Screen::text_of(shared.screen.row(row))).collect();
+                let (from, to) = (
+                    from.clamp(0, rows - 1) as usize,
+                    to.clamp(0, rows - 1) as usize,
+                );
+                let lines: Vec<String> = (from..=to)
+                    .map(|row| Screen::text_of(shared.screen.row(row)))
+                    .collect();
                 self.copy = None;
                 shared.scrolls.push(isize::MIN);
                 return Some(lines.join("\n"));
@@ -436,14 +465,27 @@ fn start(
         .inspect_err(|_| {
             let _ = child.kill();
         })?;
-    let (theirs, told_by, over_by, notify) = (shared.clone(), told.clone(), over.clone(), notify.clone());
+    let (theirs, told_by, over_by, notify) =
+        (shared.clone(), told.clone(), over.clone(), notify.clone());
     thread::Builder::new()
         .name("vyne-terminal-read".to_owned())
         .spawn(move || {
-            read_from(reader, (cols, rows), &theirs, &told_by, &notify, buffer, &for_replies);
+            read_from(
+                reader,
+                (cols, rows),
+                &theirs,
+                &told_by,
+                &notify,
+                buffer,
+                &for_replies,
+            );
             let end = wait_for(&mut child);
             over_by.store(true, Ordering::Release);
-            notify(Event::ProcessEnded { buffer, process, end });
+            notify(Event::ProcessEnded {
+                buffer,
+                process,
+                end,
+            });
         })?;
     Ok(Terminal {
         shared,
@@ -474,8 +516,14 @@ fn read_from(
     loop {
         // Not blocked for good, so that a size asked for is made while it is quiet.
         let ready = rustix::event::poll(
-            &mut [rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN)],
-            Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 16_000_000 }),
+            &mut [rustix::event::PollFd::new(
+                &reader,
+                rustix::event::PollFlags::IN,
+            )],
+            Some(&rustix::event::Timespec {
+                tv_sec: 0,
+                tv_nsec: 16_000_000,
+            }),
         );
         let (pending, scrolls) = {
             let mut shared = locked(shared);
@@ -566,7 +614,10 @@ pub(crate) fn wire(
     for row in 0..screen.rows {
         let cells = screen.row(row);
         let plain = |cell: &Cell| *cell == Cell::BLANK;
-        let end = cells.iter().rposition(|cell| !plain(cell)).map_or(0, |at| at + 1);
+        let end = cells
+            .iter()
+            .rposition(|cell| !plain(cell))
+            .map_or(0, |at| at + 1);
         let mut current: Option<vyne_protocol::TermRun> = None;
         for (col, cell) in cells[..end].iter().enumerate() {
             let (fg, bg) = (packed(cell.fg), packed(cell.bg));
@@ -581,7 +632,11 @@ pub(crate) fn wire(
                     current = Some(vyne_protocol::TermRun {
                         row: row as u16,
                         col: col as u16,
-                        text: if cell.ch == '\0' { String::new() } else { cell.ch.to_string() },
+                        text: if cell.ch == '\0' {
+                            String::new()
+                        } else {
+                            cell.ch.to_string()
+                        },
                         fg,
                         bg,
                         attrs: cell.attrs,
@@ -602,7 +657,12 @@ pub(crate) fn wire(
         copy: copy.map(|(cursor, mark)| (cursor as u16, mark.map(|mark| mark as u16))),
         links: links(screen)
             .into_iter()
-            .map(|link| vyne_protocol::TermLink { row: link.row, col: link.col, len: link.len, url: link.url })
+            .map(|link| vyne_protocol::TermLink {
+                row: link.row,
+                col: link.col,
+                len: link.len,
+                url: link.url,
+            })
             .collect(),
         shape: match screen.cursor_shape {
             CursorShape::Block => 0,
@@ -632,21 +692,35 @@ impl Terminals {
         if !capabilities.draws(CAPABILITY, 1) {
             return;
         }
-        fn each(element: &mut vyne_protocol::Element, f: &mut dyn FnMut(&mut vyne_protocol::TextWindow)) {
+        fn each(
+            element: &mut vyne_protocol::Element,
+            f: &mut dyn FnMut(&mut vyne_protocol::TextWindow),
+        ) {
             match element {
                 vyne_protocol::Element::Window(window) => f(window),
-                vyne_protocol::Element::Node(node) => node.children.iter_mut().for_each(|child| each(child, f)),
+                vyne_protocol::Element::Node(node) => {
+                    node.children.iter_mut().for_each(|child| each(child, f))
+                }
             }
         }
         each(&mut view.root, &mut |window| {
             let buffer = BufferId(window.buffer);
             if let Some(snapshot) = self.snapshot(buffer) {
                 let ended = editor.terminal_ended(buffer);
-                window.terminal = Some(Box::new(wire(&snapshot.screen, snapshot.history, ended, snapshot.copy)));
+                window.terminal = Some(Box::new(wire(
+                    &snapshot.screen,
+                    snapshot.history,
+                    ended,
+                    snapshot.copy,
+                )));
             }
             for tab in &mut window.tabs {
                 if let Some(title) = self.title(BufferId(tab.buffer)) {
-                    let name = if title.is_empty() { tab.label.clone() } else { title };
+                    let name = if title.is_empty() {
+                        tab.label.clone()
+                    } else {
+                        title
+                    };
                     tab.label = format!("❯ {name}");
                 }
             }
@@ -677,10 +751,17 @@ pub(crate) fn links(screen: &Screen) -> Vec<Link> {
             .collect();
         let text: String = chars.iter().map(|(_, c)| *c).collect();
         let mut from = 0;
-        while let Some(at) = ["https://", "http://"].iter().filter_map(|p| text[from..].find(p)).min().map(|n| n + from) {
+        while let Some(at) = ["https://", "http://"]
+            .iter()
+            .filter_map(|p| text[from..].find(p))
+            .min()
+            .map(|n| n + from)
+        {
             let rest = &text[at..];
             let end = rest
-                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '\\'))
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '\\')
+                })
                 .unwrap_or(rest.len());
             let url = rest[..end].trim_end_matches(['.', ',', ';', ':', ')', ']', '!', '?']);
             let scheme = if url.starts_with("https") { 8 } else { 7 };
@@ -689,7 +770,12 @@ pub(crate) fn links(screen: &Screen) -> Vec<Link> {
                 let last = first + url.chars().count();
                 let col = chars[first].0;
                 let stop = chars.get(last).map_or(cells.len(), |(col, _)| *col);
-                found.push(Link { row: row as u16, col: col as u16, len: (stop - col) as u16, url: url.to_owned() });
+                found.push(Link {
+                    row: row as u16,
+                    col: col as u16,
+                    len: (stop - col) as u16,
+                    url: url.to_owned(),
+                });
             }
             from = at + end.max(1);
         }
@@ -726,21 +812,39 @@ mod tests {
 
     #[test]
     fn web_addresses_are_found_without_the_stops_that_follow_them() {
-        let found = links(&screen(b"see (https://example.com/a?b=1). and http://localhost:3000, x\r\nftp://no"));
-        let urls: Vec<(&str, u16, u16, u16)> = found.iter().map(|l| (l.url.as_str(), l.row, l.col, l.len)).collect();
+        let found = links(&screen(
+            b"see (https://example.com/a?b=1). and http://localhost:3000, x\r\nftp://no",
+        ));
+        let urls: Vec<(&str, u16, u16, u16)> = found
+            .iter()
+            .map(|l| (l.url.as_str(), l.row, l.col, l.len))
+            .collect();
         assert_eq!(
             urls,
-            [("https://example.com/a?b=1", 0, 5, 25), ("http://localhost:3000", 0, 37, 21)]
+            [
+                ("https://example.com/a?b=1", 0, 5, 25),
+                ("http://localhost:3000", 0, 37, 21)
+            ]
         );
     }
 
     #[test]
     fn a_click_is_reported_in_the_form_the_program_asked_for() {
-        let sgr = Modes { mouse: MouseMode::Clicks, mouse_sgr: true, ..Modes::default() };
+        let sgr = Modes {
+            mouse: MouseMode::Clicks,
+            mouse_sgr: true,
+            ..Modes::default()
+        };
         assert_eq!(mouse_report(&sgr, 0, 4, 2, true), b"\x1b[<0;5;3M");
         assert_eq!(mouse_report(&sgr, 0, 4, 2, false), b"\x1b[<0;5;3m");
-        let old = Modes { mouse: MouseMode::Clicks, ..Modes::default() };
-        assert_eq!(mouse_report(&old, 0, 4, 2, true), [0x1b, b'[', b'M', 32, 37, 35]);
+        let old = Modes {
+            mouse: MouseMode::Clicks,
+            ..Modes::default()
+        };
+        assert_eq!(
+            mouse_report(&old, 0, 4, 2, true),
+            [0x1b, b'[', b'M', 32, 37, 35]
+        );
         assert!(mouse_report(&old, 0, 400, 2, true).is_empty());
     }
 }

@@ -61,9 +61,14 @@ impl Ghostty {
             self.scan = match (std::mem::take(&mut self.scan), byte) {
                 (_, 0x1b) => Scan::Escape,
                 (Scan::Escape, b'[') => Scan::Csi(false, None, Vec::new()),
-                (Scan::Csi(false, None, done), b'?') if done.is_empty() => Scan::Csi(true, None, done),
+                (Scan::Csi(false, None, done), b'?') if done.is_empty() => {
+                    Scan::Csi(true, None, done)
+                }
                 (Scan::Csi(private, n, done), b'0'..=b'9') => {
-                    let n = n.unwrap_or(0).saturating_mul(10).saturating_add(u32::from(byte - b'0'));
+                    let n = n
+                        .unwrap_or(0)
+                        .saturating_mul(10)
+                        .saturating_add(u32::from(byte - b'0'));
                     Scan::Csi(private, Some(n), done)
                 }
                 (Scan::Csi(private, n, mut done), b';') => {
@@ -73,7 +78,9 @@ impl Ghostty {
                 (Scan::Csi(private, n, mut done), b'h' | b'l' | b'n' | b'c') => {
                     done.push(n.unwrap_or(0));
                     match (private, byte) {
-                        (true, b'h' | b'l') => done.iter().for_each(|&mode| self.set(mode, byte == b'h')),
+                        (true, b'h' | b'l') => {
+                            done.iter().for_each(|&mode| self.set(mode, byte == b'h'))
+                        }
                         (false, b'n') => self.asked_cursor |= done == [6],
                         (false, b'c') => self.asked_attributes |= done == [0],
                         _ => {}
@@ -120,9 +127,14 @@ impl Ghostty {
             let mut x = 0;
             while let Some(cell) = cells.next() {
                 if let Some(slot) = grid.get_mut(y).and_then(|row| row.get_mut(x)) {
-                    let text = if cell.graphemes_len().unwrap_or(0) == 0 { Vec::new() } else { cell.graphemes()? };
+                    let text = if cell.graphemes_len().unwrap_or(0) == 0 {
+                        Vec::new()
+                    } else {
+                        cell.graphemes()?
+                    };
                     let style = cell.style()?;
-                    let tail = cell.raw_cell()?.wide()? == libghostty_vt::screen::CellWide::SpacerTail;
+                    let tail =
+                        cell.raw_cell()?.wide()? == libghostty_vt::screen::CellWide::SpacerTail;
                     let mut attrs = 0;
                     for (on, bit) in [
                         (style.bold, attr::BOLD),
@@ -138,7 +150,11 @@ impl Ghostty {
                         }
                     }
                     *slot = Cell {
-                        ch: if tail { '\0' } else { text.first().copied().unwrap_or(' ') },
+                        ch: if tail {
+                            '\0'
+                        } else {
+                            text.first().copied().unwrap_or(' ')
+                        },
                         fg: colour(style.fg_color),
                         bg: colour(style.bg_color),
                         attrs,

@@ -2,6 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
+mod card;
+mod model;
+
+pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
+pub use model::{
+    CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectInfo, ProjectRegistry, Question,
+    QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
+};
+
 /// Names a project, as the board and `vyne board --project` say it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProjectId(pub String);

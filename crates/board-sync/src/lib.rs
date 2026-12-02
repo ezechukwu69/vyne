@@ -1,0 +1,983 @@
+//! The engine: sessions, heartbeats, claims, the command bus and the guardrails. Only this
+//! crate changes the board's state; the UI, the orchestrator and the MCP relay send it
+//! commands, and each runs alone, in one transaction, with its event in the log.
+//!
+//! The command bus is [`Command`]: one enum, named as the MCP tools are, so that a call
+//! over the socket and a command from the UI are the same thing. The agents' tools are
+//! plain names; the board's own (made by the UI, the orchestrator and tests, never
+//! offered to agents) start with `board.`. Whatever arrives is untrusted, and is
+//! checked here: sizes, paths, who holds a card, and whether the session is still live.
+//!
+//! The lifecycle and the claims are `board-core`'s; this crate only moves cards through
+//! them. A lease that lapses is found when the next command runs, so nothing here needs
+//! a timer.
+//!
+//! Not built here, since their milestones are later: `submit_plan`, `assign` and
+//! `propose_rule` (the orchestrator's tools, M42), rules (M43), worktrees (M45).
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use board_core::{
+    Card, CardError, CardId, KnowledgeKind, Origin, ProjectId, ProjectRegistry, Session, SessionId,
+    Stage, Status, StepKind, StepStatus, overlapping,
+};
+use board_store::{Reader, Store, Tx};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// How long a claim lasts without a heartbeat.
+pub const LEASE_MS: u64 = 60_000;
+
+/// How long a session counts as live without being heard from.
+pub const SESSION_MS: u64 = 60_000;
+
+/// The longest title, in characters.
+const TITLE: usize = 200;
+/// The longest text of any other kind.
+const TEXT: usize = 16 * 1024;
+/// How many files one claim may name, and how long each name may be.
+const FILES: usize = 200;
+const FILE: usize = 512;
+/// The most that one search or context returns.
+const MOST: usize = 50;
+/// The settings that may be changed, and no others.
+const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Store(#[from] board_store::Error),
+    #[error("{0}")]
+    Card(#[from] CardError),
+    /// A guardrail: the message says what to do instead.
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl Error {
+    fn refused(why: impl Into<String>) -> Self {
+        Self::Refused(why.into())
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+/// What the agents' tools and the board's commands are.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "tool", content = "args")]
+pub enum Command {
+    #[serde(rename = "sync_start")]
+    SyncStart {
+        agent: String,
+        cwd: String,
+        project: Option<String>,
+        model: Option<String>,
+        origin: Option<String>,
+    },
+    #[serde(rename = "next_work")]
+    NextWork { session_id: SessionId },
+    #[serde(rename = "claim")]
+    Claim {
+        session_id: SessionId,
+        card_id: CardId,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    #[serde(rename = "release")]
+    Release {
+        session_id: SessionId,
+        card_id: CardId,
+    },
+    #[serde(rename = "get_context")]
+    GetContext { session_id: SessionId },
+    #[serde(rename = "search_knowledge")]
+    SearchKnowledge {
+        session_id: SessionId,
+        query: String,
+        limit: Option<usize>,
+    },
+    #[serde(rename = "record_knowledge")]
+    RecordKnowledge {
+        session_id: SessionId,
+        kind: KnowledgeKind,
+        title: String,
+        body: String,
+        card_id: Option<CardId>,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    #[serde(rename = "report_step")]
+    ReportStep {
+        session_id: SessionId,
+        card_id: CardId,
+        title: String,
+        #[serde(default)]
+        detail: String,
+        kind: StepKind,
+        status: Option<StepStatus>,
+    },
+    #[serde(rename = "attach_screenshot")]
+    AttachScreenshot {
+        session_id: SessionId,
+        card_id: CardId,
+        path: String,
+        title: Option<String>,
+    },
+    #[serde(rename = "ask_user")]
+    AskUser {
+        session_id: SessionId,
+        card_id: CardId,
+        question: String,
+    },
+    #[serde(rename = "complete_card")]
+    CompleteCard {
+        session_id: SessionId,
+        card_id: CardId,
+        #[serde(default)]
+        summary: String,
+    },
+    #[serde(rename = "fail_card")]
+    FailCard {
+        session_id: SessionId,
+        card_id: CardId,
+        reason: String,
+    },
+    /// Sent by the relay while its agent's connection lives; not an MCP tool.
+    #[serde(rename = "board.heartbeat")]
+    Heartbeat { session_id: SessionId },
+    #[serde(rename = "board.end_session")]
+    EndSession { session_id: SessionId },
+    #[serde(rename = "board.add_card")]
+    AddCard {
+        project: String,
+        stage: Stage,
+        title: String,
+        #[serde(default)]
+        detail: String,
+        assignee: Option<String>,
+    },
+    #[serde(rename = "board.assign")]
+    Assign { card_id: CardId, agent: String },
+    #[serde(rename = "board.answer")]
+    Answer { card_id: CardId, answer: String },
+    #[serde(rename = "board.retry")]
+    Retry { card_id: CardId },
+    #[serde(rename = "board.cards")]
+    Cards { project: Option<String> },
+    #[serde(rename = "board.card")]
+    CardDetail { card_id: CardId },
+    #[serde(rename = "board.sessions")]
+    Sessions {},
+    #[serde(rename = "board.settings")]
+    Settings {},
+    #[serde(rename = "board.set_setting")]
+    SetSetting { key: String, value: String },
+    #[serde(rename = "board.projects")]
+    Projects {},
+    #[serde(rename = "board.add_project")]
+    AddProject { path: String },
+    #[serde(rename = "board.remove_project")]
+    RemoveProject { project: String },
+}
+
+impl Command {
+    /// Whether an agent sends it, and so is stopped while syncing is paused.
+    fn is_agents(&self) -> bool {
+        !matches!(
+            self,
+            Command::Heartbeat { .. }
+                | Command::EndSession { .. }
+                | Command::AddCard { .. }
+                | Command::Assign { .. }
+                | Command::Answer { .. }
+                | Command::Retry { .. }
+                | Command::Cards { .. }
+                | Command::CardDetail { .. }
+                | Command::Sessions {}
+                | Command::Settings {}
+                | Command::SetSetting { .. }
+                | Command::Projects {}
+                | Command::AddProject { .. }
+                | Command::RemoveProject { .. }
+        )
+    }
+}
+
+/// Times and limits, which tests change.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    pub lease_ms: u64,
+    pub session_ms: u64,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            lease_ms: LEASE_MS,
+            session_ms: SESSION_MS,
+        }
+    }
+}
+
+type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// The time now, in milliseconds since the epoch.
+pub fn system_clock() -> Clock {
+    Arc::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
+    })
+}
+
+/// The engine. One per user, hosted by the server; its one lock is the one writer.
+pub struct Engine {
+    store: Mutex<Store>,
+    registry: Option<Arc<dyn ProjectRegistry>>,
+    clock: Clock,
+    timing: Timing,
+}
+
+impl Engine {
+    pub fn new(
+        store: Store,
+        registry: Option<Arc<dyn ProjectRegistry>>,
+        clock: Clock,
+        timing: Timing,
+    ) -> Self {
+        Self {
+            store: Mutex::new(store),
+            registry,
+            clock,
+            timing,
+        }
+    }
+
+    /// An engine over the store in `path`, with the system's clock.
+    pub fn open(path: &Path, registry: Option<Arc<dyn ProjectRegistry>>) -> Result<Self> {
+        let store = Store::open(path)?;
+        Ok(Self::new(
+            store,
+            registry,
+            system_clock(),
+            Timing::default(),
+        ))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Store> {
+        // A command that panicked wrote nothing: its transaction was not committed.
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs a tool or command given as the socket gives it.
+    pub fn call(&self, tool: &str, args: Value) -> std::result::Result<Value, String> {
+        let args = if args.is_null() { json!({}) } else { args };
+        let command: Command = serde_json::from_value(json!({ "tool": tool, "args": args }))
+            .map_err(|error| bad_call(tool, &error))?;
+        self.run(command).map_err(|error| error.to_string())
+    }
+
+    /// Runs one command alone, in one transaction.
+    pub fn run(&self, command: Command) -> Result<Value> {
+        let now = (self.clock)();
+        let mut store = self.lock();
+        if command.is_agents() && paused(&store.read())? {
+            return Err(Error::refused(
+                "syncing is paused by the user: nothing changes until they resume it",
+            ));
+        }
+        let context = Context {
+            now,
+            timing: self.timing,
+            registry: self.registry.as_deref(),
+        };
+        store.transaction(|tx| {
+            context.expire_leases(tx)?;
+            context.handle(tx, command)
+        })
+    }
+}
+
+/// Why a call's arguments were not understood, as an agent can use it.
+fn bad_call(tool: &str, error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    if text.contains(&format!("unknown variant `{tool}`")) {
+        format!("there is no tool {tool}")
+    } else {
+        format!("bad arguments to {tool}: {text}")
+    }
+}
+
+fn paused(read: &Reader<'_>) -> Result<bool> {
+    Ok(read.setting("paused")?.as_deref() == Some("true"))
+}
+
+impl board_ipc::Engine for Engine {
+    fn call(&self, tool: &str, args: Value) -> std::result::Result<Value, String> {
+        Engine::call(self, tool, args)
+    }
+
+    fn status(&self) -> board_ipc::Status {
+        let now = (self.clock)();
+        let store = self.lock();
+        let read = store.read();
+        let sessions = read.open_sessions().unwrap_or_default();
+        let live = sessions
+            .iter()
+            .filter(|session| session.live(now, self.timing.session_ms))
+            .count();
+        let needs_you = read
+            .cards(None)
+            .unwrap_or_default()
+            .iter()
+            .filter(|card| card.status == Status::NeedsYou)
+            .count();
+        board_ipc::Status {
+            pid: std::process::id(),
+            sessions: u32::try_from(live).unwrap_or(u32::MAX),
+            needs_you: u32::try_from(needs_you).unwrap_or(u32::MAX),
+            paused: paused(&read).unwrap_or(false),
+        }
+    }
+}
+
+/// What a command needs besides the transaction.
+struct Context<'a> {
+    now: u64,
+    timing: Timing,
+    registry: Option<&'a dyn ProjectRegistry>,
+}
+
+fn text(what: &str, value: &str, most: usize) -> Result<()> {
+    if value.trim().is_empty() {
+        return Err(Error::refused(format!("{what} is empty")));
+    }
+    if value.chars().count() > most {
+        return Err(Error::refused(format!(
+            "{what} is longer than {most} characters"
+        )));
+    }
+    if value.contains('\0') {
+        return Err(Error::refused(format!("{what} holds a NUL character")));
+    }
+    Ok(())
+}
+
+/// Files are named relative to the project, inside it: agents write only inside their
+/// deliverable's worktree.
+fn files(names: &[String]) -> Result<()> {
+    if names.len() > FILES {
+        return Err(Error::refused(format!("name at most {FILES} files")));
+    }
+    for name in names {
+        let inside = !name.is_empty()
+            && name.len() <= FILE
+            && !name.starts_with('/')
+            && !name.contains(['\0', '\\'])
+            && !name.split('/').any(|part| part == "..");
+        if !inside {
+            return Err(Error::refused(format!(
+                "{name:?} is not a path inside the project: use a relative path without `..`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn card_json(card: &Card) -> Value {
+    serde_json::to_value(card).unwrap_or(Value::Null)
+}
+
+impl Context<'_> {
+    /// Takes back every card whose holder stopped sending heartbeats.
+    fn expire_leases(&self, tx: &Tx<'_>) -> board_store::Result<()> {
+        for mut card in tx.read().claimed_cards()? {
+            let holder = card.claim.map(|claim| claim.session);
+            if card.expire(self.now) {
+                tx.withdraw_questions(card.id)?;
+                tx.save_card(&card)?;
+                tx.log(
+                    self.now,
+                    "card.lease_expired",
+                    holder,
+                    Some(card.id),
+                    &json!({}),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn project(&self, id: &str) -> Result<ProjectId> {
+        text("the project", id, 1024)?;
+        let id = ProjectId(id.to_owned());
+        match self.registry {
+            Some(registry) if registry.project(&id).is_none() => {
+                Err(Error::refused(format!("Vyne knows no project {}", id.0)))
+            }
+            _ => Ok(id),
+        }
+    }
+
+    /// The live session an agent says it is, which this call proves is still heard from.
+    fn session(&self, tx: &Tx<'_>, id: SessionId) -> Result<Session> {
+        let session = tx
+            .read()
+            .session(id)?
+            .ok_or_else(|| Error::refused("no such session: call sync_start first"))?;
+        if session.ended_ms.is_some() || !session.live(self.now, self.timing.session_ms) {
+            return Err(Error::refused(
+                "this session has ended or went quiet: call sync_start again",
+            ));
+        }
+        tx.heard_from(id, self.now)?;
+        Ok(session)
+    }
+
+    fn card(&self, tx: &Tx<'_>, id: CardId) -> Result<Card> {
+        tx.read()
+            .card(id)?
+            .ok_or_else(|| Error::refused(format!("there is no card {}", id.0)))
+    }
+
+    /// A card of the session's own project, as agents may touch.
+    fn card_of(&self, tx: &Tx<'_>, session: &Session, id: CardId) -> Result<Card> {
+        let card = self.card(tx, id)?;
+        match &session.project {
+            Some(project) if project != &card.project => Err(Error::refused(format!(
+                "card {} belongs to another project than this session's",
+                id.0
+            ))),
+            _ => Ok(card),
+        }
+    }
+
+    fn save(&self, tx: &Tx<'_>, card: &Card, kind: &str, session: Option<SessionId>) -> Result<()> {
+        tx.save_card(card)?;
+        let data = json!({ "status": card.status.as_str(), "assignee": card.assignee });
+        tx.log(self.now, kind, session, Some(card.id), &data)?;
+        Ok(())
+    }
+
+    fn context(&self, tx: &Tx<'_>, session: &Session) -> Result<Value> {
+        let read = tx.read();
+        let knowledge = match &session.project {
+            Some(project) => read.recent_knowledge(project, 10)?,
+            None => Vec::new(),
+        };
+        let held: Vec<Card> = read
+            .claimed_cards()?
+            .into_iter()
+            .filter(|card| card.claim.is_some_and(|c| c.session == session.id))
+            .collect();
+        let mut answers = Vec::new();
+        for card in &held {
+            for question in read.questions(card.id)? {
+                if let Some(answer) = &question.answer {
+                    answers.push(json!({
+                        "card_id": card.id,
+                        "question": question.text,
+                        "answer": answer,
+                    }));
+                }
+            }
+        }
+        Ok(json!({
+            "project": session.project,
+            "knowledge": knowledge,
+            "holding": held,
+            "answers": answers,
+        }))
+    }
+
+    fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
+        match command {
+            Command::SyncStart {
+                agent,
+                cwd,
+                project,
+                model,
+                origin,
+            } => {
+                text("agent", &agent, 100)?;
+                text("cwd", &cwd, FILE * 4)?;
+                if let Some(model) = &model {
+                    text("model", model, 100)?;
+                }
+                let project = match project {
+                    Some(id) => Some(self.project(&id)?),
+                    None => self
+                        .registry
+                        .and_then(|registry| registry.project_for_path(Path::new(&cwd)))
+                        .map(|found| found.id),
+                };
+                let origin = origin
+                    .as_deref()
+                    .and_then(Origin::parse)
+                    .unwrap_or(Origin::External);
+                let session = tx.new_session(
+                    &agent,
+                    origin,
+                    model.as_deref(),
+                    &cwd,
+                    project.as_ref(),
+                    self.now,
+                )?;
+                tx.log(
+                    self.now,
+                    "session.started",
+                    Some(session.id),
+                    None,
+                    &json!({ "agent": agent, "cwd": cwd }),
+                )?;
+                let context = self.context(tx, &session)?;
+                Ok(json!({
+                    "session_id": session.id,
+                    "project": session.project,
+                    "context": context,
+                    "heartbeat_every_secs": self.timing.lease_ms / 3000,
+                }))
+            }
+            Command::Heartbeat { session_id } => {
+                // Extends the leases of the cards it holds, too.
+                let session = self.session(tx, session_id)?;
+                for mut card in tx.read().claimed_cards()? {
+                    if card
+                        .heartbeat(session.id, self.now, self.timing.lease_ms)
+                        .is_ok()
+                    {
+                        tx.save_card(&card)?;
+                    }
+                }
+                Ok(json!({}))
+            }
+            Command::EndSession { session_id } => {
+                tx.end_session(session_id, self.now)?;
+                for mut card in tx.read().claimed_cards()? {
+                    let mine = card.claim.is_some_and(|claim| claim.session == session_id);
+                    if mine && card.release(session_id, self.now).is_err() {
+                        // Asking: the holder is gone, so the question goes with it.
+                        card.claim = card.claim.map(|mut claim| {
+                            claim.until_ms = 0;
+                            claim
+                        });
+                        card.expire(self.now);
+                        tx.withdraw_questions(card.id)?;
+                    }
+                    if mine {
+                        self.save(tx, &card, "card.released", Some(session_id))?;
+                    }
+                }
+                tx.log(
+                    self.now,
+                    "session.ended",
+                    Some(session_id),
+                    None,
+                    &json!({}),
+                )?;
+                Ok(json!({}))
+            }
+            Command::NextWork { session_id } => {
+                let session = self.session(tx, session_id)?;
+                let cards = tx.read().cards(session.project.as_ref())?;
+                let offered: Vec<&Card> = cards
+                    .iter()
+                    .filter(|card| {
+                        card.status == Status::Assigned
+                            && card.claim.is_none()
+                            && card.assignee.as_deref() == Some(session.agent.as_str())
+                    })
+                    .collect();
+                let context = self.context(tx, &session)?;
+                Ok(
+                    json!({ "cards": offered, "holding": context["holding"], "answers": context["answers"] }),
+                )
+            }
+            Command::Claim {
+                session_id,
+                card_id,
+                files: named,
+            } => {
+                files(&named)?;
+                let session = self.session(tx, session_id)?;
+                let mut card = self.card_of(tx, &session, card_id)?;
+                card.claim(
+                    session.id,
+                    &session.agent,
+                    named.clone(),
+                    self.now,
+                    self.timing.lease_ms,
+                )?;
+                self.save(tx, &card, "card.claimed", Some(session.id))?;
+                let mut overlaps = Vec::new();
+                for other in tx.read().claimed_cards()? {
+                    let shared = overlapping(&named, &other.files);
+                    if other.id != card.id && !shared.is_empty() {
+                        overlaps.push(json!({ "card_id": other.id, "files": shared }));
+                    }
+                }
+                Ok(json!({ "card": card_json(&card), "overlaps": overlaps }))
+            }
+            Command::Release {
+                session_id,
+                card_id,
+            } => {
+                let session = self.session(tx, session_id)?;
+                let mut card = self.card_of(tx, &session, card_id)?;
+                card.release(session.id, self.now)?;
+                tx.withdraw_questions(card.id)?;
+                self.save(tx, &card, "card.released", Some(session.id))?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::GetContext { session_id } => {
+                let session = self.session(tx, session_id)?;
+                self.context(tx, &session)
+            }
+            Command::SearchKnowledge {
+                session_id,
+                query,
+                limit,
+            } => {
+                let session = self.session(tx, session_id)?;
+                let Some(project) = &session.project else {
+                    return Ok(json!({ "entries": [] }));
+                };
+                let found =
+                    tx.read()
+                        .search_knowledge(project, &query, limit.unwrap_or(10).min(MOST))?;
+                Ok(json!({ "entries": found }))
+            }
+            Command::RecordKnowledge {
+                session_id,
+                kind,
+                title,
+                body,
+                card_id,
+                files: named,
+            } => {
+                text("title", &title, TITLE)?;
+                text("body", &body, TEXT)?;
+                files(&named)?;
+                let session = self.session(tx, session_id)?;
+                let project = session.project.clone().ok_or_else(|| {
+                    Error::refused(
+                        "this session belongs to no project, so there is nowhere to record it: \
+                         start it with a project, or in a directory of one",
+                    )
+                })?;
+                if let Some(id) = card_id {
+                    self.card_of(tx, &session, id)?;
+                }
+                let id =
+                    tx.add_knowledge(&project, kind, &title, &body, card_id, &named, self.now)?;
+                tx.log(
+                    self.now,
+                    "knowledge.recorded",
+                    Some(session.id),
+                    card_id,
+                    &json!({ "id": id }),
+                )?;
+                Ok(json!({ "id": id }))
+            }
+            Command::ReportStep {
+                session_id,
+                card_id,
+                title,
+                detail,
+                kind,
+                status,
+            } => {
+                text("title", &title, TITLE)?;
+                if !detail.is_empty() {
+                    text("detail", &detail, TEXT)?;
+                }
+                let session = self.session(tx, session_id)?;
+                let card = self.card_of(tx, &session, card_id)?;
+                self.holds(&card, &session)?;
+                let id = tx.add_step(
+                    card.id,
+                    session.id,
+                    &title,
+                    &detail,
+                    kind,
+                    status.unwrap_or(StepStatus::Done),
+                    None,
+                    self.now,
+                )?;
+                tx.log(
+                    self.now,
+                    "step.reported",
+                    Some(session.id),
+                    Some(card.id),
+                    &json!({ "id": id }),
+                )?;
+                Ok(json!({ "id": id }))
+            }
+            Command::AttachScreenshot {
+                session_id,
+                card_id,
+                path,
+                title,
+            } => {
+                let session = self.session(tx, session_id)?;
+                let card = self.card_of(tx, &session, card_id)?;
+                self.holds(&card, &session)?;
+                self.screenshot(&path)?;
+                let title = title.unwrap_or_else(|| "Screenshot".to_owned());
+                text("title", &title, TITLE)?;
+                let id = tx.add_step(
+                    card.id,
+                    session.id,
+                    &title,
+                    "",
+                    StepKind::Visual,
+                    StepStatus::Done,
+                    Some(&path),
+                    self.now,
+                )?;
+                tx.log(
+                    self.now,
+                    "step.reported",
+                    Some(session.id),
+                    Some(card.id),
+                    &json!({ "id": id }),
+                )?;
+                Ok(json!({ "id": id }))
+            }
+            Command::AskUser {
+                session_id,
+                card_id,
+                question,
+            } => {
+                text("question", &question, TEXT)?;
+                let session = self.session(tx, session_id)?;
+                let mut card = self.card_of(tx, &session, card_id)?;
+                card.ask(session.id, self.now)?;
+                let id = tx.add_question(card.id, session.id, &question, self.now)?;
+                self.save(tx, &card, "card.asked", Some(session.id))?;
+                Ok(json!({
+                    "question_id": id,
+                    "note": "the user is asked; carry on with other work, and read the answer in next_work or get_context",
+                }))
+            }
+            Command::CompleteCard {
+                session_id,
+                card_id,
+                summary,
+            } => {
+                let session = self.session(tx, session_id)?;
+                let mut card = self.card_of(tx, &session, card_id)?;
+                card.complete(session.id, self.now)?;
+                if !summary.is_empty() {
+                    text("summary", &summary, TEXT)?;
+                    tx.add_step(
+                        card.id,
+                        session.id,
+                        "Completed",
+                        &summary,
+                        StepKind::Command,
+                        StepStatus::Done,
+                        None,
+                        self.now,
+                    )?;
+                }
+                self.save(tx, &card, "card.completed", Some(session.id))?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::FailCard {
+                session_id,
+                card_id,
+                reason,
+            } => {
+                text("reason", &reason, TEXT)?;
+                let session = self.session(tx, session_id)?;
+                let mut card = self.card_of(tx, &session, card_id)?;
+                card.fail(session.id, self.now)?;
+                tx.add_step(
+                    card.id,
+                    session.id,
+                    "Failed",
+                    &reason,
+                    StepKind::Command,
+                    StepStatus::Failed,
+                    None,
+                    self.now,
+                )?;
+                self.save(tx, &card, "card.failed", Some(session.id))?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::AddCard {
+                project,
+                stage,
+                title,
+                detail,
+                assignee,
+            } => {
+                text("title", &title, TITLE)?;
+                if !detail.is_empty() {
+                    text("detail", &detail, TEXT)?;
+                }
+                let project = self.project(&project)?;
+                let mut card = tx.new_card(&project, stage, &title, &detail, self.now)?;
+                tx.log(
+                    self.now,
+                    "card.created",
+                    None,
+                    Some(card.id),
+                    &json!({ "title": title }),
+                )?;
+                if let Some(agent) = assignee {
+                    text("assignee", &agent, 100)?;
+                    card.assign(&agent, self.now)?;
+                    self.save(tx, &card, "card.assigned", None)?;
+                }
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::Assign { card_id, agent } => {
+                text("agent", &agent, 100)?;
+                let mut card = self.card(tx, card_id)?;
+                if card.status == Status::NeedsYou {
+                    card.pick(&agent, self.now)?;
+                } else {
+                    card.assign(&agent, self.now)?;
+                }
+                self.save(tx, &card, "card.assigned", None)?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::Answer { card_id, answer } => {
+                text("answer", &answer, TEXT)?;
+                let mut card = self.card(tx, card_id)?;
+                card.answer(self.now)?;
+                if !tx.answer_question(card.id, &answer, self.now)? {
+                    return Err(Error::refused("the card has no open question"));
+                }
+                self.save(tx, &card, "card.answered", None)?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::Retry { card_id } => {
+                let mut card = self.card(tx, card_id)?;
+                card.retry(self.now)?;
+                self.save(tx, &card, "card.retried", None)?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::Cards { project } => {
+                let project = project.map(ProjectId);
+                Ok(json!({ "cards": tx.read().cards(project.as_ref())? }))
+            }
+            Command::CardDetail { card_id } => {
+                let card = self.card(tx, card_id)?;
+                let read = tx.read();
+                Ok(json!({
+                    "card": card_json(&card),
+                    "steps": read.steps(card.id)?,
+                    "questions": read.questions(card.id)?,
+                }))
+            }
+            Command::Sessions {} => {
+                let open = tx.read().open_sessions()?;
+                let live: Vec<&Session> = open
+                    .iter()
+                    .filter(|s| s.live(self.now, self.timing.session_ms))
+                    .collect();
+                Ok(json!({ "sessions": live }))
+            }
+            Command::Settings {} => {
+                let read = tx.read();
+                let mut settings = serde_json::Map::new();
+                for key in SETTINGS {
+                    let default = if *key == "keep_background" {
+                        "true"
+                    } else {
+                        "false"
+                    };
+                    let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
+                    settings.insert((*key).to_owned(), Value::String(value));
+                }
+                Ok(Value::Object(settings))
+            }
+            Command::SetSetting { key, value } => {
+                if !SETTINGS.contains(&key.as_str()) || !matches!(value.as_str(), "true" | "false")
+                {
+                    return Err(Error::refused(format!(
+                        "settings are {SETTINGS:?}, each true or false"
+                    )));
+                }
+                tx.set_setting(&key, &value)?;
+                tx.log(
+                    self.now,
+                    "setting.changed",
+                    None,
+                    None,
+                    &json!({ key: value }),
+                )?;
+                Ok(json!({}))
+            }
+            Command::Projects {} => {
+                let projects = self.registry.map(|r| r.projects()).unwrap_or_default();
+                Ok(json!({ "projects": projects }))
+            }
+            Command::AddProject { path } => {
+                let registry = self
+                    .registry
+                    .ok_or_else(|| Error::refused("no project registry"))?;
+                let added = registry
+                    .add_project(Path::new(&path))
+                    .map_err(Error::Refused)?;
+                tx.log(
+                    self.now,
+                    "project.added",
+                    None,
+                    None,
+                    &json!({ "id": added.id }),
+                )?;
+                Ok(json!({ "project": added }))
+            }
+            Command::RemoveProject { project } => {
+                let registry = self
+                    .registry
+                    .ok_or_else(|| Error::refused("no project registry"))?;
+                registry
+                    .remove_project(&ProjectId(project.clone()))
+                    .map_err(Error::Refused)?;
+                tx.log(
+                    self.now,
+                    "project.removed",
+                    None,
+                    None,
+                    &json!({ "id": project }),
+                )?;
+                Ok(json!({}))
+            }
+        }
+    }
+
+    /// Only the holder reports on a card.
+    fn holds(&self, card: &Card, session: &Session) -> Result<()> {
+        match card.claim {
+            Some(claim) if claim.session == session.id => Ok(()),
+            _ => Err(Error::refused(format!(
+                "this session does not hold card {}: claim it first",
+                card.id.0
+            ))),
+        }
+    }
+
+    fn screenshot(&self, path: &str) -> Result<()> {
+        text("path", path, FILE * 2)?;
+        let file = Path::new(path);
+        let meta = std::fs::metadata(file).map_err(|_| {
+            Error::refused("the screenshot is not a file that exists: give its absolute path")
+        })?;
+        if !file.is_absolute() || !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
+            return Err(Error::refused(
+                "the screenshot must be an absolute path to a file of at most 20 MiB",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -18,13 +18,25 @@ vyne-tui = { path = "../vyne-tui" }
 # GPUI and the web view. Headless commands, `vyne relay --remote` on a remote host among
 # them, are built with `--no-default-features`, which links none of it.
 vyne-gui = { path = "../vyne-gui", optional = true }
+# `vyne mcp` and `vyne engine --background`, with the `board` feature.
+board-ipc = { path = "../board-ipc", optional = true }
+board-mcp = { path = "../board-mcp", optional = true }
+board-tray = { path = "../board-tray", optional = true }
+serde_json = { version = "1.0.150", optional = true }
 
 [features]
 default = ["gui", "board"]
 gui = ["dep:vyne-gui"]
 # Vyne Board: the engine in the server, and the Board window in the `gui` build. With
 # `--no-default-features` none of it is linked. See docs/board/wiring.md.
-board = ["vyne-server/board", "vyne-gui?/board"]
+board = [
+    "vyne-server/board",
+    "vyne-gui?/board",
+    "dep:board-ipc",
+    "dep:board-mcp",
+    "dep:board-tray",
+    "dep:serde_json",
+]
 # Draws the window to a PNG file: see `vyne --capture`.
 capture = ["gui", "vyne-gui/capture"]
 # Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
@@ -32,6 +44,7 @@ ghostty = ["vyne-server/ghostty", "vyne-tui/ghostty", "vyne-gui?/ghostty"]
 
 [dev-dependencies]
 board-ipc = { path = "../board-ipc" }
+serde_json = "1.0.150"
 
 [lints]
 workspace = true
