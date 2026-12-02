@@ -48,9 +48,10 @@ impl Outbox {
         // A surface's tree is the latest word on its id: it takes the place of an
         // older one, so that a flood of updates costs one message.
         if let ServerMessage::Surface(new) = &message
-            && let Some(waiting) = state.queue.iter_mut().find(
-                |waiting| matches!(waiting, ServerMessage::Surface(old) if old.id == new.id),
-            )
+            && let Some(waiting) = state
+                .queue
+                .iter_mut()
+                .find(|waiting| matches!(waiting, ServerMessage::Surface(old) if old.id == new.id))
         {
             *waiting = message;
             self.changed.notify_all();

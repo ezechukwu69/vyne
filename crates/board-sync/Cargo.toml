@@ -1,0 +1,19 @@
+[package]
+name = "board-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The engine: sessions, heartbeats, claims, the command bus and the guardrails. Only this
+# crate changes the board's state. No Vyne types come in here.
+[dependencies]
+board-core = { path = "../board-core" }
+board-ipc = { path = "../board-ipc" }
+board-store = { path = "../board-store" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2"
+
+[lints]
+workspace = true

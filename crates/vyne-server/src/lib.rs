@@ -2,6 +2,8 @@
 //! threads, and serves clients. See `docs/features/server.md`.
 
 mod api;
+#[cfg(feature = "board")]
+mod board;
 mod dap;
 mod files;
 #[cfg(feature = "ghostty")]

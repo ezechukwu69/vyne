@@ -1,0 +1,16 @@
+[package]
+name = "board-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The MCP server and the stdio relay that `vyne mcp` runs, over `serde_json` alone: no
+# MCP SDK. No Vyne types come in here.
+[dependencies]
+board-ipc = { path = "../board-ipc" }
+serde_json = "1.0.150"
+thiserror = "2"
+
+[lints]
+workspace = true

@@ -215,10 +215,7 @@ fn the_server_stays_after_the_last_client_leaves_unless_told_not_to() {
 fn the_board_subcommands_parse_and_say_not_yet() {
     let place = Place::new("not-yet");
     for arguments in [
-        &["mcp"][..],
-        &["mcp", "--project", "p"],
-        &["hook", "SessionStart"],
-        &["engine", "--background"],
+        &["hook", "SessionStart"][..],
         &["relay", "--remote"],
         &["integrations", "status"],
     ] {

@@ -1,0 +1,777 @@
+//! The board's store: SQLite with FTS5, migrations and the event log. The store is the
+//! source of truth, and every state change goes into the log in the transaction that
+//! makes it.
+//!
+//! Reading is through [`Reader`], from the store or from inside a transaction. Writing
+//! is only inside [`Store::transaction`], through [`Tx`]; of the board's crates only
+//! `board-sync` opens one. Time is always given, never read.
+//!
+//! Schema changes need a new entry at the end of [`MIGRATIONS`]. Never edit an applied one.
+
+use std::path::Path;
+
+use board_core::{
+    Card, CardId, Claim, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId, Question,
+    QuestionId, Session, SessionId, Stage, Status, Step, StepId, StepKind, StepStatus,
+};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use serde_json::Value;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the store failed: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("the store holds something it should not: {0}")]
+    Corrupt(String),
+    #[error("the store was made by a newer Vyne (schema {found}, this one knows {known})")]
+    Newer { found: usize, known: usize },
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Each migration runs once, in order, in its own transaction. `PRAGMA user_version` says
+/// how many have.
+pub const MIGRATIONS: &[&str] = &["
+CREATE TABLE sessions (
+    id INTEGER PRIMARY KEY,
+    agent TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    model TEXT,
+    cwd TEXT NOT NULL,
+    project TEXT,
+    started_ms INTEGER NOT NULL,
+    heartbeat_ms INTEGER NOT NULL,
+    ended_ms INTEGER
+);
+CREATE TABLE cards (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    assignee TEXT,
+    claim_session INTEGER REFERENCES sessions(id),
+    claim_until INTEGER,
+    files TEXT NOT NULL DEFAULT '[]',
+    attempt INTEGER NOT NULL DEFAULT 0,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX cards_by_project ON cards(project, stage, status);
+CREATE TABLE steps (
+    id INTEGER PRIMARY KEY,
+    card INTEGER NOT NULL REFERENCES cards(id),
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    screenshot TEXT,
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX steps_by_card ON steps(card, id);
+CREATE TABLE questions (
+    id INTEGER PRIMARY KEY,
+    card INTEGER NOT NULL REFERENCES cards(id),
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    text TEXT NOT NULL,
+    answer TEXT,
+    asked_ms INTEGER NOT NULL,
+    answered_ms INTEGER
+);
+CREATE TABLE knowledge (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    card INTEGER REFERENCES cards(id),
+    files TEXT NOT NULL DEFAULT '[]',
+    at_ms INTEGER NOT NULL
+);
+CREATE VIRTUAL TABLE knowledge_fts USING fts5(
+    title, body, content='knowledge', content_rowid='id'
+);
+CREATE TRIGGER knowledge_in AFTER INSERT ON knowledge BEGIN
+    INSERT INTO knowledge_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE events (
+    id INTEGER PRIMARY KEY,
+    at_ms INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    session INTEGER,
+    card INTEGER,
+    data TEXT NOT NULL
+);
+"];
+
+/// The board's store.
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Opens the store in `path`, making it and migrating it as needed.
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::migrated(Connection::open(path)?)
+    }
+
+    /// A store that lives as long as this value does.
+    pub fn in_memory() -> Result<Self> {
+        Self::migrated(Connection::open_in_memory()?)
+    }
+
+    fn migrated(mut conn: Connection) -> Result<Self> {
+        // A second process (a tool reading the file) waits instead of failing.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let found = usize::try_from(found).unwrap_or(0);
+        if found > MIGRATIONS.len() {
+            return Err(Error::Newer {
+                found,
+                known: MIGRATIONS.len(),
+            });
+        }
+        for (number, sql) in MIGRATIONS.iter().enumerate().skip(found) {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(
+                None,
+                "user_version",
+                i64::try_from(number + 1).unwrap_or(i64::MAX),
+            )?;
+            tx.commit()?;
+        }
+        Ok(Self { conn })
+    }
+
+    pub fn read(&self) -> Reader<'_> {
+        Reader(&self.conn)
+    }
+
+    /// Runs `change` and commits what it wrote, or writes nothing if it fails, with
+    /// whatever error it fails with.
+    pub fn transaction<T, E: From<Error>>(
+        &mut self,
+        change: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let begun = self
+            .conn
+            .transaction()
+            .map_err(|e| E::from(Error::from(e)))?;
+        let tx = Tx(begun);
+        let value = change(&tx)?;
+        tx.0.commit().map_err(|e| E::from(Error::from(e)))?;
+        Ok(value)
+    }
+}
+
+fn corrupt(what: &str, text: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        0,
+        rusqlite::types::Type::Text,
+        format!("{what}: {text}").into(),
+    )
+}
+
+fn files(text: &str) -> rusqlite::Result<Vec<String>> {
+    serde_json::from_str(text).map_err(|error| corrupt("files", &error.to_string()))
+}
+
+fn number(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+fn stored(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
+    claim_until, files, attempt, created_ms, updated_ms FROM cards";
+
+fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
+    let stage: String = row.get(2)?;
+    let status: String = row.get(3)?;
+    let claim = match (row.get::<_, Option<i64>>(7)?, row.get::<_, Option<i64>>(8)?) {
+        (Some(session), Some(until)) => Some(Claim {
+            session: SessionId(session),
+            until_ms: number(until),
+        }),
+        _ => None,
+    };
+    Ok(Card {
+        id: CardId(row.get(0)?),
+        project: ProjectId(row.get(1)?),
+        stage: Stage::parse(&stage).ok_or_else(|| corrupt("stage", &stage))?,
+        status: Status::parse(&status).ok_or_else(|| corrupt("status", &status))?,
+        title: row.get(4)?,
+        detail: row.get(5)?,
+        assignee: row.get(6)?,
+        claim,
+        files: files(&row.get::<_, String>(9)?)?,
+        attempt: row.get(10)?,
+        created_ms: number(row.get(11)?),
+        updated_ms: number(row.get(12)?),
+    })
+}
+
+const SESSION: &str = "SELECT id, agent, origin, model, cwd, project, started_ms, heartbeat_ms, \
+    ended_ms FROM sessions";
+
+fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
+    let origin: String = row.get(2)?;
+    Ok(Session {
+        id: SessionId(row.get(0)?),
+        agent: row.get(1)?,
+        origin: Origin::parse(&origin).ok_or_else(|| corrupt("origin", &origin))?,
+        model: row.get(3)?,
+        cwd: row.get(4)?,
+        project: row.get::<_, Option<String>>(5)?.map(ProjectId),
+        started_ms: number(row.get(6)?),
+        heartbeat_ms: number(row.get(7)?),
+        ended_ms: row.get::<_, Option<i64>>(8)?.map(number),
+    })
+}
+
+fn step_kind(text: &str) -> rusqlite::Result<StepKind> {
+    serde_json::from_value(Value::from(text)).map_err(|_| corrupt("step kind", text))
+}
+
+fn step_status(text: &str) -> rusqlite::Result<StepStatus> {
+    serde_json::from_value(Value::from(text)).map_err(|_| corrupt("step status", text))
+}
+
+fn knowledge_kind(text: &str) -> rusqlite::Result<KnowledgeKind> {
+    serde_json::from_value(Value::from(text)).map_err(|_| corrupt("knowledge kind", text))
+}
+
+/// The name a unit enum has in JSON, which is how it is stored.
+fn name<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(text)) => text,
+        _ => String::new(),
+    }
+}
+
+fn knowledge_row(row: &Row<'_>) -> rusqlite::Result<Knowledge> {
+    Ok(Knowledge {
+        id: KnowledgeId(row.get(0)?),
+        project: ProjectId(row.get(1)?),
+        kind: knowledge_kind(&row.get::<_, String>(2)?)?,
+        title: row.get(3)?,
+        body: row.get(4)?,
+        card: row.get::<_, Option<i64>>(5)?.map(CardId),
+        files: files(&row.get::<_, String>(6)?)?,
+        at_ms: number(row.get(7)?),
+    })
+}
+
+const KNOWLEDGE: &str = "SELECT id, project, kind, title, body, card, files, at_ms FROM knowledge";
+
+/// A search text made safe for FTS5: each word is quoted and matches by prefix, and all
+/// must match.
+fn match_expression(text: &str) -> Option<String> {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| word.replace('"', ""))
+        .filter(|word| !word.is_empty())
+        .map(|word| format!("\"{word}\"*"))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// What can be read, from the store or from inside a transaction.
+pub struct Reader<'a>(&'a Connection);
+
+impl Reader<'_> {
+    pub fn card(&self, id: CardId) -> Result<Option<Card>> {
+        let sql = format!("{CARD} WHERE id = ?1");
+        Ok(self.0.query_row(&sql, [id.0], card_row).optional()?)
+    }
+
+    /// The cards of a project, or of all, oldest first.
+    pub fn cards(&self, project: Option<&ProjectId>) -> Result<Vec<Card>> {
+        let sql = format!("{CARD} WHERE (?1 IS NULL OR project = ?1) ORDER BY id");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([project.map(|project| &project.0)], card_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The cards that a session holds.
+    pub fn claimed_cards(&self) -> Result<Vec<Card>> {
+        let sql = format!("{CARD} WHERE claim_session IS NOT NULL ORDER BY id");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([], card_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn session(&self, id: SessionId) -> Result<Option<Session>> {
+        let sql = format!("{SESSION} WHERE id = ?1");
+        Ok(self.0.query_row(&sql, [id.0], session_row).optional()?)
+    }
+
+    /// The sessions that have not ended, oldest first.
+    pub fn open_sessions(&self) -> Result<Vec<Session>> {
+        let sql = format!("{SESSION} WHERE ended_ms IS NULL ORDER BY id");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([], session_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn steps(&self, card: CardId) -> Result<Vec<Step>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, card, session, title, detail, kind, status, screenshot, at_ms \
+             FROM steps WHERE card = ?1 ORDER BY id",
+        )?;
+        let found = statement.query_map([card.0], |row| {
+            Ok(Step {
+                id: StepId(row.get(0)?),
+                card: CardId(row.get(1)?),
+                session: SessionId(row.get(2)?),
+                title: row.get(3)?,
+                detail: row.get(4)?,
+                kind: step_kind(&row.get::<_, String>(5)?)?,
+                status: step_status(&row.get::<_, String>(6)?)?,
+                screenshot: row.get(7)?,
+                at_ms: number(row.get(8)?),
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn questions_where(&self, filter: &str, argument: i64) -> Result<Vec<Question>> {
+        let sql = format!(
+            "SELECT id, card, session, text, answer, asked_ms, answered_ms FROM questions \
+             WHERE {filter} ORDER BY id"
+        );
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map([argument], |row| {
+            Ok(Question {
+                id: QuestionId(row.get(0)?),
+                card: CardId(row.get(1)?),
+                session: SessionId(row.get(2)?),
+                text: row.get(3)?,
+                answer: row.get(4)?,
+                asked_ms: number(row.get(5)?),
+                answered_ms: row.get::<_, Option<i64>>(6)?.map(number),
+            })
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The questions of a card, answered or not.
+    pub fn questions(&self, card: CardId) -> Result<Vec<Question>> {
+        self.questions_where("card = ?1", card.0)
+    }
+
+    /// The questions a session asked that have been answered since `after`.
+    pub fn answers_for(&self, session: SessionId, after: QuestionId) -> Result<Vec<Question>> {
+        let found = self.questions_where("session = ?1 AND answer IS NOT NULL", session.0)?;
+        Ok(found.into_iter().filter(|q| q.id > after).collect())
+    }
+
+    pub fn knowledge(&self, id: KnowledgeId) -> Result<Option<Knowledge>> {
+        let sql = format!("{KNOWLEDGE} WHERE id = ?1");
+        Ok(self.0.query_row(&sql, [id.0], knowledge_row).optional()?)
+    }
+
+    /// The latest entries of a project, newest first.
+    pub fn recent_knowledge(&self, project: &ProjectId, limit: usize) -> Result<Vec<Knowledge>> {
+        let sql = format!("{KNOWLEDGE} WHERE project = ?1 ORDER BY id DESC LIMIT ?2");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map(params![project.0, limit as i64], knowledge_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The entries of a project that match `text`, the best first.
+    pub fn search_knowledge(
+        &self,
+        project: &ProjectId,
+        text: &str,
+        limit: usize,
+    ) -> Result<Vec<Knowledge>> {
+        let Some(expression) = match_expression(text) else {
+            return Ok(Vec::new());
+        };
+        let mut statement = self.0.prepare(
+            "SELECT k.id, k.project, k.kind, k.title, k.body, k.card, k.files, k.at_ms \
+             FROM knowledge_fts f JOIN knowledge k ON k.id = f.rowid \
+             WHERE knowledge_fts MATCH ?1 AND k.project = ?2 ORDER BY f.rank LIMIT ?3",
+        )?;
+        let found =
+            statement.query_map(params![expression, project.0, limit as i64], knowledge_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let sql = "SELECT value FROM settings WHERE key = ?1";
+        Ok(self.0.query_row(sql, [key], |row| row.get(0)).optional()?)
+    }
+
+    /// The event log after `after` (0 for all), oldest first: `(id, at_ms, kind, data)`.
+    pub fn events(&self, after: i64, limit: usize) -> Result<Vec<(i64, u64, String, Value)>> {
+        let mut statement = self.0.prepare(
+            "SELECT id, at_ms, kind, data FROM events WHERE id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let found = statement.query_map(params![after, limit as i64], |row| {
+            let data: String = row.get(3)?;
+            Ok((
+                row.get(0)?,
+                number(row.get(1)?),
+                row.get(2)?,
+                serde_json::from_str(&data).map_err(|e| corrupt("event", &e.to_string()))?,
+            ))
+        })?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// A transaction, in which the board's state changes.
+pub struct Tx<'a>(Transaction<'a>);
+
+impl Tx<'_> {
+    pub fn read(&self) -> Reader<'_> {
+        Reader(&self.0)
+    }
+
+    /// Appends to the event log. Every change of state does.
+    pub fn log(
+        &self,
+        now: u64,
+        kind: &str,
+        session: Option<SessionId>,
+        card: Option<CardId>,
+        data: &Value,
+    ) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO events (at_ms, kind, session, card, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                stored(now),
+                kind,
+                session.map(|s| s.0),
+                card.map(|c| c.0),
+                data.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Makes a card, queued, and numbers it.
+    pub fn new_card(
+        &self,
+        project: &ProjectId,
+        stage: Stage,
+        title: &str,
+        detail: &str,
+        now: u64,
+    ) -> Result<Card> {
+        self.0.execute(
+            "INSERT INTO cards (project, stage, status, title, detail, created_ms, updated_ms) \
+             VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?5)",
+            params![project.0, stage.as_str(), title, detail, stored(now)],
+        )?;
+        let id = CardId(self.0.last_insert_rowid());
+        self.read()
+            .card(id)?
+            .ok_or_else(|| Error::Corrupt("a card just made is gone".to_owned()))
+    }
+
+    /// Writes a card as it now is.
+    pub fn save_card(&self, card: &Card) -> Result<()> {
+        let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
+        self.0.execute(
+            "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
+             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11 \
+             WHERE id = ?1",
+            params![
+                card.id.0,
+                card.stage.as_str(),
+                card.status.as_str(),
+                card.title,
+                card.detail,
+                card.assignee,
+                card.claim.map(|c| c.session.0),
+                card.claim.map(|c| stored(c.until_ms)),
+                files,
+                card.attempt,
+                stored(card.updated_ms),
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn new_session(
+        &self,
+        agent: &str,
+        origin: Origin,
+        model: Option<&str>,
+        cwd: &str,
+        project: Option<&ProjectId>,
+        now: u64,
+    ) -> Result<Session> {
+        self.0.execute(
+            "INSERT INTO sessions (agent, origin, model, cwd, project, started_ms, heartbeat_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            params![
+                agent,
+                origin.as_str(),
+                model,
+                cwd,
+                project.map(|p| &p.0),
+                stored(now)
+            ],
+        )?;
+        let id = SessionId(self.0.last_insert_rowid());
+        self.read()
+            .session(id)?
+            .ok_or_else(|| Error::Corrupt("a session just made is gone".to_owned()))
+    }
+
+    pub fn heard_from(&self, session: SessionId, now: u64) -> Result<()> {
+        self.0.execute(
+            "UPDATE sessions SET heartbeat_ms = ?2 WHERE id = ?1 AND ended_ms IS NULL",
+            params![session.0, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    pub fn end_session(&self, session: SessionId, now: u64) -> Result<()> {
+        self.0.execute(
+            "UPDATE sessions SET ended_ms = ?2 WHERE id = ?1 AND ended_ms IS NULL",
+            params![session.0, stored(now)],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_step(
+        &self,
+        card: CardId,
+        session: SessionId,
+        title: &str,
+        detail: &str,
+        kind: StepKind,
+        status: StepStatus,
+        screenshot: Option<&str>,
+        now: u64,
+    ) -> Result<StepId> {
+        self.0.execute(
+            "INSERT INTO steps (card, session, title, detail, kind, status, screenshot, at_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                card.0,
+                session.0,
+                title,
+                detail,
+                name(&kind),
+                name(&status),
+                screenshot,
+                stored(now)
+            ],
+        )?;
+        Ok(StepId(self.0.last_insert_rowid()))
+    }
+
+    pub fn add_question(
+        &self,
+        card: CardId,
+        session: SessionId,
+        text: &str,
+        now: u64,
+    ) -> Result<QuestionId> {
+        self.0.execute(
+            "INSERT INTO questions (card, session, text, asked_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![card.0, session.0, text, stored(now)],
+        )?;
+        Ok(QuestionId(self.0.last_insert_rowid()))
+    }
+
+    /// Answers the open question of a card. Returns whether there was one.
+    pub fn answer_question(&self, card: CardId, answer: &str, now: u64) -> Result<bool> {
+        let changed = self.0.execute(
+            "UPDATE questions SET answer = ?2, answered_ms = ?3 \
+             WHERE card = ?1 AND answer IS NULL",
+            params![card.0, answer, stored(now)],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Drops the open questions of a card, as when its holder is gone.
+    pub fn withdraw_questions(&self, card: CardId) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM questions WHERE card = ?1 AND answer IS NULL",
+            [card.0],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_knowledge(
+        &self,
+        project: &ProjectId,
+        kind: KnowledgeKind,
+        title: &str,
+        body: &str,
+        card: Option<CardId>,
+        file_names: &[String],
+        now: u64,
+    ) -> Result<KnowledgeId> {
+        let file_names = serde_json::to_string(file_names).unwrap_or_else(|_| "[]".to_owned());
+        self.0.execute(
+            "INSERT INTO knowledge (project, kind, title, body, card, files, at_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                project.0,
+                name(&kind),
+                title,
+                body,
+                card.map(|c| c.0),
+                file_names,
+                stored(now)
+            ],
+        )?;
+        Ok(KnowledgeId(self.0.last_insert_rowid()))
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> ProjectId {
+        ProjectId("/p".to_owned())
+    }
+
+    #[test]
+    fn migrating_twice_changes_nothing_and_a_newer_store_is_refused() {
+        let directory = std::env::temp_dir().join(format!("board-store-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("b.db");
+        drop(Store::open(&path).unwrap());
+        let mut store = Store::open(&path).unwrap();
+        store
+            .transaction(|tx| tx.new_card(&project(), Stage::Plan, "t", "d", 1).map(drop))
+            .unwrap();
+        drop(store);
+        let again = Store::open(&path).unwrap();
+        assert_eq!(again.read().cards(None).unwrap().len(), 1);
+        drop(again);
+
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1)
+            .unwrap();
+        drop(conn);
+        assert!(matches!(Store::open(&path), Err(Error::Newer { .. })));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_card_and_its_claim_round_trip() {
+        let mut store = Store::in_memory().unwrap();
+        let card = store
+            .transaction(|tx| {
+                let session = tx.new_session("claude", Origin::External, None, "/p", None, 1)?;
+                let mut card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                card.assign("claude", 2).unwrap();
+                card.claim(session.id, "claude", vec!["a.rs".into()], 3, 100)
+                    .unwrap();
+                tx.save_card(&card)?;
+                Ok::<_, Error>(card)
+            })
+            .unwrap();
+        assert_eq!(store.read().card(card.id).unwrap(), Some(card));
+        assert_eq!(store.read().claimed_cards().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_transaction_writes_nothing() {
+        let mut store = Store::in_memory().unwrap();
+        let failed = store.transaction(|tx| {
+            tx.new_card(&project(), Stage::Plan, "t", "d", 1)?;
+            Err::<(), _>(Error::Corrupt("no".to_owned()))
+        });
+        assert!(failed.is_err());
+        assert!(store.read().cards(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn knowledge_is_searched_by_words_and_prefixes_inside_one_project() {
+        let mut store = Store::in_memory().unwrap();
+        store
+            .transaction(|tx| {
+                let add = |p: &ProjectId, title: &str, body: &str| {
+                    tx.add_knowledge(p, KnowledgeKind::Decision, title, body, None, &[], 1)
+                };
+                add(
+                    &project(),
+                    "Use SQLite",
+                    "The store is one file with full text search",
+                )?;
+                add(&project(), "Tabs", "Indent with tabs")?;
+                add(&ProjectId("/other".into()), "SQLite elsewhere", "not ours")?;
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+        let read = store.read();
+        for (query, expected) in [
+            ("sqlite", 1),
+            ("full tex", 1),
+            ("tabs", 1),
+            ("sqlite tabs", 0),
+            // Punctuation that FTS5 would read as syntax is only text here.
+            ("\"sqlite\" OR (", 0),
+            ("", 0),
+        ] {
+            let found = read.search_knowledge(&project(), query, 10).unwrap();
+            assert_eq!(found.len(), expected, "{query:?}");
+        }
+    }
+
+    #[test]
+    fn questions_are_answered_once_and_the_answer_is_found_by_the_asker() {
+        let mut store = Store::in_memory().unwrap();
+        let (session, question) = store
+            .transaction(|tx| {
+                let session = tx.new_session("claude", Origin::External, None, "/p", None, 1)?;
+                let card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                let question = tx.add_question(card.id, session.id, "which?", 2)?;
+                assert!(tx.answer_question(card.id, "this one", 3)?);
+                assert!(!tx.answer_question(card.id, "again", 4)?);
+                Ok::<_, Error>((session.id, question))
+            })
+            .unwrap();
+        let read = store.read();
+        let answers = read.answers_for(session, QuestionId(0)).unwrap();
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].answer.as_deref(), Some("this one"));
+        assert!(read.answers_for(session, question).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_event_log_keeps_what_it_is_given_in_order() {
+        let mut store = Store::in_memory().unwrap();
+        store
+            .transaction(|tx| {
+                tx.log(1, "a", None, None, &serde_json::json!({"x": 1}))?;
+                tx.log(2, "b", None, None, &serde_json::json!({}))
+            })
+            .unwrap();
+        let events = store.read().events(0, 10).unwrap();
+        assert_eq!(events[0].2, "a");
+        assert_eq!(events[0].3["x"], 1);
+        assert_eq!(store.read().events(events[0].0, 10).unwrap().len(), 1);
+    }
+}

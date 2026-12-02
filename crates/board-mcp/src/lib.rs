@@ -1,0 +1,543 @@
+//! The board's MCP server, over `serde_json` alone, and the stdio relay that `vyne mcp`
+//! runs: it is what goes in every agent's MCP config.
+//!
+//! The server ([`Server`]) speaks JSON-RPC over lines and answers from a [`Backend`]. In
+//! the relay ([`relay`]) the backend forwards each tool call to the engine's socket, which
+//! it starts if none runs. The tools are the engine's (`board-sync`); this crate only
+//! describes them and speaks the protocol.
+//!
+//! # What was checked (2026-12-02)
+//!
+//! Against modelcontextprotocol.io, the pages for the lifecycle, versioning, transports,
+//! discovery and tools of the specification:
+//!
+//! - The current revision is **2026-07-28**. It has no `initialize` handshake: every
+//!   request carries `_meta["io.modelcontextprotocol/protocolVersion"]` (and
+//!   `.../clientInfo`, `.../clientCapabilities`), and the server accepts or rejects each
+//!   request alone. A version it does not serve is the error `-32022` with
+//!   `data.supported` and `data.requested`. `server/discover` is mandatory and answers
+//!   `supportedVersions`, `capabilities`, `_meta["io.modelcontextprotocol/serverInfo"]`
+//!   and `instructions`. Results carry `resultType: "complete"`.
+//! - Revisions up to **2025-11-25** (also 2025-06-18, 2025-03-26 and 2024-11-05) use the
+//!   handshake: `initialize` with `protocolVersion`, answered with the server's own
+//!   (the client's if the server serves it), `capabilities` and `serverInfo`; then the
+//!   client's `notifications/initialized`; `ping` answers `{}`.
+//! - A server may be both, and on stdio a client that serves both probes with
+//!   `server/discover` and falls back to `initialize` on any error that is not a modern
+//!   one. So this server is dual-era: `-32601` for `server/discover` on a legacy client
+//!   is a plain method-not-found, which is what the probe falls back on.
+//! - `tools/list` answers `tools`, each with `name`, `description` and a JSON Schema
+//!   `inputSchema` of `type: "object"`. `tools/call` takes `name` and `arguments` and
+//!   answers `content` (`{type:"text", text}` items), `isError`, and optionally
+//!   `structuredContent`. A failure the agent can act on is a result with
+//!   `isError: true`, not a protocol error; an unknown tool is `-32602`.
+//! - stdio: one JSON message per line, no embedded newlines, in both directions; the
+//!   server writes only messages to standard output and logs to standard error.
+//!
+//! Not used: prompts, resources, logging, sampling, elicitation, tasks and pagination.
+//! The HTTP transport is M46.
+
+pub mod relay;
+
+use serde_json::{Map, Value, json};
+
+/// The revision without a handshake.
+pub const MODERN: &str = "2026-07-28";
+
+/// The revisions with one, newest first.
+pub const LEGACY: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_KEY: &str = "io.modelcontextprotocol/clientInfo";
+const SERVER_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+const INSTRUCTIONS: &str = "Vyne Board syncs coding agents on one project. Call sync_start first: \
+it returns what the project already knows. Then call next_work, claim a card before working on \
+it, report each step with report_step, ask the user with ask_user (never wait for the answer: \
+read it in next_work), and finish with complete_card or fail_card.";
+
+/// What answers a tool call. The error is the words an agent can act on.
+pub trait Backend {
+    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String>;
+}
+
+/// A closure is a backend, which is how the server runs in process: over the engine's own
+/// `call`, with the caller adding the session the way the relay does.
+impl<F: FnMut(&str, Value) -> Result<Value, String>> Backend for F {
+    fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        self(tool, args)
+    }
+}
+
+/// The agents' tools, as `tools/list` says them. `session_id` is not among their
+/// arguments: the relay knows the session of its connection, and adds it.
+pub fn tools() -> Vec<Value> {
+    fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+        json!({
+            "name": name,
+            "description": description,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+            },
+        })
+    }
+    let text = |what: &str| json!({ "type": "string", "description": what });
+    let number = |what: &str| json!({ "type": "integer", "description": what });
+    let files = json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Files or directories, relative to the project, that you work on.",
+    });
+    vec![
+        tool(
+            "sync_start",
+            "Start (or restart) your session. Returns your session, the project's knowledge, \
+             and any card you already hold. Call it first, and again if a tool says the \
+             session has ended.",
+            json!({
+                "agent": text("Your kind of agent, such as claude-code. Defaults to the client's name."),
+                "model": text("The model you run on."),
+                "cwd": text("Your working directory. Defaults to the relay's."),
+                "project": text("The project's id (its root). Defaults to the one holding cwd."),
+            }),
+            &[],
+        ),
+        tool(
+            "next_work",
+            "Cards assigned to your kind of agent that nobody holds, the cards you hold, and \
+             the user's answers to your questions.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "claim",
+            "Take a card before working on it. Fails if it is held or not assigned to your \
+             kind of agent. Says which other cards touch the same files.",
+            json!({ "card_id": number("The card."), "files": files }),
+            &["card_id"],
+        ),
+        tool(
+            "release",
+            "Give a card back without finishing it.",
+            json!({ "card_id": number("The card.") }),
+            &["card_id"],
+        ),
+        tool(
+            "get_context",
+            "The project's recent knowledge, the cards you hold and the answers to your questions.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "search_knowledge",
+            "Search the project's decisions, conventions, features, notes and known issues.",
+            json!({ "query": text("Words to look for."), "limit": number("At most this many (50).") }),
+            &["query"],
+        ),
+        tool(
+            "record_knowledge",
+            "Record something the next agent should know.",
+            json!({
+                "kind": { "type": "string", "enum": ["decision", "convention", "implemented_feature", "module_note", "known_issue"] },
+                "title": text("A short title."),
+                "body": text("What to know."),
+                "card_id": number("The card it came from, if any."),
+                "files": files,
+            }),
+            &["kind", "title", "body"],
+        ),
+        tool(
+            "report_step",
+            "Report a step of the card you hold, so the board shows progress.",
+            json!({
+                "card_id": number("The card."),
+                "title": text("What the step is."),
+                "detail": text("More about it."),
+                "kind": { "type": "string", "enum": ["edit", "command", "test", "visual"] },
+                "status": { "type": "string", "enum": ["running", "done", "failed"] },
+            }),
+            &["card_id", "title", "kind"],
+        ),
+        tool(
+            "attach_screenshot",
+            "Attach a screenshot, by its absolute path, to a visual step of the card you hold.",
+            json!({
+                "card_id": number("The card."),
+                "path": text("Absolute path of an image file."),
+                "title": text("What it shows."),
+            }),
+            &["card_id", "path"],
+        ),
+        tool(
+            "ask_user",
+            "Ask the user a question about the card you hold. It returns at once: do other \
+             work, and read the answer in next_work.",
+            json!({ "card_id": number("The card."), "question": text("The question.") }),
+            &["card_id", "question"],
+        ),
+        tool(
+            "complete_card",
+            "Finish the card you hold.",
+            json!({ "card_id": number("The card."), "summary": text("What was done.") }),
+            &["card_id"],
+        ),
+        tool(
+            "fail_card",
+            "Give up on the card you hold, saying why. The user may retry it.",
+            json!({ "card_id": number("The card."), "reason": text("Why it failed.") }),
+            &["card_id", "reason"],
+        ),
+    ]
+}
+
+fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> Value {
+    let mut error = json!({ "code": code, "message": message });
+    if let Some(data) = data {
+        error["data"] = data;
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "error": error })
+}
+
+fn answer(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+/// The MCP server: one per connection.
+pub struct Server<B> {
+    backend: B,
+    /// What the client calls itself, which an agent's kind defaults to.
+    client: Option<String>,
+}
+
+impl<B: Backend> Server<B> {
+    pub fn new(backend: B) -> Self {
+        Self {
+            backend,
+            client: None,
+        }
+    }
+
+    pub fn backend(&mut self) -> &mut B {
+        &mut self.backend
+    }
+
+    /// Answers one line, or says nothing for a notification.
+    pub fn handle_line(&mut self, line: &str) -> Option<String> {
+        let reply = match serde_json::from_str::<Value>(line) {
+            Err(_) => Some(error(&Value::Null, -32700, "parse error", None)),
+            Ok(Value::Object(message)) => self.handle(&message),
+            Ok(_) => Some(error(
+                &Value::Null,
+                -32600,
+                "send one JSON-RPC message per line",
+                None,
+            )),
+        };
+        reply.map(|reply| reply.to_string())
+    }
+
+    fn handle(&mut self, message: &Map<String, Value>) -> Option<Value> {
+        // No id: a notification, which is never answered (`notifications/initialized`,
+        // `notifications/cancelled`).
+        let id = message.get("id")?.clone();
+        let Some(method) = message.get("method").and_then(Value::as_str) else {
+            // A response to something we never asked.
+            return None;
+        };
+        let empty = Value::Object(Map::new());
+        let params = message.get("params").unwrap_or(&empty);
+        let meta = params.get("_meta");
+        let modern = meta.and_then(|meta| meta.get(VERSION_KEY));
+        if let Some(requested) = modern {
+            if requested.as_str() != Some(MODERN) {
+                let data = json!({ "supported": [MODERN], "requested": requested });
+                return Some(error(
+                    &id,
+                    -32022,
+                    "Unsupported protocol version",
+                    Some(data),
+                ));
+            }
+            let info = meta.and_then(|meta| meta.get(CLIENT_KEY));
+            self.remember(info);
+        }
+        let result = match method {
+            "initialize" => {
+                self.remember(params.get("clientInfo"));
+                let asked = params.get("protocolVersion").and_then(Value::as_str);
+                let version = asked.filter(|v| LEGACY.contains(v)).unwrap_or(LEGACY[0]);
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": { "tools": { "listChanged": false } },
+                    "serverInfo": server_info(),
+                    "instructions": INSTRUCTIONS,
+                })
+            }
+            "ping" => json!({}),
+            "server/discover" if modern.is_some() => json!({
+                "resultType": "complete",
+                "supportedVersions": [MODERN],
+                "capabilities": { "tools": {} },
+                "_meta": { SERVER_KEY: server_info() },
+                "instructions": INSTRUCTIONS,
+                "ttlMs": 3_600_000,
+                "cacheScope": "public",
+            }),
+            "tools/list" => json!({ "tools": tools() }),
+            "tools/call" => match self.call(params) {
+                Ok(result) => result,
+                Err(reason) => return Some(error(&id, -32602, &reason, None)),
+            },
+            other => {
+                return Some(error(
+                    &id,
+                    -32601,
+                    &format!("method not found: {other}"),
+                    None,
+                ));
+            }
+        };
+        let mut result = result;
+        if modern.is_some() && method != "server/discover" {
+            result["resultType"] = json!("complete");
+        }
+        Some(answer(&id, result))
+    }
+
+    fn remember(&mut self, info: Option<&Value>) {
+        let name = info
+            .and_then(|info| info.get("name"))
+            .and_then(Value::as_str);
+        if let Some(name) = name {
+            self.client = Some(name.to_owned());
+        }
+    }
+
+    /// A `tools/call`: the protocol's error if the call is malformed, else a result,
+    /// which says `isError` if the tool refused.
+    fn call(&mut self, params: &Value) -> Result<Value, String> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("tools/call needs a name")?;
+        if !tools().iter().any(|tool| tool["name"] == name) {
+            return Err(format!("unknown tool: {name}"));
+        }
+        let mut args = match params.get("arguments") {
+            None | Some(Value::Null) => Value::Object(Map::new()),
+            Some(args @ Value::Object(_)) => args.clone(),
+            Some(_) => return Err("arguments must be an object".to_owned()),
+        };
+        if name == "sync_start"
+            && args.get("agent").is_none()
+            && let Some(client) = &self.client
+        {
+            args["agent"] = json!(client);
+        }
+        Ok(match self.backend.call(name, args) {
+            Ok(value) => {
+                let mut result = json!({
+                    "content": [{ "type": "text", "text": value.to_string() }],
+                    "isError": false,
+                });
+                if value.is_object() {
+                    result["structuredContent"] = value;
+                }
+                result
+            }
+            Err(why) => json!({
+                "content": [{ "type": "text", "text": why }],
+                "isError": true,
+            }),
+        })
+    }
+}
+
+fn server_info() -> Value {
+    json!({ "name": "vyne-board", "title": "Vyne Board", "version": env!("CARGO_PKG_VERSION") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        calls: Vec<(String, Value)>,
+    }
+
+    impl Backend for Fake {
+        fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+            self.calls.push((tool.to_owned(), args));
+            match tool {
+                "claim" => Err("the card is held by another session".to_owned()),
+                _ => Ok(json!({ "ok": true })),
+            }
+        }
+    }
+
+    fn ask(server: &mut Server<Fake>, request: Value) -> Value {
+        let line = server.handle_line(&request.to_string()).unwrap();
+        assert!(!line.contains('\n'), "one line per message");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    #[test]
+    fn a_legacy_client_initializes_and_is_answered_in_its_own_revision_if_served() {
+        for (asked, answered) in [
+            ("2025-11-25", "2025-11-25"),
+            ("2025-03-26", "2025-03-26"),
+            ("2024-11-05", "2024-11-05"),
+            ("2099-01-01", "2025-11-25"),
+        ] {
+            let mut server = Server::new(Fake::default());
+            let said = ask(
+                &mut server,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion": asked, "capabilities": {},
+                    "clientInfo": {"name": "claude-code", "version": "1"}}}),
+            );
+            assert_eq!(said["result"]["protocolVersion"], answered);
+            assert_eq!(said["result"]["serverInfo"]["name"], "vyne-board");
+            assert!(said["result"]["capabilities"]["tools"].is_object());
+            assert!(said["result"].get("resultType").is_none());
+            assert_eq!(
+                server.handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
+                None
+            );
+            assert_eq!(
+                ask(&mut server, json!({"jsonrpc":"2.0","id":2,"method":"ping"}))["result"],
+                json!({})
+            );
+        }
+    }
+
+    #[test]
+    fn a_modern_client_discovers_and_calls_with_its_version_on_each_request() {
+        let mut server = Server::new(Fake::default());
+        let meta = json!({ VERSION_KEY: MODERN, CLIENT_KEY: {"name": "codex", "version": "1"}, "io.modelcontextprotocol/clientCapabilities": {} });
+        let said = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":"d","method":"server/discover","params":{"_meta": meta}}),
+        );
+        assert_eq!(said["id"], "d");
+        assert_eq!(said["result"]["supportedVersions"], json!([MODERN]));
+        assert_eq!(said["result"]["_meta"][SERVER_KEY]["name"], "vyne-board");
+
+        let listed = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta": meta}}),
+        );
+        assert_eq!(listed["result"]["resultType"], "complete");
+
+        let called = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "_meta": meta, "name": "sync_start", "arguments": {}}}),
+        );
+        assert_eq!(called["result"]["resultType"], "complete");
+        assert_eq!(called["result"]["structuredContent"], json!({"ok": true}));
+        // The client's name is the agent's kind unless the call says another.
+        assert_eq!(server.backend().calls[0].1["agent"], "codex");
+    }
+
+    #[test]
+    fn a_modern_request_of_a_version_not_served_is_refused_with_what_is() {
+        let mut server = Server::new(Fake::default());
+        let said = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta": {VERSION_KEY: "1900-01-01"}}}),
+        );
+        assert_eq!(said["error"]["code"], -32022);
+        assert_eq!(said["error"]["data"]["supported"], json!([MODERN]));
+        assert_eq!(said["error"]["data"]["requested"], "1900-01-01");
+    }
+
+    #[test]
+    fn a_legacy_client_probing_with_discover_gets_method_not_found_to_fall_back_on() {
+        let mut server = Server::new(Fake::default());
+        let said = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":1,"method":"server/discover"}),
+        );
+        assert_eq!(said["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn the_tools_are_the_agents_tools_and_each_has_an_object_schema() {
+        let names: Vec<String> = tools()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "sync_start",
+                "next_work",
+                "claim",
+                "release",
+                "get_context",
+                "search_knowledge",
+                "record_knowledge",
+                "report_step",
+                "attach_screenshot",
+                "ask_user",
+                "complete_card",
+                "fail_card"
+            ]
+        );
+        for tool in tools() {
+            assert_eq!(tool["inputSchema"]["type"], "object");
+            assert!(tool["description"].as_str().unwrap().len() > 10);
+            assert!(
+                tool["inputSchema"]["properties"]
+                    .get("session_id")
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_a_tool_is_a_result_and_a_malformed_call_is_an_error() {
+        let mut server = Server::new(Fake::default());
+        let call = |name: Value, arguments: Value| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": name, "arguments": arguments}});
+        let refused = ask(&mut server, call(json!("claim"), json!({"card_id": 1})));
+        assert_eq!(refused["result"]["isError"], true);
+        assert!(
+            refused["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("held")
+        );
+        for (name, arguments, why) in [
+            (json!("nope"), json!({}), "unknown tool"),
+            (json!(7), json!({}), "needs a name"),
+            (json!("claim"), json!([1]), "must be an object"),
+        ] {
+            let said = ask(&mut server, call(name, arguments));
+            assert_eq!(said["error"]["code"], -32602);
+            assert!(said["error"]["message"].as_str().unwrap().contains(why));
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_request_is_answered_or_ignored_as_the_protocol_says() {
+        let mut server = Server::new(Fake::default());
+        let said: Value = serde_json::from_str(&server.handle_line("{nope").unwrap()).unwrap();
+        assert_eq!(said["error"]["code"], -32700);
+        let said: Value = serde_json::from_str(&server.handle_line("[1]").unwrap()).unwrap();
+        assert_eq!(said["error"]["code"], -32600);
+        // A response from the client, which nothing waits for.
+        assert_eq!(
+            server.handle_line(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#),
+            None
+        );
+        let said = ask(
+            &mut server,
+            json!({"jsonrpc":"2.0","id":3,"method":"prompts/list"}),
+        );
+        assert_eq!(said["error"]["code"], -32601);
+    }
+}

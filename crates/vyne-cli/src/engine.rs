@@ -1,0 +1,173 @@
+//! `vyne mcp`, the stdio relay that goes in every agent's MCP config, and
+//! `vyne engine --background`, the engine with its tray icon. See docs/board/wiring.md.
+
+/// Without the board, there is no engine to relay to or to run.
+#[cfg(not(feature = "board"))]
+pub fn mcp(_: &std::path::Path, _: Option<String>) -> Result<(), crate::Failure> {
+    Err("this build has no board: built without the `board` feature"
+        .to_owned()
+        .into())
+}
+
+#[cfg(not(feature = "board"))]
+pub fn background(_: &std::path::Path) -> Result<(), crate::Failure> {
+    mcp(std::path::Path::new(""), None)
+}
+
+#[cfg(feature = "board")]
+pub use with_board::{background, mcp};
+
+#[cfg(feature = "board")]
+mod with_board {
+    use std::io;
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex, PoisonError, mpsc};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use board_ipc::Client;
+    use board_mcp::Server;
+    use board_mcp::relay::{self, Connect, Relay};
+
+    use crate::Failure;
+
+    /// How long an agent waits for an engine it had to start. Starting a server loads
+    /// the user's init file, so it is not instant.
+    const STARTING: Duration = Duration::from_secs(60);
+
+    /// `VYNE_ENGINE_WAIT` (seconds) overrides it: a debug build on a busy machine is slow.
+    fn starting() -> Duration {
+        std::env::var("VYNE_ENGINE_WAIT")
+            .ok()
+            .and_then(|secs| secs.parse().ok())
+            .map_or(STARTING, Duration::from_secs)
+    }
+
+    /// How long the engine has to leave after Quit.
+    const LEAVING: Duration = Duration::from_secs(5);
+
+    /// Starts `vyne` again with `arguments`, detached: it outlives this process.
+    fn spawn(arguments: &[&std::ffi::OsStr]) -> io::Result<()> {
+        let exe = std::env::current_exe()?;
+        Command::new(exe)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // Its own group: a signal to the agent's does not reach the engine.
+            .process_group(0)
+            .spawn()
+            .map(drop)
+    }
+
+    /// `vyne mcp`: serves the agent on standard input and output, relaying to the engine
+    /// that `socket` belongs to, which is started if none runs.
+    pub fn mcp(socket: &Path, project: Option<String>) -> Result<(), Failure> {
+        let board = board_ipc::socket_beside(socket);
+        let socket: PathBuf = socket.to_owned();
+        let connect: Connect = Arc::new(move || {
+            let start = || {
+                spawn(&[
+                    "engine".as_ref(),
+                    "--background".as_ref(),
+                    "--socket".as_ref(),
+                    socket.as_os_str(),
+                ])
+            };
+            relay::connect_starting(&board, &start, starting())
+        });
+        let relay = Relay::new(connect, relay::current_directory(), project);
+        let mut server = Server::new(relay);
+        let (input, output) = (io::stdin().lock(), io::stdout().lock());
+        relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    /// `vyne engine --background`: the server, with the engine in it, kept up when its
+    /// last window closes, and a tray icon (where there is one) to see it by and to quit it.
+    pub fn background(socket: &Path) -> Result<(), Failure> {
+        let board = board_ipc::socket_beside(socket);
+        let (done, finished) = mpsc::channel();
+        let served = socket.to_owned();
+        thread::Builder::new()
+            .name("vyne-engine".to_owned())
+            .spawn(move || {
+                let _ = done.send(vyne_server::serve(&served, true));
+            })
+            .map_err(|error| error.to_string())?;
+        let finished = Arc::new(Mutex::new(finished));
+
+        // Until the engine answers, or the server is found to have ended: another server
+        // has the socket, which is then the engine, with or without a tray of its own.
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            let ended = finished
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .try_recv();
+            match ended {
+                Ok(Err(error)) => {
+                    let code = match error.kind() {
+                        io::ErrorKind::AddrInUse => vyne_server::TAKEN,
+                        _ => 1,
+                    };
+                    return Err(Failure {
+                        why: error.to_string(),
+                        code,
+                    });
+                }
+                Ok(Ok(())) => return Ok(()),
+                Err(_) => {}
+            }
+            if Client::connect(&board).is_ok() {
+                break;
+            }
+            if Instant::now() > deadline {
+                return Err("the engine did not start in time".to_owned().into());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+
+        let no_tray = std::env::var_os("VYNE_NO_TRAY").is_some_and(|set| !set.is_empty());
+        if !no_tray {
+            let (status_board, pause_board) = (board.clone(), board.clone());
+            let (open_socket, quit_socket) = (socket.to_owned(), socket.to_owned());
+            let waiting = Arc::clone(&finished);
+            let actions = board_tray::Actions {
+                status: Box::new(move || Client::connect(&status_board).ok()?.status().ok()),
+                open_board: Box::new(move || {
+                    let _ = spawn(&[
+                        "board".as_ref(),
+                        "--socket".as_ref(),
+                        open_socket.as_os_str(),
+                    ]);
+                }),
+                pause: Box::new(move |paused| {
+                    let args = serde_json::json!({ "key": "paused", "value": paused.to_string() });
+                    let _ = Client::connect(&pause_board)
+                        .and_then(|mut engine| engine.call("board.set_setting", args));
+                }),
+                quit: Box::new(move || {
+                    let _ = crate::stop(&quit_socket, true);
+                    // So that the sockets are gone before this process is.
+                    let ended = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+                    let _ = ended.recv_timeout(LEAVING);
+                }),
+            };
+            // Returns only where there is no tray.
+            if let Err(why) = board_tray::run(actions) {
+                eprintln!("vyne: engine runs without a tray icon: {why}");
+            }
+        }
+        let ended = finished
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv();
+        match ended {
+            Ok(Err(error)) => Err(error.to_string().into()),
+            _ => Ok(()),
+        }
+    }
+}

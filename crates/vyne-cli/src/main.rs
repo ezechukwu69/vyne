@@ -2,6 +2,7 @@
 //! window. `vyne tui` is the terminal interface.
 
 mod attach;
+mod engine;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -34,7 +35,11 @@ server  Run the editor's server in this terminal until it is stopped. It stays w
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
 board   Open a Board window: in the running window process, or in this one if none runs.
-mcp, hook, engine, relay, integrations
+mcp     The board's MCP server on standard input and output, which goes in an agent's
+        config. It relays to the engine, and starts `vyne engine --background` if none runs.
+engine  `--background`: run the engine, kept up with no window open, and a menu-bar icon
+        showing its sessions, with Open Board, Pause sync and Quit.
+hook, relay, integrations
         Parsed, and not built yet: Board's later milestones.
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
@@ -74,6 +79,12 @@ enum Asked {
     Board {
         project: Option<String>,
     },
+    /// The stdio relay that an agent's MCP config runs.
+    Mcp {
+        project: Option<String>,
+    },
+    /// The engine, kept running, with its tray icon.
+    Engine,
     /// A subcommand of the board that its milestone has yet to build, and what says so.
     NotYet(&'static str),
     Attach {
@@ -139,11 +150,11 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "--help" if args.len() == 1 => Asked::Help,
         "server" => Asked::Server { keep: !no_keep },
         "board" => Asked::Board { project },
-        "mcp" => Asked::NotYet("`vyne mcp` comes with the engine (M37)"),
+        "mcp" => Asked::Mcp { project },
         "hook" if word.is_some() => {
             Asked::NotYet("`vyne hook` comes with Claude Code's integration (M38)")
         }
-        "engine" if flag => Asked::NotYet("`vyne engine --background` comes with the engine (M37)"),
+        "engine" if flag => Asked::Engine,
         "relay" if flag => Asked::NotYet("`vyne relay --remote` comes with remotes (M47)"),
         "integrations" if word.is_some() => {
             Asked::NotYet("`vyne integrations` comes with Claude Code's integration (M38)")
@@ -258,6 +269,8 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,
         Asked::Board { project } => board(Some(socket()?), project)?,
+        Asked::Mcp { project } => engine::mcp(&socket()?, project)?,
+        Asked::Engine => engine::background(&socket()?)?,
         Asked::NotYet(what) => return Err(format!("{what}, so it is not built yet").into()),
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -342,6 +355,15 @@ mod tests {
                 },
                 socket.clone(),
             ),
+            ("mcp", Asked::Mcp { project: None }, None),
+            (
+                "mcp --project p",
+                Asked::Mcp {
+                    project: Some("p".to_owned()),
+                },
+                None,
+            ),
+            ("engine --background", Asked::Engine, None),
             ("attach", attach(None, None), None),
             ("attach f --session 3", attach(Some(3), Some("f")), None),
             (
@@ -392,6 +414,8 @@ mod tests {
             "integrations",
             "integrations frob",
             "mcp x",
+            "mcp --background",
+            "engine --project p",
             "attach a b",
             "attach --session",
             "attach --session x",
