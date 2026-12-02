@@ -256,7 +256,9 @@ fn edge(node: &Node) -> u32 {
 /// Whether the element takes the whole width it is given along a column, rather than
 /// only what it needs.
 fn fills(node: &Node) -> bool {
+    // A row with something that stretches in it takes the width too, or that has none.
     matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+        || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table")))
 }
 
 /// What an element needs, in columns and rows, in a room `across` wide.
@@ -702,6 +704,19 @@ mod tests {
             .unwrap();
         assert_eq!((picture.y, picture.width, picture.height), (2, 20, 4));
         assert!(matches!(&picture.paint, Paint::Canvas(Ok(_))));
+    }
+
+    #[test]
+    fn canvases_in_a_row_in_a_column_share_its_width() {
+        let chart = || node("canvas", &[("rows", Value::Integer(5))], vec![]);
+        let row = node("row", &[("gap", Value::Integer(2))], vec![chart(), chart()]);
+        let placed = layout(&node("column", &[], vec![row]), 40, 10, count);
+        let widths: Vec<u32> = placed
+            .iter()
+            .filter(|p| matches!(p.paint, Paint::Canvas(_)))
+            .map(|p| p.width)
+            .collect();
+        assert_eq!(widths, [19, 19]);
     }
 
     #[test]
