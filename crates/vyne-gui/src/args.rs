@@ -3,16 +3,15 @@
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: vyne-gui [--socket PATH] [--session NUMBER] [FILE]
-       vyne-gui server [--socket PATH]
-       vyne-gui --list-fonts | --version | --help";
+usage: vyne [--socket PATH] [--session NUMBER] [FILE]
+       vyne --list-fonts";
 
 pub const HELP: &str = "\
-Opens a window on a Vyne server, starting one if none is running. Command-Q or
-closing the window leaves. The server then quits, unless the init file sets
-keep-server-running; `vyne stop` stops a kept one.
+Opens a window on a Vyne server, starting one if none is running. If a window
+process is already running, it opens the window instead and this command leaves.
+Command-Q or closing the last window leaves. The server then quits, unless the init
+file sets keep-server-running; `vyne stop` stops a kept one.
 
-server        Run the editor's server in this terminal.
 --list-fonts  Print the fonts installed, as the font settings name them.
 
 The socket is VYNE_SOCKET, or one in a directory of yours alone under
@@ -49,7 +48,6 @@ pub enum Asked {
     Help,
     Version,
     Fonts,
-    Server { socket: Option<PathBuf> },
     Window(Options),
 }
 
@@ -59,14 +57,6 @@ pub fn parse(args: &[String]) -> Option<Asked> {
         [one] if one == "--help" => return Some(Asked::Help),
         [one] if one == "--version" => return Some(Asked::Version),
         [one] if one == "--list-fonts" => return Some(Asked::Fonts),
-        [verb, rest @ ..] if verb == "server" => {
-            let socket = match rest {
-                [] => None,
-                [flag, path] if flag == "--socket" => Some(PathBuf::from(path)),
-                _ => return None,
-            };
-            return Some(Asked::Server { socket });
-        }
         _ => {}
     }
     let mut options = Options::default();
@@ -134,14 +124,6 @@ mod tests {
     fn the_command_line_says_what_is_asked_for() {
         assert_eq!(read(&["--help"]), Some(Asked::Help));
         assert_eq!(read(&["--version"]), Some(Asked::Version));
-        assert_eq!(read(&["server"]), Some(Asked::Server { socket: None }));
-        // As a window starts one.
-        assert_eq!(
-            read(&["server", "--socket", "s"]),
-            Some(Asked::Server {
-                socket: Some("s".into())
-            })
-        );
         assert_eq!(read(&[]), Some(Asked::Window(Options::default())));
         assert_eq!(
             read(&["f", "--session", "3", "--socket", "s"]),
@@ -185,7 +167,6 @@ mod tests {
             &["--session"],
             &["--session", "x"],
             &["--socket", "a", "--socket", "b"],
-            &["server", "file"],
             &["--keys", "a"],
             &["--appearance", "dark"],
             &["--capture", "p", "--appearance", "dim"],

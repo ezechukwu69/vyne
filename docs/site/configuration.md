@@ -13,7 +13,7 @@ Put your code in `~/.config/vyne/init.scm`. The directory is, in order of prefer
 
 A variable counts only if it holds an absolute path.
 
-The first time you open [the window](gui.md) with no init file there, `vyne-gui` writes one
+The first time you open [the window](gui.md) with no init file there, `vyne` writes one
 holding the basic settings at their default values, ready to change. It never writes over a
 file, and writes none while `VYNE_NO_INIT` is set. The command-line client writes none.
 A setting written in the file stays at that value even if a later Vyne has another default.
@@ -30,7 +30,7 @@ A setting written in the file stays at that value even if a later Vyne has anoth
 (bind-key "C-c g" 'greet)
 ```
 
-Change the `font-family` to a font you have: `vyne-gui --list-fonts` lists them.
+Change the `font-family` to a font you have: `vyne --list-fonts` lists them.
 
 The server reads the file once, as it starts. After changing it, either
 [evaluate it](#trying-code-while-vyne-runs) or [stop the server](running.md#the-server) and
@@ -48,7 +48,7 @@ To start without your init file, set `VYNE_NO_INIT` to anything:
 
 ```sh
 vyne stop
-VYNE_NO_INIT=1 vyne-gui
+VYNE_NO_INIT=1 vyne
 ```
 
 The variable matters to the program that starts the server, so stop a running one first.

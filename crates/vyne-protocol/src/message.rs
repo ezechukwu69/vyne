@@ -162,6 +162,18 @@ pub enum Request {
     End,
     /// Stops the server. Refused while there are unsaved changes, unless forced.
     Shutdown { force: bool },
+    /// Asks a connected window process (one that declared
+    /// [`Capabilities::open_windows`]) to open a top-level window. A control connection
+    /// may send it. Answered with a [`ServerMessage::Message`], or an
+    /// [`ServerMessage::Error`] if no window process is connected.
+    OpenWindow {
+        /// A file to show in it, which must be absolute.
+        #[serde(default)]
+        path: Option<String>,
+        /// A session to attach it to; none is a new one.
+        #[serde(default)]
+        session: Option<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +213,10 @@ pub struct Capabilities {
     /// [`ServerMessage::SetClipboard`] and [`ServerMessage::ReadClipboard`].
     #[serde(default)]
     pub clipboard: bool,
+    /// Whether the client is a process that can open more top-level windows on request.
+    /// Only such a client is sent [`ServerMessage::OpenWindow`].
+    #[serde(default)]
+    pub open_windows: bool,
 }
 
 impl Capabilities {
@@ -293,6 +309,12 @@ pub enum ServerMessage {
     /// [`Request::Clipboard`] and this number. For a client that declared
     /// [`Capabilities::clipboard`].
     ReadClipboard { id: u64 },
+    /// Open another top-level window, for a client that declared
+    /// [`Capabilities::open_windows`]: see [`Request::OpenWindow`].
+    OpenWindow {
+        path: Option<String>,
+        session: Option<u64>,
+    },
     /// The last message of a connection.
     Closed { reason: CloseReason },
 }

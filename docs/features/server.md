@@ -3,7 +3,7 @@
 `crates/vyne-server`, added in M1. It owns the editor and serves clients, so that they can
 come and go while buffers and sessions stay, for as long as it runs ([leaving](#leaving)).
 `vyne server` runs it
-([using it](../site/running.md)), as does `vyne-gui server`.
+([using it](../site/running.md)), as does `vyne server`.
 
 ## Threads
 
@@ -110,6 +110,10 @@ copies of the last round.
 
 `serve` gives the server the user's home directory and [init file](configuration.md#the-init-file).
 The file is evaluated before anyone is served, and never keeps the server from starting.
+`connect_or_start` starts a server by running the calling program again as
+`PROGRAM server --socket PATH`, which for the window, the terminal and `vyne attach` is the
+one `vyne`. Any client can ask for a window with `Request::OpenWindow`
+([the window's processes](gui.md#processes)).
 
 ## The socket
 

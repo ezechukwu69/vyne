@@ -18,6 +18,7 @@ fn requests() -> Vec<Request> {
                 versions: BTreeMap::from([("split".to_owned(), u32::MAX)]),
                 style: true,
                 clipboard: true,
+                open_windows: true,
             },
         })
     };
@@ -71,6 +72,14 @@ fn requests() -> Vec<Request> {
         Request::Detach,
         Request::End,
         Request::Shutdown { force: true },
+        Request::OpenWindow {
+            path: Some("/é".to_owned()),
+            session: Some(u64::MAX),
+        },
+        Request::OpenWindow {
+            path: None,
+            session: None,
+        },
     ]
 }
 
@@ -247,6 +256,10 @@ fn messages() -> Vec<ServerMessage> {
             text: "é\n".into()
         },
         ServerMessage::ReadClipboard { id: u64::MAX },
+        ServerMessage::OpenWindow {
+            path: Some("/é".into()),
+            session: None,
+        },
         ServerMessage::Error {
             seq: Some(1),
             text: "bad".into(),

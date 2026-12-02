@@ -16,11 +16,31 @@ columns and rows. This crate is the GPUI renderer on it. All GPUI types are in `
 
 | File | Holds |
 |---|---|
-| `main.rs`, `args.rs` | The command line, including the `server` it starts itself as |
+| `cli.rs`, `args.rs` | `vyne` with no subcommand: the command line, and handing the window to a running window process |
 | `app.rs` | The window, its keyboard, wheel, clipboard, input method, fonts and timer |
 | `app/panels.rs` | The renderer: the title bar, status line, prompt, menu, key hints and message area |
 | `app/text.rs` | The text area |
 | `app/capture.rs` | Drawing to a PNG |
+
+## Processes
+
+There is one program, `vyne` (`crates/vyne-cli`), and the window is part of it, behind the
+`gui` cargo feature, which is on by default. `vyne-gui` and `vyne-tui` are libraries that
+`vyne` calls: no subcommand runs `vyne_gui::cli`, and `vyne tui` runs `vyne_tui::cli`.
+`vyne server`, `attach`, `stop` and `api` never reach GPUI, and a build with
+`--no-default-features` does not link it, which is what `vyne relay --remote` will need on
+a remote host (M37).
+`connect_or_start` re-runs the current program as `vyne server --socket PATH`.
+
+One window process opens any number of windows, each its own connection and session. It
+declares `Capabilities::open_windows`. A second `vyne` connects to the server as a control
+connection and sends `Request::OpenWindow { path, session }`; the server passes it on as
+`ServerMessage::OpenWindow` to the longest-connected window process and tells the asker. If
+there is none (the answer is an error), or no server, the second `vyne` becomes the window
+process itself. The process leaves when its last window closes. The server's own lock (a
+`flock` beside the socket) is unchanged: the server is the single instance, and the window
+process is found through it. Whether the server stays after the last window closes is the
+engine's, in M37; today it quits, unless the init file keeps it.
 
 `vyne-server` gives both clients `connect_or_start` and `serve`
 ([server](server.md)). `vyne-protocol`'s `Client::split` parts the two directions of a
@@ -98,7 +118,7 @@ To see what is drawn without showing a window, build with `capture`, which uses 
 support to draw to a PNG, and look at the file:
 
 ```sh
-cargo run -p vyne-gui --features capture -- \
+cargo run -p vyne-cli --features capture -- \
   --socket target/gui-check/s.sock \
   --capture shot.png --appearance dark --keys "alt-x w o r d click:200,640" FILE
 ```

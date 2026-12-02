@@ -1,0 +1,47 @@
+//! A request for a window goes to a connected window process (M32).
+
+mod common;
+
+use std::time::Duration;
+
+use common::{TestClient, server, stream};
+use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage};
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn ask(control: &mut TestClient, path: Option<&str>, session: Option<u64>) -> String {
+    control.said.clear();
+    control.send(Request::OpenWindow {
+        path: path.map(str::to_owned),
+        session,
+    });
+    control.until(|client| !client.said.is_empty());
+    control.said[0].clone()
+}
+
+#[test]
+fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
+    let server = server();
+    let mut control = TestClient::attach(&server, Attach::Control).unwrap();
+
+    // Nobody to ask, and a client that does not open windows is not asked.
+    assert!(ask(&mut control, None, None).contains("no window process"));
+    let _plain = TestClient::new(&server);
+    assert!(ask(&mut control, None, None).contains("no window process"));
+
+    let declared = Capabilities {
+        open_windows: true,
+        ..Capabilities::default()
+    };
+    let mut windows = Client::greet(stream(&server), Attach::New, declared).unwrap();
+    assert_eq!(ask(&mut control, Some("/tmp/f"), Some(7)), "window requested");
+    loop {
+        if let ServerMessage::OpenWindow { path, session } = windows.receive(WAIT).unwrap() {
+            assert_eq!((path.as_deref(), session), (Some("/tmp/f"), Some(7)));
+            break;
+        }
+    }
+
+    // A path that is not absolute is refused, and nothing is passed on.
+    assert!(ask(&mut control, Some("f"), None).contains("absolute"));
+}

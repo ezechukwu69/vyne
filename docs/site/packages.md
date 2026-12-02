@@ -90,7 +90,7 @@ vyne stop
 ```
 
 ```sh
-VYNE_SAFE=1 vyne-gui
+VYNE_SAFE=1 vyne
 ```
 
 Run `M-x package-disable`, then stop the server and start as usual: safe start only

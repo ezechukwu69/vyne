@@ -2,7 +2,7 @@
 
 `crates/vyne-client` is what every client that draws Vyne does, whatever draws it. The
 [window](gui.md) is one renderer on it; the terminal client of the plan
-(`vyne-tui`, [M13](../../PLAN.md#m13--terminal-ui)) is another. No renderer's types come into it.
+(`vyne tui`, [M13](../../PLAN.md#m13--terminal-ui)) is another. No renderer's types come into it.
 
 A renderer only receives what to draw and reports what happens. Behaviour is in the
 client, so that it stays the same when the renderer is changed.
@@ -56,7 +56,7 @@ characters and is run by `drive` against a server.
 
 ## Limits
 
-- The window and `vyne-tui` ([the terminal](../site/terminal.md)) use it; `vyne attach` is a
+- The window and `vyne tui` ([the terminal](../site/terminal.md)) use it; `vyne attach` is a
   separate line-at-a-time client that prints views itself.
 - Sideways scrolling is each renderer's, since only it knows how wide glyphs are.
 - Clipboard keys, and leaving, are each renderer's. A renderer driven by `drive` answers

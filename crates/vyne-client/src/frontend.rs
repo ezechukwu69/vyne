@@ -129,6 +129,8 @@ pub struct Frontend {
     slow: bool,
     /// What the server has asked of the clipboard and the renderer has not taken.
     clipboard: Vec<Clipboard>,
+    /// Windows the server has asked for, as the file and the session of each.
+    windows: Vec<(Option<String>, Option<u64>)>,
 }
 
 impl Frontend {
@@ -148,6 +150,7 @@ impl Frontend {
             slow_at: None,
             slow: false,
             clipboard: Vec::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -163,6 +166,9 @@ impl Frontend {
                         }
                         &ServerMessage::ReadClipboard { id } => {
                             self.clipboard.push(Clipboard::Read(id));
+                        }
+                        ServerMessage::OpenWindow { path, session } => {
+                            self.windows.push((path.clone(), *session));
                         }
                         _ => {}
                     }
@@ -327,6 +333,12 @@ impl Frontend {
             let text = lines(text);
             self.send(Request::Text { text });
         }
+    }
+
+    /// The windows the server has asked for since last taken, as a file and a session
+    /// each, for a client that declared `Capabilities::open_windows`.
+    pub fn take_windows(&mut self) -> Vec<(Option<String>, Option<u64>)> {
+        std::mem::take(&mut self.windows)
     }
 
     /// What the server has asked of the clipboard since last taken, in order.

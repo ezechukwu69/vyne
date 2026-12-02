@@ -66,10 +66,10 @@ A headless server owns all editor state. Clients render it and send input.
 | `vyne-protocol` | Message types, framing, protocol version |
 | `vyne-server` | Sessions, scheduler, workers, socket listener |
 | `vyne-client` | What every drawing client does apart from drawing, with the renderer seam ([client](docs/features/client.md)) |
-| `vyne-gui` | GPUI renderer on `vyne-client` |
+| `vyne-gui` | GPUI renderer on `vyne-client`; a library that `vyne` runs, behind its `gui` feature (M32) |
 | `vyne-tui` | Terminal client, added in M13; run as `vyne tui` from M32 (decided by the owner on 2026-12-02) |
 | `board-*` | Vyne Board, from M33: crates that depend on no Vyne crate ([spec](docs/board/CLAUDE.md), [integration](docs/vyne-integration.md)) |
-| `vyne-cli` | Starts or attaches to a server, runs commands |
+| `vyne-cli` | The one `vyne` binary: the window, `vyne tui`, and the commands that start or attach to a server |
 
 Later subsystems (LSP, syntax, VCS and so on) get their own crates when they start.
 
@@ -2293,16 +2293,21 @@ one top-level window when asked to.
 **Risk:** linking GPUI into the command-line program makes headless commands load GUI
 libraries; one GUI process for several windows changes how the window starts today.
 
-- [ ] `vyne-gui` folds into `vyne` (`crates/vyne-cli`, which plays the spec's
+- [x] `vyne-gui` folds into `vyne` (`crates/vyne-cli`, which plays the spec's
       `crates/vyne`) behind a `gui` cargo feature that is on by default; `vyne` with no
       subcommand opens the main window, and the existing subcommands stay (M)
-- [ ] `vyne-tui` becomes the `vyne tui` subcommand (decided by the owner on 2026-12-02, reversing
+- [x] `vyne-tui` becomes the `vyne tui` subcommand (decided by the owner on 2026-12-02, reversing
       M13's binary of its own); `connect_or_start` re-runs `vyne server` as before (S)
-- [ ] Headless subcommands never load GUI libraries, so a build without `gui` works for
+- [x] Headless subcommands never load GUI libraries, so a build without `gui` works for
       `relay --remote` on remote hosts (S)
-- [ ] The window process opens a second top-level window on request, and the server can
+- [x] The window process opens a second top-level window on request, and the server can
       ask a connected window process to open one, which a new protocol request carries (M)
-- [ ] Documentation: running, and the architecture note on processes (S)
+- [x] Documentation: running, and the architecture note on processes (S)
+
+Built on branch `claude/m32-one-binary-694d8e`. Not yet seen in a real window: the hand-off
+and the second window were checked only by a server test of `Request::OpenWindow` and by
+the build, not on screen. The server's single-instance lock is the existing `flock` of
+`vyne_server::socket::claim`, so there is no new lock to test.
 
 **Done when:** `vyne` opens the window; a second `vyne` hands off to the running window
 process and exits; a build without `gui` runs every headless subcommand.
