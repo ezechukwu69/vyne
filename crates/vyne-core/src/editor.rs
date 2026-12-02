@@ -799,6 +799,11 @@ pub enum Effect {
     Document(Box<DocumentJob>),
     /// The user asked to leave: end the session's connection.
     Disconnect { session: SessionId },
+    /// The user asked for a Vyne Board window: the server passes it to a window process.
+    OpenBoard {
+        session: SessionId,
+        project: Option<String>,
+    },
     /// Run a script's command, then send [`Event::ScriptDone`]. Scripts run in the
     /// order asked for.
     RunScript(Box<ScriptCall>),
@@ -1698,6 +1703,7 @@ fn takes_over(action: &Action) -> bool {
             | Action::Workspace(_)
             | Action::ShowPrevious
             | Action::Disconnect
+            | Action::OpenBoard(_)
             | Action::WriteTo { .. }
     )
 }
@@ -3920,6 +3926,10 @@ impl Editor {
                 Action::Redo => commands::redo(&mut context),
                 Action::Disconnect => {
                     context.effects.push(Effect::Disconnect { session });
+                    Ok(())
+                }
+                Action::OpenBoard(project) => {
+                    context.effects.push(Effect::OpenBoard { session, project });
                     Ok(())
                 }
                 Action::Recover => recover(&mut context),

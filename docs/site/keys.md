@@ -253,6 +253,37 @@ above, which apply only in it.
 | `explorer-next` | `j`, `n` | Move the cursor to the next row of the explorer. |
 | `explorer-previous` | `k`, `p` | Move the cursor to the row before it in the explorer. |
 
+## Start screen
+
+See [the start screen](start-screen.md). The digit keys and `q` work only in it.
+
+| Command | Keys | Does |
+|---|---|---|
+| `board-open` | `C-c v` | Open the Vyne Board window, the same as running vyne board. |
+| `start-screen` | `C-c s` | Show the start screen: Open Board, the files and projects to open, an agent to start, and the projects most recently used, each of which opens as a project or as its board. |
+| `start-screen-close` | `q` | Close the start screen. |
+| `start-mode` |  | Show this buffer as the start screen. |
+| `start-screen-at-start` |  | Show the start screen, if the setting start-screen is on and nothing is being edited. The window and the terminal run it when they are started with no file. |
+| `start-activate` |  | Do what the button or the link of the start screen under the cursor says: open the Board window, ask for a file or a project, start an agent, or open a recent project or its board. |
+| `start-project-1` | `1` | Open recent project number 1 of the start screen. |
+| `start-project-2` | `2` | Open recent project number 2 of the start screen. |
+| `start-project-3` | `3` | Open recent project number 3 of the start screen. |
+| `start-project-4` | `4` | Open recent project number 4 of the start screen. |
+| `start-project-5` | `5` | Open recent project number 5 of the start screen. |
+| `start-project-6` | `6` | Open recent project number 6 of the start screen. |
+| `start-project-7` | `7` | Open recent project number 7 of the start screen. |
+| `start-project-8` | `8` | Open recent project number 8 of the start screen. |
+| `start-project-9` | `9` | Open recent project number 9 of the start screen. |
+| `start-board-1` | `b 1` | Open the board of recent project number 1 of the start screen. |
+| `start-board-2` | `b 2` | Open the board of recent project number 2 of the start screen. |
+| `start-board-3` | `b 3` | Open the board of recent project number 3 of the start screen. |
+| `start-board-4` | `b 4` | Open the board of recent project number 4 of the start screen. |
+| `start-board-5` | `b 5` | Open the board of recent project number 5 of the start screen. |
+| `start-board-6` | `b 6` | Open the board of recent project number 6 of the start screen. |
+| `start-board-7` | `b 7` | Open the board of recent project number 7 of the start screen. |
+| `start-board-8` | `b 8` | Open the board of recent project number 8 of the start screen. |
+| `start-board-9` | `b 9` | Open the board of recent project number 9 of the start screen. |
+
 ## Bookmarks
 
 See [bookmarks](bookmarks.md). The keys of the `bookmark-list-…` commands work in the

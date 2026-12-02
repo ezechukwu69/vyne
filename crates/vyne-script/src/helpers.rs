@@ -898,6 +898,9 @@ helpers! {
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";
+    Context::open_board => "board-open!", "session", "cx project",
+        "Ask for a Vyne Board window, on the project whose id is given or, with \"\", on none in particular, when the command returns. A window process opens it, the same as `vyne board` does, so it is the graphical window; with none connected there is a message saying so.",
+        "(board-open! cx \"\")";
     Context::disconnect => "disconnect!", "session", "cx",
         "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
         "(disconnect! cx)";

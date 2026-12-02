@@ -25,6 +25,8 @@ pub struct Server {
     pub reports: mpsc::Receiver<Event>,
     /// Lines for the message areas not yet looked at.
     pub said: Vec<(SessionId, String)>,
+    /// The Board windows asked for, each with its project if one was named.
+    pub boards: Vec<Option<String>>,
     /// The effects a server would carry out beyond running scripts and speaking.
     pub asked: Vec<Effect>,
     /// The paths said to have a file when one is to be written there.
@@ -50,6 +52,7 @@ impl Server {
             scripts,
             reports,
             said: Vec::new(),
+            boards: Vec::new(),
             asked: Vec::new(),
             there: Vec::new(),
             status: false,
@@ -95,6 +98,7 @@ impl Server {
                 } => self.scripts.match_style(request, name, query, candidates),
                 Effect::InterruptScript { ticket } => self.scripts.interrupt(ticket),
                 Effect::Message { session, text } => self.said.push((session, text)),
+                Effect::OpenBoard { project, .. } => self.boards.push(project),
                 // Searching is done here and now.
                 Effect::Search(job) => {
                     let (session, request) = (job.session, job.request);

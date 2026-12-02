@@ -2,6 +2,20 @@
 
 # Scheme functions: session
 
+## `board-open!`
+
+```scheme
+(board-open! cx project)
+```
+
+Ask for a Vyne Board window, on the project whose id is given or, with "", on none in particular, when the command returns. A window process opens it, the same as \`vyne board\` does, so it is the graphical window; with none connected there is a message saying so.
+
+Example:
+
+```scheme
+(board-open! cx "")
+```
+
 ## `disconnect!`
 
 ```scheme

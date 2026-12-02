@@ -42,6 +42,11 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let session = connection.session();
     if let Some(path) = file {
         connection.send(Request::Open { path });
+    } else if options.session.is_none() {
+        // The setting start-screen says whether this does anything.
+        connection.send(Request::Command {
+            name: "start-screen-at-start".to_owned(),
+        });
     }
     let env = |name: &str| std::env::var(name).ok();
     let depth = options.colours.unwrap_or_else(|| {

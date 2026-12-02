@@ -1130,6 +1130,36 @@ impl Core {
         }
     }
 
+    /// Passes a Board window request from a command to the window process that has been
+    /// connected longest, and says so to the session that asked.
+    fn open_board(&mut self, session: u64, project: Option<String>) {
+        let target = self
+            .connections
+            .iter()
+            .filter(|(_, found)| found.capabilities.open_windows)
+            .map(|(&other, _)| other)
+            .min();
+        let text = match target {
+            Some(target) => {
+                self.connections[&target]
+                    .outbox
+                    .push(ServerMessage::OpenWindow {
+                        path: None,
+                        session: None,
+                        kind: vyne_protocol::WindowKind::Board { project },
+                    });
+                "Board window requested"
+            }
+            None => "Board needs the window: run vyne board from a shell",
+        };
+        if let Some(id) = self.connection_of(session) {
+            let text = text.to_owned();
+            self.connections[&id]
+                .outbox
+                .push(ServerMessage::Message { text });
+        }
+    }
+
     fn shut_down(&mut self, id: ConnectionId, seq: u64, force: bool) {
         let unsaved: Vec<&str> = self
             .editor
@@ -1303,6 +1333,7 @@ impl Core {
                     self.close(id, Some(CloseReason::Detached));
                 }
             }
+            Effect::OpenBoard { session, project } => self.open_board(session.0, project),
             Effect::SetClipboard { session, text } => {
                 if let Some(id) = self.connection_of(session.0) {
                     self.connections[&id]
