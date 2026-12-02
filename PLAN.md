@@ -251,34 +251,60 @@ Proposed targets, measured in CI from M1 and adjusted after M0:
 
 ## 3. Milestones
 
-| # | Milestone | Size | Depends on |
-|---|---|---|---|
-| M0 | Spikes and foundations | M | — |
-| M1 | Concurrent core and first editor | XL | M0 |
-| M25 | Basic graphical client | M | M1 |
-| M2 | Scheme, modes and keymaps | L | M1 |
-| M24 | Graphical client | L | M2, M25 |
-| M14 | Fonts and UI configuration | L | M2, M24 |
-| M3 | Directory editor | M | M2 |
-| M19 | Projects | M | M2, M3 |
-| M18 | Status line, tab line and workspaces | L | M2, M19, M24 |
-| M4 | Tree-sitter | M | M2 |
-| M5 | LSP | L | M2, M4, M19 |
-| M29 | Evil keybindings | L | M2, M4, M5 |
-| M7 | Processes and compilation mode | M | M2 |
-| M27 | Basic Git: change indicators | M | M2, M7, M24 |
-| M8 | Package manager | M | M2, M7 |
-| M12 | Images and embedded browser | L | M2, M24 |
-| M13 | Terminal UI | L | M2, M24 |
-| M17 | Project search and replace | L | M2, M4, M7, M8, M19 |
-| M20 | Plugin user interface | XL | M2, M14, M18 |
-| M28 | Built-in interface on the UI framework | L | M3, M18, M20 |
-| M30 | Process monitor | M | M7, M20 |
-| M22 | Embedded terminal | L | M2, M7, M12, M24 |
-| M23 | Remote files over SSH | XL | M2, M3, M7 |
-| M10 | External commands and AI agents | L | M2, M7 |
-| M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone |
-| M31 | LSP touch-ups | M | M5, M26 (M16), M28 |
+Buckets (added 2026-12-02 with Vyne Board, **proposed, awaiting the owner's approval**):
+**A** essential for daily use, **B** Vyne Board depends on it, **C** non-essential.
+**Step** says when what is left of a milestone is built (see
+[the order with Vyne Board](#order-with-vyne-board-proposed-2026-12-02)): 1 finish work in
+progress, 2 Board 1 to 5b with what they need, 3 the remaining A tasks, 4 Board 6
+onwards, 5 bucket C. A milestone whose leftovers fall in several steps is listed where
+its first leftover is built.
+
+| # | Milestone | Size | Depends on | Bucket of what is left | Step |
+|---|---|---|---|---|---|
+| M0 | Spikes and foundations | M | — | Done (manual checks: A, with M25) | 3 |
+| M1 | Concurrent core and first editor | XL | M0 | Done (known limits: one A, the rest C) | 3, 5 |
+| M25 | Basic graphical client | M | M1 | A (checks by hand) | 3 |
+| M2 | Scheme, modes and keymaps | L | M1 | Done | — |
+| M24 | Graphical client | L | M2, M25 | C (Scheme lays out the frame) | 5 |
+| M14 | Fonts and UI configuration | L | M2, M24 | C | 5 |
+| M3 | Directory editor | M | M2 | Done | — |
+| M19 | Projects | M | M2, M3 | Done; B (`ProjectRegistry` is built over it) | — |
+| M18 | Status line, tab line and workspaces | L | M2, M19, M24 | Done | — |
+| M4 | Tree-sitter | M | M2 | Done, to confirm (one item looks stale) | — |
+| M5 | LSP | L | M2, M4, M19 | Done | — |
+| M29 | Evil keybindings | L | M2, M4, M5 | C | 5 |
+| M7 | Processes and compilation mode | M | M2 | Done | — |
+| M27 | Basic Git: change indicators | M | M2, M7, M24 | Done | — |
+| M8 | Package manager | M | M2, M7 | Done | — |
+| M12 | Images and embedded browser | L | M2, M24 | C in progress; A (keys while a page has focus); C | 1, 3, 5 |
+| M13 | Terminal UI | L | M2, M24 | Done | — |
+| M17 | Project search and replace | L | M2, M4, M7, M8, M19 | Done | — |
+| M20 | Plugin user interface | XL | M2, M14, M18 | C | 5 |
+| M28 | Built-in interface on the UI framework | L | M3, M18, M20 | C in progress; C | 1, 5 |
+| M30 | Process monitor | M | M7, M20 | C | 5 |
+| M22 | Embedded terminal | L | M2, M7, M12, M24 | A; B (terminal launching, through M46); C | 3, 5 |
+| M32 | One `vyne` binary and the window shell | M | M24, M28's slice in progress | B | 2 |
+| M33 | Board 1: binary skeleton | L | M32 | B | 2 |
+| M34 | Packaging: macOS app and Linux build | L | M32 | B | 2 |
+| M35 | Start screen | S | M19, M20, M33 | B | 2 |
+| M36 | Board 2: launcher entries | M | M33, M34, M35 | B | 2 |
+| M37 | Board 3: engine and `vyne mcp` | XL | M33, M19 | B | 2 |
+| M38 | Board 4: Claude Code integration | M | M37 | B | 2 |
+| M39 | Board 5: Board UI | L | M37, M38 | B | 2 |
+| M40 | Board 5b: initial sync import | L | M37, M39 | B | 2 |
+| M41 | ACP agent add-on | L | M7, M22 | A and B (new) | 3 |
+| M42 | Board 6: orchestrator on VyneAcp | L | M40, M41 | B | 4 |
+| M43 | Board 7: routing rules | M | M39, M42 | B | 4 |
+| M44 | Board 8: knowledge store | M | M37 | B | 4 |
+| M45 | Board 9: worktrees, Build and Test | L | M39 | B | 4 |
+| M46 | Board 10: more agents | L | M38, M22 | B | 4 |
+| M47 | Board 11: remotes | L | M37 | B | 4 |
+| M48 | Board 12: polish | M | M42 to M47 | B | 4 |
+| M49 | Windows | XL | M32 to M36 | B (owner to confirm it is wanted now) | 4 |
+| M23 | Remote files over SSH | XL | M2, M3, M7 | C | 5 |
+| M10 | External commands and AI agents | L | M2, M7 | C (overlaps M37 and M41) | 5 |
+| M26 | Feature packages: M6 Helix keys, M15 linting and formatting, M9 the Magit-like interface for Git and JJ, M21 forges, M16 debugging, M11 Org | XL | M8, M20 and every other milestone | C | 5 |
+| M31 | LSP touch-ups | M | M5, M26 (M16), M28 | C | 5 |
 
 **Order:** the table and the sections below list the milestones in the order they are to
 be built. A milestone added or moved is put in its place in both. The numbers are only
@@ -307,6 +333,146 @@ browser, are still outstanding. [M25](#m25--basic-graphical-client),
 [M2](#m2--scheme-modes-and-keymaps), [M24](#m24--graphical-client) and
 [M14](#m14--fonts-and-ui-configuration) are each partly done; their open items say what
 is left. [M3](#m3--directory-editor)'s items are built, and the owner has yet to try it.
+
+#### Order with Vyne Board (proposed 2026-12-02)
+
+**Awaiting the owner's approval; nothing here is started.** The owner asked on
+2026-12-02 for a new module, **Vyne Board** (an agent-sync engine and a kanban, in the one
+`vyne` binary), to be planned in ahead of non-essential work. Its spec is
+[docs/board/CLAUDE.md](docs/board/CLAUDE.md), and the three traits through which it uses
+Vyne are in [docs/vyne-integration.md](docs/vyne-integration.md). Board milestones 1 to 12
+and 5b are M33 and M36 to M48 below; the spec numbers them 1 to 12, which would clash with
+Vyne's M1 to M12.
+
+Each status below was checked against the commit that landed it, not only against its
+tick here. Shas are on `main`.
+
+**Done milestones** (no open items; checked by diff): M0 (95c5752), M1 (648d0b9,
+28c451c), M2 (5b028fe, 7739264), M3 (7739264), M19 (d2bfc55, 878d94c), M18 (9bc0f78,
+05c543d), M5 (d2bfc55, fc79498), M7 (fc79498), M27 (8ca30d2, d02c614), M8 (a1696c1), M13
+(3af5089), M17 (833a4f0, 2a8c946).
+
+**Found while checking:**
+- M4's open item (grammars linked to modes) says debug adapters wait for M16. 2ba108e
+  (M16) changed `modes.rs` and `docs/site/modes.md`, and M16's own matching item is
+  ticked. It looks done. Owner to confirm before it is ticked.
+- M20's graph canvas has all four sub-items ticked (5c41fca, 1e429c9, 739475a) and its
+  parent unticked; what is left is seeing it in a window.
+- M16 (a part of M26) was built early (2ba108e, 7160104): only building before launch, a
+  list of threads and a console remain.
+- Branch `agent-keys-wip` (e11ee1a) is not merged, but its own message says it is
+  already in 06b5e46, which is on `main`. It is stale, not a task; delete it if the owner
+  agrees.
+- No `TODO`, `FIXME`, `HACK`, `XXX`, `todo!()` or `unimplemented!()` is in the code. The
+  three `#[ignore]` tests are deliberate runs by hand (50,000 files, a timing print, the
+  installed language servers), not skipped work.
+- [SCRATCH.md](SCRATCH.md) holds ideas "not to be implemented yet". Its ACP line becomes
+  M41; the rest are bucket C and stay unscheduled.
+
+**Step 1: finish what is in progress** (bucket A or B, or half-done work that must not be
+left behind).
+
+| Task | Bucket | Size | Depends on | Touches | State |
+|---|---|---|---|---|---|
+| Query-replace, `M-%` and `C-M-%` (no item here yet; it gets one in its own change) | A | S | M2 | `vyne-core` `lib.rs`, `vim.rs`; `vyne-script` `directories.rs`, `dired.scm`, `documentation.rs`, `runtime.rs`, new `replace.scm`, `tests/query_replace.rs` | Uncommitted in worktree `query-replace`; its session is working |
+| M28 slice: the link element, `Popup::surface`, clicks on the tab line and workspace bar | C, finished first because it is half-done | S | M20 | `vyne-protocol` `message.rs`, `vyne-gui` `panels.rs`, `vyne-client`, `vyne-core` `ui.rs`, `vyne-server` `surfaces.rs`, `view.rs`, `vyne-tui` `draw.rs`, `mouse.rs`, `ui.scm`, `api/1.txt`, PLAN.md | Uncommitted in worktree `m12-images-3c1f84`; its session is working |
+| M12 opening any address: the `browse-url` package, `C-c B` | C, built; only committing is left | S | M12 links (965d9f9, a56a152) | `vyne-script` `browser.scm`, `packages.rs`, `prelude.scm`, `tests/ui.rs`, new `packages/browse-url/`, PLAN.md | Built but uncommitted in worktree `interesting-lovelace-f7e2e5`; its session is idle. Commit and merge |
+
+**Step 2: Board 1 to 5b, with the B tasks they need**, in this order: M32, M33, M34 and
+M35 (side by side once M33's protocol is in), M36, M37, M38, M39, M40. Their sections below
+give each item. B tasks that already exist and need nothing more: projects (M19, for
+`ProjectRegistry`), the GPUI client (M24, M25), and the single-server lock
+(`vyne_server::socket::claim`, from M1).
+
+**Step 3: the remaining A tasks.**
+
+| Task | Bucket | Size | Depends on | Touches | State |
+|---|---|---|---|---|---|
+| M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Not built (6dc89fd has `C-] C-]` and copy mode only) |
+| M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Not built |
+| M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
+| M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
+| M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
+| M1 known limit: one soak test hung once, unexplained | A, flagged: may hide a hang | S to find out | M1 | `vyne-script` | Not looked into |
+| M41 ACP agent add-on, groundwork and the `VyneAcpAgent` interface | A and B, new | L | M7, M22 | new crate, `vyne-script` | Not started; only an idea in SCRATCH.md |
+
+**Step 4: Board 6 onwards**, in this order: M42 (waits for M41), M43, M44, M45, M46, M47,
+M48, then M49 (Windows, if the owner wants it now).
+
+**Step 5: bucket C, in its original order.** Each is bucket C, and its size is its own.
+- M24: Scheme lays out windows, mode line and minibuffer (L; M20).
+- M14: per-face font family and size (M; the owner decides on the cell grid); the rest
+  of frame and widgets (M).
+- M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
+  agree to).
+- M12: pages' events seen in a window (S); left click and Enter on links (S); Linux and
+  Windows (L; Linux follows M34, Windows M49).
+- M20: popups that hold a surface (finished by step 1), mouse clicks on status items and a
+  right-click menu (S), hover content, clicks above code and decorations that move with
+  edits (M), Vyne's own packages on the framework (ongoing), the canvas seen in a window
+  (S).
+- M28: help links, transient menus, which-key, prompts and the command menu, popups and
+  hover, the status, tab and workspace lines, compatibility (L).
+- M30: clients and grammar builds listed (S).
+- M22: OSC 8 links behind a safety rule (S), mouse drags, releases and motion (S), `r` to
+  rerun an ended terminal (S), copy mode as a real buffer (M), the Rex session listing
+  (S). Linux and CI checks go with M34.
+- M23 (XL), M10 (L), M26 in its order M6, M15, M9, M21, M16's leftovers, M11 (XL), M31
+  (M, each item waiting on something).
+- M1's other known limits (S each), and SCRATCH.md's ideas (unscheduled).
+
+**Conflicts with work in progress, and how to sequence around them:**
+- **PLAN.md:** all three step-1 worktrees edit it, at M12's links and M28's list. Their
+  hunks still apply to this file (checked with `git apply --check`). Merge them first,
+  then rebase this plan.
+- **M32 and M33 against M28's slice:** both change `vyne-protocol/src/message.rs` and
+  `vyne-gui` (`panels.rs`, and `app.rs` for the window shell). Start M32 after the slice
+  is merged.
+- **M35 (start screen) against query-replace:** both register Scheme sources in
+  `vyne-script` `runtime.rs` and `documentation.rs`. Start M35 after query-replace is
+  merged.
+- **M39 (Board UI docked in the main window) against M28's slice:** both touch
+  `vyne-gui/src/app/panels.rs`. M39 comes well after, so there is no overlap in time.
+- **`Cargo.toml` and `Cargo.lock`:** every board milestone adds crates. Run board
+  milestones one at a time, with one branch each, as usual.
+
+**Decisions for the owner** (each conflicts with a recorded decision or changes what
+users see; nothing is decided here):
+1. **One binary.** Vyne has four: `vyne`, `vyne-gui`, `vyne-tui`, `vyne-server`. The
+   spec's first hard requirement names the GUI, so `vyne-gui` folds into `vyne` (M32).
+   `vyne-tui` is not named, and M13 recorded it as its own binary: keep it, or make it
+   `vyne tui`? Headless subcommands (`mcp`, `hook`, `relay --remote`) must not need GUI
+   libraries to load, which matters on Linux and on remote hosts. So `relay` is built
+   without the `gui` feature.
+2. **GPUI outside `vyne-gui`.** Section 1.6 keeps GPUI types in `vyne-gui`, and 1.9 puts
+   interface in Scheme. The spec puts the board in a GPUI crate, `board-ui`, which must
+   not depend on Vyne. Proposed: a recorded exception for `board-ui`; the terminal client
+   says that the board needs the window.
+3. **A network listener.** Section 1.1 allows none, and section 6 rules out a server on
+   the network. The spec adds an MCP endpoint over HTTP on `127.0.0.1` with a token, and
+   relays over SSH. Proposed: the HTTP endpoint is built in M46, only for clients that
+   take nothing else, and is off until one is connected.
+4. **The server's lifetime.** Today it quits when its last client leaves. The spec keeps
+   the engine (in the server process) running while agents are connected, or while "Keep
+   syncing in background" is on, which is on by default.
+5. **New dependencies:** SQLite with FTS5 (M37), a tray and menu-bar crate (M37), desktop
+   notifications (M39), a small HTTP server or one written here (M46), the OS keychain
+   (M48), and possibly an ACP crate (M41). MCP and the hook protocol are written over
+   `serde_json`, as LSP is.
+6. **Tests.** The owner prefers implementation before testing. The spec requires
+   table-driven tests for state changes, the resolver and claims, two-process tests of the
+   lock and IPC, and round-trip fixtures for adapters. Proposed: keep those, because they
+   guard correctness and users' configuration files; other tests follow the owner's
+   preference.
+7. **M10.** Its MCP adapter, per-client permissions, authentication and audit overlap
+   M37's engine and token. The board does not need M10's command API over the editor, so
+   M10 stays C. The owner may move those items up.
+8. **Windows** (M49) is a port: the server, sockets and processes are Unix-only today,
+   and the plan assumed Windows later. The spec wants a Start-menu entry and named pipes.
+   Build it in step 4, or later?
+9. **Pointer from the root `CLAUDE.md`.** The root `CLAUDE.md` and `AGENTS.md` are
+   generated by Gortex and are not tracked. The pointer to the spec is this section, and
+   one line in the root file can be added by hand.
 
 ### M0 — Spikes and foundations
 
@@ -2106,6 +2272,257 @@ crate that opts in; the bindings are young. A program's output is untrusted.
 with heavy output does not delay typing; a client that reattaches sees the same
 terminal.
 
+### M32 — One `vyne` binary and the window shell
+
+**Bucket B, step 2. Proposed 2026-12-02, awaiting approval.** The groundwork Vyne Board
+needs from the app shell ([spec](docs/board/CLAUDE.md#single-binary-design)). Item sizes
+are in brackets.
+
+**Goal:** `vyne` alone opens Vyne's window, and the window process can open more than
+one top-level window when asked to.
+
+**Risk:** linking GPUI into the command-line program makes headless commands load GUI
+libraries; one GUI process for several windows changes how the window starts today.
+
+- [ ] `vyne-gui` folds into `vyne` (`crates/vyne-cli`, which plays the spec's
+      `crates/vyne`) behind a `gui` cargo feature that is on by default; `vyne` with no
+      subcommand opens the main window, and the existing subcommands stay (M) (decision
+      for the owner: whether `vyne-tui` stays a binary of its own, as M13 recorded)
+- [ ] Headless subcommands never load GUI libraries, so a build without `gui` works for
+      `relay --remote` on remote hosts (S)
+- [ ] The window process opens a second top-level window on request, and the server can
+      ask a connected window process to open one, which a new protocol request carries (M)
+- [ ] Documentation: running, and the architecture note on processes (S)
+
+**Done when:** `vyne` opens the window; a second `vyne` hands off to the running window
+process and exits; a build without `gui` runs every headless subcommand.
+
+### M33 — Board 1: binary skeleton
+
+**Bucket B, step 2.** Spec milestone 1. Depends on M32.
+
+**Goal:** the `vyne` subcommands of the board exist, behind the single-instance lock, and
+`vyne board` opens an empty Board window.
+
+**Risk:** the engine must not slow the editor's server down, or keep it alive when the
+user expects it to quit.
+
+**Mapping (proposed, see [the integration doc](docs/vyne-integration.md#where-each-piece-runs)):**
+the engine runs inside the editor's server process, which already holds the one lock per
+user (`vyne_server::socket::claim`, a `flock` released by a crash). `board-ipc` has its
+own socket in the same private directory, so board crates need no Vyne types. The lock
+stays where it is, as paths of about 100 bytes are refused.
+
+- [ ] Subcommands `board`, `mcp`, `hook`, `engine --background`, `relay --remote` and
+      `integrations` parse, and say "not yet" until their milestone (S)
+- [ ] Crates `board-core` (types, no IO, no GPUI), `board-ipc` and `board-ui`, behind a
+      `board` cargo feature that is on by default (M)
+- [ ] The engine is hosted in the server process; `board-ipc` socket and handshake (M)
+- [ ] `vyne board [--project ID]` asks the running window process for a Board window,
+      starting one if none runs, then exits (M)
+- [ ] An empty Board window in `board-ui` (S)
+- [ ] The server stays up while agents are connected or "Keep syncing in background" is
+      on (S; changes the server's lifetime, which the owner decides)
+- [ ] Two-process tests: the lock, the handoff, and a lock left by a killed process (M)
+
+**Done when:** `vyne board` opens one Board window whether or not Vyne was running, and a
+second `vyne board` does not start a second engine.
+
+### M34 — Packaging: macOS app and Linux build
+
+**Bucket B, step 2.** Nothing packages Vyne yet. Board 2 needs an installed app to
+register its launcher entry. Depends on M32.
+
+**Goal:** Vyne installs as an app on macOS, and builds, runs and installs on Linux.
+
+**Risk:** the Linux window has never been built (M25), and the embedded browser on Linux
+needs a different web view (M12).
+
+- [ ] `Vyne.app` bundle: `Info.plist`, icon, `vyne` as its one executable, built by a
+      script (M)
+- [ ] Linux: the window and the terminal build and run, with the browser left out where
+      it cannot be drawn; CI builds Linux (L)
+- [ ] Linux install: the binary, `vyne.desktop` and an icon (S)
+- [ ] M22's Linux check, which waits for this build (S)
+
+**Done when:** a built `Vyne.app` opens from the Dock, and Vyne opens from the Linux
+application menu.
+
+### M35 — Start screen
+
+**Bucket B, step 2.** Vyne has no start screen. The spec asks for an "Open Board" tile on
+it. Depends on M19, M20 and M33.
+
+**Goal:** a start screen in the window with recent projects and an "Open Board" tile.
+
+- [ ] A start screen drawn with M20's framework, in Scheme, over a Rust helper that opens
+      the Board window (S)
+- [ ] Recent projects from M19's known-projects list, each opening its project or its
+      board (S)
+- [ ] A setting for whether it shows at start, editable in the UI (S)
+
+**Done when:** opening Vyne with no file shows the start screen, and its tile opens the
+board.
+
+### M36 — Board 2: launcher entries
+
+**Bucket B, step 2.** Spec milestone 2. Depends on M33, M34 and M35.
+
+- [ ] macOS: `Vyne Board.app` inside `Vyne.app/Contents/Library/`, whose stub runs
+      `../../MacOS/vyne board`, linked into `/Applications` on first run (M)
+- [ ] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S)
+- [ ] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
+- [ ] Settings: repair and re-register the launcher entries (S)
+- [ ] Windows' Start-menu entry waits for M49
+
+**Done when:** "Vyne Board" opens the board directly from the Dock and from the Linux
+application menu, and a `vyne://` link opens a card.
+
+### M37 — Board 3: engine and `vyne mcp`
+
+**Bucket B, step 2.** Spec milestone 3. Depends on M33 and M19.
+
+- [ ] `board-store`: SQLite with FTS5, migrations and the event log (M; new dependency)
+- [ ] `board-sync`: sessions, heartbeats, claims, the command bus and guardrails; only it
+      changes state (L)
+- [ ] `board-core` state machines and claims, with table-driven tests (M)
+- [ ] `ProjectRegistry` implemented over M19's project API (S)
+- [ ] `board-mcp`: the MCP server in process and the `vyne mcp` stdio relay, which starts
+      `vyne engine --background` when no engine runs (M)
+- [ ] Background mode and a tray or menu-bar icon with sessions, Needs You, Open Board,
+      Pause sync and Quit (M; new dependency)
+- [ ] An end-to-end test with a fake agent (S)
+
+**Done when:** a fake agent connected through `vyne mcp` claims a card with every Vyne
+window closed, and the tray shows its session.
+
+### M38 — Board 4: Claude Code integration
+
+**Bucket B, step 2.** Spec milestone 4. Depends on M37.
+
+- [ ] Check Claude Code's current MCP and hook configuration first, and record what was
+      found in the adapter's module documentation (S)
+- [ ] `vyne hook <event>` (S)
+- [ ] `board-integrations` adapter for Claude Code desktop and command line: detect,
+      install, uninstall, status and a diff before writing, with the absolute `vyne`
+      path (M)
+- [ ] Fixture test of install, reinstall and uninstall that round-trips (S)
+
+**Done when:** Claude Code started in any terminal reports its session and steps to the
+board.
+
+### M39 — Board 5: Board UI
+
+**Bucket B, step 2.** Spec milestone 5. Depends on M37 and M38.
+
+- [ ] Plan, Build and Test swimlanes with live cards (L)
+- [ ] The detail panel: steps, answer box, and retry, reassign and cancel (M)
+- [ ] Needs You, and desktop notifications with deep links (M; new dependency)
+- [ ] The board, Needs You and Knowledge panels docked in Vyne's main window (M)
+
+**Done when:** an agent's card moves across the board live, and a question it asks reaches
+the user as a notification that opens the card.
+
+### M40 — Board 5b: initial sync import
+
+**Bucket B, step 2.** Spec milestone 5b, "Initial sync". Depends on M37 and M39.
+
+- [ ] `board-import` scanners: planning docs, agent plan files, code markers, skipped
+      tests, Git branches and worktrees, Git history (L)
+- [ ] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
+      diffing (M)
+- [ ] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
+      a threshold (M)
+- [ ] Read-only by default; write-back is opt-in and only as a commit in a worktree (S)
+- [ ] Fixture repositories in `tests/fixtures/import/` (S)
+
+**Done when:** connecting Vyne's own repository proposes PLAN.md's open items, the
+unmerged branches and the ignored tests for review, and a re-scan proposes nothing twice.
+
+### M41 — ACP agent add-on
+
+**Buckets A and B, step 3. New on 2026-12-02**, from SCRATCH.md's agent-shell idea. Board 6
+needs its interface. Depends on M7 and M22.
+
+**Goal:** Vyne runs ACP agents itself, and offers the board the `VyneAcpAgent` trait.
+
+**Risk:** an agent's output is untrusted, and an agent can edit files.
+
+- [ ] An ACP client over the process API: start an agent, send requests, receive
+      structured answers, cancel (L; an ACP crate needs the owner's OK)
+- [ ] `VyneAcpAgent` implemented, as [the contract](docs/vyne-integration.md#vyneacpagent)
+      says (S)
+- [ ] The agent's edits are attributed and undoable as a unit, through per-author undo
+      (M)
+
+**Done when:** the board can ask Vyne's ACP agent for a structured answer with no
+external agent open.
+
+### M42 — Board 6: orchestrator on VyneAcp
+
+**Bucket B, step 4.** Spec milestone 6. Depends on M40 and M41.
+
+- [ ] Plan, assign and approve, with reasons, confidence and alternatives (L)
+- [ ] Capability catalogue (M)
+- [ ] Grouping and classifying import candidates (M)
+- [ ] Every output validated in `board-sync` against a schema (S)
+
+### M43 — Board 7: routing rules
+
+**Bucket B, step 4.** Spec milestone 7. Depends on M39 and M42.
+
+- [ ] The resolver as a pure function, with table-driven tests (M)
+- [ ] The Rules screen, and Waiting for agent (M)
+- [ ] Rules co-authored and suggested by the orchestrator (M)
+
+### M44 — Board 8: knowledge store
+
+**Bucket B, step 4.** Spec milestone 8. Depends on M37.
+
+- [ ] Entries, search, and injection at session start (M)
+- [ ] The Knowledge screen (S)
+
+### M45 — Board 9: worktrees, Build and Test
+
+**Bucket B, step 4.** Spec milestone 9. Depends on M39.
+
+- [ ] `board-git`: one worktree per deliverable, diffs, commit watching (M)
+- [ ] Test steps with screenshots (M)
+
+### M46 — Board 10: more agents
+
+**Bucket B, step 4.** Spec milestone 10. Depends on M38 and M22.
+
+- [ ] Adapters for Codex and ChatGPT desktop, Gemini, Copilot, Cursor, OpenCode, Amp,
+      Goose, Aider and any ACP agent, each checked against the tool's current
+      configuration first (L)
+- [ ] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
+      terminal" (M)
+- [ ] The MCP endpoint over HTTP on `127.0.0.1` with a token, off until a client needs it
+      (M; section 1.1 allows no network listener, so the owner decides)
+
+### M47 — Board 11: remotes
+
+**Bucket B, step 4.** Spec milestone 11. Depends on M37.
+
+- [ ] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
+      --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later)
+
+### M48 — Board 12: polish
+
+**Bucket B, step 4.** Spec milestone 12. Depends on M42 to M47.
+
+- [ ] DirectApi with the key in the OS keychain, budgets, escalation, overlap warnings,
+      knowledge export (M; the keychain needs a dependency)
+
+### M49 — Windows
+
+**Bucket B, step 4, if the owner wants Windows now.** The plan assumed Windows comes
+later. Depends on M32 to M36.
+
+- [ ] The server, sockets and processes on Windows; named pipes for `board-ipc` (XL)
+- [ ] The installer and the "Vyne Board" Start-menu entry with its own AppUserModelID (M)
+
 ### M23 — Remote files over SSH
 
 **Goal:** open, edit and save files on other machines by name, such as
@@ -2476,6 +2893,7 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 | Embedded terminal using Ghostty or Rex (added) | M22 |
 | Editing files over SSH, as TRAMP does (added) | M23 |
 | UI built from the owner's design (added) | Section 1.10; every milestone with an interface |
+| Vyne Board: agent sync and a kanban in the one binary (added 2026-12-02, proposed) | M32 to M49; [spec](docs/board/CLAUDE.md) |
 
 ## 5. Main risks
 
@@ -2493,6 +2911,8 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 | Forge actions are public and hard to take back | Nothing sent unasked, drafts kept, secrets only in the keychain |
 | The terminal library brings a second toolchain and C code | Spike with pinned, offline builds; keep `unsafe` in one crate |
 | A dropped connection damages a remote file | Atomic replace, keep the buffer, test with a failing transport |
+| The board engine keeps the server running, or slows it down | Engine work on its own threads; the server quits as before when no agent is connected and background sync is off |
+| Agents' and the orchestrator's output is untrusted | Validated in `board-sync`; agents write only in their deliverable's worktree; importing is read-only |
 
 ## 6. Not in scope
 
