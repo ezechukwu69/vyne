@@ -812,3 +812,16 @@ mod direct {
         assert_eq!(calls[0]["note"], "tokens 10 in, 5 out");
     }
 }
+
+#[test]
+fn a_retried_card_is_assigned_with_an_instruction_to_escalate() {
+    let catalogue = Catalogue::default();
+    let fresh = prompts::assign(&json!({ "id": 1, "attempt": 0 }), &catalogue, 70);
+    assert!(!fresh.contains("Escalate"));
+    let retried = prompts::assign(
+        &json!({ "id": 1, "attempt": 2, "assignee": "codex" }),
+        &catalogue,
+        70,
+    );
+    assert!(retried.contains("failed 2 time(s), last on codex. Escalate"), "{retried}");
+}

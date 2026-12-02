@@ -760,6 +760,7 @@ dependencies = [
  "board-core",
  "board-integrations",
  "board-ipc",
+ "board-orchestrator",
  "board-store",
  "board-sync",
  "gpui",

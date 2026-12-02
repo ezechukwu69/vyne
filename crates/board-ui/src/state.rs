@@ -106,6 +106,8 @@ pub enum Target {
     ImportSplit,
     /// An orchestrator or import setting, by name.
     Setting(&'static str),
+    /// The DirectApi key, typed once and handed to the keychain; never shown.
+    ApiKey,
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -188,6 +190,16 @@ pub enum Job {
     },
     Launchers,
     RotateToken,
+    /// Hands the DirectApi key to the keychain.
+    SetKey(String),
+    ClearKey,
+    /// Asks whether the keychain holds a key.
+    KeyStatus,
+    /// Writes a project's knowledge to `.vyne/knowledge.{md,json}`.
+    Export {
+        project: String,
+        format: &'static str,
+    },
     Rules {
         project: String,
     },
@@ -220,6 +232,8 @@ pub enum Reply {
     Done(Result<String, String>),
     Detail(CardId, Result<Detail, String>),
     Knowledge(Result<Vec<Knowledge>, String>),
+    /// Whether the keychain holds the DirectApi key.
+    Key(bool),
     Agents(Vec<AgentRow>),
     Diff {
         slug: &'static str,
@@ -259,8 +273,10 @@ pub enum SettingRow {
     AddRemote,
     OrchEnabled,
     OrchBackend,
-    /// A number or a name of the orchestrator's settings: `agent`, `model`, `confidence`,
-    /// `timeout`, `calls` or `cost`.
+    /// The DirectApi key in the OS keychain: RET sets it, `x` clears it.
+    OrchKey,
+    /// A number or a name of the orchestrator's settings: `agent`, `model`, `endpoint`,
+    /// `confidence`, `timeout`, `calls`, `cost`, `price_in` or `price_out`.
     Orch(&'static str),
     ImportSource(&'static str),
     /// `depth` or `threshold`.
@@ -291,6 +307,8 @@ pub struct State {
     pub list: usize,
     pub agents: Agents,
     pub knowledge: KnowledgeView,
+    /// Whether the keychain holds the DirectApi key; `None` until asked.
+    pub api_key: Option<bool>,
     pub rules: RulesView,
     pub work: WorkView,
     /// What the window was asked to open, until the board has it.
@@ -334,6 +352,7 @@ impl State {
             list: 0,
             agents: Agents::default(),
             knowledge: KnowledgeView::default(),
+            api_key: None,
             rules: RulesView::default(),
             work: WorkView::default(),
             open_project: project,
@@ -418,8 +437,12 @@ impl State {
         rows.extend([
             SettingRow::OrchEnabled,
             SettingRow::OrchBackend,
+            SettingRow::OrchKey,
             SettingRow::Orch("agent"),
             SettingRow::Orch("model"),
+            SettingRow::Orch("endpoint"),
+            SettingRow::Orch("price_in"),
+            SettingRow::Orch("price_out"),
             SettingRow::Orch("confidence"),
             SettingRow::Orch("timeout"),
             SettingRow::Orch("calls"),
@@ -501,6 +524,7 @@ impl State {
                 self.list = self.list.min(self.knowledge.entries.len().saturating_sub(1));
             }
             Reply::Knowledge(Err(why)) => self.message = why,
+            Reply::Key(set) => self.api_key = Some(set),
             Reply::Agents(rows) => self.agents.rows = rows,
             Reply::Diff {
                 slug,
@@ -662,6 +686,8 @@ impl State {
             Target::ImportTitle => self.import_title_entered(text),
             Target::ImportSplit => self.import_split_entered(text),
             Target::Setting(field) => self.setting_entered(field, text),
+            Target::ApiKey if text.is_empty() => self.message = "no key typed: nothing changed".to_owned(),
+            Target::ApiKey => self.jobs.push(Job::SetKey(text.to_owned())),
             Target::Port => self.call(
                 "board.set_setting",
                 json!({ "key": "http_port", "value": text }),
@@ -793,6 +819,7 @@ impl State {
             Section::Knowledge => self.search(),
             Section::Rules => self.fetch_rules(),
             Section::Deliverables => self.fetch_work(),
+            Section::Settings => self.jobs.push(Job::KeyStatus),
             _ => {}
         }
     }
@@ -1030,6 +1057,14 @@ impl State {
             self.mode = Mode::Typing(Target::Knowledge, Input(self.knowledge.query.clone()));
         } else if key.name == "enter" {
             self.knowledge.expanded = !self.knowledge.expanded;
+        } else if key.is("e") || key.is("E") {
+            match self.working_project() {
+                Some(project) => self.jobs.push(Job::Export {
+                    project,
+                    format: if key.is("e") { "markdown" } else { "json" },
+                }),
+                None => self.message = "open a project first".to_owned(),
+            }
         }
     }
 
@@ -1046,6 +1081,7 @@ impl State {
             return;
         }
         match row {
+            SettingRow::OrchKey if key.is("x") => self.jobs.push(Job::ClearKey),
             SettingRow::Remote(i) if key.is("x") => {
                 let name = self.snapshot.remotes[i].name.clone();
                 if armed == Some(Armed::RemoveRemote(name.clone())) {
@@ -1068,6 +1104,7 @@ impl State {
                     format!("{label}: {}", if on { "off" } else { "on" }),
                 );
             }
+            SettingRow::OrchKey => self.mode = Mode::Typing(Target::ApiKey, Input::default()),
             SettingRow::Launchers => self.jobs.push(Job::Launchers),
             SettingRow::Port => {
                 let port = self.snapshot.settings.get("http_port").cloned().unwrap_or_default();

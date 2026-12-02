@@ -445,3 +445,41 @@ fn a_list_screen_asks_again_when_something_changed_and_a_form_keeps_its_digits()
     press(&mut s, "5");
     assert_eq!(s.screen, Section::Rules, "a digit in the form does not leave the screen");
 }
+
+#[test]
+fn the_api_key_is_typed_once_for_the_keychain_and_removed_with_x() {
+    let mut s = state();
+    press(&mut s, "7");
+    assert_eq!(s.take_jobs(), [Job::KeyStatus]);
+    s.apply(Reply::Key(true));
+    assert_eq!(s.api_key, Some(true));
+    at_setting(&mut s, SettingRow::OrchKey);
+    press(&mut s, "enter");
+    assert!(matches!(s.mode, Mode::Typing(Target::ApiKey, _)));
+    type_text(&mut s, "sk-test");
+    press(&mut s, "enter");
+    assert_eq!(s.take_jobs(), [Job::SetKey("sk-test".into())]);
+    press(&mut s, "x");
+    assert_eq!(s.take_jobs(), [Job::ClearKey]);
+    // The backend row switches between Vyne's agent and the provider API.
+    at_setting(&mut s, SettingRow::OrchBackend);
+    press(&mut s, "enter");
+    assert_eq!(only_call(&mut s).1["settings"]["backend"], "direct_api");
+}
+
+#[test]
+fn the_knowledge_screen_exports_markdown_or_json() {
+    let mut s = state();
+    press(&mut s, "6");
+    s.take_jobs();
+    press(&mut s, "e");
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Export { project: "/dev/vyne".into(), format: "markdown" }]
+    );
+    press(&mut s, "E");
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Export { project: "/dev/vyne".into(), format: "json" }]
+    );
+}

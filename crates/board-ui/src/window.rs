@@ -191,6 +191,18 @@ fn execute(link: &Link, job: Job, _scoped: bool, working: &std::path::Path) -> V
             engine::run_vyne(&["launchers"]).map(|said| format!("launcher entries: {said}")),
         )],
         Job::RotateToken => vec![Reply::Done(engine::run_vyne(&["mcp", "--rotate-token"]))],
+        Job::SetKey(key) => {
+            let said = engine::set_key(&key).map(|()| "API key saved to the keychain".to_owned());
+            vec![Reply::Done(said), Reply::Key(engine::key_set())]
+        }
+        Job::ClearKey => {
+            let said = engine::clear_key().map(|()| "API key removed from the keychain".to_owned());
+            vec![Reply::Done(said), Reply::Key(engine::key_set())]
+        }
+        Job::KeyStatus => vec![Reply::Key(engine::key_set())],
+        Job::Export { project, format } => {
+            vec![Reply::Done(engine::export_knowledge(link, &project, format))]
+        }
         Job::Rules { project } => vec![Reply::Rules(engine::rules(link, &project))],
         Job::Coverage { project } => vec![Reply::Coverage(engine::coverage(link, &project))],
         Job::Preview { args, .. } => vec![Reply::Preview(engine::preview(link, args))],
@@ -351,8 +363,8 @@ impl Board {
             ],
             Section::Projects => vec![("j k", "move"), ("RET", "open"), ("a", "add"), ("x", "forget")],
             Section::Agents => vec![("j k", "move"), ("c", "connect"), ("d", "disconnect"), ("g", "detect again")],
-            Section::Knowledge => vec![("/", "search"), ("j k", "move"), ("RET", "show text")],
-            Section::Settings => vec![("j k", "move"), ("RET", "change"), ("x", "remove remote")],
+            Section::Knowledge => vec![("/", "search"), ("j k", "move"), ("RET", "show text"), ("e E", "export md json")],
+            Section::Settings => vec![("j k", "move"), ("RET", "change"), ("x", "remove remote or key")],
             Section::Rules => vec![
                 ("[ ]", "tab"),
                 ("n", "new rule"),
@@ -426,7 +438,10 @@ impl Board {
         let state = &self.state;
         let (text, face) = match (&state.mode, &state.error) {
             (Mode::Typing(target, input), _) => (
-                format!("{} {}▌", prompt(*target), input.0),
+                match target {
+                    Target::ApiKey => format!("{} {}▌", prompt(*target), "•".repeat(input.0.chars().count())),
+                    _ => format!("{} {}▌", prompt(*target), input.0),
+                },
                 p.warning,
             ),
             (_, Some(why)) => (format!("engine: {why}"), p.error),
@@ -521,6 +536,7 @@ fn prompt(target: Target) -> &'static str {
         Target::ImportTitle => "new title:",
         Target::ImportSplit => "split into (titles separated by ;):",
         Target::Setting(_) => "setting:",
+        Target::ApiKey => "API key (kept in the keychain, not shown):",
     }
 }
 

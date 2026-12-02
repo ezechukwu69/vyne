@@ -335,7 +335,11 @@ pub fn chip(snapshot: &Snapshot, card: &Card, now_ms: u64) -> Chip {
         .cards
         .iter()
         .filter(|other| {
-            other.id != card.id && other.project == card.project && other.claim.is_some()
+            // Both cards show it: the warning is for a pair of which one is held.
+            other.id != card.id
+                && other.project == card.project
+                && !matches!(other.status, Status::Completed | Status::Failed)
+                && (other.claim.is_some() || card.claim.is_some())
         })
         .map(|other| overlapping(&card.files, &other.files).len())
         .sum();
