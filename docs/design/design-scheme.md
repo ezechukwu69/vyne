@@ -27,7 +27,7 @@ workspaces, and M2 builds the command menu.
 The design has no screen for the workspace bar, the embedded terminal (M22) or remote
 files (M23). Design those from the faces and sizes below and show the owner first.
 
-Vyne Board (M35, M39, M40; proposed 2026-12-02) is designed that way in
+Vyne Board (M35, M39, M40; approved 2026-12-02) is designed that way in
 [board.md](board.md), and drawn on the design canvas's Agents page.
 
 On first launch the window shows the `*scratch*` buffer in Scheme mode, and the message

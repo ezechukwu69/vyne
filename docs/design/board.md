@@ -1,9 +1,11 @@
 # Vyne Board: design (M35, M36, M39, M40)
 
-Written 2026-12-02 for the owner to see **before** anything is built. The plan is
-proposed and awaiting approval. The design scheme has no board screen, so this follows
+Written 2026-12-02 for the owner to see **before** anything is built. The plan was
+approved on 2026-12-02. The design scheme has no board screen, so this follows
 its principles: text first, keyboard first, one interface for asking (no dialogs), faces
-not colours, and colour never the only signal. Sizes and faces are the scheme's; no new
+not colours, and colour never the only signal. **Everything can be driven by the
+keyboard** (asked for by the owner on 2026-12-02): every action has a key, shown as a
+keycap, and focus is always visible; the pointer is optional. Sizes and faces are the scheme's; no new
 colour is introduced. Decisions made here are marked **(chosen)** and can be changed.
 
 The screens are drawn on the owner's design canvas (kept privately, like the design

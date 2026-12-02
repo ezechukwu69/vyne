@@ -1,6 +1,6 @@
 # Vyne integration contracts for Vyne Board
 
-Status: **proposed 2026-12-02, awaiting the owner's approval.** Signatures are left empty
+Status: **approved by the owner on 2026-12-02.** Signatures are left empty
 on purpose: each is filled in by the milestone that first needs it (named under each
 trait), in the same change as its implementation.
 
@@ -15,16 +15,17 @@ the same change, and do not reach into Vyne internals.
 ## Where each piece runs
 
 This maps the spec's single-instance design onto Vyne's existing server and client split.
-It is a proposal, and PLAN.md M33 (Board 1) settles it.
+The owner decided the open points on 2026-12-02 (PLAN.md, "Decisions"); M33 (Board 1)
+builds it.
 
 | Spec | In Vyne today | Proposed |
 |---|---|---|
-| One binary `vyne` | Four binaries: `vyne` (`crates/vyne-cli`), `vyne-gui`, `vyne-tui`, `vyne-server` | `vyne-gui` folded into `vyne` behind a default `gui` feature (M32). `crates/vyne-cli` plays the spec's `crates/vyne`. The owner decides about `vyne-tui`, since M13 recorded it as a binary of its own |
+| One binary `vyne` | Four binaries: `vyne` (`crates/vyne-cli`), `vyne-gui`, `vyne-tui`, `vyne-server` | `vyne-gui` folded into `vyne` behind a default `gui` feature, and `vyne-tui` run as `vyne tui` (M32, decided 2026-12-02). `crates/vyne-cli` plays the spec's `crates/vyne`. Headless subcommands load no GUI libraries |
 | Single-instance lock | `vyne_server::socket::claim`: a `flock` on `server.sock.lock` beside the socket, in a `0700` directory under `XDG_RUNTIME_DIR` or the temporary directory. A crash releases it, and a stale socket is removed | Reuse the same lock. Do not move it to `~/Library/Application Support`, because socket paths of about 100 bytes are refused (M1 known limits) |
 | Engine hosted in-process by the first `vyne` | The server process, started by the first client that needs one | `board-sync` runs inside the server process. `vyne engine --background` is the server, plus the tray, kept alive |
-| IPC between `vyne` processes | `vyne-protocol` over the Unix socket | `board-ipc` has its own handshake and messages, on a second socket in the same private directory under the same lock, so that board crates need no Vyne types. Owner to confirm |
+| IPC between `vyne` processes | `vyne-protocol` over the Unix socket | `board-ipc` has its own handshake and messages, on a second socket in the same private directory under the same lock, so that board crates need no Vyne types |
 | Later launches hand off | Clients `connect`, else start a server | `vyne board` asks the engine to open a Board window in a running GUI process, else starts one, and exits |
-| Engine stays up after the last window | `quit_when_alone: true`: the server quits when its last client leaves | It stays while agent sessions are connected or "Keep syncing in background" is on. This changes behaviour for every user, so it needs the owner's decision |
+| Engine stays up after the last window | `quit_when_alone: true`: the server quits when its last client leaves | It stays while agent sessions are connected or "Keep syncing in background" is on, which it is by default; the tray's Quit stops it (decided 2026-12-02) |
 
 ## `ProjectRegistry`
 
@@ -100,6 +101,9 @@ and give it the store's tools directly.
 
 - **Implemented by:** Vyne's ACP agent add-on (PLAN.md M41). It does not exist yet:
   SCRATCH.md records it only as an idea.
+- **Versions:** ACP v1 and v2 (asked for by the owner on 2026-12-02), negotiated per
+  connection by M41's client as [ACP versions](#acp-versions) says. The trait hides the
+  version: `run` means the same on both, and `version` only reports it.
 - **Needed by:** M42 (Board 6, the `VyneAcp` orchestrator backend).
 - **Rule:** its output is untrusted. `board-sync` validates every result against a JSON
   schema and the guardrails.
@@ -118,7 +122,56 @@ pub trait VyneAcpAgent: Send + Sync {
     /// The agents and models it can use, for the capability catalogue.
     fn models(&self) /* -> ... */;
 
-    /// Run one request to completion, with cancellation.
+    /// Run one request to completion, with cancellation. On v1 completion is the
+    /// `session/prompt` answer; on v2 it is an idle `state_update`.
     fn run(&self /* , request, cancel */) /* -> ... */;
+
+    /// The ACP version the current connection settled on, 1 or 2, for the Agents screen.
+    fn version(&self) /* -> ... */;
 }
 ```
+
+## ACP versions
+
+Checked on 2026-12-02 against the official pages:
+[migration from v1](https://agentclientprotocol.com/protocol/v2/migration),
+[the v2 proposal](https://agentclientprotocol.com/rfds/v2/overview),
+[the v2 announcement](https://agentclientprotocol.com/announcements/acp-v2-draft) and
+[initialization (v1)](https://agentclientprotocol.com/protocol/initialization). Check them
+again when M41 starts, because v2 is still changing.
+
+**Status.** v1 is the stable protocol. v2 was announced as a draft on 2026-07-20 and moved
+to Preview on 2026-11-20. Its schema is released as `schema-v2.0.0-alpha.N`, and the
+guide advises clients to keep v2 opt-in while it is a Preview.
+
+**How the version is chosen.** The version is one integer, the major version.
+- The client sends `initialize` with the highest `protocolVersion` it speaks.
+- On v1 the agent answers with the same version if it speaks it, otherwise its own latest.
+  The client closes the connection if it does not speak that version.
+- On v2 the agent answers with the highest version it speaks at or below the one asked
+  for. If there is none, it rejects with error -32022 (unsupported protocol version), with
+  `data.requested` and `data.supported`.
+- A v1-only agent asked for 2 answers 1, and Vyne then serves v1.
+- After `initialize` a connection speaks exactly one version. Nothing is translated, so
+  Vyne keeps a full set of handlers for each.
+
+**What v2 changes that Vyne must serve differently:**
+
+| Area | v1 | v2 |
+|---|---|---|
+| Who each side is | `clientInfo`, `agentInfo`, `clientCapabilities`, `agentCapabilities` | `info` (required) and `capabilities`; markers are objects, not booleans |
+| Files and terminals | Client serves `fs/read_text_file`, `fs/write_text_file` and `terminal/*` | Removed: the agent owns its files and terminals; the client shows `terminal_update` and `terminal_output_chunk` |
+| End of a turn | The `session/prompt` answer | An idle `state_update`; `session/prompt` only answers with a `messageId` |
+| Sessions | `session/load` | `session/resume` with `replayFrom` |
+| Modes | `session/set_mode`, `current_mode_update` | `session/set_config_option`, `config_option_update` |
+| Signing in | `authenticate` | `auth/login`, `auth/logout` |
+| Tool calls | `tool_call`, then updates | The first `tool_call_update` creates it; `cancelled` and `paused` states; `tool_call/cancel` |
+| Plans | `plan` | `plan_update` with a `planId` |
+| Diffs | `oldText` and `newText` | `changes` (add, delete, modify, move, copy), optionally a git patch |
+| Messages | Chunks | Chunks carry a `messageId`; whole-message upserts exist too |
+
+Where a v1 capability is needed (for example letting an agent read an unsaved buffer), the
+client reconnects with a v1 `initialize`. The Rust SDK offers v2 behind its
+`unstable_protocol_v2` feature. Some details of the migration guide's later sections
+(diffs, permissions, MCP server configuration) were read from a summary of the page, not
+the page itself, and are to be read in full when M41 starts.
