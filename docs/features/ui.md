@@ -2,6 +2,7 @@
 
 How a Scheme component becomes pixels or cells. What it does for the user is in
 [the user page](../site/plugin-ui.md); the plan is [m20-plugin-ui-plan.md](../m20-plugin-ui-plan.md).
+Which built-in screens use it and which do not: [the M28 inventory](ui-inventory.md).
 
 ## Where things are
 

@@ -1974,18 +1974,22 @@ started: it waits for M20.
 **Risk:** a feature can lose what it did well as text (editing it, searching it, its keys,
 speed on large lists), and moving it can break users' keys, faces and scripts.
 
-- [ ] List every built-in feature that draws an interface, and for each say whether it
+- [x] List every built-in feature that draws an interface, and for each say whether it
       moves, and to which elements, or stays as text, and why. Anything the framework
       lacks for it is added to the framework (M20), not drawn beside it
-- [ ] Directory editor (M3): the tree explorer becomes a tree in a side panel, and the
+      (done 2026-12-02 in [ui-inventory](docs/features/ui-inventory.md); the process monitor, debug panel and image view
+      were already moved by their milestones)
+- [ ] Directory editor (M3), **not built; the plan is in the inventory**: the tree explorer becomes a tree in a side panel, and the
       dired-style listing moves where nothing is lost; editing names as text still works
 - [ ] Help and documentation at the cursor, with links that can be clicked
 - [ ] Transient menus, which-key, prompts and the command menu (M2)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
 - [ ] Status line, tab line and workspace bar (M18)
-- [ ] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
-      results stay editable
-- [ ] Gutter marks and inline text, such as Git's change indicators (M27)
+- [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
+      results stay editable (decided 2026-12-02: they stay text with decorations, see the inventory)
+- [x] Gutter marks and inline text, such as Git's change indicators (M27)
+      (plugin marks already go through `decorate.rs`; language server signs and Git's changes stay
+      in `view.rs` for speed, see the inventory)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md)
