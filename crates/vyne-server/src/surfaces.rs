@@ -137,14 +137,23 @@ pub fn message(surface: &Surface, capabilities: &Capabilities) -> vyne_protocol:
 /// The surfaces the windows of a view show.
 fn named(element: &Element, into: &mut BTreeSet<u64>) {
     match element {
-        Element::Window(window) => into.extend(window.surface),
+        Element::Window(window) => {
+            into.extend(window.surface);
+            into.extend(window.popup.as_ref().and_then(|popup| popup.surface));
+        }
         Element::Node(node) => node.children.iter().for_each(|child| named(child, into)),
     }
 }
 
 fn unname(element: &mut Element) {
     match element {
-        Element::Window(window) => window.surface = None,
+        Element::Window(window) => {
+            window.surface = None;
+            // What is not rows is no popup to a client that draws none.
+            if window.popup.as_ref().is_some_and(|popup| popup.surface.is_some()) {
+                window.popup = None;
+            }
+        }
         Element::Node(node) => node.children.iter_mut().for_each(unname),
     }
 }

@@ -524,11 +524,11 @@ impl Painter<'_> {
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
             .text_color(rgb(other))
-            .children(self.drawing.segments(segments, false))
+            .children(self.drawing.segments(segments, false, &self.editor))
             .children(names)
             // Room between the names and the segments at the far end.
             .child(div().flex_1())
-            .children(self.drawing.segments(segments, true))
+            .children(self.drawing.segments(segments, true, &self.editor))
             .into_any_element()
     }
 
@@ -633,12 +633,12 @@ impl Painter<'_> {
             .border_color(rgb(palette.foreground("border")))
             .whitespace_nowrap()
             .text_color(rgb(other))
-            .children(self.drawing.segments(&line.segments, false))
+            .children(self.drawing.segments(&line.segments, false, &self.editor))
             .children(more(line.before, "‹"))
             .children(tabs)
             .children(more(line.after, "›"))
             .child(div().flex_1())
-            .children(self.drawing.segments(&line.segments, true))
+            .children(self.drawing.segments(&line.segments, true, &self.editor))
             .into_any_element()
     }
 
@@ -696,10 +696,31 @@ impl Painter<'_> {
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
                     })
+                    // A surface shown at the cursor stands at the foot of the window:
+                    // the cursor is known only to the text as it paints.
+                    .children(
+                        window
+                            .popup
+                            .as_ref()
+                            .and_then(|popup| popup.surface)
+                            .and_then(|id| self.surfaces.get(&id))
+                            .map(|shown| {
+                                let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
+                                let columns = columns.saturating_sub(2).clamp(4, 60);
+                                div()
+                                    .absolute()
+                                    .left(self.drawing.cell)
+                                    .bottom(px(self.drawing.metrics.spacing))
+                                    .bg(rgb(self.drawing.palette.background("raised")))
+                                    .border(px(self.drawing.metrics.border))
+                                    .border_color(rgb(self.drawing.palette.foreground("border")))
+                                    .child(super::surface::draw(&self.drawing, self.pages, shown, columns, 10))
+                            }),
+                    )
                     .children(mark),
             )
             .children(match metrics.status_line > 0. {
-                true => Some(self.drawing.status_line(pane.status, high)),
+                true => Some(self.drawing.status_line(pane.status, high, &self.editor)),
                 // The server leaves a line between windows one above the other,
                 // which is left empty but for the division.
                 false => (!edges.bottom).then(|| {
@@ -1163,7 +1184,12 @@ impl Drawing<'_> {
     }
 
     /// The segments of one end of a status line, a tab line or the workspace bar.
-    fn segments(&self, shown: &[status::Shown], right: bool) -> Vec<Div> {
+    fn segments(
+        &self,
+        shown: &[status::Shown],
+        right: bool,
+        editor: &Entity<Editor>,
+    ) -> Vec<Div> {
         let Self {
             palette, metrics, ..
         } = *self;
@@ -1176,10 +1202,19 @@ impl Drawing<'_> {
                         .text_color(rgb(palette.foreground("warning")))
                         .child("●")
                 });
+                let (name, editor) = (one.name.clone(), editor.clone());
                 div()
                     .flex_none()
                     .flex()
                     .gap(px(2. * metrics.spacing))
+                    .when(one.action, |segment| {
+                        segment.cursor_pointer().on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            cx.stop_propagation();
+                            editor.update(cx, |editor, cx| {
+                                editor.happened(Event::Segment(name.clone()), cx);
+                            });
+                        })
+                    })
                     // The branch and the diagnostics are labels, as the design has
                     // them.
                     .when(one.label, |label| {
@@ -1198,7 +1233,12 @@ impl Drawing<'_> {
             .collect()
     }
 
-    fn status_line(&self, status: StatusLine<'_>, high: f32) -> AnyElement {
+    fn status_line(
+        &self,
+        status: StatusLine<'_>,
+        high: f32,
+        editor: &Entity<Editor>,
+    ) -> AnyElement {
         let Self {
             palette, metrics, ..
         } = *self;
@@ -1236,7 +1276,7 @@ impl Drawing<'_> {
                     .min_w(px(0.))
                     .overflow_hidden()
                     .gap(px(4. * metrics.spacing))
-                    .children(self.segments(&status.segments, false)),
+                    .children(self.segments(&status.segments, false, editor)),
             )
             .child(
                 div()
@@ -1244,7 +1284,7 @@ impl Drawing<'_> {
                     .flex()
                     .gap(px(4. * metrics.spacing))
                     .text_color(rgb(right))
-                    .children(self.segments(&status.segments, true)),
+                    .children(self.segments(&status.segments, true, editor)),
             )
             .into_any_element()
     }

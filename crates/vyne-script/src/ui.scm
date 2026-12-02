@@ -353,6 +353,34 @@
 (define (ui-model-remove! cx surface model keys)
   (%ui-remove-rows! cx surface model keys))
 
+;; Opens a surface for a popup: no window shows it.
+(%document! "ui-popup!"
+            "ui"
+            "cx component name"
+            "After the command ends, open a surface of a name from the component of a name, as ui-open! does, but show it beside the cursor of the window with the keyboard, over the text, in place of in a window. It never takes the keyboard, and stays until ui-popup-close! or ui-close!. Only one is shown at a time; a second takes the place of the first. A client that cannot draw surfaces shows nothing."
+            "(ui-popup! cx \"hint\" \"*hint*\")")
+
+(define (ui-popup! cx component name)
+  (define made (%ui-component (%name component)))
+  (define state (car (cdr (cdr made))))
+  (define tree (%ui-render made state))
+  (define owner (or (hash-try-get %ui-component-owners (%name component)) "user"))
+  (set! %ui-of (hash-insert %ui-of name (%name component)))
+  (set! %ui-owners (hash-insert %ui-owners name owner))
+  (set! %ui-states (hash-insert %ui-states name state))
+  (set-buffer-text! cx name (string-append name ": a surface, which this client cannot draw"))
+  (%ui-open! cx name owner (%name component) state tree)
+  (%ui-popup! cx name))
+
+(%document! "ui-popup-close!"
+            "ui"
+            "cx"
+            "After the command ends, take away the surface shown at the cursor by ui-popup!, leaving it open."
+            "(ui-popup-close! cx)")
+
+(define (ui-popup-close! cx)
+  (%ui-popup! cx ""))
+
 ;; The model's cursor key, or "" when there is none. Read at the time of the command.
 (%document! "ui-model-cursor"
             "ui"
@@ -454,6 +482,15 @@
 
 (define (ui-button label . options)
   (%ui-node "button" (append (list (list "label" label)) (%ui-options options)) (list)))
+
+(%document! "ui-link"
+            "ui"
+            "label target . options"
+            "Make a link, drawn label followed by an arrow, in the colour of links. RET or SPC on it, or a click, gives the handler the event activate, whose ui-event-value is the target (an address, a file name, or any text the handler understands), or runs the command that 'on-activate names; the command can read the target with command-data, as the fourth of its four items. It takes the keyboard as a button does and has the label read out."
+            "(ui-link \"The guide\" \"https://example.com/guide\" 'on-activate \"open-link\")")
+
+(define (ui-link label target . options)
+  (%ui-node "link" (append (list (list "label" label) (list "target" target)) (%ui-options options)) (list)))
 
 (%document! "ui-toggle"
             "ui"

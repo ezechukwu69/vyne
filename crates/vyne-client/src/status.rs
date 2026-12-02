@@ -162,6 +162,9 @@ pub struct Shown {
     pub modified: bool,
     /// Whether to set it apart as a label.
     pub label: bool,
+    /// Its name, and whether a click on it, or `status-items`, runs something.
+    pub name: String,
+    pub action: bool,
 }
 
 /// The segments drawn as labels, where a renderer has them.
@@ -235,6 +238,8 @@ pub fn fitted(said: &[Segment], window: &TextWindow, columns: usize) -> Vec<Show
                 right,
                 modified,
                 label: LABELS.contains(&name),
+                name: segment.name.clone(),
+                action: segment.action,
             };
             Some((segment.priority, one))
         })
@@ -310,6 +315,21 @@ mod tests {
             tabs: Vec::new(),
             tab_status: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_segment_that_can_be_clicked_keeps_its_name_to_say_so() {
+        let one = |name: &str, action| Segment {
+            name: name.to_owned(),
+            text: name.to_owned(),
+            right: true,
+            priority: 1,
+            action,
+            label: String::new(),
+        };
+        let shown = fitted(&[one("clock", true), one("plain", false)], &window(), 40);
+        let named: Vec<_> = shown.iter().map(|s| (s.name.as_str(), s.action)).collect();
+        assert_eq!(named, [("clock", true), ("plain", false)]);
     }
 
     #[test]

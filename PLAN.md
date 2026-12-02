@@ -1984,7 +1984,9 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
 - [ ] Help and documentation at the cursor, with links that can be clicked
 - [ ] Transient menus, which-key, prompts and the command menu (M2)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
+      (framework done 2026-12-02: `Popup::surface`, `ui-popup!`; the completion, signature and hover popups still draw rows)
 - [ ] Status line, tab line and workspace bar (M18)
+      (framework done 2026-12-02: a click on a segment with an action runs it, in both clients; the lines themselves are still drawn by `status.rs` and the clients)
 - [x] Result lists: diagnostics (M5), compilation (M7) and project search (M17), whose
       results stay editable (decided 2026-12-02: they stay text with decorations, see the inventory)
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)

@@ -427,6 +427,20 @@ Example:
 (ui-grid 2 (text "a") (text "b") (text "c") (text "d"))
 ```
 
+## `ui-link`
+
+```scheme
+(ui-link label target . options)
+```
+
+Make a link, drawn label followed by an arrow, in the colour of links. RET or SPC on it, or a click, gives the handler the event activate, whose ui-event-value is the target (an address, a file name, or any text the handler understands), or runs the command that 'on-activate names; the command can read the target with command-data, as the fourth of its four items. It takes the keyboard as a button does and has the label read out.
+
+Example:
+
+```scheme
+(ui-link "The guide" "https://example.com/guide" 'on-activate "open-link")
+```
+
 ## `ui-list`
 
 ```scheme
@@ -551,6 +565,34 @@ Example:
 
 ```scheme
 (ui-open! cx "clock" "*clock*")
+```
+
+## `ui-popup!`
+
+```scheme
+(ui-popup! cx component name)
+```
+
+After the command ends, open a surface of a name from the component of a name, as ui-open! does, but show it beside the cursor of the window with the keyboard, over the text, in place of in a window. It never takes the keyboard, and stays until ui-popup-close! or ui-close!. Only one is shown at a time; a second takes the place of the first. A client that cannot draw surfaces shows nothing.
+
+Example:
+
+```scheme
+(ui-popup! cx "hint" "*hint*")
+```
+
+## `ui-popup-close!`
+
+```scheme
+(ui-popup-close! cx)
+```
+
+After the command ends, take away the surface shown at the cursor by ui-popup!, leaving it open.
+
+Example:
+
+```scheme
+(ui-popup-close! cx)
 ```
 
 ## `ui-progress`

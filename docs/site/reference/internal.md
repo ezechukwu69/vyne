@@ -4814,6 +4814,20 @@ Example:
 (%ui-open! cx "panel" "user" "panel" (hash) (text "hi"))
 ```
 
+## `%ui-popup!`
+
+```scheme
+(%ui-popup! cx name)
+```
+
+Show the surface of a name at the cursor, once the command ends; an empty name takes it away.
+
+Example:
+
+```scheme
+(%ui-popup! cx "hover")
+```
+
 ## `%ui-remove-rows!`
 
 ```scheme
