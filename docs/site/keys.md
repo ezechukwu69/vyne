@@ -569,8 +569,8 @@ See [Git](git.md).
 
 | Command | Keys | What it does |
 |---|---|---|
-| `debug-start` | `C-c d d` | Choose a launch or attach configuration of this project and start debugging with it. |
-| `debug-connect` | `C-c d c` | Attach to a debug adapter already listening on a host and port. |
+| `debug-start` | `C-c d d` | Choose a launch or attach configuration of this project and start debugging with it: the project's .vyne-launch.json and .vscode/launch.json, those declared with define-debug-configuration!, and one for each adapter of the buffer's major mode. |
+| `debug-connect` | `C-c d c` | Attach to a debug adapter already listening on a host and port, on this machine or another, asking for host:port and the adapter it is. |
 | `debug-restart` | `C-c d R` | Stop the debug session in focus and start the configuration this project ran last again. |
 | `debug-stop` | `C-c d q` | End the debug session in focus. |
 | `debug-continue` | `C-c d SPC` | Let the program in the session in focus run on. |
@@ -580,15 +580,23 @@ See [Git](git.md).
 | `debug-step-out` | `C-c d u` | Run until the function the session stopped in returns. |
 | `debug-toggle-breakpoint` | `C-c d b` | Put a breakpoint on the cursor's line, or take away the one there. |
 | `debug-conditional-breakpoint` | `C-c d B` | Put a breakpoint on the cursor's line that stops only where an expression holds. |
-| `debug-log-point` | `C-c d l` | Put a log point on the cursor's line. |
-| `debug-exception-breakpoints` | `C-c d e` | Choose the exceptions to stop at in this project. |
+| `debug-log-point` | `C-c d l` | Put a log point on the cursor's line: a message, with expressions in braces, printed each time it is passed, without stopping. |
+| `debug-exception-breakpoints` | `C-c d e` | Choose the exceptions to stop at in this project, as filters the adapter names, such as raised or uncaught, separated by spaces. |
 | `debug-switch-session` | `C-c d s` | Choose the debug session of this project that commands act on. |
-| `debug-add-watch` | `C-c d w` | Watch an expression in this project. |
-| `debug-evaluate` | `C-c d :` | Evaluate an expression in the frame the session in focus stopped in. |
-| `debug-panel` | `C-c d p` | Show the debugging panel of this project. |
-| `debug-output` | `C-c d o` | Show the output of the debug session in focus. |
+| `debug-add-watch` | `C-c d w` | Watch an expression in this project: it is evaluated each time the session in focus stops, and shown in the debugging panel. |
+| `debug-evaluate` | `C-c d :` | Evaluate an expression in the frame the session in focus stopped in, as its debug console does, and say what it came to. |
+| `debug-panel` | `C-c d p` | Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints. |
+| `debug-output` | `C-c d o` | Show the output of the debug session in focus: what the program and the adapter printed. |
 | `flutter-hot-reload` | `C-c d r` | Hot reload the Flutter apps being debugged in this project. |
 | `flutter-hot-restart` | `C-c d S` | Hot restart the Flutter apps being debugged in this project, losing their state. |
+| `debug-focus-session` |  | In the debugging panel, put in focus the session of the row chosen. |
+| `debug-go-to-frame` |  | In the debugging panel, go to the place of the frame of the row chosen, and show its variables. |
+| `debug-go-to-breakpoint` |  | In the debugging panel, go to the breakpoint of the row chosen. |
+| `debug-expand-variable` |  | In the debugging panel, ask the session in focus for the variables under the row opened. |
+| `debug--stack` |  | Take the stack of a session that stopped. |
+| `debug--scopes` |  | Take the scopes of a frame. |
+| `debug--variables` |  | Take the variables under a row. |
+| `debug--watch` |  | Take what a watch came to. |
 
 ## Packages
 

@@ -240,7 +240,26 @@
 (define %debug-watched (hash))
 
 (define (%debug-surface root)
-  (string-append "*debug: " (project-name root) "*"))
+  (define name (string-append "*debug: " (project-name root) "*"))
+  (set! %debug-surfaces (hash-insert %debug-surfaces name root))
+  name)
+
+;; The project of each panel, by its name.
+(define %debug-surfaces (hash))
+
+;; The project of the panel a row's command came from, as command-data names it, or #f.
+(define (%debug-panel-root cx)
+  (define data (command-data cx))
+  (and (pair? data) (hash-ref-or %debug-surfaces (car data) #f)))
+
+;; Calls a procedure with the session in focus in the project of a panel's row and the
+;; row's key, doing nothing when run other than from a panel.
+(define (%with-panel-row cx proceed)
+  (define root (%debug-panel-root cx))
+  (define data (command-data cx))
+  (define id (and root (debug-focused cx root)))
+  (when (and root (>= (length data) 2))
+    (proceed root id (cadr data))))
 
 (define-component "debug"
   (lambda (state)
@@ -299,15 +318,18 @@
 ;; succeeded, the body parsed, and the request's number.
 (define (%debug-answer cx)
   (define data (command-data cx))
+  (and (= (length data) 5) (%debug-answer-of data)))
+
+(define (%debug-answer-of data)
   (list (string->number (car data)) (cadr data) (equal? (caddr data) "true")
         (if (equal? (caddr data) "true") (%dap-parse (%fourth data)) (%fourth data))
         (string->number (list-ref data 4))))
 
-(define-command "debug--stack" "debugging" "Take the stack of a session that stopped." "(debug--stack cx)"
+(define-command "debug--stack" "debugging" "Take the stack of a session that stopped." "M-x d e b u g - - s t a c k RET"
   (lambda (cx)
     (define answer (%debug-answer cx))
-    (define id (car answer))
-    (define one (%debug-session cx id))
+    (define id (and answer (car answer)))
+    (define one (and id (%debug-session cx id)))
     (when (and one (caddr answer)) (let ()
       (define root (%fourth one))
       (define (frame value)
@@ -335,10 +357,10 @@
   (debug-request! cx id "scopes" (%json (hash 'frameId (car frame))) "debug--scopes")
   (%debug-ask-watches! cx id))
 
-(define-command "debug--scopes" "debugging" "Take the scopes of a frame." "(debug--scopes cx)"
+(define-command "debug--scopes" "debugging" "Take the scopes of a frame." "M-x d e b u g - - s c o p e s RET"
   (lambda (cx)
     (define answer (%debug-answer cx))
-    (define one (%debug-session cx (car answer)))
+    (define one (and answer (%debug-session cx (car answer))))
     (when (and one (caddr answer) (%debug-shown? cx (%fourth one))) (let ()
       (define (row scope)
         (define reference (or (%dap-get scope "variablesReference") 0))
@@ -347,25 +369,25 @@
                      (map row (%dap-list (%dap-get (%fourth answer) "scopes"))))))))
 
 (define-command "debug-expand-variable" "debugging"
-  "Ask the session in focus for the variables under a row of the panel."
-  "(debug-expand-variable cx)"
+  "In the debugging panel, ask the session in focus for the variables under the row opened."
+  "M-x d e b u g - e x p a n d - v a r i a b l e RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (define key (if (>= (length data) 2) (cadr data) ""))
-    (define reference (string->number key))
-    (%with-debug cx
-      (lambda (id)
-        (when (and reference (> reference 0)) (let ()
-          (define token (debug-request! cx id "variables"
-                                        (%json (hash 'variablesReference reference))
-                                        "debug--variables"))
-          (set! %debug-asked (hash-insert %debug-asked token key))))))))
+    (%with-panel-row cx
+      (lambda (root id key)
+        (define reference (string->number key))
+        (when (and id reference (> reference 0))
+          (%debug-expand! cx id reference key))))))
 
-(define-command "debug--variables" "debugging" "Take the variables under a row." "(debug--variables cx)"
+(define (%debug-expand! cx id reference key)
+  (define token (debug-request! cx id "variables" (%json (hash 'variablesReference reference))
+                                "debug--variables"))
+  (set! %debug-asked (hash-insert %debug-asked token key)))
+
+(define-command "debug--variables" "debugging" "Take the variables under a row." "M-x d e b u g - - v a r i a b l e s RET"
   (lambda (cx)
     (define answer (%debug-answer cx))
-    (define parent (hash-ref-or %debug-asked (list-ref answer 4) #f))
-    (define one (%debug-session cx (car answer)))
+    (define parent (and answer (hash-ref-or %debug-asked (list-ref answer 4) #f)))
+    (define one (and answer (%debug-session cx (car answer))))
     (when (and one parent (caddr answer) (%debug-shown? cx (%fourth one))) (let ()
       (define (row variable)
         (define reference (or (%dap-get variable "variablesReference") 0))
@@ -392,11 +414,11 @@
         (set! %debug-asked (hash-insert %debug-asked token expression)))
       (hash-ref-or %debug-watches (%fourth one) (list))))))
 
-(define-command "debug--watch" "debugging" "Take what a watch came to." "(debug--watch cx)"
+(define-command "debug--watch" "debugging" "Take what a watch came to." "M-x d e b u g - - w a t c h RET"
   (lambda (cx)
     (define answer (%debug-answer cx))
-    (define expression (hash-ref-or %debug-asked (list-ref answer 4) #f))
-    (define one (%debug-session cx (car answer)))
+    (define expression (and answer (hash-ref-or %debug-asked (list-ref answer 4) #f)))
+    (define one (and answer (%debug-session cx (car answer))))
     (when (and one expression) (let ()
       (define root (%fourth one))
       (define value (if (caddr answer) (or (%dap-get (%fourth answer) "result") "") (%fourth answer)))
@@ -428,8 +450,11 @@
 ;;; Breakpoints, kept with the project.
 
 ;; The breakpoints of the project of a command as JSON, for Vyne's state.
-(define (%debug-keep-breakpoints! cx)
-  (define all (debug-breakpoints cx))
+(define (%debug-keep-breakpoints! cx all)
+  (when (starts-with? (%project-state) "/")
+    (%debug-write-breakpoints! all)))
+
+(define (%debug-write-breakpoints! all)
   (%keep-breakpoints! (%project-state)
                       (%json (map (lambda (one) (list (car one) (cadr one) (list-ref one 2)
                                                       (list-ref one 3) (list-ref one 4)))
@@ -449,9 +474,11 @@
       (lambda (one)
         (define parts (%dap-list one))
         (when (= (length parts) 5)
-          (set! by-file (hash-insert by-file (car parts)
-                                     (append (hash-ref-or by-file (car parts) (list))
-                                             (list (cdr parts)))))))
+          ;; JSON gives whole numbers as 3.0.
+          (let ([line (string->number (%number-text (cadr parts)))])
+            (set! by-file (hash-insert by-file (car parts)
+                                       (append (hash-ref-or by-file (car parts) (list))
+                                               (list (cons line (cddr parts)))))))))
       kept)
     (for-each (lambda (path) (debug-set-breakpoints! cx path (hash-ref by-file path)))
               (hash-keys->list by-file)))
@@ -472,7 +499,11 @@
         (define others (filter (lambda (one) (and (equal? (car one) path) (not (= (cadr one) line))))
                                (debug-breakpoints cx)))
         (define kept (map cdr others))
-        (debug-set-breakpoints! cx path (if made (cons (cons line made) kept) kept))
+        (define now (if made (cons (cons line made) kept) kept))
+        (define elsewhere (filter (lambda (one) (not (equal? (car one) path))) (debug-breakpoints cx)))
+        (debug-set-breakpoints! cx path now)
+        ;; Kept at once, so that one taken away stays away.
+        (%debug-keep-breakpoints! cx (append elsewhere (map (lambda (one) (cons path one)) now)))
         (%debug-refresh! cx (%debug-root cx))))))
 
 (define (%debug-here? cx)
@@ -482,7 +513,8 @@
                  (debug-breakpoints cx))))
 
 (add-hook! "file-saved-hook" "debug-breakpoints"
-  (lambda (cx) (unless (null? (debug-breakpoints cx)) (%debug-keep-breakpoints! cx))))
+  ;; Where they are now that lines may have moved.
+  (lambda (cx) (%debug-keep-breakpoints! cx (debug-breakpoints cx))))
 
 ;;; Commands.
 
@@ -507,7 +539,7 @@
 
 (define-command "debug-connect" "debugging"
   "Attach to a debug adapter already listening on a host and port, on this machine or another, asking for host:port and the adapter it is."
-  "C-c d c"
+  "C-c d c C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (define data (command-data cx))
@@ -540,37 +572,37 @@
   (lambda (cx) (%with-debug cx (lambda (id) (debug-stop! cx id)))))
 
 ;; A command that sends a request about the thread a session stopped in.
-(define (%debug-stepper name request what)
-  (define-command name "debugging" what (string-append "(run-command! cx \"" name "\")")
+(define (%debug-stepper name request keys what)
+  (define-command name "debugging" what keys
     (lambda (cx)
       (%with-debug cx
         (lambda (id)
           (debug-request! cx id request (%json (hash 'threadId (%debug-thread cx id))) ""))))))
 
-(%debug-stepper "debug-continue" "continue" "Let the program in the session in focus run on.")
-(%debug-stepper "debug-pause" "pause" "Pause the program in the session in focus.")
-(%debug-stepper "debug-next" "next" "Step over the line the session in focus stopped at.")
-(%debug-stepper "debug-step-in" "stepIn" "Step into what the line the session stopped at calls.")
-(%debug-stepper "debug-step-out" "stepOut" "Run until the function the session stopped in returns.")
+(%debug-stepper "debug-continue" "continue" "C-c d SPC" "Let the program in the session in focus run on.")
+(%debug-stepper "debug-pause" "pause" "C-c d P" "Pause the program in the session in focus.")
+(%debug-stepper "debug-next" "next" "C-c d n" "Step over the line the session in focus stopped at.")
+(%debug-stepper "debug-step-in" "stepIn" "C-c d i" "Step into what the line the session stopped at calls.")
+(%debug-stepper "debug-step-out" "stepOut" "C-c d u" "Run until the function the session stopped in returns.")
 
 (define-command "debug-toggle-breakpoint" "debugging"
   "Put a breakpoint on the cursor's line, or take away the one there."
   "C-c d b"
   (lambda (cx)
-    (%debug-set-here! cx (if (%debug-here? cx) #f (list)))))
+    (%debug-set-here! cx (if (%debug-here? cx) #f (list "" "" "")))))
 
 (define-command "debug-conditional-breakpoint" "debugging"
   "Put a breakpoint on the cursor's line that stops only where an expression holds."
-  "C-c d B"
+  "C-c d B C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (if answer
-        (%debug-set-here! cx (list answer))
+        (%debug-set-here! cx (list answer "" ""))
         (prompt-text! cx "Stop where: " "debug-conditional-breakpoint" ""))))
 
 (define-command "debug-log-point" "debugging"
   "Put a log point on the cursor's line: a message, with expressions in braces, printed each time it is passed, without stopping."
-  "C-c d l"
+  "C-c d l C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (if answer
@@ -579,7 +611,7 @@
 
 (define-command "debug-exception-breakpoints" "debugging"
   "Choose the exceptions to stop at in this project, as filters the adapter names, such as raised or uncaught, separated by spaces."
-  "C-c d e"
+  "C-c d e C-g"
   (lambda (cx)
     (define root (%debug-root cx))
     (define answer (prompt-answer cx))
@@ -614,41 +646,41 @@
                      (map (lambda (one) (list (cadr one) (list-ref one 4))) mine))])))
 
 (define-command "debug-focus-session" "debugging"
-  "Put in focus the session of the row chosen in the debugging panel."
-  "(debug-focus-session cx)"
+  "In the debugging panel, put in focus the session of the row chosen."
+  "M-x d e b u g - f o c u s - s e s s i o n RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (define id (and (>= (length data) 2) (string->number (cadr data))))
-    (when id
-      (debug-focus! cx id)
-      (%debug-refresh! cx (%debug-root cx)))))
+    (%with-panel-row cx
+      (lambda (root id key)
+        (define chosen (string->number key))
+        (when chosen
+          (debug-focus! cx chosen)
+          (%debug-refresh! cx root))))))
 
 (define-command "debug-go-to-frame" "debugging"
-  "Go to the place of the frame of the row chosen in the debugging panel, and show its variables."
-  "(debug-go-to-frame cx)"
+  "In the debugging panel, go to the place of the frame of the row chosen, and show its variables."
+  "M-x d e b u g - g o - t o - f r a m e RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (define frame (and (>= (length data) 2) (string->number (cadr data))))
-    (%with-debug cx
-      (lambda (id)
+    (%with-panel-row cx
+      (lambda (root id key)
+        (define frame (string->number key))
         (define found (filter (lambda (one) (equal? (car one) frame))
-                              (hash-ref-or %debug-frames id (list))))
+                              (if id (hash-ref-or %debug-frames id (list)) (list))))
         (when (pair? found) (%debug-choose-frame! cx id (car found)))))))
 
 (define-command "debug-go-to-breakpoint" "debugging"
-  "Go to the breakpoint of the row chosen in the debugging panel."
-  "(debug-go-to-breakpoint cx)"
+  "In the debugging panel, go to the breakpoint of the row chosen."
+  "M-x d e b u g - g o - t o - b r e a k p o i n t RET"
   (lambda (cx)
-    (define data (command-data cx))
-    (define key (if (>= (length data) 2) (cadr data) ""))
-    (define at (%last-colon key))
-    (when at
-      (open-file! cx (substring key 0 at))
-      (show-at-line! cx (string->number (substring key (+ at 1) (string-length key)))))))
+    (%with-panel-row cx
+      (lambda (root id key)
+        (define at (%last-colon key))
+        (when at
+          (open-file! cx (substring key 0 at))
+          (show-at-line! cx (string->number (substring key (+ at 1) (string-length key)))))))))
 
 (define-command "debug-add-watch" "debugging"
   "Watch an expression in this project: it is evaluated each time the session in focus stops, and shown in the debugging panel."
-  "C-c d w"
+  "C-c d w C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (define root (%debug-root cx))
@@ -663,7 +695,7 @@
 
 (define-command "debug-evaluate" "debugging"
   "Evaluate an expression in the frame the session in focus stopped in, as its debug console does, and say what it came to."
-  "C-c d :"
+  "C-c d : C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
     (define data (command-data cx))

@@ -250,6 +250,8 @@ impl Editor {
                 then,
             } => {
                 self.debug_session(debug)?;
+                // Its events follow whoever last acted on it.
+                self.debugger.owners.insert(debug, session);
                 if !then.is_empty() {
                     self.debugger.waiting.insert(token, (debug, session, then));
                 }
@@ -262,6 +264,7 @@ impl Editor {
             }
             DebugAction::Stop { debug } => {
                 self.debug_session(debug)?;
+                self.debugger.owners.insert(debug, session);
                 effects.push(Effect::Debug(DebugJob::Stop { debug }));
             }
             DebugAction::Focus { debug } => {

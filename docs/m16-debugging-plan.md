@@ -44,9 +44,9 @@ the right session. What the user sees is Scheme over M20 panels.
 - Keyed by number; each project has a **focused** session. Commands act on the focused
   session of the buffer's project unless given a number. Two projects run their own
   adapters side by side; one project may run several (a Flutter app and its backend).
-- Sessions live in the server. A client that leaves does not end them; replies and
-  events go to the session that started them while it lives, else to any session
-  that is open, which then owns them.
+- Sessions live in the server. A client that leaves does not end them; replies go to
+  the session that asked, and events to the session that last started, focused, asked
+  or stopped it, else to any that is open, which then owns them.
 - Output goes straight into the output buffer in Rust, paced like M7 processes, and is
   not handed to Scheme, so a program that floods holds up nothing.
 - Scripts read a snapshot of the registry with each call (`ScriptCall::debug`).
