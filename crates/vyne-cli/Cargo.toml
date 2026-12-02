@@ -13,10 +13,19 @@ path = "src/main.rs"
 vyne-client = { path = "../vyne-client" }
 vyne-protocol = { path = "../vyne-protocol" }
 vyne-server = { path = "../vyne-server" }
+# Crossterm only: no window libraries.
+vyne-tui = { path = "../vyne-tui" }
+# GPUI and the web view. Headless commands, `vyne relay --remote` on a remote host among
+# them, are built with `--no-default-features`, which links none of it.
+vyne-gui = { path = "../vyne-gui", optional = true }
 
 [features]
+default = ["gui"]
+gui = ["dep:vyne-gui"]
+# Draws the window to a PNG file: see `vyne --capture`.
+capture = ["gui", "vyne-gui/capture"]
 # Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
-ghostty = ["vyne-server/ghostty"]
+ghostty = ["vyne-server/ghostty", "vyne-tui/ghostty", "vyne-gui?/ghostty"]
 
 [lints]
 workspace = true

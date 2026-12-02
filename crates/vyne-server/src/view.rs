@@ -1464,6 +1464,7 @@ mod tests {
                 .collect(),
             style: false,
             clipboard: false,
+            open_windows: false,
         }
     }
 
@@ -1510,6 +1511,7 @@ mod tests {
             versions: BTreeMap::new(),
             style: false,
             clipboard: false,
+            open_windows: false,
         };
         assert!(can.draws("label", 1));
         assert!(!can.draws("label", 2));

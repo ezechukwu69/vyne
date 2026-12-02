@@ -54,13 +54,14 @@ setting, the whole of them each time ([themes and settings](style.md)).
 | `Choose` | Choose a prompt's candidate, by its place among those matching and its text, as a click on it does |
 | `Detach`, `End` | Disconnect, leaving the session to the server, or end it |
 | `Shutdown` | Stop the server; refused while files are unsaved unless `force` |
+| `OpenWindow` | Ask a connected window process (one that declared `open_windows`) to open a window on `path` and `session`; the server passes it on as `ServerMessage::OpenWindow`, and answers the asker with a message, or an error if there is no such process |
 
 A client that declared `clipboard` is sent `SetClipboard` with text to put on its
 clipboard, and `ReadClipboard` with a number, which it answers with the request
 `Clipboard`: that number, and the text if it could read it
 ([the clipboard](clipboard.md)).
 
-A control connection has no session and can only `Detach` or `Shutdown`.
+A control connection has no session and can only `Detach`, `Shutdown` or `OpenWindow`.
 
 Requests are their own type. A client has no way to name another author or session, to
 define commands or to answer for a script: the server makes those events itself.

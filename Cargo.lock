@@ -6801,8 +6801,10 @@ name = "vyne-cli"
 version = "0.1.0"
 dependencies = [
  "vyne-client",
+ "vyne-gui",
  "vyne-protocol",
  "vyne-server",
+ "vyne-tui",
 ]
 
 [[package]]

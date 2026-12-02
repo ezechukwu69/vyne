@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,15 +62,37 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
                 .map_err(|_| format!("{} is not UTF-8", file.display()))
         })
         .transpose()?;
+    let (connection, incoming) = connect(socket, options.session, file)?;
+    let capture = options.capture;
+    let socket = socket.to_owned();
+    let application = gpui_platform::application().with_assets(Assets);
+    application.run(move |cx: &mut App| {
+        if let Err(why) = open(cx, connection, incoming, capture, socket) {
+            eprintln!("vyne: cannot open a window: {why}");
+            std::process::exit(1);
+        }
+    });
+    Ok(())
+}
+
+/// Connects a window to the server at `socket`, starting one if none is running, to
+/// `session` or a new one, and has it show `file`.
+fn connect(
+    socket: &Path,
+    session: Option<u64>,
+    file: Option<String>,
+) -> Result<(Connection, UnboundedReceiver<Incoming>), String> {
     // A server, if one is needed, is this program run again.
     let program =
         std::env::current_exe().map_err(|error| format!("cannot start a server: {error}"))?;
     let stream = vyne_server::connect_or_start(socket, &program)?;
-    let attach = options.session.map_or(Attach::New, Attach::Session);
+    let attach = session.map_or(Attach::New, Attach::Session);
     let (send, incoming) = unbounded();
-    // This window draws web pages; a client that cannot is sent a line instead.
+    // This process draws web pages, which a client that cannot is sent a line instead
+    // of, and opens more windows when the server asks.
     let mut declared = capabilities();
     declared.versions.insert("browser".to_owned(), 1);
+    declared.open_windows = true;
     let mut connection = Connection::open(stream, attach, declared, move |message| {
         send.unbounded_send(message).is_ok()
     })
@@ -80,15 +102,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     if let Some(path) = file {
         connection.send(Request::Open { path });
     }
-    let capture = options.capture;
-    let application = gpui_platform::application().with_assets(Assets);
-    application.run(move |cx: &mut App| {
-        if let Err(why) = open(cx, connection, incoming, capture) {
-            eprintln!("vyne-gui: cannot open a window: {why}");
-            std::process::exit(1);
-        }
-    });
-    Ok(())
+    Ok((connection, incoming))
 }
 
 fn open(
@@ -96,6 +110,7 @@ fn open(
     connection: Connection,
     incoming: UnboundedReceiver<Incoming>,
     capture: Option<Capture>,
+    socket: PathBuf,
 ) -> Result<(), String> {
     let (width, height) = capture
         .as_ref()
@@ -118,13 +133,20 @@ fn open(
     let dark = capture.as_ref().and_then(|capture| capture.dark);
     let window = cx
         .open_window(options, |window, cx| {
-            let editor = cx.new(|cx| Editor::new(connection, incoming, dark, !seen, window, cx));
+            let editor =
+                cx.new(|cx| Editor::new(connection, incoming, dark, !seen, socket, window, cx));
             let focus = editor.read(cx).focus.clone();
             window.focus(&focus, cx);
             editor
         })
         .map_err(|error| error.to_string())?;
-    cx.on_window_closed(|cx, _| cx.quit()).detach();
+    // The process stays while any window is open, and leaves with the last.
+    cx.on_window_closed(|cx, _| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
     match capture {
         None => cx.activate(true),
         #[cfg(feature = "capture")]
@@ -166,6 +188,8 @@ struct Editor {
     drag: Option<panels::Drag>,
     /// The web pages of the surfaces' browser elements.
     pages: browser::Pages,
+    /// The server's socket, for the windows it asks this process to open.
+    socket: PathBuf,
 }
 
 /// For each key, the microseconds until the server's next view had come and until the
@@ -198,6 +222,7 @@ impl Editor {
         mut incoming: UnboundedReceiver<Incoming>,
         dark: Option<bool>,
         unseen: bool,
+        socket: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -238,6 +263,7 @@ impl Editor {
             dark,
             cursor: None,
             unseen,
+            socket,
             fonts: fonts.iter().map(|name| name.to_lowercase()).collect(),
             rendering: Rendering::default(),
             timer: None,
@@ -300,9 +326,10 @@ impl Editor {
                 .handle(Event::Server(incoming), Instant::now());
         }
         self.reach_clipboard(cx);
+        self.open_asked(cx);
         if let Some(why) = self.frontend.closed() {
             println!("{why}");
-            cx.quit();
+            window.remove_window();
         }
         if let Some(title) = self.frontend.title() {
             window.set_window_title(&title);
@@ -310,6 +337,21 @@ impl Editor {
         self.open_size(window);
         self.wait(cx);
         cx.notify();
+    }
+
+    /// Opens the windows the server has asked this process for.
+    fn open_asked(&mut self, cx: &mut Context<Self>) {
+        for (file, session) in self.frontend.take_windows() {
+            let socket = self.socket.clone();
+            // Not while this window is being updated: opening one updates the others.
+            cx.defer(move |cx| {
+                let opened = connect(&socket, session, file)
+                    .and_then(|(connection, incoming)| open(cx, connection, incoming, None, socket));
+                if let Err(why) = opened {
+                    eprintln!("vyne: cannot open a window: {why}");
+                }
+            });
+        }
     }
 
     /// Starts or stops the cursor's blinking, as the window with the keyboard has it.

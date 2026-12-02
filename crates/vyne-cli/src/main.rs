@@ -1,4 +1,5 @@
-//! The `vyne` command: runs the server, and talks to it without a window.
+//! The `vyne` command: opens the window, runs the server, and talks to it without a
+//! window. `vyne tui` is the terminal interface.
 
 mod attach;
 
@@ -11,13 +12,18 @@ use vyne_protocol::{Attach, Capabilities, Client, CloseReason, Request, ServerMe
 use vyne_server::{connect, default_socket};
 
 const USAGE: &str = "\
-usage: vyne server [--socket PATH]
+usage: vyne [--socket PATH] [--session NUMBER] [FILE]
+       vyne tui [--socket PATH] [--session NUMBER] [FILE]
+       vyne server [--socket PATH]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne api [--json] [WORD...]
        vyne --version | --help";
 
 const HELP: &str = "\
+(none)  Open the window, or ask the running one to open another. `vyne --list-fonts`
+        lists the fonts installed. Built with the `gui` feature, which is on by default.
+tui     Open the editor in this terminal: `vyne tui --help`.
 server  Run the editor's server in this terminal until it is stopped.
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
@@ -104,6 +110,26 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     Some((asked, socket))
 }
 
+/// Whether the first argument names a subcommand that does not open a window.
+fn is_subcommand(first: Option<&str>) -> bool {
+    matches!(
+        first,
+        Some("server" | "attach" | "stop" | "api" | "--version" | "--help")
+    )
+}
+
+#[cfg(feature = "gui")]
+fn window(args: &[String]) -> ExitCode {
+    vyne_gui::cli::cli(args)
+}
+
+/// A build without the window, which is what a remote host needs.
+#[cfg(not(feature = "gui"))]
+fn window(_: &[String]) -> ExitCode {
+    eprintln!("vyne: built without the `gui` feature, so there is no window\n{USAGE}");
+    ExitCode::from(2)
+}
+
 fn serve(socket: &Path) -> Result<(), Failure> {
     vyne_server::serve(socket).map_err(|error| Failure {
         code: match error.kind() {
@@ -174,6 +200,14 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|argument| argument.into_string().ok())
         .collect();
+    if let Some(args) = args.as_deref() {
+        match args.split_first() {
+            Some((verb, rest)) if verb == "tui" => return vyne_tui::cli::cli(rest),
+            // Anything that is not one of the subcommands is the window's.
+            first if !is_subcommand(first.map(|(verb, _)| verb.as_str())) => return window(args),
+            _ => {}
+        }
+    }
     let Some((asked, socket)) = args.as_deref().and_then(parse) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);

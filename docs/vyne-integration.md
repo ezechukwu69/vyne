@@ -20,7 +20,7 @@ builds it.
 
 | Spec | In Vyne today | Proposed |
 |---|---|---|
-| One binary `vyne` | Four binaries: `vyne` (`crates/vyne-cli`), `vyne-gui`, `vyne-tui`, `vyne-server` | `vyne-gui` folded into `vyne` behind a default `gui` feature, and `vyne-tui` run as `vyne tui` (M32, decided 2026-12-02). `crates/vyne-cli` plays the spec's `crates/vyne`. Headless subcommands load no GUI libraries |
+| One binary `vyne` (built in M32) | Four binaries: `vyne` (`crates/vyne-cli`), `vyne-gui`, `vyne-tui`, `vyne-server` | `vyne-gui` folded into `vyne` behind a default `gui` feature, and `vyne-tui` run as `vyne tui` (M32, decided 2026-12-02). `crates/vyne-cli` plays the spec's `crates/vyne`. Headless subcommands load no GUI libraries |
 | Single-instance lock | `vyne_server::socket::claim`: a `flock` on `server.sock.lock` beside the socket, in a `0700` directory under `XDG_RUNTIME_DIR` or the temporary directory. A crash releases it, and a stale socket is removed | Reuse the same lock. Do not move it to `~/Library/Application Support`, because socket paths of about 100 bytes are refused (M1 known limits) |
 | Engine hosted in-process by the first `vyne` | The server process, started by the first client that needs one | `board-sync` runs inside the server process. `vyne engine --background` is the server, plus the tray, kept alive |
 | IPC between `vyne` processes | `vyne-protocol` over the Unix socket | `board-ipc` has its own handshake and messages, on a second socket in the same private directory under the same lock, so that board crates need no Vyne types |

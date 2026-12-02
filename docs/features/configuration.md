@@ -29,7 +29,7 @@ that run the binaries set `VYNE_CONFIG_DIR`, so that the user's own file never r
 A server started by a client takes the client's environment, so `VYNE_NO_INIT` and
 `VYNE_CONFIG_DIR` act only when that server is started.
 
-`vyne-gui` writes a first file (`write_starter_init`, from `starter-init.scm`) before it
+`vyne` writes a first file (`write_starter_init`, from `starter-init.scm`) before it
 starts or joins a server, with `create_new`, so that nothing already there is touched. A
 test in `vyne-script` holds the file's values to the defaults, so a changed default must
 change both.

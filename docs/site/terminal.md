@@ -1,12 +1,12 @@
 # The terminal
 
-`vyne-tui` shows Vyne in a terminal. It is a **basic** client, like [the window](gui.md):
+`vyne tui` shows Vyne in a terminal. It is a **basic** client, like [the window](gui.md):
 it draws the same panes, status lines, prompts and menus from the same server, and takes
 keys, the mouse and paste. Keep copies of anything you edit with it.
 
 ```sh
-cargo build --release -p vyne-tui
-target/release/vyne-tui notes.txt
+cargo build --release -p vyne-cli
+target/release/vyne tui notes.txt
 ```
 
 It starts a server if none is running, as the window does, and prints the session's number

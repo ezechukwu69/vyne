@@ -5,6 +5,7 @@
 //! the command line and the GPUI renderer, which is all of `app`.
 
 pub mod args;
+pub mod cli;
 
 #[cfg(target_os = "macos")]
 pub mod app;

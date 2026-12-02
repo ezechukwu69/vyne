@@ -10,7 +10,7 @@
 (set-setting! 'theme-dark 'vyne-night)
 
 ;; Fonts. An empty family is the platform's monospace font, and
-;; `vyne-gui --list-fonts` lists those installed.
+;; `vyne --list-fonts` lists those installed.
 (set-setting! 'font-family "")
 (set-setting! 'font-size 14)
 (set-setting! 'font-weight 400)

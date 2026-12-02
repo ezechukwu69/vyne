@@ -5,16 +5,14 @@ use std::path::PathBuf;
 use crate::colour::Depth;
 
 pub const USAGE: &str = "\
-usage: vyne-tui [--socket PATH] [--session NUMBER] [--colours DEPTH]
+usage: vyne tui [--socket PATH] [--session NUMBER] [--colours DEPTH]
                 [--appearance light|dark] [--theme-background] [FILE]
-       vyne-tui server [--socket PATH]
-       vyne-tui --version | --help";
+       vyne tui --version | --help";
 
 pub const HELP: &str = "\
 Opens Vyne in this terminal on a server, starting one if none is running. C-x C-c
 leaves; the server then quits, unless the init file sets keep-server-running.
 
-server              Run the editor's server in this terminal.
 --colours DEPTH     auto (the default), 24bit, 256, 16 or none. Detection goes by
                     COLORTERM and TERM, and NO_COLOR turns colours off.
 --appearance NAME   light or dark: which of the theme's two looks to use. By default
@@ -40,7 +38,6 @@ pub struct Options {
 pub enum Asked {
     Help,
     Version,
-    Server { socket: Option<PathBuf> },
     Terminal(Options),
 }
 
@@ -49,14 +46,6 @@ pub fn parse(args: &[String]) -> Option<Asked> {
     match args {
         [one] if one == "--help" => return Some(Asked::Help),
         [one] if one == "--version" => return Some(Asked::Version),
-        [verb, rest @ ..] if verb == "server" => {
-            let socket = match rest {
-                [] => None,
-                [flag, path] if flag == "--socket" => Some(PathBuf::from(path)),
-                _ => return None,
-            };
-            return Some(Asked::Server { socket });
-        }
         _ => {}
     }
     let mut options = Options::default();
@@ -101,12 +90,6 @@ mod tests {
     #[test]
     fn the_command_line_says_what_is_asked_for() {
         assert_eq!(read(&["--help"]), Some(Asked::Help));
-        assert_eq!(
-            read(&["server", "--socket", "s"]),
-            Some(Asked::Server {
-                socket: Some("s".into())
-            })
-        );
         assert_eq!(read(&[]), Some(Asked::Terminal(Options::default())));
         assert_eq!(
             read(&[
@@ -138,7 +121,6 @@ mod tests {
             &["--session", "x"],
             &["--colours", "lots"],
             &["--appearance", "dim"],
-            &["server", "file"],
         ] {
             assert_eq!(read(args), None, "{args:?}");
         }

@@ -1,15 +1,20 @@
 # The window
 
-`vyne-gui` shows Vyne in a window. It is a **basic** client, for seeing and trying what
+`vyne` with no subcommand shows Vyne in a window. It is a **basic** client, for seeing and trying what
 the editor does: it is not ready for daily work, and the screens have not been approved
 against the design yet. Keep copies of anything you edit with it. It runs on **macOS only**.
 
 ## Building and opening
 
 ```sh
-cargo build --release -p vyne-gui
-target/release/vyne-gui notes.txt
+cargo build --release -p vyne-cli
+target/release/vyne notes.txt
 ```
+
+The window is part of the one `vyne` program, behind the `gui` feature, which is on by
+default. A second `vyne` while a window is open asks that window's process to open another
+window, shows the file there and leaves. `cargo build --release -p vyne-cli --no-default-features`
+builds without the window, for a machine that only runs the server or the other commands.
 
 It needs Rust 1.100 or newer, and the first build fetches about 500 MB.
 
@@ -22,7 +27,7 @@ see the same buffers. It prints the session's number, with which you can come ba
 that was [kept](running.md#coming-back):
 
 ```sh
-target/release/vyne-gui --session 1
+target/release/vyne --session 1
 ```
 
 | Option | Does |

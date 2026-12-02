@@ -867,6 +867,7 @@ impl Core {
             Request::Hello(_) => self.refuse(id, Some(seq), "already greeted".to_owned()),
             Request::Detach => self.close(id, Some(CloseReason::Detached)),
             Request::Shutdown { force } => self.shut_down(id, seq, force),
+            Request::OpenWindow { path, session } => self.open_window(id, seq, path, session),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1069,7 +1070,7 @@ impl Core {
         connection.outbox.push(ServerMessage::Welcome {
             version: VERSION,
             session,
-            accepts: vec!["ui".into()],
+            accepts: vec!["ui".into(), "open-window".into()],
         });
         // A control connection draws nothing.
         if session != 0 && connection.capabilities.style {
@@ -1083,6 +1084,36 @@ impl Core {
             .iter()
             .find(|(_, connection)| connection.session == Some(session))
             .map(|(&id, _)| id)
+    }
+
+    /// Passes a request for a window to a connected window process, which is the one
+    /// that has been connected longest, and says so to whoever asked.
+    fn open_window(
+        &mut self,
+        id: ConnectionId,
+        seq: u64,
+        path: Option<String>,
+        session: Option<u64>,
+    ) {
+        if path.as_deref().is_some_and(|path| !std::path::Path::new(path).is_absolute()) {
+            return self.refuse(id, Some(seq), "the path must be absolute".to_owned());
+        }
+        let target = self
+            .connections
+            .iter()
+            .filter(|(other, found)| **other != id && found.capabilities.open_windows)
+            .map(|(&other, _)| other)
+            .min();
+        match target {
+            Some(target) => {
+                self.connections[&target]
+                    .outbox
+                    .push(ServerMessage::OpenWindow { path, session });
+                let text = "window requested".to_owned();
+                self.connections[&id].outbox.push(ServerMessage::Message { text });
+            }
+            None => self.refuse(id, Some(seq), "no window process is connected".to_owned()),
+        }
     }
 
     fn shut_down(&mut self, id: ConnectionId, seq: u64, force: bool) {

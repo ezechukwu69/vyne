@@ -378,7 +378,11 @@ impl Attached {
                     | ServerMessage::Dropped { .. },
                 ) => {}
                 // Not sent to a client that declares no clipboard.
-                Ok(ServerMessage::SetClipboard { .. } | ServerMessage::ReadClipboard { .. }) => {}
+                Ok(
+                    ServerMessage::SetClipboard { .. }
+                    | ServerMessage::ReadClipboard { .. }
+                    | ServerMessage::OpenWindow { .. },
+                ) => {}
                 Err(ClientError::TimedOut) => break,
                 Err(error) => return Err(error.to_string()),
             }
