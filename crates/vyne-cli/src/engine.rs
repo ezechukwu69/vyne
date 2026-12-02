@@ -14,8 +14,18 @@ pub fn background(_: &std::path::Path) -> Result<(), crate::Failure> {
     mcp(std::path::Path::new(""), None)
 }
 
+#[cfg(not(feature = "board"))]
+pub fn hook(_: &std::path::Path, _: &str) -> Result<(), crate::Failure> {
+    mcp(std::path::Path::new(""), None)
+}
+
+#[cfg(not(feature = "board"))]
+pub fn integrations(_: &str, _: &str, _: bool) -> Result<(), crate::Failure> {
+    mcp(std::path::Path::new(""), None)
+}
+
 #[cfg(feature = "board")]
-pub use with_board::{background, mcp};
+pub use with_board::{background, hook, integrations, mcp};
 
 #[cfg(feature = "board")]
 mod with_board {
@@ -62,12 +72,12 @@ mod with_board {
             .map(drop)
     }
 
-    /// `vyne mcp`: serves the agent on standard input and output, relaying to the engine
-    /// that `socket` belongs to, which is started if none runs.
-    pub fn mcp(socket: &Path, project: Option<String>) -> Result<(), Failure> {
+    /// A connection to the engine of `socket`, which is started if none runs, and waited
+    /// for up to `patience`.
+    fn connector(socket: &Path, patience: Duration) -> Connect {
         let board = board_ipc::socket_beside(socket);
         let socket: PathBuf = socket.to_owned();
-        let connect: Connect = Arc::new(move || {
+        Arc::new(move || {
             let start = || {
                 spawn(&[
                     "engine".as_ref(),
@@ -76,8 +86,99 @@ mod with_board {
                     socket.as_os_str(),
                 ])
             };
-            relay::connect_starting(&board, &start, starting())
-        });
+            relay::connect_starting(&board, &start, patience)
+        })
+    }
+
+    /// How long a hook waits for an engine it started: Claude Code gives it ten seconds.
+    const HOOK_PATIENCE: Duration = Duration::from_secs(8);
+
+    /// `vyne hook EVENT`: Claude Code's hook. Reads the event's JSON on standard input,
+    /// hands it to the engine (started if none runs, except for `SessionEnd`, which has
+    /// 1.5 seconds and nothing to tell an engine that is not there) and prints what the
+    /// engine answers. It never fails the agent: a board that cannot be reached is said on
+    /// standard error, with exit code 0, since another code would show Claude Code an error.
+    pub fn hook(socket: &Path, event: &str) -> Result<(), Failure> {
+        use std::io::{Read, Write};
+        let mut input = String::new();
+        let _ = io::stdin().take(1 << 20).read_to_string(&mut input);
+        let payload = serde_json::from_str(&input).unwrap_or_else(|_| serde_json::json!({}));
+        let args = serde_json::json!({ "event": event, "payload": payload });
+        let reached = if event == "SessionEnd" {
+            Client::connect(&board_ipc::socket_beside(socket)).map_err(|error| error.to_string())
+        } else {
+            connector(socket, HOOK_PATIENCE)()
+        };
+        match reached.and_then(|mut engine| {
+            engine
+                .call("board.hook", args)
+                .map_err(|error| error.to_string())
+        }) {
+            Ok(answer) => {
+                let _ = writeln!(io::stdout(), "{answer}");
+            }
+            Err(why) => eprintln!("vyne hook: the board did not take {event}: {why}"),
+        }
+        Ok(())
+    }
+
+    /// `vyne integrations install|uninstall|status`: Claude Code's configuration.
+    pub fn integrations(action: &str, scope: &str, dry_run: bool) -> Result<(), Failure> {
+        use board_integrations::claude_code::ClaudeCode;
+        use board_integrations::{Adapter, Scope};
+        let scope = match scope {
+            "project" => Scope::Project,
+            _ => Scope::User,
+        };
+        let adapter = ClaudeCode {
+            home: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .ok_or("HOME is not set".to_owned())?,
+            project: std::env::current_dir().map_err(|error| error.to_string())?,
+            vyne: std::env::current_exe().map_err(|error| error.to_string())?,
+        };
+        let name = adapter.name();
+        if action == "status" {
+            let found = adapter.detect();
+            println!(
+                "{name}: {}",
+                if found.is_found() {
+                    found.found.join(", ")
+                } else {
+                    "not found on this machine".to_owned()
+                }
+            );
+            println!(
+                "{name} {scope:?}: {:?}",
+                adapter.status(scope).map_err(|error| error.to_string())?
+            );
+            return Ok(());
+        }
+        let install = action == "install";
+        let changes = adapter
+            .config_diff(scope, install)
+            .map_err(|error| error.to_string())?;
+        let changed: Vec<_> = changes.iter().filter(|change| !change.is_noop()).collect();
+        if changed.is_empty() {
+            println!("{name}: nothing to change");
+            return Ok(());
+        }
+        for change in &changed {
+            print!("{}", change.diff());
+        }
+        if dry_run {
+            println!("(dry run: nothing was written)");
+        } else {
+            board_integrations::write(&changes).map_err(|error| error.to_string())?;
+            println!("{name}: {action}ed");
+        }
+        Ok(())
+    }
+
+    /// `vyne mcp`: serves the agent on standard input and output, relaying to the engine
+    /// that `socket` belongs to, which is started if none runs.
+    pub fn mcp(socket: &Path, project: Option<String>) -> Result<(), Failure> {
+        let connect = connector(socket, starting());
         let relay = Relay::new(connect, relay::current_directory(), project);
         let mut server = Server::new(relay);
         let (input, output) = (io::stdin().lock(), io::stdout().lock());

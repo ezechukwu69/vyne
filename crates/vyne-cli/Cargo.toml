@@ -18,7 +18,8 @@ vyne-tui = { path = "../vyne-tui" }
 # GPUI and the web view. Headless commands, `vyne relay --remote` on a remote host among
 # them, are built with `--no-default-features`, which links none of it.
 vyne-gui = { path = "../vyne-gui", optional = true }
-# `vyne mcp` and `vyne engine --background`, with the `board` feature.
+# `vyne mcp`, `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
+board-integrations = { path = "../board-integrations", optional = true }
 board-ipc = { path = "../board-ipc", optional = true }
 board-mcp = { path = "../board-mcp", optional = true }
 board-tray = { path = "../board-tray", optional = true }
@@ -32,6 +33,7 @@ gui = ["dep:vyne-gui"]
 board = [
     "vyne-server/board",
     "vyne-gui?/board",
+    "dep:board-integrations",
     "dep:board-ipc",
     "dep:board-mcp",
     "dep:board-tray",

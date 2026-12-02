@@ -62,6 +62,51 @@ impl Rig {
 }
 
 #[test]
+fn claude_codes_hooks_start_a_session_and_report_the_holders_tool_uses_as_steps() {
+    let rig = Rig::new();
+    let hook = |event: &str, extra: Value| {
+        let mut payload = json!({ "session_id": "abc", "cwd": "/p", "hook_event_name": event });
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        rig.ok("board.hook", json!({ "event": event, "payload": payload }));
+    };
+    let count = || {
+        rig.ok("board.sessions", json!({}))["sessions"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    hook("SessionStart", json!({}));
+    assert_eq!(count(), 1);
+    // A second hook of the same directory is the same session.
+    hook("Stop", json!({}));
+    assert_eq!(count(), 1);
+
+    // The agent's MCP session of that directory is the holder; the hook finds it.
+    let started = rig.ok(
+        "sync_start",
+        json!({ "agent": "claude-code", "cwd": "/p", "project": "/p" }),
+    );
+    let session = started["session_id"].as_i64().unwrap();
+    let card = rig.card(Some("claude-code"));
+    rig.ok("claim", json!({ "session_id": session, "card_id": card }));
+    hook(
+        "PostToolUse",
+        json!({ "tool_name": "Read", "tool_input": {} }),
+    );
+    hook(
+        "PostToolUse",
+        json!({ "tool_name": "Edit", "tool_input": { "file_path": "src/a.rs" } }),
+    );
+    let detail = rig.ok("board.card", json!({ "card_id": card }));
+    let steps = detail["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1, "{detail}");
+    assert_eq!(steps[0]["title"], "Edit src/a.rs");
+}
+
+#[test]
 fn an_agent_claims_works_and_completes_a_card() {
     let rig = Rig::new();
     let session = rig.session("claude");

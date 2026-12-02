@@ -21,7 +21,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne hook EVENT
        vyne engine --background
        vyne relay --remote
-       vyne integrations install|uninstall|status
+       vyne integrations install|uninstall|status [--scope user|project] [--dry-run]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne api [--json] [WORD...]
@@ -39,8 +39,12 @@ mcp     The board's MCP server on standard input and output, which goes in an ag
         config. It relays to the engine, and starts `vyne engine --background` if none runs.
 engine  `--background`: run the engine, kept up with no window open, and a menu-bar icon
         showing its sessions, with Open Board, Pause sync and Quit.
-hook, relay, integrations
-        Parsed, and not built yet: Board's later milestones.
+hook    Claude Code's hook: reads the event's JSON on standard input, hands it to the
+        engine and prints the answer. Never fails the agent.
+integrations
+        `install`, `uninstall` or `status` of Claude Code's config (`--scope user`, the
+        default, or `project`). It prints the diff first; `--dry-run` writes nothing.
+relay   Parsed, and not built yet: remotes (M47).
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
@@ -83,6 +87,16 @@ enum Asked {
     Mcp {
         project: Option<String>,
     },
+    /// Claude Code's hook, with the event it fires for.
+    Hook {
+        event: String,
+    },
+    /// Puts `vyne mcp` and `vyne hook` in an agent's configuration, or takes them out.
+    Integrations {
+        action: String,
+        scope: String,
+        dry_run: bool,
+    },
     /// The engine, kept running, with its tray icon.
     Engine,
     /// A subcommand of the board that its milestone has yet to build, and what says so.
@@ -115,6 +129,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     }
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
     let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
+    let (mut scope, mut dry_run) = (None, false);
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
         match argument.as_str() {
@@ -127,6 +142,13 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             "--project" if matches!(verb.as_str(), "board" | "mcp") && project.is_none() => {
                 project = Some(rest.next()?.clone());
             }
+            "--scope" if verb == "integrations" && scope.is_none() => {
+                scope = Some(
+                    rest.next()
+                        .filter(|s| matches!(s.as_str(), "user" | "project"))?,
+                );
+            }
+            "--dry-run" if verb == "integrations" => dry_run = true,
             "--background" if verb == "engine" => flag = true,
             "--remote" if verb == "relay" => flag = true,
             other
@@ -151,14 +173,16 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "server" => Asked::Server { keep: !no_keep },
         "board" => Asked::Board { project },
         "mcp" => Asked::Mcp { project },
-        "hook" if word.is_some() => {
-            Asked::NotYet("`vyne hook` comes with Claude Code's integration (M38)")
-        }
+        "hook" if word.is_some() => Asked::Hook {
+            event: word?.to_owned(),
+        },
         "engine" if flag => Asked::Engine,
         "relay" if flag => Asked::NotYet("`vyne relay --remote` comes with remotes (M47)"),
-        "integrations" if word.is_some() => {
-            Asked::NotYet("`vyne integrations` comes with Claude Code's integration (M38)")
-        }
+        "integrations" if word.is_some() => Asked::Integrations {
+            action: word?.to_owned(),
+            scope: scope.cloned().unwrap_or_else(|| "user".to_owned()),
+            dry_run,
+        },
         "attach" => Asked::Attach { session, file },
         "stop" => Asked::Stop { force },
         _ => return None,
@@ -271,6 +295,12 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Board { project } => board(Some(socket()?), project)?,
         Asked::Mcp { project } => engine::mcp(&socket()?, project)?,
         Asked::Engine => engine::background(&socket()?)?,
+        Asked::Hook { event } => engine::hook(&socket()?, &event)?,
+        Asked::Integrations {
+            action,
+            scope,
+            dry_run,
+        } => engine::integrations(&action, &scope, dry_run)?,
         Asked::NotYet(what) => return Err(format!("{what}, so it is not built yet").into()),
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -364,6 +394,31 @@ mod tests {
                 None,
             ),
             ("engine --background", Asked::Engine, None),
+            (
+                "hook SessionStart",
+                Asked::Hook {
+                    event: "SessionStart".to_owned(),
+                },
+                None,
+            ),
+            (
+                "integrations install --scope project --dry-run",
+                Asked::Integrations {
+                    action: "install".to_owned(),
+                    scope: "project".to_owned(),
+                    dry_run: true,
+                },
+                None,
+            ),
+            (
+                "integrations status",
+                Asked::Integrations {
+                    action: "status".to_owned(),
+                    scope: "user".to_owned(),
+                    dry_run: false,
+                },
+                None,
+            ),
             ("attach", attach(None, None), None),
             ("attach f --session 3", attach(Some(3), Some("f")), None),
             (
@@ -413,6 +468,8 @@ mod tests {
             "hook --x",
             "integrations",
             "integrations frob",
+            "integrations install --scope other",
+            "hook X --dry-run",
             "mcp x",
             "mcp --background",
             "engine --project p",

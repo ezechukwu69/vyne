@@ -2448,13 +2448,13 @@ window closed, and the tray shows its session.
 
 **Bucket B, step 2.** Spec milestone 4. Depends on M37.
 
-- [ ] Check Claude Code's current MCP and hook configuration first, and record what was
+- [x] Check Claude Code's current MCP and hook configuration first, and record what was
       found in the adapter's module documentation (S)
-- [ ] `vyne hook <event>` (S)
-- [ ] `board-integrations` adapter for Claude Code desktop and command line: detect,
+- [x] `vyne hook <event>` (S)
+- [x] `board-integrations` adapter for Claude Code desktop and command line: detect,
       install, uninstall, status and a diff before writing, with the absolute `vyne`
       path (M)
-- [ ] Fixture test of install, reinstall and uninstall that round-trips (S)
+- [x] Fixture test of install, reinstall and uninstall that round-trips (S)
 - [ ] The Agents screen: detected tools and live sessions by origin, Connect and Disconnect
       with the diff shown first, all by keyboard; `vyne integrations` does the same
       headless (M)
