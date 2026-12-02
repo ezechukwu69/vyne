@@ -118,6 +118,7 @@ CREATE INDEX knowledge_by_file ON knowledge_files(file);
 INSERT INTO knowledge_files (knowledge, file)
     SELECT DISTINCT k.id, j.value FROM knowledge k, json_each(k.files) j;
 ",
+    "ALTER TABLE cards ADD COLUMN deliverable TEXT;",
 ];
 
 /// The board's store.
@@ -204,7 +205,7 @@ fn stored(value: u64) -> i64 {
 }
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
-    claim_until, files, attempt, created_ms, updated_ms FROM cards";
+    claim_until, files, attempt, created_ms, updated_ms, deliverable FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -229,6 +230,7 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         attempt: row.get(10)?,
         created_ms: number(row.get(11)?),
         updated_ms: number(row.get(12)?),
+        deliverable: row.get(13)?,
     })
 }
 
@@ -549,7 +551,7 @@ impl Tx<'_> {
         let files = serde_json::to_string(&card.files).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
             "UPDATE cards SET stage = ?2, status = ?3, title = ?4, detail = ?5, assignee = ?6, \
-             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11 \
+             claim_session = ?7, claim_until = ?8, files = ?9, attempt = ?10, updated_ms = ?11, deliverable = ?12 \
              WHERE id = ?1",
             params![
                 card.id.0,
@@ -563,6 +565,7 @@ impl Tx<'_> {
                 files,
                 card.attempt,
                 stored(card.updated_ms),
+                card.deliverable,
             ],
         )?;
         Ok(())

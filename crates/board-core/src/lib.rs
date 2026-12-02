@@ -6,15 +6,19 @@ mod card;
 mod model;
 mod remote;
 mod terminal;
+mod worktree;
 
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
-pub use remote::{Auth, Remote};
 pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
 };
+pub use remote::{Auth, Remote};
 pub use terminal::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
+};
+pub use worktree::{
+    Changes, Commit, DIFF_MAX, branch_of, follow_up, inside, valid_slug, worktree_dir,
 };
 
 /// Names a project, as the board and `vyne board --project` say it.

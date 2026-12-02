@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use board_core::{
-    Card, CardId, Knowledge, Origin, ProjectId, ProjectInfo, Question, Remote, Session, Stage,
+    Card, CardId, Changes, Knowledge, Origin, ProjectId, ProjectInfo, Question, Remote, Session, Stage,
     Status, Step, overlapping,
 };
 use serde_json::Value;
@@ -155,6 +155,8 @@ impl Snapshot {
 pub struct Detail {
     pub steps: Vec<Step>,
     pub questions: Vec<Question>,
+    /// What the deliverable's branch changed, if the card has one and its repository reads.
+    pub worktree: Option<Changes>,
 }
 
 impl Detail {
@@ -164,6 +166,8 @@ impl Detail {
             steps: serde_json::from_value(part("steps")).map_err(|e| format!("steps: {e}"))?,
             questions: serde_json::from_value(part("questions"))
                 .map_err(|e| format!("questions: {e}"))?,
+            worktree: serde_json::from_value(part("worktree"))
+                .map_err(|e| format!("worktree: {e}"))?,
         })
     }
 
@@ -368,6 +372,17 @@ pub fn find_project<'a>(projects: &'a [ProjectInfo], named: &str) -> Option<&'a 
 mod tests {
     use super::*;
     use board_core::Claim;
+
+    #[test]
+    fn a_detail_reads_the_worktrees_changes_when_there_are_some() {
+        let said = serde_json::json!({ "steps": [], "questions": [], "worktree": {
+            "branch": "deliv/x", "base": "main", "path": "/p/.vyne/worktrees/x",
+            "commits": [{ "sha": "abc", "subject": "s" }], "files": ["a"], "diff": "+a", "truncated": false } });
+        let detail = Detail::parse(&said).unwrap();
+        assert_eq!(detail.worktree.unwrap().files, ["a"]);
+        let none = serde_json::json!({ "steps": [], "questions": [], "worktree": null });
+        assert!(Detail::parse(&none).unwrap().worktree.is_none());
+    }
 
     fn card(id: i64, stage: Stage, status: Status) -> Card {
         let mut card = Card::new(CardId(id), ProjectId("/p".into()), stage, &format!("c{id}"), "", 0);

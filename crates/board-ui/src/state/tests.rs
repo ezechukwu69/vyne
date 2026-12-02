@@ -74,6 +74,7 @@ fn type_text(state: &mut State, text: &str) {
 
 fn question(card: i64) -> Detail {
     Detail {
+        worktree: None,
         steps: vec![],
         questions: vec![Question {
             id: QuestionId(1),
