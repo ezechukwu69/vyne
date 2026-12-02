@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use vyne_protocol::{MAX_FRAME, Request, ServerMessage, TextWindow};
+use vyne_protocol::{MAX_FRAME, Request, ServerMessage, TextWindow, WindowKind};
 
 use crate::connection::{Connection, Incoming};
 use crate::keys::{self, Pressed};
@@ -23,6 +23,16 @@ pub enum Clipboard {
     Write(String),
     /// Say what it holds, with [`Event::Clipboard`] and this number.
     Read(u64),
+}
+
+/// A top-level window the server asked a window process to open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// A file to show, which is absolute.
+    pub file: Option<String>,
+    /// A session to attach it to; none is a new one.
+    pub session: Option<u64>,
+    pub kind: WindowKind,
 }
 
 /// Something that happened, as a renderer or its connection reports it.
@@ -129,8 +139,8 @@ pub struct Frontend {
     slow: bool,
     /// What the server has asked of the clipboard and the renderer has not taken.
     clipboard: Vec<Clipboard>,
-    /// Windows the server has asked for, as the file and the session of each.
-    windows: Vec<(Option<String>, Option<u64>)>,
+    /// Windows the server has asked for and the renderer has not taken.
+    windows: Vec<Window>,
 }
 
 impl Frontend {
@@ -167,8 +177,16 @@ impl Frontend {
                         &ServerMessage::ReadClipboard { id } => {
                             self.clipboard.push(Clipboard::Read(id));
                         }
-                        ServerMessage::OpenWindow { path, session } => {
-                            self.windows.push((path.clone(), *session));
+                        ServerMessage::OpenWindow {
+                            path,
+                            session,
+                            kind,
+                        } => {
+                            self.windows.push(Window {
+                                file: path.clone(),
+                                session: *session,
+                                kind: kind.clone(),
+                            });
                         }
                         _ => {}
                     }
@@ -335,9 +353,9 @@ impl Frontend {
         }
     }
 
-    /// The windows the server has asked for since last taken, as a file and a session
-    /// each, for a client that declared `Capabilities::open_windows`.
-    pub fn take_windows(&mut self) -> Vec<(Option<String>, Option<u64>)> {
+    /// The windows the server has asked for since last taken, for a client that
+    /// declared `Capabilities::open_windows`.
+    pub fn take_windows(&mut self) -> Vec<Window> {
         std::mem::take(&mut self.windows)
     }
 

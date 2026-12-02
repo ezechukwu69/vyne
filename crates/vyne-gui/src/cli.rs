@@ -2,15 +2,11 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
 
-use vyne_protocol::{Attach, Capabilities, Client, ClientError, Request, ServerMessage};
+use vyne_protocol::WindowKind;
 
 use crate::args::{self, Asked, HELP, Options, USAGE};
 use vyne_server::default_socket;
-
-/// How long a running window process has to say it will open the window.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The socket asked for, made absolute since a server may be started to run in
 /// another directory.
@@ -41,28 +37,31 @@ fn hand_off(socket: &std::path::Path, options: &Options) -> bool {
         Ok(path) => path.and_then(|path| path.into_os_string().into_string().ok()),
         Err(_) => return false,
     };
-    let Ok(stream) = vyne_server::connect(socket) else {
-        return false;
-    };
-    let Ok(mut client) = Client::greet(stream, Attach::Control, Capabilities::default()) else {
-        return false;
-    };
-    let asked = Request::OpenWindow {
-        path,
-        session: options.session,
-    };
-    if client.send(asked).is_err() {
-        return false;
-    }
-    loop {
-        match client.receive(PATIENCE) {
-            Ok(ServerMessage::Message { .. }) => return true,
-            Ok(ServerMessage::Error { .. } | ServerMessage::Closed { .. })
-            | Err(ClientError::TimedOut | ClientError::Closed) => return false,
-            Ok(_) => {}
-            Err(_) => return false,
+    vyne_server::request_window(socket, path, options.session, WindowKind::Editor)
+}
+
+/// `vyne board`: asks the running window process for a Board window, or else becomes the
+/// window process with one.
+pub fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), String> {
+    self::socket(socket).and_then(|path| {
+        let kind = WindowKind::Board {
+            project: project.clone(),
+        };
+        if vyne_server::request_window(&path, None, None, kind) {
+            return Ok(());
         }
-    }
+        board_window(&path, project)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "board"))]
+fn board_window(socket: &std::path::Path, project: Option<String>) -> Result<(), String> {
+    crate::app::run_board(socket, project)
+}
+
+#[cfg(not(all(target_os = "macos", feature = "board")))]
+fn board_window(_: &std::path::Path, _: Option<String>) -> Result<(), String> {
+    Err("no Board window can be opened here: it needs macOS and the `board` feature".to_owned())
 }
 
 /// Runs `vyne` for the arguments after the program's name, which are not a subcommand

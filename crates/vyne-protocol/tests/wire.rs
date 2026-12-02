@@ -75,10 +75,14 @@ fn requests() -> Vec<Request> {
         Request::OpenWindow {
             path: Some("/é".to_owned()),
             session: Some(u64::MAX),
+            kind: WindowKind::Editor,
         },
         Request::OpenWindow {
             path: None,
             session: None,
+            kind: WindowKind::Board {
+                project: Some("é".to_owned()),
+            },
         },
     ]
 }
@@ -259,6 +263,7 @@ fn messages() -> Vec<ServerMessage> {
         ServerMessage::OpenWindow {
             path: Some("/é".into()),
             session: None,
+            kind: WindowKind::Board { project: None },
         },
         ServerMessage::Error {
             seq: Some(1),
@@ -838,10 +843,7 @@ fn a_surface_at_the_depth_cap_and_its_events_arrive_as_sent() {
         event: "activate".into(),
         value: Some(Value::Text("é".into())),
     };
-    assert_eq!(
-        decode::<Request>(&encode(&event).unwrap()).unwrap(),
-        event
-    );
+    assert_eq!(decode::<Request>(&encode(&event).unwrap()).unwrap(), event);
     let click = Request::Ui {
         window: 1,
         target: UiTarget::Segment { name: "é".into() },

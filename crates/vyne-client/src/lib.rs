@@ -25,5 +25,5 @@ pub use frame::{
     CandidateRow, Float, Frame, Input, Pane, Panes, Preview, PromptPanel, Space, StatusLine,
     TabLine, TextArea,
 };
-pub use frontend::{Clipboard, Event, Frontend, PASTE};
+pub use frontend::{Clipboard, Event, Frontend, PASTE, Window};
 pub use render::{Renderer, drive};

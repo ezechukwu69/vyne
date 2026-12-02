@@ -2334,19 +2334,24 @@ user (`vyne_server::socket::claim`, a `flock` released by a crash). `board-ipc` 
 own socket in the same private directory, so board crates need no Vyne types. The lock
 stays where it is, as paths of about 100 bytes are refused.
 
-- [ ] Subcommands `board`, `mcp`, `hook`, `engine --background`, `relay --remote` and
+- [x] Subcommands `board`, `mcp`, `hook`, `engine --background`, `relay --remote` and
       `integrations` parse, and say "not yet" until their milestone (S)
-- [ ] Crates `board-core` (types, no IO, no GPUI), `board-ipc` and `board-ui`, behind a
+- [x] Crates `board-core` (types, no IO, no GPUI), `board-ipc` and `board-ui`, behind a
       `board` cargo feature that is on by default; `board-ui` takes GPUI from the
       workspace's lock, never a pin of its own (M)
-- [ ] The engine is hosted in the server process; `board-ipc` socket and handshake (M)
-- [ ] `vyne board [--project ID]` asks the running window process for a Board window,
+- [x] The engine is hosted in the server process; `board-ipc` socket and handshake (M)
+- [x] `vyne board [--project ID]` asks the running window process for a Board window,
       starting one if none runs, then exits (M)
-- [ ] An empty Board window in `board-ui` (S)
-- [ ] The server stays up after the last window closes while agents are connected or
+- [x] An empty Board window in `board-ui` (S)
+- [x] The server stays up after the last window closes while agents are connected or
       "Keep syncing in background" is on, which it is by default (decided by the owner on 2026-12-02);
       the tray's Quit (M37) stops it (S)
-- [ ] Two-process tests: the lock, the handoff, and a lock left by a killed process (M)
+- [x] Two-process tests: the lock, the handoff, and a lock left by a killed process (M)
+
+Built on branch `claude/m33-board-skeleton` ([how it is wired](docs/board/wiring.md)). Not
+yet seen in a real window: the Board window was built, not drawn on screen. The server
+stays by default, and `vyne server --no-keep` turns that off; the setting itself waits for
+M37's Settings screen.
 
 **Done when:** `vyne board` opens one Board window whether or not Vyne was running, and a
 second `vyne board` does not start a second engine.

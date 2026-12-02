@@ -20,12 +20,18 @@ vyne-tui = { path = "../vyne-tui" }
 vyne-gui = { path = "../vyne-gui", optional = true }
 
 [features]
-default = ["gui"]
+default = ["gui", "board"]
 gui = ["dep:vyne-gui"]
+# Vyne Board: the engine in the server, and the Board window in the `gui` build. With
+# `--no-default-features` none of it is linked. See docs/board/wiring.md.
+board = ["vyne-server/board", "vyne-gui?/board"]
 # Draws the window to a PNG file: see `vyne --capture`.
 capture = ["gui", "vyne-gui/capture"]
 # Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
 ghostty = ["vyne-server/ghostty", "vyne-tui/ghostty", "vyne-gui?/ghostty"]
+
+[dev-dependencies]
+board-ipc = { path = "../board-ipc" }
 
 [lints]
 workspace = true

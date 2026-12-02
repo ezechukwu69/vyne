@@ -4,14 +4,14 @@
 mod api;
 mod dap;
 mod files;
+#[cfg(feature = "ghostty")]
+mod ghostty;
 mod history;
 mod launch;
 mod lsp;
 mod outbox;
 mod pool;
 mod processes;
-#[cfg(feature = "ghostty")]
-mod ghostty;
 mod terminals;
 pub use terminals::{HELPER as TERMINAL_HELPER, helper as terminal_helper};
 mod recovery;
@@ -24,7 +24,7 @@ mod workspaces;
 pub use api::describe;
 pub use files::{Cancel, DirectoryStamp, FileStore, LocalFiles, canonical};
 pub use history::{default_defaults_file, default_history_file};
-pub use launch::{TAKEN, connect_or_start, serve, write_starter_init};
+pub use launch::{TAKEN, connect_or_start, request_window, serve, write_starter_init};
 pub use lsp::{LocalSpawn, Process, Spawn};
 pub use recovery::{Recovery, default_recovery_directory};
 pub use server::{Connector, Options, Server};

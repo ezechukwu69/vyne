@@ -5,15 +5,25 @@ mod common;
 use std::time::Duration;
 
 use common::{TestClient, server, stream};
-use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage};
+use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, WindowKind};
 
 const WAIT: Duration = Duration::from_secs(5);
 
 fn ask(control: &mut TestClient, path: Option<&str>, session: Option<u64>) -> String {
+    ask_for(control, path, session, WindowKind::Editor)
+}
+
+fn ask_for(
+    control: &mut TestClient,
+    path: Option<&str>,
+    session: Option<u64>,
+    kind: WindowKind,
+) -> String {
     control.said.clear();
     control.send(Request::OpenWindow {
         path: path.map(str::to_owned),
         session,
+        kind,
     });
     control.until(|client| !client.said.is_empty());
     control.said[0].clone()
@@ -34,10 +44,34 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
         ..Capabilities::default()
     };
     let mut windows = Client::greet(stream(&server), Attach::New, declared).unwrap();
-    assert_eq!(ask(&mut control, Some("/tmp/f"), Some(7)), "window requested");
+    assert_eq!(
+        ask(&mut control, Some("/tmp/f"), Some(7)),
+        "window requested"
+    );
     loop {
-        if let ServerMessage::OpenWindow { path, session } = windows.receive(WAIT).unwrap() {
+        if let ServerMessage::OpenWindow {
+            path,
+            session,
+            kind,
+        } = windows.receive(WAIT).unwrap()
+        {
             assert_eq!((path.as_deref(), session), (Some("/tmp/f"), Some(7)));
+            assert_eq!(kind, WindowKind::Editor);
+            break;
+        }
+    }
+
+    // A Board window is asked for the same way.
+    let board = WindowKind::Board {
+        project: Some("p1".to_owned()),
+    };
+    assert_eq!(
+        ask_for(&mut control, None, None, board.clone()),
+        "window requested"
+    );
+    loop {
+        if let ServerMessage::OpenWindow { kind, .. } = windows.receive(WAIT).unwrap() {
+            assert_eq!(kind, board);
             break;
         }
     }

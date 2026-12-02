@@ -42,7 +42,11 @@ If a command takes too long, `key C-g` gives up on it.
 
 ## Coming back
 
-The server **quits as soon as its last client leaves**. Files keep what you saved; unsaved
+In a build with the `board` feature, which is on by default, the server **stays when its
+last client leaves**, because it hosts Vyne Board's engine, which keeps syncing agents
+("keep syncing in background", on by default). `vyne stop` stops it, and `vyne server
+--no-keep`, or `VYNE_NO_KEEP` set to anything, starts one that does what the rest of this page says. Without the feature, and
+with `--no-keep`, the server **quits as soon as its last client leaves**. Files keep what you saved; unsaved
 changes are kept as [recovery copies](editing.md#recovery), offered when you next open the
 file. Everything else goes with it: sessions, undo history and `*scratch*`.
 

@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vyne_core::data_directory;
+use vyne_protocol::{Attach, Capabilities, Client, Request, ServerMessage, WindowKind};
 use vyne_script::Packages;
 
 use crate::history::{default_defaults_file, default_history_file};
@@ -27,6 +28,9 @@ pub const TAKEN: u8 = 3;
 /// How long a server just started has to listen.
 const STARTING: Duration = Duration::from_secs(30);
 
+/// How long a running window process has to say it will open a window.
+const ASKING: Duration = Duration::from_secs(5);
+
 /// How often a server copies unsaved text, so that a crash loses no more than this.
 const COPIES: Duration = Duration::from_secs(5);
 
@@ -35,11 +39,13 @@ const COPIES: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(200);
 
 /// Serves everyone who connects to `socket`, until a client stops the server, or the
-/// last client leaves and the init file has not asked for the server to be kept.
+/// last client leaves and neither `keep` nor the init file asks for the server to be
+/// kept. With the `board` feature, the board's engine is hosted here, on a socket of its
+/// own beside this one, under the same lock.
 ///
 /// The error is of the kind `AddrInUse` only if another server has the socket; a
 /// program then exits with [`TAKEN`].
-pub fn serve(socket: &Path) -> io::Result<()> {
+pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     let claim = claim(socket)?;
     // Past this point no failure means that the socket is another server's.
     let other = |error: io::Error| io::Error::other(error.to_string());
@@ -61,7 +67,7 @@ pub fn serve(socket: &Path) -> io::Result<()> {
         init: init_file().filter(|_| !safe_start()),
         packages: packages(),
         home: directory("HOME"),
-        quit_when_alone: true,
+        quit_when_alone: !keep,
         // So that whoever comes next starts a server instead of finding this one.
         leaving: Some(Box::new({
             let socket = socket.to_owned();
@@ -85,10 +91,49 @@ pub fn serve(socket: &Path) -> io::Result<()> {
         ),
     });
     let listening = claim.listen(server.connector()).map_err(other)?;
+    // With the lock held, a board socket left here belongs to no running engine.
+    #[cfg(feature = "board")]
+    let _engine = board_ipc::listen(&board_ipc::socket_beside(socket)).map_err(other)?;
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);
     drop(listening);
     stopped
+}
+
+/// Asks the window process connected to the server at `socket`, if there is one, to open
+/// a window, and returns whether it will. Any other answer, or none, means there is no
+/// window process to ask.
+pub fn request_window(
+    socket: &Path,
+    path: Option<String>,
+    session: Option<u64>,
+    kind: WindowKind,
+) -> bool {
+    let Ok(stream) = connect(socket) else {
+        return false;
+    };
+    let Ok(mut client) = Client::greet(stream, Attach::Control, Capabilities::default()) else {
+        return false;
+    };
+    if client
+        .send(Request::OpenWindow {
+            path,
+            session,
+            kind,
+        })
+        .is_err()
+    {
+        return false;
+    }
+    loop {
+        match client.receive(ASKING) {
+            Ok(ServerMessage::Message { .. }) => return true,
+            Ok(ServerMessage::Error { .. } | ServerMessage::Closed { .. }) | Err(_) => {
+                return false;
+            }
+            Ok(_) => {}
+        }
+    }
 }
 
 /// The directory a variable names. A relative path would depend on where the server
