@@ -23,6 +23,8 @@ image = { version = "0.25", optional = true, default-features = false, features 
 [features]
 # Draws the window to a PNG file, which GPUI offers only to tests.
 capture = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
+# Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
+ghostty = ["vyne-server/ghostty"]
 
 [lints]
 workspace = true

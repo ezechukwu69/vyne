@@ -25,7 +25,7 @@ use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
-use vyne_core::terminal::{Basic, Emulator, PortWatcher, Screen, encode_key, encode_paste};
+use vyne_core::terminal::{Emulator, PortWatcher, Screen, encode_key, encode_paste};
 use vyne_core::{BufferId, Event, ProcessEnd, TerminalJob};
 
 /// The word that makes a binary the helper that starts a terminal's program.
@@ -44,8 +44,21 @@ pub(crate) type Notify = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// What a terminal's thread and the server both hold.
 struct Shared {
-    emulator: Box<dyn Emulator>,
-    ports: PortWatcher,
+    /// The screen as the emulator, which its thread owns, last left it, without its
+    /// scrollback, and how many rows of that there are.
+    screen: Screen,
+    history: usize,
+    /// A size the emulator is yet to be made.
+    resize: Option<(usize, usize)>,
+}
+
+/// The emulator a terminal uses: Ghostty's where built with it, else the built-in one.
+fn emulator(cols: usize, rows: usize) -> Box<dyn Emulator> {
+    #[cfg(feature = "ghostty")]
+    if let Ok(ghostty) = crate::ghostty::Ghostty::new(cols, rows) {
+        return Box::new(ghostty);
+    }
+    Box::new(vyne_core::terminal::Basic::new(cols, rows))
 }
 
 pub(crate) struct Terminal {
@@ -62,6 +75,7 @@ pub(crate) struct Terminal {
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub screen: Screen,
+    pub history: usize,
 }
 
 pub(crate) struct Terminals {
@@ -110,14 +124,14 @@ impl Terminals {
             }
             TerminalJob::Key { buffer, key } => {
                 let terminal = self.running.get(&buffer)?;
-                let modes = locked(&terminal.shared).emulator.screen().modes;
+                let modes = locked(&terminal.shared).screen.modes;
                 let bytes = encode_key(key, &modes)?;
                 terminal.send(bytes);
                 None
             }
             TerminalJob::Paste { buffer, text } => {
                 let terminal = self.running.get(&buffer)?;
-                let modes = locked(&terminal.shared).emulator.screen().modes;
+                let modes = locked(&terminal.shared).screen.modes;
                 terminal.send(encode_paste(&text, &modes));
                 None
             }
@@ -131,8 +145,8 @@ impl Terminals {
                 };
                 // A program learns of the new size by the signal this causes.
                 let _ = tcsetwinsize(&terminal.master, size);
-                let mut shared = locked(&terminal.shared);
-                shared.emulator.screen_mut().resize(cols.into(), rows.into());
+                // The emulator's thread makes it, before it reads more.
+                locked(&terminal.shared).resize = Some((cols.into(), rows.into()));
                 None
             }
             TerminalJob::Signal { buffer, name } => {
@@ -168,8 +182,8 @@ impl Terminals {
     pub(crate) fn snapshot(&self, buffer: BufferId) -> Option<Snapshot> {
         let terminal = self.running.get(&buffer)?;
         terminal.told.store(false, Ordering::Release);
-        let screen = locked(&terminal.shared).emulator.screen().clone();
-        Some(Snapshot { screen })
+        let shared = locked(&terminal.shared);
+        Some(Snapshot { screen: shared.screen.clone(), history: shared.history })
     }
 }
 
@@ -278,8 +292,9 @@ fn start(
         .spawn()?;
     let group = Pid::from_child(&child);
     let shared = Arc::new(Mutex::new(Shared {
-        emulator: Box::new(Basic::new(cols.into(), rows.into())),
-        ports: PortWatcher::default(),
+        screen: Screen::new(cols.into(), rows.into()),
+        history: 0,
+        resize: None,
     }));
     let told = Arc::new(AtomicBool::new(false));
     let over = Arc::new(AtomicBool::new(false));
@@ -303,7 +318,7 @@ fn start(
     thread::Builder::new()
         .name("vyne-terminal-read".to_owned())
         .spawn(move || {
-            read_from(reader, &theirs, &told_by, &notify, buffer, &for_replies);
+            read_from(reader, (cols, rows), &theirs, &told_by, &notify, buffer, &for_replies);
             let end = wait_for(&mut child);
             over_by.store(true, Ordering::Release);
             notify(Event::ProcessEnded { buffer, process, end });
@@ -318,39 +333,67 @@ fn start(
     })
 }
 
-/// Feeds what the program prints to the screen until it hangs up.
+/// Feeds what the program prints to the screen until it hangs up. The emulator is made
+/// and kept here, as some cannot move between threads; the screen it leaves is what the
+/// rest of the server reads.
 fn read_from(
     mut reader: File,
+    (cols, rows): (u16, u16),
     shared: &Mutex<Shared>,
     told: &AtomicBool,
     notify: &Notify,
     buffer: BufferId,
     replies: &SyncSender<Vec<u8>>,
 ) {
+    let mut emulator = emulator(cols.into(), rows.into());
+    let mut ports = PortWatcher::default();
     let mut part = vec![0; READ];
     loop {
+        // Not blocked for good, so that a size asked for is made while it is quiet.
+        let ready = rustix::event::poll(
+            &mut [rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN)],
+            Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 50_000_000 }),
+        );
+        let pending = locked(shared).resize.take();
+        if let Some((cols, rows)) = pending {
+            emulator.resize(cols, rows);
+            publish(shared, &*emulator);
+            notify_once(told, notify, buffer);
+        }
+        if matches!(ready, Ok(0)) {
+            continue;
+        }
         let length = match reader.read(&mut part) {
             Ok(0) | Err(_) => break,
             Ok(length) => length,
         };
         let mut reply = Vec::new();
-        let ports = {
-            let mut shared = locked(shared);
-            shared.emulator.feed(&part[..length], &mut reply);
-            shared.ports.see(&String::from_utf8_lossy(&part[..length]))
-        };
+        emulator.feed(&part[..length], &mut reply);
+        let found = ports.see(&String::from_utf8_lossy(&part[..length]));
+        publish(shared, &*emulator);
         if !reply.is_empty() {
             let _ = replies.try_send(reply);
         }
-        for port in ports {
+        for port in found {
             notify(Event::TerminalPort { buffer, port });
         }
-        if !told.swap(true, Ordering::AcqRel) {
-            notify(Event::TerminalChanged { buffer });
-        }
+        notify_once(told, notify, buffer);
         // Reading no faster than the screen can be shown keeps what the editor does
         // with it small, and a program that floods waits at its full terminal.
         thread::sleep(PAUSE);
+    }
+}
+
+fn publish(shared: &Mutex<Shared>, emulator: &dyn Emulator) {
+    let screen = emulator.screen();
+    let mut shared = locked(shared);
+    shared.history = screen.scrollback_len();
+    shared.screen = screen.without_history();
+}
+
+fn notify_once(told: &AtomicBool, notify: &Notify, buffer: BufferId) {
+    if !told.swap(true, Ordering::AcqRel) {
+        notify(Event::TerminalChanged { buffer });
     }
 }
 
@@ -379,7 +422,7 @@ fn packed(colour: vyne_core::terminal::Colour) -> u32 {
 
 /// A screen as the wire has it: runs of cells drawn alike, without the blanks at the
 /// ends of rows that have no colour.
-pub(crate) fn wire(screen: &Screen, ended: Option<String>) -> vyne_protocol::TermScreen {
+pub(crate) fn wire(screen: &Screen, history: usize, ended: Option<String>) -> vyne_protocol::TermScreen {
     use vyne_core::terminal::{Cell, CursorShape, MouseMode};
     let mut runs: Vec<vyne_protocol::TermRun> = Vec::new();
     for row in 0..screen.rows {
@@ -390,13 +433,17 @@ pub(crate) fn wire(screen: &Screen, ended: Option<String>) -> vyne_protocol::Ter
         for (col, cell) in cells[..end].iter().enumerate() {
             let (fg, bg) = (packed(cell.fg), packed(cell.bg));
             match &mut current {
-                Some(run) if (run.fg, run.bg, run.attrs) == (fg, bg, cell.attrs) => run.text.push(cell.ch),
+                Some(run) if (run.fg, run.bg, run.attrs) == (fg, bg, cell.attrs) => {
+                    if cell.ch != '\0' {
+                        run.text.push(cell.ch);
+                    }
+                }
                 _ => {
                     runs.extend(current.take());
                     current = Some(vyne_protocol::TermRun {
                         row: row as u16,
                         col: col as u16,
-                        text: cell.ch.to_string(),
+                        text: if cell.ch == '\0' { String::new() } else { cell.ch.to_string() },
                         fg,
                         bg,
                         attrs: cell.attrs,
@@ -426,7 +473,7 @@ pub(crate) fn wire(screen: &Screen, ended: Option<String>) -> vyne_protocol::Ter
             MouseMode::Drags => 2,
             MouseMode::Motion => 3,
         },
-        history: screen.scrollback_len() as u32,
+        history: history as u32,
         ended,
     }
 }
@@ -452,7 +499,7 @@ impl Terminals {
             let buffer = BufferId(window.buffer);
             if let Some(snapshot) = self.snapshot(buffer) {
                 let ended = editor.terminal_ended(buffer);
-                window.terminal = Some(Box::new(wire(&snapshot.screen, ended)));
+                window.terminal = Some(Box::new(wire(&snapshot.screen, snapshot.history, ended)));
             }
         });
     }

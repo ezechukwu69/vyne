@@ -1,7 +1,8 @@
 # 0030: The embedded terminal: Vyne owns the process, an emulator behind one trait owns the screen
 
-Date: 2026-12-01. Status: **proposed. The owner approved the spike on 2026-12-02; the spike
-passed (below). The library is not yet wired into Vyne.**
+Date: 2026-12-01. Status: **accepted for an optional feature (2026-12-02). The owner approved the spike and
+chose the Ghostty emulator; it is built behind the cargo feature `ghostty`, off by default;
+the built-in emulator remains the default.**
 
 ## Context
 
@@ -39,7 +40,7 @@ the workspace forbids `unsafe` outside crates that opt in (decision 0019 did so 
    browser / not at all" in a prompt that takes none of the keys being typed into the
    terminal (it has its own focus; the terminal keeps its input while it is shown).
 
-## Approval needed from the owner: building `libghostty-vt`
+## Approval needed from the owner: building `libghostty-vt` (as asked on 2026-12-01; the Toolchain, Library and Recommendation rows are corrected under "Spike result")
 
 Nothing below has been added, installed or fetched.
 
@@ -69,25 +70,37 @@ Nothing below has been added, installed or fetched.
 target directory with the network denied (`sandbox-exec ... (deny network*)`) passed, in
 9 min 12 s** while other builds ran. Linux was not tried.
 
-What it took:
+**Correction, same day, from building the real feature:** the spike above built Ghostty
+`vt-1.0.2` (573c4a2) with Zig 0.17. That library is *not* the one the crate was written
+for: `libghostty-vt-sys` 0.2.2 pins Ghostty `a887df42c56f` in its `build.rs`, which needs
+**Zig 0.15.2**, and the safe wrapper calls functions the `vt-1.0.2` library lacks (it
+returned `InvalidValue` for the reply callback, failed to link `Terminal::mode`, and
+crashed with `SIGBUS` reading cells). The working pairing is the pinned commit with Zig
+0.15.2 (mise has it). On macOS 26 Zig 0.15 cannot read the system SDK (every libSystem
+symbol is "undefined"); an older SDK from the Command Line Tools (15.x) fixes it, given
+to Zig through an `xcrun` shim that `scripts/ghostty.sh prepare` writes. `PATH` must still
+put `/usr/bin` first (Homebrew's GNU `libtool` fails with `unrecognised option '-static'`).
+Cargo does not rerun the library's build when the source directory changes: after
+changing it, `cargo clean -p libghostty-vt-sys -p libghostty-vt`.
 
-- Zig 0.17.1 installed with `mise install zig@0.17.1` (0.15 and 0.16 are not enough:
-  Ghostty's `minimum_zig_version` is 0.17.0).
-- Ghostty's source: `git fetch --depth 1` of the pinned commit into
-  `~/.cache/vyne-ghostty/src` (144 MB, not vendored), used with `GHOSTTY_SOURCE_DIR`.
-- Its Zig packages are lazy and few: only five were fetched (about 6 MB in all, from
-  `deps.files.ghostty.org`, hash-checked by Zig). They sit in the Zig global cache
-  (`ZIG_GLOBAL_CACHE_DIR=~/.cache/vyne-ghostty/zigcache`); with that cache and the
-  source directory present, nothing is fetched. The crate's own offline switch,
-  `GHOSTTY_ZIG_SYSTEM_DIR`, does not work with this Zig (`zig build` rejects the
-  `--global-cache-dir` the build script passes), so use the cache route.
-- **`PATH` must put `/usr/bin` first**: Homebrew's GNU `libtool` shadows Apple's and
-  fails with `unrecognised option '-static'`.
-- Safe wrapper: `libghostty_vt::Terminal::new(Options { cols, rows, max_scrollback })`,
-  `vt_write`, `RenderState` for reading cells. No `unsafe` in Vyne's code.
+## What was built (2026-12-02)
 
-Open before it goes in the workspace: pinning the source and the five package hashes
-in the repository (a script that prepares the two directories, rather than vendoring
-144 MB); a Cargo feature `ghostty` on `vyne-server` so builds without Zig still work with
-the built-in emulator; the `Emulator` implementation that copies Ghostty's render state
-into `Screen`; Linux and CI.
+- `vyne-server` has the optional feature `ghostty` (also on `vyne-cli`, `vyne-tui`,
+  `vyne-gui`), pulling `libghostty-vt` `=0.2.2` only when asked for. Builds without it need
+  no Zig and are unchanged.
+- `crates/vyne-server/src/ghostty.rs` implements `Emulator`: after each write it copies the
+  library's render state (cells, colours, attributes, cursor, title, scrollback count)
+  into Vyne's `Screen`. The modes a program sets and its two queries (cursor position,
+  device attributes) are read from its output by a small scanner of Vyne's own, and the
+  answers are Vyne's fixed forms, the same as the built-in emulator's. The library's types cannot change threads, so the emulator is
+  made and used on the terminal's reader thread, which publishes a copy of the screen.
+- `scripts/ghostty.sh prepare` fetches the pinned Ghostty source and, by one build with
+  the network, the Zig packages into `~/.cache/vyne-ghostty`; `eval "$(scripts/ghostty.sh env)"`
+  sets `GHOSTTY_SOURCE_DIR`, `ZIG_GLOBAL_CACHE_DIR` and the `PATH` (shim, `/usr/bin`).
+  Zig 0.15.x must be the `zig` found first.
+
+Still open: Linux and CI; the offline rebuild was proved for the `vt-1.0.2` pairing above and
+not repeated for the pinned commit (its Zig packages were fetched while building); the library's own replies are not yet limited to the fixed forms
+the built-in emulator uses (its answers to queries echo no program-chosen text, but this
+has not been audited); wide characters are marked (tail cells are NUL) but not drawn
+specially.

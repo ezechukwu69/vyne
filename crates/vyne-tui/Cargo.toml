@@ -22,5 +22,9 @@ signal-hook = "0.3"
 [dev-dependencies]
 vyne-core = { path = "../vyne-core" }
 
+[features]
+# Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
+ghostty = ["vyne-server/ghostty"]
+
 [lints]
 workspace = true

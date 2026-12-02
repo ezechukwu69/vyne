@@ -32,6 +32,7 @@ pub mod attr {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
+    /// What is in it. NUL for the tail of a wide character, which draws nothing.
     pub ch: char,
     pub fg: Colour,
     pub bg: Colour,
@@ -104,6 +105,8 @@ pub struct Screen {
     /// Changes whenever anything a client draws does.
     pub revision: u64,
     saved_main: Option<(Vec<Vec<Cell>>, usize, usize)>,
+    /// The scrollback an emulator that holds it itself has, if it says.
+    history_rows: Option<usize>,
 }
 
 impl Screen {
@@ -124,6 +127,7 @@ impl Screen {
             modes: Modes::default(),
             revision: 0,
             saved_main: None,
+            history_rows: None,
         }
     }
 
@@ -135,7 +139,35 @@ impl Screen {
 
     #[must_use]
     pub fn scrollback_len(&self) -> usize {
-        self.scrollback.len()
+        self.history_rows.unwrap_or(self.scrollback.len())
+    }
+
+    /// Replaces the rows on show, which an emulator that keeps its own state has read.
+    pub fn set_grid(&mut self, grid: Vec<Vec<Cell>>) {
+        self.grid = grid;
+    }
+
+    /// Says how many rows of scrollback the emulator has, for one that keeps them.
+    pub fn set_history(&mut self, rows: usize) {
+        self.history_rows = Some(rows);
+    }
+
+    /// Takes a size an emulator has made itself, without moving rows to the scrollback.
+    pub fn set_size(&mut self, cols: usize, rows: usize) {
+        (self.cols, self.rows) = (cols, rows);
+        self.cursor_col = self.cursor_col.min(cols.saturating_sub(1));
+        self.cursor_row = self.cursor_row.min(rows.saturating_sub(1));
+    }
+
+    /// A copy of what is on show: the rows and the cursor, without the scrollback, which
+    /// is large and which a view does not carry.
+    #[must_use]
+    pub fn without_history(&self) -> Self {
+        Self {
+            scrollback: VecDeque::new(),
+            saved_main: None,
+            ..self.clone()
+        }
     }
 
     /// A row of the scrollback, the oldest being 0.
@@ -147,7 +179,7 @@ impl Screen {
     /// A row's text with the blanks at its end taken off.
     #[must_use]
     pub fn text_of(cells: &[Cell]) -> String {
-        let text: String = cells.iter().map(|cell| cell.ch).collect();
+        let text: String = cells.iter().filter(|cell| cell.ch != '\0').map(|cell| cell.ch).collect();
         text.trim_end().to_owned()
     }
 
@@ -248,10 +280,11 @@ pub fn clean_title(raw: &str) -> String {
 
 /// Turns a program's bytes into changes to a screen. Anything the program is to be
 /// answered goes into `reply`, and only answers of a fixed form are ever put there.
-pub trait Emulator: Send {
+pub trait Emulator {
     fn feed(&mut self, bytes: &[u8], reply: &mut Vec<u8>);
     fn screen(&self) -> &Screen;
-    fn screen_mut(&mut self) -> &mut Screen;
+    /// Makes the screen this size, keeping what fits.
+    fn resize(&mut self, cols: usize, rows: usize);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -588,8 +621,8 @@ impl Emulator for Basic {
         &self.screen
     }
 
-    fn screen_mut(&mut self) -> &mut Screen {
-        &mut self.screen
+    fn resize(&mut self, cols: usize, rows: usize) {
+        self.screen.resize(cols, rows);
     }
 }
 
@@ -740,7 +773,7 @@ mod tests {
     #[test]
     fn resize_keeps_the_last_rows() {
         let (mut emulator, _) = run(b"a\r\nb\r\nc");
-        emulator.screen_mut().resize(10, 2);
+        emulator.resize(10, 2);
         assert_eq!(emulator.screen().text(), ["b", "c"]);
         assert_eq!(emulator.screen().scrollback_len(), 1);
     }

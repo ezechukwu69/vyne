@@ -1,6 +1,6 @@
 # Embedded terminal
 
-Status: built as far as the emulator library allows; see
+Status: built; the full emulator is the optional `ghostty` feature; see
 [decision 0030](../decisions/0030-embedded-terminal.md) and the
 [design](../design/terminal.md). A shell or other program runs on a pseudoterminal and
 its screen is shown in a window.
@@ -25,6 +25,7 @@ when it ends, as for `start-process!`.
 |---|---|
 | Screen model, built-in emulator, key encoding, bracketed paste, port finder | `vyne-core/src/terminal.rs` |
 | Terminal as a process of a buffer; keys, sizes, ports | `vyne-core/src/editor/processes.rs` |
+| Ghostty emulator (feature `ghostty`) | `vyne-server/src/ghostty.rs`, `scripts/ghostty.sh` |
 | Pseudoterminal, threads, snapshots, the wire form | `vyne-server/src/terminals.rs` |
 | Helper that starts the program (`vyne __pty-exec`) | `vyne_server::terminal_helper`, called first in every binary's `main` |
 | Wire | `TextWindow::terminal` (`TermScreen`, `TermRun`), sent to clients that declare `terminal` |
@@ -41,9 +42,10 @@ from output. Pasted text has the end of a bracketed paste removed from it.
 
 ## Limits
 
-- Every character takes one cell: wide and combining characters are not yet right.
-- The built-in emulator keeps no scrolling regions and no Kitty keyboard protocol; full
-  screen programs need `libghostty-vt` (awaiting approval).
+- The built-in emulator keeps no scrolling regions and no Kitty keyboard protocol and puts
+  every character in one cell; full screen programs need the Ghostty emulator:
+  `eval "$(scripts/ghostty.sh env)"` after `scripts/ghostty.sh prepare` (once, needs Zig
+  0.15.2 and the network), then `cargo build --features ghostty`.
 - Scrollback is kept on the server and its length is on the wire, but it is not yet
   shown: copy mode is to show it as a read-only buffer.
 - Output is read at most every 16 ms and a program that prints faster waits at its full
