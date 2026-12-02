@@ -366,4 +366,7 @@ fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers(
     s.run("RET");
     let page = s.editor.surfaces().by_name("*browser*").expect("the answer opens the page");
     assert_eq!(page.tree.attributes.get("url"), Some(&UiData::Text("https://b.test/two".into())));
+    // Switching buffers from a page (a surface has no buffer id) works.
+    s.run("C-x b");
+    assert!(s.editor.session(A).unwrap().prompt().is_some(), "C-x b from a page asks");
 }
