@@ -5,13 +5,28 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The Board window. It takes nothing from Vyne's editor crates: it talks to the engine
+# only through `board-ipc`, and the engine's `board-sync` is the only thing that changes
+# state. `board-integrations` is read and written for the Agents screen, as
+# `vyne integrations` does.
 [dependencies]
 board-core = { path = "../board-core" }
+board-integrations = { path = "../board-integrations" }
+board-ipc = { path = "../board-ipc" }
+serde = "1.0.228"
+serde_json = "1.0.150"
 
 # The same GPUI as vyne-gui's, from the workspace's lock: never a pin of its own
 # (docs/decisions/0002-gpui.md). macOS only for now, as the window is.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
+# Desktop notifications for Needs You. It reports a click, which opens the card's link.
+mac-notification-sys = "0.6"
+
+# Tests run a real engine in memory; the window itself never links it.
+[dev-dependencies]
+board-store = { path = "../board-store" }
+board-sync = { path = "../board-sync" }
 
 [lints]
 workspace = true

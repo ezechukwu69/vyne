@@ -44,6 +44,10 @@ const FILE: usize = 512;
 const MOST: usize = 50;
 /// The settings that may be changed, and no others.
 const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
+/// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
+/// Settings; the endpoint is started with it by whoever launches `vyne mcp`.
+pub const HTTP_PORT: &str = "http_port";
+pub const DEFAULT_HTTP_PORT: u16 = 7637;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -197,6 +201,23 @@ pub enum Command {
     Answer { card_id: CardId, answer: String },
     #[serde(rename = "board.retry")]
     Retry { card_id: CardId },
+    /// The user stops a card; it fails, and may be retried.
+    #[serde(rename = "board.cancel")]
+    Cancel { card_id: CardId },
+    /// What happened after event `after`, for a window that keeps its view live: it asks
+    /// again, and refetches when `seq` moved.
+    #[serde(rename = "board.changes")]
+    Changes {
+        #[serde(default)]
+        after: i64,
+    },
+    /// A project's active knowledge: the best matches of `query`, or the latest entries.
+    #[serde(rename = "board.knowledge")]
+    Knowledge {
+        project: String,
+        query: Option<String>,
+        limit: Option<usize>,
+    },
     #[serde(rename = "board.cards")]
     Cards { project: Option<String> },
     #[serde(rename = "board.card")]
@@ -233,6 +254,9 @@ impl Command {
                 | Command::Assign { .. }
                 | Command::Answer { .. }
                 | Command::Retry { .. }
+                | Command::Cancel { .. }
+                | Command::Changes { .. }
+                | Command::Knowledge { .. }
                 | Command::Cards { .. }
                 | Command::CardDetail { .. }
                 | Command::Sessions {}
@@ -1034,6 +1058,33 @@ impl Context<'_> {
                 self.save(tx, &card, "card.retried", None)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
+            Command::Cancel { card_id } => {
+                let mut card = self.card(tx, card_id)?;
+                card.cancel(self.now)?;
+                tx.withdraw_questions(card.id)?;
+                self.save(tx, &card, "card.cancelled", None)?;
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::Changes { after } => {
+                let events = tx.read().events(after, 500)?;
+                let seq = events.last().map_or(after, |event| event.0);
+                let kinds: Vec<&str> = events.iter().map(|event| event.2.as_str()).collect();
+                Ok(json!({ "seq": seq, "more": events.len() == 500, "kinds": kinds }))
+            }
+            Command::Knowledge {
+                project,
+                query,
+                limit,
+            } => {
+                let project = ProjectId(project);
+                let limit = limit.unwrap_or(50).min(200);
+                let read = tx.read();
+                let entries = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                    Some(text) => read.search_knowledge(&project, text, limit)?,
+                    None => read.recent_knowledge(&project, limit)?,
+                };
+                Ok(json!({ "knowledge": entries }))
+            }
             Command::Cards { project } => {
                 let project = project.map(ProjectId);
                 Ok(json!({ "cards": tx.read().cards(project.as_ref())? }))
@@ -1067,10 +1118,19 @@ impl Context<'_> {
                     let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
                     settings.insert((*key).to_owned(), Value::String(value));
                 }
+                let port = read.setting(HTTP_PORT)?;
+                settings.insert(
+                    HTTP_PORT.to_owned(),
+                    Value::String(port.unwrap_or_else(|| DEFAULT_HTTP_PORT.to_string())),
+                );
                 Ok(Value::Object(settings))
             }
             Command::SetSetting { key, value } => {
-                if !SETTINGS.contains(&key.as_str()) || !matches!(value.as_str(), "true" | "false")
+                let port =
+                    key == HTTP_PORT && value.parse::<u16>().is_ok_and(|port| port >= 1024);
+                if !port
+                    && (!SETTINGS.contains(&key.as_str())
+                        || !matches!(value.as_str(), "true" | "false"))
                 {
                     return Err(Error::refused(format!(
                         "settings are {SETTINGS:?}, each true or false"

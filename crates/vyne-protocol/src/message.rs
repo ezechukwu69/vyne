@@ -185,8 +185,13 @@ pub enum WindowKind {
     /// The editor, which `path` and `session` are for.
     #[default]
     Editor,
-    /// Vyne Board, on a project if one is named. Neither `path` nor `session` apply.
-    Board { project: Option<String> },
+    /// Vyne Board, on a project if one is named, and on one of its cards (as
+    /// `vyne://board/<project>/<card>` says). Neither `path` nor `session` apply.
+    Board {
+        project: Option<String>,
+        #[serde(default)]
+        card: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

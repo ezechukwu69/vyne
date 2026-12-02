@@ -1,0 +1,280 @@
+//! The window's side of the engine's socket: what is asked and what comes back. The
+//! window only asks (`board.` commands and reads); whatever changes is changed by
+//! `board-sync` in the engine.
+//!
+//! It keeps no connection: each batch of questions connects, which costs a handshake on
+//! a local socket and means an engine that restarted is found again at the next poll.
+
+use std::path::{Path, PathBuf};
+
+use board_core::CardId;
+use board_integrations::{Adapter, Scope, claude_code::ClaudeCode, others};
+use board_ipc::Client;
+use serde_json::{Value, json};
+
+use crate::model::{Detail, Snapshot, parse_knowledge};
+use board_core::Knowledge;
+
+/// Where the engine listens.
+#[derive(Clone, Debug)]
+pub struct Link(pub PathBuf);
+
+impl Link {
+    pub fn client(&self) -> Result<Client, String> {
+        Client::connect(&self.0).map_err(|error| match error {
+            board_ipc::Error::Io(_) => format!(
+                "the engine is not running at {}: start it with `vyne server`",
+                self.0.display()
+            ),
+            other => other.to_string(),
+        })
+    }
+
+    pub fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        self.client()?.call(tool, args).map_err(|e| e.to_string())
+    }
+}
+
+/// What one poll found.
+#[derive(Debug, Default)]
+pub struct Polled {
+    /// The last event the poll saw: the next poll asks after it.
+    pub seq: i64,
+    pub snapshot: Option<Snapshot>,
+    pub detail: Option<(CardId, Detail)>,
+    pub needs_you: u32,
+}
+
+/// Asks what changed since event `after`, and fetches the board again if something did,
+/// or every `refresh`th poll (the sessions' ages move without any event).
+pub fn poll(link: &Link, after: i64, first: bool, refresh: bool, card: Option<CardId>) -> Result<Polled, String> {
+    let mut client = link.client()?;
+    let call = |client: &mut Client, tool: &str, args: Value| {
+        client.call(tool, args).map_err(|e| e.to_string())
+    };
+    let seq = call(&mut client, "board.changes", json!({ "after": after }))?["seq"]
+        .as_i64()
+        .unwrap_or(after);
+    let status = client.status().map_err(|e| e.to_string())?;
+    let all = first || refresh || seq != after;
+    let mut polled = Polled {
+        seq,
+        needs_you: status.needs_you,
+        ..Polled::default()
+    };
+    if all {
+        let cards = call(&mut client, "board.cards", json!({}))?;
+        let sessions = call(&mut client, "board.sessions", json!({}))?;
+        let projects = call(&mut client, "board.projects", json!({}))?;
+        let remotes = call(&mut client, "board.remotes", json!({}))?;
+        let settings = call(&mut client, "board.settings", json!({}))?;
+        let mut snapshot = Snapshot::parse(&cards, &sessions, &projects, &remotes, &settings)?;
+        snapshot.paused = status.paused;
+        polled.snapshot = Some(snapshot);
+        if let Some(id) = card {
+            polled.detail = detail(&mut client, id).ok().map(|d| (id, d));
+        }
+    }
+    Ok(polled)
+}
+
+pub fn detail(client: &mut Client, card: CardId) -> Result<Detail, String> {
+    let said = client
+        .call("board.card", json!({ "card_id": card }))
+        .map_err(|e| e.to_string())?;
+    Detail::parse(&said)
+}
+
+pub fn card_detail(link: &Link, card: CardId) -> Result<Detail, String> {
+    detail(&mut link.client()?, card)
+}
+
+pub fn knowledge(link: &Link, project: &str, query: &str) -> Result<Vec<Knowledge>, String> {
+    let said = link.call(
+        "board.knowledge",
+        json!({ "project": project, "query": query, "limit": 100 }),
+    )?;
+    parse_knowledge(&said)
+}
+
+/// A tool of the agents that the board may be detected with, as the Agents screen shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentRow {
+    pub slug: &'static str,
+    pub name: &'static str,
+    /// What was found on this machine, in words; empty if nothing.
+    pub found: Vec<String>,
+    pub installed: String,
+}
+
+/// Every adapter, for a home, a project and a `vyne`.
+pub fn adapters(home: &Path, project: &Path, vyne: &Path) -> Vec<(&'static str, Box<dyn Adapter>)> {
+    let mut all: Vec<(&'static str, Box<dyn Adapter>)> = vec![(
+        "claude-code",
+        Box::new(ClaudeCode {
+            home: home.to_owned(),
+            project: project.to_owned(),
+            vyne: vyne.to_owned(),
+        }),
+    )];
+    for tool in others::all(home, project, vyne) {
+        all.push((tool.kind.slug(), Box::new(tool)));
+    }
+    all
+}
+
+pub fn agent_rows(adapters: &[(&'static str, Box<dyn Adapter>)]) -> Vec<AgentRow> {
+    adapters
+        .iter()
+        .map(|(slug, adapter)| AgentRow {
+            slug,
+            name: adapter.name(),
+            found: adapter.detect().found,
+            installed: match adapter.status(Scope::User) {
+                Ok(board_integrations::Status::Installed) => "connected".to_owned(),
+                Ok(board_integrations::Status::NotInstalled) => "not connected".to_owned(),
+                Ok(board_integrations::Status::Stale(why)) => {
+                    format!("needs repair: {}", why.join(", "))
+                }
+                Err(error) => format!("unreadable: {error}"),
+            },
+        })
+        .collect()
+}
+
+/// The diff that connecting (or disconnecting) `slug` would write, without writing it.
+pub fn diff(
+    adapters: &[(&'static str, Box<dyn Adapter>)],
+    slug: &str,
+    install: bool,
+) -> Result<String, String> {
+    let (_, adapter) = adapters
+        .iter()
+        .find(|(have, _)| *have == slug)
+        .ok_or_else(|| format!("no agent {slug}"))?;
+    let changes = adapter
+        .config_diff(Scope::User, install)
+        .map_err(|e| e.to_string())?;
+    let text: String = changes
+        .iter()
+        .filter(|change| !change.is_noop())
+        .map(board_integrations::Change::diff)
+        .collect();
+    Ok(text)
+}
+
+/// Writes what `diff` showed.
+pub fn apply(
+    adapters: &[(&'static str, Box<dyn Adapter>)],
+    slug: &str,
+    install: bool,
+) -> Result<(), String> {
+    let (_, adapter) = adapters
+        .iter()
+        .find(|(have, _)| *have == slug)
+        .ok_or_else(|| format!("no agent {slug}"))?;
+    let result = if install {
+        adapter.install(Scope::User)
+    } else {
+        adapter.uninstall(Scope::User)
+    };
+    result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Runs this `vyne` with `args` and returns what it said: how the window repairs the
+/// launcher entries and rotates the HTTP token, which are subcommands of the one binary.
+pub fn run_vyne(args: &[&str]) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let out = std::process::Command::new(exe)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if out.status.success() {
+        Ok(said)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use board_core::ProjectInfo;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_poll_sees_new_cards_and_asks_only_after_what_it_has_seen() {
+        let dir = std::env::temp_dir().join(format!("board-ui-poll-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("b.sock");
+        let engine = board_sync::Engine::new(
+            board_store::Store::in_memory().unwrap(),
+            Some(Arc::new(Registry)),
+            Arc::new(|| 1_000),
+            board_sync::Timing::default(),
+        );
+        let _listening = board_ipc::listen_with(&socket, Arc::new(engine)).unwrap();
+        let link = Link(socket);
+        let first = poll(&link, 0, true, false, None).unwrap();
+        assert!(first.snapshot.as_ref().unwrap().cards.is_empty());
+        assert_eq!(first.snapshot.unwrap().projects.len(), 1);
+        // Nothing changed: nothing is fetched.
+        let quiet = poll(&link, first.seq, false, false, None).unwrap();
+        assert!(quiet.snapshot.is_none());
+        link.call(
+            "board.add_card",
+            json!({ "project": "/p", "stage": "build", "title": "t" }),
+        )
+        .unwrap();
+        let after = poll(&link, first.seq, false, false, None).unwrap();
+        assert!(after.seq > first.seq);
+        assert_eq!(after.snapshot.unwrap().cards.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    struct Registry;
+
+    impl board_core::ProjectRegistry for Registry {
+        fn projects(&self) -> Vec<ProjectInfo> {
+            vec![ProjectInfo {
+                id: board_core::ProjectId("/p".into()),
+                name: "p".into(),
+                root: "/p".into(),
+            }]
+        }
+        fn project_for_path(&self, _: &Path) -> Option<ProjectInfo> {
+            None
+        }
+        fn add_project(&self, _: &Path) -> Result<ProjectInfo, String> {
+            Err("no".into())
+        }
+        fn remove_project(&self, _: &board_core::ProjectId) -> Result<(), String> {
+            Err("no".into())
+        }
+    }
+
+    #[test]
+    fn connecting_an_agent_shows_its_diff_then_writes_it_and_disconnecting_undoes_it() {
+        let home = std::env::temp_dir().join(format!("board-ui-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let all = adapters(&home, &home, Path::new("/bin/vyne"));
+        let before = agent_rows(&all);
+        let claude = before.iter().find(|row| row.slug == "claude-code").unwrap();
+        assert_eq!(claude.installed, "not connected");
+        let shown = diff(&all, "claude-code", true).unwrap();
+        assert!(shown.contains("vyne-board"), "{shown}");
+        assert!(!home.join(".claude.json").exists(), "a diff writes nothing");
+        apply(&all, "claude-code", true).unwrap();
+        assert!(home.join(".claude.json").exists());
+        let now = agent_rows(&all);
+        assert_eq!(now.iter().find(|r| r.slug == "claude-code").unwrap().installed, "connected");
+        apply(&all, "claude-code", false).unwrap();
+        assert_eq!(
+            agent_rows(&all).iter().find(|r| r.slug == "claude-code").unwrap().installed,
+            "not connected"
+        );
+        assert!(diff(&all, "nope", true).is_err());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}

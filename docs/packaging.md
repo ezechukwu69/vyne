@@ -39,7 +39,7 @@ installed Vyne (a `vyne` inside an `X.app` on macOS) does it once, leaving a mar
 - Nothing is written outside the user's own directories.
 
 `vyne vyne://board[/PROJECT[/CARD]]` is how a link arrives where it is an argument (Linux);
-it means `vyne board --project PROJECT`, the card being kept for M39. On macOS the link
+it means `vyne board --project PROJECT`, the card opening in the window (M39). On macOS the link
 arrives as an event, which the window process (`vyne` or `vyne board`) takes through
 GPUI's `on_open_urls` and asks the running window process for a Board window. Names are
 used as written; `%` and control characters are refused. Not yet seen working in

@@ -2410,8 +2410,9 @@ board.
 - [x] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S): parsed and routed
       through `vyne board --project`; the card is carried and M39 opens it
 - [x] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
-- [ ] Settings: repair and re-register the launcher entries (S). Done as `vyne launchers`
-      (also run once on a first run of an installed Vyne); a button in the Settings UI is not
+- [x] Settings: repair and re-register the launcher entries (S). Done as `vyne launchers`
+      (also run once on a first run of an installed Vyne); in the Board window it is a row of
+      the Settings screen (M39), which runs `vyne launchers`
 - [ ] Windows' Start-menu entry waits for M49
 
 Built on branch `claude/m36-launchers` ([how it works](docs/packaging.md#launcher-entries-m36)).
@@ -2434,16 +2435,18 @@ application menu, and a `vyne://` link opens a card.
       `vyne engine --background` when no engine runs (M)
 - [x] Background mode and a tray or menu-bar icon with sessions, Needs You, Open Board,
       Pause sync and Quit (M; new dependency). Built for macOS, and not looked at on screen
-- [ ] The Projects screen: connect, edit and remove a project, through `ProjectRegistry`,
-      by keyboard as well as pointer (S). The engine commands exist (`board.projects`,
-      `board.add_project`, `board.remove_project`); the screen does not
-- [ ] The tray and menu-bar menu reachable from the keyboard where the platform allows,
+- [x] The Projects screen: connect, edit and remove a project, through `ProjectRegistry`,
+      by keyboard as well as pointer (S). Built in M39: select (RET), add (`a`) and forget (`x`
+      twice) by keys; "edit" is remove and add, since a project is its folder. No pointer yet
+- [x] The tray and menu-bar menu reachable from the keyboard where the platform allows,
       and each of its actions also a command in the Board window (S). The menu is the
-      platform's own, so macOS reaches it by its menu-bar keys; the Board window's commands
-      are not built
+      platform's own, so macOS reaches it by its menu-bar keys. In the Board window: Pause sync
+      is `P` on every screen, Needs You is the header and the Workflow's `?` column, and the
+      window is Open Board; Quit stays the tray's, since quitting the server from a window
+      would end every agent's session
 - [ ] Settings: keep syncing in background and start at login (S). The engine keeps the
-      two settings (`board.settings`, `board.set_setting`); nothing reads them yet, and
-      there is no screen
+      two settings (`board.settings`, `board.set_setting`) and the Settings screen toggles them;
+      nothing reads them yet, so they are kept and not acted on
 - [x] An end-to-end test with a fake agent (S)
 
 Built on branch `claude/m37-board-engine` ([how it is wired](docs/board/wiring.md#the-engine-m37)).
@@ -2465,9 +2468,10 @@ window closed, and the tray shows its session.
       install, uninstall, status and a diff before writing, with the absolute `vyne`
       path (M)
 - [x] Fixture test of install, reinstall and uninstall that round-trips (S)
-- [ ] The Agents screen: detected tools and live sessions by origin, Connect and Disconnect
+- [x] The Agents screen: detected tools and live sessions by origin, Connect and Disconnect
       with the diff shown first, all by keyboard; `vyne integrations` does the same
-      headless (M)
+      headless (M). Built in M39 for the user scope; "Jump to terminal" waits for M46's
+      terminal launcher
 
 **Done when:** Claude Code started in any terminal reports its session and steps to the
 board.
@@ -2479,14 +2483,33 @@ board.
 The screens are designed in [docs/design/board.md](docs/design/board.md) and drawn on the
 design canvas (Agents page, Vyne Board row), for the owner to see before building.
 
-- [ ] Plan, Build and Test swimlanes with live cards (L)
+- [x] Plan, Build and Test swimlanes with live cards (L). The columns are Queued, Waiting for
+      agent, Ongoing, Needs you, Completed and Failed; Completed and Failed show a count until
+      focus is in them. The window asks `board.changes` once a second (a push subscription
+      would need a channel in `board-ipc`) and refetches when something changed, and on
+      every fifth poll
 - [ ] The Deliverables screen: create and edit deliverables and their acceptance criteria (M)
-- [ ] Everything driven by the keyboard (asked for by the owner on 2026-12-02): move between lanes, columns and
-      cards, open and close the panel, answer, retry, reassign, turn into a rule and
-      cancel by keys, with focus always visible; mouse optional (M)
-- [ ] The detail panel: steps, answer box, and retry, reassign and cancel (M)
-- [ ] Needs You, and desktop notifications with deep links (M; new dependency)
+- [ ] Everything driven by the keyboard (asked for by the owner on 2026-12-02): move between
+      lanes, columns and cards, open and close the panel, answer, retry, reassign, turn into a
+      rule and cancel by keys, with focus always visible; mouse optional (M). Done for every
+      screen built, with the keys drawn as keycaps in the sidebar; "turn into a rule" waits
+      for the Rules screen (M43), and the window handles no pointer at all
+- [x] The detail panel: steps, answer box, and retry, reassign and cancel (M). `board.cancel`
+      is new: it fails a card whoever holds it, and it can be retried. Not built: "Why this
+      agent?", the plan editor and diffs, since the engine keeps no assignment reasons yet
+- [x] Needs You, and desktop notifications with deep links (M; new dependency:
+      `mac-notification-sys`). A watcher in the window process (any Vyne window, not only a
+      Board one) notifies a card that starts needing the user, with its question; the click
+      opens `vyne://board/<project>/<card>`, which needs M36's launcher entries. Nothing
+      notifies while no window process runs: the tray does not
 - [ ] The board, Needs You and Knowledge panels docked in Vyne's main window (M)
+
+Built on branch `claude/m39-board-ui` ([how it is wired](docs/board/wiring.md#board-ui-m39)).
+Seen: the window against a real engine with seeded cards, in a screenshot of the Workflow
+screen (its columns past the screen's edge were cut off). Not seen: the detail panel, the
+answer box, the menu, the other screens, Day, a notification, or a click on one.
+Not built: the Deliverables screen, the docked panels in Vyne's main window, "turn into a
+rule", "Why this agent?", pointer handling.
 
 **Done when:** an agent's card moves across the board live, a question it asks reaches the
 user as a notification that opens the card, and all of it is done without a pointer.
@@ -2587,9 +2610,9 @@ external agent open.
 **Bucket B, step 4.** Spec milestone 8. Depends on M37.
 
 - [x] Entries, search, and injection at session start (M)
-- [ ] The Knowledge screen, searched and browsed by keyboard (S). The engine side is
-      done (`board.*` commands read entries through `search_knowledge`); the Board
-      window (M39) has only a sidebar and an empty area, so there is nowhere to put it yet
+- [x] The Knowledge screen, searched and browsed by keyboard (S). M39 added `board.knowledge`,
+      which lists the latest entries or searches the active ones; editing an entry's text is
+      not built
 
 Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#knowledge-m44)).
 
@@ -2622,7 +2645,10 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
       tab id is not kept on the session, and there is no "Jump to terminal"
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
-- [ ] Its port and the token rotation in Settings (S): there is no Settings screen
+- [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024
+      or more, default 7637) that the engine keeps and the screen edits; rotation runs `vyne
+      mcp --rotate-token` after a second RET. Not yet: `vyne mcp --http` still takes its port
+      on the command line and does not read the saved one
 
 Built on branch `claude/m46-more-agents` ([how it is wired](docs/board/wiring.md#more-agents-m46)).
 
@@ -2634,9 +2660,9 @@ Built on branch `claude/m46-more-agents` ([how it is wired](docs/board/wiring.md
       --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later). Built
       against a fake `ssh`, never a real host; artifact sync is `fetch` and `put` of single
       files; no shared connection per host
-- [ ] The Remotes settings: host, port, user, authentication and jump host (S). The engine
-      keeps and validates the config (`board.remotes`, `board.set_remote`,
-      `board.remove_remote`); the screen is a GPUI item and is not built
+- [x] The Remotes settings: host, port, user, authentication and jump host (S). A remote is one
+      line, `name host [user=U] [port=N] [key=PATH] [jump=J]`, added, edited and removed in the
+      Settings screen; the engine validates it
 
 Built on branch `claude/m47-remotes` ([how it is wired](docs/board/wiring.md#remotes-m47)).
 

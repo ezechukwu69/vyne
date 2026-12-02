@@ -518,3 +518,82 @@ fn remotes_are_kept_replaced_and_removed() {
             .is_err()
     );
 }
+
+#[test]
+fn the_user_cancels_a_card_whoever_holds_it_and_may_retry_it() {
+    let rig = Rig::new();
+    let session = rig.session("claude");
+    let card = rig.card(Some("claude"));
+    rig.ok("claim", json!({ "session_id": session, "card_id": card }));
+    rig.ok(
+        "ask_user",
+        json!({ "session_id": session, "card_id": card, "question": "which?" }),
+    );
+    rig.ok("board.cancel", json!({ "card_id": card }));
+    assert_eq!(rig.status(card), "failed");
+    // The holder no longer holds it.
+    assert!(
+        rig.call(
+            "report_step",
+            json!({ "session_id": session, "card_id": card, "title": "t", "kind": "edit" })
+        )
+        .is_err()
+    );
+    rig.ok("board.retry", json!({ "card_id": card }));
+    assert_eq!(rig.status(card), "queued");
+    // A finished card cannot be cancelled.
+    let done = rig.card(Some("claude"));
+    rig.ok("claim", json!({ "session_id": session, "card_id": done }));
+    rig.ok(
+        "complete_card",
+        json!({ "session_id": session, "card_id": done }),
+    );
+    assert!(rig.call("board.cancel", json!({ "card_id": done })).is_err());
+}
+
+#[test]
+fn a_window_sees_that_something_changed_and_lists_a_projects_knowledge() {
+    let rig = Rig::new();
+    let first = rig.ok("board.changes", json!({ "after": 0 }))["seq"]
+        .as_i64()
+        .unwrap();
+    rig.card(None);
+    let second = rig.ok("board.changes", json!({ "after": first }));
+    assert!(second["seq"].as_i64().unwrap() > first);
+    assert_eq!(
+        rig.ok("board.changes", json!({ "after": second["seq"] }))["seq"],
+        second["seq"]
+    );
+    let session = rig.session("claude");
+    rig.ok(
+        "record_knowledge",
+        json!({ "session_id": session, "kind": "decision", "title": "Use SQLite", "body": "One file" }),
+    );
+    let all = rig.ok("board.knowledge", json!({ "project": "/p" }));
+    assert_eq!(all["knowledge"].as_array().unwrap().len(), 1);
+    let none = rig.ok(
+        "board.knowledge",
+        json!({ "project": "/p", "query": "nothing" }),
+    );
+    assert!(none["knowledge"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn the_http_port_is_a_setting_of_1024_or_more() {
+    let rig = Rig::new();
+    assert_eq!(rig.ok("board.settings", json!({}))["http_port"], "7637");
+    rig.ok(
+        "board.set_setting",
+        json!({ "key": "http_port", "value": "8123" }),
+    );
+    assert_eq!(rig.ok("board.settings", json!({}))["http_port"], "8123");
+    for bad in ["80", "x", "70000"] {
+        assert!(
+            rig.call(
+                "board.set_setting",
+                json!({ "key": "http_port", "value": bad })
+            )
+            .is_err()
+        );
+    }
+}

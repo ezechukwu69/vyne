@@ -102,10 +102,12 @@ pub enum Action {
     Complete,
     Fail,
     Retry,
+    /// The user stops the card: it fails, and may be retried.
+    Cancel,
 }
 
 impl Action {
-    pub const ALL: [Action; 13] = [
+    pub const ALL: [Action; 14] = [
         Action::Assign,
         Action::NoAgent,
         Action::AgentAppeared,
@@ -119,6 +121,7 @@ impl Action {
         Action::Complete,
         Action::Fail,
         Action::Retry,
+        Action::Cancel,
     ];
 }
 
@@ -139,6 +142,7 @@ pub fn next(status: Status, action: Action) -> Option<Status> {
         (Claimed, Complete) => Completed,
         (Claimed, Fail) => Failed,
         (Failed, Retry) => Queued,
+        (Queued | Assigned | WaitingForAgent | Claimed | NeedsYou, Cancel) => Failed,
         _ => return None,
     })
 }
@@ -351,6 +355,13 @@ impl Card {
         Ok(())
     }
 
+    /// The user stops the card, whoever holds it.
+    pub fn cancel(&mut self, now: u64) -> Result<(), CardError> {
+        self.go(Action::Cancel, now)?;
+        self.drop_claim();
+        Ok(())
+    }
+
     pub fn retry(&mut self, now: u64) -> Result<(), CardError> {
         self.go(Action::Retry, now)?;
         self.attempt += 1;
@@ -400,6 +411,11 @@ mod tests {
             (Claimed, Complete, Completed),
             (Claimed, Fail, Failed),
             (Failed, Retry, Queued),
+            (Queued, Cancel, Failed),
+            (Assigned, Cancel, Failed),
+            (WaitingForAgent, Cancel, Failed),
+            (Claimed, Cancel, Failed),
+            (NeedsYou, Cancel, Failed),
         ];
         for status in Status::ALL {
             for action in Action::ALL {

@@ -95,7 +95,7 @@ enum Asked {
     },
     Board {
         project: Option<String>,
-        /// From a `vyne://board/<project>/<card>` link, for M39 to open.
+        /// From a `vyne://board/<project>/<card>` link, which the window opens.
         card: Option<String>,
     },
     /// The stdio relay that an agent's MCP config runs.
@@ -257,16 +257,24 @@ fn is_subcommand(first: Option<&str>) -> bool {
 
 /// `vyne board`: hands off to the window process that runs, or becomes it.
 #[cfg(feature = "gui")]
-fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), Failure> {
-    Ok(vyne_gui::cli::board(socket, project)?)
+fn board(
+    socket: Option<PathBuf>,
+    project: Option<String>,
+    card: Option<String>,
+) -> Result<(), Failure> {
+    Ok(vyne_gui::cli::board(socket, project, card)?)
 }
 
 /// Without the window, the board's window can only be asked for.
 #[cfg(not(feature = "gui"))]
-fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), Failure> {
+fn board(
+    socket: Option<PathBuf>,
+    project: Option<String>,
+    card: Option<String>,
+) -> Result<(), Failure> {
     let socket = std::path::absolute(socket.unwrap_or_else(default_socket))
         .map_err(|error| format!("bad socket path: {error}"))?;
-    let kind = vyne_protocol::WindowKind::Board { project };
+    let kind = vyne_protocol::WindowKind::Board { project, card };
     if vyne_server::request_window(&socket, None, None, kind) {
         return Ok(());
     }
@@ -337,7 +345,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,
-        Asked::Board { project, card: _ } => board(Some(socket()?), project)?,
+        Asked::Board { project, card } => board(Some(socket()?), project, card)?,
         Asked::Launchers => say(launchers::repair()?)?,
         Asked::Mcp {
             project,

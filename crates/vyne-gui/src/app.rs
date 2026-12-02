@@ -71,6 +71,9 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
     open_links(&application, &socket);
+    if capture.is_none() {
+        watch_board(&socket);
+    }
     application.run(move |cx: &mut App| {
         if let Err(why) = open(cx, connection, incoming, capture, socket) {
             eprintln!("vyne: cannot open a window: {why}");
@@ -80,9 +83,19 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     Ok(())
 }
 
+/// Has this process tell the user when a card of the board needs them, with a link that
+/// opens the card. A Board window starts the same watch; one watcher serves the process.
+#[cfg(feature = "board")]
+fn watch_board(socket: &Path) {
+    board_ui::notify::watch(board_ipc::socket_beside(socket));
+}
+
+#[cfg(not(feature = "board"))]
+fn watch_board(_: &Path) {}
+
 /// Has a `vyne://board/...` link, which macOS hands to the running app as an event and not
-/// as an argument, asked for of the window process, which may be this one. A thread, as
-/// the callback has no way to wait. The card waits for M39.
+/// as an argument, asked for of the window process, which may be this one, with the card it
+/// names. A thread, as the callback has no way to wait.
 fn open_links(application: &gpui::Application, socket: &Path) {
     let socket = socket.to_owned();
     application.on_open_urls(move |urls| {
@@ -94,6 +107,7 @@ fn open_links(application: &gpui::Application, socket: &Path) {
                 socket.clone(),
                 WindowKind::Board {
                     project: link.project,
+                    card: link.card,
                 },
             );
             std::thread::spawn(move || vyne_server::request_window(&socket, None, None, kind));
@@ -204,7 +218,7 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
                 open(cx, connection, incoming, None, socket)
             })
         }
-        WindowKind::Board { project } => open_board(cx, project),
+        WindowKind::Board { project, card } => open_board(cx, project, card, &socket),
     };
     if let Err(why) = opened {
         eprintln!("vyne: cannot open a window: {why}");
@@ -212,25 +226,46 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
 }
 
 #[cfg(feature = "board")]
-fn open_board(cx: &mut App, project: Option<String>) -> Result<(), String> {
-    board_ui::open(cx, project.map(board_core::ProjectId))
+fn open_board(
+    cx: &mut App,
+    project: Option<String>,
+    card: Option<String>,
+    socket: &Path,
+) -> Result<(), String> {
+    board_ui::open(
+        cx,
+        board_ui::Options {
+            project: project.map(board_core::ProjectId),
+            card: card.and_then(|card| card.parse().ok()).map(board_core::CardId),
+            engine: board_ipc::socket_beside(socket),
+        },
+    )
 }
 
 #[cfg(not(feature = "board"))]
-fn open_board(_: &mut App, _: Option<String>) -> Result<(), String> {
+fn open_board(
+    _: &mut App,
+    _: Option<String>,
+    _: Option<String>,
+    _: &Path,
+) -> Result<(), String> {
     Err("built without the `board` feature".to_owned())
 }
 
 /// Runs a window process whose first window is a Board window: it is connected to the
 /// server like any, so that it is asked for the windows that later `vyne` commands want,
 /// and it leaves when the last window closes.
-pub fn run_board(socket: &Path, project: Option<String>) -> Result<(), String> {
+pub fn run_board(
+    socket: &Path,
+    project: Option<String>,
+    card: Option<String>,
+) -> Result<(), String> {
     let (connection, mut incoming) = connect(socket, None, None)?;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
     open_links(&application, &socket);
     application.run(move |cx: &mut App| {
-        if let Err(why) = open_board(cx, project) {
+        if let Err(why) = open_board(cx, project, card, &socket) {
             eprintln!("vyne: cannot open a window: {why}");
             std::process::exit(1);
         }
