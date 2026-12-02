@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use steel::SteelVal;
@@ -665,7 +665,7 @@ mod tests {
     }
 
     /// A directory of its own, removed when done with.
-    struct Temporary(PathBuf);
+    struct Temporary(std::path::PathBuf);
 
     impl Temporary {
         fn new(test: &str, files: &[(&str, &str)]) -> Self {
