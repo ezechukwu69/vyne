@@ -370,3 +370,25 @@ fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers(
     s.run("C-x b");
     assert!(s.editor.session(A).unwrap().prompt().is_some(), "C-x b from a page asks");
 }
+
+#[test]
+fn a_popup_surface_shows_beside_the_cursor_in_no_window_and_a_link_is_a_control() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define-component "hint"
+             (lambda (state) (column (text "Hint") (ui-link "The guide" "guide.md")))
+             #f (hash))"#,
+    )
+    .unwrap();
+    s.command("hint-up", "C-c 1", r#"(ui-popup! cx "hint" "*hint*")"#);
+    s.command("hint-down", "C-c 2", r#"(ui-popup-close! cx)"#);
+    s.run("C-c 1");
+    let id = s.editor.surfaces().by_name("*hint*").expect("it is open").id;
+    assert_eq!(s.editor.surfaces().popup(), Some(id));
+    // No window shows its buffer: the one in front is still the buffer it was.
+    let held = s.editor.surfaces().get(id).unwrap().buffer;
+    assert_ne!(s.editor.session(A).unwrap().window().buffer, held);
+    s.run("C-c 2");
+    assert_eq!(s.editor.surfaces().popup(), None);
+    assert!(s.editor.surfaces().by_name("*hint*").is_some());
+}

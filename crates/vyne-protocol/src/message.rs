@@ -826,6 +826,10 @@ pub struct Popup {
     /// The row that is chosen, counting from zero, if one is.
     #[serde(default)]
     pub selected: Option<u64>,
+    /// A surface to draw in the popup's place, which holds no rows then: the `id` of a
+    /// [`Surface`] the server sent. It never takes the keyboard.
+    #[serde(default)]
+    pub surface: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

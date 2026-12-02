@@ -1812,6 +1812,10 @@ impl Context {
         self.act(Action::Ui(UiAction::Filter { name, model, text }))
     }
 
+    pub(crate) fn ui_popup(self, name: String) -> Result<(), String> {
+        self.act(Action::Ui(UiAction::Popup { name }))
+    }
+
     pub(crate) fn ui_view(
         self,
         name: String,

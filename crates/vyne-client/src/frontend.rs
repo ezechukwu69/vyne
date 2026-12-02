@@ -73,6 +73,9 @@ pub enum Event {
     },
     /// The workspace of this number was clicked in the bar of them.
     Workspace(u64),
+    /// A segment of the status line, a tab line or the bar of workspaces that can be
+    /// clicked, of this name, was.
+    Segment(String),
     /// There is room for this many lines of text.
     Resize(u32),
     /// The window of this [`TextWindow::id`] has room for this many columns of text,
@@ -248,6 +251,12 @@ impl Frontend {
             Event::Workspace(workspace) => {
                 self.send(Request::SwitchWorkspace { workspace });
             }
+            Event::Segment(name) => self.send(Request::Ui {
+                window: 0,
+                target: vyne_protocol::UiTarget::Segment { name },
+                event: "click".to_owned(),
+                value: None,
+            }),
             Event::Columns(window, columns, margin) => {
                 let fits = (columns, margin);
                 if self.columns.insert(window, fits) != Some(fits) {

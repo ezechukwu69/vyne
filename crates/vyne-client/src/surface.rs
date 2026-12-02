@@ -124,6 +124,7 @@ fn control_text(node: &Node) -> String {
     let label = text_of(node, "label").unwrap_or_default();
     match node.kind.as_str() {
         "button" => format!("[ {label} ]"),
+        "link" => format!("{label} →"),
         "toggle" => {
             let mark = if node.attributes.get("checked") == Some(&Value::Bool(true)) { 'x' } else { ' ' };
             format!("[{mark}] {label}")
@@ -289,7 +290,7 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         // One more than a list: the line of column names.
         "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
         "progress" => (0, 1),
-        "button" | "toggle" | "field" | "choice" => (measure(&control_text(node)) as u32, 1),
+        "button" | "link" | "toggle" | "field" | "choice" => (measure(&control_text(node)) as u32, 1),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
             let gap = number(node, "gap", 0);
@@ -400,7 +401,7 @@ fn place(
                 _ => Vec::new(),
             },
         }),
-        "button" | "toggle" | "field" | "choice" => put(Paint::Control {
+        "button" | "link" | "toggle" | "field" | "choice" => put(Paint::Control {
             element: u64::from(number(node, "id", 0)),
             text: control_text(node),
         }),

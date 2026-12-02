@@ -174,6 +174,8 @@ pub enum UiAction {
         model: String,
         text: String,
     },
+    /// Show a surface at the cursor, or with an empty name none.
+    Popup { name: String },
     /// Put a model's cursor on a key ("" leaves it) and replace which of its nodes are
     /// open with these keys.
     View {
@@ -260,6 +262,8 @@ pub const LEAST_PERIOD: Duration = Duration::from_secs(1);
 pub struct Surfaces {
     next: u64,
     list: BTreeMap<u64, Surface>,
+    /// The surface shown at the cursor of the window with the keyboard, by name.
+    popup: Option<String>,
 }
 
 impl Surfaces {
@@ -388,6 +392,16 @@ impl Surfaces {
         self.list.values().find(|surface| surface.name == name)
     }
 
+    /// Shows the surface of a name at the cursor, or with an empty name takes it away.
+    pub fn set_popup(&mut self, name: &str) {
+        self.popup = (!name.is_empty()).then(|| name.to_owned());
+    }
+
+    /// The number of the surface shown at the cursor, if it is still open.
+    pub fn popup(&self) -> Option<u64> {
+        self.by_name(self.popup.as_deref()?).map(|surface| surface.id)
+    }
+
     pub fn get(&self, id: u64) -> Option<&Surface> {
         self.list.get(&id)
     }
@@ -492,7 +506,7 @@ pub struct Shown<'a> {
 }
 
 /// The kinds of element that take keys of their own and hold no rows.
-pub const CONTROLS: [&str; 4] = ["button", "toggle", "field", "choice"];
+pub const CONTROLS: [&str; 5] = ["button", "toggle", "field", "choice", "link"];
 
 /// The most bytes of a field's text.
 pub const MAX_FIELD: usize = 4096;
@@ -931,6 +945,8 @@ impl Surface {
         };
         match (kind, movement) {
             ("button", Move::Activate | Move::Toggle) => taken(event("activate", String::new())),
+            // The value is where the link leads.
+            ("link", Move::Activate | Move::Toggle) => taken(event("activate", text(self, "target"))),
             ("toggle", Move::Activate | Move::Toggle) => {
                 let on = !matches!(self.attr(id, "checked"), Some(UiData::Bool(true)));
                 self.set_attr(id, "checked", UiData::Bool(on));
@@ -1273,5 +1289,18 @@ mod tests {
         assert!(check_tree(&button(Some("Go"))).is_ok());
         let mut s = list_surface();
         assert_eq!(s.get_mut(1).unwrap().announcement().as_deref(), Some("Files, tree"));
+    }
+
+    #[test]
+    fn a_link_gives_its_target_when_activated() {
+        let mut link = UiNode { kind: "link".into(), ..UiNode::default() };
+        link.attributes.insert("label".into(), UiData::Text("Guide".into()));
+        link.attributes.insert("target".into(), UiData::Text("guide.md".into()));
+        let mut surfaces = Surfaces::default();
+        surfaces.open("user", "s", "c", BufferId(1), UiData::Bool(true), link).unwrap();
+        let s = surfaces.by_name_mut("s").unwrap();
+        s.press(Move::NextElement);
+        let happened = s.press(Move::Activate).happened.expect("activating a link says so");
+        assert_eq!((happened.event.as_str(), happened.value.as_str()), ("activate", "guide.md"));
     }
 }

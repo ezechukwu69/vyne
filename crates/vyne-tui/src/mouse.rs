@@ -61,6 +61,8 @@ pub enum Action {
         y: usize,
         lift: usize,
     },
+    /// A segment of a line that can be clicked, of this name.
+    Segment(String),
     /// The division before this window, which a drag moves. `from` and `span` are the
     /// column (or row) the two windows' room starts at and how many it is.
     Divide {
@@ -254,6 +256,7 @@ impl Mouse {
                     }]
                 }
                 Some(&Action::Workspace(workspace)) => vec![Event::Workspace(workspace)],
+                Some(Action::Segment(name)) => vec![Event::Segment(name.clone())],
                 None => hits.window(x, y).map(Event::Focus).into_iter().collect(),
             },
             Pointer::Drag => match self.dragging {

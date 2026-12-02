@@ -37,8 +37,7 @@ as the client has no width table. Unknown kinds draw as `[kind]`.
 A render runs in the command that opens or sets state, and an event's command runs as a
 command, not beside typing. The terminal paths are tested against a real server; the window
 and Kitty output have not been seen in a real window or terminal. Not built: mouse clicks on
-rows, controls, status items and `above` rows, a right-click context menu, `Popup::surface`,
-`decorate-hover!` and decorations that move with edits. Images are in [pictures](images.md).
+rows, controls and `above` rows, a right-click context menu, `decorate-hover!` and decorations that move with edits. Images are in [pictures](images.md).
 
 ## Lists, trees and keys (U5)
 
@@ -105,3 +104,18 @@ A tree is refused unless everything that takes keys, and each drawing, has a `la
 moving the focus puts the label, the kind and the setting in the message area
 (`Surface::announcement`). The `ui-*` faces fall back to theme faces in
 `vyne_client::look::Palette`. Checked in tests only.
+
+## M28 additions: link, popup surface, clicks on segments
+
+- `ui-link label target`: a control (`link` node) with the keyboard like a button. It is drawn
+  `label →` in the link colour, and gives `activate` with the target as its value.
+- `ui-popup! cx component name` and `ui-popup-close!`: a surface at the cursor, wire
+  `Popup::surface` (serde default). The server names it with the view and sends it as for a window;
+  a client that draws no surfaces gets no popup. The terminal draws it in a box of up to 60 by 12
+  cells below the cursor or above it. The window draws it at the foot of the text, since the cursor
+  is known only to the text as it paints (a choice, not seen in a real window). It never takes the
+  keyboard. One at a time.
+- `ui-model-cursor` and `ui-model-view!` read and set a model's cursor row and open nodes.
+- A click on a status line, tab line or workspace bar segment that has an action sends
+  `Request::Ui` with `UiTarget::Segment` (`Event::Segment` in the client); both clients do it.
+  Nothing here was seen in a real window or terminal.

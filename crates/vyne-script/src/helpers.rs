@@ -685,6 +685,9 @@ helpers! {
     Context::set_segment => "set-segment!", "status", "cx name text",
         "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
+    Context::ui_popup => "%ui-popup!", "internal", "cx name",
+        "Show the surface of a name at the cursor, once the command ends; an empty name takes it away.",
+        "(%ui-popup! cx \"hover\")";
     Context::ui_view => "%ui-view!", "internal", "cx surface model cursor open",
         "Set the cursor and the open nodes of a model of a surface, once the command ends.",
         "(%ui-view! cx \"panel\" \"files\" \"a\" (list))";

@@ -28,6 +28,9 @@ use crate::mouse::{Action, Hits, Rect, Shared};
 /// The widest a tab's label is drawn, in columns.
 const TAB_LABEL: usize = 24;
 
+/// The columns and rows a surface shown at the cursor is given, at most.
+const SURFACE_POPUP: (usize, usize) = (60, 12);
+
 /// What decides how a frame looks apart from the frame.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -265,6 +268,7 @@ impl Painter<'_> {
             }
         };
         let right: Vec<String> = shown.iter().filter(|one| one.right).map(text).collect();
+        let right_names: Vec<&Shown> = shown.iter().filter(|one| one.right).collect();
         let right = right.join("  ");
         let right_x = (x + room).saturating_sub(width(&right) + 1).max(x);
         let mut at = right_x;
@@ -272,6 +276,16 @@ impl Painter<'_> {
             at = self.grid.put(right_x, y, &right, style, 0, x + room);
         }
         let _ = at;
+        // Where each segment that can be clicked is, from the widths written.
+        let mut place = right_x;
+        for one in right_names {
+            let size = width(&text(one));
+            if one.action {
+                let rect = self.rect(place, y, size.min((x + room).saturating_sub(place)), 1);
+                self.hits.hits.push((rect, Action::Segment(one.name.clone())));
+            }
+            place += size + 2;
+        }
         if !skip_left {
             let left: Vec<String> = shown.iter().filter(|one| !one.right).map(text).collect();
             let limit = if right.is_empty() {
@@ -280,6 +294,15 @@ impl Painter<'_> {
                 right_x.saturating_sub(1)
             };
             self.grid.put(x + 1, y, &left.join("  "), style, 0, limit);
+            let mut place = x + 1;
+            for one in shown.iter().filter(|one| !one.right) {
+                let size = width(&text(one));
+                if one.action {
+                    let rect = self.rect(place, y, size.min(limit.saturating_sub(place)), 1);
+                    self.hits.hits.push((rect, Action::Segment(one.name.clone())));
+                }
+                place += size + 2;
+            }
         }
     }
 
@@ -994,8 +1017,29 @@ impl Painter<'_> {
         }
     }
 
-    /// The rows over a window's text, beside the cursor at (`x`, `y`).
+    /// The rows over a window's text, beside the cursor at (`x`, `y`), or the surface
+    /// that takes their place.
     fn popup(&mut self, popup: &Popup, x: usize, y: usize, room: Rect) {
+        if let Some(id) = popup.surface {
+            // A surface in a box of a fixed size, below the cursor or above it where
+            // there is no room below. It takes no keys.
+            let Some(surface) = self.surfaces.get(&id) else {
+                return;
+            };
+            let across = SURFACE_POPUP.0.min(room.width.saturating_sub(1)).max(4);
+            let below = (room.y + room.height).saturating_sub(y + 1);
+            let above = below < SURFACE_POPUP.1 && y - room.y > below;
+            let high = SURFACE_POPUP.1.min(if above { y - room.y } else { below });
+            if high == 0 {
+                return;
+            }
+            let left = x.min((room.x + room.width).saturating_sub(across)).max(room.x);
+            let top = if above { y - high } else { y + 1 };
+            let at = self.rect(left, top, across, high);
+            self.hits.hits.push((self.rect(left, top, across, high), Action::Nothing));
+            self.surface(surface, at);
+            return;
+        }
         if popup.rows.is_empty() {
             return;
         }

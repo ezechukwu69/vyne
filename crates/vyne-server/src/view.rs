@@ -984,6 +984,7 @@ fn completion_popup(editor: &Editor, session: SessionId, high: usize) -> Option<
         above: false,
         back: offered.back as u64,
         selected: Some((offered.selected - first) as u64),
+        surface: None,
     })
 }
 
@@ -1050,12 +1051,23 @@ fn shown_popup(editor: &Editor, session: SessionId, (high, wide): Size) -> Optio
         above: false,
         back: 0,
         selected: None,
+        surface: None,
     })
 }
 
 /// What is drawn at the cursor of the window a session's keys go to: the candidates
 /// of completion, or else what a command shows there, or else a signature.
 fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
+    // A surface a script put there goes over everything else.
+    if let Some(surface) = editor.surfaces().popup() {
+        return Some(Popup {
+            rows: Vec::new(),
+            above: false,
+            back: 0,
+            selected: None,
+            surface: Some(surface),
+        });
+    }
     let over =
         completion_popup(editor, session, size.0).or_else(|| shown_popup(editor, session, size));
     if over.is_some() {
@@ -1087,6 +1099,7 @@ fn popup(editor: &Editor, session: SessionId, size: Size) -> Option<Popup> {
         above: true,
         back: 0,
         selected: None,
+        surface: None,
     })
 }
 
