@@ -94,7 +94,9 @@ Vyne has no function keys yet, so `F5` and the like are not bound.
 
 Breakpoints show in the gutter: `●` plain, `◐` with a condition, `◆` a log point. They
 move with the lines they are on as you edit, are sent again to the project's sessions
-when the file is saved, and are kept for the next time Vyne runs.
+when the file is saved, and are kept for the next time Vyne runs, with the project the file is in
+(`project-data` under `debug-breakpoints`, see [Projects](reference/projects.md)). A file in no
+project has its breakpoints for this run only. Forgetting a project forgets its breakpoints.
 
 When a session stops, Vyne shows the place, and the panel (`C-c d p`) shows the
 project's sessions, the stack, the variables of the frame (open a row to see what is

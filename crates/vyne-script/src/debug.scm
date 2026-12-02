@@ -176,16 +176,6 @@
 
 ;;; Sessions.
 
-;; What debugging asks of projects goes through four functions only, so that they can
-;; turn to M19's project API once it is merged (claude/m19-projects-ed8729):
-;; %debug-root (to project-directory), %debug-file-configurations (reads the project's
-;; launch files), and %debug-write-breakpoints! and %debug-take-kept! (to project-data
-;; and project-data-set!). Debugging keeps no project system of its own.
-
-;; The root of the project a command acts in.
-(define (%debug-root cx)
-  (or (current-project cx) (default-directory cx)))
-
 ;; The configuration each project ran last, for debug-restart.
 (define %debug-last (hash))
 
@@ -197,7 +187,7 @@
 
 (define (debug-start! cx name adapter request arguments)
   (define found (hash-try-get %debug-adapters adapter))
-  (define root (%debug-root cx))
+  (define root (project-directory cx))
   (define file (buffer-path cx))
   (define expanded (%debug-expand arguments root file))
   (cond
@@ -209,14 +199,14 @@
 
 ;; Starts a configuration, a list as %debug-configurations-of makes them.
 (define (%debug-run! cx configuration)
-  (set! %debug-last (hash-insert %debug-last (%debug-root cx) configuration))
+  (set! %debug-last (hash-insert %debug-last (project-directory cx) configuration))
   (debug-start! cx (cadr configuration) (caddr configuration) (%fourth configuration)
                 (list-ref configuration 4))
   (message! cx (string-append "Starting " (cadr configuration))))
 
 ;; The session a command acts on: the one in focus in its project, or #f.
 (define (%debug-current cx)
-  (debug-focused cx (%debug-root cx)))
+  (debug-focused cx (project-directory cx)))
 
 ;; A session's list, as debug-sessions gives it, or #f.
 (define (%debug-session cx id)
@@ -449,22 +439,32 @@
     [(equal? event "ended")
      (message! cx (string-append "Debug session ended: " (caddr data)))]
     [(equal? event "flutter.appStarted") (message! cx "The Flutter app has started")])
-  (%debug-refresh! cx (if one (%fourth one) (%debug-root cx))))
+  (%debug-refresh! cx (if one (%fourth one) (project-directory cx))))
 
 (add-hook! "debug-event-hook" "debug" %debug-on-event)
 
 ;;; Breakpoints, kept with the project.
 
-;; The breakpoints of the project of a command as JSON, for Vyne's state.
+;; Kept for each project, under project-data, as JSON: the file, line, condition, log
+;; message and hit condition of each of its breakpoints. Those of a file in no project
+;; are not kept.
 (define (%debug-keep-breakpoints! cx all)
-  (when (starts-with? (%project-state) "/")
-    (%debug-write-breakpoints! all)))
-
-(define (%debug-write-breakpoints! all)
-  (%keep-breakpoints! (%project-state)
-                      (%json (map (lambda (one) (list (car one) (cadr one) (list-ref one 2)
-                                                      (list-ref one 3) (list-ref one 4)))
-                                  all))))
+  (define (root-of one) (project-root (car one)))
+  (define roots
+    (let loop ([wanted (append (known-projects) (map root-of all))] [found (list)])
+      (cond [(null? wanted) (reverse found)]
+            [(or (not (car wanted)) (member (car wanted) found)) (loop (cdr wanted) found)]
+            [else (loop (cdr wanted) (cons (car wanted) found))])))
+  (for-each
+    (lambda (root)
+      (define mine (filter (lambda (one) (equal? (root-of one) root)) all))
+      ;; Unset project-state-directory: nowhere to keep them.
+      (with-handler (lambda (_) #f)
+        (if (null? mine)
+            (project-data-remove! root "debug-breakpoints")
+            (project-data-set! root "debug-breakpoints"
+                               (%json (map (lambda (one) (take one 5)) mine))))))
+    roots))
 
 ;; Takes the breakpoints kept, once, in the first command after Vyne starts.
 (define %debug-loaded #f)
@@ -473,7 +473,10 @@
     (%debug-take-kept! cx)))
 
 (define (%debug-take-kept! cx)
-    (define kept (%dap-list (%dap-parse (%kept-breakpoints (%project-state)))))
+    (define kept
+      (apply append (map (lambda (root)
+                    (%dap-list (%dap-parse (or (project-data root "debug-breakpoints") "[]"))))
+                  (known-projects))))
     (define by-file (hash))
     (set! %debug-loaded #t)
     (for-each
@@ -510,7 +513,7 @@
         (debug-set-breakpoints! cx path now)
         ;; Kept at once, so that one taken away stays away.
         (%debug-keep-breakpoints! cx (append elsewhere (map (lambda (one) (cons path one)) now)))
-        (%debug-refresh! cx (%debug-root cx))))))
+        (%debug-refresh! cx (project-directory cx))))))
 
 (define (%debug-here? cx)
   (define path (buffer-path cx))
@@ -528,7 +531,7 @@
   "Choose a launch or attach configuration of this project and start debugging with it: the project's .vyne-launch.json and .vscode/launch.json, those declared with define-debug-configuration!, and one for each adapter of the buffer's major mode."
   "C-c d d"
   (lambda (cx)
-    (define root (%debug-root cx))
+    (define root (project-directory cx))
     (define all (%debug-configurations-of cx root (buffer-path cx)))
     (define answer (prompt-answer cx))
     (cond
@@ -556,7 +559,7 @@
        (if (not port)
            (message! cx "Give host:port, such as 127.0.0.1:4711")
            (%debug-connect! cx answer (car data) (substring answer 0 at) port
-                            (%debug-root cx) "attach" "{}"))]
+                            (project-directory cx) "attach" "{}"))]
       [answer (prompt-with-data! cx "Host and port: " "debug-connect" (list) (list answer))]
       [else (prompt! cx "Adapter: " "debug-connect" (debug-adapters))])))
 
@@ -570,7 +573,7 @@
   "Stop the debug session in focus and start the configuration this project ran last again."
   "C-c d R"
   (lambda (cx)
-    (define last (hash-ref-or %debug-last (%debug-root cx) #f))
+    (define last (hash-ref-or %debug-last (project-directory cx) #f))
     (when (%debug-current cx) (debug-stop! cx (%debug-current cx)))
     (if last (%debug-run! cx last) (message! cx "Nothing was debugged here yet"))))
 
@@ -619,7 +622,7 @@
   "Choose the exceptions to stop at in this project, as filters the adapter names, such as raised or uncaught, separated by spaces."
   "C-c d e C-g"
   (lambda (cx)
-    (define root (%debug-root cx))
+    (define root (project-directory cx))
     (define answer (prompt-answer cx))
     (if answer
         (debug-set-exception-filters! cx root
@@ -638,7 +641,7 @@
   "Choose the debug session of this project that commands act on."
   "C-c d s"
   (lambda (cx)
-    (define root (%debug-root cx))
+    (define root (project-directory cx))
     (define mine (filter (lambda (one) (equal? (%fourth one) root)) (debug-sessions cx)))
     (define answer (prompt-answer cx))
     (cond
@@ -689,7 +692,7 @@
   "C-c d w C-g"
   (lambda (cx)
     (define answer (prompt-answer cx))
-    (define root (%debug-root cx))
+    (define root (project-directory cx))
     (cond
       [answer
        (set! %debug-watches
@@ -724,7 +727,7 @@
   "Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints."
   "C-c d p"
   (lambda (cx)
-    (define root (%debug-root cx))
+    (define root (project-directory cx))
     (ui-open! cx "debug" (%debug-surface root))
     (%debug-refresh! cx root)))
 
@@ -741,7 +744,7 @@
 ;; as the Flutter SDK's adapter names them (packages/flutter_tools/lib/src/
 ;; debug_adapters/flutter_adapter.dart), with why, "save" or "manual".
 (define (%flutter-request! cx request reason)
-  (define root (%debug-root cx))
+  (define root (project-directory cx))
   (define mine (filter (lambda (one) (and (equal? (%fourth one) root) (equal? (caddr one) "flutter")))
                        (debug-sessions cx)))
   (for-each (lambda (one) (debug-request! cx (car one) request (%json (hash 'reason reason)) ""))

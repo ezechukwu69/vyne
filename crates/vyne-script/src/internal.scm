@@ -1556,18 +1556,6 @@
             "Return the bookmarks of a list kept in a directory, each a name, a path, a line, the bytes into it and the text that was about the line."
             "(%kept-bookmarks \"\" \"bookmarks\")")
 
-(%document! "%kept-breakpoints"
-            "internal"
-            "directory"
-            "Return the text of the breakpoints kept in a directory, JSON as debug.scm writes it, or \"\" if none are."
-            "(%kept-breakpoints \"\")")
-
-(%document! "%keep-breakpoints!"
-            "internal"
-            "directory text"
-            "Keep this text as the breakpoints of a directory, in place of what was kept."
-            "(lambda () (%keep-breakpoints! \"/tmp/vyne\" \"[]\"))")
-
 (%document! "%change-bookmarks!"
             "internal"
             "directory list gone new"

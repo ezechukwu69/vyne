@@ -2304,8 +2304,9 @@ follow edits, and launching a program runs code.
       compilation mode (launch, attach, restart and stop done 2026-12-01; building first
       is still by hand)
 - [x] Line, conditional, log and exception breakpoints that follow edits and are
-      saved with the project (done 2026-12-01: kept in Vyne's state by file, sent again
-      on save)
+      saved with the project (done 2026-12-01: kept per project with `project-data` of
+      [the project API](docs/features/projects.md#the-project-api) (M19), sent again on save;
+      debugging has no project helpers of its own)
 - [x] Continue, pause, step over, into and out (done 2026-12-01:
       [Debugging](docs/site/debugging.md))
 - [ ] Threads, call stack, variables, watches, debug console and program output (call

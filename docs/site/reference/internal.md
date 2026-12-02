@@ -1957,20 +1957,6 @@ Example:
 (%keep-answer! "find-file" "/tmp/a")
 ```
 
-## `%keep-breakpoints!`
-
-```scheme
-(%keep-breakpoints! directory text)
-```
-
-Keep this text as the breakpoints of a directory, in place of what was kept.
-
-Example:
-
-```scheme
-(lambda () (%keep-breakpoints! "/tmp/vyne" "[]"))
-```
-
 ## `%keep-projects!`
 
 ```scheme
@@ -1997,20 +1983,6 @@ Example:
 
 ```scheme
 (%kept-bookmarks "" "bookmarks")
-```
-
-## `%kept-breakpoints`
-
-```scheme
-(%kept-breakpoints directory)
-```
-
-Return the text of the breakpoints kept in a directory, JSON as debug.scm writes it, or "" if none are.
-
-Example:
-
-```scheme
-(%kept-breakpoints "")
 ```
 
 ## `%kept-projects`
