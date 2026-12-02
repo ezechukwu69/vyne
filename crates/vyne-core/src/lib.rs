@@ -107,10 +107,6 @@ pub use modes::{
 };
 pub use project_search::{
     Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
-    ProjectReport, plan_replacement,
-};
-pub use project_search::{
-    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
     ProjectReport, grep, plan_replacement,
 };
 pub use prompt::{
