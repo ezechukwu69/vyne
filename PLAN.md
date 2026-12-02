@@ -1201,7 +1201,8 @@ project-local configuration can run untrusted code.
       `project-markers` files; the nearest wins)
 - [x] Known-projects list: add, switch, forget
       (done 2026-11-29: opening a file remembers its project; `C-x p p` switches,
-      `project-forget-project` forgets)
+      `project-forget-project` forgets; 2026-12-02: `C-x p a` (`project-add`,
+      `add-project!`) makes any directory a project by hand, kept between runs)
 - [x] Find file, find directory and switch buffer within the project, respecting
       ignore files, indexed on workers
       (done 2026-11-29: `C-x p f`, `C-x p d` and `C-x p b`; git's global excludes are

@@ -1504,9 +1504,9 @@
 
 (%document! "%marked-root"
             "internal"
-            "path markers"
-            "Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in, or else that holds one of the markers, or #f."
-            "(%marked-root \"/home/ada/notes.txt\" (list \"Cargo.toml\"))")
+            "path markers added"
+            "Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in or that is among the roots added, or else that holds one of the markers, or #f."
+            "(%marked-root \"/home/ada/notes.txt\" (list \"Cargo.toml\") (list))")
 
 (%document! "%new-listing!"
             "internal"
@@ -1549,6 +1549,24 @@
             "directory roots"
             "Keep these roots in a directory, in place of those kept there."
             "(lambda () (%keep-projects! \"/tmp/vyne\" (list \"/tmp\")))")
+
+(%document! "%added-projects"
+            "internal"
+            "directory"
+            "Return the roots added by hand that are kept in a directory; none for a directory that is not a whole path."
+            "(%added-projects \"\")")
+
+(%document! "%add-project!"
+            "internal"
+            "directory path"
+            "Keep the directory at a whole path among the roots added by hand in a directory, and return it as a root, without a / at its end. A path that is not a directory there is an error."
+            "(lambda () (%add-project! \"/tmp/vyne\" \"/tmp\"))")
+
+(%document! "%drop-added-project!"
+            "internal"
+            "directory root"
+            "Take a root out of those added by hand that are kept in a directory."
+            "(lambda () (%drop-added-project! \"/tmp/vyne\" \"/tmp\"))")
 
 (%document! "%kept-bookmarks"
             "internal"

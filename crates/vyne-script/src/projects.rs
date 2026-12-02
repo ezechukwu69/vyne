@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
-use vyne_core::project::project_root;
+use vyne_core::project::project_root_among;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Listing, Matching, match_texts, state_directory};
 
 /// The most files of one project that are listed.
@@ -201,6 +201,27 @@ fn keep_in(directory: &str, name: &str, text: &str) -> Result<(), String> {
     }
     let file = Path::new(directory).join(name);
     write(&file, text).map_err(|error| format!("cannot write {}: {error}", file.display()))
+}
+
+/// The root a directory given by hand is kept as: a whole path to a directory that is
+/// there, with no `/` at its end and no `.` or `..` in it.
+fn added_root(path: &str) -> Result<String, String> {
+    let given = Path::new(path);
+    let up = given
+        .components()
+        .any(|part| part == std::path::Component::ParentDir);
+    if !given.is_absolute() || up {
+        return Err(format!("{path} is not a whole path without .."));
+    }
+    // Written as project_root writes a root, links and all, so the two compare.
+    let root: std::path::PathBuf = given.components().collect();
+    if !root.is_dir() {
+        return Err(format!("{path} is not a directory"));
+    }
+    match root.into_os_string().into_string() {
+        Ok(root) if !root.contains('\n') => Ok(root),
+        _ => Err(format!("{path} cannot be kept as a project")),
+    }
 }
 
 /// The file a list of bookmarks is kept in. Its name can name no other file.
@@ -424,13 +445,16 @@ fn count(number: usize) -> SteelVal {
 }
 
 pub(crate) fn register(engine: &mut Engine) {
-    engine.register_fn("%marked-root", |path: String, markers: Vec<String>| {
-        let found = project_root(Path::new(&path), &markers);
-        match found.and_then(|root| root.into_os_string().into_string().ok()) {
-            Some(root) => string(root),
-            None => SteelVal::BoolV(false),
-        }
-    });
+    engine.register_fn(
+        "%marked-root",
+        |path: String, markers: Vec<String>, added: Vec<String>| {
+            let found = project_root_among(Path::new(&path), &markers, &added);
+            match found.and_then(|root| root.into_os_string().into_string().ok()) {
+                Some(root) => string(root),
+                None => SteelVal::BoolV(false),
+            }
+        },
+    );
     engine.register_fn("%new-listing!", || {
         isize::try_from(new_listing()).unwrap_or(isize::MAX)
     });
@@ -496,6 +520,30 @@ pub(crate) fn register(engine: &mut Engine) {
             keep_in(&directory, "projects", &text)
         },
     );
+    engine.register_fn("%added-projects", |directory: String| {
+        let text = kept(&directory, "added-projects")?;
+        Ok::<_, String>(text.lines().map(str::to_owned).collect::<Vec<_>>())
+    });
+    engine.register_fn("%add-project!", |directory: String, path: String| {
+        let root = added_root(&path)?;
+        let text = kept(&directory, "added-projects")?;
+        if !text.lines().any(|kept| kept == root) {
+            keep_in(&directory, "added-projects", &format!("{text}{root}\n"))?;
+        }
+        Ok::<_, String>(root)
+    });
+    engine.register_fn("%drop-added-project!", |directory: String, root: String| {
+        let text = kept(&directory, "added-projects")?;
+        if text.lines().any(|kept| kept == root) {
+            let rest = text.lines().filter(|kept| *kept != root);
+            keep_in(
+                &directory,
+                "added-projects",
+                &rest.map(|kept| format!("{kept}\n")).collect::<String>(),
+            )?;
+        }
+        Ok::<_, String>(())
+    });
     engine.register_fn("%kept-bookmarks", |directory: String, list: String| {
         let kept = read_bookmarks(&directory, &list)?;
         Ok::<_, String>(kept.into_iter().map(|one| one.to_vec()).collect::<Vec<_>>())

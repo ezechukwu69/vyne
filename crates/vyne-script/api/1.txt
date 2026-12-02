@@ -1,5 +1,6 @@
 # What version 1 of Vyne's Scheme interface keeps. Names are only added.
 # See docs/decisions/0012-api-stability.md.
+command alternate-buffer
 command answer-language-server
 command apply-server-changes
 command apropos
@@ -483,6 +484,7 @@ command process-monitor-force
 command process-monitor-forced
 command process-monitor-stop
 command process-monitor-stopped
+command project-add
 command project-dired
 command project-find-dir
 command project-find-file
@@ -695,6 +697,7 @@ function (accept-candidate! cx)
 function (accept-input! cx)
 function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
+function (add-project! path)
 function (add-project-finder! name procedure)
 function (answer-language-server! cx number title)
 function (apply-file-changes number changes)

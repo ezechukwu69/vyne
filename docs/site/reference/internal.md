@@ -44,6 +44,20 @@ Example:
 (%add-font-lock-procedure! "todo" "any" "" "prompt")
 ```
 
+## `%add-project!`
+
+```scheme
+(%add-project! directory path)
+```
+
+Keep the directory at a whole path among the roots added by hand in a directory, and return it as a root, without a / at its end. A path that is not a directory there is an error.
+
+Example:
+
+```scheme
+(lambda () (%add-project! "/tmp/vyne" "/tmp"))
+```
+
 ## `%add-syntax-query!`
 
 ```scheme
@@ -56,6 +70,20 @@ Example:
 
 ```scheme
 (%add-syntax-query! "rust" "highlights" "(identifier) @name")
+```
+
+## `%added-projects`
+
+```scheme
+(%added-projects directory)
+```
+
+Return the roots added by hand that are kept in a directory; none for a directory that is not a whole path.
+
+Example:
+
+```scheme
+(%added-projects "")
 ```
 
 ## `%after-recasing`
@@ -1295,6 +1323,20 @@ Example:
 (%downcase cx "Word")
 ```
 
+## `%drop-added-project!`
+
+```scheme
+(%drop-added-project! directory root)
+```
+
+Take a root out of those added by hand that are kept in a directory.
+
+Example:
+
+```scheme
+(lambda () (%drop-added-project! "/tmp/vyne" "/tmp"))
+```
+
 ## `%entries-of`
 
 ```scheme
@@ -2310,15 +2352,15 @@ Example:
 ## `%marked-root`
 
 ```scheme
-(%marked-root path markers)
+(%marked-root path markers added)
 ```
 
-Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in, or else that holds one of the markers, or #f.
+Return the nearest directory, from an absolute path up, that version control or a .vyne-project file is in or that is among the roots added, or else that holds one of the markers, or #f.
 
 Example:
 
 ```scheme
-(%marked-root "/home/ada/notes.txt" (list "Cargo.toml"))
+(%marked-root "/home/ada/notes.txt" (list "Cargo.toml") (list))
 ```
 
 ## `%matched-rules!`
