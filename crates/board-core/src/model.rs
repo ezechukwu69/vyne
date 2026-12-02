@@ -129,12 +129,44 @@ pub enum KnowledgeKind {
     KnownIssue,
 }
 
+impl KnowledgeKind {
+    /// What an entry of this kind becomes when a newer entry replaces it: a known issue
+    /// is resolved, anything else is superseded.
+    pub fn closed_as(self) -> KnowledgeStatus {
+        match self {
+            Self::KnownIssue => KnowledgeStatus::Resolved,
+            _ => KnowledgeStatus::Superseded,
+        }
+    }
+}
+
+/// Whether an entry still holds. Only active entries are injected and searched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KnowledgeStatus {
+    Active,
+    Resolved,
+    Superseded,
+}
+
+impl KnowledgeStatus {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "active" => Some(Self::Active),
+            "resolved" => Some(Self::Resolved),
+            "superseded" => Some(Self::Superseded),
+            _ => None,
+        }
+    }
+}
+
 /// An entry of a project's shared knowledge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Knowledge {
     pub id: KnowledgeId,
     pub project: ProjectId,
     pub kind: KnowledgeKind,
+    pub status: KnowledgeStatus,
     pub title: String,
     pub body: String,
     pub card: Option<crate::CardId>,
@@ -173,4 +205,36 @@ pub trait ProjectRegistry: Send + Sync {
 
     /// Removes a project from the known ones. Nothing on disk is touched.
     fn remove_project(&self, id: &ProjectId) -> Result<(), String>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KnowledgeKind::*;
+    use KnowledgeStatus::*;
+
+    #[test]
+    fn a_replaced_entry_is_resolved_if_an_issue_and_superseded_otherwise() {
+        for (kind, closed) in [
+            (Decision, Superseded),
+            (Convention, Superseded),
+            (ImplementedFeature, Superseded),
+            (ModuleNote, Superseded),
+            (KnownIssue, Resolved),
+        ] {
+            assert_eq!(kind.closed_as(), closed, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_status_is_parsed_from_what_it_is_stored_as() {
+        for (text, status) in [
+            ("active", Some(Active)),
+            ("resolved", Some(Resolved)),
+            ("superseded", Some(Superseded)),
+            ("gone", None),
+        ] {
+            assert_eq!(KnowledgeStatus::parse(text), status, "{text}");
+        }
+    }
 }

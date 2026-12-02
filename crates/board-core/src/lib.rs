@@ -7,8 +7,8 @@ mod model;
 
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
 pub use model::{
-    CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectInfo, ProjectRegistry, Question,
-    QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
+    CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
+    ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
 };
 
 /// Names a project, as the board and `vyne board --project` say it.

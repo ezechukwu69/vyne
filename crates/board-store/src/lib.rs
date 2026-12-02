@@ -11,8 +11,8 @@
 use std::path::Path;
 
 use board_core::{
-    Card, CardId, Claim, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId, Question,
-    QuestionId, Session, SessionId, Stage, Status, Step, StepId, StepKind, StepStatus,
+    Card, CardId, Claim, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectId,
+    Question, QuestionId, Session, SessionId, Stage, Status, Step, StepId, StepKind, StepStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
@@ -31,7 +31,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Each migration runs once, in order, in its own transaction. `PRAGMA user_version` says
 /// how many have.
-pub const MIGRATIONS: &[&str] = &["
+pub const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
     agent TEXT NOT NULL,
@@ -105,7 +106,19 @@ CREATE TABLE events (
     card INTEGER,
     data TEXT NOT NULL
 );
-"];
+",
+    "
+ALTER TABLE knowledge ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+CREATE TABLE knowledge_files (
+    knowledge INTEGER NOT NULL REFERENCES knowledge(id),
+    file TEXT NOT NULL,
+    PRIMARY KEY (knowledge, file)
+);
+CREATE INDEX knowledge_by_file ON knowledge_files(file);
+INSERT INTO knowledge_files (knowledge, file)
+    SELECT DISTINCT k.id, j.value FROM knowledge k, json_each(k.files) j;
+",
+];
 
 /// The board's store.
 pub struct Store {
@@ -262,6 +275,10 @@ fn knowledge_row(row: &Row<'_>) -> rusqlite::Result<Knowledge> {
         id: KnowledgeId(row.get(0)?),
         project: ProjectId(row.get(1)?),
         kind: knowledge_kind(&row.get::<_, String>(2)?)?,
+        status: {
+            let text: String = row.get(8)?;
+            KnowledgeStatus::parse(&text).ok_or_else(|| corrupt("knowledge status", &text))?
+        },
         title: row.get(3)?,
         body: row.get(4)?,
         card: row.get::<_, Option<i64>>(5)?.map(CardId),
@@ -270,7 +287,8 @@ fn knowledge_row(row: &Row<'_>) -> rusqlite::Result<Knowledge> {
     })
 }
 
-const KNOWLEDGE: &str = "SELECT id, project, kind, title, body, card, files, at_ms FROM knowledge";
+const KNOWLEDGE: &str =
+    "SELECT id, project, kind, title, body, card, files, at_ms, status FROM knowledge";
 
 /// A search text made safe for FTS5: each word is quoted and matches by prefix, and all
 /// must match.
@@ -379,15 +397,60 @@ impl Reader<'_> {
         Ok(self.0.query_row(&sql, [id.0], knowledge_row).optional()?)
     }
 
-    /// The latest entries of a project, newest first.
+    /// The latest active entries of a project, newest first.
     pub fn recent_knowledge(&self, project: &ProjectId, limit: usize) -> Result<Vec<Knowledge>> {
-        let sql = format!("{KNOWLEDGE} WHERE project = ?1 ORDER BY id DESC LIMIT ?2");
+        let sql = format!(
+            "{KNOWLEDGE} WHERE project = ?1 AND status = 'active' ORDER BY id DESC LIMIT ?2"
+        );
         let mut statement = self.0.prepare(&sql)?;
         let found = statement.query_map(params![project.0, limit as i64], knowledge_row)?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The entries of a project that match `text`, the best first.
+    /// The active entries of a project that are linked to one of `cards` or to one of
+    /// `files`, newest first.
+    pub fn knowledge_linked(
+        &self,
+        project: &ProjectId,
+        cards: &[CardId],
+        files: &[String],
+        limit: usize,
+    ) -> Result<Vec<Knowledge>> {
+        let cards = serde_json::to_string(&cards.iter().map(|c| c.0).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        let files = serde_json::to_string(files).unwrap_or_else(|_| "[]".to_owned());
+        let sql = format!(
+            "{KNOWLEDGE} WHERE project = ?1 AND status = 'active' AND (\
+             card IN (SELECT value FROM json_each(?2)) OR id IN (SELECT knowledge \
+             FROM knowledge_files WHERE file IN (SELECT value FROM json_each(?3)))) \
+             ORDER BY id DESC LIMIT ?4"
+        );
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map(
+            params![project.0, cards, files, limit as i64],
+            knowledge_row,
+        )?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The active entries of one kind, newest first.
+    pub fn knowledge_of_kind(
+        &self,
+        project: &ProjectId,
+        kind: KnowledgeKind,
+        limit: usize,
+    ) -> Result<Vec<Knowledge>> {
+        let sql = format!(
+            "{KNOWLEDGE} WHERE project = ?1 AND kind = ?2 AND status = 'active' \
+             ORDER BY id DESC LIMIT ?3"
+        );
+        let mut statement = self.0.prepare(&sql)?;
+        let found =
+            statement.query_map(params![project.0, name(&kind), limit as i64], knowledge_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The active entries of a project that match `text`, the best first.
     pub fn search_knowledge(
         &self,
         project: &ProjectId,
@@ -398,9 +461,10 @@ impl Reader<'_> {
             return Ok(Vec::new());
         };
         let mut statement = self.0.prepare(
-            "SELECT k.id, k.project, k.kind, k.title, k.body, k.card, k.files, k.at_ms \
+            "SELECT k.id, k.project, k.kind, k.title, k.body, k.card, k.files, k.at_ms, k.status \
              FROM knowledge_fts f JOIN knowledge k ON k.id = f.rowid \
-             WHERE knowledge_fts MATCH ?1 AND k.project = ?2 ORDER BY f.rank LIMIT ?3",
+             WHERE knowledge_fts MATCH ?1 AND k.project = ?2 AND k.status = 'active' \
+             ORDER BY f.rank LIMIT ?3",
         )?;
         let found =
             statement.query_map(params![expression, project.0, limit as i64], knowledge_row)?;
@@ -620,7 +684,7 @@ impl Tx<'_> {
         file_names: &[String],
         now: u64,
     ) -> Result<KnowledgeId> {
-        let file_names = serde_json::to_string(file_names).unwrap_or_else(|_| "[]".to_owned());
+        let json = serde_json::to_string(file_names).unwrap_or_else(|_| "[]".to_owned());
         self.0.execute(
             "INSERT INTO knowledge (project, kind, title, body, card, files, at_ms) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -630,11 +694,28 @@ impl Tx<'_> {
                 title,
                 body,
                 card.map(|c| c.0),
-                file_names,
+                json,
                 stored(now)
             ],
         )?;
-        Ok(KnowledgeId(self.0.last_insert_rowid()))
+        let id = self.0.last_insert_rowid();
+        let mut link = self
+            .0
+            .prepare("INSERT OR IGNORE INTO knowledge_files (knowledge, file) VALUES (?1, ?2)")?;
+        for file in file_names {
+            link.execute(params![id, file])?;
+        }
+        Ok(KnowledgeId(id))
+    }
+
+    /// Takes an entry out of search and injection. False if there is none, or it is
+    /// closed already.
+    pub fn close_knowledge(&self, id: KnowledgeId, status: KnowledgeStatus) -> Result<bool> {
+        let changed = self.0.execute(
+            "UPDATE knowledge SET status = ?2 WHERE id = ?1 AND status = 'active'",
+            params![id.0, name(&status)],
+        )?;
+        Ok(changed > 0)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
@@ -738,6 +819,103 @@ mod tests {
             let found = read.search_knowledge(&project(), query, 10).unwrap();
             assert_eq!(found.len(), expected, "{query:?}");
         }
+    }
+
+    #[test]
+    fn entries_are_found_by_card_and_file_and_closed_ones_leave_search() {
+        let mut store = Store::in_memory().unwrap();
+        let (a, b, c) = store
+            .transaction(|tx| {
+                let card = tx.new_card(&project(), Stage::Build, "t", "d", 1)?;
+                let files = ["src/a.rs".to_owned(), "src/b.rs".to_owned()];
+                let a = tx.add_knowledge(
+                    &project(),
+                    KnowledgeKind::Decision,
+                    "A",
+                    "alpha",
+                    None,
+                    &files,
+                    1,
+                )?;
+                let b = tx.add_knowledge(
+                    &project(),
+                    KnowledgeKind::KnownIssue,
+                    "B",
+                    "beta",
+                    Some(card.id),
+                    &[],
+                    2,
+                )?;
+                let c = tx.add_knowledge(
+                    &project(),
+                    KnowledgeKind::Convention,
+                    "C",
+                    "gamma",
+                    None,
+                    &[],
+                    3,
+                )?;
+                Ok::<_, Error>((a, b, c))
+            })
+            .unwrap();
+        let ids = |found: Vec<Knowledge>| found.iter().map(|k| k.id).collect::<Vec<_>>();
+        let read = store.read();
+        let by_file = read
+            .knowledge_linked(&project(), &[], &["src/b.rs".to_owned()], 10)
+            .unwrap();
+        assert_eq!(ids(by_file), [a]);
+        let by_card = read
+            .knowledge_linked(&project(), &[CardId(1)], &[], 10)
+            .unwrap();
+        assert_eq!(ids(by_card), [b]);
+        assert!(
+            read.knowledge_linked(&project(), &[], &[], 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ids(read
+                .knowledge_of_kind(&project(), KnowledgeKind::Convention, 10)
+                .unwrap()),
+            [c]
+        );
+        store
+            .transaction(|tx| {
+                assert!(tx.close_knowledge(a, KnowledgeStatus::Superseded)?);
+                assert!(!tx.close_knowledge(a, KnowledgeStatus::Resolved)?);
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+        let read = store.read();
+        assert!(
+            read.search_knowledge(&project(), "alpha", 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(ids(read.recent_knowledge(&project(), 10).unwrap()), [c, b]);
+        assert_eq!(
+            read.knowledge(a).unwrap().unwrap().status,
+            KnowledgeStatus::Superseded
+        );
+    }
+
+    #[test]
+    fn the_second_migration_keeps_entries_and_links_their_files() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO knowledge (project, kind, title, body, files, at_ms) \
+             VALUES ('/p', 'decision', 'T', 'b', '[\"x.rs\"]', 1);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        let store = Store::migrated(conn).unwrap();
+        let found = store
+            .read()
+            .knowledge_linked(&project(), &[], &["x.rs".to_owned()], 5)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].status, KnowledgeStatus::Active);
     }
 
     #[test]

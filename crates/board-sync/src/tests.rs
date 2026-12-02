@@ -344,6 +344,83 @@ fn knowledge_is_recorded_and_found_by_the_next_session() {
 }
 
 #[test]
+fn a_superseding_entry_replaces_the_old_one_for_search_and_the_next_session() {
+    let rig = Rig::new();
+    let first = rig.session("claude");
+    let old = rig.ok(
+        "record_knowledge",
+        json!({ "session_id": first, "kind": "known_issue", "title": "Slow", "body": "starts slowly" }),
+    )["id"]
+        .as_i64()
+        .unwrap();
+    let other = rig.ok(
+        "record_knowledge",
+        json!({ "session_id": first, "kind": "decision", "title": "Keep", "body": "stays" }),
+    )["id"]
+        .as_i64()
+        .unwrap();
+    rig.ok(
+        "record_knowledge",
+        json!({
+            "session_id": first, "kind": "implemented_feature", "title": "Fast start",
+            "body": "starts quickly", "supersedes": old,
+        }),
+    );
+    // A closed entry cannot be replaced twice, and an unknown one is refused.
+    for gone in [old, 999] {
+        let refused = rig.call(
+            "record_knowledge",
+            json!({ "session_id": first, "kind": "decision", "title": "x", "body": "y", "supersedes": gone }),
+        );
+        assert!(refused.is_err(), "{gone}");
+    }
+    let second = rig.ok(
+        "sync_start",
+        json!({ "agent": "codex", "cwd": "/p", "project": "/p" }),
+    );
+    let titles: Vec<_> = second["context"]["knowledge"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(titles, ["Keep", "Fast start"], "{other}");
+    let found = rig.ok(
+        "search_knowledge",
+        json!({ "session_id": second["session_id"], "query": "slowly" }),
+    );
+    assert!(found["entries"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn entries_linked_to_the_held_files_come_first_in_the_context() {
+    let rig = Rig::new();
+    let session = rig.session("claude");
+    for (kind, title, files) in [
+        ("module_note", "Parser", json!(["src/parse.rs"])),
+        ("convention", "Tabs", json!([])),
+    ] {
+        rig.ok(
+            "record_knowledge",
+            json!({ "session_id": session, "kind": kind, "title": title, "body": "b", "files": files }),
+        );
+    }
+    let card = rig.card(Some("claude"));
+    rig.ok(
+        "claim",
+        json!({ "session_id": session, "card_id": card, "files": ["src/parse.rs"] }),
+    );
+    let context = rig.ok("get_context", json!({ "session_id": session }));
+    let titles: Vec<_> = context["knowledge"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Parser", "Tabs"]);
+}
+
+#[test]
 fn every_change_of_state_is_in_the_event_log() {
     let rig = Rig::new();
     let session = rig.session("claude");
