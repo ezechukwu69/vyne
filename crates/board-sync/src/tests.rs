@@ -823,3 +823,87 @@ fn the_card_detail_shows_the_worktrees_diff_and_screenshots_are_kept() {
     std::fs::remove_file(&text).unwrap();
     assert!(said.contains("png, jpg"), "{said}");
 }
+
+#[test]
+fn an_overlap_is_a_warning_step_on_both_cards() {
+    let rig = Rig::new();
+    let (a, b) = (rig.session("claude"), rig.session("claude"));
+    let (first, second) = (rig.card(Some("claude")), rig.card(Some("claude")));
+    rig.ok("claim", json!({ "session_id": a, "card_id": first, "files": ["src"] }));
+    rig.ok(
+        "claim",
+        json!({ "session_id": b, "card_id": second, "files": ["src/lib.rs"] }),
+    );
+    for (card, other) in [(first, second), (second, first)] {
+        let steps = rig.ok("board.card", json!({ "card_id": card }))["steps"].clone();
+        assert_eq!(
+            steps[0]["title"],
+            format!("Warning: shares files with card {other}")
+        );
+        assert_eq!(steps[0]["status"], "failed");
+    }
+}
+
+#[test]
+fn a_commit_on_the_deliverables_branch_becomes_a_step_once() {
+    let (rig, repo, session, card) = deliverable_rig("commits");
+    rig.ok("claim", json!({ "session_id": session, "card_id": card }));
+    let wt = repo.root.join(".vyne/worktrees/login");
+    std::fs::write(wt.join("a.txt"), "a").unwrap();
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    for args in [
+        vec!["add", "."],
+        [&identity[..], &["commit", "-q", "-m", "add a"]].concat(),
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&wt)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let mut watch = crate::CommitWatch::default();
+    assert_eq!(watch.tick(&rig.engine), 1);
+    assert_eq!(watch.tick(&rig.engine), 0);
+    // A fresh watcher (a restart) finds the commit again and records nothing.
+    assert_eq!(crate::CommitWatch::default().tick(&rig.engine), 0);
+    let steps = rig.ok("board.card", json!({ "card_id": card }))["steps"].clone();
+    assert_eq!(steps.as_array().unwrap().len(), 1);
+    assert!(steps[0]["title"].as_str().unwrap().ends_with(": add a"));
+}
+
+#[test]
+fn knowledge_exports_as_markdown_or_json() {
+    let (rig, repo, session, _card) = deliverable_rig("export");
+    rig.ok(
+        "record_knowledge",
+        json!({ "session_id": session, "kind": "decision", "title": "Use SQLite", "body": "One file.", "files": ["db.rs"] }),
+    );
+    let md = rig.ok("board.knowledge_export", json!({ "project": repo.id() }));
+    assert_eq!(md["count"], 1);
+    assert!(
+        md["text"]
+            .as_str()
+            .unwrap()
+            .contains("## Use SQLite (Decision)")
+    );
+    let path = repo.root.join(".vyne/knowledge.md");
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        md["text"].as_str().unwrap()
+    );
+    let json = rig.ok(
+        "board.knowledge_export",
+        json!({ "project": repo.id(), "format": "json" }),
+    );
+    let parsed: Value = serde_json::from_str(json["text"].as_str().unwrap()).unwrap();
+    assert_eq!(parsed[0]["title"], "Use SQLite");
+    assert!(
+        rig.call(
+            "board.knowledge_export",
+            json!({ "project": repo.id(), "format": "xml" })
+        )
+        .is_err()
+    );
+}

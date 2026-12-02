@@ -5,6 +5,8 @@
 //!   (`vyne_acp::board::VyneAcp`), is given to a `Host`, which a thread ticks. The host does
 //!   nothing while the orchestrator setting `enabled` is off, which is the default
 //!   (`board_core::OrchestratorSettings`). What it triggers is in `board-orchestrator`.
+//! - **Commits** (M48). The same thread runs `board_sync::CommitWatch`, which records new commits
+//!   on deliverable branches as steps of their cards.
 //! - **Start at login.** The `start_at_login` setting writes (or removes) a LaunchAgent in
 //!   `~/Library/LaunchAgents` that runs `vyne engine --background`. Only macOS has one;
 //!   elsewhere the setting is kept and nothing acts on it. It is written only after the
@@ -23,6 +25,9 @@ use serde_json::json;
 
 /// How often the host looks at the engine.
 const EVERY: Duration = Duration::from_secs(2);
+
+/// Ticks between looks at the deliverables' branches (M48's commit watcher).
+const COMMIT_TICKS: u32 = 5;
 
 /// The LaunchAgent's label, and the file it is kept in.
 pub const LOGIN_LABEL: &str = "dev.vyne.Vyne.Engine";
@@ -54,7 +59,14 @@ pub fn start(engine: Arc<Engine>, scratch: PathBuf, home: Option<PathBuf>, vyne:
             );
             let mut host = Host::new(orchestrator);
             let mut applied: Option<bool> = None;
+            let mut commits = board_sync::CommitWatch::default();
+            let mut ticks = 0u32;
             while !stop.is_cancelled() {
+                // New commits on deliverable branches become steps, every few ticks: it runs git.
+                if ticks.is_multiple_of(COMMIT_TICKS) {
+                    commits.tick(&engine);
+                }
+                ticks = ticks.wrapping_add(1);
                 if let Some(done) = host.tick(&stop) {
                     match &done.result {
                         Ok(said) => eprintln!("vyne: orchestrator: {said}"),
