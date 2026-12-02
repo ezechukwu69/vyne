@@ -101,12 +101,13 @@ Lets the engine run Vyne's own ACP agent in-process as the default orchestrator 
 and give it the store's tools directly.
 
 - **Implemented by:** Vyne's ACP agent add-on (PLAN.md M41), `crates/vyne-acp`, module
-  `board`. Until `board-core` exists the trait is declared there; M42 moves the
-  declaration to `board-core` and `vyne-acp` implements it.
+  `board` (`VyneAcp`). The trait and its types are declared in `board-core` (moved there by
+  M42); `vyne-acp` depends on `board-core` and re-exports them from `vyne_acp::board`.
 - **Versions:** ACP v1 and v2 (asked for by the owner on 2026-12-02), negotiated per
   connection by M41's client as [ACP versions](#acp-versions) says. The trait hides the
   version: `run` means the same on both, and `version` only reports it.
-- **Needed by:** M42 (Board 6, the `VyneAcp` orchestrator backend).
+- **Needed by:** M42 (Board 6, the `VyneAcp` orchestrator backend), built: `board-orchestrator`'s
+  `VyneAcpBackend` holds an `Arc<dyn VyneAcpAgent>` and nothing else of Vyne's.
 - **Rule:** its output is untrusted. `board-sync` validates every result against a JSON
   schema and the guardrails.
 
@@ -117,7 +118,7 @@ pub struct AcpRequest {
     pub schema: Option<String>,   // asked for in the prompt; the answer is parsed as JSON
     pub agent: Option<String>,    // a configured agent's name; the first available if None
     pub model: Option<String>,
-    pub tools: Vec<McpServer>,    // the store's tools, as MCP servers
+    pub tools: Vec<McpServer>,    // MCP servers (board-core's own struct)
     pub cwd: PathBuf,
     pub timeout: Duration,
 }
@@ -127,7 +128,7 @@ pub struct AcpResponse {
     pub text: String,
     pub json: Option<Value>,      // the last JSON value found in `text`
     pub stop: String,
-    pub version: Version,
+    pub version: u32,             // 1 or 2
     pub refused: Vec<String>,     // what the agent asked for and was refused
     pub agent: String,
 }
@@ -145,7 +146,7 @@ pub trait VyneAcpAgent: Send + Sync {
     fn run(&self, request: &AcpRequest, cancel: &Cancel) -> Result<AcpResponse, AcpError>;
 
     /// The ACP version the last connection settled on, 1 or 2, for the Agents screen.
-    fn version(&self) -> Option<Version>;
+    fn version(&self) -> Option<u32>;
 }
 ```
 

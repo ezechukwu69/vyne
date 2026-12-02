@@ -643,6 +643,7 @@ name = "board-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -689,8 +690,21 @@ dependencies = [
 name = "board-mcp"
 version = "0.1.0"
 dependencies = [
+ "board-core",
  "board-ipc",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "board-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "board-core",
+ "board-store",
+ "board-sync",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -7233,6 +7247,10 @@ dependencies = [
 name = "vyne-acp"
 version = "0.1.0"
 dependencies = [
+ "board-core",
+ "board-orchestrator",
+ "board-store",
+ "board-sync",
  "serde_json",
 ]
 

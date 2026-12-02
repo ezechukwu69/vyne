@@ -99,6 +99,9 @@ pub struct ImportCandidate {
     pub detail: String,
     /// The heading or module this belongs to, for grouping.
     pub group: String,
+    /// Tags the orchestrator suggested; scanners leave it empty.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// How sure the scanner is that this is real work, in percent.
     pub confidence: u8,
     pub provenance: Vec<Provenance>,
@@ -128,6 +131,7 @@ impl ImportCandidate {
             title,
             detail,
             group: String::new(),
+            tags: Vec::new(),
             confidence,
             provenance: vec![provenance],
         }

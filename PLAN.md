@@ -2573,13 +2573,26 @@ external agent open.
 
 **Bucket B, step 4.** Spec milestone 6. Depends on M40 and M41.
 
-- [ ] Plan, assign and approve, with reasons, confidence and alternatives (L)
-- [ ] Capability catalogue (M)
-- [ ] Grouping and classifying import candidates (M)
-- [ ] Every output validated in `board-sync` against a schema (S)
-- [ ] Works over ACP v1 and v2 alike: M41's client hides the version, so the backend sees
-      only the `VyneAcpAgent` contract (S)
-- [ ] Orchestrator settings in the UI: backend, model, thresholds and budget (S)
+- [x] Plan, assign and approve, with reasons, confidence and alternatives (L). The engine
+      side: `submit_plan`, `assign`, `propose_rule` and `board.approve_plan`
+- [ ] The plan-approval screen (S). Board UI, M39's (`board-ui` is not touched here):
+      `board.plans`, `board.approve_plan` (all items or some) and `board.reject_plan` are
+      what it calls, and `board.card` carries the assignment for "Why this agent?"
+- [x] Capability catalogue (M), with outcome stats
+- [x] Grouping and classifying import candidates (M), the scanners' heuristic grouping kept
+      as the fallback
+- [x] Every output validated in `board-sync` against a schema (S), then the guardrails; a
+      cost log and the budget checks
+- [x] Works over ACP v1 and v2 alike: M41's client hides the version, so the backend sees
+      only the `VyneAcpAgent` contract (S). Tested over both with the fake agent
+- [ ] Orchestrator settings in the UI: backend, model, thresholds and budget (S). The
+      engine side is done (`board.orchestrator_settings`, `board.set_orchestrator_settings`);
+      the screen is the Board UI's (M39)
+
+Built on branch `claude/m42-orchestrator` ([how it is wired](docs/board/wiring.md#orchestrator-m42)).
+Not built: the `AgentSession` and `DirectApi` backends (M42 does not list them; the settings
+name them and they are refused), and the host that runs the orchestrator inside the server
+(see the wiring notes).
 
 ### M43 — Board 7: routing rules
 

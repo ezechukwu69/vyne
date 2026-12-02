@@ -1,0 +1,22 @@
+[package]
+name = "board-orchestrator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The orchestrator (M42): backends, prompts, the capability catalogue and outcome stats.
+# It reaches the engine only through `Sink` and Vyne's ACP agent only through
+# `board_core::VyneAcpAgent`: no `board-sync`, no `vyne-acp`.
+[dependencies]
+board-core = { path = "../board-core" }
+serde_json = "1.0.150"
+thiserror = "2"
+
+[dev-dependencies]
+board-store = { path = "../board-store" }
+board-sync = { path = "../board-sync" }
+tempfile = "3"
+
+[lints]
+workspace = true

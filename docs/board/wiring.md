@@ -7,7 +7,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry` | `serde`, `thiserror` |
+| `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry`, `VyneAcpAgent`, the orchestrator's settings, outputs and JSON Schemas | `serde`, `thiserror` |
 | `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
 | `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec` |
@@ -16,6 +16,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
+| `board-orchestrator` | The orchestrator: backends, prompts, the capability catalogue and outcome stats (M42) | `board-core` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
@@ -266,3 +267,66 @@ are marked `manual` so that no scan calls them vanished.
 `Claimed` needs a session. The engine's watching of planning docs and git refs ("3 new TODOs
 found") is not built. Write-back's worktree is in the system temp directory and is left for
 the user to merge or remove.
+
+## Orchestrator (M42)
+
+`board-orchestrator` asks a backend for structured output and sends the answer to the
+engine; `board-sync` checks it. It knows the engine only as a `Sink` (a closure over
+`Engine::call`) and Vyne's ACP agent only as `board_core::VyneAcpAgent`, which moved from
+`vyne-acp` to `board-core`: `vyne-acp` now depends on `board-core` and implements it.
+
+- **Backends.** `Backend` has one implementation, `VyneAcpBackend` over `VyneAcpAgent`. A
+  reply that did not end its turn (`refusal`, `max_tokens`) or holds no JSON is an error.
+  `AgentSession` and `DirectApi` are in the settings and refused (`Error::NotBuilt`); M42
+  does not list them. The ACP version is invisible here: `plan_and_assign_work_the_same_over_acp_v1_and_v2`
+  runs the fake agent speaking 1, 2 and both.
+- **Operations.** `plan` (asks, then `submit_plan`), `assign` (a queued card; `assign`),
+  `suggest_rules` (`propose_rule`, at most three at once), `group_import` (asks, then
+  `board.import_group`), and `catalogue`. Each runs in a session of its own, agent
+  `orchestrator`, origin `vyne_acp`, which it ends after.
+- **Prompts** (`prompts.rs`) say the task on one line (`orchestrator task: plan`), ask for
+  one JSON value and nothing else, and put the project's text between `<data>` tags, with
+  a `</data>` inside it escaped. The schema travels in the request.
+- **Catalogue and stats.** `Catalogue::build` joins the backend's models, the live sessions
+  (`board.sessions`), the user's `strengths` setting and, from `board.cards`, how many
+  cards each agent completed or failed per stage. No model call.
+- **Validation (`board-sync`, `orchestrator.rs`, `schema.rs`).** `submit_plan`, `assign`
+  and `propose_rule` are the orchestrator-only tools. The engine refuses them from any
+  session that is not agent `orchestrator` with origin `vyne_acp`; `sync_start` refuses that
+  name with another origin, and the relay no longer believes an `origin` an agent sends.
+  Every output is checked against the schema of `board-core` (a small validator for the
+  keywords the schemas use, no crate), then the guardrails: names hold only letters,
+  digits and `. _ - : / +`; files are relative; the card exists in the session's project
+  and is queued; at most 10 plans and 20 suggested rules wait for the user; the
+  orchestrator never overrides a card the user assigned (the user's `board.assign` records
+  an `override`); in an import grouping every fingerprint must be pending (else nothing
+  changes) and a confidence can be lowered, never raised, so it cannot push an item past
+  auto-accept.
+- **Effects.** A plan is stored `proposed`; `board.approve_plan {plan_id, items?}` makes
+  Build cards (queued), `board.reject_plan` makes none. An assignment at or above
+  `confidence_threshold` (setting, 70) assigns; below it the card is escalated to Needs You
+  with a question, and the user's pick answers it. The reason, confidence and alternatives
+  are stored per card (`assignments`) and returned as `assignment` by `board.card`. A rule is
+  stored `suggested`, author `orchestrator`, whatever it says (`board.rules`); nothing
+  applies rules yet (M43).
+- **Cost and budget.** `board.orchestrator_log` records a call (purpose, backend, agent,
+  model, ok, cost, sizes, note); `board.orchestrator_budget` counts the last 24 hours against
+  `budget.max_calls_per_day` and `max_cost_micros_per_day` (0 is no limit), and the
+  orchestrator asks it before each call. ACP reports no usage, so `VyneAcpBackend` logs
+  cost 0 and the call limit is what bites; `board.orchestrator_calls` lists the log.
+- **Settings.** `board.orchestrator_settings` and `board.set_orchestrator_settings`
+  (backend, agent, model, threshold, timeout, budget, strengths), kept as one JSON setting.
+- **MCP.** `board_mcp::orchestrator_tools()` describes the three tools with the schemas;
+  `Server::for_orchestrator` lists them too, and the ordinary server neither lists nor
+  accepts them. This is the in-process server with a closure backend, ready for the host.
+- **Import.** `ImportCandidate` has `tags`. Grouping merges the duplicates the orchestrator
+  names (as the user's merge does), names the group, sets the class (a done item becomes
+  a knowledge target, an open one a card) and adds tags. If the orchestrator is unavailable,
+  over budget or refused, `group_import` returns `Grouping::Fallback(why)` and the scanner's
+  heuristic grouping stays.
+- **Not built.** The host: nothing in `vyne-server` or `vyne-cli` yet constructs an
+  `Orchestrator` or calls it (after a scan, on a new card, from a button), and the
+  `McpServer` that would give the agent the orchestrator tools over stdio (`vyne mcp
+  --orchestrator`) does not exist, so the agent answers in JSON and the orchestrator
+  submits it. The plan-approval screen and the orchestrator settings screen (M39).
+  `AgentSession` and `DirectApi`. Priced cost.

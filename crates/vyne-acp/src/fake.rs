@@ -8,6 +8,9 @@
 //! - `wrote PATH`: (v2) changes `PATH` on disk itself and reports the diff.
 //! - `edit`: asks permission for an edit that changes two places of a file.
 //! - `json`: answers with a JSON value.
+//! - a prompt holding `orchestrator task: plan|assign|group` (the board's orchestrator): answers
+//!   with a valid plan, an assignment of the card named after `card_id: ` (90% sure, 30% if the
+//!   prompt says UNSURE) or an empty grouping, in a fenced block.
 //! - `loop`: works until it is cancelled.
 //! - anything else: says `hello`.
 
@@ -210,7 +213,31 @@ fn turn(
         peer.update(session, chunk(version, "a1", "agent_message_chunk", words))
     };
     let mut stop = "end_turn";
-    match text.split_whitespace().next().unwrap_or_default() {
+    let word = if text.contains("orchestrator task: ") {
+        "orchestrate"
+    } else {
+        text.split_whitespace().next().unwrap_or_default()
+    };
+    match word {
+        "orchestrate" => {
+            let after = |marker: &str| {
+                text.split(marker)
+                    .nth(1)
+                    .and_then(|rest| rest.split_whitespace().next())
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let card = after("card_id: ").parse::<i64>().unwrap_or(1);
+            let answer = match after("orchestrator task: ").as_str() {
+                "plan" => {
+                    json!({"title": "Export", "items": [{"title": "Parse flags"}, {"title": "Write the file"}]})
+                }
+                "assign" => json!({"card_id": card, "agent": "claude-code", "reason": "fits",
+                                   "confidence": if text.contains("UNSURE") { 30 } else { 90 }}),
+                _ => json!({"groups": []}),
+            };
+            say(peer, &format!("```json\n{answer}\n```"));
+        }
         "plan" => {
             let entries = json!([
                 {"content": "Read it", "priority": "high", "status": "completed"},

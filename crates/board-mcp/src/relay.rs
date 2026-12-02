@@ -159,8 +159,13 @@ impl Backend for Relay {
             if let Some(project) = &self.project {
                 args["project"] = args.get("project").cloned().unwrap_or(json!(project));
             }
+            // Only the relay knows where it runs: an agent's own claim of an origin (of the
+            // orchestrator's, say) is not believed.
+            if let Some(fields) = args.as_object_mut() {
+                fields.remove("origin");
+            }
             if let Some(origin) = &self.origin {
-                args["origin"] = args.get("origin").cloned().unwrap_or(json!(origin));
+                args["origin"] = json!(origin);
             }
             let started = self.send(tool, &args)?;
             if let Some(id) = started["session_id"].as_i64() {
