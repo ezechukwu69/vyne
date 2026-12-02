@@ -401,3 +401,25 @@ fn an_approved_plans_cards_are_routed_by_their_tags_and_files() {
     assert_eq!(rig.status(cards[0].as_i64().unwrap()), "assigned");
     assert_eq!(rig.status(cards[1].as_i64().unwrap()), "queued");
 }
+
+#[test]
+fn a_vyne_terminal_session_keeps_its_tab_and_other_origins_do_not() {
+    let rig = Rig::new();
+    let start = |agent: &str, origin: &str| {
+        rig.ok(
+            "sync_start",
+            json!({ "agent": agent, "cwd": "/p", "project": "/p", "origin": origin, "tab": "*Claude*" }),
+        );
+    };
+    start("a", "vyne_terminal");
+    start("b", "external");
+    let live = rig.ok("board.sessions", json!({ "project": "/p" }));
+    let tabs: Vec<_> = live["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["agent"].as_str().unwrap().to_owned(), s["tab"].as_str().map(str::to_owned)))
+        .collect();
+    assert!(tabs.contains(&("a".into(), Some("*Claude*".into()))), "{tabs:?}");
+    assert!(tabs.contains(&("b".into(), None)), "{tabs:?}");
+}

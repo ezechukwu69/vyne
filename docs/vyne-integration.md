@@ -33,7 +33,7 @@ now carries a `WindowKind`. The server stays by default; `vyne server --no-keep`
 that off for a run, and a setting for it comes with the Settings screen (M37). The engine
 proper (store, sync, MCP relay, tray) is M37: see [how it is wired](board/wiring.md#the-engine-m37).
 `ProjectRegistry` and `VyneAcpAgent` are filled in (below; the second by M42, which moved
-it to `board-core`); `TerminalLauncher` is M46's.
+it to `board-core`); `TerminalLauncher` is M46's (below).
 
 ## `ProjectRegistry`
 
@@ -69,6 +69,13 @@ no remote projects (M23 is not built).
 
 Lets the board start an agent in a Vyne terminal, tag its session with the terminal tab,
 and jump to it.
+
+Implemented by `VyneTerminals` (`vyne-script/src/terminals.rs`). `launch` validates, then
+queues `env VYNE_BOARD_TERMINAL=<tab> <program> <args>` with its folder; the `agent-terminal`
+command takes the queue and runs each entry in an M22 terminal. `vyne mcp` reads the
+variable and sends it as `tab` with `sync_start`; the engine keeps it on the session (store
+migration 9) only for origin `vyne_terminal`. `focus` asks the editor to show the tab;
+`status` is running, exited or gone, as `agent-terminal-ended!` reports.
 
 - **Implemented by:** Vyne, over the M22 terminal: `start-terminal!`, `terminals.rs` and
   the pseudoterminal worker (75b66ce, 6dc89fd).

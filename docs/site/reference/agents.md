@@ -142,6 +142,20 @@ Example:
 (acp-prompt! 1 "Fix the failing test" (list))
 ```
 
+## `acp-read-file`
+
+```scheme
+(acp-read-file path)
+```
+
+Return the text of the file at the whole path, to mention it to an agent: an error if it is not text or is over 200,000 bytes.
+
+Example:
+
+```scheme
+(acp-read-file "/home/ada/work/a.rs")
+```
+
 ## `acp-resume!`
 
 ```scheme
@@ -308,6 +322,76 @@ Example:
 
 ```scheme
 (acp-wrote! 1 4 "")
+```
+
+## `agent-terminal-ended!`
+
+```scheme
+(agent-terminal-ended! tab gone)
+```
+
+Record that the agent terminal of this buffer name ended (gone is #f) or that its buffer is no longer open (gone is #t).
+
+Example:
+
+```scheme
+(agent-terminal-ended! "*Claude Code*" #f)
+```
+
+## `agent-terminal-jump-asked`
+
+```scheme
+(agent-terminal-jump-asked)
+```
+
+Return, once, the name of the agent terminal that a Board window asked to jump to, as a list that is empty if none was asked.
+
+Example:
+
+```scheme
+(agent-terminal-jump-asked)
+```
+
+## `agent-terminal-launch!`
+
+```scheme
+(agent-terminal-launch! title program args directory)
+```
+
+Queue a coding agent for a terminal: the program with its arguments (a list of texts), started in the folder at the whole path directory with the variable that tells \`vyne mcp\` the board session is of a Vyne terminal. Returns the name of the terminal's buffer; agent-terminal-take! gives what to start.
+
+Example:
+
+```scheme
+(agent-terminal-launch! "Claude Code" "claude" (list) "/home/ada/work")
+```
+
+## `agent-terminal-take!`
+
+```scheme
+(agent-terminal-take!)
+```
+
+Return the agent terminals that wait to be started, as rows of the buffer's name, the folder and the command, and forget them. Start each with start-terminal!.
+
+Example:
+
+```scheme
+(agent-terminal-take!)
+```
+
+## `agent-terminals`
+
+```scheme
+(agent-terminals)
+```
+
+Return the terminals started for agents as rows of the buffer's name and its state: running, exited or gone.
+
+Example:
+
+```scheme
+(agent-terminals)
 ```
 
 ## `agent-undo!`

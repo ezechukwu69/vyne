@@ -13,6 +13,7 @@ rustix = { version = "1.1", features = ["fs", "process"] }
 steel-core = { version = "=0.8.3", features = ["sync"] }
 # To read users' definitions before they are evaluated.
 steel-parser = "=0.8.3"
+board-core = { path = "../board-core" }
 vyne-acp = { path = "../vyne-acp" }
 vyne-core = { path = "../vyne-core" }
 vyne-syntax = { path = "../vyne-syntax" }

@@ -126,6 +126,9 @@ pub enum Command {
         project: Option<String>,
         model: Option<String>,
         origin: Option<String>,
+        /// The Vyne terminal tab, from `vyne mcp` in a Vyne terminal.
+        #[serde(default)]
+        tab: Option<String>,
     },
     #[serde(rename = "next_work")]
     NextWork { session_id: SessionId },
@@ -1015,6 +1018,7 @@ impl Context<'_> {
                 project,
                 model,
                 origin,
+                tab,
             } => {
                 text("agent", &agent, 100)?;
                 text("cwd", &cwd, FILE * 4)?;
@@ -1037,7 +1041,7 @@ impl Context<'_> {
                         "the orchestrator is Vyne's own session: choose another agent name",
                     ));
                 }
-                let session = tx.new_session(
+                let mut session = tx.new_session(
                     &agent,
                     origin,
                     model.as_deref(),
@@ -1045,6 +1049,12 @@ impl Context<'_> {
                     project.as_ref(),
                     self.now,
                 )?;
+                // Only a Vyne terminal has a tab to jump to.
+                if let (Some(tab), Origin::VyneTerminal) = (&tab, origin) {
+                    text("tab", tab, FILE)?;
+                    tx.set_session_tab(session.id, tab)?;
+                    session.tab = Some(tab.clone());
+                }
                 tx.log(
                     self.now,
                     "session.started",

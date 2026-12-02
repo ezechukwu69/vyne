@@ -2509,13 +2509,16 @@ design canvas (Agents page, Vyne Board row), for the owner to see before buildin
       Board one) notifies a card that starts needing the user, with its question; the click
       opens `vyne://board/<project>/<card>`, which needs M36's launcher entries. Nothing
       notifies while no window process runs: the tray does not
-- [ ] The board, Needs You and Knowledge panels docked in Vyne's main window (M)
+- [x] The board, Needs You and Knowledge panels docked in Vyne's main window (M): `C-c b b`,
+      `C-c b n`, `C-c b k` (`board-dock!`) show a `board_ui::Dock` below the text of an editor
+      window, with clickable tabs and a close button; `Esc` hands the focus back. Never seen
+      in a real window
 
 Built on branch `claude/m39-board-ui` ([how it is wired](docs/board/wiring.md#board-ui-m39)).
 Seen: the window against a real engine with seeded cards, in a screenshot of the Workflow
 screen (its columns past the screen's edge were cut off). Not seen: the detail panel, the
 answer box, the menu, the other screens, Day, a notification, or a click on one.
-Not built: the Deliverables screen, the docked panels in Vyne's main window, "turn into a
+Not built: the Deliverables screen, "turn into a
 rule", "Why this agent?", pointer handling.
 
 **Done when:** an agent's card moves across the board live, a question it asks reaches the
@@ -2591,9 +2594,14 @@ needs its interface. Depends on M7 and M22.
 - [x] The agent panel, approvals per hunk (v1) and per whole edit (v2) and per command, the
       live plan, the picker and the sessions overview, in Scheme on the M20/M28 surface
       framework (`agent.scm`, `acp.rs`), after the designs on the Agents page (L)
-- [ ] Not built from those designs: `@` mentions, plan pause and edit, a fold per step, the
-      mode-line "agents need you" item (the panel polls once a second while shown), a
-      session picker for resume, and terminal agents, worktrees and card links (M46)
+- [x] The designs' leftovers: `@` mentions (`@`, `C-c a @`: a selection, a file or a buffer,
+      sent as attachments), plan pause (`p`, `C-c a p`) and edit (`e`, `C-c a e`), a fold per
+      step (a button on each step and `f` folds all), the mode-line "N agents need you" item,
+      and a resume picker (`C-c a r`). Deviations: the fold is a focusable button and `f`,
+      not `TAB` (TAB moves the surface focus); ACP has no pause, so "pause after this step"
+      cancels the turn once that plan step completes; vyne-acp has no `session/list`, so
+      resume offers only the sessions seen in this run. Terminal agents are M46 (below);
+      worktrees and card links are not built
 - [ ] Seen in a real window and a real terminal, and run against a real agent (S)
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
@@ -2681,14 +2689,18 @@ server's host thread.
       for any of them (their payloads were not readable, and `vyne hook` reads Claude Code's)
 - [ ] OpenCode adapter: its docs show a V2 layout (`mcp.servers`) that differs from the
       older one and name no config path, so the format cannot be confirmed yet
-- [ ] The generic ACP adapter and the Agents screen's "which ACP version each agent was
-      given": an ACP agent is configured per session by its client (`vyne-acp`, M41), not
-      by a file, and the Agents screen is the open M38 item
-- [ ] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
-      terminal" (M). The trait, `TerminalRequest::agent` and the reading of
-      `VYNE_BOARD_TERMINAL` by `vyne mcp` (sessions of origin `vyne_terminal`) exist in
-      `board-core` and `board-mcp`; nothing implements the trait over M22's terminals, the
-      tab id is not kept on the session, and there is no "Jump to terminal"
+- [x] The Agents screen's "which ACP version each agent was given": `vyne-acp` publishes
+      the agents defined and the version each settled on to `<state>/board/acp-agents`, and
+      the screen lists them (`board_ui::AcpAgent`). Not built, on purpose: a generic ACP
+      adapter in `board-integrations`. An ACP agent is configured per session by its client
+      (`vyne-acp`, M41), not by a file, so there is nothing for an adapter to write or undo
+- [x] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
+      terminal" (M): `VyneTerminals` (`vyne-script/src/terminals.rs`) queues an `env
+      VYNE_BOARD_TERMINAL=<tab> <agent>` command that `agent-terminal` (`C-c a t`) runs in
+      an M22 terminal; `vyne mcp` sends the tab with `sync_start` and the engine keeps it on
+      the session (migration 9); `t` on the Agents screen and in a card's panel asks the
+      server (`Request::JumpTerminal`) to show that tab (`agent-terminal-jump`, `C-c a o`).
+      Never seen in a real window
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

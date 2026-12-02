@@ -12,6 +12,89 @@ use vyne_acp::{Agent, Answer, Config, Options, registry};
 use crate::monitor::{self, Stop, Tracked};
 
 static CONFIGS: Mutex<Option<Vec<Config>>> = Mutex::new(None);
+/// The version each agent's last connection settled on, by the agent's name.
+static VERSIONS: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
+
+/// An ACP agent that can be started, and the version it was last given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    pub name: String,
+    pub command: String,
+    pub found: bool,
+    pub asked_v2: bool,
+    pub version: Option<u32>,
+}
+
+fn listing() -> Vec<Listing> {
+    let versions = VERSIONS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    configs()
+        .into_iter()
+        .map(|c| Listing {
+            version: versions.iter().find(|(n, _)| *n == c.name).map(|(_, v)| *v),
+            found: registry::on_path(&c.command),
+            asked_v2: c.v2,
+            command: c.command,
+            name: c.name,
+        })
+        .collect()
+}
+
+fn listing_file() -> Option<PathBuf> {
+    vyne_core::state_directory().map(|d| d.join("board/acp-agents"))
+}
+
+/// Writes what the Agents screen of a Board window (another process) shows of the ACP
+/// agents: a line of name, program, found, asked for v2 and the version, tab-separated.
+fn publish() {
+    // The tests of this crate must not write to the user's state directory.
+    if cfg!(test) {
+        return;
+    }
+    let Some(file) = listing_file() else { return };
+    let text: String = listing()
+        .iter()
+        .map(|l| {
+            let flag = |on: bool| if on { "yes" } else { "no" };
+            let version = l.version.map_or("-".to_owned(), |v| v.to_string());
+            let clean = |t: &str| t.replace(['\t', '\n'], " ");
+            format!(
+                "{}\t{}\t{}\t{}\t{version}\n",
+                clean(&l.name),
+                clean(&l.command),
+                flag(l.found),
+                flag(l.asked_v2)
+            )
+        })
+        .collect();
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(file, text);
+}
+
+/// The ACP agents as the last `publish` of the server's process wrote them, for a window
+/// process to show.
+#[must_use]
+pub fn read_listing() -> Vec<Listing> {
+    let Some(text) = listing_file().and_then(|f| std::fs::read_to_string(f).ok()) else {
+        // Nothing was started or defined yet: the agents there are by default.
+        return listing();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let mut c = line.split('\t');
+            let (name, command, found, v2, version) =
+                (c.next()?, c.next()?, c.next()?, c.next()?, c.next()?);
+            Some(Listing {
+                name: name.to_owned(),
+                command: command.to_owned(),
+                found: found == "yes",
+                asked_v2: v2 == "yes",
+                version: version.parse().ok(),
+            })
+        })
+        .collect()
+}
 
 fn configs() -> Vec<Config> {
     let mut held = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -53,6 +136,8 @@ pub(crate) fn acp_define_agent(
         Some(old) => *old = config,
         None => all.push(config),
     }
+    drop(held);
+    publish();
     name
 }
 
@@ -60,10 +145,14 @@ pub(crate) fn acp_define_agent(
 pub(crate) fn acp_set_v2(name: String, v2: bool) -> Result<(), String> {
     let mut held = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
     let all = held.get_or_insert_with(registry::defaults);
-    all.iter_mut()
+    let done = all
+        .iter_mut()
         .find(|c| c.name == name)
         .map(|c| c.v2 = v2)
-        .ok_or_else(|| format!("there is no agent named {name}"))
+        .ok_or_else(|| format!("there is no agent named {name}"));
+    drop(held);
+    publish();
+    done
 }
 
 /// The agents that can be started: name, program, arguments, "yes" if version 2 is asked
@@ -103,6 +192,13 @@ pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
     };
     let started = Agent::spawn(&config, options).map_err(|e| e.to_string())?;
     started.new_session().map_err(|e| e.to_string())?;
+    {
+        let version = started.with(|s| s.version.number());
+        let mut known = VERSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        known.retain(|(n, _)| *n != name);
+        known.push((name.clone(), u32::try_from(version).unwrap_or(1)));
+    }
+    publish();
     if let Some(pid) = started.pid {
         monitor::track(Tracked {
             pid,
@@ -322,6 +418,16 @@ pub(crate) fn acp_prompt(
         })
         .collect();
     agent(id)?.prompt(&text, &files)
+}
+
+/// The text of a file to mention to the agent, if it is text of at most 200,000 bytes.
+pub(crate) fn acp_read_file(path: String) -> Result<String, String> {
+    const LIMIT: u64 = 200_000;
+    let size = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len();
+    if size > LIMIT {
+        return Err(format!("{path} is {size} bytes: mention at most {LIMIT}"));
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
 }
 
 pub(crate) fn acp_cancel(id: isize) -> Result<(), String> {

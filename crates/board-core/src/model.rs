@@ -66,6 +66,10 @@ pub struct Session {
     pub started_ms: u64,
     pub heartbeat_ms: u64,
     pub ended_ms: Option<u64>,
+    /// The Vyne terminal tab the agent runs in (`board_core::TAB_ENV`), for a session of
+    /// origin `vyne_terminal`: what "Jump to terminal" shows.
+    #[serde(default)]
+    pub tab: Option<String>,
 }
 
 impl Session {

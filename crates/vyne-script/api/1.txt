@@ -3,13 +3,24 @@
 command agent-accept-all
 command agent-always
 command agent-close
+command agent-edit-plan
+command agent-fold-step
 command agent-full-output
+command agent-mention
+command agent-mention-buffer
+command agent-mention-file
+command agent-mention-kind
 command agent-mode
 command agent-model
 command agent-model-chosen
 command agent-no
 command agent-panel
+command agent-pause
+command agent-plan-edited
 command agent-reject-all
+command agent-resume
+command agent-resume-chosen
+command agent-resumed
 command agent-send
 command agent-session-close
 command agent-session-open
@@ -20,6 +31,10 @@ command agent-start
 command agent-started
 command agent-stop
 command agent-stopped
+command agent-terminal
+command agent-terminal-chosen
+command agent-terminal-jump
+command agent-terminal-jumped
 command agent-turn-undone
 command agent-undo-turn
 command agent-wrote
@@ -34,6 +49,10 @@ command backward-kill-word
 command backward-word
 command balance-windows
 command beginning-of-buffer
+command board-dock-board
+command board-dock-knowledge
+command board-dock-needs-you
+command board-open
 command bookmark-delete
 command bookmark-jump
 command bookmark-list
@@ -596,6 +615,29 @@ command snippet-next-place
 command snippet-previous-place
 command split-window-below
 command split-window-right
+command start-activate
+command start-board-1
+command start-board-2
+command start-board-3
+command start-board-4
+command start-board-5
+command start-board-6
+command start-board-7
+command start-board-8
+command start-board-9
+command start-mode
+command start-project-1
+command start-project-2
+command start-project-3
+command start-project-4
+command start-project-5
+command start-project-6
+command start-project-7
+command start-project-8
+command start-project-9
+command start-screen
+command start-screen-at-start
+command start-screen-close
 command status-item-chosen
 command status-item-run
 command status-items
@@ -749,6 +791,7 @@ function (acp-login! session method)
 function (acp-logout! session)
 function (acp-overlay! session buffers)
 function (acp-prompt! session text attachments)
+function (acp-read-file path)
 function (acp-resume! session saved)
 function (acp-revision session)
 function (acp-sessions)
@@ -765,6 +808,11 @@ function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
 function (add-project! path)
 function (add-project-finder! name procedure)
+function (agent-terminal-ended! tab gone)
+function (agent-terminal-jump-asked)
+function (agent-terminal-launch! title program args directory)
+function (agent-terminal-take!)
+function (agent-terminals)
 function (agent-undo! cx agent group command)
 function (agent-write! cx agent group path text command)
 function (answer-language-server! cx number title)
@@ -775,6 +823,8 @@ function (ask-servers-before-files! cx changes command data)
 function (balance-windows! cx)
 function (bind-key keys command)
 function (bind-key-in keymap keys command)
+function (board-dock! cx panel)
+function (board-open! cx project)
 function (bookmarks . list)
 function (browse! cx address)
 function (browser options)
@@ -1249,6 +1299,7 @@ mode rust-mode major
 mode scheme-mode major
 mode server-changes-mode major
 mode sh-mode major
+mode start-mode major
 mode text-mode major
 mode toml-mode major
 mode tsx-mode major
@@ -1326,6 +1377,7 @@ setting show-whitespace boolean
 setting signature-help boolean
 setting smart-indent boolean
 setting spacing integer
+setting start-screen boolean
 setting status-line boolean
 setting status-line-height integer
 setting symbol-highlights boolean

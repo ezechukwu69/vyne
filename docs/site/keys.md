@@ -40,6 +40,24 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-undo-turn` | `u` | Take back what the agent's last writing turn changed, in every buffer it touched, as one. Your own changes stay. Files that were written while no buffer held them are not undone. |
 | `agent-wrote` |  | Tell the agent that an edit it was allowed to make has been made in the buffer of its file, or write the file itself when no buffer holds it. |
 | `agent-yes` | `y` | Accept the hunk the agent waits on, or allow the command it waits on once. |
+| `agent-edit-plan` | `C-c a e`, `e` | Change the steps of the plan that are left: type them separated by semicolons, and the agent is told to go on from them. |
+| `agent-fold-step` | `C-c a f`, `f` | Fold the output of every step of the agent's work, or unfold them all. A step's own arrow folds just that one. |
+| `agent-mention` | `@`, `C-c a @` | Add what the agent should look at to your message: in a buffer with a selection, that selection; otherwise a file or an open buffer, which you choose. |
+| `agent-mention-buffer` |  | Mention the open buffer the user chose. |
+| `agent-mention-file` |  | Mention the file the user chose. |
+| `agent-mention-kind` |  | Ask which file or buffer to mention, after agent-mention asked what kind. |
+| `agent-pause` | `C-c a p`, `p` | Ask the agent to stop when the plan step that is running now ends, or take that back. |
+| `agent-plan-edited` |  | Tell the agent the plan the user wrote. |
+| `agent-resume` | `C-c a r` | Bring back an earlier agent session of this run: pick which, and a new session of that agent in that folder loads or resumes it. |
+| `agent-resume-chosen` |  | Start the agent of the session the user chose again, and resume that session in it. |
+| `agent-resumed` |  | Show the session that agent-resume brought back, or say why it could not. |
+| `agent-terminal` | `C-c a t` | Start a coding agent in a terminal, in this project, with the Board's MCP server set up for it. |
+| `agent-terminal-chosen` |  | Start the agent the user chose in a terminal. |
+| `agent-terminal-jump` | `C-c a o` | Show the terminal of an agent: the one a Board window asked for, else one you choose. |
+| `agent-terminal-jumped` |  | Show the agent terminal the user chose. |
+| `board-dock-board` | `C-c b b` | Dock the Board's lanes below the text of the window, or take them away again. |
+| `board-dock-knowledge` | `C-c b k` | Dock what the agents have learned, searchable, below the text of the window, or take it away again. |
+| `board-dock-needs-you` | `C-c b n` | Dock the cards that need you, with the answer box, below the text of the window, or take them away again. |
 | `newline` |  | Break the line at every cursor. |
 | `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |

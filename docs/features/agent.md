@@ -48,9 +48,13 @@ its own ask. Accepted text waits in an outbox; Scheme puts it in the buffer with
 ## Known limits
 
 - The panel looks at the agent once a second (`ui-every!`), only while a window shows it. The
-  mode-line "agents need you" item is not built because of that.
+  mode-line "agents need you" item reads the same polled state, so it is current only while
+  a panel is shown.
 - v1 commands run as children of the server, not in M22 terminals.
-- No `@` mentions, plan pause or edit, `session/list`, or fold of one step.
+- ACP has no pause: "pause after this step" (`p`) cancels the turn once the plan's completed
+  count passes a baseline. There is no `session/list` in `vyne-acp`, so resume (`C-c a r`)
+  offers only the sessions seen in this run. A step folds with its button or `f` (all), not
+  `TAB`, which moves the surface focus. Mentions send a file's first 200,000 bytes.
 - Accepted writes are put in place only while the panel is shown (the tick drains them); close
   the panel right after accepting and the agent waits until it is shown again.
 - A write goes into a buffer as one span, from its first changed byte to its last

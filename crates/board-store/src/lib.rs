@@ -185,6 +185,8 @@ CREATE TABLE deliverables (
     PRIMARY KEY (project, slug)
 );
 ",
+    // The Vyne terminal tab an agent session runs in (M46).
+    "ALTER TABLE sessions ADD COLUMN tab TEXT;",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -355,7 +357,7 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
 }
 
 const SESSION: &str = "SELECT id, agent, origin, model, cwd, project, started_ms, heartbeat_ms, \
-    ended_ms FROM sessions";
+    ended_ms, tab FROM sessions";
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
     let origin: String = row.get(2)?;
@@ -369,6 +371,7 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         started_ms: number(row.get(6)?),
         heartbeat_ms: number(row.get(7)?),
         ended_ms: row.get::<_, Option<i64>>(8)?.map(number),
+        tab: row.get(9)?,
     })
 }
 
@@ -896,6 +899,12 @@ impl Tx<'_> {
             .ok_or_else(|| Error::Corrupt("a session just made is gone".to_owned()))
     }
 
+    /// Records the terminal tab a session runs in.
+    pub fn set_session_tab(&self, session: SessionId, tab: &str) -> Result<()> {
+        self.0.execute("UPDATE sessions SET tab = ?2 WHERE id = ?1", params![session.0, tab])?;
+        Ok(())
+    }
+
     pub fn heard_from(&self, session: SessionId, now: u64) -> Result<()> {
         self.0.execute(
             "UPDATE sessions SET heartbeat_ms = ?2 WHERE id = ?1 AND ended_ms IS NULL",
@@ -1388,7 +1397,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 6);
+        assert_eq!(MIGRATIONS.len(), 7);
     }
 
     #[test]

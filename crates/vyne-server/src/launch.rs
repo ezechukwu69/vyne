@@ -156,6 +156,26 @@ pub fn request_window(
     }
 }
 
+/// Asks the server at `socket` to show an agent's terminal in an open editor window, and
+/// returns why not if it cannot.
+pub fn request_terminal(socket: &Path, tab: &str) -> Result<(), String> {
+    let stream = connect(socket).map_err(|error| error.to_string())?;
+    let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
+        .map_err(|error| error.to_string())?;
+    client
+        .send(Request::JumpTerminal { tab: tab.to_owned() })
+        .map_err(|error| error.to_string())?;
+    loop {
+        match client.receive(ASKING) {
+            Ok(ServerMessage::Message { .. }) => return Ok(()),
+            Ok(ServerMessage::Error { text, .. }) => return Err(text),
+            Ok(ServerMessage::Closed { .. }) => return Err("the server closed".to_owned()),
+            Err(error) => return Err(error.to_string()),
+            Ok(_) => {}
+        }
+    }
+}
+
 /// The directory a variable names. A relative path would depend on where the server
 /// happened to be started, so it counts for nothing.
 fn directory(variable: &str) -> Option<PathBuf> {
