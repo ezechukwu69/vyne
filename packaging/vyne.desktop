@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vyne
+Comment=A programmable editor
+Exec=vyne %F
+Icon=vyne
+Terminal=false
+Categories=Development;TextEditor;
+StartupWMClass=vyne
