@@ -207,6 +207,11 @@ appearance by default.
 | `merge-theirs` | `#2a2140` | `#efe5fb` | Their side of a conflict |
 | `mention` | `#ff9ecf` | `#96135f` | A person named in a topic or comment, bold |
 
+The design names no colours for the other parts of code. Since 2026-12-02 Vyne draws
+constants in `number`, operators and punctuation in `muted`, attributes, labels and
+`self` in `keyword`, and modules in `type`; parameters borrow `warning` and properties
+`error`, both proposed for the owner to accept or change. Plain variables stay `text`.
+
 `menu`, `menu-selected`, `prompt` and `key` were added by Vyne on 2026-11-28 for the
 command menu look the project owner asked for. Their colours are proposed, for the owner
 to accept or change, and are not in the contrast table below.

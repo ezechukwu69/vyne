@@ -8,7 +8,9 @@ use std::sync::{OnceLock, PoisonError, RwLock};
 use tree_sitter::Query;
 
 /// The face a capture of a highlight query is drawn in, by the start of its name; the
-/// first that fits counts. Captures with other names have no face.
+/// first that fits counts, so `function.method.call` falls back to `function`.
+/// Captures with other names have no face and are plain text: `variable` and the
+/// `embedded`, `nested` and `none` of some queries, by design.
 const FACES: &[(&str, &str)] = &[
     // Tags within comments, which the comment grammar finds.
     ("comment.todo", "info"),
@@ -27,6 +29,9 @@ const FACES: &[(&str, &str)] = &[
     ("boolean", "number"),
     ("float", "number"),
     ("constant.builtin", "number"),
+    // The design draws constants as numbers.
+    ("constant", "number"),
+    ("escape", "string"),
     ("keyword", "keyword"),
     ("preproc", "keyword"),
     ("include", "keyword"),
@@ -35,14 +40,33 @@ const FACES: &[(&str, &str)] = &[
     ("tag", "keyword"),
     ("title", "keyword"),
     ("text.title", "keyword"),
+    ("markup.heading", "keyword"),
+    ("attribute", "keyword"),
+    ("label", "keyword"),
+    ("lifetime", "keyword"),
+    // `self` and `this`.
+    ("variable.special", "keyword"),
+    ("variable.builtin", "keyword"),
     ("function", "function"),
     ("method", "function"),
     ("type", "type"),
     ("constructor", "type"),
+    ("module", "type"),
+    ("namespace", "type"),
+    ("concept", "type"),
+    ("selector", "type"),
+    // The design has no colours of their own for these: they borrow two of its
+    // colours, for the owner to confirm (docs/design/design-scheme.md).
+    ("variable.parameter", "warning"),
+    ("property", "error"),
+    // The design draws operators muted; punctuation goes with them.
+    ("operator", "muted"),
+    ("punctuation", "muted"),
     ("link_uri", "link"),
     ("link_text", "link"),
     ("text.uri", "link"),
     ("text.reference", "link"),
+    ("markup.link.url", "link"),
 ];
 
 fn face(capture: &str) -> Option<&'static str> {
@@ -474,4 +498,79 @@ pub fn add_query(name: &str, kind: Kind, added: &str) -> Result<(), String> {
     let mut loaded = LOADED.write().unwrap_or_else(PoisonError::into_inner);
     loaded.push(Box::leak(Box::new(new)));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_capture_has_the_face_of_the_longest_start_of_its_name_there_is() {
+        let cases = [
+            ("function", Some("function")),
+            ("function.call", Some("function")),
+            ("function.method.call", Some("function")),
+            ("function.builtin", Some("function")),
+            ("method", Some("function")),
+            ("type.builtin", Some("type")),
+            ("constructor", Some("type")),
+            ("module", Some("type")),
+            ("constant", Some("number")),
+            ("constant.builtin", Some("number")),
+            ("comment.todo", Some("info")),
+            ("comment.doc", Some("comment")),
+            ("attribute", Some("keyword")),
+            ("label", Some("keyword")),
+            ("variable.special", Some("keyword")),
+            ("variable.parameter", Some("warning")),
+            ("property", Some("error")),
+            ("operator", Some("muted")),
+            ("punctuation.bracket", Some("muted")),
+            // Only a whole part of the name counts.
+            ("types", None),
+            ("functional", None),
+            // Plain text, by design.
+            ("variable", None),
+            ("variable.member", None),
+        ];
+        for (capture, wanted) in cases {
+            assert_eq!(face(capture), wanted, "{capture}");
+        }
+    }
+
+    #[test]
+    fn every_capture_of_the_built_in_queries_has_a_face_or_is_plain_on_purpose() {
+        // What is left as text: variables, text within text, and what only marks.
+        let plain = [
+            "variable",
+            "variable.other.member",
+            "variable.jsdoc",
+            "embedded",
+            "nested",
+            "none",
+            "text",
+            "text.jsx",
+            "emphasis",
+            "strikethrough",
+            "diff.delta",
+        ];
+        let is_plain = |capture: &str| {
+            plain.iter().any(|name| {
+                let rest = capture.strip_prefix(name);
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+        };
+        for built in &BUILT {
+            let name = built.name;
+            // As shipped: other tests add queries of their own.
+            let query = Query::new(&(built.grammar)(), built.highlights).unwrap();
+            for capture in query.capture_names() {
+                let marker = capture.starts_with('_') || matches!(*capture, "spell" | "nospell");
+                assert!(
+                    marker || face(capture).is_some() || is_plain(capture),
+                    "{name}: @{capture} has no face"
+                );
+            }
+        }
+    }
 }

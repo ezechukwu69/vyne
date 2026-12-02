@@ -45,8 +45,12 @@ line, and a highlight is cut off at the end of the part it starts in.
 ## Faces
 
 A view asks for the highlights of the lines it sends. A capture gets Vyne's face for
-the start of its name (`FACES` in `languages.rs`), then `syntax.` and each start of the
-name that some theme or `set-face!` defines, shortest first. They lie under font lock
+the longest start of its name that has one (`FACES` in `languages.rs`), so
+`function.method.call` is drawn as `function`, then `syntax.` and each start of the
+name that some theme or `set-face!` defines, shortest first. A test checks that every
+capture of the built-in queries has a face or is plain on purpose (`variable`,
+`embedded`). Rust's grammar reads a macro's arguments only as tokens, so its query
+takes a name just before `(` there as a call. They lie under font lock
 and selections, and the protocol did not change.
 
 ## Comments
