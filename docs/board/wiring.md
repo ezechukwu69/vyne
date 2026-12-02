@@ -10,7 +10,8 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-core` | Types: `ProjectId`, `Section`, the card lifecycle (`Card`, `next`, claims), `ProjectRegistry` | `serde`, `thiserror` |
 | `board-ipc` | The engine's socket: versioned handshake, `Status`, `Call`; `listen_with` and `Client` | `serde_json`, `thiserror` |
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
-| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
+| `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37); initial sync commands (M40) | `board-core`, `board-store`, `board-ipc`, `board-import`, `board-exec` |
+| `board-import` | The scanners of the initial sync, `ImportCandidate`, grouping, re-scan diffing, write-back (M40) | `board-core`, `board-exec`, `sha2` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
@@ -218,3 +219,50 @@ through a real engine, an uploaded build and the tunnel. No real host is reached
 Not built: the Remotes settings screen; one shared connection per host; passwords and
 unknown host keys (with `BatchMode` they fail, so the user connects once with `ssh`);
 the engine does not yet open a `Session` when a remote project is connected.
+
+## Initial sync (M40)
+
+`board-import` finds work in a project; `board-sync` keeps and reviews what it found.
+Nothing here is shown yet: the Import review screen belongs to `board-ui` (M39).
+
+**Scanning.** `Repo` reads a project through `board-exec`'s `Executor`, so a remote project
+is scanned over `ssh` (`board.import_scan` with `remote` and `root`) the same way as a local
+one (no remote Git needed beyond `git` itself). Files are listed with
+`git ls-files --cached --others --exclude-standard`, so `.gitignore` applies; outside Git a
+local project is walked and a remote one is refused. Files over 512 KiB are skipped. The
+scanners, in the order a duplicate is settled in: planning docs, agent plan files, code
+markers, skipped tests, branches and worktrees, history. Scanners that are not built: issue
+trackers (the plan says "optional, later").
+
+**Candidates.** An `ImportCandidate` has a `fingerprint` (the source kind and a key that
+does not move with the line number: file, headings and normalised text for docs; file,
+marker and text for code; the commit; the branch), a `content_hash` (class, target, title,
+detail), a `confidence` in percent, and its `provenance` (file:line, heading path, commit,
+branch, worktree). A TODO and a roadmap line with the same text, in one class, become one
+candidate with both provenances. Without an orchestrator, `group` clusters by heading
+(docs) or module path (code).
+
+**Commands** (the board's own, so they are not paused with syncing):
+
+| Command | Does |
+|---|---|
+| `board.import_scan {project, remote?, root?, depth?}` | Starts the scan on its own thread; returns at once |
+| `board.import_status {project}` | `idle`, `running` with the scanner and counts, `done` with new/changed/vanished/accepted, or `failed` |
+| `board.import_candidates {project, state?}` | The candidates and the pending ones grouped |
+| `board.import_accept {project, fingerprints}` | A card (open, in progress) or a knowledge entry (done, known issue, decision) |
+| `board.import_accept_above {project, threshold}` | Accepts every pending candidate at or above `threshold` percent |
+| `board.import_reject`, `import_edit`, `import_merge`, `import_split` | The rest of the review |
+| `board.import_settings`, `board.set_import_settings` | Sources, history depth, threshold, auto-accept, write-back |
+| `board.import_write_back {project}` | Opt-in: ticks completed items in a new worktree and branch |
+
+**The store.** Migration 3 adds `import_candidates` (state, the hash of the scanned source,
+the candidate as JSON, the card or entry it made). A re-scan: a new fingerprint is proposed;
+a changed hash updates it, and proposes it again if it was rejected, merged, split or had
+vanished; an accepted item is updated and keeps its card; an item gone from the source is
+marked `vanished` once. Rejected items stay rejected while their source is unchanged. Splits
+are marked `manual` so that no scan calls them vanished.
+
+**Decisions.** An in-progress branch becomes a `Build` card that is queued, not "Ongoing":
+`Claimed` needs a session. The engine's watching of planning docs and git refs ("3 new TODOs
+found") is not built. Write-back's worktree is in the system temp directory and is left for
+the user to merge or remove.

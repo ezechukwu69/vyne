@@ -656,6 +656,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-import"
+version = "0.1.0"
+dependencies = [
+ "board-core",
+ "board-exec",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "board-integrations"
 version = "0.1.0"
 dependencies = [
@@ -698,10 +710,13 @@ name = "board-sync"
 version = "0.1.0"
 dependencies = [
  "board-core",
+ "board-exec",
+ "board-import",
  "board-ipc",
  "board-store",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

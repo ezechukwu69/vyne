@@ -9,6 +9,8 @@ publish.workspace = true
 # crate changes the board's state. No Vyne types come in here.
 [dependencies]
 board-core = { path = "../board-core" }
+board-exec = { path = "../board-exec" }
+board-import = { path = "../board-import" }
 board-ipc = { path = "../board-ipc" }
 board-store = { path = "../board-store" }
 serde = { version = "1.0.228", features = ["derive"] }
@@ -17,3 +19,6 @@ thiserror = "2"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3"

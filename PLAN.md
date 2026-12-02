@@ -2495,15 +2495,23 @@ user as a notification that opens the card, and all of it is done without a poin
 
 **Bucket B, step 2.** Spec milestone 5b, "Initial sync". Depends on M37 and M39.
 
-- [ ] `board-import` scanners: planning docs, agent plan files, code markers, skipped
+- [x] `board-import` scanners: planning docs, agent plan files, code markers, skipped
       tests, Git branches and worktrees, Git history (L)
-- [ ] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
-      diffing (M)
+- [x] `ImportCandidate` with provenance and fingerprints, heuristic grouping, and re-scan
+      diffing (M). The engine side too (`board-sync`: `board.import_*` commands to scan in
+      the background, list, accept, edit, merge, split, reject, bulk accept and auto-accept)
 - [ ] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
-      a threshold, each by a key (M)
-- [ ] Read-only by default; write-back is opt-in and only as a commit in a worktree (S)
-- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S)
-- [ ] Fixture repositories in `tests/fixtures/import/` (S)
+      a threshold, each by a key (M). **Left open:** it is GPUI, in `board-ui`, which M39
+      is building; the engine commands it needs are done (see `docs/board/wiring.md`)
+- [x] Read-only by default; write-back is opt-in and only as a commit in a worktree (S).
+      `board.import_write_back` ticks the roadmap items of completed imported cards, on a new
+      branch in a new worktree, local projects only; it is a command, not run by
+      `complete_card`, and "suggest removing a resolved TODO" is not built
+- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S).
+      **Left open:** the UI is M39's. The settings exist (`board.import_settings`,
+      `board.set_import_settings`)
+- [x] Fixture repositories in `tests/fixtures/import/` (S): `crates/board-import/tests/fixtures/import/project`,
+      with its Git history, branches and worktree built in the tests by `git init`
 
 **Done when:** connecting Vyne's own repository proposes PLAN.md's open items, the
 unmerged branches and the ignored tests for review, and a re-scan proposes nothing twice.
