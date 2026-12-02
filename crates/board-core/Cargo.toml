@@ -1,0 +1,13 @@
+[package]
+name = "board-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Types only: no IO, no GPUI, and nothing of Vyne's (docs/board/CLAUDE.md).
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+
+[lints]
+workspace = true

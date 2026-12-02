@@ -1,0 +1,15 @@
+[package]
+name = "board-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The protocol between `vyne` processes and the engine. No Vyne types come in here.
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2"
+
+[lints]
+workspace = true

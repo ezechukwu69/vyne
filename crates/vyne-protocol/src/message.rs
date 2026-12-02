@@ -173,7 +173,20 @@ pub enum Request {
         /// A session to attach it to; none is a new one.
         #[serde(default)]
         session: Option<u64>,
+        /// What the window shows; the editor if not given.
+        #[serde(default)]
+        kind: WindowKind,
     },
+}
+
+/// What a top-level window is for, in a request to open one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowKind {
+    /// The editor, which `path` and `session` are for.
+    #[default]
+    Editor,
+    /// Vyne Board, on a project if one is named. Neither `path` nor `session` apply.
+    Board { project: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +327,7 @@ pub enum ServerMessage {
     OpenWindow {
         path: Option<String>,
         session: Option<u64>,
+        kind: WindowKind,
     },
     /// The last message of a connection.
     Closed { reason: CloseReason },

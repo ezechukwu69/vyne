@@ -32,8 +32,8 @@ use crate::lsp::{Heard, LocalSpawn, Out, Servers, Spawn};
 use crate::outbox::Outbox;
 use crate::pool::Pool;
 use crate::processes::Processes;
-use crate::terminals::Terminals;
 use crate::recovery::{Copies, Recovery};
+use crate::terminals::Terminals;
 use crate::view::{Wanted, fit, style, view};
 use crate::workspaces;
 
@@ -867,7 +867,11 @@ impl Core {
             Request::Hello(_) => self.refuse(id, Some(seq), "already greeted".to_owned()),
             Request::Detach => self.close(id, Some(CloseReason::Detached)),
             Request::Shutdown { force } => self.shut_down(id, seq, force),
-            Request::OpenWindow { path, session } => self.open_window(id, seq, path, session),
+            Request::OpenWindow {
+                path,
+                session,
+                kind,
+            } => self.open_window(id, seq, path, session, kind),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1094,8 +1098,12 @@ impl Core {
         seq: u64,
         path: Option<String>,
         session: Option<u64>,
+        kind: vyne_protocol::WindowKind,
     ) {
-        if path.as_deref().is_some_and(|path| !std::path::Path::new(path).is_absolute()) {
+        if path
+            .as_deref()
+            .is_some_and(|path| !std::path::Path::new(path).is_absolute())
+        {
             return self.refuse(id, Some(seq), "the path must be absolute".to_owned());
         }
         let target = self
@@ -1108,9 +1116,15 @@ impl Core {
             Some(target) => {
                 self.connections[&target]
                     .outbox
-                    .push(ServerMessage::OpenWindow { path, session });
+                    .push(ServerMessage::OpenWindow {
+                        path,
+                        session,
+                        kind,
+                    });
                 let text = "window requested".to_owned();
-                self.connections[&id].outbox.push(ServerMessage::Message { text });
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no window process is connected".to_owned()),
         }
@@ -1845,7 +1859,8 @@ impl Core {
             };
             let session = SessionId(session);
             if let Some(mut now) = view(&self.editor, session, connection.seen, &mut wanted) {
-                self.terminals.attach(&mut now, &self.editor, &connection.capabilities);
+                self.terminals
+                    .attach(&mut now, &self.editor, &connection.capabilities);
                 // Before the view, which names them.
                 connection.surfaces.before(
                     &self.editor,

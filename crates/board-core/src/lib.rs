@@ -1,0 +1,67 @@
+//! The board's types. No IO, no GPUI, and no crate of Vyne's editor.
+
+use serde::{Deserialize, Serialize};
+
+/// Names a project, as the board and `vyne board --project` say it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProjectId(pub String);
+
+/// The screens of the Board window, in the order of its sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Section {
+    Projects,
+    Agents,
+    Rules,
+    Deliverables,
+    Workflow,
+    Knowledge,
+    Settings,
+}
+
+impl Section {
+    /// Every screen, in the order of the sidebar.
+    pub const ALL: [Section; 7] = [
+        Section::Projects,
+        Section::Agents,
+        Section::Rules,
+        Section::Deliverables,
+        Section::Workflow,
+        Section::Knowledge,
+        Section::Settings,
+    ];
+
+    /// What the sidebar calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Section::Projects => "Projects",
+            Section::Agents => "Agents",
+            Section::Rules => "Rules",
+            Section::Deliverables => "Deliverables",
+            Section::Workflow => "Workflow",
+            Section::Knowledge => "Knowledge",
+            Section::Settings => "Settings",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sidebar_lists_the_seven_screens_in_order() {
+        let labels: Vec<_> = Section::ALL.iter().map(|section| section.label()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Projects",
+                "Agents",
+                "Rules",
+                "Deliverables",
+                "Workflow",
+                "Knowledge",
+                "Settings"
+            ]
+        );
+    }
+}

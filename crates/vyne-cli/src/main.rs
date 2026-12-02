@@ -14,7 +14,13 @@ use vyne_server::{connect, default_socket};
 const USAGE: &str = "\
 usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
-       vyne server [--socket PATH]
+       vyne server [--socket PATH] [--no-keep]
+       vyne board [--socket PATH] [--project ID]
+       vyne mcp [--project ID]
+       vyne hook EVENT
+       vyne engine --background
+       vyne relay --remote
+       vyne integrations install|uninstall|status
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne api [--json] [WORD...]
@@ -24,7 +30,12 @@ const HELP: &str = "\
 (none)  Open the window, or ask the running one to open another. `vyne --list-fonts`
         lists the fonts installed. Built with the `gui` feature, which is on by default.
 tui     Open the editor in this terminal: `vyne tui --help`.
-server  Run the editor's server in this terminal until it is stopped.
+server  Run the editor's server in this terminal until it is stopped. It stays when the
+        last window closes (keep syncing in background, which `--no-keep` or
+        VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
+board   Open a Board window: in the running window process, or in this one if none runs.
+mcp, hook, engine, relay, integrations
+        Parsed, and not built yet: Board's later milestones.
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
 stop    Stop the server. Refused while files have unsaved changes, unless forced.
@@ -57,7 +68,14 @@ impl From<String> for Failure {
 enum Asked {
     Version,
     Help,
-    Server,
+    Server {
+        keep: bool,
+    },
+    Board {
+        project: Option<String>,
+    },
+    /// A subcommand of the board that its milestone has yet to build, and what says so.
+    NotYet(&'static str),
     Attach {
         session: Option<u64>,
         file: Option<PathBuf>,
@@ -85,6 +103,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         return known.then_some((asked, None));
     }
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
+    let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
         match argument.as_str() {
@@ -93,6 +112,22 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
                 session = Some(rest.next()?.parse().ok()?);
             }
             "--force" if verb == "stop" => force = true,
+            "--no-keep" if verb == "server" => no_keep = true,
+            "--project" if matches!(verb.as_str(), "board" | "mcp") && project.is_none() => {
+                project = Some(rest.next()?.clone());
+            }
+            "--background" if verb == "engine" => flag = true,
+            "--remote" if verb == "relay" => flag = true,
+            other
+                if word.is_none()
+                    && match verb.as_str() {
+                        "hook" => !other.starts_with('-'),
+                        "integrations" => matches!(other, "install" | "uninstall" | "status"),
+                        _ => false,
+                    } =>
+            {
+                word = Some(other);
+            }
             other if verb == "attach" && file.is_none() && !other.starts_with('-') => {
                 file = Some(PathBuf::from(other));
             }
@@ -102,7 +137,17 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let asked = match verb.as_str() {
         "--version" if args.len() == 1 => Asked::Version,
         "--help" if args.len() == 1 => Asked::Help,
-        "server" => Asked::Server,
+        "server" => Asked::Server { keep: !no_keep },
+        "board" => Asked::Board { project },
+        "mcp" => Asked::NotYet("`vyne mcp` comes with the engine (M37)"),
+        "hook" if word.is_some() => {
+            Asked::NotYet("`vyne hook` comes with Claude Code's integration (M38)")
+        }
+        "engine" if flag => Asked::NotYet("`vyne engine --background` comes with the engine (M37)"),
+        "relay" if flag => Asked::NotYet("`vyne relay --remote` comes with remotes (M47)"),
+        "integrations" if word.is_some() => {
+            Asked::NotYet("`vyne integrations` comes with Claude Code's integration (M38)")
+        }
         "attach" => Asked::Attach { session, file },
         "stop" => Asked::Stop { force },
         _ => return None,
@@ -114,7 +159,42 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
 fn is_subcommand(first: Option<&str>) -> bool {
     matches!(
         first,
-        Some("server" | "attach" | "stop" | "api" | "--version" | "--help")
+        Some(
+            "server"
+                | "attach"
+                | "stop"
+                | "api"
+                | "board"
+                | "mcp"
+                | "hook"
+                | "engine"
+                | "relay"
+                | "integrations"
+                | "--version"
+                | "--help"
+        )
+    )
+}
+
+/// `vyne board`: hands off to the window process that runs, or becomes it.
+#[cfg(feature = "gui")]
+fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), Failure> {
+    Ok(vyne_gui::cli::board(socket, project)?)
+}
+
+/// Without the window, the board's window can only be asked for.
+#[cfg(not(feature = "gui"))]
+fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), Failure> {
+    let socket = std::path::absolute(socket.unwrap_or_else(default_socket))
+        .map_err(|error| format!("bad socket path: {error}"))?;
+    let kind = vyne_protocol::WindowKind::Board { project };
+    if vyne_server::request_window(&socket, None, None, kind) {
+        return Ok(());
+    }
+    Err(
+        "no window process is running, and this build has no window: built without `gui`"
+            .to_owned()
+            .into(),
     )
 }
 
@@ -130,8 +210,12 @@ fn window(_: &[String]) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn serve(socket: &Path) -> Result<(), Failure> {
-    vyne_server::serve(socket).map_err(|error| Failure {
+fn serve(socket: &Path, keep: bool) -> Result<(), Failure> {
+    // Without the board there is no background sync to keep the server for.
+    let kept = keep
+        && cfg!(feature = "board")
+        && std::env::var_os("VYNE_NO_KEEP").is_none_or(|set| set.is_empty());
+    vyne_server::serve(socket, kept).map_err(|error| Failure {
         code: match error.kind() {
             io::ErrorKind::AddrInUse => vyne_server::TAKEN,
             _ => 1,
@@ -172,7 +256,9 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
     match asked {
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
-        Asked::Server => serve(&socket()?)?,
+        Asked::Server { keep } => serve(&socket()?, keep)?,
+        Asked::Board { project } => board(Some(socket()?), project)?,
+        Asked::NotYet(what) => return Err(format!("{what}, so it is not built yet").into()),
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
         Asked::Api { words, json } => {
@@ -241,8 +327,21 @@ mod tests {
         for (line, asked, socket) in [
             ("--version", Asked::Version, None),
             ("--help", Asked::Help, None),
-            ("server", Asked::Server, None),
-            ("server --socket s", Asked::Server, socket.clone()),
+            ("server", Asked::Server { keep: true }, None),
+            (
+                "server --socket s",
+                Asked::Server { keep: true },
+                socket.clone(),
+            ),
+            ("server --no-keep", Asked::Server { keep: false }, None),
+            ("board", Asked::Board { project: None }, None),
+            (
+                "board --project p --socket s",
+                Asked::Board {
+                    project: Some("p".to_owned()),
+                },
+                socket.clone(),
+            ),
             ("attach", attach(None, None), None),
             ("attach f --session 3", attach(Some(3), Some("f")), None),
             (
@@ -283,6 +382,16 @@ mod tests {
             "server --session 1",
             "server --socket",
             "server --socket a --socket b",
+            "board f",
+            "board --project",
+            "board --no-keep",
+            "engine",
+            "relay",
+            "hook",
+            "hook --x",
+            "integrations",
+            "integrations frob",
+            "mcp x",
             "attach a b",
             "attach --session",
             "attach --session x",

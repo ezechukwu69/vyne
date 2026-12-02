@@ -28,6 +28,8 @@ fn spawn(command: &mut Command) -> Child {
         let state = format!("vyne-c-{}-state", std::process::id());
         command.env("VYNE_STATE_DIR", std::env::temp_dir().join(state));
     }
+    // These test a server that quits with its last client, which is not the default.
+    command.env("VYNE_NO_KEEP", "1");
     // Nor load the user's packages.
     if command.get_envs().all(|(name, _)| name != "VYNE_DATA_DIR") {
         let data = format!("vyne-c-{}-data", std::process::id());

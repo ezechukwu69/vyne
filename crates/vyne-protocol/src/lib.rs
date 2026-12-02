@@ -15,10 +15,10 @@ pub use message::{
     FLOAT, Face, Hello, Highlight, KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH,
     Menu, MenuEntry, Node, Note, Popup, PopupRow, Position, Prompt, RIGHT, Request, SHARE, SPLIT,
     Search, Segment, Selected, ServerMessage, Sign, Stretch, Style, TAB_LINE, TAB_ROWS, Tab,
-    TextWindow, Theme, Value, View, WIDE_SHARE, Within, Workspace,
+    TextWindow, Theme, Value, View, WIDE_SHARE, WindowKind, Within, Workspace,
 };
-pub use message::{TermColour, TermLink, TermRun, TermScreen};
 pub use message::{Cell, MAX_SURFACE_DEPTH, ModelPage, ModelRow, Surface, UiTarget};
+pub use message::{TermColour, TermLink, TermRun, TermScreen};
 
 /// The version of the protocol. A server serves only clients of its version.
 pub const VERSION: u32 = 1;

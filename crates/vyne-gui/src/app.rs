@@ -30,8 +30,8 @@ use gpui::{
 use vyne_client::connection::{Connection, Incoming, capabilities};
 use vyne_client::icons::Icon;
 use vyne_client::look::{Look, Metrics, PLATFORM_FONT, Palette, Rendering};
-use vyne_client::{Clipboard, Event, Frontend, Renderer, status};
-use vyne_protocol::{Attach, Request, ServerMessage};
+use vyne_client::{Clipboard, Event, Frontend, Renderer, Window as Asked, status};
+use vyne_protocol::{Attach, Request, ServerMessage, WindowKind};
 
 use self::panels::{Drawing, Painter};
 use self::terminal::TerminalArea;
@@ -159,6 +159,74 @@ fn open(
     Ok(())
 }
 
+/// Opens the window the server asked this process for.
+fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
+    let opened = match asked.kind {
+        WindowKind::Editor => connect(&socket, asked.session, asked.file)
+            .and_then(|(connection, incoming)| open(cx, connection, incoming, None, socket)),
+        WindowKind::Board { project } => open_board(cx, project),
+    };
+    if let Err(why) = opened {
+        eprintln!("vyne: cannot open a window: {why}");
+    }
+}
+
+#[cfg(feature = "board")]
+fn open_board(cx: &mut App, project: Option<String>) -> Result<(), String> {
+    board_ui::open(cx, project.map(board_core::ProjectId))
+}
+
+#[cfg(not(feature = "board"))]
+fn open_board(_: &mut App, _: Option<String>) -> Result<(), String> {
+    Err("built without the `board` feature".to_owned())
+}
+
+/// Runs a window process whose first window is a Board window: it is connected to the
+/// server like any, so that it is asked for the windows that later `vyne` commands want,
+/// and it leaves when the last window closes.
+pub fn run_board(socket: &Path, project: Option<String>) -> Result<(), String> {
+    let (connection, mut incoming) = connect(socket, None, None)?;
+    let socket = socket.to_owned();
+    let application = gpui_platform::application().with_assets(Assets);
+    application.run(move |cx: &mut App| {
+        if let Err(why) = open_board(cx, project) {
+            eprintln!("vyne: cannot open a window: {why}");
+            std::process::exit(1);
+        }
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            // Held, so that the server keeps seeing a window process.
+            let _connection = connection;
+            while let Some(incoming) = incoming.next().await {
+                if let Incoming::Message(message) = incoming
+                    && let ServerMessage::OpenWindow {
+                        path,
+                        session,
+                        kind,
+                    } = *message
+                {
+                    let (socket, asked) = (
+                        socket.clone(),
+                        Asked {
+                            file: path,
+                            session,
+                            kind,
+                        },
+                    );
+                    cx.update(|cx| open_asked(cx, asked, socket));
+                }
+            }
+        })
+        .detach();
+    });
+    Ok(())
+}
+
 struct Editor {
     /// What the client does; this draws it and tells it what happens.
     frontend: Frontend,
@@ -246,7 +314,10 @@ impl Editor {
         let (tell, mut said) = unbounded();
         cx.spawn(async move |this, cx| {
             while let Some(posted) = said.next().await {
-                if this.update(cx, |editor, _| editor.page_said(posted)).is_err() {
+                if this
+                    .update(cx, |editor, _| editor.page_said(posted))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -341,16 +412,10 @@ impl Editor {
 
     /// Opens the windows the server has asked this process for.
     fn open_asked(&mut self, cx: &mut Context<Self>) {
-        for (file, session) in self.frontend.take_windows() {
+        for asked in self.frontend.take_windows() {
             let socket = self.socket.clone();
             // Not while this window is being updated: opening one updates the others.
-            cx.defer(move |cx| {
-                let opened = connect(&socket, session, file)
-                    .and_then(|(connection, incoming)| open(cx, connection, incoming, None, socket));
-                if let Err(why) = opened {
-                    eprintln!("vyne: cannot open a window: {why}");
-                }
-            });
+            cx.defer(move |cx| open_asked(cx, asked, socket));
         }
     }
 

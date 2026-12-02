@@ -9,6 +9,9 @@ publish.workspace = true
 vyne-client = { path = "../vyne-client" }
 vyne-protocol = { path = "../vyne-protocol" }
 vyne-server = { path = "../vyne-server" }
+# The Board window, and the board's own types for it.
+board-core = { path = "../board-core", optional = true }
+board-ui = { path = "../board-ui", optional = true }
 
 # macOS only for now: docs/features/gui.md. All GPUI types stay in this crate
 # (docs/decisions/0002-gpui.md).
@@ -22,6 +25,8 @@ image = { version = "0.25", optional = true, default-features = false, features 
 wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
 
 [features]
+# The Board window: `vyne board`.
+board = ["dep:board-ui", "dep:board-core"]
 # Draws the window to a PNG file, which GPUI offers only to tests.
 capture = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
 # Ghostty's emulator in terminal windows: see scripts/ghostty.sh.

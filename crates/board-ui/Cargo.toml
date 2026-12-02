@@ -1,0 +1,17 @@
+[package]
+name = "board-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+board-core = { path = "../board-core" }
+
+# The same GPUI as vyne-gui's, from the workspace's lock: never a pin of its own
+# (docs/decisions/0002-gpui.md). macOS only for now, as the window is.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
+
+[lints]
+workspace = true
