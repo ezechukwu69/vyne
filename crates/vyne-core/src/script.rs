@@ -120,6 +120,8 @@ pub struct ScriptCall {
     pub comparison: Option<Arc<Comparison>>,
     /// The debug sessions and breakpoints.
     pub debug: Arc<crate::editor::DebugView>,
+    /// Each surface's model and the key of the row its cursor is on.
+    pub cursors: Arc<Vec<(String, String, String)>>,
 }
 
 /// What a script is told of a command.

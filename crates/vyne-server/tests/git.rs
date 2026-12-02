@@ -218,7 +218,12 @@ fn changed_files_are_marked_where_files_are_listed() {
     git(&d.0, &["add", "added"]);
 
     let server = server();
-    let mut client = TestClient::new(&server);
+    // The explorer is a surface, which only a client that says it draws one is sent.
+    let drawing = vyne_protocol::Capabilities {
+        elements: vec!["surface".to_owned()],
+        ..Default::default()
+    };
+    let mut client = TestClient::declaring(&server, vyne_protocol::Attach::New, drawing).unwrap();
     client.show(&file);
     client.run("C-x C-f");
     // The list comes first, and what Git says of it after.
@@ -271,7 +276,7 @@ fn changed_files_are_marked_where_files_are_listed() {
     d.file("newer", "a\n");
     client.run("M-x e x p l o r e r RET");
     client.until(|client| {
-        let shown = format!("{:?}", client.view);
+        let shown = format!("{:?}", client.surfaces);
         shown.contains("file  M") && shown.contains("newer  ?")
     });
     server.stop().unwrap();

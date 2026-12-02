@@ -685,6 +685,12 @@ helpers! {
     Context::set_segment => "set-segment!", "status", "cx name text",
         "Make the segment of the status line of a name read this text for the command's buffer, once the command ends; an empty string takes it off the line. It stays until set again. The segment must have been declared: see define-status-segment!.",
         "(set-segment! cx \"words\" \"3 words\")";
+    Context::ui_view => "%ui-view!", "internal", "cx surface model cursor open",
+        "Set the cursor and the open nodes of a model of a surface, once the command ends.",
+        "(%ui-view! cx \"panel\" \"files\" \"a\" (list))";
+    Context::ui_cursor => "%ui-cursor", "internal", "cx surface model",
+        "The key of the row the cursor of a model of a surface was on when the command began, or an empty string.",
+        "(%ui-cursor cx \"panel\" \"files\")";
     Context::ui_open => "%ui-open!", "internal", "cx name owner component state tree",
         "Open the surface of a name for an owner (a package, user or vyne), held by the buffer of that name which set-buffer-text! made in the same command, with a state and the tree of elements that the component made of it. The state is kept in Rust.",
         "(%ui-open! cx \"panel\" \"user\" \"panel\" (hash) (text \"hi\"))";

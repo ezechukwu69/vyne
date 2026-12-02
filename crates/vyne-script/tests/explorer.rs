@@ -45,9 +45,40 @@ fn open_path(s: &mut Server, path: &Path) {
     answer(s);
 }
 
-/// What the explorer shows below its first line.
+const NAME: &str = "*explorer*";
+
+/// What the explorer shows below its first line: each row's marker and text, indented
+/// by its depth, as the tree draws it.
 fn tree(s: &Server) -> Vec<String> {
-    s.text().lines().skip(1).map(str::to_owned).collect()
+    let Some(surface) = s.editor.surfaces().by_name(NAME) else {
+        return Vec::new();
+    };
+    surface
+        .shown("tree", "files")
+        .iter()
+        .map(|one| {
+            let marker = if one.open {
+                "▾ "
+            } else if one.row.children {
+                "▸ "
+            } else {
+                "  "
+            };
+            format!("{}{marker}{}", "  ".repeat(one.depth as usize), one.row.text)
+        })
+        .collect()
+}
+
+/// The first line: the folder's name and what changes the tree.
+fn header(s: &Server) -> String {
+    let surface = s.editor.surfaces().by_name(NAME).expect("the explorer is open");
+    match &surface.state {
+        vyne_core::ui::UiData::Map(pairs) => match pairs.iter().find(|(key, _)| key == "header") {
+            Some((_, vyne_core::ui::UiData::Text(text))) => text.clone(),
+            _ => String::new(),
+        },
+        _ => String::new(),
+    }
 }
 
 /// A server whose explorer shows the directory.
@@ -60,52 +91,40 @@ fn explore_at(path: &Path) -> Server {
     s.eval("(set-setting! 'directory-view 'explorer)").unwrap();
     open_path(&mut s, path);
     until(&mut s, |s| {
-        s.text().lines().count() > 1 && !s.text().contains("Listing...")
+        !tree(s).is_empty() && !tree(s).iter().any(|line| line.contains("Listing..."))
     });
     s
 }
 
-/// Moves to the line of a name.
+/// The place of the row the cursor is on among the rows shown, if it is on one.
+fn cursor_at(s: &Server) -> Option<usize> {
+    let surface = s.editor.surfaces().by_name(NAME)?;
+    let shown = surface.shown("tree", "files");
+    surface.cursor_at(&shown, "files")
+}
+
+/// Moves the cursor to the row of a name, with the keys.
 fn go(s: &mut Server, name: &str) {
-    let line = s.text().lines().position(|line| line.ends_with(name));
-    let line = line.unwrap_or_else(|| panic!("{name} in {}", s.text()));
-    s.run("M-<");
-    for _ in 0..line {
-        s.run("n");
+    let surface = s.editor.surfaces().by_name(NAME).expect("the explorer is open");
+    let line = surface
+        .shown("tree", "files")
+        .iter()
+        .position(|one| one.row.text.starts_with(name))
+        .unwrap_or_else(|| panic!("{name} in {:?}", tree(s)));
+    let from = cursor_at(s).map_or(-1, |at| at as isize);
+    for _ in 0..(line as isize - from).abs() {
+        s.run(if (line as isize) > from { "n" } else { "p" });
     }
 }
 
-/// Whether a text is the explorer's: its first line names a folder and where it is.
-fn is_explorer(text: &str) -> bool {
-    let first = text.lines().next().unwrap_or_default();
-    first.starts_with("  vyne-") && first.contains("  /")
+/// Whether the window in front shows the explorer.
+fn in_explorer(s: &Server) -> bool {
+    s.text().starts_with(NAME)
 }
 
-/// The first line the window showing the explorer shows.
-fn explorer_top(s: &Server) -> usize {
-    let session = s.editor.session(A).unwrap();
-    let found = session.windows().find(|window| {
-        let open = s.editor.buffer(window.buffer);
-        open.is_some_and(|open| is_explorer(&open.buffer().text().to_string()))
-    });
-    let window = found.expect("the explorer is on screen");
-    s.editor.first_line_of(window).unwrap()
-}
-
-/// The line the cursor of the window showing the explorer is on.
+/// The line the cursor is on, as the tree draws it.
 fn explorer_line(s: &Server) -> String {
-    let session = s.editor.session(A).unwrap();
-    let found = session.windows().find_map(|window| {
-        let open = s.editor.buffer(window.buffer)?;
-        let text = open.buffer().text().to_string();
-        let head = open.buffer().selection(window.view)?.primary().head;
-        let explorer = is_explorer(&text);
-        explorer.then(|| {
-            let start = text[..head].rfind('\n').map_or(0, |at| at + 1);
-            text[start..].lines().next().unwrap_or_default().to_owned()
-        })
-    });
-    found.expect("the explorer is on screen")
+    cursor_at(s).map_or_else(String::new, |at| tree(s)[at].clone())
 }
 
 #[test]
@@ -119,21 +138,21 @@ fn folders_open_in_place_filter_as_typed_and_follow_the_file() {
     s.run("H");
     go(&mut s, "sub/");
     s.run("RET");
-    until(&mut s, |s| s.text().contains("yak"));
+    until(&mut s, |s| tree(s).iter().any(|line| line.contains("yak")));
     assert_eq!(tree(&s), ["▾ sub/", "    xray", "    yak", "  alpha"]);
     s.run("h");
     assert_eq!(tree(&s), ["▸ sub/", "  alpha"]);
     s.run("l");
-    until(&mut s, |s| s.text().contains("yak"));
+    until(&mut s, |s| tree(s).iter().any(|line| line.contains("yak")));
     s.run("/ R a");
-    assert_eq!(tree(&s), ["▾ sub/", "    xray"], "{}", s.text());
+    assert_eq!(tree(&s), ["▾ sub/", "    xray"], "{:?}", tree(&s));
     assert!(explorer_line(&s).ends_with("xray"), "{}", explorer_line(&s));
     s.run("DEL DEL DEL");
-    assert_eq!(tree(&s).len(), 4, "{}", s.text());
+    assert_eq!(tree(&s).len(), 4, "{:?}", tree(&s));
     s.run("/ y RET");
     assert_eq!(tree(&s), ["▾ sub/", "    xray", "    yak"]);
     s.run("/ DEL RET");
-    assert_eq!(tree(&s).len(), 4, "{}", s.text());
+    assert_eq!(tree(&s).len(), 4, "{:?}", tree(&s));
     // File names are asked for in the folder at the cursor.
     s.run("C-x C-f");
     let prompt = s.editor.session(A).unwrap().prompt().unwrap();
@@ -146,7 +165,7 @@ fn folders_open_in_place_filter_as_typed_and_follow_the_file() {
     answer(&mut s);
     assert_eq!(s.text(), "sub/xray");
     s.run("C-x o");
-    assert!(is_explorer(&s.text()), "{}", s.text());
+    assert!(in_explorer(&s), "{}", s.text());
     // A file opens beside the explorer, which stays.
     go(&mut s, "yak");
     s.run("RET");
@@ -156,8 +175,6 @@ fn folders_open_in_place_filter_as_typed_and_follow_the_file() {
     // Coming to another file moves the explorer to it, opening the way there.
     open_path(&mut s, &directory.0.join("alpha"));
     until(&mut s, |s| explorer_line(s).ends_with("alpha"));
-    // Following moves the cursor without scrolling the lines above it away.
-    assert_eq!(explorer_top(&s), 0);
     s.run("C-x o Z");
     assert_eq!(tree(&s), ["▸ sub/", "  alpha"]);
     s.run("C-x o");
@@ -179,13 +196,13 @@ fn ignored_files_are_hidden_until_asked_for() {
     std::fs::write(repository.join(".gitignore"), "*.log\nbuilt\n").unwrap();
     // The top of the explorer is below the repository's.
     let mut s = explore_at(&repository.join("sub"));
-    assert_eq!(tree(&s), ["  b"], "{}", s.text());
+    assert_eq!(tree(&s), ["  b"], "{:?}", tree(&s));
     s.run("I");
     assert_eq!(tree(&s), ["  a.log", "  b", "  built"]);
     assert!(
-        s.text().starts_with("  sub/  (ignored shown)  /"),
+        header(&s).starts_with("  sub/  (ignored shown)  /"),
         "{}",
-        s.text()
+        header(&s)
     );
     s.run("I");
     assert_eq!(tree(&s), ["  b"]);
@@ -199,12 +216,14 @@ fn adding_moving_and_deleting_change_only_what_was_asked() {
     s.enter(A, "sub/");
     s.run("RET");
     until(&mut s, |s| tree(s) == ["▸ sub/", "  alpha"]);
-    s.run("M-< a");
+    go(&mut s, "alpha");
+    s.run("a");
     s.enter(A, "new");
     s.run("RET");
     until(&mut s, |s| tree(s).len() == 3);
     s.heard();
-    s.run("M-< a");
+    go(&mut s, "alpha");
+    s.run("a");
     s.enter(A, "alpha");
     s.run("RET");
     until(&mut s, |s| {
@@ -272,7 +291,7 @@ fn dired_still_opens_listings_when_the_explorer_is_chosen() {
     s.enter(A, &whole);
     s.run("RET");
     answer(&mut s);
-    until(&mut s, |s| s.text().contains("  alpha"));
+    until(&mut s, |s| tree(s) == ["  alpha"]);
     assert_eq!(tree(&s), ["  alpha"]);
     s.run("C-x o C-x d C-a C-k");
     s.enter(A, &whole);

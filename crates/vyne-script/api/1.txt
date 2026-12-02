@@ -338,8 +338,10 @@ command explorer-delete
 command explorer-filter
 command explorer-mode
 command explorer-move
+command explorer-next
 command explorer-open
 command explorer-paste
+command explorer-previous
 command explorer-rename
 command explorer-revert
 command explorer-set-root
@@ -1043,10 +1045,12 @@ function (ui-field label value . options)
 function (ui-grid columns . elements)
 function (ui-list model . options)
 function (ui-model-add! cx surface model rows)
+function (ui-model-cursor cx surface model)
 function (ui-model-filter! cx surface model text)
 function (ui-model-remove! cx surface model keys)
 function (ui-model-set! cx surface model rows)
 function (ui-model-sort! cx surface model column descending)
+function (ui-model-view! cx surface model cursor open)
 function (ui-open! cx component name)
 function (ui-progress done . options)
 function (ui-schema-version)

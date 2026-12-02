@@ -30,6 +30,7 @@ These keys work in the explorer.
 |---|---|
 | `n` or `j`, `p` or `k` | Move down or up |
 | `RET` or `l` | Open the file in the window beside, in a [preview tab](tabs.md#preview-tabs), or open or close the folder |
+| `SPC` or `C-f`, `C-b` | Open or close the folder at the cursor, as the tree of any panel does |
 | `h` | Close the folder, or the one the file is in |
 | `^` or `DEL` | Show the folder above |
 | `.` | Put the folder at the cursor at the top |
@@ -39,6 +40,10 @@ These keys work in the explorer.
 | `/` | Filter |
 | `g` | Read the open folders again |
 | `q` | Put the explorer away |
+
+The explorer is a tree of the [interface framework](plugin-ui.md), so a click on a row puts the
+cursor there, and a second opens it. A letter after a name says what Git thinks of it, and
+the name is also drawn in the colour of that state.
 
 ## Ignored files
 

@@ -455,6 +455,20 @@ Example:
 (ui-model-add! cx "*files*" "files" (list (list "a/b" "a" "main.rs")))
 ```
 
+## `ui-model-cursor`
+
+```scheme
+(ui-model-cursor cx surface model)
+```
+
+Return the key of the row the cursor is on in the model of a name of the surface of a name, as it was when the command began, or an empty string if there is none.
+
+Example:
+
+```scheme
+(ui-model-cursor cx "*files*" "files")
+```
+
 ## `ui-model-filter!`
 
 ```scheme
@@ -509,6 +523,20 @@ Example:
 
 ```scheme
 (ui-model-sort! cx "*procs*" "procs" 1 #t)
+```
+
+## `ui-model-view!`
+
+```scheme
+(ui-model-view! cx surface model cursor open)
+```
+
+After the command ends, put the cursor of a tree's model on the row of the key cursor ("" leaves it where it is) and make exactly the rows of the keys in the list open.
+
+Example:
+
+```scheme
+(ui-model-view! cx "*files*" "files" "a/b" (list "a"))
 ```
 
 ## `ui-open!`

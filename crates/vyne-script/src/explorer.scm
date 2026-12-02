@@ -11,16 +11,6 @@
 
 (display-rule! 'explorer (list 'name %explorer-name) (list 'panel-left) 25 #t)
 (set-setting-for! (list 'mode 'explorer-mode) 'line-numbers 'off)
-;; What Git says has changed since the last commit, after the name.
-(for-each (lambda (rule)
-            (font-lock! (car rule) (list "mode" "explorer-mode")
-                        (cadr rule) (list-ref rule 2) 1))
-          (list (list "explorer-git-modified" "  (M)$" 'git-changed)
-                (list "explorer-git-new" "  ([A?])$" 'git-added)
-                (list "explorer-git-conflicted" "  (U)$" 'git-removed)))
-;; So that the file being followed shows while the keyboard is elsewhere.
-(set-setting-for! (list 'mode 'explorer-mode) 'cursorline-unfocused #t)
-
 ;; The folder at the top, ending in / as all folders here do, or #f before the
 ;; explorer is first shown. Every session shares the one explorer.
 (define %explorer-root #f)
@@ -30,9 +20,23 @@
 (define %explorer-listed (hash))
 ;; By folder, those being listed, and whether to list once more after that.
 (define %explorer-listing (hash))
-;; For each line, a list of a path and a kind, or #f; and the text they were drawn as.
-(define %explorer-rows (list))
-(define %explorer-text "")
+;; The kind of each row last sent, by its key (the path, with no / at the end of a
+;; folder's), and the keys in the order they are shown. A row that names no file, such
+;; as "Listing...", has a key ending in // and is in neither.
+(define %explorer-kinds (hash))
+(define %explorer-order (list))
+(define %explorer-model "files")
+
+(define-component "explorer"
+  (lambda (state)
+    (column
+     (text (hash-ref state 'header) 'face 'ui-heading)
+     (ui-tree %explorer-model 'label "Files" 'rows 1000
+              'on-activate "explorer-open"
+              'on-expand "explorer-open"
+              'on-collapse "explorer-close-folder")))
+  #f
+  (hash 'header ""))
 (define %explorer-filter "")
 (define %explorer-hidden #f)
 (define %explorer-ignored #f)
@@ -63,7 +67,7 @@
         found
         (loop (%explorer-parent (%explorer-bare folder)) (cons folder found)))))
 
-;;; Drawing. A line is a list of its text and its row.
+;;; Drawing. A line is a list of a row of the model and its kind, or #f.
 
 (define (%explorer-folder? entry)
   (equal? (list-ref entry 1) "directory"))
@@ -78,13 +82,18 @@
 (define (%explorer-filtering?)
   (not (equal? %explorer-filter "")))
 
-;; The lines of what is in a folder.
-(define (%explorer-lines folder indent)
+;; A row that says something, not naming a file.
+(define (%explorer-note folder parent text)
+  (list (list (string-append folder "/") parent (string-append "  " text) "" #f "") #f))
+
+;; The lines of what is in a folder, whose row is the key `parent` ("" for the top).
+(define (%explorer-lines folder parent)
   (define listed (hash-try-get %explorer-listed folder))
   (cond
-    [(not listed) (list (list (string-append indent "  Listing...") #f))]
+    [(not listed) (list (%explorer-note folder parent "Listing..."))]
     [(not (equal? (list-ref listed 2) ""))
-     (list (list (string-append indent "  Not listed: " (%dired-shown (list-ref listed 2))) #f))]
+     (list (%explorer-note folder parent
+                           (string-append "Not listed: " (%dired-shown (list-ref listed 2)))))]
     [else
      (define shown
        (filter (lambda (entry) (%explorer-shows? entry (list-ref listed 3)))
@@ -95,28 +104,35 @@
      (%dired-flat
       (map (lambda (entry)
              (define letter (hash-try-get (list-ref listed 4) (car entry)))
-             (%explorer-entry-lines folder entry indent letter))
+             (%explorer-entry-lines folder entry parent letter))
            sorted))]))
+
+;; Git's letter says what changed in words as well as in a face.
+(define (%explorer-letter-face letter)
+  (cond [(not letter) ""]
+        [(equal? letter "U") "git-removed"]
+        [(member letter (list "A" "?")) "git-added"]
+        [else "git-changed"]))
 
 ;; An entry's line and those under it. Filtered, one is kept if its name matches or
 ;; something shown under it does.
-(define (%explorer-entry-lines folder entry indent letter)
+(define (%explorer-entry-lines folder entry parent letter)
   (define folder? (%explorer-folder? entry))
   (define path (string-append folder (car entry)))
   (define inside-name (string-append path "/"))
   (define open (and folder? (hash-contains? %explorer-open inside-name)))
   (define inside
-    (if open (%explorer-lines inside-name (string-append indent "  ")) (list)))
+    (if open (%explorer-lines inside-name path) (list)))
   (define kept (if (%explorer-filtering?) (filter cadr inside) inside))
   (define link (list-ref entry 6))
   (define line
-    (list (string-append indent
-                         (cond [open "▾ "] [folder? "▸ "] [else "  "])
-                         (list-ref entry 7)
-                         (if folder? "/" "")
-                         (if (equal? link "") "" (string-append " -> " link))
-                         (if letter (string-append "  " letter) ""))
-          (list path (list-ref entry 1))))
+    (list (list path parent
+                (string-append (list-ref entry 7)
+                               (if folder? "/" "")
+                               (if (equal? link "") "" (string-append " -> " link))
+                               (if letter (string-append "  " letter) ""))
+                "" folder? (%explorer-letter-face letter))
+          (list-ref entry 1)))
   (if (or (not (%explorer-filtering?))
           (%explorer-matches? (car entry))
           (not (null? kept)))
@@ -135,35 +151,37 @@
     (if %explorer-ignored "  (ignored shown)" "")
     (if bare (string-append "  " (%explorer-parent bare)) ""))))
 
-(define (%explorer-line-of rows path)
-  (let loop ([rest rows] [line 0])
-    (cond [(null? rest) #f]
-          [(and (car rest) (equal? (car (car rest)) path)) line]
-          [else (loop (cdr rest) (+ line 1))])))
-
 ;; The folders shown as open under the root.
 (define (%explorer-folders)
   (filter (lambda (folder) (starts-with? folder %explorer-root))
           (hash-keys->list %explorer-open)))
 
+;; The keys of the open folders under the root: the rows that are open.
+(define (%explorer-open-keys)
+  (map %explorer-bare
+       (filter (lambda (folder) (not (equal? folder %explorer-root))) (%explorer-folders))))
+
 ;; Draws the tree. The cursor goes to the file being followed once it is shown, else
-;; to a path or a line number given in `at`, else it stays on its line.
+;; to the path given in `at` if it is shown, else it stays where it is.
 (define (%explorer-render! cx at)
-  (define lines
-    (cons (list (%explorer-header) #f) (%explorer-lines %explorer-root "")))
-  (define rows (map cadr lines))
-  (define text (string-join (map car lines) "\n"))
-  (define followed (and %explorer-follow (%explorer-line-of rows %explorer-follow)))
+  (define lines (%explorer-lines %explorer-root ""))
+  (define rows (map car lines))
+  (define kinds
+    (foldl (lambda (line found)
+             (if (cadr line) (hash-insert found (car (car line)) (cadr line)) found))
+           (hash)
+           lines))
+  (define followed (and %explorer-follow (hash-contains? kinds %explorer-follow) %explorer-follow))
   ;; With nothing more on its way, what is not shown will not be.
   (when (or followed (null? (hash-keys->list %explorer-listing)))
     (set! %explorer-follow #f))
-  (define line
-    (or followed (if (string? at) (%explorer-line-of rows at) at)))
-  (set! %explorer-rows rows)
-  (set! %explorer-text text)
-  (if line
-      (refresh-buffer-text-at! cx %explorer-name text line)
-      (refresh-buffer-text! cx %explorer-name text))
+  (define cursor
+    (or followed (and (string? at) (hash-contains? kinds at) at) ""))
+  (set! %explorer-kinds kinds)
+  (set! %explorer-order (map car rows))
+  (ui-set-state! cx %explorer-name (hash 'header (%explorer-header)))
+  (ui-model-set! cx %explorer-name %explorer-model rows)
+  (ui-model-view! cx %explorer-name %explorer-model cursor (%explorer-open-keys))
   (watch-directories! cx %explorer-name (apply %dired-watched (%explorer-folders))))
 
 ;;; Listing.
@@ -322,27 +340,26 @@
   ;; runs each time a buffer is switched.
   (add-hook! "buffer-switched-hook" "explorer-follow" %explorer-follow!)
   (%explorer-list! cx opened)
-  (%explorer-render! cx #f)
-  (display-buffer cx %explorer-name))
+  (ui-open! cx "explorer" %explorer-name)
+  (%explorer-render! cx #f))
 
-;;; The line a command is about.
+;;; The row a command is about.
 
 (define (%explorer-here? cx)
   (cond
     [(not (equal? (buffer-name cx) %explorer-name))
      (message! cx "Not the explorer")
      #f]
-    ;; Lines that are not those last drawn could name other files.
-    [(not (equal? (buffer-substring cx 0 (buffer-size cx)) %explorer-text))
-     (message! cx "The explorer has changed: g draws it again")
-     #f]
     [else #t]))
 
+;; The row of the cursor, a list of its path and kind, or #f on the first line and on
+;; one that names no file.
 (define (%explorer-row-at cx)
-  (define line (%dired-line-here cx))
-  (and (< line (length %explorer-rows)) (list-ref %explorer-rows line)))
+  (define key (ui-model-cursor cx %explorer-name %explorer-model))
+  (define kind (hash-try-get %explorer-kinds key))
+  (and kind (list key kind)))
 
-;; The row of the cursor's line, or #f after saying why there is none.
+;; The row of the cursor, or #f after saying why there is none.
 (define (%explorer-row cx)
   (and (%explorer-here? cx)
        (or (%explorer-row-at cx)
@@ -394,16 +411,26 @@
       [else (unless (null? (cdr data)) (use-other-window! cx))
             (%dired-show! cx (car data))])))
 
+;; What the surface says happened, when it runs a command: its event, else "".
+(define (%explorer-event cx)
+  (define data (command-data cx))
+  (if (and (pair? data) (= (length data) 4)) (list-ref data 2) ""))
+
 (define-command "explorer-open" "files"
   "Open the file on this line in the main window, or open or close the folder."
   "C-x C-j RET q"
   (lambda (cx)
     (define row (%explorer-row cx))
+    (define event (%explorer-event cx))
     (when row
       (cond
         [(equal? (cadr row) "directory")
          (let ([folder (string-append (car row) "/")])
            (cond
+             ;; The surface has opened it already, and says so.
+             [(equal? event "expand") (unless (hash-contains? %explorer-open folder)
+                                        (%explorer-open! folder)
+                                        (%explorer-list! cx (list folder)))]
              [(hash-contains? %explorer-open folder) (%explorer-close! folder)]
              [else (%explorer-open! folder)
                    (%explorer-list! cx (list folder))])
@@ -432,6 +459,34 @@
           [else (%explorer-close! parent)
                 (%explorer-render! cx (%explorer-bare parent))])))))
 
+;; Moves the cursor of the tree by rows, which the keys n j p k did on lines of text.
+(define (%explorer-step! cx step)
+  (when (%explorer-here? cx)
+    (define order %explorer-order)
+    (define key (ui-model-cursor cx %explorer-name %explorer-model))
+    (define here
+      (let loop ([rest order] [n 0])
+        (cond [(null? rest) #f]
+              [(equal? (car rest) key) n]
+              [else (loop (cdr rest) (+ n 1))])))
+    (unless (null? order)
+      (define to
+        (cond [here (max 0 (min (- (length order) 1) (+ here step)))]
+              [(> step 0) 0]
+              [else (- (length order) 1)]))
+      (ui-model-view! cx %explorer-name %explorer-model (list-ref order to)
+                      (%explorer-open-keys)))))
+
+(define-command "explorer-next" "files"
+  "Move the cursor to the next row of the explorer."
+  "C-x C-j n q"
+  (lambda (cx) (%explorer-step! cx 1)))
+
+(define-command "explorer-previous" "files"
+  "Move the cursor to the row before it in the explorer."
+  "C-x C-j p q"
+  (lambda (cx) (%explorer-step! cx -1)))
+
 (define-command "explorer-up" "files"
   "Show the folder above the one at the top."
   "C-x C-j ^ q"
@@ -455,7 +510,7 @@
   (lambda (cx)
     (when (%explorer-here? cx)
       (set! %explorer-open (hash %explorer-root #t))
-      (%explorer-render! cx 0))))
+      (%explorer-render! cx #f))))
 
 (define-command "explorer-toggle-hidden" "files"
   "Show the files whose names begin with a dot, or hide them again."
@@ -481,14 +536,13 @@
 
 (define (%explorer-filter! cx filter-text)
   (set! %explorer-filter filter-text)
-  (define lines (%explorer-lines %explorer-root ""))
   (define first
-    (let loop ([rest lines] [line 1])
-      (cond [(null? rest) 0]
+    (let loop ([rest (%explorer-lines %explorer-root "")])
+      (cond [(null? rest) #f]
             [(and (cadr (car rest))
-                  (%explorer-matches? (%explorer-base (car (cadr (car rest))))))
-             line]
-            [else (loop (cdr rest) (+ line 1))])))
+                  (%explorer-matches? (%explorer-base (car (car (car rest))))))
+             (car (car (car rest)))]
+            [else (loop (cdr rest))])))
   (%explorer-render! cx first)
   (%explorer-read-filter! cx))
 
@@ -751,10 +805,10 @@
       (unless (null? missing) (%explorer-list! cx missing))
       (%explorer-render! cx #f))))
 
-(bind-key-in "explorer-mode" "n" "next-line")
-(bind-key-in "explorer-mode" "j" "next-line")
-(bind-key-in "explorer-mode" "p" "previous-line")
-(bind-key-in "explorer-mode" "k" "previous-line")
+(bind-key-in "explorer-mode" "n" "explorer-next")
+(bind-key-in "explorer-mode" "j" "explorer-next")
+(bind-key-in "explorer-mode" "p" "explorer-previous")
+(bind-key-in "explorer-mode" "k" "explorer-previous")
 (bind-key-in "explorer-mode" "RET" "explorer-open")
 (bind-key-in "explorer-mode" "l" "explorer-open")
 (bind-key-in "explorer-mode" "h" "explorer-close-folder")

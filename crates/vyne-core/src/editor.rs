@@ -5153,7 +5153,9 @@ impl Editor {
         let Some(state) = self.sessions.get_mut(&session) else {
             return;
         };
+        // A command reading keys (the explorer's filter) has them before the surface.
         if state.pending.is_empty()
+            && state.reading.is_none()
             && state.prompt.is_none()
             && state.search.is_none()
             && self.surface_key(session, key, effects)
@@ -5533,6 +5535,7 @@ impl Editor {
                     git: self.git_file(buffer_id),
                     comparison: self.git_comparison(buffer_id, false),
                     debug: self.debug_view(),
+                    cursors: Arc::new(self.surfaces.cursor_keys()),
                 })));
                 return;
             }
