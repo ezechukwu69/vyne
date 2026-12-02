@@ -47,6 +47,17 @@ const AGAIN: Duration = Duration::from_millis(200);
 /// program then exits with [`TAKEN`].
 pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     let claim = claim(socket)?;
+    // The engine is opened first: its `keep_background` setting says whether the server
+    // stays up with no window, and it is read once, here, so a change is for the next start.
+    #[cfg(feature = "board")]
+    let engine = crate::board::engine();
+    #[cfg(feature = "board")]
+    let keep = keep
+        && engine.as_ref().is_none_or(|engine| {
+            engine
+                .call("board.settings", serde_json::json!({}))
+                .map_or(true, |all| all["keep_background"] != "false")
+        });
     // Past this point no failure means that the socket is another server's.
     let other = |error: io::Error| io::Error::other(error.to_string());
     let recovery = default_recovery_directory().map(|directory| Recovery {
@@ -93,13 +104,15 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     let listening = claim.listen(server.connector()).map_err(other)?;
     // With the lock held, a board socket left here belongs to no running engine.
     #[cfg(feature = "board")]
-    let _engine = {
+    let (_engine, _host) = {
         let path = board_ipc::socket_beside(socket);
-        match crate::board::engine() {
+        let host = engine.clone().map(crate::board::host);
+        let listening = match engine {
             Some(engine) => board_ipc::listen_with(&path, engine),
             None => board_ipc::listen(&path),
         }
-        .map_err(other)?
+        .map_err(other)?;
+        (listening, host)
     };
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);
