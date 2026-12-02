@@ -610,6 +610,72 @@ helpers! {
         "",
         "Return why per-process GPU use is not shown on this system.",
         "(process-gpu-note)";
+    crate::acp::acp_define_agent => "acp-define-agent!", "agents", "name command args v2",
+        "Add an ACP agent that can be started, or replace the one of this name: its program, its arguments (a list of texts) and whether protocol version 2 is asked for (#t) or only version 1 (#f). Returns the name.",
+        "(acp-define-agent! \"mine\" \"my-agent\" (list \"--acp\") #t)";
+    crate::acp::acp_set_v2 => "acp-set-v2!", "agents", "name v2",
+        "Set whether ACP version 2 is asked for when the agent of this name is started. An agent that only speaks version 1 is served as version 1 either way.",
+        "(acp-set-v2! \"Claude\" #f)";
+    crate::acp::acp_agents => "acp-agents", "agents", "",
+        "Return the agents that can be started, as rows of text: the name, the program, its arguments, yes or no for whether version 2 is asked for, and yes or no for whether the program is found on the PATH.",
+        "(map car (acp-agents))";
+    crate::acp::acp_start => "acp-start!", "agents", "name folder",
+        "Start the agent of this name with the whole path of a folder as its project, and open a session in it. It waits for the agent, so call it from a task. Returns the session's number, or an error that says why the agent did not start, including the versions asked and offered when they do not meet.",
+        "(acp-start! \"Claude\" \"/home/ada/work\")";
+    crate::acp::acp_revision => "acp-revision", "agents", "session",
+        "Return how many times the state of this agent session has changed, to see whether to draw it again.",
+        "(acp-revision 1)";
+    crate::acp::acp_snapshot => "acp-snapshot", "agents", "session",
+        "Return all that the panel of an agent session shows as rows of text whose first cell says what the row is: meta, msg, tool, change, note, plan, ask, hunk, config, choice or auth. See agent.scm for the cells of each.",
+        "(length (acp-snapshot 1))";
+    crate::acp::acp_sessions => "acp-sessions", "agents", "",
+        "Return the agent sessions as rows of text: the number, the agent, the protocol version, the state (starting, idle, running, needs-you or ended), the folder, how many files it changed, the question it waits on, and why it ended.",
+        "(length (acp-sessions))";
+    crate::acp::acp_prompt => "acp-prompt!", "agents", "session text attachments",
+        "Send the agent a prompt. Attachments are lists of a file's path and its text. Returns at once; the answer arrives in the session's state.",
+        "(acp-prompt! 1 \"Fix the failing test\" (list))";
+    crate::acp::acp_cancel => "acp-cancel!", "agents", "session",
+        "Ask the agent to stop what it is doing this turn. The session stays.",
+        "(acp-cancel! 1)";
+    crate::acp::acp_cancel_tool => "acp-cancel-tool!", "agents", "session tool",
+        "Ask the agent to cancel one tool call (version 2 only; an error says so on version 1).",
+        "(acp-cancel-tool! 1 \"call-1\")";
+    crate::acp::acp_stop => "acp-stop!", "agents", "session",
+        "End an agent session and its process. What it was doing is lost, so ask the user first.",
+        "(acp-stop! 1)";
+    crate::acp::acp_answer => "acp-answer!", "agents", "session ask answer",
+        "Answer a question the agent put: answer is \"once\", \"always\" (for a command, until the session ends) or \"deny\". Nothing is done to a file or run until it is allowed.",
+        "(acp-answer! 1 3 \"once\")";
+    crate::acp::acp_decide => "acp-decide!", "agents", "session ask file hunk accept",
+        "Accept (#t) or reject (#f) one hunk of a proposed edit. When every hunk is decided the agent is told, and only the accepted hunks are written.",
+        "(acp-decide! 1 3 0 0 #t)";
+    crate::acp::acp_set_config => "acp-set-config!", "agents", "session option value",
+        "Set an option of the session, such as the model or the mode, to one of its choices.",
+        "(acp-set-config! 1 \"model\" \"opus\")";
+    crate::acp::acp_login => "acp-login!", "agents", "session method",
+        "Sign in to the agent with one of the methods it offers.",
+        "(acp-login! 1 \"oauth\")";
+    crate::acp::acp_logout => "acp-logout!", "agents", "session",
+        "Sign out of the agent (version 2 only).",
+        "(acp-logout! 1)";
+    crate::acp::acp_resume => "acp-resume!", "agents", "session saved",
+        "Load or resume an earlier session of the agent by its identifier, as the version of the connection does it.",
+        "(acp-resume! 1 \"sess-1\")";
+    crate::acp::acp_overlay => "acp-overlay!", "agents", "session buffers",
+        "Give the agent the unsaved text of open files to read in place of the disk: a list of lists of a whole path and the text.",
+        "(acp-overlay! 1 (list (list \"/home/ada/work/a.rs\" \"fn main() {}\")))";
+    crate::acp::acp_take_writes => "acp-take-writes!", "agents", "session",
+        "Return the edits the user accepted that are not in place yet, as rows of the write's number, the whole path and the whole new text, and forget them.",
+        "(acp-take-writes! 1)";
+    crate::acp::acp_wrote => "acp-wrote!", "agents", "session write why",
+        "Tell the agent that an accepted write was put in place, with an empty why, or that it was not, and why.",
+        "(acp-wrote! 1 4 \"\")";
+    crate::acp::acp_write_to_disk => "acp-write-to-disk!", "agents", "session write",
+        "Write an accepted edit to its file, for a file no buffer holds, and tell the agent. Only inside the agent's project.",
+        "(acp-write-to-disk! 1 4)";
+    Context::agent_write => "agent-write!", "agents", "cx agent group path text command",
+        "After the command ends, put text as the whole text of the open buffer of the file at the whole path, as a change of the named agent that undo takes back with the others of the same group number. Then run the command with the command-data \"agent-wrote\", the path, \"done\", \"not-open\" or \"refused\", and why. Nothing is saved.",
+        "(agent-write! cx \"Claude\" 1 \"/home/ada/work/a.rs\" \"fn main() {}\" \"show-wrote\")";
     Context::tell_servers_of_files => "tell-servers-of-files!", "languages", "cx changes",
         "After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.",
         "(tell-servers-of-files! cx (take-file-changes))";

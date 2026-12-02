@@ -1220,3 +1220,29 @@ fn terminal_call(
         }
     }
 }
+
+impl Agent {
+    /// How many prompts have been sent: the number a turn's edits are grouped by.
+    pub fn prompts(&self) -> u64 {
+        self.shared.prompts.load(Ordering::Relaxed)
+    }
+
+    /// Writes an accepted file to the disk itself, for a buffer that is not open, and tells
+    /// the agent. Only inside the project.
+    pub fn write_to_disk(&self, id: u64) -> Result<(), String> {
+        let write = lock(&self.shared.writes)
+            .iter()
+            .find(|(w, _)| w.id == id)
+            .map(|(w, _)| w.clone());
+        let Some(write) = write else {
+            return Err("That write is gone".to_owned());
+        };
+        let ctx = self.ctx();
+        let done = inside(&ctx, &write.path).and_then(|path| {
+            std::fs::write(path, &write.text).map_err(|e| RpcError::new(-32000, e.to_string()))
+        });
+        let said = done.map(|_| ()).map_err(|e| e.to_string());
+        self.wrote(id, said.clone());
+        said
+    }
+}

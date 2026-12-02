@@ -1,0 +1,419 @@
+//! ACP agents for Scheme (M41): the helpers `agent.scm` draws its panel, approvals, plan,
+//! picker and sessions overview from. Rust (`vyne-acp`) keeps each agent's state; these
+//! read it as lists of text and do what the user chose. See `docs/features/agent.md`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use vyne_acp::model::{AskKind, Entry, Role, ToolStatus, Turn};
+use vyne_acp::{Agent, Answer, Config, Options, registry};
+
+use crate::monitor::{self, Stop, Tracked};
+
+static CONFIGS: Mutex<Option<Vec<Config>>> = Mutex::new(None);
+
+fn configs() -> Vec<Config> {
+    let mut held = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
+    held.get_or_insert_with(registry::defaults).clone()
+}
+
+fn agent(id: isize) -> Result<Arc<Agent>, String> {
+    u64::try_from(id)
+        .ok()
+        .and_then(registry::get)
+        .ok_or_else(|| format!("there is no agent session numbered {id}"))
+}
+
+fn row<const N: usize>(cells: [&str; N]) -> Vec<String> {
+    cells.iter().map(|c| (*c).to_owned()).collect()
+}
+
+fn number(value: isize, what: &str) -> Result<u64, String> {
+    u64::try_from(value).map_err(|_| format!("there is no such {what}"))
+}
+
+/// Adds or replaces an agent that can be started. Returns its name.
+pub(crate) fn acp_define_agent(
+    name: String,
+    command: String,
+    args: Vec<String>,
+    v2: bool,
+) -> String {
+    let mut held = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let all = held.get_or_insert_with(registry::defaults);
+    let config = Config {
+        name: name.clone(),
+        command,
+        args,
+        env: Vec::new(),
+        v2,
+    };
+    match all.iter_mut().find(|c| c.name == name) {
+        Some(old) => *old = config,
+        None => all.push(config),
+    }
+    name
+}
+
+/// Changes whether version 2 is asked for, for one agent.
+pub(crate) fn acp_set_v2(name: String, v2: bool) -> Result<(), String> {
+    let mut held = CONFIGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let all = held.get_or_insert_with(registry::defaults);
+    all.iter_mut()
+        .find(|c| c.name == name)
+        .map(|c| c.v2 = v2)
+        .ok_or_else(|| format!("there is no agent named {name}"))
+}
+
+/// The agents that can be started: name, program, arguments, "yes" if version 2 is asked
+/// for, "yes" if the program is found.
+pub(crate) fn acp_agents() -> Vec<Vec<String>> {
+    let yes = |on: bool| if on { "yes" } else { "no" }.to_owned();
+    configs()
+        .iter()
+        .map(|c| {
+            vec![
+                c.name.clone(),
+                c.command.clone(),
+                c.args.join(" "),
+                yes(c.v2),
+                yes(registry::on_path(&c.command)),
+            ]
+        })
+        .collect()
+}
+
+/// Starts the agent of this name in this folder, and a session in it. It waits for the
+/// agent, so it is for a task, not a command. Returns the session's number.
+pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
+    let config = configs()
+        .into_iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| format!("there is no agent named {name}"))?;
+    if !registry::on_path(&config.command) {
+        return Err(format!(
+            "{} is not on the PATH, so {name} cannot start",
+            config.command
+        ));
+    }
+    let options = Options {
+        write_through: false,
+        ..Options::new(PathBuf::from(&cwd))
+    };
+    let started = Agent::spawn(&config, options).map_err(|e| e.to_string())?;
+    started.new_session().map_err(|e| e.to_string())?;
+    if let Some(pid) = started.pid {
+        monitor::track(Tracked {
+            pid,
+            name: config.command.clone(),
+            kind: "ACP agent".to_owned(),
+            started_by: "the agent panel".to_owned(),
+            why: format!("{name} in {cwd}"),
+            group: false,
+            stop: Stop::Allowed("The agent's session ends; what it was doing is lost".to_owned()),
+        });
+    }
+    Ok(isize::try_from(registry::add(started)).unwrap_or(0))
+}
+
+/// How many times the agent's state has changed, to see whether to draw again.
+pub(crate) fn acp_revision(id: isize) -> Result<isize, String> {
+    Ok(agent(id)?.with(|s| isize::try_from(s.revision).unwrap_or(isize::MAX)))
+}
+
+fn turn_word(turn: &Turn) -> &'static str {
+    match turn {
+        Turn::Starting => "starting",
+        Turn::Idle(_) => "idle",
+        Turn::Running => "running",
+        Turn::NeedsYou => "needs-you",
+        Turn::Ended(_) => "ended",
+    }
+}
+
+/// Everything the agent panel shows, as rows of text whose first cell says what the row is:
+/// meta, msg, tool, change, note, plan, ask, hunk, config, choice, auth.
+pub(crate) fn acp_snapshot(id: isize) -> Result<Vec<Vec<String>>, String> {
+    let agent = agent(id)?;
+    let prompts = agent.prompts().to_string();
+    let mut rows = Vec::new();
+    agent.with(|s| {
+        let (stop, why) = match &s.turn {
+            Turn::Idle(Some(reason)) => (reason.as_str(), ""),
+            Turn::Ended(why) => ("", why.as_str()),
+            _ => ("", ""),
+        };
+        let cwd = agent.options.cwd.display().to_string();
+        rows.push(row([
+            "meta",
+            &s.version.number().to_string(),
+            &s.agent,
+            turn_word(&s.turn),
+            &s.title,
+            &s.revision.to_string(),
+            &s.session_id,
+            &prompts,
+            stop,
+            why,
+            &cwd,
+            &agent.config.name,
+        ]));
+        for entry in &s.entries {
+            match entry {
+                Entry::Message(m) => {
+                    let role = match m.role {
+                        Role::User => "you",
+                        Role::Agent => "agent",
+                        Role::Thought => "thought",
+                    };
+                    rows.push(row(["msg", role, &m.id, &m.text]));
+                }
+                Entry::Note(text) => rows.push(row(["note", text])),
+                Entry::Tool(t) => {
+                    let output = t
+                        .terminal
+                        .as_deref()
+                        .and_then(|id| agent.terminal_output(id))
+                        .unwrap_or_else(|| t.output.clone());
+                    rows.push(row([
+                        "tool",
+                        &t.id,
+                        &t.title,
+                        &t.kind,
+                        t.status.map_or("pending", ToolStatus::word),
+                        &t.locations.join(", "),
+                        &output,
+                        &t.input,
+                        if t.cancellable { "yes" } else { "" },
+                    ]));
+                    for c in &t.changes {
+                        rows.push(row([
+                            "change",
+                            &t.id,
+                            &c.path,
+                            &c.operation,
+                            c.patch.as_deref().unwrap_or(""),
+                        ]));
+                    }
+                }
+            }
+        }
+        for p in &s.plan {
+            rows.push(row(["plan", &p.content, &p.status]));
+        }
+        for ask in &s.asks {
+            let kind = match ask.kind {
+                AskKind::Permission { .. } => "permission",
+                AskKind::Write => "write",
+                AskKind::Command { .. } => "command",
+            };
+            let can_always = match &ask.kind {
+                AskKind::Permission { options, tool_kind } => {
+                    tool_kind == "execute" && options.iter().any(|o| o.kind == "allow_always")
+                }
+                AskKind::Command { .. } => true,
+                AskKind::Write => false,
+            };
+            let id = ask.id.to_string();
+            rows.push(row([
+                "ask",
+                &id,
+                &ask.title,
+                &ask.detail,
+                kind,
+                if ask.whole_only { "yes" } else { "" },
+                if can_always { "yes" } else { "" },
+            ]));
+            for (f, file) in ask.files.iter().enumerate() {
+                let f = f.to_string();
+                if file.hunks.is_empty() {
+                    // A patch that came as text, or a file with nothing to split.
+                    rows.push(row([
+                        "hunk", &id, &f, "0", &file.path, "whole", "", &file.new,
+                    ]));
+                }
+                for (h, hunk) in file.hunks.iter().enumerate() {
+                    let state = match file.decided[h] {
+                        None => "undecided",
+                        Some(true) => "accepted",
+                        Some(false) => "rejected",
+                    };
+                    rows.push(row([
+                        "hunk",
+                        &id,
+                        &f,
+                        &h.to_string(),
+                        &file.path,
+                        state,
+                        &hunk.old.concat(),
+                        &hunk.new.concat(),
+                    ]));
+                }
+            }
+        }
+        for option in &s.config {
+            rows.push(row([
+                "config",
+                &option.id,
+                &option.name,
+                &option.current,
+                &option.category,
+            ]));
+            for (value, name) in &option.choices {
+                rows.push(row(["choice", &option.id, value, name]));
+            }
+        }
+        for (id, name) in &s.auth_methods {
+            rows.push(row(["auth", id, name]));
+        }
+    });
+    Ok(rows)
+}
+
+/// The sessions there are: number, agent name, version, state, folder, files changed, the
+/// question waiting, why it ended.
+pub(crate) fn acp_sessions() -> Vec<Vec<String>> {
+    registry::all()
+        .iter()
+        .map(|(id, a)| {
+            a.with(|s| {
+                let files = s
+                    .entries
+                    .iter()
+                    .filter_map(|e| match e {
+                        Entry::Tool(t) => Some(t.changes.iter().map(|c| c.path.as_str())),
+                        _ => None,
+                    })
+                    .flatten()
+                    .collect::<BTreeSet<_>>()
+                    .len();
+                vec![
+                    id.to_string(),
+                    a.config.name.clone(),
+                    s.version.number().to_string(),
+                    turn_word(&s.turn).to_owned(),
+                    a.options.cwd.display().to_string(),
+                    files.to_string(),
+                    s.asks
+                        .first()
+                        .map_or(String::new(), |ask| ask.title.clone()),
+                    match &s.turn {
+                        Turn::Ended(why) => why.clone(),
+                        _ => String::new(),
+                    },
+                ]
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn acp_prompt(
+    id: isize,
+    text: String,
+    attachments: Vec<Vec<String>>,
+) -> Result<(), String> {
+    let files: Vec<(String, String)> = attachments
+        .into_iter()
+        .filter_map(|a| {
+            <[String; 2]>::try_from(a)
+                .ok()
+                .map(|[path, text]| (path, text))
+        })
+        .collect();
+    agent(id)?.prompt(&text, &files)
+}
+
+pub(crate) fn acp_cancel(id: isize) -> Result<(), String> {
+    agent(id)?.cancel();
+    Ok(())
+}
+
+pub(crate) fn acp_cancel_tool(id: isize, tool: String) -> Result<(), String> {
+    agent(id)?.cancel_tool(&tool)
+}
+
+/// Ends the session and the agent's process.
+pub(crate) fn acp_stop(id: isize) -> Result<(), String> {
+    let found = u64::try_from(id)
+        .ok()
+        .and_then(registry::remove)
+        .ok_or_else(|| format!("there is no agent session numbered {id}"))?;
+    if let Some(pid) = found.pid {
+        monitor::forget(pid);
+    }
+    found.stop();
+    Ok(())
+}
+
+/// Answers a question of the agent: `answer` is "once", "always" or "deny".
+pub(crate) fn acp_answer(id: isize, ask: isize, answer: String) -> Result<(), String> {
+    let answer = match answer.as_str() {
+        "once" => Answer::AllowOnce,
+        "always" => Answer::AllowAlways,
+        "deny" => Answer::Deny,
+        other => return Err(format!("an answer is once, always or deny, not {other}")),
+    };
+    agent(id)?.answer(number(ask, "question")?, &answer)
+}
+
+pub(crate) fn acp_decide(
+    id: isize,
+    ask: isize,
+    file: isize,
+    hunk: isize,
+    accept: bool,
+) -> Result<(), String> {
+    let n = |v: isize| usize::try_from(v).map_err(|_| "there is no such hunk".to_owned());
+    agent(id)?.decide(number(ask, "question")?, n(file)?, n(hunk)?, accept)
+}
+
+pub(crate) fn acp_set_config(id: isize, config: String, value: String) -> Result<(), String> {
+    agent(id)?.set_config(&config, &value)
+}
+
+pub(crate) fn acp_login(id: isize, method: String) -> Result<(), String> {
+    agent(id)?.login(&method)
+}
+
+pub(crate) fn acp_logout(id: isize) -> Result<(), String> {
+    agent(id)?.logout()
+}
+
+pub(crate) fn acp_resume(id: isize, session: String) -> Result<(), String> {
+    agent(id)?.resume(&session)
+}
+
+/// The unsaved text of open files, as path and text, for the agent to read in place of the disk.
+pub(crate) fn acp_overlay(id: isize, buffers: Vec<Vec<String>>) -> Result<(), String> {
+    let map: HashMap<String, String> = buffers
+        .into_iter()
+        .filter_map(|b| <[String; 2]>::try_from(b).ok().map(|[p, t]| (p, t)))
+        .collect();
+    agent(id)?.set_overlay(map);
+    Ok(())
+}
+
+/// Edits the agent was allowed to make that the editor has not yet put in place: write
+/// number, path, whole new text.
+pub(crate) fn acp_take_writes(id: isize) -> Result<Vec<Vec<String>>, String> {
+    Ok(agent(id)?
+        .take_writes()
+        .into_iter()
+        .map(|w| vec![w.id.to_string(), w.path, w.text])
+        .collect())
+}
+
+/// Says that a write was put in the buffer, or why it was not.
+pub(crate) fn acp_wrote(id: isize, write: isize, why: String) -> Result<(), String> {
+    agent(id)?.wrote(
+        number(write, "write")?,
+        if why.is_empty() { Ok(()) } else { Err(why) },
+    );
+    Ok(())
+}
+
+/// Writes an edit to the file itself, for a file no buffer holds.
+pub(crate) fn acp_write_to_disk(id: isize, write: isize) -> Result<(), String> {
+    agent(id)?.write_to_disk(number(write, "write")?)
+}

@@ -99,8 +99,9 @@ pub trait TerminalLauncher: Send + Sync {
 Lets the engine run Vyne's own ACP agent in-process as the default orchestrator backend,
 and give it the store's tools directly.
 
-- **Implemented by:** Vyne's ACP agent add-on (PLAN.md M41). It does not exist yet:
-  SCRATCH.md records it only as an idea.
+- **Implemented by:** Vyne's ACP agent add-on (PLAN.md M41), `crates/vyne-acp`, module
+  `board`. Until `board-core` exists the trait is declared there; M42 moves the
+  declaration to `board-core` and `vyne-acp` implements it.
 - **Versions:** ACP v1 and v2 (asked for by the owner on 2026-12-02), negotiated per
   connection by M41's client as [ACP versions](#acp-versions) says. The trait hides the
   version: `run` means the same on both, and `version` only reports it.
@@ -109,25 +110,41 @@ and give it the store's tools directly.
   schema and the guardrails.
 
 ```rust
-/// A request for structured output, with the tools it may call. Filled in by M41.
-pub struct AcpRequest {}
+/// A request for structured output, with the tools it may call.
+pub struct AcpRequest {
+    pub prompt: String,
+    pub schema: Option<String>,   // asked for in the prompt; the answer is parsed as JSON
+    pub agent: Option<String>,    // a configured agent's name; the first available if None
+    pub model: Option<String>,
+    pub tools: Vec<McpServer>,    // the store's tools, as MCP servers
+    pub cwd: PathBuf,
+    pub timeout: Duration,
+}
 
-/// The agent's structured answer. Filled in by M41.
-pub struct AcpResponse {}
+/// The agent's answer. Untrusted: the caller validates it.
+pub struct AcpResponse {
+    pub text: String,
+    pub json: Option<Value>,      // the last JSON value found in `text`
+    pub stop: String,
+    pub version: Version,
+    pub refused: Vec<String>,     // what the agent asked for and was refused
+    pub agent: String,
+}
 
 pub trait VyneAcpAgent: Send + Sync {
     /// Whether an agent is configured and can be reached.
-    fn available(&self) /* -> ... */;
+    fn available(&self) -> bool;
 
     /// The agents and models it can use, for the capability catalogue.
-    fn models(&self) /* -> ... */;
+    fn models(&self) -> Vec<AcpModel>;
 
     /// Run one request to completion, with cancellation. On v1 completion is the
-    /// `session/prompt` answer; on v2 it is an idle `state_update`.
-    fn run(&self /* , request, cancel */) /* -> ... */;
+    /// `session/prompt` answer; on v2 it is an idle `state_update`. The run is headless:
+    /// it reads no buffers and every permission it asks for is refused and listed.
+    fn run(&self, request: &AcpRequest, cancel: &Cancel) -> Result<AcpResponse, AcpError>;
 
-    /// The ACP version the current connection settled on, 1 or 2, for the Agents screen.
-    fn version(&self) /* -> ... */;
+    /// The ACP version the last connection settled on, 1 or 2, for the Agents screen.
+    fn version(&self) -> Option<Version>;
 }
 ```
 

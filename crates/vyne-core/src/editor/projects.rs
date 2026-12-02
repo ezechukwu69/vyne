@@ -99,8 +99,66 @@ impl Editor {
                     }
                     self.apply_replace(session, id, then, effects);
                 }
+                ProjectAction::AgentWrite {
+                    agent,
+                    group,
+                    path,
+                    text,
+                    then,
+                } => self.agent_write(session, (agent, group), path, &text, &then, effects),
             }
         }
+    }
+
+    /// Puts what an agent's accepted edit made into the open buffer of its file, as the
+    /// agent's change, and says how that went.
+    fn agent_write(
+        &mut self,
+        session: SessionId,
+        (agent, group): (String, u64),
+        path: PathBuf,
+        text: &str,
+        then: &str,
+        effects: &mut Vec<Effect>,
+    ) {
+        let said = |what: &str, why: &str| {
+            let path = path.to_string_lossy().into_owned();
+            ["agent-wrote", &path, what, why]
+                .map(str::to_owned)
+                .to_vec()
+        };
+        let data = match self
+            .buffer_of(&path)
+            .and_then(|id| Some((id, self.buffers.get_mut(&id)?)))
+        {
+            None => said("not-open", "the file is not open"),
+            Some((_, open)) if open.read_only => said("refused", "the buffer is read-only"),
+            Some((buffer, open)) => {
+                let now = open.buffer.text().to_string();
+                match revert::difference(&now, text) {
+                    None => said("done", "nothing to change"),
+                    Some(change) => {
+                        let origin = Origin::from(Author::Agent(agent)).via("agent-edit");
+                        let changes =
+                            ChangeSet::new(vec![change]).map_err(|_| ApplyError::ReadOnly);
+                        let applied = changes.and_then(|changes| {
+                            let mut transaction =
+                                Transaction::new(open.buffer.version(), changes, origin);
+                            transaction.group = Some(group);
+                            open.buffer.apply(transaction)
+                        });
+                        match applied {
+                            Ok(applied) => {
+                                report(buffer, applied, effects);
+                                said("done", "")
+                            }
+                            Err(error) => said("refused", &format!("{error:?}")),
+                        }
+                    }
+                }
+            }
+        };
+        self.tell_project(session, then, data, effects);
     }
 
     /// Tells a script, with the command it named, what came of a search or a plan.

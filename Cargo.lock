@@ -6871,6 +6871,7 @@ dependencies = [
  "rustix",
  "steel-core",
  "steel-parser",
+ "vyne-acp",
  "vyne-core",
  "vyne-syntax",
 ]

@@ -354,6 +354,17 @@ pub enum ProjectAction {
         edits: Vec<LineEdit>,
         then: String,
     },
+    /// Make the open buffer of the file at `path` hold `text`, as the named agent's change
+    /// (an ACP agent's accepted edit). The changes of one `group` are undone together, by
+    /// undoing that agent. Tells `agent-wrote`, the path, `done`, `not-open` or `refused`,
+    /// and why.
+    AgentWrite {
+        agent: String,
+        group: u64,
+        path: PathBuf,
+        text: String,
+        then: String,
+    },
 }
 
 /// Matches found at once for a prompt that shows them as the text changes: at most

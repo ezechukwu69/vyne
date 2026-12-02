@@ -1648,6 +1648,30 @@ impl Context {
         self.act(Action::Project(ProjectAction::Lines { id, edits, then }))
     }
 
+    /// An agent's accepted edit, put in the open buffer of its file as the agent's change.
+    pub(crate) fn agent_write(
+        self,
+        agent: String,
+        group: isize,
+        path: String,
+        text: String,
+        then: String,
+    ) -> Result<(), String> {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err("a file's path is a whole path".to_owned());
+        }
+        // Past the numbers searches use, so that the groups of the two never meet.
+        let group = (1 << 62) | project_number(group)?;
+        self.act(Action::Project(ProjectAction::AgentWrite {
+            agent,
+            group,
+            path,
+            text,
+            then,
+        }))
+    }
+
     pub(crate) fn project_search_end(self, id: isize) -> Result<(), String> {
         let id = project_number(id)?;
         self.act(Action::Project(ProjectAction::End { id }))
@@ -1777,7 +1801,11 @@ impl Context {
     /// The key of the row the cursor is on in a model of a surface, or an empty string.
     pub(crate) fn ui_cursor(self, name: String, model: String) -> Result<String, String> {
         self.with(|run| {
-            let found = run.call.cursors.iter().find(|(s, m, _)| *s == name && *m == model);
+            let found = run
+                .call
+                .cursors
+                .iter()
+                .find(|(s, m, _)| *s == name && *m == model);
             Ok(found.map(|(_, _, key)| key.clone()).unwrap_or_default())
         })
     }
@@ -1824,7 +1852,12 @@ impl Context {
         open: SteelVal,
     ) -> Result<(), String> {
         let open = crate::ui::keys(&open)?;
-        self.act(Action::Ui(UiAction::View { name, model, cursor, open }))
+        self.act(Action::Ui(UiAction::View {
+            name,
+            model,
+            cursor,
+            open,
+        }))
     }
 
     pub(crate) fn ui_sort(

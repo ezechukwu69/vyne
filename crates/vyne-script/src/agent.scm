@@ -1,0 +1,735 @@
+;; The agent panel (M41): an ACP agent's transcript, the plan it follows, the edits and
+;; commands it asks to make (approved per hunk and per command), a picker to start one and
+;; an overview of the sessions. Rust (vyne-acp, acp.rs) speaks the protocol, keeps each
+;; session and writes nothing before it is accepted; this is the view, made of the elements
+;; of ui.scm, so it is the same in the window and in the terminal. See docs/features/agent.md.
+;;
+;; The rows of (acp-snapshot session), by their first cell:
+;;   meta   version agent state title revision session-id prompts stop-reason why cwd name
+;;   msg    role id text            note  text
+;;   tool   id title kind status locations output input cancellable
+;;   change tool-id path operation patch
+;;   plan   content status          ask   id title detail kind whole-only can-always
+;;   hunk   ask file hunk path state old new
+;;   config id name current category   choice id value name   auth id name
+
+(define %agent-panel "*agent*")
+(define %agent-list "*agents*")
+(define %agent-picker "*agent-start*")
+(define %agent-seconds 1)
+;; Accepted edits waiting to be put in a buffer, by path: lists of (session write).
+(define %agent-writes (hash))
+
+(define (%agent-of kind rows) (filter (lambda (r) (equal? (car r) kind)) rows))
+(define (%agent-meta rows) (car rows))
+(define (%agent-cell row n) (list-ref row n))
+(define (%agent-say cx failure) (message! cx (to-string failure)))
+
+;; The first n lines of a text, with a mark where more were left out.
+(define (%agent-head text n)
+  (define lines (split-many (trim text) "\n"))
+  (if (> (length lines) n)
+      (string-append (string-join (take lines n) "\n") "\n...")
+      (string-join lines "\n")))
+
+(define (%agent-lines mark text)
+  (if (equal? text "")
+      (list)
+      (map (lambda (line) (string-append mark line))
+           (take-upto (split-many text "\n") 12))))
+
+(define (take-upto items n) (if (> (length items) n) (take items n) items))
+
+(define (%agent-chip word)
+  (cond
+    [(equal? word "running") "● running"]
+    [(equal? word "needs-you") "⏸ needs you"]
+    [(equal? word "idle") "○ idle"]
+    [(equal? word "ended") "✕ ended"]
+    [else "… starting"]))
+
+(define (%agent-tool-mark status)
+  (cond
+    [(equal? status "completed") "✓"]
+    [(equal? status "failed") "✗"]
+    [(equal? status "cancelled") "–"]
+    [(equal? status "in_progress") "◐"]
+    [else "○"]))
+
+;; The state a surface starts in for a session.
+(define (%agent-fresh sid)
+  (hash 'sid sid 'rows (list) 'rev -1 'draft "" 'note "" 'full #f 'tail 40))
+
+(define (%agent-refresh state)
+  (define sid (hash-ref state 'sid))
+  (define rows
+    (with-handler
+     (lambda (failure) (to-string failure))
+     (acp-snapshot sid)))
+  (if (string? rows)
+      (hash-insert (hash-insert state 'rows (list)) 'note rows)
+      (hash-insert (hash-insert state 'rows rows) 'rev (string->number (%agent-cell (car rows) 5)))))
+
+;;; The view.
+
+(define (%agent-plan-view rows)
+  (define steps (%agent-of "plan" rows))
+  (define done (length (filter (lambda (s) (equal? (%agent-cell s 2) "completed")) steps)))
+  (if (null? steps)
+      (spacer 0)
+      (framed (list 'title (string-append "Plan  " (number->string done) " of "
+                                          (number->string (length steps)))
+                    'border 'rounded)
+              (ui-progress (quotient (* 100 done) (length steps)) 'label "Plan progress")
+              (apply column
+                     (map (lambda (s)
+                            (text (string-append (%agent-tool-mark (%agent-cell s 2)) " " (%agent-cell s 1))
+                                  'face (if (equal? (%agent-cell s 2) "in_progress") 'ui-heading 'ui-text)
+                                  'wrap #t))
+                          steps)))))
+
+(define (%agent-entry-view row rows full)
+  (define kind (car row))
+  (cond
+    [(equal? kind "msg")
+     (column (text (string-append (%agent-cell row 1) ":") 'face 'ui-heading)
+             (text (%agent-cell row 3)
+                   'face (if (equal? (%agent-cell row 1) "thought") 'ui-muted 'ui-text) 'wrap #t))]
+    [(equal? kind "note") (text (%agent-cell row 1) 'face 'ui-muted 'wrap #t)]
+    [(equal? kind "tool")
+     (column
+      (row (list 'gap 1)
+           (text (string-append "▸ " (%agent-cell row 3) "  " (%agent-cell row 2) "  "
+                                (%agent-tool-mark (%agent-cell row 4)) " " (%agent-cell row 4))
+                 'face 'ui-link)
+           (if (and (equal? (%agent-cell row 8) "yes") (equal? (%agent-cell row 4) "in_progress"))
+               (ui-button "Cancel" 'key (string-append "cancel-tool:" (%agent-cell row 1)))
+               (spacer 0)))
+      (if (equal? (%agent-cell row 6) "")
+          (spacer 0)
+          (text (if full (%agent-cell row 6) (%agent-head (%agent-cell row 6) 3)) 'face 'ui-muted 'wrap #t))
+      (apply column
+             (map (lambda (c)
+                    (text (string-append "  " (%agent-cell c 3) " " (%agent-cell c 2)) 'face 'ui-muted))
+                  (filter (lambda (c) (and (equal? (car c) "change") (equal? (%agent-cell c 1) (%agent-cell row 1))))
+                          rows))))]
+    [else (spacer 0)]))
+
+(define (%agent-hunk-view h)
+  (define key (string-append (%agent-cell h 1) ":" (%agent-cell h 2) ":" (%agent-cell h 3)))
+  (define state (%agent-cell h 5))
+  (column
+   (text (string-append (%agent-cell h 4) "  hunk " (number->string (+ 1 (string->number (%agent-cell h 3))))
+                        "  [" state "]")
+         'face 'ui-heading)
+   (apply column
+          (append (map (lambda (l) (text l 'face 'ui-muted)) (%agent-lines "- " (%agent-cell h 6)))
+                  (map (lambda (l) (text l 'face 'ui-progress)) (%agent-lines "+ " (%agent-cell h 7)))))
+   (if (equal? state "undecided")
+       (row (list 'gap 1)
+            (ui-button "Accept (y)" 'key (string-append "accept:" key))
+            (ui-button "Reject (n)" 'key (string-append "reject:" key)))
+       (spacer 0))))
+
+(define (%agent-ask-view ask rows)
+  (define id (%agent-cell ask 1))
+  (define hunks (filter (lambda (h) (and (equal? (car h) "hunk") (equal? (%agent-cell h 1) id))) rows))
+  (define splittable (filter (lambda (h) (not (equal? (%agent-cell h 5) "whole"))) hunks))
+  (framed (list 'title (string-append "Waiting for you: " (%agent-cell ask 2)) 'border 'rounded)
+          (if (equal? (%agent-cell ask 3) "")
+              (spacer 0)
+              (text (%agent-head (%agent-cell ask 3) 6) 'face 'ui-muted 'wrap #t))
+          (if (equal? (%agent-cell ask 5) "yes")
+              (text "This agent changes files itself: you can allow or refuse its whole edit, not hunk by hunk."
+                    'face 'ui-muted 'wrap #t)
+              (spacer 0))
+          (apply column (map %agent-hunk-view splittable))
+          (if (null? splittable)
+              (row (list 'gap 1)
+                   (ui-button "Allow once (y)" 'key (string-append "once:" id))
+                   (if (equal? (%agent-cell ask 6) "yes")
+                       (ui-button "Always for this session (a)" 'key (string-append "always:" id))
+                       (spacer 0))
+                   (ui-button "Deny (n)" 'key (string-append "deny:" id)))
+              (row (list 'gap 1)
+                   (ui-button "Accept all (A)" 'key (string-append "acceptall:" id))
+                   (ui-button "Reject all (R)" 'key (string-append "rejectall:" id))
+                   (ui-button "Full diff (d)" 'key "full")))))
+
+(define (%agent-config-view option rows)
+  (define id (%agent-cell option 1))
+  (define choices (filter (lambda (c) (and (equal? (car c) "choice") (equal? (%agent-cell c 1) id))) rows))
+  (define current
+    (let loop ([cs choices] [n 0])
+      (cond [(null? cs) 0]
+            [(equal? (%agent-cell (car cs) 2) (%agent-cell option 3)) n]
+            [else (loop (cdr cs) (+ n 1))])))
+  (if (null? choices)
+      (spacer 0)
+      (ui-choice (%agent-cell option 2) (map (lambda (c) (%agent-cell c 3)) choices) current 'key id)))
+
+(define (%agent-view state rows)
+  (define meta (%agent-meta rows))
+  (define entries (filter (lambda (r) (member (car r) (list "msg" "note" "tool"))) rows))
+  (define tail (hash-ref state 'tail))
+  (define hidden (if (> (length entries) tail) (- (length entries) tail) 0))
+  (define shown (if (> hidden 0) (drop entries hidden) entries))
+  (define why (%agent-cell meta 9))
+  (column
+   (list 'gap 1)
+   (row (list 'gap 2)
+        (text (string-append (%agent-cell meta 2) "  ACP v" (%agent-cell meta 1)
+                             (if (equal? (%agent-cell meta 4) "") "" (string-append "  " (%agent-cell meta 4))))
+              'face 'ui-heading)
+        (text (%agent-chip (%agent-cell meta 3)) 'face 'ui-link)
+        (ui-button "Stop (C-c C-k)" 'key "stop")
+        (ui-button "Sessions (C-c j)" 'key "sessions")
+        (ui-button "Close" 'key "close"))
+   (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
+   (if (null? (%agent-of "auth" rows))
+       (spacer 0)
+       (row (list 'gap 1)
+            (text "Sign in:" 'face 'ui-muted)
+            (apply row (map (lambda (a) (ui-button (%agent-cell a 2) 'key (string-append "login:" (%agent-cell a 1))))
+                            (%agent-of "auth" rows)))
+            (ui-button "Sign out" 'key "logout")))
+   (if (equal? why "") (spacer 0) (text (string-append "Ended: " why) 'face 'ui-heading 'wrap #t))
+   (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
+   (%agent-plan-view rows)
+   (if (> hidden 0)
+       (ui-button (string-append (number->string hidden) " earlier entries hidden: show all") 'key "all")
+       (spacer 0))
+   (apply column (list 'gap 1) (map (lambda (e) (%agent-entry-view e rows (hash-ref state 'full))) shown))
+   (apply column (list 'gap 1) (map (lambda (a) (%agent-ask-view a rows)) (%agent-of "ask" rows)))
+   (ui-field "Message" (hash-ref state 'draft) 'width 60)
+   (row (list 'gap 1)
+        (ui-button "Send (RET)" 'key "send")
+        (ui-button "Full output (d)" 'key "full"))
+   (text "Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output, C-c m model."
+         'face 'ui-muted 'wrap #t)))
+
+(define-component "agent-panel"
+  (lambda (state)
+    (if (null? (hash-ref state 'rows))
+        (column (text (if (equal? (hash-ref state 'note) "") "No agent is running." (hash-ref state 'note))
+                      'face 'ui-muted 'wrap #t)
+                (ui-button "Start an agent (C-c a s)" 'key "start"))
+        (%agent-view state (hash-ref state 'rows))))
+  (lambda (state event) (%agent-event state event))
+  (%agent-fresh 0))
+
+;;; What the user does: one place for the buttons, the keys and the commands.
+
+;; Runs thunk; a failure is said in the panel, not hidden.
+(define (%agent-try state thunk)
+  (with-handler
+   (lambda (failure) (hash-insert state 'note (to-string failure)))
+   (begin (thunk) (hash-insert state 'note ""))))
+
+(define (%agent-parse key)
+  (map (lambda (part) (if (equal? (string->number part) #f) part (string->number part)))
+       (split-many key ":")))
+
+(define (%agent-undecided rows ask)
+  (filter (lambda (h) (and (equal? (car h) "hunk") (equal? (%agent-cell h 1) ask)
+                           (equal? (%agent-cell h 5) "undecided")))
+          rows))
+
+(define (%agent-decide-hunks! sid hunks accept)
+  (for-each (lambda (h)
+              (acp-decide! sid (string->number (%agent-cell h 1)) (string->number (%agent-cell h 2))
+                           (string->number (%agent-cell h 3)) accept))
+            hunks))
+
+(define (%agent-send! cx state)
+  (define draft (trim (hash-ref state 'draft)))
+  (if (equal? draft "")
+      state
+      (let ([next (%agent-try state (lambda () (acp-prompt! (hash-ref state 'sid) draft (list))))])
+        (hash-insert next 'draft ""))))
+
+(define (%agent-act cx state key)
+  (define sid (hash-ref state 'sid))
+  (define rows (hash-ref state 'rows))
+  (define parts (split-many key ":"))
+  (define verb (car parts))
+  (cond
+    [(equal? verb "accept")
+     (%agent-try state (lambda ()
+                         (acp-decide! sid (string->number (list-ref parts 1)) (string->number (list-ref parts 2))
+                                      (string->number (list-ref parts 3)) #t)))]
+    [(equal? verb "reject")
+     (%agent-try state (lambda ()
+                         (acp-decide! sid (string->number (list-ref parts 1)) (string->number (list-ref parts 2))
+                                      (string->number (list-ref parts 3)) #f)))]
+    [(equal? verb "acceptall")
+     (%agent-try state (lambda () (%agent-decide-hunks! sid (%agent-undecided rows (list-ref parts 1)) #t)))]
+    [(equal? verb "rejectall")
+     (%agent-try state (lambda () (%agent-decide-hunks! sid (%agent-undecided rows (list-ref parts 1)) #f)))]
+    [(member verb (list "once" "always" "deny"))
+     (%agent-try state (lambda () (acp-answer! sid (string->number (list-ref parts 1)) verb)))]
+    [(equal? verb "cancel-tool") (%agent-try state (lambda () (acp-cancel-tool! sid (list-ref parts 1))))]
+    [(equal? verb "login") (%agent-try state (lambda () (acp-login! sid (list-ref parts 1))))]
+    [(equal? verb "logout") (%agent-try state (lambda () (acp-logout! sid)))]
+    [(equal? verb "send") (%agent-send! cx state)]
+    [(equal? verb "full") (hash-insert state 'full (not (hash-ref state 'full)))]
+    [(equal? verb "all") (hash-insert state 'tail 100000)]
+    [(equal? verb "stop") (run-command! cx "agent-stop") state]
+    [(equal? verb "sessions") (run-command! cx "agent-sessions") state]
+    [(equal? verb "close") (run-command! cx "agent-close") state]
+    [(equal? verb "start") (run-command! cx "agent-start") state]
+    [else state]))
+
+(define (%agent-event state event)
+  (define cx (ui-event-context))
+  (define name (ui-event-name event))
+  (cond
+    [(equal? name "tick") (%agent-tick cx state)]
+    [(equal? name "input") (hash-insert state 'draft (ui-event-value event))]
+    [(equal? name "submit") (%agent-refresh (%agent-send! cx state))]
+    [(equal? name "choose")
+     (define id (ui-event-key event))
+     (define choices
+       (filter (lambda (c) (and (equal? (car c) "choice") (equal? (%agent-cell c 1) id))) (hash-ref state 'rows)))
+     (define n (string->number (ui-event-value event)))
+     (%agent-refresh
+      (if (and n (< n (length choices)))
+          (%agent-try state (lambda () (acp-set-config! (hash-ref state 'sid) id (%agent-cell (list-ref choices n) 2))))
+          state))]
+    [(equal? name "activate") (%agent-refresh (%agent-act cx state (ui-event-key event)))]
+    [else state]))
+
+;;; Keeping up with the agent: the panel looks once a second, while a window shows it.
+
+;; The unsaved text of open files, given to the agent to read in place of the disk.
+(define (%agent-buffers cx)
+  (filter
+   (lambda (entry) entry)
+   (map (lambda (name)
+          (define id (buffer-id cx name))
+          (define file (and id (buffer-file cx id)))
+          (and file (buffer-modified? cx id)
+               (list file (buffer-substring-of cx id 0 (buffer-size-of cx id)))))
+        (buffer-names cx))))
+
+(define (%agent-sync! cx state)
+  (define sid (hash-ref state 'sid))
+  (define rows (hash-ref state 'rows))
+  (acp-overlay! sid (%agent-buffers cx))
+  (for-each
+   (lambda (write)
+     (define path (list-ref write 1))
+     (set! %agent-writes
+           (hash-insert %agent-writes path
+                        (append (or (hash-try-get %agent-writes path) (list))
+                                (list (list sid (string->number (list-ref write 0)))))))
+     (define meta (if (null? rows) #f (%agent-meta rows)))
+     (agent-write! cx (if meta (%agent-cell meta 11) "agent")
+                   (if meta (string->number (%agent-cell meta 7)) 0)
+                   path (list-ref write 2) "agent-wrote"))
+   (acp-take-writes! sid)))
+
+(define (%agent-tick cx state)
+  (define sid (hash-ref state 'sid))
+  (if (= sid 0)
+      state
+      (with-handler
+       (lambda (failure) (hash-insert state 'note (to-string failure)))
+       (begin
+         (%agent-sync! cx state)
+         (if (= (acp-revision sid) (hash-ref state 'rev))
+             state
+             (%agent-refresh state))))))
+
+;; The editor has put an accepted write in the buffer of its file, or not.
+(define-command "agent-wrote" "agents"
+  "Tell the agent that an edit it was allowed to make has been made in the buffer of its file, or write the file itself when no buffer holds it."
+  "M-x a g e n t - w r o t e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (= (length data) 4))
+      (define path (list-ref data 1))
+      (define waiting (or (hash-try-get %agent-writes path) (list)))
+      (when (pair? waiting)
+        (define sid (car (car waiting)))
+        (define write (car (cdr (car waiting))))
+        (set! %agent-writes (hash-insert %agent-writes path (cdr waiting)))
+        (define status (list-ref data 2))
+        (with-handler
+         (lambda (failure) (%agent-say cx failure))
+         (cond
+           [(equal? status "done") (acp-wrote! sid write "")]
+           [(equal? status "not-open") (acp-write-to-disk! sid write)]
+           [else (acp-wrote! sid write (list-ref data 3))]))))))
+
+;;; Commands.
+
+(define (%agent-open! cx sid)
+  (ui-open! cx "agent-panel" %agent-panel)
+  (ui-every! cx %agent-panel %agent-seconds "tick")
+  (ui-set-state! cx %agent-panel (%agent-refresh (%agent-fresh sid))))
+
+(define (%agent-current)
+  (define state (ui-state %agent-panel))
+  (if state (hash-ref state 'sid) 0))
+
+(define-command "agent-panel" "agents"
+  "Show the panel of the agent you were last working with, or the sessions if there is none."
+  "C-c a a"
+  (lambda (cx)
+    (define current (%agent-current))
+    (define known (acp-sessions))
+    (cond
+      [(> current 0) (%agent-open! cx current)]
+      [(pair? known) (%agent-open! cx (string->number (car (car known))))]
+      [else (run-command! cx "agent-start")])))
+
+(define-command "agent-close" "agents"
+  "Close the agent panel. The agent keeps running; open the panel again from the sessions."
+  "M-x a g e n t - c l o s e RET"
+  (lambda (cx) (ui-close! cx %agent-panel)))
+
+;; The one or two commands every key of the panel goes through.
+(define (%agent-with-state cx procedure)
+  (define state (ui-state %agent-panel))
+  (if (and state (> (hash-ref state 'sid) 0))
+      (ui-set-state! cx %agent-panel (%agent-refresh (procedure state)))
+      (message! cx "No agent panel is open")))
+
+(define (%agent-first-ask state)
+  (define asks (%agent-of "ask" (hash-ref state 'rows)))
+  (if (null? asks) #f (car asks)))
+
+(define (%agent-answer-first cx verb hunk-accept)
+  (%agent-with-state
+   cx
+   (lambda (state)
+     (define ask (%agent-first-ask state))
+     (cond
+       [(not ask) (hash-insert state 'note "Nothing is waiting for you")]
+       [else
+        (define pending (%agent-undecided (hash-ref state 'rows) (%agent-cell ask 1)))
+        (if (and (pair? pending) hunk-accept)
+            (%agent-act cx state (string-append (if (eq? hunk-accept 'yes) "accept:" "reject:")
+                                                (%agent-cell (car pending) 1) ":" (%agent-cell (car pending) 2) ":"
+                                                (%agent-cell (car pending) 3)))
+            (%agent-act cx state (string-append verb ":" (%agent-cell ask 1))))]))))
+
+(define-command "agent-yes" "agents"
+  "Accept the hunk the agent waits on, or allow the command it waits on once."
+  "M-x a g e n t - y e s RET"
+  (lambda (cx) (%agent-answer-first cx "once" 'yes)))
+
+(define-command "agent-no" "agents"
+  "Reject the hunk the agent waits on, or deny the command it waits on."
+  "M-x a g e n t - n o RET"
+  (lambda (cx) (%agent-answer-first cx "deny" 'no)))
+
+(define-command "agent-always" "agents"
+  "Allow the command the agent waits on for the rest of this session."
+  "M-x a g e n t - a l w a y s RET"
+  (lambda (cx) (%agent-answer-first cx "always" #f)))
+
+(define-command "agent-accept-all" "agents"
+  "Accept every hunk of the edit the agent waits on."
+  "M-x a g e n t - a c c e p t - a l l RET"
+  (lambda (cx)
+    (%agent-with-state
+     cx
+     (lambda (state)
+       (define ask (%agent-first-ask state))
+       (if ask (%agent-act cx state (string-append "acceptall:" (%agent-cell ask 1))) state)))))
+
+(define-command "agent-reject-all" "agents"
+  "Reject every hunk of the edit the agent waits on."
+  "M-x a g e n t - r e j e c t - a l l RET"
+  (lambda (cx)
+    (%agent-with-state
+     cx
+     (lambda (state)
+       (define ask (%agent-first-ask state))
+       (if ask (%agent-act cx state (string-append "rejectall:" (%agent-cell ask 1))) state)))))
+
+(define-command "agent-full-output" "agents"
+  "Show the whole output of the agent's tool calls, or only the first lines."
+  "M-x a g e n t - f u l l - o u t p u t RET"
+  (lambda (cx) (%agent-with-state cx (lambda (state) (%agent-act cx state "full")))))
+
+(define-command "agent-send" "agents"
+  "Send what is typed in the panel's message field to the agent."
+  "M-x a g e n t - s e n d RET"
+  (lambda (cx) (%agent-with-state cx (lambda (state) (%agent-send! cx state)))))
+
+;; Stopping is asked about: an interruption keeps the session, ending it loses it.
+(define-command "agent-stop" "agents"
+  "Interrupt what the agent is doing, or end its session. Asks first."
+  "C-c C-k"
+  (lambda (cx)
+    (define sid (%agent-current))
+    (if (= sid 0)
+        (message! cx "No agent panel is open")
+        (prompt! cx "Stop the agent? " "agent-stopped"
+                 (list (list "Interrupt this turn" "the agent stops what it is doing, the session stays")
+                       (list "End the session" "the agent's process ends and what it was doing is lost")
+                       (list "No" "leave it running"))))))
+
+(define-command "agent-stopped" "agents"
+  "Do what the answer to the question of agent-stop was."
+  "M-x a g e n t - s t o p p e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define sid (%agent-current))
+    (when (and (pair? data) (> sid 0))
+      (with-handler
+       (lambda (failure) (%agent-say cx failure))
+       (cond
+         [(equal? (car data) "Interrupt this turn") (acp-cancel! sid) (message! cx "Asked the agent to stop this turn")]
+         [(equal? (car data) "End the session")
+          (acp-stop! sid)
+          (ui-set-state! cx %agent-panel (hash-insert (%agent-fresh 0) 'note "That session ended."))]
+         [else (void)])))))
+
+(define-command "agent-model" "agents"
+  "Choose the model of the agent, among those it offers."
+  "C-c m"
+  (lambda (cx)
+    (define state (ui-state %agent-panel))
+    (define rows (if state (hash-ref state 'rows) (list)))
+    (define models (filter (lambda (c) (and (equal? (car c) "choice") (equal? (%agent-cell c 1) "model"))) rows))
+    (if (null? models)
+        (message! cx "This agent offers no choice of model")
+        (prompt! cx "Model: " "agent-model-chosen" (map (lambda (c) (%agent-cell c 3)) models)))))
+
+(define-command "agent-model-chosen" "agents"
+  "Set the model the user chose."
+  "M-x a g e n t - m o d e l - c h o s e n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define state (ui-state %agent-panel))
+    (when (and (pair? data) state)
+      (define found
+        (filter (lambda (c) (and (equal? (car c) "choice") (equal? (%agent-cell c 1) "model")
+                                 (equal? (%agent-cell c 3) (car data))))
+                (hash-ref state 'rows)))
+      (when (pair? found)
+        (with-handler
+         (lambda (failure) (%agent-say cx failure))
+         (acp-set-config! (hash-ref state 'sid) "model" (%agent-cell (car found) 2)))))))
+
+;;; The picker: which agent, in which project, with what first words.
+
+(define-component "agent-picker"
+  (lambda (state)
+    (define agents (hash-ref state 'agents))
+    (column
+     (list 'gap 1)
+     (text "Start an agent" 'face 'ui-heading)
+     (if (null? agents)
+         (text "No agent is set up." 'face 'ui-muted)
+         (ui-choice "Agent" (map car agents) (hash-ref state 'agent)))
+     (if (null? agents)
+         (spacer 0)
+         (let ([chosen (list-ref agents (hash-ref state 'agent))])
+           (column
+            (text (string-append (list-ref chosen 1) " " (list-ref chosen 2)
+                                 (if (equal? (list-ref chosen 4) "yes") "" "   (not found on the PATH)"))
+                  'face 'ui-muted 'wrap #t)
+            (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
+                       (equal? (list-ref chosen 3) "yes") 'key "v2"))))
+     (ui-field "Project" (hash-ref state 'project) 'key "project" 'width 50)
+     (ui-field "First message" (hash-ref state 'prompt) 'key "prompt" 'width 50)
+     (row (list 'gap 1)
+          (ui-button "Start (RET)" 'key "start")
+          (ui-button "Cancel (C-g)" 'key "cancel"))
+     (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
+     (text "The agent can read the files of the project and ask to change them; nothing is written until you accept it."
+           'face 'ui-muted 'wrap #t)))
+  (lambda (state event)
+    (define cx (ui-event-context))
+    (define name (ui-event-name event))
+    (define key (ui-event-key event))
+    (cond
+      [(equal? name "input")
+       (hash-insert state (if (equal? key "project") 'project 'prompt) (ui-event-value event))]
+      [(equal? name "choose") (hash-insert state 'agent (string->number (ui-event-value event)))]
+      [(equal? name "toggle")
+       (define chosen (list-ref (hash-ref state 'agents) (hash-ref state 'agent)))
+       (acp-set-v2! (car chosen) (equal? (ui-event-value event) "true"))
+       (hash-insert state 'agents (acp-agents))]
+      [(or (equal? name "submit") (and (equal? name "activate") (equal? key "start")))
+       (%agent-begin! cx state)]
+      [(and (equal? name "activate") (equal? key "cancel")) (ui-close! cx %agent-picker) state]
+      [else state]))
+  (hash 'agents (list) 'agent 0 'project "" 'prompt "" 'note ""))
+
+;; Starting waits for the agent, so it is a task; its answer is "ok" and the session's
+;; number, or "failed" and why.
+(define (%agent-begin! cx state)
+  (define agents (hash-ref state 'agents))
+  (cond
+    [(null? agents) (hash-insert state 'note "No agent is set up.")]
+    [(equal? (hash-ref state 'project) "") (hash-insert state 'note "Say which project the agent works in.")]
+    [else
+     (define name (car (list-ref agents (hash-ref state 'agent))))
+     (define project (hash-ref state 'project))
+     (define prompt (hash-ref state 'prompt))
+     (ui-task! cx %agent-picker "agent" "agent-started"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" (to-string failure)))
+                  (let ([sid (acp-start! name project)])
+                    (when (not (equal? (trim prompt) ""))
+                      (acp-prompt! sid (trim prompt) (list)))
+                    (list "ok" (number->string sid))))))
+     (hash-insert state 'note (string-append "Starting " name "..."))]))
+
+(define-command "agent-started" "agents"
+  "Show the agent that was started, or say why it did not start."
+  "M-x a g e n t - s t a r t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data)
+      (cond
+        [(equal? (car data) "ok")
+         (ui-close! cx %agent-picker)
+         (%agent-open! cx (string->number (list-ref data 1)))]
+        [else
+         (ui-update! cx %agent-picker (lambda (state) (hash-insert state 'note (list-ref data 1))))]))))
+
+(define-command "agent-start" "agents"
+  "Start an agent: pick which, in which project, and what to ask it first."
+  "C-c a s"
+  (lambda (cx)
+    (ui-open! cx "agent-picker" %agent-picker)
+    (ui-set-state! cx %agent-picker
+                   (hash 'agents (acp-agents) 'agent 0 'project (with-handler (lambda (failure) "") (project-root cx)) 'prompt "" 'note ""))))
+
+;;; The sessions: every agent that is running or ended, and what each waits for.
+
+(define-component "agent-sessions"
+  (lambda (state)
+    (define waiting (length (filter (lambda (r) (equal? (list-ref r 3) "needs-you")) (hash-ref state 'rows))))
+    (column
+     (list 'gap 1)
+     (text (if (= waiting 0)
+               "Agents"
+               (string-append "⏸ " (number->string waiting) " agent" (if (= waiting 1) " needs" "s need") " you"))
+           'face 'ui-heading)
+     (ui-table "sessions" (list "Agent" "ACP" "State" "Project" "Files" "Waiting for")
+               'label "Agent sessions" 'rows 12 'on-activate "agent-session-open")
+     (row (list 'gap 1)
+          (ui-button "Open (RET)" 'key "open")
+          (ui-button "Start another (s)" 'key "start")
+          (ui-button "Stop (k)" 'key "stop")
+          (ui-button "Close (x)" 'key "close"))
+     (text "RET opens the panel of a session; k asks before stopping it; x forgets an ended one; s starts another."
+           'face 'ui-muted 'wrap #t)))
+  (lambda (state event)
+    (define cx (ui-event-context))
+    (define name (ui-event-name event))
+    (cond
+      [(equal? name "tick") (%agent-sessions-refresh cx state)]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "start")) (run-command! cx "agent-start") state]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "open")) (run-command! cx "agent-session-open") state]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "stop")) (run-command! cx "agent-session-stop") state]
+      [(and (equal? name "activate") (equal? (ui-event-key event) "close")) (run-command! cx "agent-session-close") state]
+      [else state]))
+  (hash 'rows (list)))
+
+(define (%agent-session-row cells)
+  (ui-table-row (list-ref cells 0) (list-ref cells 1)
+                (list (list-ref cells 1) (string-append "v" (list-ref cells 2))
+                      (%agent-chip (list-ref cells 3)) (list-ref cells 4) (list-ref cells 5)
+                      (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7)))))
+
+(define (%agent-sessions-refresh cx state)
+  (define rows (acp-sessions))
+  (ui-model-set! cx %agent-list "sessions" (map %agent-session-row rows))
+  (hash-insert state 'rows rows))
+
+(define-command "agent-sessions" "agents"
+  "Show every agent session, what each is doing and which wait for you."
+  "C-c j"
+  (lambda (cx)
+    (ui-open! cx "agent-sessions" %agent-list)
+    (ui-every! cx %agent-list %agent-seconds "tick")
+    (ui-set-state! cx %agent-list (%agent-sessions-refresh cx (hash 'rows (list))))))
+
+;; The session of the row the cursor is on, from its key (the second item of the data).
+(define (%agent-session-of cx)
+  (define data (command-data cx))
+  (if (and (pair? data) (pair? (cdr data)) (string->number (list-ref data 1)))
+      (string->number (list-ref data 1))
+      (with-handler
+       (lambda (failure) #f)
+       (let ([selected (ui-model-cursor cx %agent-list "sessions")])
+         (and selected (string->number selected))))))
+
+(define-command "agent-session-open" "agents"
+  "Open the panel of the agent session of the row the cursor is on."
+  "M-x a g e n t - s e s s i o n - o p e n RET"
+  (lambda (cx)
+    (define sid (%agent-session-of cx))
+    (if sid (%agent-open! cx sid) (message! cx "No session is chosen"))))
+
+(define-command "agent-session-stop" "agents"
+  "Ask whether to end the agent session of the row the cursor is on."
+  "M-x a g e n t - s e s s i o n - s t o p RET"
+  (lambda (cx)
+    (define sid (%agent-session-of cx))
+    (if sid
+        (prompt-with-data! cx (string-append "End agent session " (number->string sid) "? ")
+                           "agent-session-stopped"
+                           (list (list "Yes, end it" "its process ends and what it was doing is lost")
+                                 (list "No" "leave it running"))
+                           (list (number->string sid)))
+        (message! cx "No session is chosen"))))
+
+(define-command "agent-session-stopped" "agents"
+  "End the agent session that agent-session-stop asked about, if the answer was yes."
+  "M-x a g e n t - s e s s i o n - s t o p p e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (equal? (car data) "Yes, end it") (pair? (cdr data)))
+      (with-handler
+       (lambda (failure) (%agent-say cx failure))
+       (acp-stop! (string->number (list-ref data 1)))))))
+
+(define-command "agent-session-close" "agents"
+  "Forget the ended agent session of the row the cursor is on."
+  "M-x a g e n t - s e s s i o n - c l o s e RET"
+  (lambda (cx)
+    (define sid (%agent-session-of cx))
+    (define row
+      (and sid (let ([found (filter (lambda (r) (equal? (list-ref r 0) (number->string sid))) (acp-sessions))])
+                 (and (pair? found) (car found)))))
+    (cond
+      [(not row) (message! cx "No session is chosen")]
+      [(not (equal? (list-ref row 3) "ended")) (message! cx "That session has not ended: stop it first (k)")]
+      [else (acp-stop! sid)])))
+
+;;; Keys.
+
+(define-major-mode "agent-mode" "Agent"
+  "Show this buffer as an agent surface."
+  (list "*agent*" "*agents*" "*agent-start*"))
+
+(for-each
+ (lambda (binding) (bind-key-in "agent-mode" (car binding) (cadr binding)))
+ (list (list "y" "agent-yes")
+       (list "n" "agent-no")
+       (list "a" "agent-always")
+       (list "A" "agent-accept-all")
+       (list "R" "agent-reject-all")
+       (list "d" "agent-full-output")
+       (list "k" "agent-session-stop")
+       (list "x" "agent-session-close")
+       (list "s" "agent-start")
+       (list "C-c C-k" "agent-stop")
+       (list "C-c m" "agent-model")))
+
+(bind-key "C-c a a" "agent-panel")
+(bind-key "C-c a s" "agent-start")
+(bind-key "C-c j" "agent-sessions")
+(bind-key "C-c C-k" "agent-stop")
+(bind-key "C-c m" "agent-model")
