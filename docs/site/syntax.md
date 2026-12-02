@@ -350,3 +350,5 @@ Vyne stops.
   coloured as its own language.
 - A text over 16 MiB is not parsed.
 - A very long window of dense code is coloured only up to 10,000 parts.
+
+See also [Adding a language](adding-a-language.md), which takes a new language through its mode, grammar and server.

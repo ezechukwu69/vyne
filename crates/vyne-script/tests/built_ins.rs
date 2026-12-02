@@ -273,6 +273,11 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "There is nothing to roll back",
             // The examples run in a buffer that is no compilation.
             "This is for the output of a compilation",
+            // Nothing is being debugged where the examples run.
+            "No debug session in this project",
+            "No debug configuration or adapter for this buffer",
+            "Nothing was debugged here yet",
+            "No Flutter app is being debugged here",
             // Nothing is declared in a server that has no plugins.
             "no context menu entries here",
             "no status item can be clicked",

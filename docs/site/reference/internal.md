@@ -818,6 +818,34 @@ Example:
 (hash-keys->list %completion-sources)
 ```
 
+## `%debug-connect!`
+
+```scheme
+(%debug-connect! cx name adapter host port project request arguments)
+```
+
+As %debug-launch!, but connect to an adapter already listening on a host and port over TCP.
+
+Example:
+
+```scheme
+(lambda (cx) (%debug-connect! cx "app" "dart" "127.0.0.1" 4711 "/tmp" "attach" "{}"))
+```
+
+## `%debug-launch!`
+
+```scheme
+(%debug-launch! cx name adapter command project request arguments)
+```
+
+After the command ends, run a debug adapter's command in the project's directory, talk to it on its standard input and output, and send it request, "launch" or "attach", with these arguments in JSON. Return the new session's number. Use debug-start!, which finds the adapter by name.
+
+Example:
+
+```scheme
+(lambda (cx) (%debug-launch! cx "app" "lldb" (list "lldb-dap") "/tmp" "launch" "{}"))
+```
+
 ## `%declare-command!`
 
 ```scheme
@@ -1929,6 +1957,20 @@ Example:
 (%keep-answer! "find-file" "/tmp/a")
 ```
 
+## `%keep-breakpoints!`
+
+```scheme
+(%keep-breakpoints! directory text)
+```
+
+Keep this text as the breakpoints of a directory, in place of what was kept.
+
+Example:
+
+```scheme
+(lambda () (%keep-breakpoints! "/tmp/vyne" "[]"))
+```
+
 ## `%keep-projects!`
 
 ```scheme
@@ -1955,6 +1997,20 @@ Example:
 
 ```scheme
 (%kept-bookmarks "" "bookmarks")
+```
+
+## `%kept-breakpoints`
+
+```scheme
+(%kept-breakpoints directory)
+```
+
+Return the text of the breakpoints kept in a directory, JSON as debug.scm writes it, or "" if none are.
+
+Example:
+
+```scheme
+(%kept-breakpoints "")
 ```
 
 ## `%kept-projects`
@@ -2249,6 +2305,20 @@ Example:
 
 ```scheme
 (hash-keys->list %lock-procedures)
+```
+
+## `%loose-json`
+
+```scheme
+(%loose-json path)
+```
+
+Return the text of the file at a path with comments and commas before a closing bracket taken out, as VS Code's launch.json allows them, or #f if it cannot be read.
+
+Example:
+
+```scheme
+(%loose-json "/nowhere/launch.json")
 ```
 
 ## `%make-entry`

@@ -550,6 +550,42 @@ helpers! {
     Context::kill_process => "kill-process!", "processes", "cx buffer",
         "After the command ends, end the program writing into the buffer of this name and all it started: they are asked to end, and after a second made to. A message says if none is running there.",
         "(kill-process! cx \"*compilation*\")";
+    Context::debug_launch => "%debug-launch!", "internal", "cx name adapter command project request arguments",
+        "After the command ends, run a debug adapter's command in the project's directory, talk to it on its standard input and output, and send it request, \"launch\" or \"attach\", with these arguments in JSON. Return the new session's number. Use debug-start!, which finds the adapter by name.",
+        "(lambda (cx) (%debug-launch! cx \"app\" \"lldb\" (list \"lldb-dap\") \"/tmp\" \"launch\" \"{}\"))";
+    Context::debug_connect => "%debug-connect!", "internal", "cx name adapter host port project request arguments",
+        "As %debug-launch!, but connect to an adapter already listening on a host and port over TCP.",
+        "(lambda (cx) (%debug-connect! cx \"app\" \"dart\" \"127.0.0.1\" 4711 \"/tmp\" \"attach\" \"{}\"))";
+    Context::debug_request => "debug-request!", "debugging", "cx id command arguments then",
+        "After the command ends, send the debug session of a number a request: any command the adapter knows, its own custom ones too, with its arguments as JSON text (\"\" for none). Return the request's number. When the answer comes, the command named, if not empty, is run in this session once it is free, and command-data gives it the session's number, the command, \"true\" or \"false\" for success, the answer's body as JSON, or why it failed, and the request's number.",
+        "(lambda (cx) (debug-request! cx (debug-focused cx \"/tmp\") \"threads\" \"\" \"\"))";
+    Context::debug_stop => "debug-stop!", "debugging", "cx id",
+        "After the command ends, end the debug session of a number: the adapter is asked to disconnect and end what it debugs, and after a second made to.",
+        "(lambda (cx) (debug-stop! cx 1))";
+    Context::debug_focus => "debug-focus!", "debugging", "cx id",
+        "After the command ends, make the debug session of a number the one its project has in focus, which commands act on, and have its events told to this session.",
+        "(lambda (cx) (debug-focus! cx 1))";
+    Context::debug_sessions => "debug-sessions", "debugging", "cx",
+        "Return the debug sessions as the command began, oldest first, each a list: its number, name, adapter, project, state (\"starting\", \"running\" or \"stopped\"), the thread it stopped in or #f, why it stopped, and the buffer its output goes to.",
+        "(debug-sessions cx)";
+    Context::debug_focused => "debug-focused", "debugging", "cx project",
+        "Return the number of the debug session in focus in the project of this root, or #f if it has none.",
+        "(debug-focused cx \"/tmp\")";
+    Context::debug_breakpoints => "debug-breakpoints", "debugging", "cx",
+        "Return the breakpoints as the command began, by file and line, each a list: the file's path, the line counted from one, the condition, the hit condition and the log message, each \"\" if not given. Their lines follow edits.",
+        "(debug-breakpoints cx)";
+    Context::debug_set_breakpoints => "debug-set-breakpoints!", "debugging", "cx path breakpoints",
+        "After the command ends, make these the breakpoints of the file at this full path, and send them to the debug sessions of its project. Each is a list of its line counted from one and, if wanted, a condition, a hit condition and a log message. An empty list takes them all away.",
+        "(lambda (cx) (debug-set-breakpoints! cx \"/tmp/main.rs\" (list (list 3) (list 9 \"x > 2\"))))";
+    Context::debug_set_exceptions => "debug-set-exception-filters!", "debugging", "cx project filters",
+        "After the command ends, stop at the exceptions of these filters, named as the adapter names them (such as \"raised\" or \"uncaught\"), in the debug sessions of the project of this root, now and when they start.",
+        "(lambda (cx) (debug-set-exception-filters! cx \"/tmp\" (list \"uncaught\")))";
+    Context::debug_exceptions => "debug-exception-filters", "debugging", "cx project",
+        "Return the exception filters set for the project of this root.",
+        "(debug-exception-filters cx \"/tmp\")";
+    crate::context::loose_json => "%loose-json", "internal", "path",
+        "Return the text of the file at a path with comments and commas before a closing bracket taken out, as VS Code's launch.json allows them, or #f if it cannot be read.",
+        "(%loose-json \"/nowhere/launch.json\")";
     Context::process_running => "process-running?", "processes", "cx buffer",
         "Return whether a program started into the buffer of this name is still running, as the command began.",
         "(process-running? cx \"*compilation*\")";

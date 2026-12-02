@@ -94,6 +94,7 @@ and nothing else has to call it.
 | `idle-hook` | When you pause for half a second | |
 | `status-hook` | For the [status line](status-line.md): when your window turns to another buffer, you pause or a task of yours ends | |
 | `file-opened-hook` | When a file has been opened | |
+| `debug-event-hook` | When a [debug adapter](debugging.md#hooks-and-requests) sends an event other than output, or its session ends | The session's number, the event's name and its body as JSON |
 | `before-save-hook` | [Before the buffer you are in is saved](#before-saving) | |
 | `file-saved-hook` | When a buffer has been written to its file | |
 | `directory-changed-hook` | When a file is added to, removed from or renamed in a directory a buffer [watches](reference/files.md), while a window shows the buffer, or when one next does | The buffer's name, and the directory |

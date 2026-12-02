@@ -60,6 +60,7 @@ pub use compare::Change;
 pub use editor::{
     Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
 };
+pub use editor::{Breakpoint, DebugAction, DebugHeard, DebugJob, DebugSession, DebugView, Reach};
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
     MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, PopupPlace, RequestId,
@@ -99,9 +100,13 @@ pub use language::{
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{
     BEFORE_SAVE_HOOK, BUFFER_KILLED_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, CURSOR_MOVED_HOOK,
-    DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS, IDLE_HOOK,
-    INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK, TEXT_CHANGED_HOOK,
-    exit_hook, mode_hook,
+    DEBUG_EVENT_HOOK, DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS,
+    IDLE_HOOK, INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK,
+    TEXT_CHANGED_HOOK, exit_hook, mode_hook,
+};
+pub use project_search::{
+    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
+    ProjectReport, plan_replacement,
 };
 pub use project_search::{
     Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,

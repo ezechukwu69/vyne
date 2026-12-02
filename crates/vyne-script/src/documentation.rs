@@ -33,7 +33,10 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 77] = [
+const RETURNED: [(&str, &str); 80] = [
+    ("%kept-breakpoints", "string"),
+    ("debug-adapters", "list of strings"),
+    ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
     ("%default-state-directory", "string"),
     ("%file-there?", "boolean"),
