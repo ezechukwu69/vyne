@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 80] = [
+const RETURNED: [(&str, &str); 85] = [
     ("%kept-breakpoints", "string"),
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
@@ -104,9 +104,14 @@ const RETURNED: [(&str, &str); 80] = [
     ("menu-option", "menu entry"),
     ("menu-submenu", "menu entry"),
     ("menu-switch", "menu entry"),
+    ("open-projects", "list of strings"),
     ("project-buffers", "list of strings"),
+    ("project-data", "string or #f"),
+    ("project-data-keys", "list of strings"),
+    ("project-directory", "string"),
     ("project-name", "string"),
     ("project-root", "string or #f"),
+    ("project-state", "any value, or #f"),
     ("read-buffer", "reader"),
     ("read-choice", "reader"),
     ("read-file", "reader"),

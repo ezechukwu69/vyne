@@ -52,7 +52,7 @@ Example:
 (forget-project! root)
 ```
 
-Take a project out of those known, trust its settings file no longer, and take back the settings it gave.
+Take a project out of those known, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state.
 
 Example:
 
@@ -74,6 +74,20 @@ Example:
 (known-projects)
 ```
 
+## `open-projects`
+
+```scheme
+(open-projects cx)
+```
+
+Return the roots of the projects that have a buffer, each once, in the order of buffer-names.
+
+Example:
+
+```scheme
+(open-projects cx)
+```
+
 ## `project-buffers`
 
 ```scheme
@@ -86,6 +100,77 @@ Example:
 
 ```scheme
 (project-buffers cx "/home/ada/work")
+```
+
+## `project-data`
+
+```scheme
+(project-data root name)
+```
+
+Return the text kept for a project under a name, or #f. What is kept is Vyne's own, in the state directory, from one run to the next: not the project's, so nothing in it is a project's to run. Use it for what you set for a project, such as debug configurations.
+
+Example:
+
+```scheme
+(project-data "/home/ada/work" "debug-configs")
+```
+
+## `project-data-keys`
+
+```scheme
+(project-data-keys root)
+```
+
+Return the names that text is kept under for a project, sorted.
+
+Example:
+
+```scheme
+(project-data-keys "/home/ada/work")
+```
+
+## `project-data-remove!`
+
+```scheme
+(project-data-remove! root name)
+```
+
+Take what is kept for a project under a name away, if anything is.
+
+Example:
+
+```scheme
+(project-data-remove! "/home/ada/work" "debug-configs")
+```
+
+## `project-data-set!`
+
+```scheme
+(project-data-set! root name text)
+```
+
+Keep text for a project under a name, from one run of Vyne to the next. Neither the name nor the text holds a NUL character. Forgetting the project takes it away.
+
+Example:
+
+```scheme
+(project-data-set! "/home/ada/work" "debug-configs" "run
+test")
+```
+
+## `project-directory`
+
+```scheme
+(project-directory cx)
+```
+
+Return the root of the current project, or if there is none the directory of the buffer, as buffer-directory says. This is where a program run for the buffer, such as a compiler, a formatter or a debugger, should run.
+
+Example:
+
+```scheme
+(project-directory cx)
 ```
 
 ## `project-name`
@@ -114,6 +199,48 @@ Example:
 
 ```scheme
 (project-root "/home/ada/work/notes.txt")
+```
+
+## `project-state`
+
+```scheme
+(project-state root name)
+```
+
+Return the value held for a project under a name, or #f. Held values last as long as Vyne runs and are shared by every client of the server; use project-data for what is to be kept.
+
+Example:
+
+```scheme
+(project-state "/home/ada/work" 'adapter)
+```
+
+## `project-state-remove!`
+
+```scheme
+(project-state-remove! root name)
+```
+
+Stop holding what a project has under a name.
+
+Example:
+
+```scheme
+(project-state-remove! "/home/ada/work" 'adapter)
+```
+
+## `project-state-set!`
+
+```scheme
+(project-state-set! root name value)
+```
+
+Hold any value for a project under a name while Vyne runs.
+
+Example:
+
+```scheme
+(project-state-set! "/home/ada/work" 'adapter 3)
 ```
 
 ## `remember-project!`

@@ -91,6 +91,13 @@
 
 (set! %lens-program %compile-program!)
 
+;; What the projects' commands use.
+(set! %project-last-command
+      (lambda ()
+        (define last (%compiled-in %compile-last))
+        (and last (car last))))
+(set! %project-run! run-compilation!)
+
 ;; Runs what a compilation is to run, as %compilations keeps it, into a buffer.
 (define (%compile! cx name ran)
   (define shown (car ran))
@@ -146,7 +153,7 @@
        ;; The output has no directory of its own: from it, its compilation's is meant.
        (let ([directory (if (%compilation? (buffer-name cx))
                             (cadr here)
-                            (or (current-project cx) (buffer-directory cx)))])
+                            (project-directory cx))])
          (%compile! cx (%compile-free cx) (list answer directory #f %compile-with-input)))])))
 (bind-key "C-x p c" "compile")
 

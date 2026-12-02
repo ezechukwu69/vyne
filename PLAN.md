@@ -1031,14 +1031,22 @@ project-local configuration can run untrusted code.
       ignore files, indexed on workers
       (done 2026-11-29: `C-x p f`, `C-x p d` and `C-x p b`; git's global excludes are
       not read)
-- [ ] Project commands: open the root in the directory editor, shell, run command,
+- [x] Project commands: open the root in the directory editor, shell, run command,
       compile (M7), search and replace (M17), version control status (M9), kill all
       project buffers
-      (started 2026-11-29: listing the root (`C-x p D`) and killing the project's
-      buffers (`C-x p k`); the rest waits on M7, M17 and M9)
-- [ ] One project API used by language servers, formatters, debugging and the status line
-      (started 2026-11-29: `project-root`, `current-project` and `project-buffers` are
-      there; none of those to use them is yet)
+      (done 2026-12-01: `C-x p D`, `C-x p k`, `C-x p !` (run command), `C-x p c`
+      (compile) and the same in `C-x p p`; shell (`C-x p s`), search (`C-x p g`) and
+      version control status (`C-x p v`) list the root and run the first command of the
+      names M22, M17's package and M9 will give, and say so until there is one; see
+      [the user page](docs/site/projects.md#what-waits))
+- [x] One project API used by language servers, formatters, debugging and the status line
+      (done 2026-12-01: `vyne_core::project` finds roots for projects and for language
+      servers; `project-directory` for programs that run in a project, `open-projects`,
+      `project-data` kept between runs and `project-state` held while running, each
+      per project and cleared by `forget-project!`; the status line, workspaces,
+      compilation, Evil and language servers use it; formatters run in the language
+      servers; [the API](docs/features/projects.md#the-project-api) is what M16's debug
+      configurations are to use)
 - [x] Project-local settings, with a trust prompt before running anything from them
       (done 2026-11-29: `.vyne-settings` is read as data, nothing in it is run, and it
       applies only once agreed to; decision 0020)
