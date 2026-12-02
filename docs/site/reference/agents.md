@@ -254,6 +254,20 @@ Example:
 (acp-stop! 1)
 ```
 
+## `acp-take-changed!`
+
+```scheme
+(acp-take-changed! session)
+```
+
+The paths of the files an ACP v2 agent says it has changed itself since the last call: those of its completed tool calls. Vyne writes none of them.
+
+Example:
+
+```scheme
+(acp-take-changed! 1)
+```
+
 ## `acp-take-writes!`
 
 ```scheme
@@ -294,6 +308,20 @@ Example:
 
 ```scheme
 (acp-wrote! 1 4 "")
+```
+
+## `agent-undo!`
+
+```scheme
+(agent-undo! cx agent group command)
+```
+
+After the command ends, undo what agent-write! of the named agent did with the group number, in every buffer, or in none if a later change is in the way in one of them or it is read-only. Then run the command with the command-data "agent-undone" and either "done" and how many buffers changed, or "blocked" and the name of the buffer in the way.
+
+Example:
+
+```scheme
+(agent-undo! cx "Claude" 1 "show-undone")
 ```
 
 ## `agent-write!`

@@ -46,7 +46,8 @@ fn a_write_the_agent_proposes_is_decided_hunk_by_hunk_from_the_panel() {
     ))
     .unwrap();
     // It is listed, with the version it settled on.
-    s.eval(r#"(unless (equal? (list-ref (car (acp-sessions)) 2) "1") (error "version"))"#)
+    // Sessions are shared by the tests of this file, so this one is found by its number.
+    s.eval(r#"(unless (equal? (list-ref (car (filter (lambda (r) (equal? (car r) (number->string sid))) (acp-sessions))) 2) "1") (error "version"))"#)
         .unwrap();
     eventually(
         &mut s,
@@ -151,4 +152,134 @@ fn held(s: &Server, file: &std::path::Path) -> Option<String> {
         .buffers()
         .find(|(_, b)| b.path() == Some(file))
         .map(|(_, b)| b.buffer().text().to_string())
+}
+
+/// Runs the panel's tick until the condition holds.
+fn until(s: &mut Server, what: &str, mut done: impl FnMut(&Server) -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done(s) {
+        assert!(Instant::now() < end, "{what}");
+        s.take_reports();
+        s.run("C-c 2");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn an_agents_turn_is_undone_as_one_in_every_buffer_and_the_users_changes_stay() {
+    let Some(program) = fake() else { return };
+    let dir = std::env::temp_dir().join(format!("vyne-agent-undo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("w.txt");
+    std::fs::write(&file, "a\nb\nc\nd\ne\n").unwrap();
+    let mut s = Server::new();
+    s.open(A, file.to_str().unwrap(), "a\nb\nc\nd\ne\n");
+    start(&mut s, &program, &dir, &file);
+    s.run("A");
+    until(&mut s, "not written", |s| {
+        held(s, &file).as_deref() == Some("A\nb\nc\nd\nE\n")
+    });
+    // The user types below what the agent wrote, then takes the turn back.
+    s.command("t-file", "C-c 3", &format!(r#"(open-file! cx "{}")"#, file.display()));
+    s.run("C-c 3");
+    s.run("M->");
+    s.enter(A, "mine");
+    s.run("C-c 1");
+    s.run("u");
+    until(&mut s, "not undone", |s| {
+        held(s, &file).as_deref() == Some("a\nb\nc\nd\ne\nmine")
+    });
+    s.eval("(acp-stop! sid)").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_file_a_v2_agent_changes_itself_is_reloaded_or_asked_about() {
+    let Some(program) = fake() else { return };
+    let dir = std::env::temp_dir().join(format!("vyne-agent-reload-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("w.txt");
+    std::fs::write(&file, "old\n").unwrap();
+    let mut s = Server::new();
+    s.open(A, file.to_str().unwrap(), "old\n");
+    s.eval(&format!(
+        r#"(acp-define-agent! "fake2" "{}" (list "2") #t)
+           (define sid (acp-start! "fake2" "{}"))
+           (acp-prompt! sid "wrote {}" (list))"#,
+        program.display(),
+        dir.display(),
+        file.display()
+    ))
+    .unwrap();
+    s.command("t-open", "C-c 1", "(%agent-open! cx sid)");
+    s.command(
+        "t-file",
+        "C-c 3",
+        &format!(r#"(open-file! cx "{}")"#, file.display()),
+    );
+    s.command(
+        "t-sync",
+        "C-c 2",
+        r#"(%agent-tick cx (ui-state "*agent*"))"#,
+    );
+    s.run("C-c 1");
+    reload(&mut s, &file);
+    assert_eq!(held(&s, &file).as_deref(), Some("changed by the agent\n"));
+    // With unsaved changes nothing is read until the user says so.
+    s.run("C-c 3");
+    s.enter(A, "mine ");
+    s.run("C-c 1");
+    s.eval(&format!(
+        r#"(acp-prompt! sid "wrote {}" (list))"#,
+        file.display()
+    ))
+    .unwrap();
+    // A second report of the same tool call lists nothing, so the card is asked for here.
+    s.command(
+        "t-stale",
+        "C-c 4",
+        &format!(r#"(%agent-reload! cx sid (list "{}"))"#, file.display()),
+    );
+    s.run("C-c 4");
+    s.eval(r#"(unless (= 1 (length (%agent-stale-of sid))) (error "not asked"))"#)
+        .unwrap();
+    assert_eq!(
+        held(&s, &file).as_deref(),
+        Some("mine changed by the agent\n")
+    );
+    // The card's Reload button reads the file.
+    s.command(
+        "t-yes",
+        "C-c 5",
+        &format!(
+            r#"(%agent-act cx (ui-state "*agent*") "reload:{}")"#,
+            file.display()
+        ),
+    );
+    s.run("C-c 5");
+    reload(&mut s, &file);
+    assert_eq!(held(&s, &file).as_deref(), Some("changed by the agent\n"));
+    s.eval("(acp-stop! sid)").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Ticks the panel until the editor asks to read the file again, and answers it.
+fn reload(s: &mut Server, file: &std::path::Path) {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let asked = s.asked.iter().rev().find_map(|effect| match effect {
+            vyne_core::Effect::ReadFile { request, .. } => Some(*request),
+            _ => None,
+        });
+        if let Some(request) = asked {
+            s.asked.clear();
+            let disk = std::fs::read_to_string(file).unwrap();
+            s.send(loaded(request, file.to_str().unwrap(), &disk, None));
+            return;
+        }
+        assert!(Instant::now() < end, "the file was not read again");
+        s.take_reports();
+        s.run("C-c 2");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

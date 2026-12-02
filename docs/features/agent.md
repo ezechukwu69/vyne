@@ -19,6 +19,7 @@ What it does for the user is in [the user page](../site/agent-panel.md). The pla
 | `vyne-script/src/acp.rs` | The `acp-*` Scheme helpers: rows of text in, answers out |
 | `vyne-script/src/agent.scm` | The panel, picker, sessions, approval cards and commands |
 | `vyne-core` `ProjectAction::AgentWrite` | Puts an accepted write in a buffer as the agent's change (per-author undo, one group per turn) |
+| `vyne-core` `ProjectAction::AgentUndo` | Takes one turn's group back in every buffer, or in none (`Buffer::undoable`) |
 
 ## Checked against the protocol (2026-12-02)
 
@@ -28,6 +29,12 @@ ACP Rust SDK was **not** used: v2 is behind its `unstable_protocol_v2` feature a
 between alphas, and a connection here speaks one version with its own handlers, so a thin
 JSON-RPC layer under our own types is less to carry. M41 in PLAN.md names the SDK; this is
 the deviation.
+
+## Files a v2 agent changes itself
+
+v2 has no file-change notification; see the module docs of `vyne-acp/src/v2.rs` for what was
+checked. The diff paths of completed tool calls go to `State::changed`, which `agent.scm`
+takes each tick: unmodified buffers are reverted, modified ones get a card in the panel.
 
 ## How a write is held
 
@@ -46,5 +53,10 @@ its own ask. Accepted text waits in an outbox; Scheme puts it in the buffer with
 - No `@` mentions, plan pause or edit, `session/list`, or fold of one step.
 - Accepted writes are put in place only while the panel is shown (the tick drains them); close
   the panel right after accepting and the agent waits until it is shown again.
-- A command to undo an agent's turn is not built: `undo` is per author and skips its changes.
+- A write goes into a buffer as one span, from its first changed byte to its last
+  (`revert::difference`), so a user's edit on an untouched line between two hunks blocks the
+  undo. A line diff in the core would fix it.
+- `agent-undo-turn` undoes buffers only, not files written to disk, and cannot be redone.
+- v2 reload sees only files named in a completed tool call's `diff`, and only while the panel
+  is shown. A `move` names the new path, so a buffer of the old one is not touched. A `session/resume` replay lists old changes again, which at worst asks needlessly.
 - `C-c a a` shows the panel, not `C-c a`, which is also the prefix of `C-c a s`.

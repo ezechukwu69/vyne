@@ -19,6 +19,27 @@
 (define %agent-seconds 1)
 ;; Accepted edits waiting to be put in a buffer, by path: lists of (session write).
 (define %agent-writes (hash))
+;; By session, the turns that wrote something, newest first: (turn agent open-files other-files).
+(define %agent-turns (hash))
+(define %agent-undoing 0)
+;; By session, files with unsaved changes that a v2 agent changed on disk: ask first.
+(define %agent-stale (hash))
+
+(define (%agent-turns-of sid) (or (hash-try-get %agent-turns sid) (list)))
+(define (%agent-stale-of sid) (or (hash-try-get %agent-stale sid) (list)))
+
+;; Counts a write that was put in a buffer (slot 2) or in a file no buffer holds (slot 3).
+(define (%agent-count! sid turn name slot)
+  (define turns (%agent-turns-of sid))
+  (define same (and (pair? turns) (= (car (car turns)) turn)))
+  (define old (if same (car turns) (list turn name 0 0)))
+  (define new (list turn name
+                    (+ (list-ref old 2) (if (= slot 2) 1 0))
+                    (+ (list-ref old 3) (if (= slot 3) 1 0))))
+  (set! %agent-turns (hash-insert %agent-turns sid (cons new (if same (cdr turns) turns)))))
+
+;; A number of this session's turn, apart from every other session's.
+(define (%agent-group sid turn) (+ (* sid 1000000) turn))
 
 (define (%agent-of kind rows) (filter (lambda (r) (equal? (car r) kind)) rows))
 (define (%agent-meta rows) (car rows))
@@ -58,7 +79,7 @@
 
 ;; The state a surface starts in for a session.
 (define (%agent-fresh sid)
-  (hash 'sid sid 'rows (list) 'rev -1 'draft "" 'note "" 'full #f 'tail 40))
+  (hash 'sid sid 'rows (list) 'rev -1 'draft "" 'note "" 'full #f 'tail 40 'stale (%agent-stale-of sid)))
 
 (define (%agent-refresh state)
   (define sid (hash-ref state 'sid))
@@ -88,30 +109,30 @@
                                   'wrap #t))
                           steps)))))
 
-(define (%agent-entry-view row rows full)
-  (define kind (car row))
+(define (%agent-entry-view entry rows full)
+  (define kind (car entry))
   (cond
     [(equal? kind "msg")
-     (column (text (string-append (%agent-cell row 1) ":") 'face 'ui-heading)
-             (text (%agent-cell row 3)
-                   'face (if (equal? (%agent-cell row 1) "thought") 'ui-muted 'ui-text) 'wrap #t))]
-    [(equal? kind "note") (text (%agent-cell row 1) 'face 'ui-muted 'wrap #t)]
+     (column (text (string-append (%agent-cell entry 1) ":") 'face 'ui-heading)
+             (text (%agent-cell entry 3)
+                   'face (if (equal? (%agent-cell entry 1) "thought") 'ui-muted 'ui-text) 'wrap #t))]
+    [(equal? kind "note") (text (%agent-cell entry 1) 'face 'ui-muted 'wrap #t)]
     [(equal? kind "tool")
      (column
       (row (list 'gap 1)
-           (text (string-append "▸ " (%agent-cell row 3) "  " (%agent-cell row 2) "  "
-                                (%agent-tool-mark (%agent-cell row 4)) " " (%agent-cell row 4))
+           (text (string-append "▸ " (%agent-cell entry 3) "  " (%agent-cell entry 2) "  "
+                                (%agent-tool-mark (%agent-cell entry 4)) " " (%agent-cell entry 4))
                  'face 'ui-link)
-           (if (and (equal? (%agent-cell row 8) "yes") (equal? (%agent-cell row 4) "in_progress"))
-               (ui-button "Cancel" 'key (string-append "cancel-tool:" (%agent-cell row 1)))
+           (if (and (equal? (%agent-cell entry 8) "yes") (equal? (%agent-cell entry 4) "in_progress"))
+               (ui-button "Cancel" 'key (string-append "cancel-tool:" (%agent-cell entry 1)))
                (spacer 0)))
-      (if (equal? (%agent-cell row 6) "")
+      (if (equal? (%agent-cell entry 6) "")
           (spacer 0)
-          (text (if full (%agent-cell row 6) (%agent-head (%agent-cell row 6) 3)) 'face 'ui-muted 'wrap #t))
+          (text (if full (%agent-cell entry 6) (%agent-head (%agent-cell entry 6) 3)) 'face 'ui-muted 'wrap #t))
       (apply column
              (map (lambda (c)
                     (text (string-append "  " (%agent-cell c 3) " " (%agent-cell c 2)) 'face 'ui-muted))
-                  (filter (lambda (c) (and (equal? (car c) "change") (equal? (%agent-cell c 1) (%agent-cell row 1))))
+                  (filter (lambda (c) (and (equal? (car c) "change") (equal? (%agent-cell c 1) (%agent-cell entry 1))))
                           rows))))]
     [else (spacer 0)]))
 
@@ -168,6 +189,14 @@
       (spacer 0)
       (ui-choice (%agent-cell option 2) (map (lambda (c) (%agent-cell c 3)) choices) current 'key id)))
 
+(define (%agent-stale-view path)
+  (framed (list 'title "Changed on disk by the agent" 'border 'rounded)
+          (text (string-append path " has unsaved changes. Reloading discards them; undo brings them back.")
+                'wrap #t)
+          (row (list 'gap 1)
+               (ui-button "Reload" 'key (string-append "reload:" path))
+               (ui-button "Keep mine" 'key (string-append "keep:" path)))))
+
 (define (%agent-view state rows)
   (define meta (%agent-meta rows))
   (define entries (filter (lambda (r) (member (car r) (list "msg" "note" "tool"))) rows))
@@ -183,6 +212,9 @@
               'face 'ui-heading)
         (text (%agent-chip (%agent-cell meta 3)) 'face 'ui-link)
         (ui-button "Stop (C-c C-k)" 'key "stop")
+        (if (null? (%agent-turns-of (hash-ref state 'sid)))
+            (spacer 0)
+            (ui-button "Undo turn (u)" 'key "undo"))
         (ui-button "Sessions (C-c j)" 'key "sessions")
         (ui-button "Close" 'key "close"))
    (apply row (cons (list 'gap 2) (map (lambda (o) (%agent-config-view o rows)) (%agent-of "config" rows))))
@@ -201,11 +233,12 @@
        (spacer 0))
    (apply column (list 'gap 1) (map (lambda (e) (%agent-entry-view e rows (hash-ref state 'full))) shown))
    (apply column (list 'gap 1) (map (lambda (a) (%agent-ask-view a rows)) (%agent-of "ask" rows)))
+   (apply column (list 'gap 1) (map %agent-stale-view (hash-ref state 'stale)))
    (ui-field "Message" (hash-ref state 'draft) 'width 60)
    (row (list 'gap 1)
         (ui-button "Send (RET)" 'key "send")
         (ui-button "Full output (d)" 'key "full"))
-   (text "Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output, C-c m model."
+   (text "Nothing is written until you accept it. y accept, n reject, a always, A accept all, R reject all, d full output, u undo the last turn, C-c m model."
          'face 'ui-muted 'wrap #t)))
 
 (define-component "agent-panel"
@@ -272,6 +305,14 @@
     [(equal? verb "login") (%agent-try state (lambda () (acp-login! sid (list-ref parts 1))))]
     [(equal? verb "logout") (%agent-try state (lambda () (acp-logout! sid)))]
     [(equal? verb "send") (%agent-send! cx state)]
+    [(equal? verb "undo") (run-command! cx "agent-undo-turn") state]
+    [(member verb (list "reload" "keep"))
+     (define path (substring key (+ 1 (string-length verb)) (string-length key)))
+     (define id (and (equal? verb "reload") (%agent-buffer-of cx path)))
+     (when id (revert-buffer-by-id! cx id))
+     (set! %agent-stale
+           (hash-insert %agent-stale sid (filter (lambda (p) (not (equal? p path))) (%agent-stale-of sid))))
+     (hash-insert state 'stale (%agent-stale-of sid))]
     [(equal? verb "full") (hash-insert state 'full (not (hash-ref state 'full)))]
     [(equal? verb "all") (hash-insert state 'tail 100000)]
     [(equal? verb "stop") (run-command! cx "agent-stop") state]
@@ -312,21 +353,41 @@
                (list file (buffer-substring-of cx id 0 (buffer-size-of cx id)))))
         (buffer-names cx))))
 
+(define (%agent-buffer-of cx path)
+  (let loop ([names (buffer-names cx)])
+    (cond
+      [(null? names) #f]
+      [else (define id (buffer-id cx (car names)))
+            (if (and id (equal? (buffer-file cx id) path)) id (loop (cdr names)))])))
+
+;; A v2 agent changed these files itself: read the buffers again, or ask where that loses work.
+(define (%agent-reload! cx sid paths)
+  (for-each
+   (lambda (path)
+     (define id (%agent-buffer-of cx path))
+     (cond
+       [(not id) (void)]
+       [(not (buffer-modified? cx id)) (revert-buffer-by-id! cx id)]
+       [(not (member path (%agent-stale-of sid)))
+        (set! %agent-stale (hash-insert %agent-stale sid (append (%agent-stale-of sid) (list path))))]))
+   paths))
+
 (define (%agent-sync! cx state)
   (define sid (hash-ref state 'sid))
   (define rows (hash-ref state 'rows))
   (acp-overlay! sid (%agent-buffers cx))
+  (%agent-reload! cx sid (acp-take-changed! sid))
   (for-each
    (lambda (write)
      (define path (list-ref write 1))
+     (define meta (if (null? rows) #f (%agent-meta rows)))
+     (define name (if meta (%agent-cell meta 11) "agent"))
+     (define turn (if meta (string->number (%agent-cell meta 7)) 0))
      (set! %agent-writes
            (hash-insert %agent-writes path
                         (append (or (hash-try-get %agent-writes path) (list))
-                                (list (list sid (string->number (list-ref write 0)))))))
-     (define meta (if (null? rows) #f (%agent-meta rows)))
-     (agent-write! cx (if meta (%agent-cell meta 11) "agent")
-                   (if meta (string->number (%agent-cell meta 7)) 0)
-                   path (list-ref write 2) "agent-wrote"))
+                                (list (list sid (string->number (list-ref write 0)) turn name)))))
+     (agent-write! cx name (%agent-group sid turn) path (list-ref write 2) "agent-wrote"))
    (acp-take-writes! sid)))
 
 (define (%agent-tick cx state)
@@ -337,9 +398,11 @@
        (lambda (failure) (hash-insert state 'note (to-string failure)))
        (begin
          (%agent-sync! cx state)
+         (define next
+           (hash-insert state 'stale (%agent-stale-of sid)))
          (if (= (acp-revision sid) (hash-ref state 'rev))
-             state
-             (%agent-refresh state))))))
+             next
+             (%agent-refresh next))))))
 
 ;; The editor has put an accepted write in the buffer of its file, or not.
 (define-command "agent-wrote" "agents"
@@ -353,16 +416,54 @@
       (when (pair? waiting)
         (define sid (car (car waiting)))
         (define write (car (cdr (car waiting))))
+        (define turn (list-ref (car waiting) 2))
+        (define name (list-ref (car waiting) 3))
         (set! %agent-writes (hash-insert %agent-writes path (cdr waiting)))
         (define status (list-ref data 2))
         (with-handler
          (lambda (failure) (%agent-say cx failure))
          (cond
-           [(equal? status "done") (acp-wrote! sid write "")]
-           [(equal? status "not-open") (acp-write-to-disk! sid write)]
+           [(equal? status "done") (%agent-count! sid turn name 2) (acp-wrote! sid write "")]
+           [(equal? status "not-open") (acp-write-to-disk! sid write) (%agent-count! sid turn name 3)]
            [else (acp-wrote! sid write (list-ref data 3))]))))))
 
 ;;; Commands.
+
+(define (%agent-files n) (string-append (number->string n) (if (= n 1) " file" " files")))
+
+(define-command "agent-undo-turn" "agents"
+  "Take back what the agent's last writing turn changed, in every buffer it touched, as one. Your own changes stay. Files that were written while no buffer held them are not undone."
+  "M-x a g e n t - u n d o - t u r n RET"
+  (lambda (cx)
+    (define sid (%agent-current))
+    (define turns (%agent-turns-of sid))
+    (if (null? turns)
+        (message! cx "The agent has written nothing to undo")
+        (let ([last (car turns)])
+          (set! %agent-undoing sid)
+          (agent-undo! cx (list-ref last 1) (%agent-group sid (car last)) "agent-turn-undone")))))
+
+(define-command "agent-turn-undone" "agents"
+  "Say what agent-undo-turn did."
+  "M-x a g e n t - t u r n - u n d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define turns (%agent-turns-of %agent-undoing))
+    (when (and (pair? data) (= (length data) 3) (pair? turns))
+      (cond
+        [(equal? (list-ref data 1) "blocked")
+         (message! cx (string-append "Cannot undo the agent's turn: later changes in "
+                                     (list-ref data 2) " are in the way"))]
+        [else
+         (define others (list-ref (car turns) 3))
+         (set! %agent-turns (hash-insert %agent-turns %agent-undoing (cdr turns)))
+         (message! cx (string-append
+                       "Undid the agent's turn in " (%agent-files (string->number (list-ref data 2)))
+                       (if (= others 0)
+                           ""
+                           (string-append "; " (%agent-files others) " written to disk stay as written"))))
+         (when (ui-state %agent-panel)
+           (ui-update! cx %agent-panel (lambda (state) (hash-insert state 'rev -1))))]))))
 
 (define (%agent-open! cx sid)
   (ui-open! cx "agent-panel" %agent-panel)
@@ -722,6 +823,7 @@
        (list "A" "agent-accept-all")
        (list "R" "agent-reject-all")
        (list "d" "agent-full-output")
+       (list "u" "agent-undo-turn")
        (list "k" "agent-session-stop")
        (list "x" "agent-session-close")
        (list "s" "agent-start")

@@ -71,6 +71,8 @@ pub(crate) struct Group {
     ops: Vec<OpId>,
     /// Further changes with this key and view join the group.
     key: Option<u64>,
+    /// An undo has passed it, so no further change joins it.
+    sealed: bool,
     view: Option<u64>,
     /// The command that made the changes, if one did.
     command: Option<String>,
@@ -164,7 +166,8 @@ impl History {
             .get(&record.author)
             .and_then(|stacks| stacks.undo.last())
             .is_some_and(|group| {
-                record.key.is_some()
+                !group.sealed
+                    && record.key.is_some()
                     && group.key == record.key
                     && group.view == record.view
                     && (group.command == record.command
@@ -201,6 +204,7 @@ impl History {
             _ => stacks.undo.push(Group {
                 ops: vec![op],
                 key: record.key,
+                sealed: false,
                 view: record.view,
                 command: record.command,
                 selection_before: record.selection_before,
@@ -262,12 +266,12 @@ impl History {
             _ => None,
         };
         // A later change must not join a group across an undo.
-        group.key = None;
+        group.sealed = true;
         let stacks = self.stacks.entry(author.clone()).or_default();
         match direction {
             Direction::Undo => {
                 if let Some(previous) = stacks.undo.last_mut() {
-                    previous.key = None;
+                    previous.sealed = true;
                 }
                 stacks.redo.push(group);
             }
@@ -279,6 +283,34 @@ impl History {
     /// The command that made what `author` would undo next.
     pub fn undo_command(&self, author: &Author) -> Option<&str> {
         self.stacks.get(author)?.undo.last()?.command.as_deref()
+    }
+
+    /// How many of `author`'s latest groups have this key, if every one of them can be
+    /// undone now. `Err` names who is in the way: another author, or `author`'s own later
+    /// work where the key's groups are not the latest.
+    pub fn undoable(&self, author: &Author, key: u64, text: &Text) -> Result<usize, Author> {
+        let Some(stacks) = self.stacks.get(author) else {
+            return Ok(0);
+        };
+        let latest = stacks.undo.iter().rev();
+        let count = latest.take_while(|group| group.key == Some(key)).count();
+        if count == 0 {
+            return match stacks.undo.iter().any(|group| group.key == Some(key)) {
+                true => Err(author.clone()),
+                false => Ok(0),
+            };
+        }
+        // Tried on a copy, so that nothing is half undone.
+        let (mut history, mut text) = (self.clone(), text.clone());
+        for _ in 0..count {
+            if let Some(reverted) = history.revert(Direction::Undo, author, &text)? {
+                reverted
+                    .changes
+                    .apply(&mut text)
+                    .expect("made for this text");
+            }
+        }
+        Ok(count)
     }
 
     fn group_stack(&mut self, direction: Direction, author: &Author) -> &mut Vec<Group> {
@@ -609,6 +641,36 @@ fn mix(op: OpId) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_key_is_undone_at_a_time_and_not_under_another_authors_edit() {
+        let agent = Author::Agent("a".to_owned());
+        let (mut history, mut text) = (History::new(0, 100), Text::new());
+        let mut insert = |history: &mut History, text: &mut Text, at, what, author, key| {
+            let changes = ChangeSet::insert(at, what);
+            let record = Record {
+                author,
+                view: None,
+                key,
+                command: None,
+                selection_before: None,
+                selection_after: None,
+            };
+            history.record(&changes, text, record);
+            changes.apply(text).unwrap();
+        };
+        insert(&mut history, &mut text, 0, "one", agent.clone(), Some(1));
+        insert(&mut history, &mut text, 3, "two", agent.clone(), Some(2));
+        // The older turn is not the latest, so it is refused rather than skipped.
+        assert_eq!(history.undoable(&agent, 1, &text), Err(agent.clone()));
+        assert_eq!(history.undoable(&agent, 2, &text), Ok(1));
+        let undone = history.revert(Direction::Undo, &agent, &text);
+        undone.unwrap().unwrap().changes.apply(&mut text).unwrap();
+        // After one turn is undone, the one before it still can be.
+        assert_eq!(history.undoable(&agent, 1, &text), Ok(1));
+        insert(&mut history, &mut text, 1, "!", Author::User(1), None);
+        assert_eq!(history.undoable(&agent, 1, &text), Err(Author::User(1)));
+    }
 
     /// Typing and deleting for a long time must not make the history grow.
     #[test]

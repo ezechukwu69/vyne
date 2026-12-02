@@ -241,6 +241,8 @@ pub enum Action {
     DiscardRecovery,
     /// Read the buffer's file again, in place of its text.
     Revert,
+    /// The same for another buffer, open when the command began.
+    RevertBuffer(BufferId),
     /// Ask the user something.
     Prompt(Box<PromptRequest>),
     /// Show the file at this absolute path in the session's window.
