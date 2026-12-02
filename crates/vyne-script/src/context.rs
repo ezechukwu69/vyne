@@ -885,6 +885,20 @@ impl Context {
         self.act(Action::SetMinorModeOf { buffer, name, on })
     }
 
+    pub(crate) fn set_state_of(
+        self,
+        id: isize,
+        read_only: bool,
+        major: String,
+    ) -> Result<(), String> {
+        let buffer = BufferId(unsigned(id)? as u64);
+        self.act(Action::SetStateOf {
+            buffer,
+            read_only: Some(read_only),
+            major: Some(major),
+        })
+    }
+
     pub(crate) fn text_size(self, text: String) -> Result<usize, String> {
         self.with(|_| Ok(text.len()))
     }
