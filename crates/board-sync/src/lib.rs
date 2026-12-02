@@ -21,7 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
     Card, CardError, CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId,
-    ProjectRegistry, Session, SessionId, Stage, Status, StepKind, StepStatus, overlapping,
+    ProjectRegistry, Remote, Session, SessionId, Stage, Status, StepKind, StepStatus, overlapping,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -213,6 +213,13 @@ pub enum Command {
     AddProject { path: String },
     #[serde(rename = "board.remove_project")]
     RemoveProject { project: String },
+    #[serde(rename = "board.remotes")]
+    Remotes {},
+    /// Adds a remote, or replaces the one of the same name.
+    #[serde(rename = "board.set_remote")]
+    SetRemote { remote: Remote },
+    #[serde(rename = "board.remove_remote")]
+    RemoveRemote { name: String },
 }
 
 impl Command {
@@ -234,6 +241,9 @@ impl Command {
                 | Command::Projects {}
                 | Command::AddProject { .. }
                 | Command::RemoveProject { .. }
+                | Command::Remotes {}
+                | Command::SetRemote { .. }
+                | Command::RemoveRemote { .. }
         )
     }
 }
@@ -1076,6 +1086,34 @@ impl Context<'_> {
                 )?;
                 Ok(json!({}))
             }
+            Command::Remotes {} => Ok(json!({ "remotes": remotes(&tx.read())? })),
+            Command::SetRemote { remote } => {
+                remote.check().map_err(Error::Refused)?;
+                let mut all = remotes(&tx.read())?;
+                all.retain(|have| have.name != remote.name);
+                all.push(remote.clone());
+                save_remotes(tx, &all)?;
+                let data = json!({ "name": remote.name });
+                tx.log(self.now, "remote.set", None, None, &data)?;
+                Ok(json!({}))
+            }
+            Command::RemoveRemote { name } => {
+                let mut all = remotes(&tx.read())?;
+                let before = all.len();
+                all.retain(|have| have.name != name);
+                if all.len() == before {
+                    return Err(Error::refused(format!("no remote is named {name}")));
+                }
+                save_remotes(tx, &all)?;
+                tx.log(
+                    self.now,
+                    "remote.removed",
+                    None,
+                    None,
+                    &json!({ "name": name }),
+                )?;
+                Ok(json!({}))
+            }
             Command::Projects {} => {
                 let projects = self.registry.map(|r| r.projects()).unwrap_or_default();
                 Ok(json!({ "projects": projects }))
@@ -1139,6 +1177,16 @@ impl Context<'_> {
         }
         Ok(())
     }
+}
+
+/// The remotes the user configured, kept as JSON in one setting (no migration).
+fn remotes(read: &Reader<'_>) -> Result<Vec<Remote>> {
+    let text = read.setting("remotes")?.unwrap_or_else(|| "[]".to_owned());
+    serde_json::from_str(&text).map_err(|error| Error::refused(format!("remotes: {error}")))
+}
+
+fn save_remotes(tx: &Tx<'_>, all: &[Remote]) -> Result<()> {
+    Ok(tx.set_setting("remotes", &json!(all).to_string())?)
 }
 
 #[cfg(test)]

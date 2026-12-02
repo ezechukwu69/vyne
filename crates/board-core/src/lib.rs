@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 
 mod card;
 mod model;
+mod remote;
 
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
+pub use remote::{Auth, Remote};
 pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,

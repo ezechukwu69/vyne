@@ -13,6 +13,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38) | `serde_json`, `thiserror` |
+| `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
 
@@ -81,7 +82,7 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
-- **Not built.** `relay --remote` still says so. The Projects
+- **Not built.** The Projects
   and Settings screens, the Board window's commands for the tray's actions, and acting on
   `keep_background` and `start_at_login` are open M37 items. Orchestrator tools (M42) and
   the HTTP endpoint (M46) come later.
@@ -134,5 +135,51 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
 
 ## Not built yet
 
-`relay --remote` parses and says it is not built yet. The Board window shows the sidebar and an empty Workflow
+Nothing in the subcommand list is unbuilt. The Board window shows the sidebar and an empty Workflow
 area; it has not been looked at on screen.
+
+## Remotes (M47)
+
+`board-core::Remote` is the config: name, host, port, user, auth (`Default`, meaning the
+user's own `ssh_config`, agent and keys, or a key file; no password is ever stored) and an
+optional jump host. The engine keeps the list as JSON in the `remotes` setting (no
+migration) and offers `board.remotes`, `board.set_remote` (adds or replaces by name) and
+`board.remove_remote`. Fields that `ssh` would read as options (a leading `-`) or that have
+spaces are refused.
+
+`board-exec` runs the system's `ssh` (`-o BatchMode=yes`, `-p`, `-i`, `-J`, `-l`, then `--
+host script`), so there is no SSH library. For a remote it does, in order:
+
+1. **Detects** the target with `uname -sm`: Linux and macOS, x86_64 and aarch64, to the
+   triples `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`
+   and `aarch64-apple-darwin`. Anything else is `Error::Unsupported`, which says the OS
+   and CPU, for the UI to show.
+2. **Installs** `~/.vyne/bin/<triple>/vyne`. The local build is `<builds dir>/<triple>/vyne`,
+   or the running executable when the remote has the same triple. With none, `Error::NoBuild`
+   names the triple. The remote's `sha256sum` (or `shasum -a 256`) is compared with the
+   local hash and the upload (`cat` into `vyne.part`, then `mv`) is skipped when they match;
+   after an upload the hash is checked again. Linux builds are `gnu`, not `musl`: the
+   build for a remote has to be made by the release process, which is not in place.
+3. **Tunnels** with `ssh -N -R $HOME/.vyne/run/engine.sock:<engine socket>` (with
+   `ExitOnForwardFailure` and `StreamLocalBindUnlink`), and waits until the remote socket
+   exists. Dropping the `Tunnel` kills `ssh`.
+4. `Session::command` is what the agent's MCP config on the remote runs:
+   `~/.vyne/bin/<triple>/vyne relay --remote --socket <that socket>`.
+
+`vyne relay --remote [--socket S]` is the same stdio MCP relay as `vyne mcp` (board-mcp's
+`Relay`), except it never starts an engine and its socket defaults to
+`$HOME/.vyne/run/engine.sock`. `board-ipc`, `board-mcp` and `board-exec` are linked
+always, and `vyne-cli` built with `--no-default-features` (the build a remote gets) has
+no GPUI, SQLite or tray; the `board` feature is only the engine, the tray and the window.
+`vyne mcp` still needs `board`.
+
+`Executor::fetch` and `put` read and write files on the target (artifact sync, one file
+at a time). Initial sync of a remote project is not wired: the scan is M44's.
+
+Tests use `crates/board-exec/tests/fake-ssh`, a script that runs the command here with a
+sandbox `HOME` and turns `-R` into a symlink; `vyne-cli/tests/remote.rs` runs a fake agent
+through a real engine, an uploaded build and the tunnel. No real host is reached.
+
+Not built: the Remotes settings screen; one shared connection per host; passwords and
+unknown host keys (with `BatchMode` they fail, so the user connects once with `ssh`);
+the engine does not yet open a `Session` when a remote project is connected.

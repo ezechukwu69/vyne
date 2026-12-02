@@ -1,6 +1,37 @@
 //! `vyne mcp`, the stdio relay that goes in every agent's MCP config, and
 //! `vyne engine --background`, the engine with its tray icon. See docs/board/wiring.md.
 
+/// `vyne relay --remote`: the agents' MCP server on a remote host. It relays to the
+/// desktop engine through the socket that `ssh -R` forwards (`board_exec::REMOTE_SOCKET`
+/// below the home directory, or `socket`), and never starts an engine: there is none here.
+/// Linked in the headless build too, which is the one remotes get.
+pub fn relay_remote(socket: Option<std::path::PathBuf>) -> Result<(), crate::Failure> {
+    use std::io;
+    use std::sync::Arc;
+
+    use board_mcp::Server;
+    use board_mcp::relay::{self, Connect, Relay};
+
+    let socket = socket
+        .or_else(|| {
+            let home = std::env::var_os("HOME")?;
+            Some(std::path::Path::new(&home).join(board_exec::REMOTE_SOCKET))
+        })
+        .ok_or_else(|| "no HOME to find the tunnel's socket in: give --socket".to_owned())?;
+    let connect: Connect = Arc::new(move || {
+        board_ipc::Client::connect(&socket).map_err(|error| {
+            format!(
+                "the desktop engine is not reachable through {}: {error} (is the remote connected in Vyne Board?)",
+                socket.display()
+            )
+        })
+    });
+    let mut server = Server::new(Relay::new(connect, relay::current_directory(), None));
+    let (input, output) = (io::stdin().lock(), io::stdout().lock());
+    relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Without the board, there is no engine to relay to or to run.
 #[cfg(not(feature = "board"))]
 pub fn mcp(_: &std::path::Path, _: Option<String>) -> Result<(), crate::Failure> {
