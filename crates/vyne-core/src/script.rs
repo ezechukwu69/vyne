@@ -118,6 +118,8 @@ pub struct ScriptCall {
     pub git: Option<Arc<GitFile>>,
     /// How its text differs from the commit's, where that has been found already.
     pub comparison: Option<Arc<Comparison>>,
+    /// The debug sessions and breakpoints.
+    pub debug: Arc<crate::editor::DebugView>,
 }
 
 /// What a script is told of a command.
@@ -306,6 +308,8 @@ pub enum Action {
     Project(crate::project_search::ProjectAction),
     /// Stop the language servers of the buffer, and start them again.
     RestartServers,
+    /// Start, ask, focus or stop a debug session, or set breakpoints.
+    Debug(crate::editor::DebugAction),
     /// Ask for the signature of what is being called at the cursor, and show it.
     ShowSignature,
     /// Show this Markdown beside the cursor, until the session's next key.

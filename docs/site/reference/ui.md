@@ -2,6 +2,20 @@
 
 # Scheme functions: ui
 
+## `browser`
+
+```scheme
+(browser options)
+```
+
+Make a web page, for browsing: it is not a way to build interface, which components are for. Options: 'url the address to show, 'label the text read out when it takes the keyboard, which it must have, 'rows how many rows it has (all the room if not given), 'script a piece of JavaScript to run in the page and 'serial a number that says which script it is: it runs once each time the serial changes, not again when the surface is drawn again. The page reports back with events, which only an option that names a command receives, given the surface's name, the element's key, the event and its value by command-data: 'on-message gets what the page sends with window.vyne.postMessage(text) (text under 64 KiB; the page is not trusted, so check it), 'on-navigated the address after each load, 'on-title the page's title when it changes and 'on-link the address of a link that was chosen. Changing 'url from the one last shown makes the page go there. Only the window on macOS shows a page; any other client is sent a line naming the address.
+
+Example:
+
+```scheme
+(browser (list 'url "https://example.com" 'label "Example" 'on-navigated "note-address"))
+```
+
 ## `canvas`
 
 ```scheme
@@ -150,7 +164,7 @@ Example:
 (define-component name render . more)
 ```
 
-Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator or canvas. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set.
+Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator, canvas or image. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set.
 
 Example:
 
@@ -187,6 +201,20 @@ Example:
 
 ```scheme
 (framed (list 'title "Load" 'border 'rounded) (text "fine"))
+```
+
+## `image`
+
+```scheme
+(image options)
+```
+
+Make a picture from a file: a PNG, JPEG, GIF, WebP or BMP. Options: 'path the absolute name of the file, 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 12 if not given. It is drawn whole, in its own shape, within the room it has. The window draws it; the terminal client sends a PNG to a terminal that speaks the Kitty graphics protocol (VYNE\_CANVAS=kitty or text overrides), and otherwise writes a line naming the file with its format and size. A file over 32 MiB or 64 million pixels is not loaded, and the element says so. A client that cannot draw pictures is sent a line of text.
+
+Example:
+
+```scheme
+(image (list 'path "/home/me/logo.png" 'label "The logo" 'rows 8))
 ```
 
 ## `row`
@@ -285,6 +313,20 @@ Example:
 
 ```scheme
 (ui-close! cx "*clock*")
+```
+
+## `ui-event-context`
+
+```scheme
+(ui-event-context)
+```
+
+Return the context (cx) of the command that is running the component's handler, for what only a command can do, such as ui-model-set! or prompt!. It is good only while the handler runs: do not keep it.
+
+Example:
+
+```scheme
+(ui-model-filter! (ui-event-context) "*procs*" "procs" "vyne")
 ```
 
 ## `ui-event-key`

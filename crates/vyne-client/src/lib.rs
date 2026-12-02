@@ -10,6 +10,7 @@ pub mod connection;
 mod frame;
 mod frontend;
 pub mod icons;
+pub mod image;
 pub mod keys;
 pub mod layout;
 pub mod look;

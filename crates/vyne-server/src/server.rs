@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 
 use vyne_core::{
     Answered, BufferId, CompareJob, Editor, Effect, Event, Expect, FileFormat, FileOperation,
-    Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId, SearchJob, SearchReport, SessionId,
-    Setting, Snapshot, StoredWorkspace, WHOLE, WindowId, WorkspaceId, WriteError, decode, encode,
+    Found, Key, Loaded, LoadedFile, ParseJob, ProjectJob, ProjectReport, RequestId, SearchJob,
+    SearchReport, SessionId, Setting, Snapshot, StoredWorkspace, WHOLE, WindowId, WorkspaceId,
+    WriteError, decode, encode,
 };
 use vyne_protocol::{
     Attach, Capabilities, ClientFrame, CloseReason, FLOAT, FrameError, Request, SPLIT,
@@ -142,6 +143,8 @@ enum Input {
     Event(Event),
     /// From a language server, or about one.
     Language(Heard),
+    /// From a debug adapter, or about one.
+    Debug(crate::dap::Heard),
     /// About a program a script runs, and whom to tell that it has been dealt with.
     Process(Event, SyncSender<()>),
     Connected(ConnectionId, Box<Connection>),
@@ -563,6 +566,7 @@ struct Core {
     /// Whether they are being looked at.
     git_looking: bool,
     languages: Servers,
+    debuggers: crate::dap::Adapters,
     /// The programs whose output goes into buffers.
     processes: Processes,
     /// The programs on terminals, and their screens.
@@ -618,6 +622,11 @@ impl Core {
         let hear = Arc::new(move |heard| {
             let _ = report.send(Input::Language(heard));
         });
+        let report = inputs.clone();
+        let heard = Arc::new(move |heard| {
+            let _ = report.send(Input::Debug(heard));
+        });
+        let debuggers = crate::dap::Adapters::new(Arc::clone(&options.spawn), heard);
         let languages = Servers::new(options.spawn, hear)?;
         let report = inputs.clone();
         let processes = Processes::new(Arc::new(move |event, taken| {
@@ -630,6 +639,7 @@ impl Core {
         Ok(Self {
             editor,
             languages,
+            debuggers,
             processes,
             terminals,
             runtime,
@@ -787,6 +797,11 @@ impl Core {
                 self.handle(event);
             }
             Input::GitLooked(found) => self.git_looked(found),
+            Input::Debug(heard) => {
+                for (debug, heard) in self.debuggers.heard(heard) {
+                    self.handle(Event::Debug { debug, heard });
+                }
+            }
             Input::Language(heard) => {
                 let out = self.languages.heard(heard);
                 self.language_said(out);
@@ -1315,6 +1330,11 @@ impl Core {
                     self.handle(event);
                 }
             }
+            Effect::Debug(job) => {
+                for (debug, heard) in self.debuggers.job(job) {
+                    self.handle(Event::Debug { debug, heard });
+                }
+            }
             Effect::EditRejected { buffer, error } => {
                 eprintln!("vyne: an edit of buffer {} was refused: {error}", buffer.0);
             }
@@ -1573,7 +1593,11 @@ impl Core {
         }
         let Some(pool) = &self.project_searchers else {
             let error = Some("cannot start searching".to_owned());
-            let report = ProjectReport::Done { searched: 0, more: false, error };
+            let report = ProjectReport::Done {
+                searched: 0,
+                more: false,
+                error,
+            };
             let _ = inputs.send(Input::Event(Event::ProjectSearched { id, report }));
             return;
         };
@@ -1584,7 +1608,11 @@ impl Core {
             // A search that fails badly still ends, unless it was stopped.
             if guarded(|| job.run(send)).is_none() {
                 let error = Some("searching failed unexpectedly".to_owned());
-                let report = ProjectReport::Done { searched: 0, more: false, error };
+                let report = ProjectReport::Done {
+                    searched: 0,
+                    more: false,
+                    error,
+                };
                 let _ = inputs.send(Input::Event(Event::ProjectSearched { id, report }));
             }
         });

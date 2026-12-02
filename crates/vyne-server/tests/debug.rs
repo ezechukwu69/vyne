@@ -1,0 +1,397 @@
+//! Debugging over the Debug Adapter Protocol, against a small adapter written here:
+//! launched or reached over TCP, several at once in two projects, requests of any
+//! kind from Scheme and hooks, and breakpoints that follow edits.
+
+mod common;
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+
+use common::{Directory, Silent, TestClient};
+use serde_json::{Value, json};
+use vyne_server::{Options, Process, Server, Spawn};
+
+/// Runs `fake-dap` here, and any other program as a silent language server.
+pub struct Fake;
+
+impl Spawn for Fake {
+    fn spawn(&self, command: &[String], directory: &Path) -> io::Result<Process> {
+        if command.first().map(String::as_str) != Some("fake-dap") {
+            return Silent.spawn(command, directory);
+        }
+        let (ours, theirs) = UnixStream::pair()?;
+        let output = ours.try_clone()?;
+        let closing = ours.try_clone()?;
+        thread::spawn(move || adapter(Box::new(theirs)));
+        Ok(Process {
+            input: Box::new(ours),
+            output: Box::new(output),
+            end: Box::new(move |_| {
+                let _ = closing.shutdown(std::net::Shutdown::Both);
+            }),
+        })
+    }
+}
+
+pub trait Duplex: Read + Write + Send {
+    fn duplicate(&self) -> io::Result<Box<dyn Duplex>>;
+}
+
+impl Duplex for UnixStream {
+    fn duplicate(&self) -> io::Result<Box<dyn Duplex>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+}
+
+impl Duplex for TcpStream {
+    fn duplicate(&self) -> io::Result<Box<dyn Duplex>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+}
+
+fn read(input: &mut impl BufRead) -> Option<Value> {
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        if input.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some(value) = line.strip_prefix("Content-Length:") {
+            length = value.trim().parse().ok()?;
+        }
+    }
+    let mut body = vec![0; length];
+    input.read_exact(&mut body).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+fn said(category: &str, text: String) -> Value {
+    json!({"type": "event", "event": "output", "body": {"category": category, "output": text}})
+}
+
+/// A debug adapter of the protocol's shape: it answers the start-up, says it stopped
+/// at the first breakpoint it was given, answers `threads`, `echo` and Flutter's
+/// `hotReload`, asks a question of its own, and ends on `disconnect`.
+pub fn adapter(stream: Box<dyn Duplex>) {
+    let mut writer = stream.duplicate().unwrap();
+    let mut input = BufReader::new(stream);
+    let mut seq = 0;
+    let mut send = |mut message: Value| {
+        seq += 1;
+        message["seq"] = json!(seq);
+        let body = message.to_string();
+        let framed = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        writer.write_all(framed.as_bytes()).is_ok()
+    };
+    let mut breakpoints = Vec::new();
+    let mut breakpoints_file = Value::Null;
+    while let Some(message) = read(&mut input) {
+        let command = message["command"].as_str().unwrap_or_default().to_owned();
+        if message["type"] == "response" {
+            // The answer to the question it asked: refused, but answered.
+            let text = format!("asked and told {}\n", message["success"]);
+            send(said("console", text));
+            continue;
+        }
+        let respond = |body: Value| {
+            json!({"type": "response", "request_seq": message["seq"], "success": true,
+                   "command": command, "body": body})
+        };
+        let ok = match command.as_str() {
+            "initialize" => send(respond(json!({"supportsConfigurationDoneRequest": true}))),
+            "launch" | "attach" => {
+                let name = message["arguments"]["name"].clone();
+                send(said("stdout", format!("{command}ed {name}\n")))
+                    && send(json!({"type": "event", "event": "initialized"}))
+                    && send(respond(json!({})))
+            }
+            "setBreakpoints" => {
+                breakpoints_file = message["arguments"]["source"]["path"].clone();
+                let given = message["arguments"]["breakpoints"].as_array().cloned();
+                let lines = given.unwrap_or_default();
+                breakpoints.extend(lines.iter().map(|one| one["line"].clone()));
+                let verified: Vec<Value> = lines
+                    .iter()
+                    .map(|one| json!({"verified": true, "line": one["line"]}))
+                    .collect();
+                send(respond(json!({"breakpoints": verified})))
+            }
+            "configurationDone" => {
+                let ok = send(respond(json!({})))
+                    && send(json!({"type": "request", "command": "runInTerminal",
+                                   "arguments": {"args": ["x"]}}));
+                match breakpoints.first() {
+                    Some(line) => {
+                        ok && send(said("stdout", format!("stopping at {line}\n")))
+                            && send(json!({"type": "event", "event": "stopped",
+                                           "body": {"reason": "breakpoint", "threadId": 1}}))
+                    }
+                    None => ok,
+                }
+            }
+            "threads" => send(respond(json!({"threads": [{"id": 1, "name": "main"}]}))),
+            "stackTrace" | "scopes" | "variables" | "evaluate" => {
+                // Numbers that name things must be whole, as adapters read them.
+                let arguments = &message["arguments"];
+                let named = ["threadId", "frameId", "variablesReference"];
+                let wrong: Vec<&str> = named
+                    .into_iter()
+                    .filter(|name| !arguments[*name].is_null() && !arguments[*name].is_i64())
+                    .collect();
+                if !wrong.is_empty() {
+                    send(said("stderr", format!("not whole: {wrong:?}\n")));
+                }
+                let path = message["arguments"]["expression"]
+                    .as_str()
+                    .unwrap_or_default();
+                let body = match command.as_str() {
+                    "stackTrace" => json!({"stackFrames": [
+                        {"id": 7, "name": "main", "line": 2, "column": 1,
+                         "source": {"path": breakpoints_file.clone()}}]}),
+                    "scopes" => json!({"scopes": [{"name": "Locals", "variablesReference": 9}]}),
+                    "variables" => {
+                        json!({"variables": [{"name": "x", "value": "42", "variablesReference": 0}]})
+                    }
+                    _ => json!({"result": format!("{path} is 42"), "variablesReference": 0}),
+                };
+                send(respond(body))
+            }
+            "echo" => send(respond(message["arguments"].clone())),
+            "hotReload" => {
+                let reason = message["arguments"]["reason"].as_str().unwrap_or("none");
+                send(said("stdout", format!("Reloaded for {reason}\n"))) && send(respond(json!({})))
+            }
+            "disconnect" => {
+                let _ = send(respond(json!({})));
+                let _ = send(json!({"type": "event", "event": "terminated"}));
+                return;
+            }
+            _ => send(json!({"type": "response", "request_seq": message["seq"],
+                             "success": false, "command": command,
+                             "message": "unknown request"})),
+        };
+        if !ok {
+            return;
+        }
+    }
+}
+
+/// An adapter listening on a port, for one connection.
+pub fn listening() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        if let Ok((stream, _)) = listener.accept() {
+            adapter(Box::new(stream));
+        }
+    });
+    port
+}
+
+pub fn server(scheme: String) -> Server {
+    Server::start(Options {
+        spawn: Arc::new(Fake),
+        scheme: Some(scheme),
+        ..Options::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn two_projects_run_adapters_side_by_side_and_scripts_ask_them_anything() {
+    let one = Directory::new();
+    let two = Directory::new();
+    let file = one.file("main.rs", "fn main() {\n    one();\n    two();\n}\n");
+    let (first, second) = (one.0.display(), two.0.display());
+    let port = listening();
+    let scheme = format!(
+        r#"
+(define-command "t-launch" "user" "Launch." "C-c z l"
+  (lambda (cx)
+    (debug-set-breakpoints! cx "{file}" (list (list 3)))
+    (%debug-launch! cx "first" "fake" (list "fake-dap") "{first}" "launch" "{{\"name\": \"one\"}}")))
+(bind-key "C-c z l" "t-launch")
+(define-command "t-connect" "user" "Connect." "C-c z c"
+  (lambda (cx)
+    (%debug-connect! cx "second" "fake" "127.0.0.1" {port} "{second}" "attach" "{{\"name\": \"two\"}}")))
+(bind-key "C-c z c" "t-connect")
+(define-command "t-ask" "user" "Ask." "C-c z a"
+  (lambda (cx)
+    (debug-request! cx (debug-focused cx "{first}") "echo" "{{\"x\": 1}}" "t-told")
+    (debug-request! cx (debug-focused cx "{second}") "nothing" "" "t-told")))
+(bind-key "C-c z a" "t-ask")
+(define-command "t-told" "user" "Told." "C-c z t"
+  (lambda (cx)
+    (define data (command-data cx))
+    (message! cx (string-append "told " (list-ref data 1) " " (list-ref data 2) " " (list-ref data 3)))))
+(define-command "t-count" "user" "Count." "C-c z n"
+  (lambda (cx)
+    (define all (debug-sessions cx))
+    (message! cx (string-append "sessions " (number->string (length all))
+                                (if (null? all) "" (string-append " " (list-ref (car all) 4)))))))
+(bind-key "C-c z n" "t-count")
+(define-command "t-stop" "user" "Stop." "C-c z s"
+  (lambda (cx)
+    (debug-stop! cx (debug-focused cx "{first}"))
+    (debug-stop! cx (debug-focused cx "{second}"))))
+(bind-key "C-c z s" "t-stop")
+(add-hook! "debug-event-hook" "t"
+  (lambda (cx)
+    (message! cx (string-append "event " (list-ref (hook-data cx) 1)))))
+"#
+    );
+    let server = server(scheme);
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+
+    a.run("C-c z l");
+    a.hear("event initialized");
+    a.hear("event stopped");
+    a.run("C-c z c");
+    a.hear("event initialized");
+    a.run("C-c z n");
+    a.hear("sessions 2 stopped");
+
+    // Any request, and the answer comes later to the command named.
+    a.run("C-c z a");
+    a.hear("told echo true {\"x\":1}");
+    a.hear("told nothing false unknown request");
+
+    // Output went to each session's buffer, the adapter's own question was answered,
+    // and the breakpoint was sent before it was configured.
+    a.run("C-x b * d e b u g SPC f i r s t * RET");
+    a.until(|client| client.text().contains("asked and told false"));
+    assert!(a.text().contains("launched \"one\""), "{}", a.text());
+    assert!(a.text().contains("stopping at 3"), "{}", a.text());
+    a.run("C-x b * d e b u g SPC s e c o n d * RET");
+    a.until(|client| client.text().contains("attached \"two\""));
+
+    a.run("C-c z s");
+    a.hear("event ended");
+    a.hear("event ended");
+    a.run("C-c z n");
+    a.hear("sessions 0");
+}
+
+#[test]
+fn a_breakpoint_follows_lines_added_above_it() {
+    let d = Directory::new();
+    let file = d.file("main.rs", "a\nb\nc\n");
+    let scheme = format!(
+        r#"
+(define-command "t-set" "user" "Set." "C-c z b"
+  (lambda (cx) (debug-set-breakpoints! cx "{file}" (list (list 2 "x > 1")))))
+(bind-key "C-c z b" "t-set")
+(define-command "t-where" "user" "Where." "C-c z w"
+  (lambda (cx)
+    (message! cx (string-append "at " (number->string (list-ref (car (debug-breakpoints cx)) 1))))))
+(bind-key "C-c z w" "t-where")
+"#
+    );
+    let server = server(scheme);
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-c z b");
+    a.run("C-c z w");
+    a.hear("at 2");
+    a.run("x RET y RET");
+    a.run("C-c z w");
+    a.hear("at 4");
+    let signs = &a.window().signs;
+    assert!(signs.iter().any(|sign| sign.line == 3), "{signs:?}");
+}
+
+#[test]
+fn saving_a_dart_file_hot_reloads_the_flutter_app_of_its_project() {
+    let d = Directory::new();
+    d.file("pubspec.yaml", "name: app\n");
+    d.file(
+        ".vyne-launch.json",
+        "{\n  // as VS Code writes it\n  \"configurations\": [\n    {\"name\": \"app\", \"type\": \"flutter\", \"request\": \"launch\", \"program\": \"${workspaceFolder}/lib/main.dart\"},\n  ]\n}\n",
+    );
+    let file = d.file("main.dart", "void main() {}\n");
+    // The adapter Vyne declares for Flutter, pointed at the one here.
+    let scheme = r#"(define-debug-adapter! "flutter" (list "fake-dap") (list "dart-mode"))"#;
+    let server = server(scheme.to_owned());
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("M-x d e b u g - s t a r t RET");
+    a.run("a p p RET");
+    a.hear("Starting app");
+    a.run("C-x b * d e b u g SPC a p p * RET");
+    a.until(|client| client.text().contains("launched"));
+    a.run("C-x b m a i n . d a r t RET");
+    a.run("x C-x C-s");
+    // The hook runs while a window shows the file it saved.
+    a.hear("Wrote");
+    a.settle();
+    a.run("C-x b * d e b u g SPC a p p * RET");
+    a.until(|client| client.text().contains("Reloaded for save"));
+}
+
+#[test]
+fn a_stop_shows_its_place_and_expressions_are_evaluated_there() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "[package]\nname = \"app\"\n");
+    let file = d.file("main.rs", "fn main() {\n    let x = 42;\n}\n");
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    // A breakpoint on the second line, then the adapter of the buffer's mode.
+    a.run("C-n C-c d b");
+    a.run("C-x b * s c r a t c h * RET");
+    a.show(&file);
+    a.run("C-c d d");
+    a.run("l l d b : SPC d e f a u l t RET");
+    a.hear("Stopped: breakpoint");
+    // The frame's place is shown, at its line.
+    a.until(|client| client.window().name == "main.rs" && client.window().cursor.line == 1);
+    a.settle();
+    a.run("C-c d : x RET");
+    a.hear("x is 42");
+    a.run("C-c d o");
+    a.run("C-x o");
+    a.until(|client| client.text().contains("launched"));
+    assert!(!a.text().contains("not whole"), "{}", a.text());
+}
+
+#[test]
+fn a_session_outlives_the_client_that_started_it() {
+    let d = Directory::new();
+    let root = d.0.display().to_string();
+    let scheme = format!(
+        r#"
+(define-command "t-launch" "user" "Launch." "C-c z l"
+  (lambda (cx) (%debug-launch! cx "kept" "fake" (list "fake-dap") "{root}" "launch" "{{}}")))
+(bind-key "C-c z l" "t-launch")
+(define-command "t-count" "user" "Count." "C-c z n"
+  (lambda (cx) (message! cx (string-append "sessions " (number->string (length (debug-sessions cx)))))))
+(bind-key "C-c z n" "t-count")
+(define-command "t-stop" "user" "Stop." "C-c z s"
+  (lambda (cx) (debug-stop! cx (debug-focused cx "{root}"))))
+(bind-key "C-c z s" "t-stop")
+(add-hook! "debug-event-hook" "t"
+  (lambda (cx) (message! cx (string-append "event " (list-ref (hook-data cx) 1)))))
+"#
+    );
+    let server = server(scheme);
+    let mut a = TestClient::new(&server);
+    a.run("C-c z l");
+    a.hear("event initialized");
+    drop(a);
+    let mut b = TestClient::new(&server);
+    b.run("C-c z n");
+    b.hear("sessions 1");
+    // Its events now come here.
+    b.run("C-c z s");
+    b.hear("event ended");
+}

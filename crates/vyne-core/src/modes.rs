@@ -34,6 +34,8 @@ pub const TEXT_CHANGED_HOOK: &str = "text-changed-hook";
 /// Run after a session's cursor has moved, or its window has turned to another buffer.
 pub const CURSOR_MOVED_HOOK: &str = "cursor-moved-hook";
 /// Run once a user who was doing something has paused.
+/// Run for what a debug adapter says, other than output, and when a debug session ends.
+pub const DEBUG_EVENT_HOOK: &str = "debug-event-hook";
 pub const IDLE_HOOK: &str = "idle-hook";
 /// Run after a command, with the name of the last one as its data.
 pub const POST_COMMAND_HOOK: &str = "post-command-hook";
@@ -50,7 +52,7 @@ pub(crate) const BESIDE: [&str; 5] = [
 ];
 
 /// The hooks there are besides those of modes ([`mode_hook`] and [`exit_hook`]).
-pub const HOOKS: [&str; 12] = [
+pub const HOOKS: [&str; 13] = [
     TEXT_CHANGED_HOOK,
     CURSOR_MOVED_HOOK,
     POST_COMMAND_HOOK,
@@ -63,6 +65,7 @@ pub const HOOKS: [&str; 12] = [
     FILE_SAVED_HOOK,
     DIRECTORY_CHANGED_HOOK,
     STATUS_HOOK,
+    DEBUG_EVENT_HOOK,
 ];
 
 /// A hook that is to run, with what it is about.

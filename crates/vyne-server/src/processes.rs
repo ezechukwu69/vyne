@@ -116,6 +116,7 @@ impl Processes {
         match job {
             ProcessJob::Start {
                 buffer,
+                label,
                 process,
                 command,
                 directory,
@@ -123,7 +124,7 @@ impl Processes {
             } => {
                 self.closed(buffer);
                 let hear = self.hear.clone();
-                match start(&command, &directory, input, buffer, process, hear) {
+                match start(&command, &directory, input, (buffer, &label), process, hear) {
                     Ok((group, writer)) => {
                         self.running.insert(buffer, group);
                         if let Some(writer) = writer {
@@ -212,7 +213,7 @@ fn start(
     command: &[String],
     directory: &Path,
     reads: bool,
-    buffer: BufferId,
+    (buffer, label): (BufferId, &str),
     process: u64,
     hear: Hear,
 ) -> io::Result<(Group, Option<SyncSender<Vec<u8>>>)> {
@@ -252,6 +253,18 @@ fn start(
         .process_group(0)
         .spawn()?;
     let theirs_to_read = child.stdin.take();
+    // Listed in the process monitor until it has been waited for.
+    vyne_script::monitor::track(vyne_script::monitor::Tracked {
+        pid: child.id(),
+        name: program.clone(),
+        kind: "script process".to_owned(),
+        started_by: format!("a script, writing into {label}"),
+        why: command.join(" "),
+        group: true,
+        stop: vyne_script::monitor::Stop::Allowed(format!(
+            "Its output in {label} stops, and what it was running is left unfinished."
+        )),
+    });
     let group = Group {
         id: Pid::from_child(&child),
         life: Arc::default(),
@@ -327,7 +340,9 @@ fn pass_on(
             break;
         }
     }
+    let pid = child.id();
     let end = wait_for(child, group);
+    vyne_script::monitor::forget(pid);
     say(Event::ProcessEnded {
         buffer,
         process,

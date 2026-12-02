@@ -2853,7 +2853,7 @@
   (set! %evil-waiting waiting)
   (set-buffer-text! cx %evil-filter-buffer %evil-filter-begun)
   (start-process-with-input! cx %evil-filter-buffer command
-                             (or (current-project cx) (buffer-directory cx))
+                             (project-directory cx)
                              "evil-filtered" #f)
   (when input (send-to-process! cx %evil-filter-buffer input #f))
   (end-process-input! cx %evil-filter-buffer))
@@ -3718,7 +3718,7 @@
     [(equal? name "help") (%evil-ex-help cx argument)]
     [(equal? name "make")
      (run-compilation! cx (trim (string-append "make " argument))
-                       (or (current-project cx) (buffer-directory cx)))]
+                       (project-directory cx))]
     [(equal? name "cnext") (run-command! cx "next-error")]
     [(equal? name "cprevious") (run-command! cx "previous-error")]
     [(equal? name "read")
@@ -3768,7 +3768,7 @@
     [(and (equal? word "!") (or range %evil-ex-range))
      (%evil-filter cx (%evil-ex-lines cx range (%evil-here-lines cx)) argument)]
     [(equal? word "!")
-     (run-compilation! cx argument (or (current-project cx) (buffer-directory cx)))]
+     (run-compilation! cx argument (project-directory cx))]
     [(equal? word "&")
      (%evil-ex-substitute cx (%evil-ex-lines cx range (%evil-here-lines cx)) argument #f)]
     [(and (equal? word "") (equal? argument "") (or range %evil-ex-range))

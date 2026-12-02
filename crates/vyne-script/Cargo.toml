@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 # To rename files without ever replacing one.
-rustix = { version = "1.1", features = ["fs"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
 # Patched: see docs/decisions/0001-scheme-runtime.md and scripts/vendor-steel.sh.
 # `sync` lets all Scheme threads share one engine.
 steel-core = { version = "=0.8.3", features = ["sync"] }

@@ -708,6 +708,21 @@ impl Painter<'_> {
                     self.grid = grid;
                     self.images.extend(image);
                 }
+                Paint::Image { path, label } => {
+                    let mut grid = std::mem::replace(&mut self.grid, Grid::new(0, 0));
+                    let faces = |face: &str| {
+                        let faces = [face];
+                        self.style(if face.is_empty() { &[] } else { &faces })
+                    };
+                    let image = canvas::paint_picture(&mut grid, (x, y, w, h), (&path, &label), self.mode, &faces);
+                    self.grid = grid;
+                    self.images.extend(image);
+                }
+                Paint::Browser { url, label } => {
+                    let style = self.style(&["ui-muted"]);
+                    let line = format!("[web page: {label}] {url}");
+                    self.grid.put(x, y, &shortened(&line, w), style, 0, x + w);
+                }
                 Paint::Control { element, text } => {
                     let mut style = self.style(&["ui-button"]);
                     if surface.focus == Some(element) {

@@ -30,7 +30,7 @@
 (%document! "define-component"
             "ui"
             "name render . more"
-            "Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator or canvas. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set."
+            "Declare a component of a name, in the place of one of the same name. The procedure render is given a state and returns a tree of elements made by text, column, row, framed, spacer, separator, canvas or image. It is run when a surface is opened and each time its state is set, in the command that does it, so it should not wait; it may not change anything. The first state is the optional second of the rest, a table made by hash, #f for none; a handler for events is the first of the rest and is kept for the elements that can send them. Surfaces already open from a component of this name are drawn again with the new procedure and keep their state, when their next state is set."
             "(define-component \"clock\"\n  (lambda (state) (text (string-append \"It is \" (hash-ref state 'time))))\n  #f\n  (hash 'time \"noon\"))")
 
 (define (define-component name render . more)
@@ -234,6 +234,24 @@
 
 (define (canvas options . items)
   (%ui-node "canvas" (append (%ui-options options) (list (list "items" items))) (list)))
+
+(%document! "image"
+            "ui"
+            "options"
+            "Make a picture from a file: a PNG, JPEG, GIF, WebP or BMP. Options: 'path the absolute name of the file, 'label the text read out when it takes the keyboard, which it must have, and 'rows how many rows it has, 12 if not given. It is drawn whole, in its own shape, within the room it has. The window draws it; the terminal client sends a PNG to a terminal that speaks the Kitty graphics protocol (VYNE_CANVAS=kitty or text overrides), and otherwise writes a line naming the file with its format and size. A file over 32 MiB or 64 million pixels is not loaded, and the element says so. A client that cannot draw pictures is sent a line of text."
+            "(image (list 'path \"/home/me/logo.png\" 'label \"The logo\" 'rows 8))")
+
+(define (image options)
+  (%ui-node "image" (%ui-options options) (list)))
+
+(%document! "browser"
+            "ui"
+            "options"
+            "Make a web page, for browsing: it is not a way to build interface, which components are for. Options: 'url the address to show, 'label the text read out when it takes the keyboard, which it must have, 'rows how many rows it has (all the room if not given), 'script a piece of JavaScript to run in the page and 'serial a number that says which script it is: it runs once each time the serial changes, not again when the surface is drawn again. The page reports back with events, which only an option that names a command receives, given the surface's name, the element's key, the event and its value by command-data: 'on-message gets what the page sends with window.vyne.postMessage(text) (text under 64 KiB; the page is not trusted, so check it), 'on-navigated the address after each load, 'on-title the page's title when it changes and 'on-link the address of a link that was chosen. Changing 'url from the one last shown makes the page go there. Only the window on macOS shows a page; any other client is sent a line naming the address."
+            "(browser (list 'url \"https://example.com\" 'label \"Example\" 'on-navigated \"note-address\"))")
+
+(define (browser options)
+  (%ui-node "browser" (%ui-options options) (list)))
 
 (%document! "canvas-line"
             "ui"
@@ -652,6 +670,15 @@
             "(ui-event-value event)")
 (define (ui-event-value event) (list-ref event 3))
 
+;; The context of the command that is running the handler, for a handler that fills a
+;; model or runs a command: #f when no handler is running.
+(define %ui-event-cx #f)
+
+(%document! "ui-event-context" "ui" ""
+            "Return the context (cx) of the command that is running the component's handler, for what only a command can do, such as ui-model-set! or prompt!. It is good only while the handler runs: do not keep it."
+            "(ui-model-filter! (ui-event-context) \"*procs*\" \"procs\" \"vyne\")")
+(define (ui-event-context) %ui-event-cx)
+
 (define-command "ui-event" "ui"
   "Give the handler of a component an event of one of its surface's elements: a row activated, a node opened or closed. Vyne runs it for what the user does; it does nothing for a component with no handler."
   "M-x u i - e v e n t RET"
@@ -663,7 +690,10 @@
         (define handler (car (cdr (%ui-component called))))
         (when handler
           (define state (ui-state (car data)))
-          (ui-set-state! cx (car data) (handler state data)))))))
+          (set! %ui-event-cx cx)
+          (define made (handler state data))
+          (set! %ui-event-cx #f)
+          (ui-set-state! cx (car data) made))))))
 
 ;; Closes every surface a package made, before its unload hook runs. Rust asks for it
 ;; (loading.rs) so that a package that is turned off leaves no element behind.

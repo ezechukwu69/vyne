@@ -1,0 +1,4 @@
+name search
+api 1
+load search.scm
+description Search a whole project as you type, and edit the matches in one buffer.

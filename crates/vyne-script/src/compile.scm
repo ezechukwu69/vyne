@@ -9,9 +9,7 @@
   "Show this buffer as the output of a command, with its errors to go to."
   (list "*compilation*"))
 
-;; What ran in each compilation's buffer: the command line shown, the directory, the
-;; program's words if no shell read them or else #f, and whether it reads input.
-(define %compilations (hash))
+;; %compilations, what ran in each compilation's buffer, is in prelude.scm.
 ;; The buffer of the compilation run last.
 (define %compile-last %compile-buffer)
 ;; For each compilation, the line of its output whose place was gone to last.
@@ -91,6 +89,13 @@
 
 (set! %lens-program %compile-program!)
 
+;; What the projects' commands use.
+(set! %project-last-command
+      (lambda ()
+        (define last (%compiled-in %compile-last))
+        (and last (car last))))
+(set! %project-run! run-compilation!)
+
 ;; Runs what a compilation is to run, as %compilations keeps it, into a buffer.
 (define (%compile! cx name ran)
   (define shown (car ran))
@@ -146,7 +151,7 @@
        ;; The output has no directory of its own: from it, its compilation's is meant.
        (let ([directory (if (%compilation? (buffer-name cx))
                             (cadr here)
-                            (or (current-project cx) (buffer-directory cx)))])
+                            (project-directory cx))])
          (%compile! cx (%compile-free cx) (list answer directory #f %compile-with-input)))])))
 (bind-key "C-x p c" "compile")
 

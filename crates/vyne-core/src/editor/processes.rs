@@ -26,6 +26,8 @@ pub enum ProcessJob {
     /// end an [`crate::Event::ProcessEnded`].
     Start {
         buffer: BufferId,
+        /// The name of the buffer, which says what started it.
+        label: String,
         process: u64,
         command: Vec<String>,
         directory: PathBuf,
@@ -178,6 +180,7 @@ impl Editor {
         }
         effects.push(Effect::Process(ProcessJob::Start {
             buffer,
+            label: program.buffer.clone(),
             process,
             command: program.command,
             directory: program.directory,
@@ -314,7 +317,12 @@ impl Editor {
     }
 
     /// Adds output to a buffer, over the line unfinished if it says so.
-    fn write_output(&mut self, buffer: BufferId, printed: Printed, effects: &mut Vec<Effect>) {
+    pub(super) fn write_output(
+        &mut self,
+        buffer: BufferId,
+        printed: Printed,
+        effects: &mut Vec<Effect>,
+    ) {
         let Some(open) = self.buffers.get_mut(&buffer) else {
             return;
         };

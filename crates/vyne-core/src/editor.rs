@@ -45,6 +45,7 @@ use crate::modes::{
     BEFORE_SAVE_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, DueHook, FILE_OPENED_HOOK,
     FILE_SAVED_HOOK, INPUT_MODES, ModeChange, Modes, SESSION_STARTED_HOOK, exit_hook, mode_hook,
 };
+use crate::project_search::{ProjectJob, ProjectReport};
 use crate::prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, Listing, MATCHING_SETTING,
     MINIBUFFER, Marks, MatchStyle, Prompt, PromptRequest, Source, Usual,
@@ -52,7 +53,6 @@ use crate::prompt::{
 use crate::script::{
     Action, Binding, Definition, KeyLog, Menu, Offered, Previous, ScriptCall, ScriptOutcome, Ticket,
 };
-use crate::project_search::{ProjectJob, ProjectReport};
 use crate::search::{SEARCH_KEYS, Search, SearchJob, SearchOp, SearchReport};
 use crate::selection::{Selection, SelectionRange};
 use crate::status::{Segment, SegmentChange};
@@ -67,6 +67,8 @@ mod beside;
 mod buffers;
 mod clipboard;
 mod completion;
+mod debug;
+pub use debug::{Breakpoint, DebugAction, DebugHeard, DebugJob, DebugSession, DebugView, Reach};
 mod display;
 mod folds;
 mod found;
@@ -168,6 +170,11 @@ const RUN_LENS: &str = "run-code-lens";
 /// Something that happened.
 #[derive(Clone, Debug)]
 pub enum Event {
+    /// What a debug adapter said, or what became of it.
+    Debug {
+        debug: u64,
+        heard: DebugHeard,
+    },
     /// A new session for the person `user`, whose number is theirs for good.
     SessionStarted {
         session: SessionId,
@@ -470,7 +477,10 @@ pub enum Event {
     /// Time to look at the timers of surfaces that are shown.
     SurfaceTick,
     /// A session clicked a status, tab or workspace item that has an action.
-    StatusItem { session: SessionId, name: String },
+    StatusItem {
+        session: SessionId,
+        name: String,
+    },
     /// A session used an element of a surface its window shows: a click on a row, say.
     Ui {
         session: SessionId,
@@ -603,7 +613,10 @@ pub enum Event {
         text: String,
     },
     /// What the work of an [`Effect::ProjectSearch`] came to so far.
-    ProjectSearched { id: u64, report: ProjectReport },
+    ProjectSearched {
+        id: u64,
+        report: ProjectReport,
+    },
     /// What the work of an [`Effect::Search`] came to.
     Searched {
         session: SessionId,
@@ -646,6 +659,8 @@ pub enum Event {
 pub enum Effect {
     /// Run, signal or end a program whose output goes into a buffer.
     Process(ProcessJob),
+    /// Reach, ask or end a debug adapter.
+    Debug(DebugJob),
     /// Run, type to, resize or end a program on a pseudoterminal.
     Terminal(TerminalJob),
     /// Read and decode a file, then send [`Event::FileRead`].
@@ -1775,6 +1790,8 @@ pub struct Editor {
     questions: BTreeMap<RequestId, questions::Question>,
     /// The programs whose output goes into buffers, by the buffer of each.
     processes: BTreeMap<BufferId, processes::Running>,
+    /// The debug sessions and breakpoints.
+    debugger: debug::Debugger,
     next_process: u64,
     /// Changes servers ask for that wait for files.
     rewrites: Vec<rewrite::Rewrite>,
@@ -1856,6 +1873,7 @@ impl Editor {
             languages: Languages::default(),
             questions: BTreeMap::new(),
             processes: BTreeMap::new(),
+            debugger: debug::Debugger::default(),
             next_process: 0,
             rewrites: Vec::new(),
             projects: BTreeMap::new(),
@@ -2077,6 +2095,7 @@ impl Editor {
         let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
         for session in sessions {
             self.settle_watches(session);
+            self.settle_debug(session, &mut effects);
             self.settle_hooks(session, &mut effects);
             self.settle_tasks(session, &mut effects);
             self.settle_questions(session, &mut effects);
@@ -2093,6 +2112,7 @@ impl Editor {
         self.settle_git(&mut effects);
         self.settle_documents(&mut effects);
         self.hold_writes(&mut effects);
+        self.follow_breakpoints(&effects);
         effects
     }
 
@@ -2202,6 +2222,7 @@ impl Editor {
                 }
             }
             Event::SessionEnded { session } => self.end(session, effects),
+            Event::Debug { debug, heard } => self.debug_heard(debug, heard, effects),
             Event::Key { session, key } => {
                 // What is shown beside the cursor goes with the next key, and C-g
                 // does no more than that.
@@ -2406,7 +2427,11 @@ impl Editor {
                 element,
                 event,
                 key,
-            } => self.input(session, Input::Ui(window, surface, element, event, key), effects),
+            } => self.input(
+                session,
+                Input::Ui(window, surface, element, event, key),
+                effects,
+            ),
             Event::Diagnostics {
                 buffer,
                 server,
@@ -3437,6 +3462,7 @@ impl Editor {
         let mut surfaces = Vec::new();
         let mut watches = Vec::new();
         let (mut programs, mut signals) = (Vec::new(), Vec::new());
+        let mut debugging = Vec::new();
         let mut writes = Vec::new();
         let mut menu = None;
         let mut windows = Vec::new();
@@ -3618,6 +3644,10 @@ impl Editor {
                         data,
                     };
                     effects.push(Effect::Document(Box::new(job)));
+                    continue;
+                }
+                Action::Debug(action) => {
+                    debugging.push(action);
                     continue;
                 }
                 Action::RestartServers => {
@@ -3876,6 +3906,7 @@ impl Editor {
                 | Action::Tab(_)
                 | Action::Workspace(_)
                 | Action::RestartServers
+                | Action::Debug(_)
                 | Action::FilesChanged(_)
                 | Action::Project(_)
                 | Action::FilesChanging { .. }
@@ -4025,6 +4056,11 @@ impl Editor {
         }
         for program in programs {
             if let Err(text) = self.start_process(session, program, effects) {
+                effects.push(Effect::Message { session, text });
+            }
+        }
+        for action in debugging {
+            if let Err(text) = self.debug_action(session, action, effects) {
                 effects.push(Effect::Message { session, text });
             }
         }
@@ -5496,6 +5532,7 @@ impl Editor {
                     markers,
                     git: self.git_file(buffer_id),
                     comparison: self.git_comparison(buffer_id, false),
+                    debug: self.debug_view(),
                 })));
                 return;
             }
@@ -5586,6 +5623,9 @@ impl Editor {
             self.forget_waiting(session);
             self.display_opened(session, id, effects);
             return;
+        }
+        if surfaces::is_picture(&path) {
+            return self.open_picture(session, &path, effects);
         }
         // Only the latest file a session asked for takes over its window.
         self.forget_waiting(session);
@@ -5809,6 +5849,9 @@ impl Editor {
                 format!("cannot write {}: {error}", path.display())
             }
         };
+        if written && !moved {
+            self.debug_saved(&path, effects);
+        }
         if written && !moved && self.languages.is_document(write.buffer) {
             let job = DocumentJob::Saved {
                 buffer: write.buffer,

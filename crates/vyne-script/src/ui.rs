@@ -62,7 +62,7 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
             vyne_core::ui::MAX_DEPTH
         ));
     }
-    let bad = || "an element is made by text, column, row, framed, spacer, separator or canvas".to_owned();
+    let bad = || "an element is made by text, column, row, framed, spacer, separator, canvas or image".to_owned();
     let SteelVal::ListV(parts) = value else {
         return Err(bad());
     };

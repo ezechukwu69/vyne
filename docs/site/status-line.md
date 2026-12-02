@@ -155,6 +155,24 @@ bar](workspaces.md) at the top.
 (set-face! 'workspace-current 'foreground "#ffd166")
 ```
 
+## In the terminal
+
+The [terminal client](terminal.md) draws the same three lines from the same segments:
+
+- **Status line.** One row under each window, in the faces `status-line` and
+  `status-line-inactive` (the theme's surface colour if they set none). Segments are
+  cut at the row's end by priority, as in the window.
+- **Tab line.** Two rows: the tabs, then a rule. A tab shows its label, then `×` to close it
+  (`●` instead when modified). The active tab is in `tab-current`, or
+  reversed if the theme sets no background for it; a preview tab is in italics. `‹` and `›`
+  stand for tabs scrolled out of sight. Clicking a tab, `×`, `‹` or `›` does what it does
+  in the window.
+- **Workspace bar.** A row at the top once there are two workspaces or a segment of
+  your own, with the label from `workspace-label`. Clicking a workspace switches to it.
+- The labels are not drawn as rounded outlines, and the colours are reduced to the
+  terminal's depth.
+- Hiding the lines (`status-line`, `tab-line`, `workspace-line`) works as in the window.
+
 ## Limits
 
 - The editing state is not coloured by which state it is.

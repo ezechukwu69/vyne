@@ -824,7 +824,9 @@ terminal client, and a bad configuration can leave the editor unusable.
 - [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
       features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
       scaling at runtime, listing installed fonts (all done in the window but a font
-      family and size for each face; a face can have [a weight](docs/site/themes.md#weights),
+      family and size for each face, which waits for the owner: a size other than the
+      editor's breaks the grid of cells that columns, cursors and wrapping count in, and
+      a family needs the wire's `Face` to carry it, which every client reads; a face can have [a weight](docs/site/themes.md#weights),
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
@@ -918,7 +920,8 @@ terminal client, and a bad configuration can leave the editor unusable.
       windows, and the width and colour of
       dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
       which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts)
+      or the message area, which changes how many lines the server counts, and so is
+      left to its own change to the protocol)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its
@@ -938,8 +941,10 @@ terminal client, and a bad configuration can leave the editor unusable.
       init file is reported, and `VYNE_NO_INIT` skips it; the window names a font or a
       theme there is none of, and draws with another, as checked on 2026-11-29 in a
       drawn image)
-- [ ] A documented terminal behaviour for each setting (a terminal chooses its own
-      font)
+- [x] A documented terminal behaviour for each setting (a terminal chooses its own
+      font) (done 2026-12-01: [every setting](docs/site/terminal.md#settings) is used,
+      ignored or not drawn there; read from what the terminal client draws, not tried in
+      each terminal)
 - [x] The margin beside the text, with its marks and line numbers, as wide as a setting
       says, and wider where what is set would not fit them (asked for by the owner on
       2026-11-30) (done 2026-11-30: the setting margin-width; seen in a window at 0,
@@ -1026,14 +1031,22 @@ project-local configuration can run untrusted code.
       ignore files, indexed on workers
       (done 2026-11-29: `C-x p f`, `C-x p d` and `C-x p b`; git's global excludes are
       not read)
-- [ ] Project commands: open the root in the directory editor, shell, run command,
+- [x] Project commands: open the root in the directory editor, shell, run command,
       compile (M7), search and replace (M17), version control status (M9), kill all
       project buffers
-      (started 2026-11-29: listing the root (`C-x p D`) and killing the project's
-      buffers (`C-x p k`); the rest waits on M7, M17 and M9)
-- [ ] One project API used by language servers, formatters, debugging and the status line
-      (started 2026-11-29: `project-root`, `current-project` and `project-buffers` are
-      there; none of those to use them is yet)
+      (done 2026-12-01: `C-x p D`, `C-x p k`, `C-x p !` (run command), `C-x p c`
+      (compile) and the same in `C-x p p`; shell (`C-x p s`), search (`C-x p g`) and
+      version control status (`C-x p v`) list the root and run the first command of the
+      names M22, M17's package and M9 will give, and say so until there is one; see
+      [the user page](docs/site/projects.md#what-waits))
+- [x] One project API used by language servers, formatters, debugging and the status line
+      (done 2026-12-01: `vyne_core::project` finds roots for projects and for language
+      servers; `project-directory` for programs that run in a project, `open-projects`,
+      `project-data` kept between runs and `project-state` held while running, each
+      per project and cleared by `forget-project!`; the status line, workspaces,
+      compilation, Evil and language servers use it; formatters run in the language
+      servers; [the API](docs/features/projects.md#the-project-api) is what M16's debug
+      configurations are to use)
 - [x] Project-local settings, with a trust prompt before running anything from them
       (done 2026-11-29: `.vyne-settings` is read as data, nothing in it is run, and it
       applies only once agreed to; decision 0020)
@@ -1106,10 +1119,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),
       checked by tests and drawn images; they cannot be clicked, which waits for M20)
-- [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
-      terminal behaviour
-      (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
-      M13)
+- [x] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
+      terminal behaviour (done 2026-12-01: the commands and the Emacs keys earlier; the
+      terminal's lines are [described](docs/site/status-line.md#in-the-terminal) and
+      tested against a server, not seen in a real terminal)
 
 **Done when:** switching workspaces restores layout and buffers in both clients (the
 terminal client from M13); workspaces survive a restart; a slow segment does not delay
@@ -1135,8 +1148,9 @@ and versions vary.
       link one to files by a regular expression over their names, for some of a mode's
       files or whatever their mode (asked for by the owner on 2026-11-29). The same two
       ways of linking serve language servers (M5) and debug adapters (M16) (started:
-      both ways link grammars; not yet: language servers and debug adapters, with
-      their milestones)
+      both ways link grammars and language servers (M5, done 2026-12-01: see
+      [language servers](docs/site/language-servers.md)); not yet: debug adapters,
+      which wait for M16, where the same item is open)
 - [x] Imenu: list the code symbols of the buffer (functions, types, headings and so
       on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
       preview while moving through entries, and jump on selection; symbol queries per
@@ -1608,11 +1622,11 @@ Magit-like interface ([M9](#m9--git-and-jj)) waits for the packages.
 **Risk:** comparing a large file on every change can delay typing, and running Git in a
 repository nobody trusts can run what its configuration names.
 
-- [ ] Change indicators beside the line numbers for lines added, changed and removed since
+- [x] Change indicators beside the line numbers for lines added, changed and removed since
       the last commit, kept up to date as the buffer is edited, in the GUI and (from M13)
       the terminal, in theme faces (started 2026-11-30: [the marks](docs/site/git.md) in
       the GUI, also seen after a commit made outside the editor; the terminal draws
-      them beside the numbers since 2026-12-01, not seen in a real terminal)
+      them beside the numbers since 2026-12-01, checked since 2026-12-01 by a terminal test against a server and a real repository; not seen in a real terminal)
 - [x] The branch, and whether the file has changes, in the status line (a segment of M18's
       once that exists) (done 2026-11-30: [the `git` segment](docs/site/git.md), with
       counts of lines added, changed and removed)
@@ -1676,8 +1690,15 @@ package can be disabled from a safe start mode.
 another approach ([decision 0005](docs/decisions/0005-embedded-browser.md)). The editor
 must also keep the keys it needs while the web view has focus.
 
-- [ ] Image viewing (lower risk, ship first; can be pulled forward)
-- [ ] Embedded browser
+- [x] Image viewing (lower risk, ship first; can be pulled forward). Done 2026-12-01:
+      [pictures](docs/site/images.md). Files with a picture extension open as a read-only
+      surface of one `image` element; the window draws it with GPUI, a terminal with the
+      Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Not seen in
+      a real window or terminal
+- [ ] Embedded browser (started 2026-12-02: the `browser` element, its address, the
+      fallback line and `(browser options)` exist, and `wry` 0.58.2 is approved and added
+      for macOS; the window does not yet show a page: waits for the owner's answer on one
+      `unsafe` call, see below)
 - [ ] Two-way communication between the browser and Scheme: Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
@@ -1714,9 +1735,10 @@ bindings and rich views will not work everywhere.
 - [x] Color depth detection and theme fallbacks (done 2026-12-01: 24-bit, nearest of 256,
       nearest of xterm's 16, `NO_COLOR`; `--colours` and `--appearance` override. Themes'
       own ANSI-16 palettes are not used yet: the nearest of xterm's defaults is)
-- [ ] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
-      2026-12-01: they are text with faces; images and the browser wait for M12's
-      element kinds, since the server sends nothing a terminal must say it cannot draw)
+- [x] Text rendering or clear fallbacks for diffs, images and the browser (diffs done
+      2026-12-01: they are text with faces; images done 2026-12-01: Kitty where spoken,
+      else lines with the name, format and size; the browser done 2026-12-02: a client
+      that does not declare `browser` is sent `[web page: label] address` as text)
 - [x] Documented key alternatives where a terminal cannot report a binding (done
       2026-12-01: [the table](docs/site/terminal.md#keys))
 - [x] Emacs and Evil keybindings both work in the terminal UI (asked for by the owner on
@@ -1778,9 +1800,11 @@ after the search, are open with unsaved edits, or a replacement touches many of 
       are respected; unsaved buffer contents are searched (include and exclude patterns
       are written as in a `.gitignore`; lines are matched one at a time, so a pattern
       cannot span lines)
-- [ ] Multibuffer drawing: stretches of several files' text in one buffer, under headers
-      that cannot be edited, highlighted, with each line's file and place known (waits
-      for M13: both clients draw it)
+- [x] Multibuffer drawing: stretches of several files' text in one buffer, under headers
+      that cannot be edited, highlighted, with each line's file and place known (buffer
+      text with font-lock and decorations, so both clients draw it unchanged; the package
+      knows each line's file and place, and edit mode refuses changes to headers and
+      numbers when applied, rather than blocking typing on them)
 - [x] The lines that open the functions, types and blocks around a line, from its
       tree-sitter tree (M4) (given to each match by the `context` option)
 - [x] Changing lines in many files as versioned transactions with one undo, which skips
@@ -1789,13 +1813,17 @@ after the search, are open with unsaved edits, or a replacement touches many of 
 
 #### The package, loaded by default
 
-- [ ] Live search in the command menu (M2): results update as you type, run on
-      workers and are cancelled when the input changes (waits for M13: the menu is
-      drawn by both clients; the primitives are built)
-- [ ] Preview of the selected match, jump to it, next and previous match (waits for M13)
-- [ ] Export the results to a persistent results buffer that can be refreshed (waits
-      for M13, which draws it)
-- [ ] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
+- [x] Live search in the command menu (M2): results update as you type, run on
+      workers and are cancelled when the input changes (`C-x p g`: a prompt source on a
+      task thread over `%project-grep`, at most 200 matches or 0.4 s; a search in flight
+      is not interrupted, its answer is replaced when the input changes; the prompt
+      does not search unsaved buffers, the results buffer does)
+- [x] Preview of the selected match, jump to it, next and previous match (`C-o` shows it
+      in another window with the prompt open, `RET` jumps, `C-n`/`C-p` choose; the
+      preview does not follow the selection by itself)
+- [x] Export the results to a persistent results buffer that can be refreshed (`C-c e` in
+      the prompt; `g` refreshes)
+- [x] The results buffer is drawn as a multibuffer, as in Zed: each file's matches are
       stretches of its text under a header with the file's name, shown with their
       tree-sitter context (M4) and edited right there (asked for by the owner on
       2026-11-29, for the `consult-grep` results and their edit mode). Proposed: the
@@ -1803,16 +1831,18 @@ after the search, are open with unsaved edits, or a replacement touches many of 
       with a few lines either side, and only those few where a file has no grammar;
       stretches are syntax highlighted, can be widened, and are joined when they
       meet; headers cannot be edited and lead to their files; a terminal draws headers
-      as lines of text
-- [ ] Edit mode for that buffer: edit matched lines directly, including with multiple
+      as lines of text (done except syntax highlighting inside stretches, which needs a
+      grammar per stretch; the lines that open blocks are shown and `w` widens)
+- [x] Edit mode for that buffer: edit matched lines directly, including with multiple
       selections; show pending changes
-- [ ] Search and replace across the results, confirming each, by file or all at once
-      (done: the engine, which plans a replacement for any matches a script picks,
-      one by one, by file or all; the package's commands wait for M13)
-- [ ] Preview, then apply or discard; apply as versioned transactions with one undo
+- [x] Search and replace across the results, confirming each, by file or all at once
+      (`r`: all, this file, this match, or one by one with yes, no, all the rest, stop)
+- [x] Preview, then apply or discard; apply as versioned transactions with one undo
       for the whole operation; report and skip lines that changed since the search
-      (done: the engine; the preview is the package's, which waits for M13)
-- [ ] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour
+      (the preview is `*search changes*` with a yes or no question; `u` undoes)
+- [x] Emacs keybindings (Evil and Helix come with M6), and terminal behaviour (the
+      buffer is text, so a terminal draws it as it is; tested against a real server, not
+      seen in a real terminal or window)
 
 Whether to call the `rg` program or use its libraries was decided on 2026-12-01:
 neither. Searching uses the `regex` crate that searching a buffer already uses, and the
@@ -1846,7 +1876,7 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [ ] Text decorations: highlights, gutter marks, inline and end-of-line text, clickable
       lines above code, hover content (built except hover content, clicks on rows above
       code, and moving with edits)
-- [ ] Images through the support from M12, once it exists; no free drawing
+- [x] Images through the support from M12; no free drawing (done 2026-12-01: the `image` element, `(image options)`, drawn by both clients)
 - [x] Primitives (text, boxes, spacing, input) and layouts (rows, columns, stacks,
       grids, scrolling and splits) from Scheme, from which components are composed, those
       Vyne comes with among them as examples (asked for by the owner on 2026-11-29)
@@ -1966,7 +1996,7 @@ and after the move.
 **Goal:** a view in the style of `btop`, built with the UI framework once that is
 complete (M20), that tracks every process Vyne starts and how much memory, CPU and GPU
 each uses, and from which certain processes can be stopped. Asked for by the owner on
-2026-12-01. Not started: it waits for M20.
+2026-12-01. Built on M20 (2026-12-01); GPU per process is not readable (macOS needs root), the view says so.
 
 **Risk:** stopping a process the interface depends on takes away what it does. Per-process
 GPU use may not be readable without privileges, and what can be read differs between
@@ -1978,18 +2008,22 @@ process's number can be given to another by the time it is stopped.
       language servers, compilations and other processes (M7), Git, package fetches (M8),
       and agents (M10) and terminals (M22) once they exist; the server and its clients
       are listed too, and what any of them starts is shown under it
-- [ ] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
+      (built 2026-12-01: server, language servers, script processes, Git and package
+      fetches, and what each started; **not yet listed:** clients (the server has no
+      process number for them) and grammar builds (`vyne-grammar-loader` has no core
+      dependency); agents (M10) and terminals (M22) register through `monitor::track`)
+- [x] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
       figure that cannot be read says so rather than showing none used
-- [ ] The view, in the style of `btop`: totals with a short history, and a table that
+- [x] The view, in the style of `btop`: totals with a short history, and a table that
       can be sorted and filtered, drawn only through the framework, worked by keyboard
       and mouse, with terminal behaviour (M13)
-- [ ] Stop a chosen process, asking first, and forcibly only if it does not end; which
+- [x] Stop a chosen process, asking first, and forcibly only if it does not end; which
       kinds can be stopped is decided for each, and nothing Vyne did not start can be
-- [ ] Tell the user that stopping some services might affect the user interface: a note
+- [x] Tell the user that stopping some services might affect the user interface: a note
       in the view, and before such a process is stopped, what will be affected, such as
       completion and diagnostics going with a language server (asked for by the owner on
       2026-12-01)
-- [ ] Scheme functions, user documentation and a function reference
+- [x] Scheme functions, user documentation and a function reference
 
 **Done when:** every process Vyne has started is listed with its figures, or with why one
 cannot be read; one can be stopped from the view; nothing the interface depends on is
@@ -2255,19 +2289,57 @@ a network; a slow or unreachable forge never delays typing.
 **Risk:** adapters differ in behaviour, the interface is large, breakpoints must
 follow edits, and launching a program runs code.
 
-- [ ] Debug Adapter Protocol client with adapter supervision
-- [ ] Default adapter configs for common languages, extendable in Scheme, and
-      per-project launch configurations
-- [ ] Adapters connected to major modes, with the optional link by a file name regular
-      expression that grammars have (M4) (asked for by the owner on 2026-11-29)
+- [x] Debug Adapter Protocol client with adapter supervision (done 2026-12-01: Rust frames,
+      numbers and matches requests, starts adapters in a process group of their own and
+      ends the group with them, and ends one that stops reading; none is restarted by
+      itself)
+- [x] Default adapter configs for common languages, extendable in Scheme, and
+      per-project launch configurations (done 2026-12-01: lldb, debugpy, Dart and Flutter
+      declared; `.vyne-launch.json` and `.vscode/launch.json` read,
+      [Debugging](docs/site/debugging.md#starting))
+- [x] Adapters connected to major modes, with the optional link by a file name regular
+      expression that grammars have (M4) (asked for by the owner on 2026-11-29) (done
+      2026-12-01: [Debugging](docs/site/debugging.md))
 - [ ] Launch, attach, restart and stop, optionally building first through
-      compilation mode
-- [ ] Line, conditional, log and exception breakpoints that follow edits and are
-      saved with the project
-- [ ] Continue, pause, step over, into and out
-- [ ] Threads, call stack, variables, watches, debug console and program output
-- [ ] Debug sessions live in the server and survive a client reconnecting
-- [ ] Emacs keybindings (Evil and Helix come with M6), and defined terminal behaviour
+      compilation mode (launch, attach, restart and stop done 2026-12-01; building first
+      is still by hand)
+- [x] Line, conditional, log and exception breakpoints that follow edits and are
+      saved with the project (done 2026-12-01: kept per project with `project-data` of
+      [the project API](docs/features/projects.md#the-project-api) (M19), sent again on save;
+      debugging has no project helpers of its own)
+- [x] Continue, pause, step over, into and out (done 2026-12-01:
+      [Debugging](docs/site/debugging.md))
+- [ ] Threads, call stack, variables, watches, debug console and program output (call
+      stack, variables, watches, evaluating and output done 2026-12-01 in the
+      [panel](docs/site/debugging.md#stepping-and-breakpoints); a list of threads to
+      choose from and a console buffer to type into remain)
+- [x] Debug sessions live in the server and survive a client reconnecting (done
+      2026-12-01: kept in the core by project; events go to another session once their
+      own has left)
+- [x] Emacs keybindings (Evil and Helix come with M6), and defined terminal behaviour
+      (done 2026-12-01: under `C-c d`, as Vyne has no function keys yet; the panel is M20's,
+      drawn in cells in a terminal)
+- [x] Several adapters at once in one project, such as a Flutter app and its Dart or Rust
+      backend, each with its own threads, stack, breakpoint state and output; the user
+      switches the focused session, and commands act on it unless told which (asked for
+      by the owner on 2026-12-01) (done 2026-12-01: [Debugging](docs/site/debugging.md))
+- [x] Launch and attach configurations kept per project, and running sessions belonging
+      to a project, so that two projects each run their own adapters (asked for by the
+      owner on 2026-12-01) (done 2026-12-01: [Debugging](docs/site/debugging.md))
+- [x] Scheme hooks send any request to a running adapter, custom ones included, and get
+      the answer later, whether the adapter was launched or reached over TCP; shipped
+      and documented example: Flutter hot reload on saving a Dart file (asked for by the
+      owner on 2026-12-01) (done 2026-12-01:
+      [Flutter: hot reload on save](docs/site/debugging.md#flutter-hot-reload-on-save))
+- [x] New debug adapters registered from Scheme, with a guide to doing so (asked for by
+      the owner on 2026-12-01) (done 2026-12-01:
+      [Your own adapters](docs/site/debugging.md#your-own-adapters))
+- [x] Guides to adding a language: its major mode, its tree-sitter grammar and its
+      language server (asked for by the owner on 2026-12-01) (done 2026-12-01:
+      [Adding a language](docs/site/adding-a-language.md))
+
+Design: [docs/m16-debugging-plan.md](docs/m16-debugging-plan.md). Built ahead of the rest
+of M26, at the owner's request on 2026-12-01.
 
 **Done when:** a Rust program and one in another language can be debugged from
 launch to exit; a hung adapter does not affect editing; reconnecting a client

@@ -818,6 +818,34 @@ Example:
 (hash-keys->list %completion-sources)
 ```
 
+## `%debug-connect!`
+
+```scheme
+(%debug-connect! cx name adapter host port project request arguments)
+```
+
+As %debug-launch!, but connect to an adapter already listening on a host and port over TCP.
+
+Example:
+
+```scheme
+(lambda (cx) (%debug-connect! cx "app" "dart" "127.0.0.1" 4711 "/tmp" "attach" "{}"))
+```
+
+## `%debug-launch!`
+
+```scheme
+(%debug-launch! cx name adapter command project request arguments)
+```
+
+After the command ends, run a debug adapter's command in the project's directory, talk to it on its standard input and output, and send it request, "launch" or "attach", with these arguments in JSON. Return the new session's number. Use debug-start!, which finds the adapter by name.
+
+Example:
+
+```scheme
+(lambda (cx) (%debug-launch! cx "app" "lldb" (list "lldb-dap") "/tmp" "launch" "{}"))
+```
+
 ## `%declare-command!`
 
 ```scheme
@@ -2251,6 +2279,20 @@ Example:
 (hash-keys->list %lock-procedures)
 ```
 
+## `%loose-json`
+
+```scheme
+(%loose-json path)
+```
+
+Return the text of the file at a path with comments and commas before a closing bracket taken out, as VS Code's launch.json allows them, or #f if it cannot be read.
+
+Example:
+
+```scheme
+(%loose-json "/nowhere/launch.json")
+```
+
 ## `%make-entry`
 
 ```scheme
@@ -2993,6 +3035,76 @@ Example:
 (%project-check-settings! cx "/nowhere" #f)
 ```
 
+## `%project-data`
+
+```scheme
+(%project-data directory root name)
+```
+
+Return the text kept for a project under a name in the state directory, or #f.
+
+Example:
+
+```scheme
+(%project-data "/tmp" "/p" "a")
+```
+
+## `%project-data-drop!`
+
+```scheme
+(%project-data-drop! directory root)
+```
+
+Take away everything kept for a project.
+
+Example:
+
+```scheme
+(%project-data-drop! "/tmp" "/p")
+```
+
+## `%project-data-keys`
+
+```scheme
+(%project-data-keys directory root)
+```
+
+Return the names kept for a project in the state directory.
+
+Example:
+
+```scheme
+(%project-data-keys "/tmp" "/p")
+```
+
+## `%project-data-remove!`
+
+```scheme
+(%project-data-remove! directory root name)
+```
+
+Take away what is kept for a project under a name.
+
+Example:
+
+```scheme
+(%project-data-remove! "/tmp" "/p" "a")
+```
+
+## `%project-data-set!`
+
+```scheme
+(%project-data-set! directory root name text)
+```
+
+Keep text for a project under a name in the state directory.
+
+Example:
+
+```scheme
+(%project-data-set! "/tmp" "/p" "a" "b")
+```
+
 ## `%project-entry`
 
 ```scheme
@@ -3019,6 +3131,34 @@ Example:
 
 ```scheme
 (lambda () (%project-file-opened cx))
+```
+
+## `%project-grep`
+
+```scheme
+(%project-grep root text options limit)
+```
+
+Search the files of the project at a root for a text at once, as project-search! does, for up to limit matches or what is found in 400 milliseconds, and return them as lists of strings: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, and the line. Open buffers are not searched. For a prompt's source, which has no command to ask beside.
+
+Example:
+
+```scheme
+(lambda () (%project-grep "/home/ada/work" "TODO" (list) 50))
+```
+
+## `%project-key`
+
+```scheme
+(%project-key root)
+```
+
+Return a root as the key of what is kept for the project: without a / at its end.
+
+Example:
+
+```scheme
+(%project-key "/p/")
 ```
 
 ## `%project-kill`

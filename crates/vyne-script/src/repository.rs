@@ -84,12 +84,14 @@ fn run_while(
     patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
+    let said: Vec<String> = command.get_args().map(|argument| argument.to_string_lossy().into_owned()).collect();
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot run Git: {error}"))?;
+    let _listed = crate::monitor::list_git(child.id(), &said);
     let output = child.stdout.take().ok_or("Git has no output")?;
     let mut errors = child.stderr.take().ok_or("Git has no output")?;
     // Read as it comes, or Git would wait for room. Past the limit the pipe is

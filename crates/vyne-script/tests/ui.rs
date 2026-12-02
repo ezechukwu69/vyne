@@ -315,3 +315,22 @@ fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_las
     s.press(A, "TAB");
     assert!(!s.waiting(A));
 }
+
+#[test]
+fn the_process_monitor_opens_and_lists_what_vyne_started() {
+    let mut s = Server::new();
+    vyne_script::monitor::track(vyne_script::monitor::Tracked {
+        pid: std::process::id(),
+        name: "test".into(),
+        kind: "server".into(),
+        started_by: "a test".into(),
+        why: "being listed".into(),
+        group: false,
+        stop: vyne_script::monitor::Stop::Never("it is the test".into()),
+    });
+    s.command("open-monitor", "C-c 9", r#"(run-command! cx "process-monitor")"#);
+    s.run("C-c 9");
+    let surface = s.editor.surfaces().by_name("*processes*").expect("it is open");
+    assert_eq!(surface.tree.kind, "column");
+    vyne_script::monitor::forget(std::process::id());
+}

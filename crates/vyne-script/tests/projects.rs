@@ -159,6 +159,68 @@ fn files_and_buffers_are_found_within_the_project() {
 }
 
 #[test]
+fn the_project_api_gives_roots_open_projects_data_and_state() {
+    let state = Directory::with("project-api-state", &[]);
+    let a = project("project-api-a", &["src/a.rs"]);
+    let b = project("project-api-b", &["b.rs"]);
+    let outside = Directory::with("project-api-outside", &["o.txt"]);
+    let mut s = server(&state);
+    open_in(&mut s, &a, "src/a.rs");
+    open_in(&mut s, &b, "b.rs");
+    open_in(&mut s, &outside, "o.txt");
+    let (ra, rb) = (a.0.display().to_string(), b.0.display().to_string());
+    s.command(
+        "open",
+        "C-c o",
+        r#"(message! cx (string-join (open-projects cx) " "))"#,
+    );
+    assert_eq!(told(&mut s, "C-c o"), format!("{ra} {rb}"));
+    s.command(
+        "where",
+        "C-c w",
+        r#"(message! cx (project-directory cx))"#,
+    );
+    // Outside any project, the buffer's own directory.
+    assert!(told(&mut s, "C-c w").starts_with(&outside.0.display().to_string()));
+
+    // Data is kept for the project, from one run to the next, and goes with it.
+    // What an expression is, said by a command.
+    let ask = |s: &mut Server, code: &str| {
+        s.command("ask", "C-c a", &format!("(message! cx (to-string {code}))"));
+        told(s, "C-c a")
+    };
+    let got = |s: &mut Server, root: &str, name: &str| {
+        ask(s, &format!("(project-data \"{root}\" \"{name}\")"))
+    };
+    s.eval(&format!(r#"(project-data-set! "{ra}/" "debug" "run it")"#))
+        .unwrap();
+    s.eval(&format!(r#"(project-data-set! "{rb}" "debug" "b")"#)).unwrap();
+    assert_eq!(got(&mut s, &ra, "debug"), "run it");
+    assert_eq!(got(&mut s, &ra, "none"), "#false");
+    let keys = format!(r#"(project-data-keys "{ra}")"#);
+    assert_eq!(ask(&mut s, &keys), "(\"debug\")");
+    assert!(
+        s.eval(&format!(r#"(project-data-set! "{ra}" "" "x")"#))
+            .is_err()
+    );
+    let mut again = server(&state);
+    assert_eq!(got(&mut again, &ra, "debug"), "run it");
+    again
+        .eval(&format!(r#"(project-data-remove! "{ra}" "debug")"#))
+        .unwrap();
+    assert_eq!(got(&mut again, &ra, "debug"), "#false");
+    assert_eq!(got(&mut again, &rb, "debug"), "b");
+
+    // State lasts while the server does, and forgetting the project clears both.
+    s.eval(&format!(r#"(project-state-set! "{rb}" 'adapter 7)"#)).unwrap();
+    let held = format!(r#"(project-state "{rb}/" 'adapter)"#);
+    assert_eq!(ask(&mut s, &held), "7");
+    s.eval(&format!(r#"(forget-project! "{rb}")"#)).unwrap();
+    assert_eq!(ask(&mut s, &held), "#false");
+    assert_eq!(got(&mut s, &rb, "debug"), "#false");
+}
+
+#[test]
 fn a_project_s_settings_change_nothing_until_agreed_to() {
     let state = Directory::with("project-trust-state", &[]);
     let d = project("project-trust", &["a.rs", "b.rs", "c.rs", "d.rs"]);

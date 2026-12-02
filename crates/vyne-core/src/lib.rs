@@ -12,6 +12,7 @@ mod change;
 mod command;
 mod commands;
 mod compare;
+pub mod decorate;
 pub mod diff;
 mod editor;
 mod editorconfig;
@@ -20,8 +21,8 @@ mod fontlock;
 mod format;
 mod git;
 mod hints;
-mod ignore;
 mod history;
+mod ignore;
 mod isearch;
 mod key;
 mod keymap;
@@ -31,6 +32,7 @@ mod local;
 pub mod markdown;
 mod modes;
 mod pairs;
+pub mod project;
 mod project_search;
 mod prompt;
 mod scan;
@@ -38,7 +40,6 @@ mod script;
 mod search;
 mod selection;
 mod snippet;
-pub mod decorate;
 mod status;
 mod style;
 mod syntax;
@@ -49,10 +50,6 @@ mod vim;
 mod wrap;
 
 pub use ansi::{Ansi, Printed};
-pub use project_search::{
-    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery, ProjectReport, plan_replacement,
-};
-pub use ignore::{Listing, Pattern, patterns, walk};
 pub use argument::{ARGUMENT_KEYS, Argument};
 pub use bookmark::{line_found, text_around};
 pub use buffer::{
@@ -66,6 +63,7 @@ pub use editor::{
     Answered, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING, SIGNALS,
     TERMINAL_ESCAPE, TERMINAL_SIZE, TerminalJob,
 };
+pub use editor::{Breakpoint, DebugAction, DebugHeard, DebugJob, DebugSession, DebugView, Reach};
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
     MARKS, MESSAGE_BYTES, MESSAGE_LINES, MESSAGES, OpenBuffer, Placement, PopupPlace, RequestId,
@@ -92,6 +90,7 @@ pub use git::{
 };
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
+pub use ignore::{Listing, Pattern, patterns, walk};
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
@@ -104,9 +103,13 @@ pub use language::{
 pub use local::{LOCAL_NAMES, LOCAL_SETTINGS, LocalChange, LocalKey};
 pub use modes::{
     BEFORE_SAVE_HOOK, BUFFER_KILLED_HOOK, BUFFER_SWITCHED_HOOK, BufferModes, CURSOR_MOVED_HOOK,
-    DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS, IDLE_HOOK,
-    INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK, TEXT_CHANGED_HOOK,
-    exit_hook, mode_hook,
+    DEBUG_EVENT_HOOK, DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS,
+    IDLE_HOOK, INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK,
+    TEXT_CHANGED_HOOK, exit_hook, mode_hook,
+};
+pub use project_search::{
+    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
+    ProjectReport, grep, plan_replacement,
 };
 pub use prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, MATCHING_SETTING, MINIBUFFER,

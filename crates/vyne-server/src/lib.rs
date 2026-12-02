@@ -2,6 +2,7 @@
 //! threads, and serves clients. See `docs/features/server.md`.
 
 mod api;
+mod dap;
 mod files;
 mod history;
 mod launch;

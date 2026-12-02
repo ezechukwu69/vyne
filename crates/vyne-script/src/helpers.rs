@@ -553,9 +553,63 @@ helpers! {
     Context::kill_process => "kill-process!", "processes", "cx buffer",
         "After the command ends, end the program writing into the buffer of this name and all it started: they are asked to end, and after a second made to. A message says if none is running there.",
         "(kill-process! cx \"*compilation*\")";
+    Context::debug_launch => "%debug-launch!", "internal", "cx name adapter command project request arguments",
+        "After the command ends, run a debug adapter's command in the project's directory, talk to it on its standard input and output, and send it request, \"launch\" or \"attach\", with these arguments in JSON. Return the new session's number. Use debug-start!, which finds the adapter by name.",
+        "(lambda (cx) (%debug-launch! cx \"app\" \"lldb\" (list \"lldb-dap\") \"/tmp\" \"launch\" \"{}\"))";
+    Context::debug_connect => "%debug-connect!", "internal", "cx name adapter host port project request arguments",
+        "As %debug-launch!, but connect to an adapter already listening on a host and port over TCP.",
+        "(lambda (cx) (%debug-connect! cx \"app\" \"dart\" \"127.0.0.1\" 4711 \"/tmp\" \"attach\" \"{}\"))";
+    Context::debug_request => "debug-request!", "debugging", "cx id command arguments then",
+        "After the command ends, send the debug session of a number a request: any command the adapter knows, its own custom ones too, with its arguments as JSON text (\"\" for none). Return the request's number. When the answer comes, the command named, if not empty, is run in this session once it is free, and command-data gives it the session's number, the command, \"true\" or \"false\" for success, the answer's body as JSON, or why it failed, and the request's number.",
+        "(lambda (cx) (debug-request! cx (debug-focused cx \"/tmp\") \"threads\" \"\" \"\"))";
+    Context::debug_stop => "debug-stop!", "debugging", "cx id",
+        "After the command ends, end the debug session of a number: the adapter is asked to disconnect and end what it debugs, and after a second made to.",
+        "(lambda (cx) (debug-stop! cx 1))";
+    Context::debug_focus => "debug-focus!", "debugging", "cx id",
+        "After the command ends, make the debug session of a number the one its project has in focus, which commands act on, and have its events told to this session.",
+        "(lambda (cx) (debug-focus! cx 1))";
+    Context::debug_sessions => "debug-sessions", "debugging", "cx",
+        "Return the debug sessions as the command began, oldest first, each a list: its number, name, adapter, project, state (\"starting\", \"running\" or \"stopped\"), the thread it stopped in or #f, why it stopped, and the buffer its output goes to.",
+        "(debug-sessions cx)";
+    Context::debug_focused => "debug-focused", "debugging", "cx project",
+        "Return the number of the debug session in focus in the project of this root, or #f if it has none.",
+        "(debug-focused cx \"/tmp\")";
+    Context::debug_breakpoints => "debug-breakpoints", "debugging", "cx",
+        "Return the breakpoints as the command began, by file and line, each a list: the file's path, the line counted from one, the condition, the hit condition and the log message, each \"\" if not given. Their lines follow edits.",
+        "(debug-breakpoints cx)";
+    Context::debug_set_breakpoints => "debug-set-breakpoints!", "debugging", "cx path breakpoints",
+        "After the command ends, make these the breakpoints of the file at this full path, and send them to the debug sessions of its project. Each is a list of its line counted from one and, if wanted, a condition, a hit condition and a log message. An empty list takes them all away.",
+        "(lambda (cx) (debug-set-breakpoints! cx \"/tmp/main.rs\" (list (list 3) (list 9 \"x > 2\"))))";
+    Context::debug_set_exceptions => "debug-set-exception-filters!", "debugging", "cx project filters",
+        "After the command ends, stop at the exceptions of these filters, named as the adapter names them (such as \"raised\" or \"uncaught\"), in the debug sessions of the project of this root, now and when they start.",
+        "(lambda (cx) (debug-set-exception-filters! cx \"/tmp\" (list \"uncaught\")))";
+    Context::debug_exceptions => "debug-exception-filters", "debugging", "cx project",
+        "Return the exception filters set for the project of this root.",
+        "(debug-exception-filters cx \"/tmp\")";
+    crate::context::loose_json => "%loose-json", "internal", "path",
+        "Return the text of the file at a path with comments and commas before a closing bracket taken out, as VS Code's launch.json allows them, or #f if it cannot be read.",
+        "(%loose-json \"/nowhere/launch.json\")";
     Context::process_running => "process-running?", "processes", "cx buffer",
         "Return whether a program started into the buffer of this name is still running, as the command began.",
         "(process-running? cx \"*compilation*\")";
+    crate::monitor::process_sample => "process-sample", "processes",
+        "",
+        "Read the processes Vyne has started, and what each started, once, from the system: only a process monitor that is open should call it. Returns a list of rows, each a list of texts: the number, the name (indented under what started it), CPU use in percent of one core (as a number, or n/a), memory in MiB, GPU (n/a: see process-gpu-note), the kind, what started it, what it is for, yes or no for whether it may be stopped, and what is lost if it is stopped or why not. An error says why the figures could not be read.",
+        "(map (lambda (row) (car (cdr row))) (process-sample))";
+    crate::monitor::process_totals => "process-totals", "processes",
+        "",
+        "Return the sums of the latest process-sample as numbers: CPU use in tenths of a percent of one core, memory in KiB, the number of cores, and the number of processes.",
+        "(car (process-totals))";
+    crate::monitor::process_stop_warning => "process-stop-warning", "processes", "pid",
+        "Return what stopping the process of this number would take away from the interface, empty if nothing, or an error saying why it may not be stopped: Vyne did not start it, or it is one the interface cannot do without.",
+        "(process-stop-warning 4242)";
+    crate::monitor::process_stop => "process-stop!", "processes", "pid force",
+        "Stop a process Vyne started: with force #f it is asked to end (and what it started, if it leads a group) and \"asked\" is returned; with force #t it is made to, \"forced\" is returned, which is refused unless it was asked at least three seconds ago and is still there. A process Vyne did not start, one that may never be stopped, and one whose number now belongs to another process are refused with an error. The caller should ask the user first: see process-stop-warning.",
+        "(process-stop! 4242 #f)";
+    crate::monitor::process_gpu_note => "process-gpu-note", "processes",
+        "",
+        "Return why per-process GPU use is not shown on this system.",
+        "(process-gpu-note)";
     Context::tell_servers_of_files => "tell-servers-of-files!", "languages", "cx changes",
         "After the command ends, have the buffers of what was renamed visit it where it now is, and tell the language servers that files were made, renamed or deleted, those under a server's root that asks to hear of it. Each change is a list of the path that was, empty for a new file, and the path that is, empty for a deleted one, as take-file-changes returns them.",
         "(tell-servers-of-files! cx (take-file-changes))";
@@ -563,8 +617,11 @@ helpers! {
         "After the command ends, ask a language server that asks to be asked what it would change before files are renamed or deleted, such as the lines that import them, and make that. Then, or at once where none does, and in two seconds at most where one does not answer, run the command. Its command-data is \"asked\", what to say of the server's changes, which is empty or a clause beginning with a semicolon, and then data. Changes are as for tell-servers-of-files!, and nothing is done to any file by this.",
         "(ask-servers-before-files! cx (list (list \"/tmp/a.rs\" \"/tmp/b.rs\")) \"beginning-of-buffer\" (list))";
     Context::project_search => "project-search!", "searching", "cx id root text options command",
-        "After the command ends, search the files of the project at the whole path root for text on threads of their own, and run the command with what they find as they find it. id is a number you choose for the search, which a later search of the same number replaces, stopping it. The options are strings: \"regex\" or \"literal\" (the default), \"ignore-case\", \"match-case\" or \"smart-case\" (the default: capitals count if the text has one), \"context\" to give each match the lines that open the functions, types and blocks around it, and \"include=PATTERN\" and \"exclude=PATTERN\", patterns written as in a .gitignore, of the files to search and to leave out. Files that .gitignore files and .git/info/exclude leave out, files over 4 MiB, and files that are not text are not searched; open buffers with unsaved changes are searched as they are. Lines are matched one at a time. The command's command-data is \"hits\", the number, how many matches came before, and then six strings for each: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, the line, and the context, which is lines of a number counted from one, a tab and the line, joined by line breaks. It is later \"done\", the number, how many files were searched, \"true\" if there were more matches than are kept, and why the search failed, which is empty if it did not. A search that is stopped says no more. A match is known by how many came before it, counting from zero.",
+        "After the command ends, search the files of the project at the whole path root for text on threads of their own, and run the command with what they find as they find it. id is a number you choose for the search, which a later search of the same number replaces, stopping it. The options are strings: \"regex\" or \"literal\" (the default), \"ignore-case\", \"match-case\" or \"smart-case\" (the default: capitals count if the text has one), \"context\" to give each match the lines that open the functions, types and blocks around it, \"around=N\" to add the N lines either side of it (up to 20), and \"include=PATTERN\" and \"exclude=PATTERN\", patterns written as in a .gitignore, of the files to search and to leave out. Files that .gitignore files and .git/info/exclude leave out, files over 4 MiB, and files that are not text are not searched; open buffers with unsaved changes are searched as they are. Lines are matched one at a time. The command's command-data is \"hits\", the number, how many matches came before, and then six strings for each: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, the line, and the context, which is lines of a number counted from one, a tab and the line, joined by line breaks. It is later \"done\", the number, how many files were searched, \"true\" if there were more matches than are kept, and why the search failed, which is empty if it did not. A search that is stopped says no more. A match is known by how many came before it, counting from zero.",
         "(project-search! cx 1 (project-root cx) \"TODO\" (list \"context\" \"exclude=*.md\") \"show-matches\")";
+    Context::project_lines_apply => "project-lines-apply!", "searching", "cx id changes command",
+        "After the command ends, change lines of the files of a project search as the list of strings changes say, four for each: the file's whole path, the line counted from one, the line as the search found it and the text it is to have, which has no line break. It is done as project-replace-apply! does it, to the buffers' own text, with a line that has changed since left alone and reported, in one step that project-replace-undo! undoes. It is how the lines of a results buffer that were edited by hand are made in the files. The command's command-data is as project-replace-apply! gives it.",
+        "(project-lines-apply! cx 1 (list \"/home/ada/work/a.txt\" \"3\" \"old\" \"new\") \"show-applied\")";
     Context::project_search_end => "project-search-end!", "searching", "cx id",
         "After the command ends, stop the project search of a number, if it is running, and forget what it found and any replacement planned. Nothing that was replaced is undone.",
         "(project-search-end! cx 1)";

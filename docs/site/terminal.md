@@ -65,18 +65,26 @@ the system clipboard is not pasted from by `C-y`: use the terminal's paste.
 
 ## Settings
 
-| Setting | In the terminal |
+Every setting has one of three outcomes in the terminal. A terminal chooses its own font,
+its own cell size and its own window, so what is about those is ignored.
+
+| Settings | In the terminal |
 |---|---|
-| Colours | Reduced to the terminal's depth: 24-bit, the nearest of 256, or the nearest of the 16 |
-| Fonts, sizes, line height, opacity, blur, title bar, padding | Ignored: the terminal's own apply |
-| Cursor shape and line numbers, margin, whitespace marks, which-key | Used |
-| Indent guides | Not drawn |
+| `font-family`, `font-size`, `font-weight`, `font-style`, `font-features`, `font-fallbacks`, `ligatures`, `line-height`, `text-scale`, `text-rendering`, `interface-font-family`, `interface-font-size` | Ignored: the terminal's own font applies. A face's weight and italics are asked of the terminal as bold and italic |
+| `window-width`, `window-height`, `window-opacity`, `window-blur`, `window-padding`, `title-bar` | Ignored: the terminal's window is the terminal's |
+| `spacing`, `border-width`, `popup-radius`, `menu-row-height`, `status-line-height`, `message-area-height`, `scrollbar`, `prompt-position` | Ignored: they size things in pixels; a row is one cell high and the prompt is below the windows |
+| `cursor-shape`, `cursorline`, `cursorline-unfocused`, `line-numbers`, `margin-width`, `show-whitespace`, `workspace-label` | Used |
+| `status-line`, `tab-line`, `workspace-line`, `which-key`, `git-indicators`, `diagnostic-*-sign` | Used, decided by the server |
+| `cursor-blink`, `indent-guides` | Not drawn: the terminal's cursor blinks as it is set to, and guides are not drawn |
+| Colours (the theme's) | Reduced to the terminal's depth: 24-bit, the nearest of 256, or the nearest of the 16 |
 | Background | The terminal's own, unless `--theme-background` |
+| All the others (editing, completion, language servers, Evil, saving, projects and so on) | The same as in the window: the server holds them |
 
 ## Limits
 
-- Images and the browser (M12) and terminal windows (M22) are not there yet; when they are,
-  they are to show a box saying they cannot be shown.
+- The browser (M12) and terminal windows (M22) are not there yet; when they are, they are
+  to show a box saying they cannot be shown. [Pictures](images.md) are drawn where the
+  terminal speaks the Kitty graphics protocol (PNG only), and described elsewhere.
 - Characters take the width the terminal's table gives, while the server wraps wide ones by
   Unicode block, so a line of wide characters may be cut short.
 - A paste that never ends (a terminal that does not send the closing mark) is waited for.

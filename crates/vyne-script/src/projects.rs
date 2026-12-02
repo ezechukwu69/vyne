@@ -5,20 +5,14 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
+use vyne_core::project::project_root;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Listing, Matching, match_texts, state_directory};
-
-
-/// The directories of version control.
-const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
-
-/// The file that makes its directory a root.
-const CHOSEN: &str = ".vyne-project";
 
 /// The most files of one project that are listed.
 ///
@@ -34,28 +28,6 @@ const SMALL: u64 = 1 << 16;
 
 /// How many listings of projects are kept for prompts to look in.
 const KEPT: usize = 4;
-
-/// The root of the project a path is in: the nearest directory, from the path up,
-/// that version control or a `.vyne-project` file is in, or if none is, the nearest
-/// with one of the markers.
-fn root(path: &Path, markers: &[String]) -> Option<PathBuf> {
-    if !path.is_absolute() {
-        return None;
-    }
-    // Not through a link: that something is there is all that is asked.
-    let holds = |directory: &Path, name: &str| fs::symlink_metadata(directory.join(name)).is_ok();
-    let found = path.ancestors().find(|directory| {
-        holds(directory, CHOSEN) || CONTROL.iter().any(|name| holds(directory, name))
-    });
-    let marked = || {
-        path.ancestors()
-            .find(|directory| markers.iter().any(|name| holds(directory, name)))
-    };
-    // Without the / a path may end in, so that a root is always written the same.
-    found
-        .or_else(marked)
-        .map(|found| found.components().collect())
-}
 
 /// Lists a project: see [`vyne_core::walk`].
 fn walk(top: &Path, most: usize) -> io::Result<Listing> {
@@ -383,6 +355,66 @@ fn trust(directory: &str, root: String, held: Option<String>) -> Result<(), Stri
     keep_in(directory, "trusted-projects", &text)
 }
 
+/// The directory of the files that keep what features keep for projects.
+const DATA: &str = "project-data";
+
+/// The file that keeps one project's data. Named by a hash of the root, which the file
+/// holds as well, so a project whose root hashes alike is read as having nothing.
+///
+/// shortcut: two roots of the same 64-bit hash would take turns overwriting, which is
+/// not expected; make the name collision-proof if it is ever seen.
+fn data_file(root: &str) -> String {
+    let hash = root.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{DATA}/{hash:016x}")
+}
+
+/// What is kept for a project: names and their texts.
+fn read_data(directory: &str, root: &str) -> Result<BTreeMap<String, String>, String> {
+    let text = kept(directory, &data_file(root))?;
+    let mut parts = text.split('\0');
+    let mut found = BTreeMap::new();
+    if parts.next() != Some(root) {
+        return Ok(found);
+    }
+    while let (Some(key), Some(held)) = (parts.next(), parts.next()) {
+        found.insert(key.to_owned(), held.to_owned());
+    }
+    Ok(found)
+}
+
+/// Keeps what `change` makes of a project's data, where it says it changed anything.
+/// A project with nothing kept has no file.
+fn change_data(
+    directory: &str,
+    root: &str,
+    change: impl FnOnce(&mut BTreeMap<String, String>) -> bool,
+) -> Result<(), String> {
+    if root.is_empty() || root.contains('\0') {
+        return Err("a project's root is a path with no NUL character".to_owned());
+    }
+    let mut all = read_data(directory, root)?;
+    if !change(&mut all) {
+        return Ok(());
+    }
+    let file = data_file(root);
+    if all.is_empty() {
+        let gone = fs::remove_file(Path::new(directory).join(&file));
+        return match gone {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(format!("cannot remove {file}: {error}"))
+            }
+            _ => Ok(()),
+        };
+    }
+    let rest: String = all
+        .iter()
+        .map(|(key, held)| format!("{key}\0{held}\0"))
+        .collect();
+    keep_in(directory, &file, &format!("{root}\0{rest}"))
+}
+
 fn string(text: String) -> SteelVal {
     SteelVal::StringV(text.into())
 }
@@ -393,7 +425,7 @@ fn count(number: usize) -> SteelVal {
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("%marked-root", |path: String, markers: Vec<String>| {
-        let found = root(Path::new(&path), &markers);
+        let found = project_root(Path::new(&path), &markers);
         match found.and_then(|root| root.into_os_string().into_string().ok()) {
             Some(root) => string(root),
             None => SteelVal::BoolV(false),
@@ -425,6 +457,27 @@ pub(crate) fn register(engine: &mut Engine) {
                 count(all),
                 SteelVal::BoolV(listing.more),
             ])
+        },
+    );
+    engine.register_fn(
+        "%project-grep",
+        |root: String, text: String, options: Vec<String>, limit: isize| {
+            let query = crate::context::project_query(text, options)?;
+            let limit = usize::try_from(limit).unwrap_or(0);
+            let within = std::time::Duration::from_millis(400);
+            let found = vyne_core::grep(Path::new(&root), query, limit, within)?;
+            Ok::<_, String>(
+                found
+                    .into_iter()
+                    .map(|hit| {
+                        let place = [hit.columns.start, hit.columns.end];
+                        let mut one = vec![hit.relative, (hit.line + 1).to_string()];
+                        one.extend(place.map(|column| column.to_string()));
+                        one.push(hit.text);
+                        one
+                    })
+                    .collect::<Vec<_>>(),
+            )
         },
     );
     engine.register_fn("%default-state-directory", || {
@@ -489,6 +542,41 @@ pub(crate) fn register(engine: &mut Engine) {
         "%follow-bookmarks!",
         |directory: String, changes: Vec<Vec<String>>| follow_bookmarks(&directory, &changes),
     );
+    engine.register_fn(
+        "%project-data",
+        |directory: String, root: String, key: String| {
+            let found = read_data(&directory, &root)?.remove(&key);
+            Ok::<_, String>(found.map_or(SteelVal::BoolV(false), string))
+        },
+    );
+    engine.register_fn("%project-data-keys", |directory: String, root: String| {
+        let all = read_data(&directory, &root)?;
+        Ok::<_, String>(all.into_keys().collect::<Vec<_>>())
+    });
+    engine.register_fn(
+        "%project-data-set!",
+        |directory: String, root: String, key: String, held: String| {
+            if key.is_empty() || key.contains('\0') || held.contains('\0') {
+                return Err("a name is not empty and neither it nor its text holds NUL".to_owned());
+            }
+            change_data(&directory, &root, |all| {
+                all.insert(key, held.clone()).as_ref() != Some(&held)
+            })
+        },
+    );
+    engine.register_fn(
+        "%project-data-remove!",
+        |directory: String, root: String, key: String| {
+            change_data(&directory, &root, |all| all.remove(&key).is_some())
+        },
+    );
+    engine.register_fn("%project-data-drop!", |directory: String, root: String| {
+        change_data(&directory, &root, |all| {
+            let held = !all.is_empty();
+            all.clear();
+            held
+        })
+    });
     engine.register_fn("%file-there?", |path: String| Path::new(&path).exists());
     engine.register_fn("%project-settings-text", |root: String| {
         Ok::<_, String>(match small(&Path::new(&root).join(SETTINGS))? {
@@ -540,8 +628,38 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn what_is_kept_for_a_project_is_its_own() {
+        let t = Temporary::new("data", &[]);
+        let directory = t.0.to_str().unwrap();
+        let all = |root| read_data(directory, root).unwrap();
+        let put = |root: &str, key: &str, held: &str| {
+            change_data(directory, root, |all| {
+                all.insert(key.to_owned(), held.to_owned());
+                true
+            })
+            .unwrap()
+        };
+        put("/p", "debug", "a\nb");
+        put("/p", "other", "");
+        put("/q", "debug", "q");
+        assert_eq!(all("/p").get("debug").map(String::as_str), Some("a\nb"));
+        assert_eq!(all("/p").keys().collect::<Vec<_>>(), ["debug", "other"]);
+        assert_eq!(all("/q").len(), 1);
+        change_data(directory, "/p", |all| all.remove("debug").is_some()).unwrap();
+        assert_eq!(all("/p").keys().collect::<Vec<_>>(), ["other"]);
+        change_data(directory, "/p", |all| {
+            all.clear();
+            true
+        })
+        .unwrap();
+        assert!(all("/p").is_empty() && !all("/q").is_empty());
+        assert!(change_data(directory, "", |_| true).is_err());
+        assert!(change_data("", "/p", |all| all.insert("a".into(), "b".into()).is_none()).is_err());
+    }
+
     /// A directory of its own, removed when done with.
-    struct Temporary(PathBuf);
+    struct Temporary(std::path::PathBuf);
 
     impl Temporary {
         fn new(test: &str, files: &[(&str, &str)]) -> Self {
@@ -580,7 +698,7 @@ mod tests {
         );
         let markers = ["Cargo.toml".to_owned()];
         let of = |path: &str| {
-            let found = root(&t.0.join(path), &markers)?;
+            let found = project_root(&t.0.join(path), &markers)?;
             Some(found.strip_prefix(&t.0).ok()?.to_str()?.to_owned())
         };
         let some = |root: &str| Some(root.to_owned());
@@ -589,9 +707,9 @@ mod tests {
         assert_eq!(of("a/chosen/deep/x"), some("a/chosen"));
         assert_eq!(of("b/inner/x"), some("b/inner"));
         assert_eq!(of("b/x"), some("b"));
-        assert_eq!(root(Path::new("relative"), &markers), None);
+        assert_eq!(project_root(Path::new("relative"), &markers), None);
         let top = format!("{}/", t.0.join("b").display());
-        let found = root(Path::new(&top), &markers).unwrap();
+        let found = project_root(Path::new(&top), &markers).unwrap();
         assert!(!found.to_str().unwrap().ends_with('/'));
     }
 

@@ -96,6 +96,109 @@
             (and place (equal? (project-root place) wanted)))
           (buffer-names cx)))
 
+;; Where a program for the buffer should run.
+(%document! "project-directory"
+            "projects"
+            "cx"
+            "Return the root of the current project, or if there is none the directory of the buffer, as buffer-directory says. This is where a program run for the buffer, such as a compiler, a formatter or a debugger, should run."
+            "(project-directory cx)")
+
+(define (project-directory cx)
+  (or (current-project cx) (buffer-directory cx)))
+
+(%document! "open-projects"
+            "projects"
+            "cx"
+            "Return the roots of the projects that have a buffer, each once, in the order of buffer-names."
+            "(open-projects cx)")
+
+(define (open-projects cx)
+  (let loop ([names (buffer-names cx)] [found (list)])
+    (if (null? names)
+        (reverse found)
+        (let* ([place (%buffer-place cx (car names))]
+               [root (and place (project-root place))])
+          (loop (cdr names)
+                (if (and root (not (member root found))) (cons root found) found))))))
+
+;; What is kept for projects: data, which lasts, and state, which lasts as long as
+;; Vyne runs.
+
+;; The same project is the same string.
+(define (%project-key root) (%without-slash root))
+
+(%document! "project-data"
+            "projects"
+            "root name"
+            "Return the text kept for a project under a name, or #f. What is kept is Vyne's own, in the state directory, from one run to the next: not the project's, so nothing in it is a project's to run. Use it for what you set for a project, such as debug configurations."
+            "(project-data \"/home/ada/work\" \"debug-configs\")")
+
+(define (project-data root name)
+  (%project-data (%project-state) (%project-key root) name))
+
+(%document! "project-data-set!"
+            "projects"
+            "root name text"
+            "Keep text for a project under a name, from one run of Vyne to the next. Neither the name nor the text holds a NUL character. Forgetting the project takes it away."
+            "(project-data-set! \"/home/ada/work\" \"debug-configs\" \"run\ntest\")")
+
+(define (project-data-set! root name text)
+  (%project-data-set! (%project-state) (%project-key root) name text))
+
+(%document! "project-data-remove!"
+            "projects"
+            "root name"
+            "Take what is kept for a project under a name away, if anything is."
+            "(project-data-remove! \"/home/ada/work\" \"debug-configs\")")
+
+(define (project-data-remove! root name)
+  (%project-data-remove! (%project-state) (%project-key root) name))
+
+(%document! "project-data-keys"
+            "projects"
+            "root"
+            "Return the names that text is kept under for a project, sorted."
+            "(project-data-keys \"/home/ada/work\")")
+
+(define (project-data-keys root)
+  (%project-data-keys (%project-state) (%project-key root)))
+
+;; By root, a hash of what is held for it.
+(define %project-memory (hash))
+
+(%document! "project-state"
+            "projects"
+            "root name"
+            "Return the value held for a project under a name, or #f. Held values last as long as Vyne runs and are shared by every client of the server; use project-data for what is to be kept."
+            "(project-state \"/home/ada/work\" 'adapter)")
+
+(define (project-state root name)
+  (define held (hash-try-get %project-memory (%project-key root)))
+  (and held (hash-try-get held name)))
+
+(%document! "project-state-set!"
+            "projects"
+            "root name value"
+            "Hold any value for a project under a name while Vyne runs."
+            "(project-state-set! \"/home/ada/work\" 'adapter 3)")
+
+(define (project-state-set! root name value)
+  (define key (%project-key root))
+  (define held (or (hash-try-get %project-memory key) (hash)))
+  (set! %project-memory (hash-insert %project-memory key (hash-insert held name value))))
+
+(%document! "project-state-remove!"
+            "projects"
+            "root name"
+            "Stop holding what a project has under a name."
+            "(project-state-remove! \"/home/ada/work\" 'adapter)")
+
+(define (project-state-remove! root name)
+  (define key (%project-key root))
+  (define held (hash-try-get %project-memory key))
+  (when held
+    (set! %project-memory (hash-insert %project-memory key (hash-remove held name)))))
+
 ;; The projects known.
 
 ;; The most that are remembered.
@@ -130,12 +233,14 @@
 (%document! "forget-project!"
             "projects"
             "root"
-            "Take a project out of those known, trust its settings file no longer, and take back the settings it gave."
+            "Take a project out of those known, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state."
             "(lambda () (forget-project! \"/home/ada/work\"))")
 
 (define (forget-project! root)
   (define wanted (%without-slash root))
   (%project-settings-drop! wanted)
+  (%project-data-drop! (%project-state) wanted)
+  (set! %project-memory (hash-remove %project-memory wanted))
   (set! %project-declined (hash-remove %project-declined wanted))
   (%distrust-settings! (%project-state) wanted)
   (%keep-projects! (%project-state) (%projects-but wanted (known-projects))))
@@ -321,6 +426,86 @@
       [(equal? chosen "yes") (%project-kill cx (car (command-data cx)))]
       [else #f])))
 (bind-key "C-x p k" "project-kill-buffers")
+
+;; Commands that run a program in the project's root.
+
+;; The project the question being asked is about, as the answer comes in a command's
+;; run where prompt-text! gives no data.
+(define %project-run-root #f)
+
+;; Set by compile.scm, which is loaded later: the command of the last compilation, or
+;; #f, and a way to run a command line in a directory.
+(define %project-last-command (lambda () #f))
+(define %project-run! (lambda (cx command directory) #f))
+
+(define (%ask-project-run cx root compile)
+  (set! %project-run-root root)
+  (define last (and compile (%project-last-command)))
+  (prompt-text! cx
+                (string-append (if compile "Compile in " "Run in ") (project-name root) ": ")
+                "project-run-command"
+                (cond [last last] [compile "make -k"] [else ""])))
+
+(define-command "project-run-command" "projects"
+  "Run a command line, by the compile-shell, in the root of the current project, with its output shown as a compilation's: M-x recompile runs it again."
+  "C-x p ! C-g"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (cond
+      [(not answer) (%in-project cx (lambda (cx root) (%ask-project-run cx root #f)))]
+      [(equal? (trim answer) "") (message! cx "No command given")]
+      [else (%project-run! cx answer (or %project-run-root (project-directory cx)))])))
+(bind-key "C-x p !" "project-run-command")
+
+;; What is done in a project by a command another part of Vyne gives: the first of
+;; some names that is there. The project's root is listed first, so that what is run
+;; takes it as its directory (see default-directory).
+(define (%project-via cx root names missing)
+  (define there (command-names cx))
+  (define found (filter (lambda (name) (member name there)) names))
+  (cond
+    [(null? found) (message! cx missing)]
+    [else (%project-show-dired cx root)
+          (run-command! cx (car found))]))
+
+(define (%project-shell cx root)
+  (%project-via cx root (list "terminal" "vterm" "shell")
+                "There is no terminal yet; project-run-command runs one command in the root"))
+
+(define (%project-search cx root)
+  (%project-via cx root (list "project-search" "search-project")
+                "Searching a project is not there yet"))
+
+(define (%project-vc cx root)
+  (%project-via cx root (list "vc-dir" "git-status" "vc-status")
+                "Version control status is not there yet"))
+
+(define-project-command! "run-command" "Run a command line in the project's root."
+  (lambda (cx root) (%ask-project-run cx root #f)))
+(define-project-command! "compile" "Compile in the project's root."
+  (lambda (cx root) (%ask-project-run cx root #t)))
+(define-project-command! "shell" "Start a terminal in the project's root." %project-shell)
+(define-project-command! "search" "Search the project's files." %project-search)
+(define-project-command! "vc-status" "Show the project's version control status."
+  %project-vc)
+
+(define-command "project-shell" "projects"
+  "Start a terminal in the root of the current project, once Vyne has one."
+  "C-x p s"
+  (lambda (cx) (%in-project cx %project-shell)))
+(bind-key "C-x p s" "project-shell")
+
+(define-command "project-find-regexp" "projects"
+  "Search the files of the current project, once the search of projects is there."
+  "C-x p g"
+  (lambda (cx) (%in-project cx %project-search)))
+(bind-key "C-x p g" "project-find-regexp")
+
+(define-command "project-vc-dir" "projects"
+  "Show the version control status of the current project, once Vyne has it."
+  "C-x p v"
+  (lambda (cx) (%in-project cx %project-vc)))
+(bind-key "C-x p v" "project-vc-dir")
 
 (define (%known-candidates known)
   (map (lambda (root) (list root (project-name root) "directory")) known))
