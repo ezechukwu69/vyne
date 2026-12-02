@@ -190,7 +190,7 @@ impl ClaudeCode {
 }
 
 /// `top[name]` as an object, made if there is none and `make`; `None` if there is none.
-fn member<'a>(
+pub(crate) fn member<'a>(
     top: &'a mut Map<String, Value>,
     name: &str,
     make: bool,
@@ -235,7 +235,7 @@ fn member_array<'a>(
 
 /// Removes `name` if it is an empty object or array that this edit emptied: it is not
 /// `original`, what was there before. One that was empty already stays.
-fn prune(map: &mut Map<String, Value>, name: &str, original: Option<&Value>) {
+pub(crate) fn prune(map: &mut Map<String, Value>, name: &str, original: Option<&Value>) {
     let empty = match map.get(name) {
         Some(Value::Object(m)) => m.is_empty(),
         Some(Value::Array(a)) => a.is_empty(),

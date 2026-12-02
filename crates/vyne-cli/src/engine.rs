@@ -3,7 +3,12 @@
 
 /// Without the board, there is no engine to relay to or to run.
 #[cfg(not(feature = "board"))]
-pub fn mcp(_: &std::path::Path, _: Option<String>) -> Result<(), crate::Failure> {
+pub fn mcp(
+    _: &std::path::Path,
+    _: Option<String>,
+    _: Option<u16>,
+    _: bool,
+) -> Result<(), crate::Failure> {
     Err("this build has no board: built without the `board` feature"
         .to_owned()
         .into())
@@ -11,17 +16,17 @@ pub fn mcp(_: &std::path::Path, _: Option<String>) -> Result<(), crate::Failure>
 
 #[cfg(not(feature = "board"))]
 pub fn background(_: &std::path::Path) -> Result<(), crate::Failure> {
-    mcp(std::path::Path::new(""), None)
+    mcp(std::path::Path::new(""), None, None, false)
 }
 
 #[cfg(not(feature = "board"))]
 pub fn hook(_: &std::path::Path, _: &str) -> Result<(), crate::Failure> {
-    mcp(std::path::Path::new(""), None)
+    mcp(std::path::Path::new(""), None, None, false)
 }
 
 #[cfg(not(feature = "board"))]
-pub fn integrations(_: &str, _: &str, _: bool) -> Result<(), crate::Failure> {
-    mcp(std::path::Path::new(""), None)
+pub fn integrations(_: &str, _: &str, _: bool, _: &str) -> Result<(), crate::Failure> {
+    mcp(std::path::Path::new(""), None, None, false)
 }
 
 #[cfg(feature = "board")]
@@ -122,21 +127,67 @@ mod with_board {
         Ok(())
     }
 
-    /// `vyne integrations install|uninstall|status`: Claude Code's configuration.
-    pub fn integrations(action: &str, scope: &str, dry_run: bool) -> Result<(), Failure> {
+    /// `vyne integrations install|uninstall|status`: the configuration of one agent, or of
+    /// all of them with `--agent all`.
+    pub fn integrations(
+        action: &str,
+        scope: &str,
+        dry_run: bool,
+        agent: &str,
+    ) -> Result<(), Failure> {
         use board_integrations::claude_code::ClaudeCode;
-        use board_integrations::{Adapter, Scope};
+        use board_integrations::{Adapter, Scope, others};
         let scope = match scope {
             "project" => Scope::Project,
             _ => Scope::User,
         };
-        let adapter = ClaudeCode {
-            home: std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .ok_or("HOME is not set".to_owned())?,
-            project: std::env::current_dir().map_err(|error| error.to_string())?,
-            vyne: std::env::current_exe().map_err(|error| error.to_string())?,
-        };
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or("HOME is not set".to_owned())?;
+        let project = std::env::current_dir().map_err(|error| error.to_string())?;
+        let vyne = std::env::current_exe().map_err(|error| error.to_string())?;
+        let mut adapters: Vec<(&str, Box<dyn Adapter>)> = vec![(
+            "claude-code",
+            Box::new(ClaudeCode {
+                home: home.clone(),
+                project: project.clone(),
+                vyne: vyne.clone(),
+            }),
+        )];
+        for tool in others::all(&home, &project, &vyne) {
+            adapters.push((tool.kind.slug(), Box::new(tool)));
+        }
+        if agent != "all" && !adapters.iter().any(|(slug, _)| *slug == agent) {
+            let known: Vec<_> = adapters.iter().map(|(slug, _)| *slug).collect();
+            return Err(format!("no agent {agent}; one of {} or all", known.join(", ")).into());
+        }
+        let mut failed = Vec::new();
+        for (slug, adapter) in &adapters {
+            if agent != "all" && agent != *slug {
+                continue;
+            }
+            // `all` does not write config for a tool that is not on this machine.
+            if agent == "all" && action == "install" && !adapter.detect().is_found() {
+                println!("{}: not found on this machine, skipped", adapter.name());
+                continue;
+            }
+            if let Err(error) = integrate(adapter.as_ref(), action, scope, dry_run) {
+                failed.push(format!("{}: {}", adapter.name(), error.why));
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join("\n").into())
+        }
+    }
+
+    fn integrate(
+        adapter: &dyn board_integrations::Adapter,
+        action: &str,
+        scope: board_integrations::Scope,
+        dry_run: bool,
+    ) -> Result<(), Failure> {
         let name = adapter.name();
         if action == "status" {
             let found = adapter.detect();
@@ -176,13 +227,41 @@ mod with_board {
     }
 
     /// `vyne mcp`: serves the agent on standard input and output, relaying to the engine
-    /// that `socket` belongs to, which is started if none runs.
-    pub fn mcp(socket: &Path, project: Option<String>) -> Result<(), Failure> {
+    /// that `socket` belongs to, which is started if none runs. With `http`, it serves
+    /// `http://127.0.0.1:PORT/mcp` instead, for clients that take only a URL; with
+    /// `rotate_token`, it first writes a new token (and, alone, only that).
+    pub fn mcp(
+        socket: &Path,
+        project: Option<String>,
+        http: Option<u16>,
+        rotate_token: bool,
+    ) -> Result<(), Failure> {
         let connect = connector(socket, starting());
-        let relay = Relay::new(connect, relay::current_directory(), project);
+        // `board_core::TAB_ENV`: set by the terminal launcher of a Vyne terminal.
+        let origin = std::env::var_os("VYNE_BOARD_TERMINAL").map(|_| "vyne_terminal".to_owned());
+        let relay = Relay::new(connect, relay::current_directory(), project).with_origin(origin);
         let mut server = Server::new(relay);
-        let (input, output) = (io::stdin().lock(), io::stdout().lock());
-        relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
+        if http.is_none() && !rotate_token {
+            let (input, output) = (io::stdin().lock(), io::stdout().lock());
+            relay::serve(&mut server, input, output).map_err(|error| error.to_string())?;
+            return Ok(());
+        }
+        let file = vyne_core::state_directory()
+            .ok_or("there is no state directory to keep the token in".to_owned())?
+            .join("board/http-token");
+        let token = board_mcp::http::token_at(&file, rotate_token).map_err(|e| e.to_string())?;
+        let Some(port) = http else {
+            println!("a new token is in {}", file.display());
+            return Ok(());
+        };
+        let listener = board_mcp::http::bind(port).map_err(|e| e.to_string())?;
+        let at = listener.local_addr().map_err(|e| e.to_string())?;
+        println!("serving http://{at}{}", board_mcp::http::PATH);
+        println!(
+            "send `Authorization: Bearer <the token in {}>`",
+            file.display()
+        );
+        board_mcp::http::serve(&listener, &token, server).map_err(|e| e.to_string())?;
         Ok(())
     }
 

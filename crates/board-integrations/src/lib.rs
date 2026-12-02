@@ -3,13 +3,15 @@
 //! Every agent has an [`Adapter`]: `detect`, `install`, `uninstall`, `status` and
 //! `config_diff`. Installs write the absolute path of `vyne`, merge into what is already
 //! there, change nothing when repeated, can be previewed (`config_diff` returns the
-//! [`Change`]s without writing them) and are undone exactly by `uninstall`. Only
-//! [`claude_code`] exists so far.
+//! [`Change`]s without writing them) and are undone exactly by `uninstall`. [`claude_code`] and [`others`] (Codex and ChatGPT desktop, Gemini CLI, Copilot CLI,
+//! Cursor, Amp, Goose and Aider) are the adapters.
 //!
-//! The files an adapter is given are paths of its [`claude_code::ClaudeCode`]; nothing
+//! The files an adapter is given are paths of its [`claude_code::ClaudeCode`] or of the tools in [`others`]; nothing
 //! here reads `$HOME`, so tests run on copies of fixtures.
 
 pub mod claude_code;
+pub mod others;
+mod text;
 
 use std::fs;
 use std::io;
@@ -40,6 +42,11 @@ pub enum Error {
     Parse { path: PathBuf, why: String },
     #[error("{path}: {what} is not an object, so the board's entry cannot be merged into it")]
     Shape { path: PathBuf, what: &'static str },
+    /// A hand-written entry of the same name: the board will not write a second one.
+    #[error(
+        "{path} already has a `vyne-board` entry that Vyne did not write; remove or rename it first"
+    )]
+    Foreign { path: PathBuf },
     #[error("the path of vyne is not valid UTF-8: {0}")]
     Path(PathBuf),
 }
@@ -231,9 +238,19 @@ pub fn write(changes: &[Change]) -> Result<(), Error> {
             }
             None => {
                 fs::remove_file(path).map_err(io_error(path))?;
-                // Best effort, and only if empty: `remove_dir` refuses otherwise.
-                if let Some(parent) = path.parent() {
-                    let _ = fs::remove_dir(parent);
+                // Best effort, and only if empty: `remove_dir` refuses otherwise. Then the
+                // directories above it that are dot directories (`.config` over `goose`).
+                let mut parent = path.parent();
+                let mut first = true;
+                while let Some(dir) = parent {
+                    let dotted = dir
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+                    if !(first || dotted) || fs::remove_dir(dir).is_err() {
+                        break;
+                    }
+                    first = false;
+                    parent = dir.parent();
                 }
             }
         }
