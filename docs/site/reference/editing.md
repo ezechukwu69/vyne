@@ -44,6 +44,20 @@ Example:
 (join-undo! cx #t)
 ```
 
+## `query-replace-matches`
+
+```scheme
+(query-replace-matches text pattern replacement from to regexp every)
+```
+
+Return the matches that query-replace steps through in a text, from byte from while they end by byte to, as strings, three for each: where it starts, where it ends, in digits, and what replaces it. With regexp #t the pattern is a regular expression, whose ^ and $ are of lines, and in the replacement \\& and \\0 stand for what was matched, \\1 to \\9 for its groups and \\\\ for a backslash; otherwise the pattern and the replacement are text as they are. With every #f only the first is returned. A match of nothing is passed over.
+
+Example:
+
+```scheme
+(query-replace-matches "a1 a2" "a([0-9])" "b\\1" 0 5 #t #t)
+```
+
 ## `redo!`
 
 ```scheme

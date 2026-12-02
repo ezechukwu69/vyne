@@ -827,6 +827,15 @@ pub(crate) fn register(engine: &mut Engine) {
             done.map(|(text, count)| vec![text, count.to_string()])
         },
     );
+    engine.register_fn(
+        "query-replace-matches",
+        |text: String, pattern: String, replacement: String, from: isize, to: isize, regexp: bool, every: bool| {
+            let range = (from.max(0) as usize, to.max(0) as usize);
+            let found = vyne_core::query_replace_matches(&text, &pattern, &replacement, range, regexp, every)?;
+            let flat = found.into_iter().flat_map(|(start, end, with)| [start.to_string(), end.to_string(), with]);
+            Ok::<_, String>(flat.collect::<Vec<_>>())
+        },
+    );
     engine.register_fn("changed-lines", |before: String, after: String| {
         changed_lines(&before, &after)
     });

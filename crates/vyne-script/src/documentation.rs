@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 84] = [
+const RETURNED: [(&str, &str); 85] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -67,6 +67,7 @@ const RETURNED: [(&str, &str); 84] = [
     ("find-bookmark", "list of strings or #f"),
     ("loaded-packages", "list of strings"),
     ("planned-file-changes", "list of lists of two strings"),
+    ("query-replace-matches", "list of strings"),
     ("regexp-lines", "list of lists of four strings"),
     ("replace-regexp-lines", "list of strings"),
     ("take-file-changes", "list of lists of two strings"),
