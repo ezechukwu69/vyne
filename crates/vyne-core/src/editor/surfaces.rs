@@ -148,6 +148,12 @@ impl Editor {
                 }
                 Ok(())
             }
+            UiAction::View { name, model, cursor, open } => {
+                if let Some(surface) = self.surfaces.by_name_mut(&name) {
+                    surface.set_view(&model, &cursor, &open);
+                }
+                Ok(())
+            }
             UiAction::Sort {
                 name,
                 model,

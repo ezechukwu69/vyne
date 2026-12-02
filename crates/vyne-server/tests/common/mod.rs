@@ -79,6 +79,8 @@ pub fn stream(server: &Server) -> UnixStream {
 pub struct TestClient {
     pub client: Client,
     pub view: Option<View>,
+    /// The latest tree of each surface, by its number.
+    pub surfaces: std::collections::BTreeMap<u64, Surface>,
     /// The latest style, sent only to a client that declared it draws with one.
     pub style: Option<Style>,
     /// Messages and errors not yet looked at.
@@ -104,6 +106,7 @@ impl TestClient {
         let mut client = Self {
             client,
             view: None,
+            surfaces: Default::default(),
             style: None,
             said: Vec::new(),
             closed: None,
@@ -128,6 +131,9 @@ impl TestClient {
     fn receive(&mut self, patience: Duration) -> bool {
         match self.client.receive(patience) {
             Ok(ServerMessage::View(view)) => self.view = Some(*view),
+            Ok(ServerMessage::Surface(surface)) => {
+                self.surfaces.insert(surface.id, *surface);
+            }
             Ok(ServerMessage::Message { text }) => self.said.push(text),
             Ok(ServerMessage::Style(style)) => self.style = Some(*style),
             Ok(ServerMessage::Error { text, .. }) => self.said.push(format!("error: {text}")),

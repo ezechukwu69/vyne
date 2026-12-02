@@ -174,6 +174,14 @@ pub enum UiAction {
         model: String,
         text: String,
     },
+    /// Put a model's cursor on a key ("" leaves it) and replace which of its nodes are
+    /// open with these keys.
+    View {
+        name: String,
+        model: String,
+        cursor: String,
+        open: Vec<String>,
+    },
     /// Sort a table's rows by a column, from zero.
     Sort {
         name: String,
@@ -255,6 +263,14 @@ pub struct Surfaces {
 }
 
 impl Surfaces {
+    /// Every surface's name, model and the key of the row its cursor is on.
+    pub fn cursor_keys(&self) -> Vec<(String, String, String)> {
+        self.list
+            .values()
+            .flat_map(|s| s.cursors.iter().map(|(m, k)| (s.name.clone(), m.clone(), k.clone())))
+            .collect()
+    }
+
     /// Opens the surface of a name, or replaces the one there, keeping its number.
     pub fn open(
         &mut self,
@@ -1005,6 +1021,15 @@ impl Surface {
     /// where it was if that row is still shown.
     pub fn set_filter(&mut self, model: &str, text: &str) {
         self.filters.insert(model.to_owned(), text.to_owned());
+        self.revision += 1;
+    }
+
+    pub fn set_view(&mut self, model: &str, cursor: &str, open: &[String]) {
+        self.open.retain(|(m, _)| m != model);
+        self.open.extend(open.iter().map(|key| (model.to_owned(), key.clone())));
+        if !cursor.is_empty() {
+            self.cursors.insert(model.to_owned(), cursor.to_owned());
+        }
         self.revision += 1;
     }
 

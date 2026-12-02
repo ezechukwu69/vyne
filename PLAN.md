@@ -1983,8 +1983,8 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       lacks for it is added to the framework (M20), not drawn beside it
       (done 2026-12-02 in [ui-inventory](docs/features/ui-inventory.md); the process monitor, debug panel and image view
       were already moved by their milestones)
-- [ ] Directory editor (M3), **not built; the plan is in the inventory**: the tree explorer becomes a tree in a side panel, and the
-      dired-style listing moves where nothing is lost; editing names as text still works
+- [x] Directory editor (M3): the tree explorer is a `ui-tree` surface in the side panel (done 2026-12-02; the
+      dired-style listing stays text, since its names are edited in place, see the inventory)
 - [ ] Help and documentation at the cursor, with links that can be clicked
 - [ ] Transient menus, which-key, prompts and the command menu (M2)
 - [ ] Popups, completion lists and hover content, including those of language servers (M5)
@@ -1996,9 +1996,11 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
       in `view.rs` for speed, see the inventory)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
-      interface [promises](docs/site/stability.md)
-- [ ] The drawing a moved feature replaces is removed from the server and the clients
-- [ ] Each moved feature is no slower than before, within the budget of section 2, has the
+      interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
+      `explorer-next` and `explorer-previous`, and `RET`, `SPC`, `C-f` and `C-b` are the tree's own)
+- [x] The drawing a moved feature replaces is removed from the server and the clients (the explorer's text, rows and
+      Git font-lock rules are gone; the process monitor, debug panel and pictures had none left)
+- [x] Each moved feature is no slower than before, within the budget of section 2, has the
       same keyboard use, and has terminal behaviour (M13)
 
 **Done when:** every feature listed as moving is drawn only through the framework, in the

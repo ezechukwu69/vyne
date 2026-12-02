@@ -4716,6 +4716,20 @@ Example:
 (%ui-close! cx "panel")
 ```
 
+## `%ui-cursor`
+
+```scheme
+(%ui-cursor cx surface model)
+```
+
+The key of the row the cursor of a model of a surface was on when the command began, or an empty string.
+
+Example:
+
+```scheme
+(%ui-cursor cx "panel" "files")
+```
+
 ## `%ui-decorate!`
 
 ```scheme
@@ -4882,6 +4896,20 @@ Example:
 
 ```scheme
 (%ui-update! cx "panel" (hash) (text "hi"))
+```
+
+## `%ui-view!`
+
+```scheme
+(%ui-view! cx surface model cursor open)
+```
+
+Set the cursor and the open nodes of a model of a surface, once the command ends.
+
+Example:
+
+```scheme
+(%ui-view! cx "panel" "files" "a" (list))
 ```
 
 ## `%unmarked`

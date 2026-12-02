@@ -353,6 +353,25 @@
 (define (ui-model-remove! cx surface model keys)
   (%ui-remove-rows! cx surface model keys))
 
+;; The model's cursor key, or "" when there is none. Read at the time of the command.
+(%document! "ui-model-cursor"
+            "ui"
+            "cx surface model"
+            "Return the key of the row the cursor is on in the model of a name of the surface of a name, as it was when the command began, or an empty string if there is none."
+            "(ui-model-cursor cx \"*files*\" \"files\")")
+
+(define (ui-model-cursor cx surface model)
+  (%ui-cursor cx surface model))
+
+(%document! "ui-model-view!"
+            "ui"
+            "cx surface model cursor open"
+            "After the command ends, put the cursor of a tree's model on the row of the key cursor (\"\" leaves it where it is) and make exactly the rows of the keys in the list open."
+            "(ui-model-view! cx \"*files*\" \"files\" \"a/b\" (list \"a\"))")
+
+(define (ui-model-view! cx surface model cursor open)
+  (%ui-view! cx surface model cursor open))
+
 ;;; Tables and progress.
 
 (%document! "ui-table"

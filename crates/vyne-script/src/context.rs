@@ -1774,6 +1774,14 @@ impl Context {
         self.act(Action::Ui(UiAction::Update { name, state, tree }))
     }
 
+    /// The key of the row the cursor is on in a model of a surface, or an empty string.
+    pub(crate) fn ui_cursor(self, name: String, model: String) -> Result<String, String> {
+        self.with(|run| {
+            let found = run.call.cursors.iter().find(|(s, m, _)| *s == name && *m == model);
+            Ok(found.map(|(_, _, key)| key.clone()).unwrap_or_default())
+        })
+    }
+
     pub(crate) fn ui_rows(
         self,
         name: String,
@@ -1802,6 +1810,17 @@ impl Context {
 
     pub(crate) fn ui_filter(self, name: String, model: String, text: String) -> Result<(), String> {
         self.act(Action::Ui(UiAction::Filter { name, model, text }))
+    }
+
+    pub(crate) fn ui_view(
+        self,
+        name: String,
+        model: String,
+        cursor: String,
+        open: SteelVal,
+    ) -> Result<(), String> {
+        let open = crate::ui::keys(&open)?;
+        self.act(Action::Ui(UiAction::View { name, model, cursor, open }))
     }
 
     pub(crate) fn ui_sort(
