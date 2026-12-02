@@ -6,16 +6,12 @@
 //! each as `start-terminal!` of `env VYNE_BOARD_TERMINAL=<tab> <program> <args>`. `vyne mcp`
 //! inside it reads that variable, so the agent's board session is of origin `vyne_terminal`.
 //!
-//! The tab of a session is not kept by the engine's store, which the Board crates own: each
-//! launch is written to `<state>/board/terminals` (a line of tab, directory, title and start
-//! time, separated by tabs), and [`tab_for`] finds the tab a session belongs to from its
-//! directory and its start. See `docs/features/agent.md`.
+//! The tab is kept on the board session: `vyne mcp` reads the variable and `sync_start` stores
+//! it. See `docs/features/agent.md`.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
     TAB_ENV, TerminalError, TerminalHandle, TerminalLauncher, TerminalRequest, TerminalStatus,
@@ -41,16 +37,6 @@ static TABS: Mutex<Tabs> = Mutex::new(Tabs {
 
 fn tabs() -> std::sync::MutexGuard<'static, Tabs> {
     TABS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
-fn record_file() -> Option<PathBuf> {
-    vyne_core::state_directory().map(|d| d.join("board/terminals"))
 }
 
 /// Vyne's launcher: the terminals of the editor in this process.
@@ -84,7 +70,6 @@ impl TerminalLauncher for VyneTerminals {
         held.pending.push((tab.clone(), cwd.clone(), command));
         held.known.insert(tab.clone(), TerminalStatus::Running);
         drop(held);
-        record(&tab, &cwd, &request.title);
         Ok(TerminalHandle(tab))
     }
 
@@ -101,40 +86,6 @@ impl TerminalLauncher for VyneTerminals {
     fn status(&self, handle: &TerminalHandle) -> TerminalStatus {
         tabs().known.get(&handle.0).copied().unwrap_or(TerminalStatus::Gone)
     }
-}
-
-fn record(tab: &str, cwd: &str, title: &str) {
-    // The tests of this crate must not write to the user's state directory.
-    if cfg!(test) {
-        return;
-    }
-    let Some(file) = record_file() else { return };
-    if let Some(parent) = file.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let clean = |text: &str| text.replace(['\t', '\n'], " ");
-    let line = format!("{}\t{}\t{}\t{}\n", clean(tab), clean(cwd), clean(title), now_ms());
-    if let Ok(mut open) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-        let _ = open.write_all(line.as_bytes());
-    }
-}
-
-/// The terminal tab of a board session that started in `cwd` at `started_ms`: the latest
-/// launch in that directory that was not later than the session. Read from the file the
-/// launches are written to, so a window process finds what the server's launched.
-#[must_use]
-pub fn tab_for(cwd: &str, started_ms: u64) -> Option<String> {
-    let text = std::fs::read_to_string(record_file()?).ok()?;
-    text.lines()
-        .filter_map(|line| {
-            let mut cells = line.split('\t');
-            let (tab, dir, _title, at) = (cells.next()?, cells.next()?, cells.next()?, cells.next()?);
-            let at: u64 = at.parse().ok()?;
-            // A little before the start: the clocks are one machine's, the launch comes first.
-            (dir == cwd && at <= started_ms.saturating_add(1000)).then(|| (at, tab.to_owned()))
-        })
-        .max()
-        .map(|(_, tab)| tab)
 }
 
 /// Asks the editor in this process to show a terminal tab (the next `agent-terminal-jump`).

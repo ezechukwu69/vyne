@@ -269,8 +269,11 @@ mod with_board {
     ) -> Result<(), Failure> {
         let connect = connector(socket, starting());
         // `board_core::TAB_ENV`: set by the terminal launcher of a Vyne terminal.
-        let origin = std::env::var_os("VYNE_BOARD_TERMINAL").map(|_| "vyne_terminal".to_owned());
-        let relay = Relay::new(connect, relay::current_directory(), project).with_origin(origin);
+        let tab = std::env::var("VYNE_BOARD_TERMINAL").ok();
+        let origin = tab.as_ref().map(|_| "vyne_terminal".to_owned());
+        let relay = Relay::new(connect, relay::current_directory(), project)
+            .with_origin(origin)
+            .with_tab(tab);
         let mut server = Server::new(relay);
         if http.is_none() && !rotate_token {
             let (input, output) = (io::stdin().lock(), io::stdout().lock());

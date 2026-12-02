@@ -521,6 +521,7 @@ mod tests {
                 started_ms: 0,
                 heartbeat_ms: 8_000,
                 ended_ms: None,
+                tab: None,
             }],
             cards: vec![held.clone(), other],
             ..Snapshot::default()

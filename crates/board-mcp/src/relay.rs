@@ -68,10 +68,17 @@ pub struct Relay {
     project: Option<String>,
     /// What `sync_start` says of where the agent runs, when its caller does not.
     origin: Option<String>,
+    /// The Vyne terminal tab, told with the origin.
+    tab: Option<String>,
 }
 
 impl Relay {
     /// Sessions of this relay are of `origin` (`vyne_terminal` in a Vyne terminal).
+    pub fn with_tab(mut self, tab: Option<String>) -> Self {
+        self.tab = tab;
+        self
+    }
+
     pub fn with_origin(mut self, origin: Option<String>) -> Self {
         self.origin = origin;
         self
@@ -87,6 +94,7 @@ impl Relay {
             cwd,
             project,
             origin: None,
+            tab: None,
         }
     }
 
@@ -163,9 +171,13 @@ impl Backend for Relay {
             // orchestrator's, say) is not believed.
             if let Some(fields) = args.as_object_mut() {
                 fields.remove("origin");
+                fields.remove("tab");
             }
             if let Some(origin) = &self.origin {
                 args["origin"] = json!(origin);
+                if let Some(tab) = &self.tab {
+                    args["tab"] = json!(tab);
+                }
             }
             let started = self.send(tool, &args)?;
             if let Some(id) = started["session_id"].as_i64() {

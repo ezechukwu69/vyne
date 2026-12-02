@@ -40,6 +40,7 @@ pub(super) fn state() -> State {
         started_ms: 0,
         heartbeat_ms: 0,
         ended_ms: None,
+        tab: None,
     });
     state.apply(Reply::Polled(Ok(Polled {
         seq: 5,

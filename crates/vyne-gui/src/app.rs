@@ -237,8 +237,8 @@ fn board_options(
 ) -> board_ui::Options {
     let server = socket.to_owned();
     let jump = move |session: &board_core::Session| {
-        let tab = vyne_script::tab_for(&session.cwd, session.started_ms).ok_or_else(|| {
-            format!("no terminal was started by Vyne in {} for this agent", session.cwd)
+        let tab = session.tab.clone().ok_or_else(|| {
+            "this session did not say which terminal it runs in (was it started by Vyne?)".to_owned()
         })?;
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
