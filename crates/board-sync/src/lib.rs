@@ -37,7 +37,10 @@ use serde_json::{Value, json};
 
 mod import;
 mod orchestrator;
+mod polish;
 mod rules;
+
+pub use polish::CommitWatch;
 mod schema;
 
 pub use orchestrator::CallEntry;
@@ -435,6 +438,29 @@ pub enum Command {
     OrchestratorLog { entry: CallEntry },
     #[serde(rename = "board.orchestrator_calls")]
     OrchestratorCalls { limit: Option<usize> },
+    /// A commit on a deliverable's branch, from the commit watcher: a step of its card.
+    #[serde(rename = "board.record_commit")]
+    RecordCommit {
+        project: String,
+        slug: String,
+        sha: String,
+        subject: String,
+    },
+    /// A project's active knowledge as `markdown` (default) or `json`, written to `path` or
+    /// to `.vyne/knowledge.{md,json}` under the project's root.
+    #[serde(rename = "board.knowledge_export")]
+    KnowledgeExport {
+        project: String,
+        format: Option<String>,
+        path: Option<String>,
+    },
+    /// A queued card the orchestrator could not be asked about goes to Needs You.
+    #[serde(rename = "board.orchestrator_blocked")]
+    OrchestratorBlocked {
+        session_id: i64,
+        card_id: CardId,
+        reason: String,
+    },
 }
 
 impl Command {
@@ -497,6 +523,9 @@ impl Command {
                 | Command::OrchestratorBudget {}
                 | Command::OrchestratorLog { .. }
                 | Command::OrchestratorCalls { .. }
+                | Command::RecordCommit { .. }
+                | Command::KnowledgeExport { .. }
+                | Command::OrchestratorBlocked { .. }
         )
     }
 }
@@ -540,6 +569,14 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// A project's root, where Vyne knows it.
+    pub(crate) fn registered_root(&self, project: &str) -> Option<PathBuf> {
+        self.registry
+            .as_deref()?
+            .project(&ProjectId(project.to_owned()))
+            .map(|info| info.root)
+    }
+
     pub fn new(
         store: Store,
         registry: Option<Arc<dyn ProjectRegistry>>,
@@ -950,6 +987,9 @@ impl Context<'_> {
             | Command::OrchestratorBudget {}
             | Command::OrchestratorLog { .. }
             | Command::OrchestratorCalls { .. }) => self.orchestrator_command(tx, command),
+            command @ (Command::RecordCommit { .. }
+            | Command::KnowledgeExport { .. }
+            | Command::OrchestratorBlocked { .. }) => self.polish_command(tx, command),
             command @ (Command::Rules { .. }
             | Command::AddRule { .. }
             | Command::EditRule { .. }
@@ -1099,6 +1139,22 @@ impl Context<'_> {
                 for other in tx.read().claimed_cards()? {
                     let shared = overlapping(&named, &other.files);
                     if other.id != card.id && !shared.is_empty() {
+                        // A warning on both cards, to read in their steps (not a refusal).
+                        for (on, session, with) in [
+                            (card.id, session.id, other.id),
+                            (other.id, other.claim.map_or(session.id, |c| c.session), card.id),
+                        ] {
+                            tx.add_step(
+                                on,
+                                session,
+                                &format!("Warning: shares files with card {}", with.0),
+                                &shared.join(", "),
+                                StepKind::Edit,
+                                StepStatus::Failed,
+                                None,
+                                self.now,
+                            )?;
+                        }
                         overlaps.push(json!({ "card_id": other.id, "files": shared }));
                     }
                 }

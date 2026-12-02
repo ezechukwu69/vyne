@@ -112,6 +112,35 @@ pub fn knowledge(link: &Link, project: &str, query: &str) -> Result<Vec<Knowledg
     parse_knowledge(&said)
 }
 
+/// Writes the project's knowledge to a file in its `.vyne` folder; the words say where.
+pub fn export_knowledge(link: &Link, project: &str, format: &str) -> Result<String, String> {
+    let said = link.call(
+        "board.knowledge_export",
+        json!({ "project": project, "format": format }),
+    )?;
+    let count = said["count"].as_u64().unwrap_or(0);
+    match said["path"].as_str() {
+        Some(path) => Ok(format!("{count} entries exported to {path}")),
+        None => Err("this project has no folder to write to".to_owned()),
+    }
+}
+
+/// The DirectApi key's place is the OS keychain: these are the only ways the window touches it.
+pub fn set_key(key: &str) -> Result<(), String> {
+    use board_orchestrator::KeyStore;
+    board_orchestrator::KeychainKeys.set(key).map_err(|e| e.to_string())
+}
+
+pub fn clear_key() -> Result<(), String> {
+    use board_orchestrator::KeyStore;
+    board_orchestrator::KeychainKeys.clear().map_err(|e| e.to_string())
+}
+
+pub fn key_set() -> bool {
+    use board_orchestrator::KeyStore;
+    board_orchestrator::KeychainKeys.get().is_some()
+}
+
 pub fn rules(link: &Link, project: &str) -> Result<Vec<RuleView>, String> {
     parse_rules(&link.call("board.rules", json!({ "project": project }))?)
 }

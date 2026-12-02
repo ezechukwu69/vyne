@@ -16,8 +16,8 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
-| `board-orchestrator` | The orchestrator: backends, prompts, the capability catalogue and outcome stats (M42) | `board-core` |
-| `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45) | `board-core`, the system's `git` |
+| `board-orchestrator` | The orchestrator: backends (`VyneAcp`, `DirectApi` with the OS keychain, M48), prompts, the capability catalogue and outcome stats (M42) | `board-core`, `keyring`, the system's `curl` |
+| `board-git` | A deliverable's worktree and branch, its diff against the default branch, a commit watcher (M45; run by `board-sync`'s `CommitWatch`, M48) | `board-core`, the system's `git` |
 | `board-ui` | The Board window, the state machine behind its keys, and Needs You notifications (M33, M39) | `board-core`, `board-ipc`, `board-integrations`, GPUI, `mac-notification-sys` |
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
@@ -474,5 +474,47 @@ Deliverables, Plans and Import (see the key hints in the sidebar). The orchestra
 settings are rows of Settings. `u` in the card panel drafts a rule (`board.rule_draft`) and
 opens the form; "Why this agent?" shows `board.card`'s assignment.
 
-**Not built.** Dragging (no pointer); the commit watcher; nothing here has been seen on
+**Not built.** Dragging (no pointer); nothing here has been seen on
 screen: the state machine is tested, the drawing compiled.
+
+## Polish (M48)
+
+- **DirectApi** (`board-orchestrator/src/direct.rs`). `DirectApiBackend` is added to the
+  `Orchestrator` with `with_backend`; the `backend` setting picks it by kind (the Backend row of
+  Settings toggles `VyneAcp` and `DirectApi`). It is an OpenAI-compatible chat-completions
+  POST to the `api_endpoint` setting with `response_format: json_schema`, the prompt as the
+  user message, and the `model` setting; no model name is built in. The answer is
+  `choices[0].message.content` as JSON, and `usage` gives tokens, priced by
+  `price_in_micros_per_mtok` / `price_out_micros_per_mtok` (0 records no cost). The log's note
+  says `tokens N in, M out`. HTTP is the system's `curl`, the key and body piped on its stdin
+  config (`-K -`), since the workspace has no TLS client and none was approved; an `http`
+  endpoint is accepted only for localhost (`OrchestratorSettings::check`). The key is in the
+  OS keychain (`keyring`: Keychain, Credential Manager, kernel keyring) under service
+  `dev.vyne.board`, account `orchestrator-api-key`; it is never a setting, never logged, and
+  is redacted from error text. Settings row "DirectApi key": RET types it (masked), `x`
+  clears it. Tests use a local fake server, never a real API.
+- **Budget** is checked in `Orchestrator::ask`, so every backend obeys the calls and cost
+  limits of the day. When it stops an assignment, `board.orchestrator_blocked` puts the queued
+  card in Needs You with a question saying why (the user picks the agent). A plan or an import
+  grouping has no card to flag: the host logs the refusal and backs off.
+- **Escalation on retry** was already in the resolver (`Rule.escalate_on_retry` starts at entry
+  `attempt`, clamped to the last; `board.retry` routes again, tested in `rules_tests.rs`). M48
+  adds the case no rule covers: the assign prompt of a retried card says it failed and to pick
+  a different or stronger agent.
+- **Overlap warnings.** A claim that shares files with another held card still succeeds and
+  returns `overlaps`, and now also adds a failed-status step "Warning: shares files with card N"
+  to both cards. The board's card chip shows `▲ shares files with N card(s)` on both (a pair
+  of open cards of which one is held). No Needs You item: the spec says flagged, not blocked.
+- **Knowledge export.** `board.knowledge_export { project, format: markdown|json, path? }`
+  returns the text and writes `<root>/.vyne/knowledge.{md,json}` (or `path`). Knowledge
+  screen: `e` Markdown, `E` JSON.
+- **Commit watcher.** `board_sync::CommitWatch` (one `board_git::Watcher` per open deliverable)
+  is ticked by the server's host thread every 5 ticks; each new commit goes to
+  `board.record_commit`, an internal command (a `board.` name, never offered to agents), which
+  adds a step "Commit abc1234: subject" to the card holding the branch, else the last open
+  card of the deliverable. A commit is recorded once (by its short sha), so a restart adds
+  nothing; a card with no session yet (no claim, no step) records none.
+- **ACP race fixed.** On ACP v1 a prompt's response ended the turn on another thread than the
+  one applying the turn's `session/update`s, so under load the turn could end before the
+  answer text was applied (empty text: "did not answer with JSON"). `Rpc::flush` waits for the
+  dispatcher to drain what was read before the response; `Agent::prompt` calls it first.

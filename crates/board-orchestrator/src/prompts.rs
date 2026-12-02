@@ -61,8 +61,17 @@ pub fn assign(card: &Value, catalogue: &Catalogue, threshold: u8) -> String {
         "attempt": card["attempt"],
         "files": card["files"],
     });
+    // Escalation on retry (M48): a card that failed goes to a different, stronger agent.
+    let retry = match (card["attempt"].as_u64().unwrap_or(0), card["assignee"].as_str()) {
+        (0, _) => String::new(),
+        (n, previous) => format!(
+            "This card failed {n} time(s){}. Escalate: pick a different or stronger agent than \
+             the one that failed, unless none else is live.\n",
+            previous.map_or(String::new(), |a| format!(", last on {a}")),
+        ),
+    };
     format!(
-        "{RULES}\n\nvyne-board orchestrator task: assign\ncard_id: {id}\n\
+        "{RULES}\n\nvyne-board orchestrator task: assign\ncard_id: {id}\n{retry}\
          Choose the agent that should take this card, from the agents below only. Weigh what \
          each is good at, whether it is live now, and how its past cards of this stage ended. \
          Give your reason in a sentence, your confidence in percent, and up to five \
