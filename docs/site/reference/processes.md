@@ -202,3 +202,19 @@ Example:
   (send-to-process! cx "*sorted*" "b\na\n" #f)
   (end-process-input! cx "*sorted*"))
 ```
+
+## `start-terminal!`
+
+```scheme
+(start-terminal! cx buffer command directory then)
+```
+
+After the command ends, run a program on a terminal in the buffer of this name, which only Vyne writes in: its screen is shown in place of text, keys typed there go to it, and it may be a shell or a full-screen program. The command is a list of the program's name and arguments, the directory a whole path. When it has ended, the command named, if the name is not empty, is run as for start-process!. The escape key C-] makes the next key an editor key.
+
+Example:
+
+```scheme
+(begin
+  (start-terminal! cx "*terminal*" (list "/bin/sh") "/" "")
+  (display-buffer cx "*terminal*"))
+```

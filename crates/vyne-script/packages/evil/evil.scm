@@ -4246,7 +4246,7 @@
        (list "z c" "evil-close-fold") (list "z R" "unfold-all")
        (list "z M" "fold-all")
        ;; What Neovim maps by default, with the language server and the lists.
-       (list "g x" "follow-document-link") (list "g O" "imenu")
+       (list "g x" "follow-link") (list "g O" "imenu")
        (list "g r a" "code-actions") (list "g r n" "rename-symbol")
        (list "g r r" "find-references") (list "g r i" "go-to-implementation")
        (list "g r t" "go-to-type-definition") (list "g r x" "run-code-lens")

@@ -22,7 +22,7 @@ Example:
 (link-at cx)
 ```
 
-Return the first web address (http or https) on the line the cursor is on, or #f if there is none.
+Return the web address (http or https) under the cursor, else the first on its line, or #f if there is none.
 
 Example:
 

@@ -382,7 +382,8 @@
 ;; A buffer's name beside whether it has unsaved changes and the file it is of.
 (define (%buffer-annotated cx name)
   (define id (buffer-id cx name))
-  (define file (buffer-file cx id))
+  ;; A surface (*browser*, *processes*) has no buffer id and no file.
+  (define file (and id (buffer-file cx id)))
   (list name
         (string-append (if (and file (buffer-modified? cx id)) "● " "") (if file file ""))
         "buffer"))
