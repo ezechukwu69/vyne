@@ -129,3 +129,25 @@ reports it. Rows are drawn straight into the window's rectangle.
 - Images (Kitty graphics) in the terminal: left to the M12 image work.
 - Whether the status segment shows the program's current directory (needs shell
   integration, an OSC the user's shell must send; read only for display, never run).
+
+## Built as (2026-12-02), where it differs from the above
+
+Chosen without the owner, to be changed if the screens say so:
+
+- **Escape key.** `C-]` followed by `C-]` sends it; `[` starts copy mode; `1`, `2`, `3`
+  answer a port's question; `k` hangs the program up; any other key is an ordinary editor
+  key (`C-] M-x`). The question about a port is a message that names these keys, not a
+  separate hint line, and it stays until answered (no 30 second fade).
+- **Copy mode** is a row cursor and a mark over the screen and scrollback, not a buffer:
+  it moves by rows and pages and copies whole rows (`w`). `C-] C-y` (paste) and `C-] RET`
+  (open the link under the cursor) are not built; a click opens a link.
+- **Ended.** The last screen moves up one row and the line is drawn in the last row in the
+  muted face: `<how it ended> — q closes`; `r` (run again) is not built.
+- **Tab** is `❯ ` and the program's title, else the buffer's name. The status line has no
+  `TERM` segment: the `⏸ copy` and `⇧ N` marks are drawn at the top right of the terminal.
+- **Mouse.** A click goes to a program that asked for the mouse (SGR form, or the old form
+  within 223 cells); a drag, release and motion are not sent. The wheel is sent to such a
+  program as buttons 64 and 65; else it scrolls. Shift is left to the terminal client's own
+  selection; the window has no selection of a terminal's text but copy mode.
+- **Links** are `http(s)` text found in the rows on view, underlined; a click asks where to
+  open it (Vyne's browser or the system's), as `open-link` does.

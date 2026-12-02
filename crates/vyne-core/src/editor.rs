@@ -93,8 +93,8 @@ mod windows;
 mod workspaces;
 
 pub use processes::{
-    OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SIGNALS, TERMINAL_ESCAPE, TERMINAL_SIZE,
-    TerminalJob,
+    CopyStep, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SIGNALS, TERMINAL_ESCAPE,
+    TERMINAL_SIZE, TerminalJob,
 };
 
 pub use clipboard::{CLIPBOARD_BYTES, CLIPBOARD_SETTING};
@@ -409,6 +409,10 @@ pub enum Event {
     TerminalChanged { buffer: BufferId },
     /// A program on the terminal in this buffer said it listens on this port.
     TerminalPort { buffer: BufferId, port: u16 },
+    /// Copy mode of the terminal in this buffer copied this text, and ended.
+    TerminalCopied { buffer: BufferId, text: String },
+    /// A web address in the terminal in this buffer was clicked.
+    TerminalLink { buffer: BufferId, url: String },
     /// That process has ended, and all of its output has come.
     ProcessEnded {
         buffer: BufferId,
@@ -2329,6 +2333,8 @@ impl Editor {
             } => self.process_output(buffer, process, printed, effects),
             Event::TerminalChanged { .. } => {}
             Event::TerminalPort { buffer, port } => self.terminal_port(buffer, port, effects),
+            Event::TerminalCopied { buffer, text } => self.terminal_copied(buffer, text, effects),
+            Event::TerminalLink { buffer, url } => self.terminal_link(buffer, url, effects),
             Event::ProcessEnded {
                 buffer,
                 process,
@@ -2523,12 +2529,16 @@ impl Editor {
                 window,
                 lines,
                 offset,
-            } => match window {
-                Some(window) => self.in_window(session, window, |editor| {
-                    editor.scroll(session, lines, offset);
-                }),
-                None => self.scroll(session, lines, offset),
-            },
+            } => {
+                if !self.terminal_scroll(session, window, lines, effects) {
+                    match window {
+                        Some(window) => self.in_window(session, window, |editor| {
+                            editor.scroll(session, lines, offset);
+                        }),
+                        None => self.scroll(session, lines, offset),
+                    }
+                }
+            }
             Event::Choose {
                 session,
                 number,
@@ -3060,6 +3070,10 @@ impl Editor {
             }
             Input::Click(window, line, column) => {
                 self.focus_window(session, window);
+                // In a terminal the place is a row and a column of cells.
+                if self.terminal_click(session, line, column, effects) {
+                    return;
+                }
                 self.click_text(session, window, line, column);
             }
             Input::Ui(window, surface, element, event, key) => {
@@ -3103,6 +3117,18 @@ impl Editor {
                 state.menu = None;
                 state.pending.clear();
                 state.reading = None;
+                // Text an input method made, for the program of a terminal.
+                if state.prompt.is_none() && state.search.is_none() {
+                    let buffer = state.window.buffer;
+                    let live = self.processes.get(&buffer).is_some_and(|r| r.terminal.is_some() && !r.ended);
+                    if live {
+                        effects.push(Effect::Terminal(TerminalJob::Type { buffer, text }));
+                        return;
+                    }
+                }
+                let Some(state) = self.sessions.get(&session) else {
+                    return;
+                };
                 // A prompt's input is one line.
                 let text = match state.prompt {
                     Some(_) => text.replace("\r\n", " ").replace(['\r', '\n'], " "),

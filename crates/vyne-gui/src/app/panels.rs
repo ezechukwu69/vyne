@@ -21,7 +21,7 @@ use vyne_client::{
 };
 use vyne_protocol::{Menu, TAB_ROWS, Workspace};
 
-use super::{Editor, TITLE, TextArea, one_line, text_run};
+use super::{Editor, TITLE, TerminalArea, TextArea, one_line, text_run};
 
 /// The height of the bar of workspaces, where there is one.
 const WORKSPACE_BAR: f32 = 26.;
@@ -690,6 +690,7 @@ impl Painter<'_> {
                     .when(edges.top && !tabbed, |text| text.pt(px(metrics.padding)))
                     // It asks the client for the text itself, once it knows its size.
                     .child(match window.surface.and_then(|id| self.surfaces.get(&id)) {
+                        _ if window.terminal.is_some() => TerminalArea(self.editor.clone(), id).into_any_element(),
                         Some(shown) => {
                             let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
                             super::surface::draw(&self.drawing, self.pages, shown, columns, window.rows)

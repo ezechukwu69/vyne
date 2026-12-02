@@ -53,6 +53,14 @@ pub enum Action {
         close: bool,
     },
     Workspace(u64),
+    /// A terminal's cells, where `x` and `y` are the screen's cell of the top left one
+    /// and `lift` how many rows of the program's screen are above what is shown.
+    Cells {
+        window: u64,
+        x: usize,
+        y: usize,
+        lift: usize,
+    },
     /// The division before this window, which a drag moves. `from` and `span` are the
     /// column (or row) the two windows' room starts at and how many it is.
     Divide {
@@ -220,6 +228,13 @@ impl Mouse {
                         }],
                         None => vec![Event::Focus(*window)],
                     }
+                }
+                Some(&Action::Cells { window, x: left, y: top, lift }) => {
+                    vec![Event::Click {
+                        window,
+                        line: (y - top + lift) as u64,
+                        column: (x - left) as u64,
+                    }]
                 }
                 Some(Action::Choose { number, text }) => {
                     vec![Event::Choose {

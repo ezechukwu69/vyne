@@ -25,8 +25,8 @@ use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
-use vyne_core::terminal::{Emulator, PortWatcher, Screen, encode_key, encode_paste};
-use vyne_core::{BufferId, Event, ProcessEnd, TerminalJob};
+use vyne_core::terminal::{Emulator, Modes, MouseMode, PortWatcher, Screen, encode_key, encode_paste};
+use vyne_core::{BufferId, CopyStep, Event, ProcessEnd, TerminalJob};
 
 /// The word that makes a binary the helper that starts a terminal's program.
 pub const HELPER: &str = "__pty-exec";
@@ -50,6 +50,8 @@ struct Shared {
     history: usize,
     /// A size the emulator is yet to be made.
     resize: Option<(usize, usize)>,
+    /// Scrolls of the view the emulator is yet to make, in order.
+    scrolls: Vec<isize>,
 }
 
 /// The emulator a terminal uses: Ghostty's where built with it, else the built-in one.
@@ -69,6 +71,15 @@ pub(crate) struct Terminal {
     input: SyncSender<Vec<u8>>,
     group: Pid,
     over: Arc<AtomicBool>,
+    /// Copy mode, while it is on.
+    copy: Option<Copy>,
+}
+
+/// Where copy mode is: rows of the view, counted from its top.
+#[derive(Clone, Copy)]
+struct Copy {
+    cursor: isize,
+    mark: Option<isize>,
 }
 
 /// A screen as the editor sees it at one moment.
@@ -76,6 +87,8 @@ pub(crate) struct Terminal {
 pub(crate) struct Snapshot {
     pub screen: Screen,
     pub history: usize,
+    /// The row of the copy cursor and of the mark, in copy mode.
+    pub copy: Option<(usize, Option<usize>)>,
 }
 
 pub(crate) struct Terminals {
@@ -124,15 +137,60 @@ impl Terminals {
             }
             TerminalJob::Key { buffer, key } => {
                 let terminal = self.running.get(&buffer)?;
-                let modes = locked(&terminal.shared).screen.modes;
+                let modes = {
+                    let mut shared = locked(&terminal.shared);
+                    // Typing shows where the program is.
+                    if shared.screen.offset() > 0 {
+                        shared.scrolls.push(isize::MIN);
+                    }
+                    shared.screen.modes
+                };
                 let bytes = encode_key(key, &modes)?;
                 terminal.send(bytes);
                 None
+            }
+            TerminalJob::Scroll { buffer, rows } => {
+                let terminal = self.running.get(&buffer)?;
+                let mut shared = locked(&terminal.shared);
+                let modes = shared.screen.modes;
+                if modes.mouse != MouseMode::Off {
+                    // A program that asked for the mouse is told of the wheel.
+                    let button = if rows > 0 { 64 } else { 65 };
+                    for _ in 0..rows.unsigned_abs().min(10) {
+                        terminal.send(mouse_report(&modes, button, 0, 0, true));
+                    }
+                } else if !modes.alternate {
+                    shared.scrolls.push(rows);
+                }
+                None
+            }
+            TerminalJob::Click { buffer, col, row } => {
+                let terminal = self.running.get(&buffer)?;
+                let shared = locked(&terminal.shared);
+                let modes = shared.screen.modes;
+                if modes.mouse != MouseMode::Off {
+                    terminal.send(mouse_report(&modes, 0, col, row, true));
+                    terminal.send(mouse_report(&modes, 0, col, row, false));
+                    return None;
+                }
+                let url = links(&shared.screen)
+                    .into_iter()
+                    .find(|link| link.row == row && (link.col..link.col + link.len).contains(&col))?
+                    .url;
+                Some(Event::TerminalLink { buffer, url })
+            }
+            TerminalJob::Copy { buffer, step } => {
+                let terminal = self.running.get_mut(&buffer)?;
+                terminal.copy_step(step).map(|text| Event::TerminalCopied { buffer, text })
             }
             TerminalJob::Paste { buffer, text } => {
                 let terminal = self.running.get(&buffer)?;
                 let modes = locked(&terminal.shared).screen.modes;
                 terminal.send(encode_paste(&text, &modes));
+                None
+            }
+            TerminalJob::Type { buffer, text } => {
+                self.running.get(&buffer)?.send(text.into_bytes());
                 None
             }
             TerminalJob::Resize { buffer, cols, rows } => {
@@ -183,7 +241,18 @@ impl Terminals {
         let terminal = self.running.get(&buffer)?;
         terminal.told.store(false, Ordering::Release);
         let shared = locked(&terminal.shared);
-        Some(Snapshot { screen: shared.screen.clone(), history: shared.history })
+        let copy = terminal.copy.map(|copy| {
+            let rows = shared.screen.rows.saturating_sub(1) as isize;
+            let at = |row: isize| row.clamp(0, rows) as usize;
+            (at(copy.cursor), copy.mark.map(at))
+        });
+        Some(Snapshot { screen: shared.screen.clone(), history: shared.history, copy })
+    }
+
+    /// The title a terminal's program set, without telling the editor it was looked at.
+    pub(crate) fn title(&self, buffer: BufferId) -> Option<String> {
+        let terminal = self.running.get(&buffer)?;
+        Some(locked(&terminal.shared).screen.title.clone())
     }
 }
 
@@ -196,6 +265,58 @@ impl Drop for Terminals {
 }
 
 impl Terminal {
+    /// A move, mark or copy in copy mode. Returns what was copied.
+    fn copy_step(&mut self, step: CopyStep) -> Option<String> {
+        let mut shared = locked(&self.shared);
+        let rows = shared.screen.rows as isize;
+        let mut copy = self.copy.unwrap_or(Copy { cursor: rows - 1, mark: None });
+        let mut scroll = 0;
+        match step {
+            CopyStep::Move(by) => {
+                copy.cursor += by;
+                if copy.cursor < 0 {
+                    scroll = -copy.cursor;
+                    copy.cursor = 0;
+                } else if copy.cursor >= rows {
+                    scroll = rows - 1 - copy.cursor;
+                    copy.cursor = rows - 1;
+                }
+            }
+            CopyStep::Top => {
+                shared.scrolls.push(isize::MAX);
+                copy = Copy { cursor: 0, mark: None };
+            }
+            CopyStep::Bottom => {
+                shared.scrolls.push(isize::MIN);
+                copy = Copy { cursor: rows - 1, mark: None };
+            }
+            CopyStep::Mark => copy.mark = copy.mark.is_none().then_some(copy.cursor),
+            CopyStep::Yank => {
+                let (from, to) = match copy.mark {
+                    Some(mark) => (mark.min(copy.cursor), mark.max(copy.cursor)),
+                    None => (copy.cursor, copy.cursor),
+                };
+                let (from, to) = (from.clamp(0, rows - 1) as usize, to.clamp(0, rows - 1) as usize);
+                let lines: Vec<String> = (from..=to).map(|row| Screen::text_of(shared.screen.row(row))).collect();
+                self.copy = None;
+                shared.scrolls.push(isize::MIN);
+                return Some(lines.join("\n"));
+            }
+            CopyStep::Leave => {
+                self.copy = None;
+                shared.scrolls.push(isize::MIN);
+                return None;
+            }
+        }
+        if scroll != 0 {
+            shared.scrolls.push(scroll);
+            // What is marked moves with the text.
+            copy.mark = copy.mark.map(|mark| mark + scroll);
+        }
+        self.copy = Some(copy);
+        None
+    }
+
     /// Sends the program what was typed, unless it is not reading.
     fn send(&self, bytes: Vec<u8>) {
         match self.input.try_send(bytes) {
@@ -295,6 +416,7 @@ fn start(
         screen: Screen::new(cols.into(), rows.into()),
         history: 0,
         resize: None,
+        scrolls: Vec::new(),
     }));
     let told = Arc::new(AtomicBool::new(false));
     let over = Arc::new(AtomicBool::new(false));
@@ -330,6 +452,7 @@ fn start(
         input,
         group,
         over,
+        copy: None,
     })
 }
 
@@ -352,11 +475,21 @@ fn read_from(
         // Not blocked for good, so that a size asked for is made while it is quiet.
         let ready = rustix::event::poll(
             &mut [rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN)],
-            Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 50_000_000 }),
+            Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 16_000_000 }),
         );
-        let pending = locked(shared).resize.take();
+        let (pending, scrolls) = {
+            let mut shared = locked(shared);
+            (shared.resize.take(), std::mem::take(&mut shared.scrolls))
+        };
         if let Some((cols, rows)) = pending {
             emulator.resize(cols, rows);
+            publish(shared, &*emulator);
+            notify_once(told, notify, buffer);
+        }
+        if !scrolls.is_empty() {
+            for rows in scrolls {
+                emulator.scroll(rows);
+            }
             publish(shared, &*emulator);
             notify_once(told, notify, buffer);
         }
@@ -422,7 +555,12 @@ fn packed(colour: vyne_core::terminal::Colour) -> u32 {
 
 /// A screen as the wire has it: runs of cells drawn alike, without the blanks at the
 /// ends of rows that have no colour.
-pub(crate) fn wire(screen: &Screen, history: usize, ended: Option<String>) -> vyne_protocol::TermScreen {
+pub(crate) fn wire(
+    screen: &Screen,
+    history: usize,
+    ended: Option<String>,
+    copy: Option<(usize, Option<usize>)>,
+) -> vyne_protocol::TermScreen {
     use vyne_core::terminal::{Cell, CursorShape, MouseMode};
     let mut runs: Vec<vyne_protocol::TermRun> = Vec::new();
     for row in 0..screen.rows {
@@ -458,9 +596,14 @@ pub(crate) fn wire(screen: &Screen, history: usize, ended: Option<String>) -> vy
         rows: screen.rows as u16,
         revision: screen.revision,
         runs,
-        cursor: screen
-            .cursor_visible
+        cursor: (screen.cursor_visible && screen.offset() == 0)
             .then_some((screen.cursor_col as u16, screen.cursor_row as u16)),
+        offset: screen.offset() as u32,
+        copy: copy.map(|(cursor, mark)| (cursor as u16, mark.map(|mark| mark as u16))),
+        links: links(screen)
+            .into_iter()
+            .map(|link| vyne_protocol::TermLink { row: link.row, col: link.col, len: link.len, url: link.url })
+            .collect(),
         shape: match screen.cursor_shape {
             CursorShape::Block => 0,
             CursorShape::Bar => 1,
@@ -499,8 +642,105 @@ impl Terminals {
             let buffer = BufferId(window.buffer);
             if let Some(snapshot) = self.snapshot(buffer) {
                 let ended = editor.terminal_ended(buffer);
-                window.terminal = Some(Box::new(wire(&snapshot.screen, snapshot.history, ended)));
+                window.terminal = Some(Box::new(wire(&snapshot.screen, snapshot.history, ended, snapshot.copy)));
+            }
+            for tab in &mut window.tabs {
+                if let Some(title) = self.title(BufferId(tab.buffer)) {
+                    let name = if title.is_empty() { tab.label.clone() } else { title };
+                    tab.label = format!("❯ {name}");
+                }
             }
         });
+    }
+}
+
+/// A web address found in the text of a terminal, in cells.
+pub(crate) struct Link {
+    pub row: u16,
+    pub col: u16,
+    pub len: u16,
+    pub url: String,
+}
+
+/// The `http` and `https` addresses in the rows on view. Text only: a program cannot
+/// make a link of anything but what it prints.
+pub(crate) fn links(screen: &Screen) -> Vec<Link> {
+    let mut found = Vec::new();
+    for row in 0..screen.rows {
+        // Each character and the cell it starts in.
+        let cells = screen.row(row);
+        let chars: Vec<(usize, char)> = cells
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| cell.ch != '\0')
+            .map(|(col, cell)| (col, cell.ch))
+            .collect();
+        let text: String = chars.iter().map(|(_, c)| *c).collect();
+        let mut from = 0;
+        while let Some(at) = ["https://", "http://"].iter().filter_map(|p| text[from..].find(p)).min().map(|n| n + from) {
+            let rest = &text[at..];
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '\\'))
+                .unwrap_or(rest.len());
+            let url = rest[..end].trim_end_matches(['.', ',', ';', ':', ')', ']', '!', '?']);
+            let scheme = if url.starts_with("https") { 8 } else { 7 };
+            if url.len() > scheme && url.len() <= 2000 {
+                let first = text[..at].chars().count();
+                let last = first + url.chars().count();
+                let col = chars[first].0;
+                let stop = chars.get(last).map_or(cells.len(), |(col, _)| *col);
+                found.push(Link { row: row as u16, col: col as u16, len: (stop - col) as u16, url: url.to_owned() });
+            }
+            from = at + end.max(1);
+        }
+    }
+    found
+}
+
+/// What a mouse report for a button at a cell is, in the form the program asked for
+/// (the press of button 0 is a left click; 64 and 65 are the wheel).
+fn mouse_report(modes: &Modes, button: u8, col: u16, row: u16, press: bool) -> Vec<u8> {
+    let (x, y) = (u32::from(col) + 1, u32::from(row) + 1);
+    if modes.mouse_sgr {
+        let last = if press { 'M' } else { 'm' };
+        return format!("\x1b[<{button};{x};{y}{last}").into_bytes();
+    }
+    // The old form has no room beyond 223, and no way to say which button went up.
+    let button = if press { button } else { 3 };
+    match (u8::try_from(x + 32), u8::try_from(y + 32)) {
+        (Ok(x), Ok(y)) => vec![0x1b, b'[', b'M', 32 + button, x, y],
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vyne_core::terminal::Basic;
+
+    fn screen(text: &[u8]) -> Screen {
+        let mut emulator = Basic::new(80, 4);
+        emulator.feed(text, &mut Vec::new());
+        emulator.screen().clone()
+    }
+
+    #[test]
+    fn web_addresses_are_found_without_the_stops_that_follow_them() {
+        let found = links(&screen(b"see (https://example.com/a?b=1). and http://localhost:3000, x\r\nftp://no"));
+        let urls: Vec<(&str, u16, u16, u16)> = found.iter().map(|l| (l.url.as_str(), l.row, l.col, l.len)).collect();
+        assert_eq!(
+            urls,
+            [("https://example.com/a?b=1", 0, 5, 25), ("http://localhost:3000", 0, 37, 21)]
+        );
+    }
+
+    #[test]
+    fn a_click_is_reported_in_the_form_the_program_asked_for() {
+        let sgr = Modes { mouse: MouseMode::Clicks, mouse_sgr: true, ..Modes::default() };
+        assert_eq!(mouse_report(&sgr, 0, 4, 2, true), b"\x1b[<0;5;3M");
+        assert_eq!(mouse_report(&sgr, 0, 4, 2, false), b"\x1b[<0;5;3m");
+        let old = Modes { mouse: MouseMode::Clicks, ..Modes::default() };
+        assert_eq!(mouse_report(&old, 0, 4, 2, true), [0x1b, b'[', b'M', 32, 37, 35]);
+        assert!(mouse_report(&old, 0, 400, 2, true).is_empty());
     }
 }

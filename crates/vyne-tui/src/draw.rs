@@ -643,9 +643,21 @@ impl Painter<'_> {
         let plain = Style { background: back.or(plain.background), ..plain };
         self.grid.fill(room.x, room.y, room.width, room.height, plain);
         self.measures.push((id, room.width as u32, 0));
-        for run in &screen.runs {
+        // The line saying the program ended takes the last row, and the rows move up.
+        let lift = vyne_client::term::lifted(screen);
+        self.hits.hits.push((room, Action::Cells { window: id, x: room.x, y: room.y, lift }));
+        for row in 0..screen.rows {
+            if vyne_client::term::selected(screen, row) && usize::from(row) >= lift {
+                let y = room.y + usize::from(row) - lift;
+                if y < room.y + room.height {
+                    self.grid.fill(room.x, y, room.width, 1, Style { reverse: true, ..plain });
+                }
+            }
+        }
+        for piece in vyne_client::term::pieces(screen) {
+            let run = &piece.run;
             let (row, col) = (usize::from(run.row), usize::from(run.col));
-            if row >= room.height || col >= room.width {
+            if row < lift || row - lift >= room.height || col >= room.width {
                 continue;
             }
             let looked = vyne_client::term::looks(&self.palette, run);
@@ -654,16 +666,29 @@ impl Painter<'_> {
                 background: looked.background.or(plain.background),
                 bold: looked.bold,
                 italic: looked.italic,
-                underline: looked.underline,
+                underline: looked.underline || piece.link,
                 strikethrough: looked.strike,
-                reverse: false,
+                reverse: vyne_client::term::selected(screen, run.row),
             };
             let text = if looked.hidden { " ".repeat(run.text.chars().count()) } else { run.text.clone() };
-            self.grid.put(room.x + col, room.y + row, &text, style, 0, room.x + room.width);
+            self.grid.put(room.x + col, room.y + row - lift, &text, style, 0, room.x + room.width);
+        }
+        let muted = Style { foreground: self.palette.own_foreground("muted").or(plain.foreground), ..plain };
+        if let Some(why) = &screen.ended {
+            let y = room.y + room.height.saturating_sub(1);
+            self.grid.fill(room.x, y, room.width, 1, plain);
+            let line = format!("{why} — q closes");
+            self.grid.put(room.x, y, &line, muted, 0, room.x + room.width);
+        }
+        if let Some(label) = vyne_client::term::state(screen) {
+            let width = label.chars().count();
+            if width < room.width {
+                self.grid.put(room.x + room.width - width, room.y, &label, muted, 0, room.x + room.width);
+            }
         }
         if let (true, Some((col, row))) = (focused, screen.cursor) {
-            let (x, y) = (room.x + usize::from(col), room.y + usize::from(row));
-            if x < room.x + room.width && y < room.y + room.height {
+            let (x, y) = (room.x + usize::from(col), (room.y + usize::from(row)).saturating_sub(lift));
+            if screen.copy.is_none() && x < room.x + room.width && y < room.y + room.height {
                 let shape = match screen.shape {
                     1 => 6,
                     2 => 4,
