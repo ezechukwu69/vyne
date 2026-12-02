@@ -1,0 +1,17 @@
+[package]
+name = "board-exec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Runs commands here or on a remote host with the system's `ssh` (no SSH library, so the
+# user's config, keys, agent and jump hosts apply), uploads a matching `vyne` build, and
+# tunnels the engine's socket to the remote. No Vyne types come in here.
+[dependencies]
+board-core = { path = "../board-core" }
+sha2 = "0.10.9"
+thiserror = "2"
+
+[lints]
+workspace = true

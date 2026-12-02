@@ -85,6 +85,8 @@ enum Asked {
     },
     /// The engine, kept running, with its tray icon.
     Engine,
+    /// `vyne relay --remote`, on a remote host.
+    Relay,
     /// A subcommand of the board that its milestone has yet to build, and what says so.
     NotYet(&'static str),
     Attach {
@@ -155,7 +157,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             Asked::NotYet("`vyne hook` comes with Claude Code's integration (M38)")
         }
         "engine" if flag => Asked::Engine,
-        "relay" if flag => Asked::NotYet("`vyne relay --remote` comes with remotes (M47)"),
+        "relay" if flag => Asked::Relay,
         "integrations" if word.is_some() => {
             Asked::NotYet("`vyne integrations` comes with Claude Code's integration (M38)")
         }
@@ -258,6 +260,7 @@ fn stop(socket: &Path, force: bool) -> Result<(), String> {
 }
 
 fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
+    let socket_arg = socket.clone();
     // Absolute, since a server may be started to run in another directory.
     let socket = || {
         let path = socket.unwrap_or_else(default_socket);
@@ -271,6 +274,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Board { project } => board(Some(socket()?), project)?,
         Asked::Mcp { project } => engine::mcp(&socket()?, project)?,
         Asked::Engine => engine::background(&socket()?)?,
+        Asked::Relay => engine::relay_remote(socket_arg)?,
         Asked::NotYet(what) => return Err(format!("{what}, so it is not built yet").into()),
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -364,6 +368,8 @@ mod tests {
                 None,
             ),
             ("engine --background", Asked::Engine, None),
+            ("relay --remote", Asked::Relay, None),
+            ("relay --remote --socket s", Asked::Relay, socket.clone()),
             ("attach", attach(None, None), None),
             ("attach f --session 3", attach(Some(3), Some("f")), None),
             (

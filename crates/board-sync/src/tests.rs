@@ -372,3 +372,23 @@ fn every_change_of_state_is_in_the_event_log() {
         ]
     );
 }
+
+#[test]
+fn remotes_are_kept_replaced_and_removed() {
+    let rig = Rig::new();
+    let remote = |port| json!({ "remote": { "name": "box", "host": "example.test", "port": port } });
+    rig.ok("board.set_remote", remote(22));
+    rig.ok("board.set_remote", remote(2222));
+    let all = rig.ok("board.remotes", json!({}));
+    assert_eq!(all["remotes"].as_array().unwrap().len(), 1);
+    assert_eq!(all["remotes"][0]["port"], 2222);
+    assert!(
+        rig.call(
+            "board.set_remote",
+            json!({ "remote": { "name": "x", "host": "-oProxyCommand=evil" } })
+        )
+        .is_err()
+    );
+    rig.ok("board.remove_remote", json!({ "name": "box" }));
+    assert!(rig.call("board.remove_remote", json!({ "name": "box" })).is_err());
+}

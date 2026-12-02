@@ -2603,9 +2603,15 @@ external agent open.
 
 **Bucket B, step 4.** Spec milestone 11. Depends on M37.
 
-- [ ] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
-      --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later)
-- [ ] The Remotes settings: host, port, user, authentication and jump host (S)
+- [x] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
+      --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later). Built
+      against a fake `ssh`, never a real host; artifact sync is `fetch` and `put` of single
+      files; no shared connection per host
+- [ ] The Remotes settings: host, port, user, authentication and jump host (S). The engine
+      keeps and validates the config (`board.remotes`, `board.set_remote`,
+      `board.remove_remote`); the screen is a GPUI item and is not built
+
+Built on branch `claude/m47-remotes` ([how it is wired](docs/board/wiring.md#remotes-m47)).
 
 ### M48 — Board 12: polish
 

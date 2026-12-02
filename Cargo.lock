@@ -647,6 +647,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-exec"
+version = "0.1.0"
+dependencies = [
+ "board-core",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "board-ipc"
 version = "0.1.0"
 dependencies = [
@@ -7207,6 +7216,8 @@ dependencies = [
 name = "vyne-cli"
 version = "0.1.0"
 dependencies = [
+ "board-core",
+ "board-exec",
  "board-ipc",
  "board-mcp",
  "board-tray",

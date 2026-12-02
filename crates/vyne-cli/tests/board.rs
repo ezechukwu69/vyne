@@ -216,7 +216,6 @@ fn the_board_subcommands_parse_and_say_not_yet() {
     let place = Place::new("not-yet");
     for arguments in [
         &["hook", "SessionStart"][..],
-        &["relay", "--remote"],
         &["integrations", "status"],
     ] {
         let said = place.vyne(arguments).output().unwrap();
