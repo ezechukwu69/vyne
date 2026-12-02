@@ -62,7 +62,11 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
                 .map_err(|_| format!("{} is not UTF-8", file.display()))
         })
         .transpose()?;
-    let (connection, incoming) = connect(socket, options.session, file)?;
+    let greet = options.session.is_none() && file.is_none();
+    let (mut connection, incoming) = connect(socket, options.session, file)?;
+    if greet {
+        start_screen(&mut connection);
+    }
     let capture = options.capture;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
@@ -103,6 +107,13 @@ fn connect(
         connection.send(Request::Open { path });
     }
     Ok((connection, incoming))
+}
+
+/// A new window with no file begins on the start screen, if the setting says so.
+fn start_screen(connection: &mut Connection) {
+    connection.send(Request::Command {
+        name: "start-screen-at-start".to_owned(),
+    });
 }
 
 fn open(
@@ -162,8 +173,15 @@ fn open(
 /// Opens the window the server asked this process for.
 fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
     let opened = match asked.kind {
-        WindowKind::Editor => connect(&socket, asked.session, asked.file)
-            .and_then(|(connection, incoming)| open(cx, connection, incoming, None, socket)),
+        WindowKind::Editor => {
+            let greet = asked.session.is_none() && asked.file.is_none();
+            connect(&socket, asked.session, asked.file).and_then(|(mut connection, incoming)| {
+                if greet {
+                    start_screen(&mut connection);
+                }
+                open(cx, connection, incoming, None, socket)
+            })
+        }
         WindowKind::Board { project } => open_board(cx, project),
     };
     if let Err(why) = opened {

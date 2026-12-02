@@ -2353,6 +2353,11 @@ impl Context {
         })
     }
 
+    pub(crate) fn open_board(self, project: String) -> Result<(), String> {
+        let project = (!project.is_empty()).then_some(project);
+        self.act(Action::OpenBoard(project))
+    }
+
     pub(crate) fn disconnect(self) -> Result<(), String> {
         self.act(Action::Disconnect)
     }

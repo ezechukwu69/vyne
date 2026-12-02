@@ -2388,11 +2388,15 @@ it. Depends on M19, M20 and M33.
 
 **Goal:** a start screen in the window with recent projects and an "Open Board" tile.
 
-- [ ] A start screen drawn with M20's framework, in Scheme, over a Rust helper that opens
+- [x] A start screen drawn with M20's framework, in Scheme, over a Rust helper that opens
       the Board window (S)
-- [ ] Recent projects from M19's known-projects list, each opening its project or its
+- [x] Recent projects from M19's known-projects list, each opening its project or its
       board; every row chosen by keys (S)
-- [ ] A setting for whether it shows at start, editable in the UI (S)
+- [x] A setting for whether it shows at start, editable in the UI (S)
+
+Built on branch `claude/cranky-bell-0fb26b` ([how it works](docs/features/start-screen.md)).
+The board's key is `C-c v`, as `C-c B` is `browse-url`. The toggle lasts as long as the
+server; it is not written to a file. Not yet seen in a real window or terminal.
 
 **Done when:** opening Vyne with no file shows the start screen, and its tile opens the
 board.

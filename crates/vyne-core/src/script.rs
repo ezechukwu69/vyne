@@ -231,6 +231,8 @@ pub enum Action {
     Redo,
     /// End the session's connection.
     Disconnect,
+    /// Ask for a Vyne Board window, on a project if one is named.
+    OpenBoard(Option<String>),
     /// Show the buffer of this name in the session's window.
     Show(String),
     /// Put back the text an earlier run kept for this file and never saved.
