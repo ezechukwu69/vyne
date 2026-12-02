@@ -450,6 +450,20 @@ Example:
 (set-buffer-read-only! cx #f)
 ```
 
+## `set-buffer-state-of!`
+
+```scheme
+(set-buffer-state-of! cx id read-only major)
+```
+
+In the buffer of a number, whether it is shown or not, make it read-only or not, and edit it in the major mode of a name, from when the command returns. \*messages\* cannot be changed so. For the buffer shown, give (buffer-id cx (buffer-name cx)).
+
+Example:
+
+```scheme
+(set-buffer-state-of! cx (buffer-id cx "*scratch*") #f "text-mode")
+```
+
 ## `set-buffer-text!`
 
 ```scheme

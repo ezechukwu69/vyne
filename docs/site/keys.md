@@ -17,7 +17,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 |---|---|---|
 | `self-insert-command` |  | Insert the typed text at every cursor, replacing selections. A character of the setting auto-pairs brings its other with it, or goes around the selection. |
 | `newline` |  | Break the line at every cursor. |
-| `newline-and-indent` | `C-j`, `RET` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
+| `newline-and-indent` | `C-j` | Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline. |
 | `delete-backward-char` | `C-h`, `DEL` | Delete the character before every cursor, or the selections; between the two of a pair in auto-pairs, with nothing in it, both. |
 | `delete-char` | `<delete>`, `C-d` | Delete the character after every cursor, or the selections. |
 | `undo` | `C-/`, `C-_`, `C-x u`, `u` | Undo your latest change in this buffer. |
@@ -89,8 +89,8 @@ A mode says [how its comments are written](syntax.md#comments).
 |---|---|---|
 | `forward-char` | `<right>`, `C-f` | Move every cursor forward one character. |
 | `backward-char` | `<left>`, `C-b` | Move every cursor back one character. |
-| `next-line` | `<down>`, `C-n`, `j`, `n` | Move every cursor down one line. |
-| `previous-line` | `<up>`, `C-p`, `k`, `p` | Move every cursor up one line. |
+| `next-line` | `<down>`, `C-n` | Move every cursor down one line. |
+| `previous-line` | `<up>`, `C-p` | Move every cursor up one line. |
 | `forward-word` | `M-f` | Move every cursor to the end of the word after it. |
 | `backward-word` | `M-b` | Move every cursor to the start of the word before it. |
 | `scroll-up-command` | `<next>`, `C-v` | Show the text further down, keeping two lines in view. |
@@ -228,6 +228,8 @@ above, which apply only in it.
 | `explorer-copy-path` | `y` | Copy the full path on this line, to be yanked as text or pasted with P. |
 | `explorer-paste` | `P` | Copy the file or folder whose path was last copied with y into the folder at the cursor. Nothing is written over. |
 | `explorer-revert` | `g` | Read the folders that are open in the explorer again. |
+| `explorer-next` | `j`, `n` | Move the cursor to the next row of the explorer. |
+| `explorer-previous` | `k`, `p` | Move the cursor to the row before it in the explorer. |
 
 ## Bookmarks
 
@@ -264,6 +266,33 @@ list that `C-x r l` shows.
 | `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
+| `project-find-regexp` |  | Search the files of the current project, once the search of projects is there. |
+| `project-results-abort` | `C-c C-k` | Give up the changes to the results and read them again. |
+| `project-results-applied` |  | Say what a replacement in the results made, and show the results as they are now. |
+| `project-results-confirm` |  | Make what was shown, or leave it. |
+| `project-results-edit` | `C-x C-q`, `e` | Change the lines of the results where they are, including with several cursors; C-c C-c then asks to make the changes in the files. |
+| `project-results-edit-mode` |  | Change lines of the results, to be made in the files. |
+| `project-results-finish` | `C-c C-c`, `C-x C-s` | Show what the changes to the results would do to the files, and ask before making them. |
+| `project-results-hits` |  | Take in what a project search found, for the results buffer it fills. |
+| `project-results-mode` |  | Read the matches of a project search, each file's under its name. |
+| `project-results-next` | `n` | Move to the next match. |
+| `project-results-open` | `RET` | Go to the file and line of this line of the results. |
+| `project-results-open-other-window` | `o` | Show the file and line of this line of the results in another window. |
+| `project-results-planned` |  | Show what a planned replacement of the results would do, and ask. |
+| `project-results-previous` | `p` | Move to the previous match. |
+| `project-results-refresh` | `g` | Search again, for what the files hold now. |
+| `project-results-replace` | `r` | Replace the matches in the results with a text, in all of them, this file's, this match or one by one with a question each. You see what would change and answer before anything is. |
+| `project-results-replace-in` |  | Replace in what was chosen. |
+| `project-results-undo` | `u` | Undo the last replacement or edit made from the results, in every file at once. |
+| `project-results-undone` |  | Show the results as they are after an undo. |
+| `project-results-widen` | `w` | Show two more lines either side of each match. |
+| `project-run-command` | `C-x p !` | Run a command line, by the compile-shell, in the root of the current project, with its output shown as a compilation's: M-x recompile runs it again. |
+| `project-search` | `C-x p g`, `M-s g` | Search the files of the project for a text, listing the matches as you type. Begin with re: for a regular expression, and add ` -- *.rs !*.md` for files to search and leave out. RET goes to a match, C-o shows it beside the prompt and C-c e makes the matches a results buffer. |
+| `project-search-export` | `C-c e` | Close the project search prompt and make what you typed a results buffer that can be edited, read again and replaced in. |
+| `project-search-open` |  | Go to the match chosen in the project search prompt. |
+| `project-search-preview` | `C-o` | Show the selected match of the project search beside the prompt, which stays open. C-n and C-p then choose another. |
+| `project-shell` | `C-x p s` | Start a terminal in the root of the current project. |
+| `project-vc-dir` | `C-x p v` | Show the version control status of the current project, once Vyne has it. |
 
 ## Buffers
 
@@ -366,7 +395,7 @@ list that `C-x r l` shows.
 | `find-callees` | `C-c c C` | List what the function at the cursor calls, as the language server says, and go to the one chosen. go-back returns. |
 | `find-supertypes` | `C-c c p` | List the types that the type at the cursor is a kind of, as the language server says, and go to the one chosen. |
 | `find-subtypes` | `C-c c P` | List the types that are a kind of the type at the cursor, as the language server says, and go to the one chosen. |
-| `follow-document-link` | `C-c c o`, `g x` | Go to the file that the link at the cursor leads to, as the language server says. A link that leads elsewhere is only shown. |
+| `follow-document-link` | `C-c c o` | Go to the file that the link at the cursor leads to, as the language server says. A link that leads elsewhere is only shown. |
 | `show-moniker` | `C-c c m` | Show the name that what is at the cursor goes by between projects, as the language server says. |
 | `select-linked-names` | `C-c c n` | Select the name at the cursor together with those the language server says are edited with it, such as the two tags of an element, so that typing changes them all. |
 | `go-back` | `C-t`, `M-,` | Return to where you were before the last go-to-definition, find-references or other going to a place a language server named. |
@@ -858,6 +887,33 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 |---|---|---|
 | `keyboard-quit` | `C-g` | Cancel: drop extra cursors and selections. |
 | `save-buffers-kill-client` | `C-x C-c`, `SPC q q` | Disconnect this client. The server then quits, unless it is kept or others are connected. |
+
+## Links and the browser
+
+| Command | Keys | What it does |
+|---|---|---|
+| `browse-url` | `C-c B` | Ask for a web address, offering those visited, the latest first, and open it in Vyne's browser or the system's, as you choose. |
+| `browse-url-open` |  | Open the address chosen in the browse-url prompt. |
+| `browser-navigated` |  | Note the address the page in *browser* has gone to, so that the surface is not sent back to the one it had. |
+| `follow-link` | `g x` | Ask where to open the web address under the cursor; with none on the line, follow the language server's document link. |
+| `newline-or-open-link` | `RET` | In a read-only buffer with a web address under the cursor, ask where to open it (open-link); otherwise break the line as newline-and-indent does. |
+| `open-link` | `C-c RET` | Ask whether to open the web address under the cursor, else the first on this line, in Vyne's browser or in the browser of the system, and open it there. |
+| `open-link-run` |  | Open the link open-link asked about, where it was told. |
+
+## Terminals and processes
+
+| Command | Keys | What it does |
+|---|---|---|
+| `process-monitor` |  | Show every process Vyne has started, and what each uses, with a short history of the totals. Figures are read only while the view is shown. |
+| `process-monitor-close` |  | Close the process monitor, which stops it reading figures. |
+| `process-monitor-force` |  | Ask whether to force the process the process monitor asked to end, which did not end. |
+| `process-monitor-forced` |  | Force the process that did not end when asked, if the answer was yes. |
+| `process-monitor-stop` |  | Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never. |
+| `process-monitor-stopped` |  | Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it. |
+| `terminal` |  | Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, and any other key after it is an editor key. |
+| `terminal-open-link` |  | Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system. |
+| `terminal-port-embedded` |  | Open the port a program in a terminal listens on in Vyne's browser. |
+| `terminal-port-external` |  | Open the port a program in a terminal listens on in the browser of the system. |
 
 ## How keys behave
 
