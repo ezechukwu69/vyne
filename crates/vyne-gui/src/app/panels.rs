@@ -167,6 +167,8 @@ pub(super) struct Painter<'a> {
     pub editor: Entity<Editor>,
     /// What the surfaces the server has sent hold.
     pub surfaces: std::collections::BTreeMap<u64, vyne_protocol::Surface>,
+    /// The web pages that browser elements of them show.
+    pub pages: &'a super::browser::Pages,
     /// The fonts asked for that are not installed.
     pub missing: Vec<String>,
     /// The themes asked for that there are none of.
@@ -690,7 +692,7 @@ impl Painter<'_> {
                     .child(match window.surface.and_then(|id| self.surfaces.get(&id)) {
                         Some(shown) => {
                             let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
-                            super::surface::draw(&self.drawing, shown, columns, window.rows)
+                            super::surface::draw(&self.drawing, self.pages, shown, columns, window.rows)
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
                     })

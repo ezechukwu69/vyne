@@ -1681,11 +1681,13 @@ must also keep the keys it needs while the web view has focus.
       surface of one `image` element; the window draws it with GPUI, a terminal with the
       Kitty protocol (PNG), else lines naming it. Limits 32 MiB, 64 megapixels. Not seen in
       a real window or terminal
-- [ ] Embedded browser (started 2026-12-02: the `browser` element, its address, the
-      fallback line and `(browser options)` exist, and `wry` 0.58.2 is approved and added
-      for macOS; the window does not yet show a page: waits for the owner's answer on one
-      `unsafe` call, see below)
-- [ ] Two-way communication between the browser and Scheme: Scheme controls the browser
+- [ ] Embedded browser (built 2026-12-02, not yet seen in a window: the `browser` element,
+      `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
+      handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); not yet:
+      reserving editor keys while a page has the keyboard, Linux and Windows)
+- [ ] Two-way communication between the browser and Scheme (built 2026-12-02, not yet seen
+      in a window: `'url`, `'script` with `'serial`, and `on-message`, `on-navigated`,
+      `on-title`, `on-link` handlers; `window.vyne.postMessage(text)` in the page): Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares

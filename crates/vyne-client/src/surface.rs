@@ -50,7 +50,7 @@ pub enum Paint {
     Image { path: String, label: String },
     /// A web page: its address and what to read out for it. Only a client that declared
     /// `browser` is sent one; the window shows the page there.
-    Browser { url: String, label: String },
+    Browser { element: u64, url: String, label: String },
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
     /// A button, toggle, field or choice, written out; the one with the keyboard is
@@ -376,6 +376,7 @@ fn place(
         "separator" => put(Paint::Rule { across: true }),
         "canvas" => put(Paint::Canvas(Canvas::from_node(node).map(Box::new))),
         "browser" => put(Paint::Browser {
+            element: u64::from(number(node, "id", 0)),
             url: text_of(node, "url").unwrap_or_default().to_owned(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
         }),
@@ -673,7 +674,7 @@ mod tests {
         );
         let placed = layout(&page, 30, 10, count);
         assert_eq!((placed[0].width, placed[0].height), (30, 10));
-        assert_eq!(placed[0].paint, Paint::Browser { url: "https://a.test/".into(), label: "docs".into() });
+        assert_eq!(placed[0].paint, Paint::Browser { element: 0, url: "https://a.test/".into(), label: "docs".into() });
     }
 
     #[test]

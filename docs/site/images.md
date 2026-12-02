@@ -21,8 +21,9 @@ see [panels and charts](plugin-ui.md).
 # Web pages
 
 A `browser` element (`(browser (list 'url "https://example.com" 'label "Example"))`) is a
-web page for browsing, not a way to build interface. A window with a web view (macOS first; wry
-also covers Linux and Windows) is meant to show it;
+web page for browsing, not a way to build interface. The window on macOS shows it with a web view (made with `wry`, placed by GPUI under popups); a
+page can post text to the script with `window.vyne.postMessage(text)`, and only http, https and
+about:blank pages are loaded. Linux and Windows have no window yet;
 any other client, and a window that cannot, is sent the line `[web page: Example]
 https://example.com` instead. Options and events are in [panels and charts](plugin-ui.md).
 What a page sends reaches only the command that `'on-message` (or `'on-navigated`,

@@ -19,10 +19,16 @@ gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
 # Xcode's separately downloaded Metal Toolchain.
 gpui_platform = { git = "https://github.com/zed-industries/zed", branch = "main", features = ["font-kit", "runtime_shaders"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
 
 [features]
 # Draws the window to a PNG file, which GPUI offers only to tests.
 capture = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
 
-[lints]
-workspace = true
+# The workspace forbids unsafe code. This crate denies it instead, for the one call that
+# hands a web view to GPUI, in app/browser.rs (decision 0005); anything else fails.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
