@@ -3,6 +3,10 @@
 
 (define %browser-pending #f)
 
+;; Runs what is added to browser-visited-hook, which hook-data tells the address of.
+(define (%browser-visited! cx address)
+  (%run-hooks (list (list "browser-visited-hook" address)) cx))
+
 (define (%browser-web-address? text)
   (or (starts-with? text "http://") (starts-with? text "https://")))
 
@@ -59,7 +63,8 @@
   (unless (%browser-web-address? address)
     (error "only http and https addresses are browsed:" address))
   (ui-open! cx "browser" "*browser*")
-  (ui-set-state! cx "*browser*" (hash 'url address)))
+  (ui-set-state! cx "*browser*" (hash 'url address))
+  (%browser-visited! cx address))
 
 (%document! "open-external!"
             "browser"
@@ -73,7 +78,8 @@
   ;; The address is an argument of the shell, never part of its script.
   (start-process! cx "*open-link*"
                   (list "sh" "-c" "open \"$1\" 2>/dev/null || xdg-open \"$1\" 2>/dev/null || cmd.exe /c start \"\" \"$1\"" "sh" address)
-                  "/" "" #f))
+                  "/" "" #f)
+  (%browser-visited! cx address))
 
 (define-command "browser-navigated" "browser"
   "Note the address the page in *browser* has gone to, so that the surface is not sent back to the one it had."
@@ -81,18 +87,29 @@
   (lambda (cx)
     (define data (command-data cx))
     (when (and (pair? data) (>= (length data) 4) (%browser-web-address? (list-ref data 3)))
-      (ui-set-state! cx "*browser*" (hash 'url (list-ref data 3))))))
+      (ui-set-state! cx "*browser*" (hash 'url (list-ref data 3)))
+      (%browser-visited! cx (list-ref data 3)))))
+
+(%document! "open-link!"
+            "browser"
+            "cx address"
+            "Ask whether to open a web address (http or https) in Vyne's browser or in the browser of the system, and open it there. An address of another kind is an error."
+            "(open-link! cx \"https://example.com\")")
+
+(define (open-link! cx address)
+  (unless (%browser-web-address? address)
+    (error "only http and https addresses are opened:" address))
+  (set! %browser-pending address)
+  (prompt! cx "Open link in: " "open-link-run"
+           (list (list "Vyne's browser") (list "The system's browser"))))
 
 (define-command "open-link" "browser"
-  "Ask whether to open the web address on this line in Vyne's browser or in the browser of the system, and open it there."
+  "Ask whether to open the web address under the cursor, else the first on this line, in Vyne's browser or in the browser of the system, and open it there."
   "C-c RET"
   (lambda (cx)
     (define address (link-at cx))
     (if address
-        (begin
-          (set! %browser-pending address)
-          (prompt! cx "Open link in: " "open-link-run"
-                   (list (list "Vyne's browser") (list "The system's browser"))))
+        (open-link! cx address)
         (message! cx "no web address on this line"))))
 
 (bind-key "C-c RET" "open-link")
