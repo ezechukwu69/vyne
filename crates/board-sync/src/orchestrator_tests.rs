@@ -376,6 +376,7 @@ fn settings_round_trip_and_bad_ones_are_refused() {
             "may hold only",
         ),
         (json!({ "model": "a\nb" }), "may hold only"),
+        (json!({ "api_endpoint": "http://example.com/v1" }), "https"),
     ] {
         let why = rig
             .call(
@@ -389,6 +390,8 @@ fn settings_round_trip_and_bad_ones_are_refused() {
         "enabled": true, "backend": "vyne_acp", "agent": "main", "model": "m1",
         "confidence_threshold": 50,
         "timeout_secs": 30, "budget": { "max_calls_per_day": 5, "max_cost_micros_per_day": 0 },
+        "api_endpoint": "https://api.example.com/v1/chat/completions",
+        "price_in_micros_per_mtok": 3, "price_out_micros_per_mtok": 15,
         "strengths": { "claude-code": ["rust", "tests"] },
     });
     rig.ok(

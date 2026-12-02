@@ -5,21 +5,26 @@
 //! untrusted: this crate does not look inside an answer beyond finding the JSON.
 //!
 //! - **Backends** ([`Backend`]): `VyneAcp` is built, over `board_core::VyneAcpAgent`, which
-//!   hides the ACP version (1 or 2). `AgentSession` and `DirectApi` are named in the
-//!   settings and refused with [`Error::NotBuilt`] (M42 does not list them).
+//!   hides the ACP version (1 or 2). `DirectApi` (M48) is [`DirectApiBackend`], an HTTPS
+//!   chat-completions call with structured output and the key in the OS keychain; it is added
+//!   with [`Orchestrator::with_backend`], and the settings pick the backend by kind.
+//!   `AgentSession` is named in the settings and refused with [`Error::NotBuilt`].
 //! - **The engine** is a [`Sink`]: a closure over `Engine::call` in process. The
 //!   orchestrator starts its own session (agent `orchestrator`, origin `vyne_acp`) for each
 //!   operation, which is how the engine knows who may call `submit_plan`, `assign` and
 //!   `propose_rule`.
 //! - **Budget and cost.** Before a call the day's budget is read (`board.orchestrator_budget`),
 //!   and an exhausted one stops the call; after it, the call is logged with its cost
-//!   (`board.orchestrator_log`). ACP reports no token usage, so the `VyneAcp` backend's
-//!   cost is 0 and the budget that bites is the number of calls a day; the log keeps the
-//!   sizes of prompt and answer.
+//!   (`board.orchestrator_log`). The budget is checked here, whatever the backend, and an
+//!   assignment it stops puts the card in Needs You (`board.orchestrator_blocked`). ACP reports
+//!   no token usage, so the `VyneAcp` backend's cost is 0 and the budget that bites is the
+//!   number of calls a day; `DirectApi` reports the tokens the API returned, priced by the
+//!   settings, and the log keeps the sizes of prompt and answer.
 //! - **Fallback.** Grouping import candidates degrades: whatever goes wrong, the
 //!   scanner's own heuristic grouping (by heading or module) stays as it was.
 
 mod catalogue;
+mod direct;
 mod host;
 mod prompts;
 
@@ -34,6 +39,7 @@ use board_core::{
 use serde_json::{Value, json};
 
 pub use catalogue::{Capability, Catalogue, Outcome};
+pub use direct::{DirectApiBackend, KEY_ACCOUNT, KEY_SERVICE, KeyError, KeyStore, KeychainKeys};
 pub use host::{Done, Host, Work};
 pub use prompts::PlanRequest;
 
@@ -81,6 +87,8 @@ pub struct Ask {
     pub agent: Option<String>,
     pub model: Option<String>,
     pub timeout: Duration,
+    /// The settings the call is made under: a provider API reads its endpoint and prices here.
+    pub settings: OrchestratorSettings,
     /// Tools the backend's agent may call (the orchestrator-only MCP server, if wired).
     pub tools: Vec<McpServer>,
     pub cwd: PathBuf,
@@ -94,6 +102,8 @@ pub struct Answer {
     pub agent: String,
     /// In millionths; 0 when the backend does not say.
     pub cost_micros: u64,
+    /// Tokens the API returned, `(input, output)`; `None` when the backend does not say.
+    pub tokens: Option<(u64, u64)>,
 }
 
 pub trait Backend: Send + Sync {
@@ -150,6 +160,7 @@ impl Backend for VyneAcpBackend {
             text: response.text,
             agent: response.agent,
             cost_micros: 0,
+            tokens: None,
         })
     }
 }
@@ -180,7 +191,8 @@ pub struct Assigned {
 
 pub struct Orchestrator<S> {
     sink: S,
-    backend: Box<dyn Backend>,
+    /// The first is the default; the settings pick by kind.
+    backends: Vec<Box<dyn Backend>>,
     /// Where the backend's agent works: the project's root, or a scratch directory.
     cwd: PathBuf,
     tools: Vec<McpServer>,
@@ -194,10 +206,23 @@ impl<S: Sink> Orchestrator<S> {
     pub fn new(sink: S, backend: Box<dyn Backend>, cwd: impl Into<PathBuf>) -> Self {
         Self {
             sink,
-            backend,
+            backends: vec![backend],
             cwd: cwd.into(),
             tools: Vec::new(),
         }
+    }
+
+    /// Adds a backend the settings may choose (`DirectApi`).
+    pub fn with_backend(mut self, backend: Box<dyn Backend>) -> Self {
+        self.backends.push(backend);
+        self
+    }
+
+    fn backend_for(&self, kind: BackendKind) -> Option<&dyn Backend> {
+        self.backends
+            .iter()
+            .find(|b| b.kind() == kind)
+            .map(|b| &**b)
     }
 
     /// Gives the backend's agent these MCP servers (the board's orchestrator tools).
@@ -244,7 +269,10 @@ impl<S: Sink> Orchestrator<S> {
             .map_err(engine)?;
         let sessions = said["sessions"].as_array().cloned().unwrap_or_default();
         Ok(Catalogue::build(
-            &self.backend.models(),
+            &self
+                .backend_for(settings.backend)
+                .unwrap_or(&*self.backends[0])
+                .models(),
             &sessions,
             cards,
             &settings.strengths,
@@ -261,9 +289,9 @@ impl<S: Sink> Orchestrator<S> {
         cancel: &Cancel,
     ) -> Result<Answer> {
         let settings = self.settings()?;
-        if settings.backend != self.backend.kind() {
+        let Some(backend) = self.backend_for(settings.backend) else {
             return Err(Error::NotBuilt(settings.backend));
-        }
+        };
         let budget = self
             .sink
             .call("board.orchestrator_budget", json!({}))
@@ -276,10 +304,11 @@ impl<S: Sink> Orchestrator<S> {
                     .to_owned(),
             ));
         }
-        if !self.backend.available() {
-            return Err(Error::Unavailable(
-                "no ACP agent is configured, or its program is not found".to_owned(),
-            ));
+        if !backend.available() {
+            return Err(Error::Unavailable(match settings.backend {
+                BackendKind::DirectApi => "no API key is set in the keychain".to_owned(),
+                _ => "no ACP agent is configured, or its program is not found".to_owned(),
+            }));
         }
         let input_chars = prompt.chars().count() as u64;
         let ask = Ask {
@@ -289,22 +318,25 @@ impl<S: Sink> Orchestrator<S> {
             agent: settings.agent.clone(),
             model: settings.model.clone(),
             timeout: Duration::from_secs(settings.timeout_secs),
+            settings: settings.clone(),
             tools: self.tools.clone(),
             cwd: self.cwd.clone(),
         };
-        let outcome = self.backend.ask(&ask, cancel);
+        let outcome = backend.ask(&ask, cancel);
         let (ok, cost, output_chars, agent, note) = match &outcome {
             Ok(answer) => (
                 true,
                 answer.cost_micros,
                 answer.text.chars().count() as u64,
                 Some(answer.agent.clone()),
-                String::new(),
+                answer
+                    .tokens
+                    .map_or_else(String::new, |(i, o)| format!("tokens {i} in, {o} out")),
             ),
             Err(why) => (false, 0, 0, None, why.to_string()),
         };
         let logged = json!({ "entry": {
-            "project": project, "purpose": purpose, "backend": format!("{:?}", self.backend.kind()),
+            "project": project, "purpose": purpose, "backend": format!("{:?}", backend.kind()),
             "agent": agent.or(settings.agent), "model": settings.model, "ok": ok,
             "cost_micros": cost, "input_chars": input_chars, "output_chars": output_chars,
             "note": note.chars().take(1000).collect::<String>(),
@@ -379,13 +411,27 @@ impl<S: Sink> Orchestrator<S> {
         let cards = self.cards(Some(project))?;
         let catalogue = self.catalogue_with(&settings, &cards)?;
         let prompt = prompts::assign(&detail["card"], &catalogue, settings.confidence_threshold);
-        let answer = self.ask(
+        let answer = match self.ask(
             project,
             "assign",
             prompt,
             board_core::assign_schema(),
             cancel,
-        )?;
+        ) {
+            // The budget stops the orchestrator, not the work: the user picks the agent.
+            Err(Error::OverBudget(why)) => {
+                let _ = self.in_session(project, |session| {
+                    self.sink
+                        .call(
+                            "board.orchestrator_blocked",
+                            json!({ "session_id": session, "card_id": card_id, "reason": why }),
+                        )
+                        .map_err(engine)
+                });
+                return Err(Error::OverBudget(why));
+            }
+            other => other?,
+        };
         self.in_session(project, |session| {
             let done = self.submit(session, "assign", answer.json)?;
             Ok(Assigned {

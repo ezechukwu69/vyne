@@ -428,6 +428,9 @@ impl State {
         match field {
             "agent" => o.agent.clone().unwrap_or_default(),
             "model" => o.model.clone().unwrap_or_default(),
+            "endpoint" => o.api_endpoint.clone().unwrap_or_default(),
+            "price_in" => o.price_in_micros_per_mtok.to_string(),
+            "price_out" => o.price_out_micros_per_mtok.to_string(),
             "confidence" => o.confidence_threshold.to_string(),
             "timeout" => o.timeout_secs.to_string(),
             "calls" => o.budget.max_calls_per_day.to_string(),
@@ -446,7 +449,9 @@ impl State {
                 self.orchestrator_with(|s| s.enabled = on, format!("orchestrator {}", if on { "on" } else { "off" }));
             }
             SettingRow::OrchBackend => {
-                self.message = "Vyne's own agent is the only backend there is".to_owned();
+                use board_core::BackendKind::{DirectApi, VyneAcp};
+                let next = if self.snapshot.orchestrator.backend == VyneAcp { DirectApi } else { VyneAcp };
+                self.orchestrator_with(|s| s.backend = next, format!("backend: {next:?}"));
             }
             SettingRow::Orch(field) | SettingRow::ImportNumber(field) => {
                 let text = self.setting_text(field);
@@ -471,11 +476,12 @@ impl State {
 
     pub(super) fn setting_entered(&mut self, field: &'static str, text: &str) {
         let Ok(n) = text.parse::<u64>() else {
-            if matches!(field, "agent" | "model") {
+            if matches!(field, "agent" | "model" | "endpoint") {
                 let value = (!text.is_empty()).then(|| text.to_owned());
                 let done = format!("{field}: {text}");
                 match field {
                     "agent" => self.orchestrator_with(|s| s.agent = value, done),
+                    "endpoint" => self.orchestrator_with(|s| s.api_endpoint = value, done),
                     _ => self.orchestrator_with(|s| s.model = value, done),
                 }
             } else {
@@ -490,9 +496,11 @@ impl State {
             "timeout" if n > 0 => self.orchestrator_with(|s| s.timeout_secs = n, done),
             "calls" => self.orchestrator_with(|s| s.budget.max_calls_per_day = n as u32, done),
             "cost" => self.orchestrator_with(|s| s.budget.max_cost_micros_per_day = n, done),
+            "price_in" => self.orchestrator_with(|s| s.price_in_micros_per_mtok = n, done),
+            "price_out" => self.orchestrator_with(|s| s.price_out_micros_per_mtok = n, done),
             "depth" => self.import_with(|s| s.depth = n as usize, done),
             "threshold" if n <= 100 => self.import_with(|s| s.threshold = n as u8, done),
-            "agent" | "model" => {
+            "agent" | "model" | "endpoint" => {
                 let value = Some(text.to_owned());
                 if field == "agent" {
                     self.orchestrator_with(|s| s.agent = value, done);

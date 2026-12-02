@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 board-core = { path = "../board-core" }
 board-integrations = { path = "../board-integrations" }
+# The DirectApi key is set and cleared in the OS keychain from the Settings screen (M48).
+board-orchestrator = { path = "../board-orchestrator" }
 board-ipc = { path = "../board-ipc" }
 serde = "1.0.228"
 serde_json = "1.0.150"

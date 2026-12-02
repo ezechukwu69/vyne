@@ -191,7 +191,7 @@ impl Board {
                             .text_color(rgb(p.muted))
                             .child(div().truncate().child(format!("{} {}", chip.origin, chip.agent)))
                             .when(chip.overlap > 0, |d| {
-                                d.child(div().text_color(rgb(p.warning)).child(format!("▲ {}", chip.overlap)))
+                                d.child(div().text_color(rgb(p.warning)).child(format!("▲ shares files with {} card(s)", chip.overlap)))
                             }),
                     )
                     .child(div().truncate().text_color(rgb(status_face(p, card.status))).child(chip.line)),
@@ -631,6 +631,15 @@ impl Board {
                 SettingRow::OrchBackend => line
                     .child(div().flex_1().child("Backend"))
                     .child(value(format!("{:?}", state.snapshot.orchestrator.backend), p.muted)),
+                SettingRow::OrchKey => {
+                    let (text, face) = match state.api_key {
+                        Some(true) => ("● in the keychain", p.success),
+                        Some(false) => ("○ not set", p.muted),
+                        None => ("…", p.muted),
+                    };
+                    line.child(div().flex_1().child("DirectApi key (RET sets it, x removes it)"))
+                        .child(value(text.to_owned(), face))
+                }
                 SettingRow::Orch(field) => line
                     .child(div().flex_1().child(orch_label(field)))
                     .child(value(shown(state.setting_text(field)), p.text)),
@@ -679,6 +688,9 @@ fn orch_label(field: &str) -> &'static str {
         "model" => "Model (empty: the agent's own)",
         "confidence" => "Below this confidence, in percent, an assignment goes to Needs You",
         "timeout" => "Seconds a call may take",
+        "endpoint" => "DirectApi: the chat-completions URL (https)",
+        "price_in" => "DirectApi: cost of a million input tokens, in millionths",
+        "price_out" => "DirectApi: cost of a million output tokens, in millionths",
         "calls" => "Most calls a day (0: no calls)",
         _ => "Most cost a day, in millionths of the backend's currency",
     }

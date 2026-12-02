@@ -2662,12 +2662,12 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
 
 Built on branch `claude/m45-worktrees` ([how it is wired](docs/board/wiring.md#worktrees-build-and-test-m45)).
 M43 built the Deliverables screen and the card's deliverable (`board.set_deliverable`).
-Still not built: the commit watcher on an engine thread.
+M48 built the commit watcher: `board_sync::CommitWatch` runs on the server's host thread.
 Seen: nothing on screen; the panel's Changes section was compiled and its data parsed in a
 test. Not built: the Deliverables screen (M39), so a card gets its deliverable only from
 `board.add_card`; removing a worktree when a deliverable ends; a Plan card's approval making
-Build cards (`submit_plan`, M42); commit watching is a library (`board_git::Watcher`) no
-engine thread runs yet.
+Build cards (`submit_plan`, M42); commit watching was a library (`board_git::Watcher`) until M48 ran it on the
+server's host thread.
 
 ### M46 — Board 10: more agents
 
@@ -2716,8 +2716,11 @@ Built on branch `claude/m47-remotes` ([how it is wired](docs/board/wiring.md#rem
 
 **Bucket B, step 4.** Spec milestone 12. Depends on M42 to M47.
 
-- [ ] DirectApi with the key in the OS keychain, budgets, escalation, overlap warnings,
-      knowledge export (M; the keychain needs a dependency)
+- [x] DirectApi with the key in the OS keychain, budgets, escalation, overlap warnings,
+      knowledge export (M; the keychain needs a dependency). Built on branch
+      `claude/m48-polish` ([how it is wired](docs/board/wiring.md#polish-m48)); also the
+      M45 commit watcher and an ACP v1 turn-ending race. Seen: nothing on screen. HTTP is
+      the system `curl`, as no TLS client is in the workspace
 
 ### M49 — Windows
 

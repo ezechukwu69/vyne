@@ -307,7 +307,9 @@ fn settings_toggle_edit_the_port_rotate_after_asking_and_keep_remotes() {
         jump: None,
     });
     s.snapshot.settings.insert("http_port".into(), "7637".into());
-    press(&mut s, "7 enter");
+    press(&mut s, "7");
+    s.take_jobs();
+    press(&mut s, "enter");
     assert!(matches!(
         s.take_jobs().as_slice(),
         [Job::Call { tool: "board.set_setting", args, .. }] if args["key"] == "keep_background"
