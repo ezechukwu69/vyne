@@ -454,8 +454,11 @@
                              edits)))])]))]))
 
 (define (search-preview! cx lines)
+  (define here (current-window cx))
   (set-buffer-text! cx "*search changes*" (string-join lines "\n"))
-  (display-buffer cx "*search changes*"))
+  (display-buffer cx "*search changes*")
+  ;; The answer runs in the selected window's buffer, which must stay the results.
+  (select-window! cx here))
 
 (define-command "project-results-finish" "search"
   "Show what the changes to the results would do to the files, and ask before making them."
