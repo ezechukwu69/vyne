@@ -270,6 +270,11 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No change at the cursor",
             // The examples run in a server that keeps no packages.
             "Nothing to fetch",
+            // No agent runs where the examples run.
+            "The agent has made no plan to edit",
+            "No earlier agent session to resume",
+            "No agent has been started in a terminal",
+            "The agent has written nothing to undo",
             "No package waits for another",
             "No package has an address to update from",
             "packages.lock names no package",
