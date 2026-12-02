@@ -32,7 +32,8 @@ Built in M33: the engine so far is `board-ipc`'s listener, hosted by `vyne serve
 now carries a `WindowKind`. The server stays by default; `vyne server --no-keep` turns
 that off for a run, and a setting for it comes with the Settings screen (M37). The engine
 proper (store, sync, MCP relay, tray) is M37: see [how it is wired](board/wiring.md#the-engine-m37).
-`ProjectRegistry` is filled in (below); the other traits are still empty.
+`ProjectRegistry` and `VyneAcpAgent` are filled in (below; the second by M42, which moved
+it to `board-core`); `TerminalLauncher` is M46's.
 
 ## `ProjectRegistry`
 
