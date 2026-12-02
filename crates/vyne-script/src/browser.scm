@@ -1,0 +1,101 @@
+;; Web pages: opening a link, in a page of Vyne's own or in the browser of the system.
+;; Rust draws the `browser` element (ui.scm); this is only what asks and opens.
+
+(define %browser-pending #f)
+
+(define (%browser-web-address? text)
+  (or (starts-with? text "http://") (starts-with? text "https://")))
+
+;; A word with the brackets, quotes and stops that go with it in prose taken off.
+(define (%browser-trim word)
+  (define last (- (string-length word) 1))
+  (cond
+    [(< last 0) word]
+    [(member (substring word last (+ last 1)) (list "." "," ";" ":" ")" "]" ">" "\"" "'"))
+     (%browser-trim (substring word 0 last))]
+    [(member (substring word 0 1) (list "(" "[" "<" "\"" "'"))
+     (%browser-trim (substring word 1 (+ last 1)))]
+    [else word]))
+
+(%document! "link-at"
+            "browser"
+            "cx"
+            "Return the first web address (http or https) on the line the cursor is on, or #f if there is none."
+            "(link-at cx)")
+
+(define (link-at cx)
+  (define position (car (cdr (list-ref (selections cx) (primary-selection cx)))))
+  (define line (line-at cx position))
+  (define words (split-whitespace (buffer-substring cx (line-start cx line) (line-end cx line))))
+  (define found
+    (filter %browser-web-address? (map %browser-trim words)))
+  (if (null? found) #f (car found)))
+
+(define-component "browser"
+  (lambda (state)
+    (browser (list 'url (hash-ref state 'url)
+                   'label "Web page"
+                   'on-navigated "browser-navigated")))
+  #f
+  (hash 'url "about:blank"))
+
+(%document! "browse!"
+            "browser"
+            "cx address"
+            "After the command ends, show a web address (http or https) in the surface *browser*, in the window on macOS; any other client shows the address as a line. An address of another kind is an error."
+            "(browse! cx \"https://example.com\")")
+
+(define (browse! cx address)
+  (unless (%browser-web-address? address)
+    (error "only http and https addresses are browsed:" address))
+  (ui-open! cx "browser" "*browser*")
+  (ui-set-state! cx "*browser*" (hash 'url address)))
+
+(%document! "open-external!"
+            "browser"
+            "cx address"
+            "Open a web address (http or https) in the browser of the system, which open (macOS), xdg-open (Linux) or start (Windows, through a shell that has sh) finds. An address of another kind is an error."
+            "(open-external! cx \"https://example.com\")")
+
+(define (open-external! cx address)
+  (unless (%browser-web-address? address)
+    (error "only http and https addresses are opened:" address))
+  ;; The address is an argument of the shell, never part of its script.
+  (start-process! cx "*open-link*"
+                  (list "sh" "-c" "open \"$1\" 2>/dev/null || xdg-open \"$1\" 2>/dev/null || cmd.exe /c start \"\" \"$1\"" "sh" address)
+                  "/" "" #f))
+
+(define-command "browser-navigated" "browser"
+  "Note the address the page in *browser* has gone to, so that the surface is not sent back to the one it had."
+  "M-x b r o w s e r - n a v i g a t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (>= (length data) 4) (%browser-web-address? (list-ref data 3)))
+      (ui-set-state! cx "*browser*" (hash 'url (list-ref data 3))))))
+
+(define-command "open-link" "browser"
+  "Ask whether to open the web address on this line in Vyne's browser or in the browser of the system, and open it there."
+  "C-c RET"
+  (lambda (cx)
+    (define address (link-at cx))
+    (if address
+        (begin
+          (set! %browser-pending address)
+          (prompt! cx "Open link in: " "open-link-run"
+                   (list (list "Vyne's browser") (list "The system's browser"))))
+        (message! cx "no web address on this line"))))
+
+(bind-key "C-c RET" "open-link")
+
+(define-command "open-link-run" "browser"
+  "Open the link open-link asked about, where it was told."
+  "M-x o p e n - l i n k - r u n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and %browser-pending (pair? data))
+      (if (equal? (car data) "Vyne's browser")
+          (browse! cx %browser-pending)
+          (open-external! cx %browser-pending))
+      (set! %browser-pending #f))))
+
+(define-context-entry! 'text "Open link" "open-link")

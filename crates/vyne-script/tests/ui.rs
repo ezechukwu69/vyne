@@ -315,3 +315,23 @@ fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_las
     s.press(A, "TAB");
     assert!(!s.waiting(A));
 }
+
+#[test]
+fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
+    let mut s = Server::new();
+    s.open(A, "/notes.txt", "see (https://a.test/x?y=1). ok\n");
+    s.command("browse-here", "C-c 6", r#"(browse! cx (link-at cx))"#);
+    s.run("C-c 6");
+    let surface = s.editor.surfaces().by_name("*browser*").expect("the page is open");
+    assert_eq!(surface.tree.kind, "browser");
+    assert_eq!(
+        surface.tree.attributes.get("url"),
+        Some(&UiData::Text("https://a.test/x?y=1".into()))
+    );
+    s.command("bad-link", "C-c 7", r#"(browse! cx "file:///etc/passwd")"#);
+    s.run("C-c 7");
+    assert_eq!(
+        s.editor.surfaces().by_name("*browser*").unwrap().tree.attributes.get("url"),
+        Some(&UiData::Text("https://a.test/x?y=1".into()))
+    );
+}

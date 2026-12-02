@@ -1689,7 +1689,11 @@ must also keep the keys it needs while the web view has focus.
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares
-- [ ] Opening links: a right click, a left click or Enter on any link, in a buffer or a
+- [ ] Opening links (started 2026-12-02: `C-c RET` and the context menu entry, which a
+      right click runs, ask which browser for the first web address on the cursor's line;
+      `browse!` and `open-external!` do it; not yet: left click and Enter in read-only
+      buffers and pages, `gx` with Evil, the address under the cursor rather than the
+      line's first): a right click, a left click or Enter on any link, in a buffer or a
       web page, asks whether to open it in the embedded or the external browser, and
       opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
       which a Mac hands to the window as a right click). Proposed: left click and Enter
