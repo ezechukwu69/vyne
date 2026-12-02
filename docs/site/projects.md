@@ -167,4 +167,4 @@ Everything that needs a project asks the same functions, so a debugger, a format
 a status segment finds the same root as search does: `project-root`, `current-project`,
 `project-directory`, `open-projects`, and a place to keep what you set for a project,
 `project-data`, which lasts, and `project-state`, which lasts while Vyne runs. The list
-is in [the developer page](../features/projects.md#the-project-api).
+is in [the Scheme reference](reference/projects.md).

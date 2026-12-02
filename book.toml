@@ -15,3 +15,6 @@ site-url = "/vyne/"
 git-repository-url = "https://github.com/ezechukwu69/vyne"
 edit-url-template = "https://github.com/ezechukwu69/vyne/edit/main/{path}"
 no-section-label = true
+default-theme = "light"
+preferred-dark-theme = "coal"
+additional-css = ["docs/book-theme/vyne.css"]

@@ -1,0 +1,150 @@
+/* Vyne's look for the documentation site: the faces of docs/design/design-scheme.md.
+   mdBook's light and rust themes become Vyne Day; coal, navy and ayu become Vyne Night. */
+
+.light, html:not(.js), .rust {
+    --bg: #ffffff;
+    --fg: #1a1e27;
+    --sidebar-bg: #f5f6f8;
+    --sidebar-fg: #4b5365;
+    --sidebar-non-existant: #737c8d;
+    --sidebar-active: #0f7048;
+    --sidebar-spacer: #e1e4ea;
+    --sidebar-header-border-color: #0f7048;
+    --scrollbar: #737c8d;
+    --icons: #4b5365;
+    --icons-hover: #1a1e27;
+    --links: #1857b0;
+    --inline-code-color: #9a420a;
+    --theme-popup-bg: #eef0f4;
+    --theme-popup-border: #e1e4ea;
+    --theme-hover: #e3ecfd;
+    --quote-bg: #f5f6f8;
+    --quote-border: #e1e4ea;
+    --warning-border: #805000;
+    --table-border-color: #e1e4ea;
+    --table-header-bg: #eef0f4;
+    --table-alternate-bg: #f5f6f8;
+    --searchbar-border-color: #e1e4ea;
+    --searchbar-bg: #ffffff;
+    --searchbar-fg: #1a1e27;
+    --searchbar-shadow-color: #e1e4ea;
+    --searchresults-header-fg: #4b5365;
+    --searchresults-border-color: #e1e4ea;
+    --searchresults-li-bg: #f5f6f8;
+    --search-mark-bg: #cdeedd;
+    --blockquote-note-color: #1857b0;
+    --blockquote-tip-color: #0f7048;
+    --blockquote-important-color: #6f35b0;
+    --blockquote-warning-color: #805000;
+    --blockquote-caution-color: #b4232c;
+    --footnote-highlight: #0f7048;
+    --overlay-bg: rgba(255, 255, 255, 0.7);
+    --code-bg: #f5f6f8;
+    --code-border: #e1e4ea;
+    --kw: #6f35b0; --fn: #1857b0; --ty: #0a655f; --st: #43650a; --nu: #9a420a; --co: #5a6272;
+    --added: #dff3e6; --removed: #fbe3e4;
+    color-scheme: light;
+}
+
+.coal, .navy, .ayu {
+    --bg: #0f1115;
+    --fg: #e4e7ee;
+    --sidebar-bg: #151821;
+    --sidebar-fg: #a2aaba;
+    --sidebar-non-existant: #6f788a;
+    --sidebar-active: #6ee7a8;
+    --sidebar-spacer: #262b36;
+    --sidebar-header-border-color: #6ee7a8;
+    --scrollbar: #6f788a;
+    --icons: #a2aaba;
+    --icons-hover: #e4e7ee;
+    --links: #74b8ff;
+    --inline-code-color: #ffab7a;
+    --theme-popup-bg: #1c2029;
+    --theme-popup-border: #262b36;
+    --theme-hover: #1e2637;
+    --quote-bg: #151821;
+    --quote-border: #262b36;
+    --warning-border: #f2c97d;
+    --table-border-color: #262b36;
+    --table-header-bg: #1c2029;
+    --table-alternate-bg: #151821;
+    --searchbar-border-color: #262b36;
+    --searchbar-bg: #151821;
+    --searchbar-fg: #e4e7ee;
+    --searchbar-shadow-color: #262b36;
+    --searchresults-header-fg: #a2aaba;
+    --searchresults-border-color: #262b36;
+    --searchresults-li-bg: #151821;
+    --search-mark-bg: #22403a;
+    --blockquote-note-color: #74b8ff;
+    --blockquote-tip-color: #6ee7a8;
+    --blockquote-important-color: #c7a0ff;
+    --blockquote-warning-color: #f2c97d;
+    --blockquote-caution-color: #ff7a85;
+    --footnote-highlight: #6ee7a8;
+    --overlay-bg: rgba(15, 17, 21, 0.7);
+    --code-bg: #151821;
+    --code-border: #262b36;
+    --kw: #c7a0ff; --fn: #74b8ff; --ty: #5fdccd; --st: #bfe085; --nu: #ffab7a; --co: #868fa2;
+    --added: #132b22; --removed: #331c24;
+    color-scheme: dark;
+}
+
+/* Type: prose in the system's sans, headings and code in the editor's monospace. */
+:root {
+    --mono-font: Menlo, ui-monospace, "SF Mono", "DejaVu Sans Mono", monospace;
+    --code-font-size: 0.875em;
+}
+html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+.content { line-height: 1.6; }
+.content h1, .content h2, .content h3, .content h4, .sidebar .chapter, .menu-title {
+    font-family: var(--mono-font);
+    letter-spacing: 0;
+}
+.content h1 { font-size: 1.9em; }
+.content h2 { font-size: 1.4em; border-bottom: 1px solid var(--table-border-color); padding-bottom: 6px; }
+
+/* Code: Vyne's surface with a border and 10 px corners, its syntax faces. */
+pre, pre > code.hljs {
+    background: var(--code-bg) !important;
+    color: var(--fg);
+}
+.content pre {
+    border: 1px solid var(--code-border);
+    border-radius: 10px;
+}
+.content :not(pre) > code {
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    border-radius: 4px;
+    padding: 0 4px;
+}
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta { color: var(--kw); }
+.hljs-title, .hljs-title.function_, .hljs-function, .hljs-section { color: var(--fn); }
+.hljs-type, .hljs-class, .hljs-title.class_, .hljs-attr, .hljs-symbol { color: var(--ty); }
+.hljs-string, .hljs-regexp, .hljs-link { color: var(--st); }
+.hljs-number, .hljs-literal, .hljs-variable.constant_ { color: var(--nu); }
+.hljs-comment, .hljs-quote { color: var(--co); font-style: italic; }
+.hljs-addition { background: var(--added); }
+.hljs-deletion { background: var(--removed); }
+
+/* Keys written as <kbd> look like the editor's keycaps. */
+kbd {
+    font-family: var(--mono-font);
+    font-size: 0.85em;
+    padding: 0 6px;
+    border: 1px solid var(--code-border);
+    border-radius: 4px;
+    background: var(--theme-popup-bg);
+    color: var(--inline-code-color);
+    box-shadow: none;
+}
+
+/* Tables and quotes: flat, bordered, 6 px corners; chrome stays quiet. */
+.content table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--table-border-color); border-radius: 6px; overflow: hidden; }
+.content table td, .content table th { border: none; border-top: 1px solid var(--table-border-color); }
+.content table thead th { border-top: none; }
+.content blockquote { border-radius: 6px; }
+.sidebar .chapter li.chapter-item a.active { font-weight: bold; }
+.menu-bar { border-bottom: 1px solid var(--sidebar-spacer); }
