@@ -24,8 +24,12 @@
 (define (search-join root rel)
   (if (ends-with? root "/") (string-append root rel) (string-append root "/" rel)))
 
+;; A buffer of no file (*processes*, *debug*) is in "/", where the server has no
+;; project: then the project a file was opened in last, or #f.
 (define (search-root cx)
-  (or (current-project cx) (default-directory cx)))
+  (or (current-project cx)
+      (and (not (equal? (default-directory cx) "/")) (default-directory cx))
+      (let ([known (known-projects)]) (and (pair? known) (car known)))))
 
 (define (search-get name key) (hash-try-get (hash-ref search-views name) key))
 (define (search-put! name key value)
@@ -83,8 +87,12 @@
   "Search the files of the project for a text, listing the matches as you type. Begin with re: for a regular expression, and add ` -- *.rs !*.md` for files to search and leave out. RET goes to a match, C-o shows it beside the prompt and C-c e makes the matches a results buffer."
   "C-x p g"
   (lambda (cx)
-    (set! search-prompt-root (search-root cx))
-    (prompt! cx "Search project: " "project-search-open" (search-source search-prompt-root))))
+    (define root (search-root cx))
+    (cond
+      [(not root) (message! cx "No project to search: open a file first")]
+      [else
+       (set! search-prompt-root root)
+       (prompt! cx "Search project: " "project-search-open" (search-source root))])))
 (bind-key "C-x p g" "project-search")
 (bind-key "M-s g" "project-search")
 
@@ -627,9 +635,8 @@
       [(equal? (car data) "edit")
        (cond
          [(equal? answer "yes")
-          (when (equal? (buffer-name cx) name)
-            (set-buffer-read-only! cx #t)
-            (set-major-mode! cx 'project-results-mode))
+          ;; The answer runs in the buffer that showed the preview, not the results.
+          (set-buffer-state-of! cx (buffer-id cx name) #t "project-results-mode")
           (search-put! name "editing" #f)
           (project-lines-apply! cx id (hash-ref view "pending") "project-results-applied")]
          [else (message! cx "Nothing changed; still editing")])]

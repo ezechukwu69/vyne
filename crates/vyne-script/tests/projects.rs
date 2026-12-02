@@ -313,3 +313,21 @@ fn keys_do_not_wait_while_a_large_project_is_listed() {
     found(&mut s);
     println!("matched again in {:?}", again.elapsed());
 }
+
+#[test]
+fn project_search_from_a_buffer_of_no_file_uses_the_project_opened_last() {
+    let state = Directory::with("search-root-state", &[]);
+    let mut s = server(&state);
+    s.eval(include_str!("../packages/search/search.scm"))
+        .unwrap();
+    s.command("root", "C-c r", "(message! cx (to-string (search-root cx)))");
+    s.heard();
+    // Nothing is known: no root, and the search says so and opens no prompt.
+    s.run("C-c r");
+    assert_eq!(s.heard(), ["#false"]);
+    s.run("C-x p g");
+    assert_eq!(s.heard(), ["No project to search: open a file first"]);
+    s.eval("(remember-project! \"/work/vyne\")").unwrap();
+    s.run("C-c r");
+    assert_eq!(s.heard(), ["/work/vyne"]);
+}

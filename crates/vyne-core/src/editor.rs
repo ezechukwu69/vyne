@@ -3483,7 +3483,7 @@ impl Editor {
         let mut copied = false;
         let (mut remembered, mut saved) = (Vec::new(), Vec::new());
         // Minor modes of other buffers, and keys to be taken next.
-        let (mut modes_of, mut feed) = (Vec::new(), Vec::new());
+        let (mut modes_of, mut states_of, mut feed) = (Vec::new(), Vec::new(), Vec::new());
         let mut renamed = Vec::new();
         let mut projecting = Vec::new();
         // Whether the buffer is to be saved after what runs before saving.
@@ -3686,6 +3686,14 @@ impl Editor {
                 }
                 Action::SetMinorModeOf { buffer, name, on } => {
                     modes_of.push((buffer, name, on));
+                    continue;
+                }
+                Action::SetStateOf {
+                    buffer,
+                    read_only,
+                    major,
+                } => {
+                    states_of.push((buffer, read_only, major));
                     continue;
                 }
                 Action::FeedKeys(keys) => {
@@ -3933,6 +3941,7 @@ impl Editor {
                 | Action::Watch { .. }
                 | Action::SetMinorMode { .. }
                 | Action::SetMinorModeOf { .. }
+                | Action::SetStateOf { .. }
                 | Action::FeedKeys(_)
                 | Action::JoinUndo(_)
                 | Action::WriteTo { .. }
@@ -3980,6 +3989,31 @@ impl Editor {
                 Ok(Some(true)) => open.came_into(&name),
                 Ok(Some(false)) => open.left_mode(&name),
                 Ok(None) => {}
+                Err(text) => effects.push(Effect::Message { session, text }),
+            }
+        }
+        for (buffer, read_only, major) in states_of {
+            let messages = buffer == self.messages;
+            let Some(open) = self.buffers.get_mut(&buffer) else {
+                continue;
+            };
+            if messages {
+                let text = "a script cannot change *messages*".to_owned();
+                effects.push(Effect::Message { session, text });
+                continue;
+            }
+            if let Some(on) = read_only {
+                open.read_only = on;
+            }
+            let Some(mode) = major else { continue };
+            match self.modes.set_major(&mut open.modes, &mode) {
+                Ok(left) => {
+                    open.chose_major = true;
+                    if let Some(left) = left {
+                        open.left_mode(&left);
+                    }
+                    open.came_into(&mode);
+                }
                 Err(text) => effects.push(Effect::Message { session, text }),
             }
         }

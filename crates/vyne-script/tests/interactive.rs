@@ -182,3 +182,24 @@ fn other_buffers_are_read_and_searched() {
     s.run("M-x l o o k RET");
     assert_eq!(s.heard(), ["(15 (11 14) (4 6) \"22\" #false #false)"]);
 }
+
+#[test]
+fn another_buffer_is_made_read_only_with_a_mode() {
+    let mut s = Server::new();
+    s.open(A, "/notes", "one\n");
+    s.open(A, "/other", "");
+    s.eval(
+        "(define-command \"lock\" \"user\" \"Lock another.\" \"M-x lock RET\"
+           (lambda (cx)
+             (set-buffer-state-of! cx (buffer-id cx \"notes\") #t \"text-mode\")))
+         (define-command \"say\" \"user\" \"Say.\" \"M-x say RET\"
+           (lambda (cx)
+             (define id (buffer-id cx \"notes\"))
+             (message! cx (to-string (list (buffer-read-only? cx id) (buffer-major-mode cx id))))))",
+    )
+    .unwrap();
+    s.heard();
+    s.run("M-x l o c k RET");
+    s.run("M-x s a y RET");
+    assert_eq!(s.heard(), ["(#true \"text-mode\")"]);
+}

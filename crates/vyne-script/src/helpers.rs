@@ -817,6 +817,9 @@ helpers! {
     Context::set_minor_mode_of => "set-minor-mode-of!", "modes", "cx id name on",
         "As set-minor-mode!, in the buffer of a number, whether it is shown or not.",
         "(begin\n  (define-minor-mode 'focus-mode \"Focus\" \"Keep to the task.\")\n  (set-minor-mode-of! cx (buffer-id cx \"*scratch*\") \"focus-mode\" #t))";
+    Context::set_state_of => "set-buffer-state-of!", "buffers", "cx id read-only major",
+        "In the buffer of a number, whether it is shown or not, make it read-only or not, and edit it in the major mode of a name, from when the command returns. *messages* cannot be changed so. For the buffer shown, give (buffer-id cx (buffer-name cx)).",
+        "(set-buffer-state-of! cx (buffer-id cx \"*scratch*\") #f \"text-mode\")";
     Context::message => "message!", "messages", "cx text",
         "Show a line in the message area when the command returns.",
         "(message! cx \"Done\")";

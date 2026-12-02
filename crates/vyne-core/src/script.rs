@@ -382,6 +382,12 @@ pub enum Action {
         name: String,
         on: bool,
     },
+    /// Make some buffer read-only or not, and give it a major mode, after the command.
+    SetStateOf {
+        buffer: BufferId,
+        read_only: Option<bool>,
+        major: Option<String>,
+    },
     /// Take these keys, after the command, as if they were typed.
     FeedKeys(Vec<Key>),
     /// From this command on, have what changes the buffer undone as one step, or
