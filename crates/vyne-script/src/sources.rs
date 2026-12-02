@@ -221,6 +221,10 @@ pub(crate) fn rust_file(name: &str) -> Option<&'static str> {
     match name {
         "context.rs" => Some(CONTEXT),
         "commands.rs" => Some(vyne_core::COMMANDS_SOURCE),
+        // Helpers that are free functions rather than methods of the context.
+        "monitor.rs" => Some(include_str!("monitor.rs")),
+        "acp.rs" => Some(include_str!("acp.rs")),
+        "terminals.rs" => Some(include_str!("terminals.rs")),
         _ => None,
     }
 }
@@ -291,7 +295,13 @@ pub(crate) fn helper(name: &str) -> Option<Source> {
     let table = include_str!("helpers.rs");
     let at = table.find(&format!("=> \"{name}\","))?;
     let line = &table[table[..at].rfind('\n').map_or(0, |end| end + 1)..at];
-    let method = line.trim().strip_prefix("Context::")?.trim();
+    let line = line.trim();
+    if let Some(path) = line.strip_prefix("crate::") {
+        let (module, function) = path.trim().rsplit_once("::")?;
+        let signatures = [format!("fn {function}("), format!("fn {function}<")];
+        return rust(&format!("{module}.rs"), signatures, "");
+    }
+    let method = line.strip_prefix("Context::")?.trim();
     let signatures = [format!("fn {method}("), format!("fn {method}<")];
     rust("context.rs", signatures, "    ")
 }

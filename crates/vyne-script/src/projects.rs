@@ -656,6 +656,8 @@ pub(crate) fn register(engine: &mut Engine) {
 
 #[cfg(test)]
 mod tests {
+    use vyne_core::project::project_root;
+
     #[test]
     fn a_path_follows_the_longest_rename_that_holds_it() {
         let change = |was: &str, is: &str| vec![was.to_owned(), is.to_owned()];

@@ -157,9 +157,16 @@ fn scheme_type(rust: &str) -> Option<String> {
 fn helper_result(name: &str) -> Option<String> {
     let source = sources::helper(name)?.text;
     let signature = source.split(" {").next()?;
-    let result = signature.rsplit_once("-> ")?.1.trim();
-    let result = result.strip_prefix("Result<")?;
-    Some(result.strip_suffix(", String>")?.to_owned())
+    // A free function that answers nothing has no arrow.
+    let Some((_, result)) = signature.rsplit_once("-> ") else {
+        return Some("()".to_owned());
+    };
+    let result = result.trim();
+    match result.strip_prefix("Result<") {
+        Some(result) => Some(result.strip_suffix(", String>")?.to_owned()),
+        // A free function may answer without a way to fail.
+        None => Some(result.to_owned()),
+    }
 }
 
 /// What the function of Vyne's of a name returns, or None if it returns nothing.

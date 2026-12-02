@@ -474,8 +474,9 @@ mod tests {
 
     #[test]
     fn every_setting_shipped_says_what_it_takes() {
-        let shipped = include_str!("theme.scm")
-            .lines()
+        let shipped = [include_str!("theme.scm"), include_str!("start.scm")]
+            .into_iter()
+            .flat_map(str::lines)
             .filter_map(|line| line.strip_prefix("(define-setting '"))
             .map(|rest| rest.split(' ').next().unwrap_or_default());
         let mut count = 0;
