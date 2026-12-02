@@ -176,7 +176,7 @@ Example:
 (popup-window! cx)
 ```
 
-After the command ends, make the window a floating popup, taking it out of its place: a panel or an ordinary window, with what it shows and where it is in it. A popup at an edge is made to float. The only window that is not a panel stays, with a message. A client that cannot draw a floating popup has it at the bottom.
+After the command ends, make the window a floating popup, taking it out of its place: a panel or an ordinary window, with what it shows and where it is in it. A popup at an edge is made to float. The only window that is not a panel leaves a window beside it showing what it showed before, as previous-buffer would; with nothing before, it stays, with a message. A client that cannot draw a floating popup has it at the bottom.
 
 Example:
 

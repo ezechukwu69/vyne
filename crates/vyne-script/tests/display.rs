@@ -1165,10 +1165,40 @@ fn a_window_pops_out_and_docks_back_among_the_others() {
     assert_eq!(s.editor.session(A).unwrap().windows().count(), 2);
     s.run("C-x w p C-x w d");
     assert_eq!(s.editor.session(A).unwrap().layout().windows().len(), 3);
-    s.run("C-x 1");
-    s.heard();
+    // With two, the other one is left, and gets the keyboard once it is put away.
+    s.run("C-x 1 C-x 2");
+    let (window, other) = match &*s.editor.session(A).unwrap().layout().windows() {
+        &[window, other] => (window, other),
+        windows => panic!("{windows:?}"),
+    };
+    s.run("C-x w u");
+    let state = s.editor.session(A).unwrap();
+    assert_eq!(state.popup(), Some(window));
+    assert_eq!(state.layout().windows(), [other]);
+    s.run("C-x w p");
+    assert_eq!(s.editor.session(A).unwrap().window().id, other);
+}
+
+#[test]
+fn the_only_window_pops_out_leaving_what_it_showed_before() {
+    let mut s = server(21);
+    // With nothing shown before, it stays.
     s.run("C-x w u");
     assert_eq!(s.heard(), ["This is the only window"]);
+    assert_eq!(shown(&s), [window("*scratch*", 21, true)]);
+    // Help shown in it, it pops out and *scratch* comes back beneath.
+    rule(&mut s, r#"(remove-display-rule! "help")"#);
+    s.run("C-h b C-x w u");
+    assert!(s.heard().is_empty());
+    let state = s.editor.session(A).unwrap();
+    let popup = state.popup().unwrap();
+    assert_eq!(state.window().id, popup);
+    assert_eq!(names(&s), ["*scratch*"]);
+    assert_eq!(s.editor.buffer(state.window().buffer).unwrap().name(), "*help*");
+    // Docked, it is beside the window it left.
+    s.run("C-x w d");
+    assert_eq!(names(&s), ["*help*", "*scratch*"]);
+    assert_eq!(s.editor.session(A).unwrap().popup(), None);
 }
 
 #[test]

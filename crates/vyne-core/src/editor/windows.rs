@@ -1141,10 +1141,7 @@ impl Editor {
         let id = state.window.id;
         let panel = state.edge_of(id);
         if panel.is_none() && state.main_windows() == 1 {
-            return Err(match state.panels.is_empty() {
-                true => "This is the only window",
-                false => "This is the only window that is not a panel",
-            });
+            return self.take_out_only(session);
         }
         let place = match state.floats {
             true => PopupPlace::Float,
@@ -1204,6 +1201,34 @@ impl Editor {
         state.popups.up = Some(id);
         self.arrange(session);
         Ok(())
+    }
+
+    /// Takes out the only window that is not a panel: a window beside it shows what
+    /// it showed before, as `previous-buffer` would, and it is popped out from there.
+    fn take_out_only(&mut self, session: SessionId) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        let only = match state.panels.is_empty() {
+            true => "This is the only window",
+            false => "This is the only window that is not a panel",
+        };
+        let shown = state.window.buffer;
+        let mut earlier = state.window.previous.iter();
+        if !earlier.any(|id| *id != shown && self.buffers.contains_key(id)) {
+            return Err(only);
+        }
+        // A window too short to divide is divided the other way.
+        let left = [Divide::Below, Divide::Right]
+            .into_iter()
+            .find_map(|divide| self.split_window(session, divide, HALF, None).ok())
+            .ok_or("There is no room for the popup")?;
+        self.in_window(session, left, |editor| editor.show_previous(session));
+        let taken = self.take_out(session);
+        if taken.is_err() {
+            self.close_one(session, left);
+        }
+        taken
     }
 
     /// Makes the popup that is up what it was before it was popped out. One that was
