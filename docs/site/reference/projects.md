@@ -2,6 +2,20 @@
 
 # Scheme functions: projects
 
+## `add-project!`
+
+```scheme
+(add-project! path)
+```
+
+Make the directory at a whole path a project, its root as a .vyne-project file in it would, and put it first among those known. It stays one from one run of Vyne to the next until forget-project!. Return its root, without a / at its end; a path that is not a directory there is an error.
+
+Example:
+
+```scheme
+(lambda () (add-project! "/home/ada/notes"))
+```
+
 ## `add-project-finder!`
 
 ```scheme
@@ -52,7 +66,7 @@ Example:
 (forget-project! root)
 ```
 
-Take a project out of those known, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state.
+Take a project out of those known, and out of those added with add-project!, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state.
 
 Example:
 
@@ -193,7 +207,7 @@ Example:
 (project-root path)
 ```
 
-Return the root of the project that an absolute path is in, without a / at its end, or #f. A finder of add-project-finder! counts first. Otherwise it is the nearest directory, from the path up, that holds .git, .hg, .jj, .svn or .vyne-project, or if none does, the nearest that holds a file the project-markers setting names. Only what is on disk is looked at; nothing is run.
+Return the root of the project that an absolute path is in, without a / at its end, or #f. A finder of add-project-finder! counts first. Otherwise it is the nearest directory, from the path up, that holds .git, .hg, .jj, .svn or .vyne-project or was added with add-project!, or if none does, the nearest that holds a file the project-markers setting names. Only what is on disk is looked at; nothing is run.
 
 Example:
 

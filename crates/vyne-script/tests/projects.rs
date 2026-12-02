@@ -331,3 +331,31 @@ fn project_search_from_a_buffer_of_no_file_uses_the_project_opened_last() {
     s.run("C-c r");
     assert_eq!(s.heard(), ["/work/vyne"]);
 }
+
+#[test]
+fn a_directory_added_by_hand_is_a_project_until_forgotten() {
+    let state = Directory::with("project-add-state", &[]);
+    let plain = Directory::with("project-add-plain", &["notes/a.txt"]);
+    let root = plain.0.display().to_string();
+    let mut s = server(&state);
+    let root_of = format!(r#"(message! cx (to-string (project-root "{root}/notes/a.txt")))"#);
+    s.command("root", "C-c r", &root_of);
+    assert_eq!(told(&mut s, "C-c r"), "#false");
+
+    // The prompt begins in the buffer's directory, and M-RET answers with it.
+    open_in(&mut s, &plain, "a-new-file");
+    s.run("C-x p a");
+    assert_eq!(label(&s).as_deref(), Some("Add project: "));
+    assert_eq!(told(&mut s, "M-RET"), format!("Added project {root}"));
+    assert_eq!(told(&mut s, "C-c r"), root);
+    assert_eq!(told(&mut s, "C-c k"), format!("({root:?})"));
+
+    // It lasts from one run to the next, until forgotten.
+    let mut again = server(&state);
+    again.command("root", "C-c r", &root_of);
+    assert_eq!(told(&mut again, "C-c r"), root);
+    again.eval(&format!(r#"(forget-project! "{root}")"#)).unwrap();
+    assert_eq!(told(&mut again, "C-c r"), "#false");
+    assert_eq!(told(&mut again, "C-c k"), "()");
+    assert!(again.eval(r#"(add-project! "relative/dir")"#).is_err());
+}

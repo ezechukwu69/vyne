@@ -48,13 +48,13 @@
 (%document! "project-root"
             "projects"
             "path"
-            "Return the root of the project that an absolute path is in, without a / at its end, or #f. A finder of add-project-finder! counts first. Otherwise it is the nearest directory, from the path up, that holds .git, .hg, .jj, .svn or .vyne-project, or if none does, the nearest that holds a file the project-markers setting names. Only what is on disk is looked at; nothing is run."
+            "Return the root of the project that an absolute path is in, without a / at its end, or #f. A finder of add-project-finder! counts first. Otherwise it is the nearest directory, from the path up, that holds .git, .hg, .jj, .svn or .vyne-project or was added with add-project!, or if none does, the nearest that holds a file the project-markers setting names. Only what is on disk is looked at; nothing is run."
             "(project-root \"/home/ada/work/notes.txt\")")
 
 (define (project-root path)
   (let loop ([finders %project-finders])
     (if (null? finders)
-        (%marked-root path (%project-markers))
+        (%marked-root path (%project-markers) (%added-projects (%project-state)))
         (let ([found ((car (cdr (car finders))) path)])
           (if found (%without-slash found) (loop (cdr finders)))))))
 
@@ -230,10 +230,21 @@
     (%keep-projects! (%project-state)
                      (if (> (length all) %projects-kept) (take all %projects-kept) all))))
 
+(%document! "add-project!"
+            "projects"
+            "path"
+            "Make the directory at a whole path a project, its root as a .vyne-project file in it would, and put it first among those known. It stays one from one run of Vyne to the next until forget-project!. Return its root, without a / at its end; a path that is not a directory there is an error."
+            "(lambda () (add-project! \"/home/ada/notes\"))")
+
+(define (add-project! path)
+  (define root (%add-project! (%project-state) path))
+  (remember-project! root)
+  root)
+
 (%document! "forget-project!"
             "projects"
             "root"
-            "Take a project out of those known, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state."
+            "Take a project out of those known, and out of those added with add-project!, trust its settings file no longer, take back the settings it gave and what was kept or held for it with project-data and project-state."
             "(lambda () (forget-project! \"/home/ada/work\"))")
 
 (define (forget-project! root)
@@ -243,6 +254,7 @@
   (set! %project-memory (hash-remove %project-memory wanted))
   (set! %project-declined (hash-remove %project-declined wanted))
   (%distrust-settings! (%project-state) wanted)
+  (%drop-added-project! (%project-state) wanted)
   (%keep-projects! (%project-state) (%projects-but wanted (known-projects))))
 
 ;; Prompts for what is in a project. The project of a question goes with it as the
@@ -569,6 +581,17 @@
            ((list-ref entry 2) cx (list-ref data 1))
            (message! cx (string-append "Nothing for a project is named " chosen)))])))
 (bind-key "C-x p p" "project-switch-project")
+
+(define-command "project-add" "projects"
+  "Make a directory a project, even one with no version control or marker in it, and keep it among those known."
+  "C-x p a C-g"
+  (lambda (cx)
+    (define chosen (prompt-answer cx))
+    (if chosen
+        (message! cx (string-append "Added project " (add-project! chosen)))
+        (prompt-file! cx "Add project: " "project-add"
+                      (default-directory cx)))))
+(bind-key "C-x p a" "project-add")
 
 (define-command "project-forget-project" "projects"
   "Take a project out of those known, and trust its settings file no longer."

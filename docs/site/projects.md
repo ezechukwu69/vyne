@@ -1,7 +1,8 @@
 # Projects
 
 A project is the directory that the files of one piece of work are under. Vyne finds it
-from the file you are in: there is nothing to set up.
+from the file you are in: there is nothing to set up. To make any directory a project,
+add it with `C-x p a`.
 
 | Keys | Do |
 |---|---|
@@ -16,6 +17,7 @@ from the file you are in: there is nothing to set up.
 | `C-x p g` | `project-find-regexp`: search the project's files (waits for [project search](#what-waits)) |
 | `C-x p v` | `project-vc-dir`: the project's version control status (waits for [Git](#what-waits)) |
 | `C-x p p` | `project-switch-project`: choose a known project, then what to do in it |
+| `C-x p a` | `project-add`: make a directory a project, and keep it among those known |
 | `M-x project-forget-project` | Take a project out of those known |
 | `M-x project-reload-settings` | Read the project's [settings](#settings-of-a-project) again |
 
@@ -24,14 +26,15 @@ from the file you are in: there is nothing to set up.
 Going from the file up through its directories, the root is:
 
 1. the nearest directory that holds `.git`, `.hg`, `.jj`, `.svn` or a file named
-   `.vyne-project`;
+   `.vyne-project`, or that you added with `C-x p a`;
 2. if none does, the nearest that holds a file the setting `project-markers` names:
    `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`, `pubspec.yaml` or
    `.project`.
 
 So a repository is one project, with the packages inside it, while a repository inside
 another is its own. To make a directory of a repository a project of its own, put an
-empty `.vyne-project` file in it. To choose other markers:
+empty `.vyne-project` file in it, or add it with `C-x p a`, which leaves the directory as
+it is. To choose other markers:
 
 ```scheme
 (set-setting! 'project-markers "Cargo.toml,Makefile")
@@ -63,6 +66,11 @@ A project is remembered when you open a file in it, and kept for the next time V
 runs. `C-x p p` offers them, the latest first. For any other, choose
 `(another directory)` and give the path of a file or directory in it, with `M-RET` to
 answer with a directory rather than go into it.
+
+`C-x p a` (`project-add`) asks for a directory in the same way and makes it a project:
+a directory without version control or markers, or one inside a repository that you want
+as a project of its own. It is first among those known, and counts as a root, as a
+`.vyne-project` file would, until `M-x project-forget-project` takes it away again.
 
 Add something of your own to what can be done in a project:
 
@@ -119,15 +127,15 @@ of a directory a setting without a file in it:
 
 ## Where it is kept
 
-The known projects and the files you have agreed to are in `projects` and
-`trusted-projects` in Vyne's state directory (`~/.local/state/vyne`, unless
+The known projects, those you added and the files you have agreed to are in `projects`,
+`added-projects` and `trusted-projects` in Vyne's state directory (`~/.local/state/vyne`, unless
 `VYNE_STATE_DIR` or `XDG_STATE_HOME` say otherwise), or in the directory the setting
 `project-state-directory` names.
 
 ## In Scheme
 
 `project-root`, `current-project`, `project-name`, `project-buffers`, `known-projects`,
-`remember-project!` and `forget-project!` give commands of your own the same projects:
+`add-project!`, `remember-project!` and `forget-project!` give commands of your own the same projects:
 see [the project functions](reference/projects.md).
 
 ```scheme
@@ -149,6 +157,8 @@ see [the project functions](reference/projects.md).
 - Matching styles of your own do not apply to the lists of files and directories, and
   changing the style while one of these prompts is open does nothing.
 - Only a file opened brings a project's settings: a directory listed does not.
+- A directory added with `C-x p a` is a root for Vyne's own commands, but language
+  servers still find their root from markers.
 
 ## What waits
 

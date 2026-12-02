@@ -241,6 +241,12 @@
   (lambda (cx) (%show-neighbouring-buffer cx -1)))
 (bind-key "C-x <left>" "previous-buffer")
 
+(define-command "alternate-buffer" "buffers"
+  "Show the buffer this window showed before, with a file or not. Run again, it goes back."
+  "C-^"
+  (lambda (cx) (show-previous-buffer! cx)))
+(bind-key "C-^" "alternate-buffer")
+
 ;; Commands that ask something run again with the answer.
 
 ;; How many of the commands chosen lately M-x offers first.

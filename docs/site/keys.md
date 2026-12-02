@@ -319,6 +319,7 @@ list that `C-x r l` shows.
 | `project-dired` | `C-x p D` | List the root of the current project. |
 | `project-kill-buffers` | `C-x p k` | Close every buffer of the current project but those with unsaved changes, once you agree. |
 | `project-switch-project` | `C-x p p`, `SPC p p` | Choose a project that is known, or give the path of another, and then what to do in it. |
+| `project-add` | `C-x p a` | Make a directory a project, even one with no version control or marker in it, and keep it among those known. |
 | `project-forget-project` |  | Take a project out of those known, and trust its settings file no longer. |
 | `project-reload-settings` |  | Read the current project's .vyne-settings file again, asking before applying one you have not agreed to. |
 | `project-find-regexp` |  | Search the files of the current project, once the search of projects is there. |
@@ -356,6 +357,7 @@ list that `C-x r l` shows.
 | `view-echo-area-messages` | `C-h e` | Show the messages buffer, which keeps what the message area has said. |
 | `next-buffer` | `C-x <right>`, `SPC b n`, `] b` | Show the buffer opened after this one, or the first after the last. |
 | `previous-buffer` | `C-x <left>`, `SPC b p`, `[ b` | Show the buffer opened before this one, or the last before the first. |
+| `alternate-buffer` | `C-^` | Show the buffer this window showed before, with a file or not. Run again, it goes back. |
 | `kill-buffer` | `C-x k`, `SPC b d` | Close a buffer chosen by name, the current one by default, asking before unsaved changes are lost. |
 
 [Killing and saving buffers](buffers.md) explains the questions asked.
