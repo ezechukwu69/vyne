@@ -2602,7 +2602,11 @@ needs its interface. Depends on M7 and M22.
       cancels the turn once that plan step completes; vyne-acp has no `session/list`, so
       resume offers only the sessions seen in this run. Terminal agents are M46 (below);
       worktrees and card links are not built
-- [ ] Seen in a real window and a real terminal, and run against a real agent (S)
+- [ ] Seen in a real window and a real terminal, and run against a real agent (S).
+      2026-12-02: `tests/real_agent.rs` (`VYNE_ACP_REAL="opencode acp"`) ran against
+      OpenCode 1.15.5: v1 settled, `session/new` and `session/prompt` answered, the turn
+      ended `end_turn`, but OpenCode's own model failed (it fails outside Vyne too), so
+      no reply was seen. Gemini CLI refused the account. Still to do with a working agent
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.
