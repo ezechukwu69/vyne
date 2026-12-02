@@ -139,7 +139,31 @@ fn the_documented_keys_are_the_bound_ones() {
 #[test]
 fn every_built_in_example_runs_its_command_without_complaint() {
     let commands: Vec<Command> = Server::new().editor.registry().iter().cloned().collect();
-    for command in commands {
+    // Each example starts its own engine, so they run on every core at once.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    // Every failure is listed, not only the first of each thread.
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(command) =
+                    commands.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let ran = std::panic::catch_unwind(|| run_example(command));
+                    if ran.is_err() {
+                        failed.lock().unwrap().push(command.name.clone());
+                    }
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+fn run_example(command: &Command) {
+    {
         let mut s = Server::new();
         // The commands about recovered text need there to be some.
         let kept = command.name.contains("recover").then_some("kept");
@@ -292,6 +316,22 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             // Nothing is declared in a server that has no plugins.
             "no context menu entries here",
             "no status item can be clicked",
+            // The project search runs in the background and may not have ended.
+            "Wait for the search to end",
+            "That search is gone",
+            "Not a results buffer",
+            "Not on a match",
+            "No more matches",
+            "No project to search",
+            "Nothing to undo from here",
+            "No match selected",
+            "No match chosen",
+            // The project commands, run where there is no project.
+            "/ is in no project",
+            // The start screen's RET, run where it is not open.
+            "Nothing here to do",
+            // A link, run on a line with none.
+            "no web address on this line",
             // Query replace says how many it replaced.
             "Replaced ",
             "Query replacing ",
@@ -310,6 +350,7 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             // Nothing has been popped up.
             "toggle-popup" | "next-popup" => Some("There is no popup to show"),
             "project-find-file"
+            | "project-find-regexp"
             | "project-find-dir"
             | "project-switch-buffer"
             | "project-dired"

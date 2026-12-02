@@ -333,11 +333,14 @@ mod tests {
         assert_eq!(found("function", "buffer-name")["returns"], "string");
         assert!(found("function", "message!").get("returns").is_none());
         // A function said to return something is said to return what.
-        for entry in entries.iter().filter(|entry| entry["kind"] == "function") {
-            if entry["description"].as_str().unwrap().starts_with("Return") {
-                assert!(entry["returns"].is_string(), "{}", entry["name"]);
-            }
-        }
+        let unsaid: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry["kind"] == "function")
+            .filter(|entry| entry["description"].as_str().unwrap().starts_with("Return"))
+            .filter(|entry| !entry["returns"].is_string())
+            .map(|entry| entry["name"].clone())
+            .collect();
+        assert!(unsaid.is_empty(), "{unsaid:?}");
         for entry in entries {
             assert_ne!(entry["description"], "", "{}", entry["name"]);
         }

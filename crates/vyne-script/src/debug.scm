@@ -626,11 +626,11 @@
     (define answer (prompt-answer cx))
     (if answer
         (debug-set-exception-filters! cx root
-          (filter (lambda (word) (not (equal? word ""))) (%words answer)))
+          (filter (lambda (word) (not (equal? word ""))) (%debug-words answer)))
         (prompt-text! cx "Stop at exceptions: " "debug-exception-breakpoints"
                       (string-join (debug-exception-filters cx root) " ")))))
 
-(define (%words text)
+(define (%debug-words text)
   (let loop ([chars (string->list text)] [word (list)] [words (list)])
     (define (done) (if (null? word) words (cons (list->string (reverse word)) words)))
     (cond [(null? chars) (reverse (done))]

@@ -340,7 +340,7 @@ fn what_changes_packages_takes_effect_at_once() {
         return;
     }
     let d = Directory::new();
-    let base = |word: &str| says("base", "C-c b", &format!("\"{word}\""));
+    let base = |word: &str| says("base", "C-c 8", &format!("\"{word}\""));
     let (url, first) = package(&d, "base", "", &base("first"));
     let top = format!("requires base {url}\n");
     // A command and a key of Vyne's that a package replaces, and gives back.
@@ -356,7 +356,7 @@ fn what_changes_packages_takes_effect_at_once() {
         "init.scm",
         "(define-command 'ask 'user \"Run a hook.\" \"(ask cx)\"
            (lambda (cx) (message! cx \"asked\") (run-hooks! cx 'asked-hook)))
-         (bind-key \"C-c a\" 'ask)",
+         (bind-key \"C-c 9\" 'ask)",
     );
     let server = Server::start(Options {
         init: Some(init.into()),
@@ -374,21 +374,21 @@ fn what_changes_packages_takes_effect_at_once() {
     client.hear("also needed is base");
     command(&mut client, "package-continue", &["yes"]);
     client.hear("Installed ");
-    answers(&mut client, "C-c b", "first");
+    answers(&mut client, "C-c 8", "first");
     answers(&mut client, "C-c t", "top here");
     answers(&mut client, "C-f", "top here");
     answers(&mut client, "C-b", "replaced");
-    answers(&mut client, "C-c a", "hooked");
+    answers(&mut client, "C-c 9", "hooked");
 
     let (_, second) = package(&d, "base", "", &base("second"));
     command(&mut client, "package-update", &["base", "yes"]);
     client.hear("Installed base");
     assert!(lock().contains(&second));
-    answers(&mut client, "C-c b", "second");
+    answers(&mut client, "C-c 8", "second");
     command(&mut client, "package-rollback", &[]);
     client.hear("as it was before");
     assert!(lock().contains(&first) && !lock().contains(&second));
-    answers(&mut client, "C-c b", "first");
+    answers(&mut client, "C-c 8", "first");
 
     // Refusing fetches and changes nothing.
     command(&mut client, "package-update", &["all", "no"]);
@@ -400,7 +400,7 @@ fn what_changes_packages_takes_effect_at_once() {
     command(&mut client, "package-disable", &["top"]);
     client.hear("top is off");
     answers(&mut client, "C-c t", "undefined");
-    answers(&mut client, "C-c a", "asked");
+    answers(&mut client, "C-c 9", "asked");
     // What it replaced is as it was.
     client.said.clear();
     client.run("C-f C-b");
@@ -417,12 +417,12 @@ fn what_changes_packages_takes_effect_at_once() {
     command(&mut client, "package-enable", &["top"]);
     client.hear("top is on");
     answers(&mut client, "C-c t", "top here");
-    answers(&mut client, "C-c a", "hooked");
+    answers(&mut client, "C-c 9", "hooked");
     command(&mut client, "package-remove", &["top"]);
     client.hear("Removed top");
     assert!(!lock().contains("top ") && lock().contains("base "));
     answers(&mut client, "C-c t", "undefined");
-    answers(&mut client, "C-c b", "first");
+    answers(&mut client, "C-c 8", "first");
 }
 
 #[test]

@@ -98,7 +98,7 @@
 
 (define-command "project-search-open" "search"
   "Go to the match chosen in the project search prompt."
-  "C-x p g f o o RET"
+  "M-x p r o j e c t - s e a r c h - o p e n RET"
   (lambda (cx)
     (define place (search-place (or (prompt-answer cx) "")))
     (if place (search-show! cx search-prompt-root place) (message! cx "No match chosen"))))
@@ -328,13 +328,15 @@
 
 (define (search-go! cx other)
   (define here (search-here cx))
+  ;; The title row is a string; a match's or a file's is a list.
+  (define kind (and here (pair? (list-ref here 2)) (car (list-ref here 2))))
   (cond
-    [(and here (equal? (car (list-ref here 2)) "line"))
+    [(equal? kind "line")
      (define row (list-ref here 2))
      (when other (use-other-window! cx))
      (open-file! cx (search-join (hash-ref (car here) "root") (list-ref row 1)))
      (show-at-line! cx (list-ref row 2))]
-    [(and here (equal? (car (list-ref here 2)) "header"))
+    [(equal? kind "header")
      (when other (use-other-window! cx))
      (open-file! cx (search-join (hash-ref (car here) "root") (list-ref (list-ref here 2) 1)))]
     [else (message! cx "Not on a match")]))
@@ -467,7 +469,7 @@
 
 (define-command "project-results-finish" "search"
   "Show what the changes to the results would do to the files, and ask before making them."
-  "C-x p g C-c e e C-c C-c"
+  "M-x p r o j e c t - r e s u l t s - f i n i s h RET"
   (lambda (cx)
     (define view (search-view-of cx))
     (define edits (if view (search-edits cx view) "Not a results buffer"))
@@ -539,13 +541,13 @@
      (search-plan! cx name (list (car queue)) (search-get name "template"))]))
 
 (define-command "project-results-replace-in" "search" "Replace in what was chosen."
-  "C-x p g C-c e r"
+  "M-x p r o j e c t - r e s u l t s - r e p l a c e - i n RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (car data))
-    (define view (hash-try-get search-views name))
+    (define name (and (pair? data) (car data)))
+    (define view (and name (hash-try-get search-views name)))
     (define scope (prompt-answer cx))
-    (define template (cadr data))
+    (define template (and view (cadr data)))
     (cond
       [(not view) (message! cx "Not a results buffer")]
       [else
@@ -591,8 +593,9 @@
   "M-x p r o j e c t - r e s u l t s - p l a n n e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (hash-try-get search-ids (string->number (cadr data))))
-    (define count (string->number (list-ref data 2)))
+    (define name (and (pair? data) (pair? (cdr data))
+                      (hash-try-get search-ids (string->number (cadr data)))))
+    (define count (and name (string->number (list-ref data 2))))
     (cond
       [(not name) #f]
       [(= count 0)
@@ -627,8 +630,8 @@
   (lambda (cx)
     (define data (command-data cx))
     (define answer (prompt-answer cx))
-    (define name (cadr data))
-    (define view (hash-try-get search-views name))
+    (define name (and (pair? data) (pair? (cdr data)) (cadr data)))
+    (define view (and name (hash-try-get search-views name)))
     (define id (and view (hash-ref view "id")))
     (cond
       [(not view) (message! cx "That search is gone")]
@@ -658,8 +661,8 @@
   "M-x p r o j e c t - r e s u l t s - a p p l i e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define id (string->number (cadr data)))
-    (define name (hash-try-get search-ids id))
+    (define id (and (pair? data) (pair? (cdr data)) (string->number (cadr data))))
+    (define name (and id (hash-try-get search-ids id)))
     (when name
       (define left (floor (/ (- (length data) 4) 3)))
       (search-put! name "undo-id" id)
@@ -713,8 +716,8 @@
   "M-x p r o j e c t - r e s u l t s - u n d o n e RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define id (string->number (cadr data)))
-    (define name (hash-try-get search-ids id))
+    (define id (and (pair? data) (pair? (cdr data)) (string->number (cadr data))))
+    (define name (and id (hash-try-get search-ids id)))
     (when (and name (equal? (car data) "undone"))
       (search-put! name "undo-id" #f)
       (search-start! cx name))))

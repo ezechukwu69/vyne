@@ -524,9 +524,8 @@
 
 (define-command "project-find-regexp" "projects"
   "Search the files of the current project, once the search of projects is there."
-  "C-x p g"
+  "M-x p r o j e c t - f i n d - r e g e x p RET"
   (lambda (cx) (%in-project cx %project-search)))
-(bind-key "C-x p g" "project-find-regexp")
 
 (define-command "project-vc-dir" "projects"
   "Show the version control status of the current project, once Vyne has it."

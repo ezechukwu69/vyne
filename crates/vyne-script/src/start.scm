@@ -10,6 +10,8 @@
 (define %start-shown 9)
 
 (define-setting 'start-screen #t)
+(document-setting! 'start-screen
+                   "Whether the start screen, with the recent projects, is shown when Vyne starts with no file to open.")
 
 (define-major-mode "start-mode" "Start"
   "Show this buffer as the start screen."

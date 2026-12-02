@@ -127,6 +127,11 @@
   "M-x p r o c e s s - m o n i t o r - c l o s e RET"
   (lambda (cx) (ui-close! cx %monitor-surface)))
 
+;; A field of the monitor's state, or "" once it is closed.
+(define (%monitor-field key)
+  (define state (ui-state %monitor-surface))
+  (if state (hash-ref state key) ""))
+
 (define (%monitor-say cx failure)
   (message! cx (to-string failure)))
 
@@ -152,7 +157,7 @@
   "M-x p r o c e s s - m o n i t o r - s t o p p e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define pid (hash-ref (ui-state %monitor-surface) 'pending))
+    (define pid (%monitor-field 'pending))
     (when (and (pair? data) (equal? (car data) "Yes, ask it to end") (not (equal? pid "")))
       (with-handler
        (lambda (failure) (%monitor-say cx failure))
@@ -169,7 +174,7 @@
   "Ask whether to force the process the process monitor asked to end, which did not end."
   "M-x p r o c e s s - m o n i t o r - f o r c e RET"
   (lambda (cx)
-    (define pid (hash-ref (ui-state %monitor-surface) 'asked))
+    (define pid (%monitor-field 'asked))
     (unless (equal? pid "")
       (prompt! cx (string-append "Process " pid " did not end. Force it? ") "process-monitor-forced"
                (list (list "Yes, force it" "it is killed at once and cannot save anything")
@@ -180,7 +185,7 @@
   "M-x p r o c e s s - m o n i t o r - f o r c e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define pid (hash-ref (ui-state %monitor-surface) 'asked))
+    (define pid (%monitor-field 'asked))
     (when (and (pair? data) (equal? (car data) "Yes, force it") (not (equal? pid "")))
       (with-handler
        (lambda (failure) (%monitor-say cx failure))

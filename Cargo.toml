@@ -21,6 +21,13 @@ steel-parser = { path = "vendor/steel-parser" }
 [profile.dev.package.steel-core]
 opt-level = 2
 
+[profile.dev.package.steel-parser]
+opt-level = 2
+
+# Each test starts an engine that loads every built-in command.
+[profile.dev.package.vyne-script]
+opt-level = 1
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

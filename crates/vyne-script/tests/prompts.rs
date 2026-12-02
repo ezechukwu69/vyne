@@ -116,7 +116,7 @@ fn a_command_in_a_prompt_chooses_and_answers() {
     s.command("second", "C-c s", "(select-candidate! cx 1)");
     s.command(
         "take-second",
-        "C-c a",
+        "C-c 9",
         r#"(select-candidate! cx 1) (accept-candidate! cx) (message! cx "taking")"#,
     );
     s.command(
@@ -129,7 +129,7 @@ fn a_command_in_a_prompt_chooses_and_answers() {
     s.run("C-t C-c s");
     assert_eq!(selected(&s, A), Some(1));
     assert!(s.heard().is_empty());
-    s.run("C-p C-c a");
+    s.run("C-p C-c 9");
     assert_eq!(s.heard(), ["taking", "got redo"]);
     assert_eq!(prompt(&s, A), None);
 
@@ -140,11 +140,11 @@ fn a_command_in_a_prompt_chooses_and_answers() {
 
     s.run("C-o");
     list(&mut s);
-    s.run("C-c a");
+    s.run("C-c 9");
     assert_eq!(s.heard(), ["taking"]);
     assert_eq!(input(&s, A), "/d/sub/");
     list(&mut s);
-    s.run("C-c a");
+    s.run("C-c 9");
     assert_eq!(s.heard(), ["taking", "got /d/sub/same"]);
 }
 
@@ -433,8 +433,8 @@ fn every_candidate_a_prompt_keeps_reaches_scheme() {
            (select-candidate! cx (- (length candidates) 1))
            (accept-candidate! cx)"#,
     );
-    s.command("take-beyond", "C-c b", "(select-candidate! cx 10000)");
-    s.run("C-c m C-c b");
+    s.command("take-beyond", "C-c 8", "(select-candidate! cx 10000)");
+    s.run("C-c m C-c 8");
     let heard = s.heard();
     assert!(
         heard[0].contains("there is no candidate 10000 among 10000"),
@@ -515,13 +515,13 @@ fn quitting_a_command_that_has_asked_to_accept_accepts_nothing() {
     let (mut s, started) = reporting();
     s.command(
         "accept-and-hang",
-        "C-c a",
+        "C-c 9",
         r#"(replace! cx 0 0 "sa") (select-candidate! cx 1) (accept-candidate! cx)
            (accept-input! cx) (started!) (spin)"#,
     );
     s.run("C-t");
     let open = prompt(&s, A);
-    s.press(A, "C-c a");
+    s.press(A, "C-c 9");
     started.recv_timeout(LIMIT).expect("the script starts");
     s.press(A, "C-g");
     assert_eq!(s.heard(), ["Quit"]);

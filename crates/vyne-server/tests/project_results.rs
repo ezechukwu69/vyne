@@ -10,8 +10,9 @@ use vyne_server::{Options, Server};
 
 fn start(directory: &str) -> Server {
     let scheme = format!(
-        "(define-command \"open-results\" \"searching\" \"Open.\" \"M-x o p RET\"
-           (lambda (cx) (search-open! cx \"{directory}\" \"needle\")))"
+        "(define-command \"open-results\" \"searching\" \"Open.\" \"C-c 7\"
+           (lambda (cx) (search-open! cx \"{directory}\" \"needle\")))
+         (bind-key \"C-c 7\" \"open-results\")"
     );
     Server::start(Options {
         scheme: Some(scheme),
@@ -37,7 +38,7 @@ fn results_are_headers_over_stretches_that_join_and_edits_reach_the_files() {
     let server = start(&d.0.display().to_string());
     let mut client = TestClient::new(&server);
     client.show(&a);
-    client.run("M-x o p RET");
+    client.run("C-c 7");
     client.until(|c| c.text().contains("b.txt"));
     let shown = client.text();
     assert!(
@@ -62,6 +63,8 @@ fn results_are_headers_over_stretches_that_join_and_edits_reach_the_files() {
     client.run("C-c C-c");
     client.run("y e s RET");
     client.hear("Replaced in 1 line of 1 buffer");
+    // The preview of the changes is a popup with the focus; put it away first.
+    client.run("C-x w p");
     client.run("C-x b a . t x t RET");
     assert_eq!(
         client.text(),
@@ -76,7 +79,7 @@ fn replacing_from_the_results_is_asked_about_and_undone_as_one() {
     let server = start(&d.0.display().to_string());
     let mut client = TestClient::new(&server);
     client.show(&a);
-    client.run("M-x o p RET");
+    client.run("C-c 7");
     client.until(|c| c.text().contains("b.txt"));
     client.run("M-x p r o j e c t - r e s u l t s - r e p l a c e RET");
     client.run("p i n RET");
@@ -84,6 +87,8 @@ fn replacing_from_the_results_is_asked_about_and_undone_as_one() {
     client.run("RET");
     client.run("y e s RET");
     client.hear("Replaced in 3 lines of 2 buffers");
+    // The preview of the changes is a popup with the focus; put it away first.
+    client.run("C-x w p");
     client.run("C-x b a . t x t RET");
     assert_eq!(
         client.text(),
@@ -93,6 +98,8 @@ fn replacing_from_the_results_is_asked_about_and_undone_as_one() {
     client.run("C-x b * s e a r c h * RET");
     client.run("M-x p r o j e c t - r e s u l t s - u n d o RET");
     client.hear("Undid the replacement");
+    // *search* came up as a popup too.
+    client.run("C-x w p");
     client.run("C-x b a . t x t RET");
     assert_eq!(
         client.text(),

@@ -14,7 +14,7 @@ add it with `C-x p a`.
 | `C-x p c` | `compile`: run a build command in the project's root |
 | `C-x p !` | `project-run-command`: run a command line in the project's root |
 | `C-x p s` | `project-shell`: start a terminal in the project's root (waits for the [terminal](#what-waits)) |
-| `C-x p g` | `project-find-regexp`: search the project's files (waits for [project search](#what-waits)) |
+| `C-x p g` | `project-search`: search the project's files as you type (see [project search](project-search.md)) |
 | `C-x p v` | `project-vc-dir`: the project's version control status (waits for [Git](#what-waits)) |
 | `C-x p p` | `project-switch-project`: choose a known project, then what to do in it |
 | `C-x p a` | `project-add`: make a directory a project, and keep it among those known |

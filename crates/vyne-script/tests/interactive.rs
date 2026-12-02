@@ -44,16 +44,16 @@ fn buffers_and_files_are_asked_for_and_c_g_gives_up() {
         "(define-interactive \"both\" \"user\" \"Name a buffer and a file.\" \"M-x both RET\"
            (list (read-buffer \"Buffer: \") (read-file \"File: \"))
            (lambda (cx buffer file) (message! cx (string-append buffer \" \" file))))
-         (bind-key \"C-c b\" \"both\")",
+         (bind-key \"C-c 8\" \"both\")",
     )
     .unwrap();
-    s.run("C-c b");
+    s.run("C-c 8");
     assert_eq!(asked(&s).unwrap(), "Buffer: ");
     s.run("s c r RET");
     assert_eq!(asked(&s).unwrap(), "File: ");
     s.run("C-g");
     assert_eq!(asked(&s), None);
-    s.run("C-c b RET");
+    s.run("C-c 8 RET");
     assert_eq!(asked(&s).unwrap(), "File: ");
 }
 

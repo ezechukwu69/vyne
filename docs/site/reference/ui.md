@@ -326,7 +326,7 @@ Return the context (cx) of the command that is running the component's handler, 
 Example:
 
 ```scheme
-(ui-model-filter! (ui-event-context) "*procs*" "procs" "vyne")
+(let ([cx (ui-event-context)]) (when cx (ui-model-filter! cx "*procs*" "procs" "vyne")))
 ```
 
 ## `ui-event-key`
@@ -340,7 +340,7 @@ Return the key of the row an event happened to, or an empty string.
 Example:
 
 ```scheme
-(ui-event-key event)
+(ui-event-key (list "*procs*" "row-1" "activate" ""))
 ```
 
 ## `ui-event-name`
@@ -354,7 +354,7 @@ Return what happened, as text: activate, expand, collapse, toggle, sort, input, 
 Example:
 
 ```scheme
-(ui-event-name event)
+(ui-event-name (list "*procs*" "row-1" "activate" ""))
 ```
 
 ## `ui-event-surface`
@@ -368,7 +368,7 @@ Return the name of the surface an event of a handler came from.
 Example:
 
 ```scheme
-(ui-event-surface event)
+(ui-event-surface (list "*procs*" "row-1" "activate" ""))
 ```
 
 ## `ui-event-value`
@@ -382,7 +382,7 @@ Return the value an event carries: the text of a field, "true" or "false" for a 
 Example:
 
 ```scheme
-(ui-event-value event)
+(ui-event-value (list "*procs*" "row-1" "activate" ""))
 ```
 
 ## `ui-every!`
@@ -578,7 +578,7 @@ After the command ends, open a surface of a name from the component of a name, a
 Example:
 
 ```scheme
-(ui-popup! cx "hint" "*hint*")
+(ui-popup! cx "start-screen" "*start*")
 ```
 
 ## `ui-popup-close!`
@@ -746,7 +746,7 @@ As start-task!, for work that belongs to a surface: closing the surface cancels 
 Example:
 
 ```scheme
-(ui-task! cx "*procs*" "processes" "procs-done" (lambda () (list-processes)))
+(ui-task! cx "*procs*" "processes" "procs-done" (lambda () (list "vyne")))
 ```
 
 ## `ui-toggle`

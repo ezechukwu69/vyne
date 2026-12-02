@@ -83,7 +83,7 @@ After the command ends, search the files of the project at the whole path root f
 Example:
 
 ```scheme
-(project-search! cx 1 (project-root cx) "TODO" (list "context" "exclude=*.md") "show-matches")
+(project-search! cx 1 "/home/ada/work" "TODO" (list "context" "exclude=*.md") "show-matches")
 ```
 
 ## `project-search-end!`

@@ -28,7 +28,7 @@ fn a_symbol_does_wherever_a_name_is_taken() {
         "(set-setting! 'theme-dark 'mine)",
         "(display-rule! 'help (list 'name \"*help*\") (list 'split-below) 33 #f)",
         "(remove-display-rule! 'help)",
-        "(bind-key \"C-c a\" 'undo)",
+        "(bind-key \"C-c 9\" 'undo)",
         "(define-minor-mode 'quiet-mode \"Quiet\" \"Say less.\")",
         "(bind-key-in 'quiet-mode \"C-c q\" 'undo)",
         "(file-mode! \"*.conf\" 'text-mode)",

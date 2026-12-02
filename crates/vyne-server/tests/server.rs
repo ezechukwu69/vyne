@@ -1581,7 +1581,9 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
     // Enough rules that find nothing to use up what one view may look through, and
     // then one more.
     // Vyne has some of its own too, none of them for this buffer.
-    let idle: String = (0..90)
+    // About 120 KB a rule against the 2 MiB a view looks through: 40 is plenty, and
+    // leaves room under the most rules there may be.
+    let idle: String = (0..40)
         .map(|n| format!("(font-lock! \"idle{n}\" (list \"any\") \"z\" \"key\")"))
         .collect();
     let options = Options {

@@ -36,7 +36,7 @@ fn server(state: &Directory) -> Server {
     );
     s.command(
         "names",
-        "C-c b",
+        "C-c 8",
         r#"(message! cx (string-join (buffer-names cx) " "))"#,
     );
     s.heard();
@@ -117,11 +117,11 @@ fn files_and_buffers_are_found_within_the_project() {
     s.settle();
     // Refusing comes first.
     s.run("C-x p k RET");
-    assert!(told(&mut s, "C-c b").contains("main.rs"));
+    assert!(told(&mut s, "C-c 8").contains("main.rs"));
     s.run("C-x p k");
     s.enter(A, "yes");
     assert_eq!(told(&mut s, "RET"), "Kept 1 with unsaved changes");
-    let left = told(&mut s, "C-c b");
+    let left = told(&mut s, "C-c 8");
     assert!(left.contains("notes.txt"), "{left}");
     assert!(!left.contains("main.rs"), "{left}");
     assert!(left.contains("other.txt"), "{left}");

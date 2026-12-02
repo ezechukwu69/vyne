@@ -358,7 +358,7 @@
             "ui"
             "cx component name"
             "After the command ends, open a surface of a name from the component of a name, as ui-open! does, but show it beside the cursor of the window with the keyboard, over the text, in place of in a window. It never takes the keyboard, and stays until ui-popup-close! or ui-close!. Only one is shown at a time; a second takes the place of the first. A client that cannot draw surfaces shows nothing."
-            "(ui-popup! cx \"hint\" \"*hint*\")")
+            "(ui-popup! cx \"start-screen\" \"*start*\")")
 
 (define (ui-popup! cx component name)
   (define made (%ui-component (%name component)))
@@ -462,7 +462,7 @@
             "ui"
             "cx surface name command procedure"
             "As start-task!, for work that belongs to a surface: closing the surface cancels the task, so that its answer does not arrive at nothing. Returns the task's number."
-            "(ui-task! cx \"*procs*\" \"processes\" \"procs-done\" (lambda () (list-processes)))")
+            "(ui-task! cx \"*procs*\" \"processes\" \"procs-done\" (lambda () (list \"vyne\")))")
 
 (define (ui-task! cx surface name command procedure)
   (define id (start-task! cx name command procedure))
@@ -708,22 +708,22 @@
 ;; An event: (surface-name key event-name value).
 (%document! "ui-event-surface" "ui" "event"
             "Return the name of the surface an event of a handler came from."
-            "(ui-event-surface event)")
+            "(ui-event-surface (list \"*procs*\" \"row-1\" \"activate\" \"\"))")
 (define (ui-event-surface event) (list-ref event 0))
 
 (%document! "ui-event-key" "ui" "event"
             "Return the key of the row an event happened to, or an empty string."
-            "(ui-event-key event)")
+            "(ui-event-key (list \"*procs*\" \"row-1\" \"activate\" \"\"))")
 (define (ui-event-key event) (list-ref event 1))
 
 (%document! "ui-event-name" "ui" "event"
             "Return what happened, as text: activate, expand, collapse, toggle, sort, input, submit or choose, or tick for a timer. A handler is given no other, since selecting is too frequent."
-            "(ui-event-name event)")
+            "(ui-event-name (list \"*procs*\" \"row-1\" \"activate\" \"\"))")
 (define (ui-event-name event) (list-ref event 2))
 
 (%document! "ui-event-value" "ui" "event"
             "Return the value an event carries: the text of a field, \"true\" or \"false\" for a toggle, the number of an option of a choice; an empty string for those of lists and trees."
-            "(ui-event-value event)")
+            "(ui-event-value (list \"*procs*\" \"row-1\" \"activate\" \"\"))")
 (define (ui-event-value event) (list-ref event 3))
 
 ;; The context of the command that is running the handler, for a handler that fills a
@@ -732,7 +732,7 @@
 
 (%document! "ui-event-context" "ui" ""
             "Return the context (cx) of the command that is running the component's handler, for what only a command can do, such as ui-model-set! or prompt!. It is good only while the handler runs: do not keep it."
-            "(ui-model-filter! (ui-event-context) \"*procs*\" \"procs\" \"vyne\")")
+            "(let ([cx (ui-event-context)]) (when cx (ui-model-filter! cx \"*procs*\" \"procs\" \"vyne\")))")
 (define (ui-event-context) %ui-event-cx)
 
 (define-command "ui-event" "ui"
