@@ -6,8 +6,10 @@ its principles: text first, keyboard first, one interface for asking (no dialogs
 not colours, and colour never the only signal. Sizes and faces are the scheme's; no new
 colour is introduced. Decisions made here are marked **(chosen)** and can be changed.
 
-A rendered mockup of the screens, in Vyne Night and Vyne Day:
-[board-mockup.html](board-mockup.html).
+The screens are drawn on the owner's design canvas (kept privately, like the design
+itself): page **Agents**, row **Vyne Board**, beside the ACP agent screens they link to.
+Icons there are stroke icons on a 24-unit grid, drawn in face colours, as the window
+will draw them; the terminal client keeps its glyphs.
 
 Sections 1 to 7 cover the Workflow screen, the detail panel, Needs You, Import review, the
 start screen and the tray. The Agents, Deliverables, Rules, Knowledge, Projects and

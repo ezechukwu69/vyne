@@ -2423,8 +2423,8 @@ board.
 
 **Bucket B, step 2.** Spec milestone 5. Depends on M36 (deep links), M37 and M38.
 
-The screens are designed in [docs/design/board.md](docs/design/board.md) (with a
-[mockup](docs/design/board-mockup.html)), for the owner to see before building.
+The screens are designed in [docs/design/board.md](docs/design/board.md) and drawn on the
+design canvas (Agents page, Vyne Board row), for the owner to see before building.
 
 - [ ] Plan, Build and Test swimlanes with live cards (L)
 - [ ] The Deliverables screen: create and edit deliverables and their acceptance criteria (M)
