@@ -17,11 +17,11 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
        vyne server [--socket PATH] [--no-keep]
        vyne board [--socket PATH] [--project ID]
-       vyne mcp [--project ID]
+       vyne mcp [--project ID] [--http PORT] [--rotate-token]
        vyne hook EVENT
        vyne engine --background
        vyne relay --remote
-       vyne integrations install|uninstall|status [--scope user|project] [--dry-run]
+       vyne integrations install|uninstall|status [--agent NAME|all] [--scope user|project] [--dry-run]
        vyne attach [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne api [--json] [WORD...]
@@ -37,13 +37,18 @@ server  Run the editor's server in this terminal until it is stopped. It stays w
 board   Open a Board window: in the running window process, or in this one if none runs.
 mcp     The board's MCP server on standard input and output, which goes in an agent's
         config. It relays to the engine, and starts `vyne engine --background` if none runs.
+        `--http PORT` serves it instead at http://127.0.0.1:PORT/mcp for clients that take
+        only a URL, with `Authorization: Bearer` and the token kept in the board directory
+        of the state directory (mode 0600); nothing starts it but this. `--rotate-token`
+        makes a new token (alone, it only does that).
 engine  `--background`: run the engine, kept up with no window open, and a menu-bar icon
         showing its sessions, with Open Board, Pause sync and Quit.
 hook    Claude Code's hook: reads the event's JSON on standard input, hands it to the
         engine and prints the answer. Never fails the agent.
 integrations
-        `install`, `uninstall` or `status` of Claude Code's config (`--scope user`, the
-        default, or `project`). It prints the diff first; `--dry-run` writes nothing.
+        `install`, `uninstall` or `status` of an agent's config (`--agent`: claude-code, the
+        default, codex, gemini, copilot, cursor, amp, goose, aider, or all; `--scope user`,
+        the default, or `project`). It prints the diff first; `--dry-run` writes nothing.
 relay   Parsed, and not built yet: remotes (M47).
 attach  Connect to a server, starting one if none is running, and follow
         commands read from standard input. Try `help` there.
@@ -86,6 +91,9 @@ enum Asked {
     /// The stdio relay that an agent's MCP config runs.
     Mcp {
         project: Option<String>,
+        /// Serve over HTTP on this port of `127.0.0.1` instead of standard input.
+        http: Option<u16>,
+        rotate_token: bool,
     },
     /// Claude Code's hook, with the event it fires for.
     Hook {
@@ -96,6 +104,7 @@ enum Asked {
         action: String,
         scope: String,
         dry_run: bool,
+        agent: String,
     },
     /// The engine, kept running, with its tray icon.
     Engine,
@@ -130,6 +139,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let (mut socket, mut session, mut force, mut file) = (None, None, false, None);
     let (mut project, mut no_keep, mut flag, mut word) = (None, false, false, None);
     let (mut scope, mut dry_run) = (None, false);
+    let (mut agent, mut http, mut rotate) = (None, None::<u16>, false);
     let mut rest = rest.iter();
     while let Some(argument) = rest.next() {
         match argument.as_str() {
@@ -149,6 +159,9 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
                 );
             }
             "--dry-run" if verb == "integrations" => dry_run = true,
+            "--agent" if verb == "integrations" && agent.is_none() => agent = Some(rest.next()?),
+            "--http" if verb == "mcp" && http.is_none() => http = Some(rest.next()?.parse().ok()?),
+            "--rotate-token" if verb == "mcp" => rotate = true,
             "--background" if verb == "engine" => flag = true,
             "--remote" if verb == "relay" => flag = true,
             other
@@ -172,7 +185,11 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "--help" if args.len() == 1 => Asked::Help,
         "server" => Asked::Server { keep: !no_keep },
         "board" => Asked::Board { project },
-        "mcp" => Asked::Mcp { project },
+        "mcp" => Asked::Mcp {
+            project,
+            http,
+            rotate_token: rotate,
+        },
         "hook" if word.is_some() => Asked::Hook {
             event: word?.to_owned(),
         },
@@ -182,6 +199,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             action: word?.to_owned(),
             scope: scope.cloned().unwrap_or_else(|| "user".to_owned()),
             dry_run,
+            agent: agent.cloned().unwrap_or_else(|| "claude-code".to_owned()),
         },
         "attach" => Asked::Attach { session, file },
         "stop" => Asked::Stop { force },
@@ -294,14 +312,19 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,
         Asked::Board { project } => board(Some(socket()?), project)?,
-        Asked::Mcp { project } => engine::mcp(&socket()?, project)?,
+        Asked::Mcp {
+            project,
+            http,
+            rotate_token,
+        } => engine::mcp(&socket()?, project, http, rotate_token)?,
         Asked::Engine => engine::background(&socket()?)?,
         Asked::Hook { event } => engine::hook(&socket()?, &event)?,
         Asked::Integrations {
             action,
             scope,
             dry_run,
-        } => engine::integrations(&action, &scope, dry_run)?,
+            agent,
+        } => engine::integrations(&action, &scope, dry_run, &agent)?,
         Asked::Relay => engine::relay_remote(socket_arg)?,
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -386,11 +409,39 @@ mod tests {
                 },
                 socket.clone(),
             ),
-            ("mcp", Asked::Mcp { project: None }, None),
+            (
+                "mcp",
+                Asked::Mcp {
+                    project: None,
+                    http: None,
+                    rotate_token: false,
+                },
+                None,
+            ),
+            (
+                "mcp --http 7637",
+                Asked::Mcp {
+                    project: None,
+                    http: Some(7637),
+                    rotate_token: false,
+                },
+                None,
+            ),
+            (
+                "mcp --rotate-token",
+                Asked::Mcp {
+                    project: None,
+                    http: None,
+                    rotate_token: true,
+                },
+                None,
+            ),
             (
                 "mcp --project p",
                 Asked::Mcp {
                     project: Some("p".to_owned()),
+                    http: None,
+                    rotate_token: false,
                 },
                 None,
             ),
@@ -408,6 +459,7 @@ mod tests {
                     action: "install".to_owned(),
                     scope: "project".to_owned(),
                     dry_run: true,
+                    agent: "claude-code".to_owned(),
                 },
                 None,
             ),
@@ -417,6 +469,17 @@ mod tests {
                     action: "status".to_owned(),
                     scope: "user".to_owned(),
                     dry_run: false,
+                    agent: "claude-code".to_owned(),
+                },
+                None,
+            ),
+            (
+                "integrations install --agent codex",
+                Asked::Integrations {
+                    action: "install".to_owned(),
+                    scope: "user".to_owned(),
+                    dry_run: false,
+                    agent: "codex".to_owned(),
                 },
                 None,
             ),
@@ -474,6 +537,9 @@ mod tests {
             "integrations install --scope other",
             "hook X --dry-run",
             "mcp x",
+            "mcp --http",
+            "mcp --http x",
+            "board --http 1",
             "mcp --background",
             "engine --project p",
             "attach a b",

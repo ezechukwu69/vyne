@@ -7233,6 +7233,7 @@ dependencies = [
  "board-tray",
  "serde_json",
  "vyne-client",
+ "vyne-core",
  "vyne-gui",
  "vyne-protocol",
  "vyne-server",

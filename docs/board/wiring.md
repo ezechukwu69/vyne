@@ -12,7 +12,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-store` | SQLite with FTS5, migrations, the event log (M37) | `board-core`, `rusqlite` (bundled) |
 | `board-sync` | The engine: sessions, heartbeats, claims, command bus, guardrails (M37) | `board-core`, `board-store`, `board-ipc` |
 | `board-mcp` | The MCP server and the `vyne mcp` relay, over `serde_json` (M37) | `board-ipc` |
-| `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38) | `serde_json`, `thiserror` |
+| `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
 | `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
@@ -132,6 +132,32 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   conventions, known issues and decisions, then the latest. Nothing is read from a
   session's `cwd`, so at `sync_start` (nothing held yet) the first group is empty.
 - **Not built.** The Knowledge screen (Board UI, M39) and editing an entry's text.
+
+## More agents (M46)
+
+- **Adapters.** `board_integrations::others::Tool` with a `Kind`: Codex and ChatGPT desktop
+  (TOML block in `~/.codex/config.toml`, project `.codex/config.toml`), Gemini CLI
+  (`~/.gemini/settings.json`), Copilot CLI (`~/.copilot/mcp-config.json`), Cursor
+  (`~/.cursor/mcp.json`), Amp (`~/.config/amp/settings.json`, key `amp.mcpServers`, plus a
+  block in `~/.config/amp/AGENTS.md`), Goose (`~/.config/goose/config.yaml`, inside
+  `extensions:`), Aider (nothing to write). JSON files are merged like Claude Code's;
+  TOML, YAML and Markdown are not parsed: Vyne owns a block between marker lines, and
+  uninstall gives back the original bytes. A JSON file is re-rendered with its own indent,
+  so a file whose inner objects were written compactly on one line comes back expanded.
+  `vyne integrations install|uninstall|status --agent NAME|all`.
+- **Not built.** OpenCode and the generic ACP adapter (see PLAN.md, M46), hooks for these
+  tools, and instruction blocks other than Amp's.
+- **HTTP.** `vyne mcp --http PORT` serves `POST http://127.0.0.1:PORT/mcp` for clients
+  that take only a URL: loopback only, `Authorization: Bearer` with a token in
+  `<state dir>/board/http-token` (mode 0600), `Host` and `Origin` limited to local names,
+  `GET` answered 405. All its clients share one engine session. `vyne mcp --rotate-token`
+  writes a new token; a running endpoint keeps the old one until restarted.
+- **Terminals.** `board_core::TerminalLauncher` and `TerminalRequest::agent`, which sets
+  `VYNE_BOARD_TERMINAL`; `vyne mcp` with that variable set makes `vyne_terminal` sessions.
+- **Not verified.** Nothing was run against a live Codex, Gemini, Copilot, Cursor, Amp or
+  Goose, and the pages were read through a fetch tool that summarises. Cursor's page
+  redirected away, so its format is from a search result that cited the official page; the
+  trust prompt for workspace servers (Amp, Claude Code's `.mcp.json`) is not handled.
 
 ## Not built yet
 

@@ -35,8 +35,9 @@
 //!   server writes only messages to standard output and logs to standard error.
 //!
 //! Not used: prompts, resources, logging, sampling, elicitation, tasks and pagination.
-//! The HTTP transport is M46.
+//! The HTTP transport is [`http`] (M46), off until `vyne mcp --http` is run.
 
+pub mod http;
 pub mod relay;
 
 use serde_json::{Map, Value, json};

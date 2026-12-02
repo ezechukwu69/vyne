@@ -2598,15 +2598,27 @@ Built on branch `claude/m44-knowledge` ([how it is wired](docs/board/wiring.md#k
 
 **Bucket B, step 4.** Spec milestone 10. Depends on M38 and M22.
 
-- [ ] Adapters for Codex and ChatGPT desktop, Gemini, Copilot, Cursor, OpenCode, Amp,
-      Goose, Aider and any ACP agent, each checked against the tool's current
-      configuration first; the generic ACP adapter speaks v1 and v2 through M41's
-      client and shows on the Agents screen which version each agent was given (L)
+- [x] Adapters for Codex and ChatGPT desktop (one shared `~/.codex/config.toml`), Gemini CLI,
+      Copilot CLI, Cursor, Amp, Goose and Aider, each checked against the tool's
+      documentation first (what was read is in `board-integrations/src/others.rs`), with a
+      round-trip fixture test each (L). Aider has no MCP: it is detected and nothing is
+      written. Instruction-file blocks only for Amp (`~/.config/amp/AGENTS.md`); no hooks
+      for any of them (their payloads were not readable, and `vyne hook` reads Claude Code's)
+- [ ] OpenCode adapter: its docs show a V2 layout (`mcp.servers`) that differs from the
+      older one and name no config path, so the format cannot be confirmed yet
+- [ ] The generic ACP adapter and the Agents screen's "which ACP version each agent was
+      given": an ACP agent is configured per session by its client (`vyne-acp`, M41), not
+      by a file, and the Agents screen is the open M38 item
 - [ ] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
-      terminal" (M)
-- [ ] The MCP endpoint over HTTP on `127.0.0.1` with a token, off until a client needs it
-      (M; allowed by the owner on 2026-12-02, see section 1.1); its port and token
-      rotation in Settings (S)
+      terminal" (M). The trait, `TerminalRequest::agent` and the reading of
+      `VYNE_BOARD_TERMINAL` by `vyne mcp` (sessions of origin `vyne_terminal`) exist in
+      `board-core` and `board-mcp`; nothing implements the trait over M22's terminals, the
+      tab id is not kept on the session, and there is no "Jump to terminal"
+- [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
+      --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
+- [ ] Its port and the token rotation in Settings (S): there is no Settings screen
+
+Built on branch `claude/m46-more-agents` ([how it is wired](docs/board/wiring.md#more-agents-m46)).
 
 ### M47 — Board 11: remotes
 

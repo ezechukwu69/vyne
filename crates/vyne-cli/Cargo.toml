@@ -26,6 +26,8 @@ board-mcp = { path = "../board-mcp" }
 # `vyne hook`, `vyne integrations` and `vyne engine --background`, with the `board` feature.
 board-integrations = { path = "../board-integrations", optional = true }
 board-tray = { path = "../board-tray", optional = true }
+# Where the HTTP endpoint keeps its token: the state directory.
+vyne-core = { path = "../vyne-core", optional = true }
 serde_json = { version = "1.0.150", optional = true }
 
 [features]
@@ -38,6 +40,7 @@ board = [
     "vyne-gui?/board",
     "dep:board-integrations",
     "dep:board-tray",
+    "dep:vyne-core",
     "dep:serde_json",
 ]
 # Draws the window to a PNG file: see `vyne --capture`.

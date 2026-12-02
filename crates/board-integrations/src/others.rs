@@ -1,0 +1,378 @@
+//! The other agents: Codex and ChatGPT desktop, Gemini CLI, Copilot CLI, Cursor, Amp, Goose
+//! and Aider. One [`Tool`] with a [`Kind`] each, because what differs is only where the
+//! file is, what it is written in and what an entry looks like.
+//!
+//! # What was checked (2026-12-02)
+//!
+//! From each tool's own documentation, read through a fetch tool (pages are summaries of
+//! it, not the raw text). Nothing was run against a live tool: see "Not verified" in
+//! docs/board/wiring.md.
+//!
+//! | Tool | MCP file (user / project) | Shape | Source |
+//! |---|---|---|---|
+//! | Codex CLI, ChatGPT desktop, Codex IDE extension | `~/.codex/config.toml` / `.codex/config.toml` (trusted projects only) | TOML `[mcp_servers.<name>]` with `command`, `args`, `env` | learn.chatgpt.com/docs/extend/mcp: "The ChatGPT desktop app, Codex CLI, and IDE extension share this configuration" |
+//! | Gemini CLI | `~/.gemini/settings.json` / `.gemini/settings.json` | JSON `mcpServers.<name>` with `command`, `args`, `env` | gemini-cli docs `tools/mcp-server.md` |
+//! | Copilot CLI | `~/.copilot/mcp-config.json` (no project file confirmed) | JSON `mcpServers.<name>` with `type: "local"`, `command`, `args`, `env`, `tools: ["*"]` | docs.github.com, "Adding MCP servers" for Copilot CLI |
+//! | Cursor | `~/.cursor/mcp.json` / `.cursor/mcp.json` | JSON `mcpServers.<name>` with `command`, `args`, `env` | cursor.com/docs/mcp (through a search result: the page itself redirected away) |
+//! | Amp | `~/.config/amp/settings.json` / `.amp/settings.json` (workspace servers need `amp mcp approve`) | JSON, the literal key `amp.mcpServers`, entries `command`, `args`, `env` | ampcode.com/docs/customize/mcp |
+//! | Goose | `~/.config/goose/config.yaml` (no project file confirmed) | YAML `extensions.<id>` with `name`, `type: stdio`, `cmd`, `args`, `enabled`, `timeout` | goose-docs.ai, "Using extensions" |
+//!
+//! The entry is always the absolute `vyne` with `mcp` as its argument, named `vyne-board`.
+//!
+//! **Instructions fallback.** Only Amp's was confirmed: `~/.config/amp/AGENTS.md` is always
+//! included. Amp therefore also gets a managed block there (HTML-comment markers) that
+//! tells the agent to use the board's tools. The instruction files of Codex, Gemini,
+//! Copilot, Cursor and Goose were not confirmed from what was read, so none is written.
+//!
+//! **Hooks.** Gemini CLI has them (`SessionStart`, `AfterTool`, `SessionEnd` and others,
+//! in `settings.json`), but the JSON a hook is given on standard input was not readable,
+//! and `vyne hook` understands Claude Code's. Codex's page said only that managed hooks
+//! exist. Cursor's, Copilot's, Amp's and Goose's could not be read. **No hooks are
+//! installed for any of these**; their progress comes through the board's MCP tools
+//! (`report_step`), and `vyne hook` needs a per-tool payload reader first.
+//!
+//! **Aider** has no MCP support (as the spec says; its MCP page returned 404): nothing is
+//! written. It is detected, and its progress comes from the worktree and git log.
+//!
+//! **Left out.** OpenCode: its documentation shows `mcp.servers.<name>` and says "V2 does
+//! not place server names directly under `mcp`", which means the older layout differs, and
+//! its config path was not stated. Writing either could break a user's file, so there is no
+//! adapter until the version and path are confirmed. A generic ACP adapter is not here
+//! either: an ACP agent is configured per session by its client (`vyne-acp`, M41), not by a
+//! file.
+//!
+//! JSON files keep their key order, indentation and final newline. TOML and YAML are not
+//! parsed: Vyne owns a block of lines between two marker lines (see `text.rs`), added at
+//! the end of the file (inside `extensions:` for Goose, if the file has that section as a
+//! plain line) and taken out again byte for byte. An entry of the same name written by hand
+//! in TOML or YAML is refused rather than duplicated.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::claude_code::{SERVER, member, prune};
+use crate::text::{self, HASH, HTML};
+use crate::{Adapter, Change, Detection, Document, Error, Scope, Status};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Codex CLI, the Codex IDE extension and ChatGPT desktop.
+    Codex,
+    Gemini,
+    Copilot,
+    Cursor,
+    Amp,
+    Goose,
+    Aider,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 7] = [
+        Kind::Codex,
+        Kind::Gemini,
+        Kind::Copilot,
+        Kind::Cursor,
+        Kind::Amp,
+        Kind::Goose,
+        Kind::Aider,
+    ];
+
+    /// The name `vyne integrations --agent` takes.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Kind::Codex => "codex",
+            Kind::Gemini => "gemini",
+            Kind::Copilot => "copilot",
+            Kind::Cursor => "cursor",
+            Kind::Amp => "amp",
+            Kind::Goose => "goose",
+            Kind::Aider => "aider",
+        }
+    }
+
+    fn programs(self) -> &'static [&'static str] {
+        match self {
+            Kind::Codex => &["codex"],
+            Kind::Gemini => &["gemini"],
+            Kind::Copilot => &["copilot"],
+            Kind::Cursor => &["cursor", "cursor-agent"],
+            Kind::Amp => &["amp"],
+            Kind::Goose => &["goose"],
+            Kind::Aider => &["aider"],
+        }
+    }
+
+    /// Things in the home directory (or applications) that say the tool is there.
+    fn traces(self) -> &'static [&'static str] {
+        match self {
+            Kind::Codex => &[".codex", "/Applications/ChatGPT.app"],
+            Kind::Gemini => &[".gemini"],
+            Kind::Copilot => &[".copilot"],
+            Kind::Cursor => &[".cursor", "/Applications/Cursor.app"],
+            Kind::Amp => &[".config/amp"],
+            Kind::Goose => &[".config/goose"],
+            Kind::Aider => &[".aider.conf.yml"],
+        }
+    }
+}
+
+pub struct Tool {
+    pub kind: Kind,
+    pub home: PathBuf,
+    pub project: PathBuf,
+    /// The `vyne` that is written: absolute.
+    pub vyne: PathBuf,
+}
+
+/// Every adapter of this module, for a home, a project and a `vyne`.
+pub fn all(home: &Path, project: &Path, vyne: &Path) -> Vec<Tool> {
+    Kind::ALL
+        .into_iter()
+        .map(|kind| Tool {
+            kind,
+            home: home.to_owned(),
+            project: project.to_owned(),
+            vyne: vyne.to_owned(),
+        })
+        .collect()
+}
+
+enum Target {
+    Json {
+        path: PathBuf,
+        key: &'static str,
+    },
+    /// TOML, YAML or Markdown, as a block.
+    Block {
+        path: PathBuf,
+        kind: Kind,
+    },
+}
+
+impl Target {
+    fn path(&self) -> &Path {
+        match self {
+            Target::Json { path, .. } | Target::Block { path, .. } => path,
+        }
+    }
+}
+
+impl Tool {
+    fn vyne_text(&self) -> Result<&str, Error> {
+        match self.vyne.to_str() {
+            Some(text) if self.vyne.is_absolute() => Ok(text),
+            _ => Err(Error::Path(self.vyne.clone())),
+        }
+    }
+
+    fn targets(&self, scope: Scope) -> Vec<Target> {
+        let (h, p) = (&self.home, &self.project);
+        let json = |path: PathBuf, key| Target::Json { path, key };
+        let block = |path: PathBuf, kind| Target::Block { path, kind };
+        match (self.kind, scope) {
+            (Kind::Codex, Scope::User) => vec![block(h.join(".codex/config.toml"), Kind::Codex)],
+            (Kind::Codex, Scope::Project) => vec![block(p.join(".codex/config.toml"), Kind::Codex)],
+            (Kind::Gemini, Scope::User) => {
+                vec![json(h.join(".gemini/settings.json"), "mcpServers")]
+            }
+            (Kind::Gemini, Scope::Project) => {
+                vec![json(p.join(".gemini/settings.json"), "mcpServers")]
+            }
+            (Kind::Copilot, Scope::User) => {
+                vec![json(h.join(".copilot/mcp-config.json"), "mcpServers")]
+            }
+            (Kind::Cursor, Scope::User) => vec![json(h.join(".cursor/mcp.json"), "mcpServers")],
+            (Kind::Cursor, Scope::Project) => vec![json(p.join(".cursor/mcp.json"), "mcpServers")],
+            (Kind::Amp, Scope::User) => vec![
+                json(h.join(".config/amp/settings.json"), "amp.mcpServers"),
+                block(h.join(".config/amp/AGENTS.md"), Kind::Amp),
+            ],
+            (Kind::Amp, Scope::Project) => {
+                vec![json(p.join(".amp/settings.json"), "amp.mcpServers")]
+            }
+            (Kind::Goose, Scope::User) => {
+                vec![block(h.join(".config/goose/config.yaml"), Kind::Goose)]
+            }
+            // No file confirmed, or no MCP at all.
+            (Kind::Copilot | Kind::Goose | Kind::Aider, _) => Vec::new(),
+        }
+    }
+
+    fn entry(&self) -> Result<Value, Error> {
+        let vyne = self.vyne_text()?;
+        Ok(match self.kind {
+            Kind::Copilot => json!({
+                "type": "local", "command": vyne, "args": ["mcp"], "env": {}, "tools": ["*"]
+            }),
+            _ => json!({ "command": vyne, "args": ["mcp"] }),
+        })
+    }
+
+    /// The lines and markers of a block of `kind`, for a file whose other text is `rest`.
+    fn block(
+        &self,
+        kind: Kind,
+        rest: &str,
+    ) -> Result<(text::Markers, String, Option<&'static str>), Error> {
+        let vyne = serde_json::to_string(self.vyne_text()?).unwrap_or_default();
+        Ok(match kind {
+            Kind::Codex => (
+                HASH,
+                format!("[mcp_servers.{SERVER}]\ncommand = {vyne}\nargs = [\"mcp\"]\n"),
+                None,
+            ),
+            Kind::Goose => {
+                let entry = format!(
+                    "  {SERVER}:\n    name: Vyne Board\n    type: stdio\n    cmd: {vyne}\n    args: [mcp]\n    enabled: true\n    timeout: 300\n"
+                );
+                if rest.lines().any(|l| l.starts_with("extensions:")) {
+                    (HASH, entry, Some("extensions:"))
+                } else {
+                    (HASH, format!("extensions:\n{entry}"), None)
+                }
+            }
+            _ => (
+                HTML,
+                format!(
+                    "Vyne Board coordinates the coding agents on this project. Use its MCP server \
+                     `{SERVER}`: call `sync_start` first, then `next_work`, `claim`, `report_step` and \
+                     `complete_card`.\n"
+                ),
+                None,
+            ),
+        })
+    }
+
+    fn change(&self, target: &Target, install: bool) -> Result<Change, Error> {
+        let path = target.path().to_owned();
+        match target {
+            Target::Json { key, .. } => {
+                let document = Document::read(&path)?;
+                let mut root = document.value.clone();
+                let shape = |what| Error::Shape {
+                    path: path.clone(),
+                    what,
+                };
+                let original = root.get(*key).cloned();
+                let top = root.as_object_mut().ok_or_else(|| shape("the file"))?;
+                if let Some(servers) = member(top, key, install, key, &path)? {
+                    if install {
+                        servers.insert(SERVER.to_owned(), self.entry()?);
+                    } else {
+                        servers.shift_remove(SERVER);
+                    }
+                }
+                prune(top, key, original.as_ref());
+                Ok(Change {
+                    after: document.render(&root, false),
+                    before: document.text,
+                    path,
+                })
+            }
+            Target::Block { kind, .. } => {
+                let before = match fs::read_to_string(&path) {
+                    Ok(text) => Some(text),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(source) => return Err(Error::Io { path, source }),
+                };
+                let current = before.as_deref().unwrap_or_default();
+                let rest = text::remove(current, HASH).unwrap_or_default();
+                let (markers, body, anchor) = self.block(*kind, &rest)?;
+                let after = if install {
+                    if *kind != Kind::Amp
+                        && text::has_outside(current, markers, &format!("[mcp_servers.{SERVER}"))
+                    {
+                        return Err(Error::Foreign { path });
+                    }
+                    if *kind == Kind::Goose
+                        && text::has_outside(current, markers, &format!("{SERVER}:"))
+                    {
+                        return Err(Error::Foreign { path });
+                    }
+                    Some(text::install(
+                        &path,
+                        before.as_deref(),
+                        markers,
+                        &body,
+                        anchor,
+                    )?)
+                } else {
+                    before.as_deref().and_then(|t| text::remove(t, markers))
+                };
+                Ok(Change {
+                    path,
+                    before,
+                    after,
+                })
+            }
+        }
+    }
+}
+
+impl Adapter for Tool {
+    fn name(&self) -> &'static str {
+        match self.kind {
+            Kind::Codex => "Codex and ChatGPT desktop",
+            Kind::Gemini => "Gemini CLI",
+            Kind::Copilot => "Copilot CLI",
+            Kind::Cursor => "Cursor",
+            Kind::Amp => "Amp",
+            Kind::Goose => "Goose",
+            Kind::Aider => "Aider",
+        }
+    }
+
+    fn detect(&self) -> Detection {
+        let mut found = Vec::new();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for program in self.kind.programs() {
+            if std::env::split_paths(&path).any(|d| d.join(program).is_file()) {
+                found.push(format!("`{program}` on PATH"));
+            }
+        }
+        for trace in self.kind.traces() {
+            let at = if trace.starts_with('/') {
+                PathBuf::from(trace)
+            } else {
+                self.home.join(trace)
+            };
+            if at.exists() {
+                found.push(format!("{}", at.display()));
+            }
+        }
+        Detection { found }
+    }
+
+    fn status(&self, scope: Scope) -> Result<Status, Error> {
+        if self.targets(scope).is_empty() {
+            // Nothing to write for this scope: nothing to be out of date.
+            return Ok(Status::Installed);
+        }
+        let on = self.config_diff(scope, true)?;
+        if on.iter().all(Change::is_noop) {
+            return Ok(Status::Installed);
+        }
+        let off = self.config_diff(scope, false)?;
+        if off.iter().all(Change::is_noop) {
+            return Ok(Status::NotInstalled);
+        }
+        Ok(Status::Stale(
+            on.iter()
+                .filter(|c| !c.is_noop())
+                .map(|c| format!("{}: `{SERVER}` is missing or out of date", c.path.display()))
+                .collect(),
+        ))
+    }
+
+    fn config_diff(&self, scope: Scope, install: bool) -> Result<Vec<Change>, Error> {
+        self.targets(scope)
+            .iter()
+            .map(|target| self.change(target, install))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;
