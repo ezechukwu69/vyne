@@ -13,6 +13,14 @@ board-core = { path = "../board-core" }
 serde_json = "1.0.150"
 thiserror = "2"
 
+# The DirectApi key lives in the OS keychain (M48), never in a setting.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["linux-native"] }
+
 [dev-dependencies]
 board-store = { path = "../board-store" }
 board-sync = { path = "../board-sync" }

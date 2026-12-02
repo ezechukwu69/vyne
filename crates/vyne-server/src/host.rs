@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use board_core::Cancel;
-use board_orchestrator::{Host, Orchestrator, VyneAcpBackend};
+use board_orchestrator::{DirectApiBackend, Host, KeychainKeys, Orchestrator, VyneAcpBackend};
 use board_sync::Engine;
 use serde_json::json;
 
@@ -56,7 +56,8 @@ pub fn start(engine: Arc<Engine>, scratch: PathBuf, home: Option<PathBuf>, vyne:
                 move |tool: &str, args: serde_json::Value| sink.call(tool, args),
                 Box::new(VyneAcpBackend::new(acp)),
                 scratch,
-            );
+            )
+            .with_backend(Box::new(DirectApiBackend::new(KeychainKeys)));
             let mut host = Host::new(orchestrator);
             let mut applied: Option<bool> = None;
             let mut commits = board_sync::CommitWatch::default();

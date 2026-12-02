@@ -22,7 +22,7 @@ pub enum BackendKind {
     VyneAcp,
     /// A connected external session takes the role. Not built.
     AgentSession,
-    /// A provider API, with structured output only. Not built.
+    /// A provider API, with structured output only (M48).
     DirectApi,
 }
 
@@ -50,6 +50,13 @@ pub struct OrchestratorSettings {
     pub confidence_threshold: u8,
     pub timeout_secs: u64,
     pub budget: Budget,
+    /// `DirectApi`: the chat-completions URL of the provider. `https`, or `http` on this
+    /// machine only. The key is not a setting: it lives in the OS keychain.
+    pub api_endpoint: Option<String>,
+    /// `DirectApi`: what a million input and output tokens cost, in millionths of a currency
+    /// unit; 0 records no cost.
+    pub price_in_micros_per_mtok: u64,
+    pub price_out_micros_per_mtok: u64,
     /// What the user says each agent is good at, for the capability catalogue.
     pub strengths: BTreeMap<String, Vec<String>>,
 }
@@ -64,6 +71,9 @@ impl Default for OrchestratorSettings {
             confidence_threshold: 70,
             timeout_secs: 120,
             budget: Budget::default(),
+            api_endpoint: None,
+            price_in_micros_per_mtok: 0,
+            price_out_micros_per_mtok: 0,
             strengths: BTreeMap::new(),
         }
     }
@@ -76,6 +86,17 @@ impl OrchestratorSettings {
         }
         if !(1..=3600).contains(&self.timeout_secs) {
             return Err("the timeout is 1 to 3600 seconds".to_owned());
+        }
+        if let Some(url) = &self.api_endpoint {
+            let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+                .iter()
+                .any(|h| url.strip_prefix(h).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
+            if !(url.starts_with("https://") || local) {
+                return Err(
+                    "the API endpoint is https (http only for this machine): the key goes with it"
+                        .to_owned(),
+                );
+            }
         }
         Ok(())
     }

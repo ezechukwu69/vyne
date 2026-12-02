@@ -42,6 +42,7 @@ impl Backend for Script {
             agent: ask.agent.clone(),
             model: ask.model.clone(),
             timeout: ask.timeout,
+            settings: ask.settings.clone(),
             tools: ask.tools.clone(),
             cwd: ask.cwd.clone(),
         });
@@ -51,6 +52,7 @@ impl Backend for Script {
             json: next,
             agent: "main".into(),
             cost_micros: 250,
+            tokens: None,
         })
     }
 }
@@ -509,6 +511,7 @@ mod acp {
             agent: None,
             model: None,
             timeout: Duration::from_secs(1),
+            settings: OrchestratorSettings::default(),
             tools: vec![],
             cwd: "/p".into(),
         };
@@ -605,5 +608,207 @@ fn an_unavailable_orchestrator_backs_off_instead_of_asking_every_tick() {
     assert!(first.result.is_err());
     for _ in 0..10 {
         assert!(host.tick(&Cancel::default()).is_none());
+    }
+}
+
+#[test]
+fn a_spent_budget_puts_the_card_in_needs_you_with_the_reason() {
+    let (rig, orchestrator) = Rig::new(vec![Ok(plan())], true);
+    let mut settings = OrchestratorSettings::default();
+    settings.budget.max_calls_per_day = 1;
+    rig.ok(
+        "board.set_orchestrator_settings",
+        json!({ "settings": settings }),
+    );
+    orchestrator
+        .plan("/p", &request(), &Cancel::default())
+        .unwrap();
+    let card = rig.card();
+    let why = orchestrator
+        .assign("/p", card, &Cancel::default())
+        .unwrap_err();
+    assert!(matches!(why, Error::OverBudget(_)), "{why}");
+    let held = rig.ok("board.card", json!({ "card_id": card }));
+    assert_eq!(held["card"]["status"], "needs_you");
+    let asked = held["questions"][0]["text"].as_str().unwrap();
+    assert!(asked.contains("calls a day are used"), "{asked}");
+    assert_eq!(rig.live_orchestrators(), 0);
+}
+
+mod direct {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    struct Key(Option<&'static str>);
+
+    impl KeyStore for Key {
+        fn get(&self) -> Option<String> {
+            self.0.map(str::to_owned)
+        }
+        fn set(&self, _: &str) -> std::result::Result<(), KeyError> {
+            Ok(())
+        }
+        fn clear(&self) -> std::result::Result<(), KeyError> {
+            Ok(())
+        }
+    }
+
+    /// Serves one request on localhost with `status` and `body`; returns the URL and what
+    /// the client sent (headers and body).
+    fn serve(status: u16, body: String) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut sent = vec![0; length];
+            reader.read_exact(&mut sent).unwrap();
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+            format!("{head}{}", String::from_utf8(sent).unwrap())
+        });
+        (url, handle)
+    }
+
+    fn ask(endpoint: Option<String>, model: Option<&str>) -> Ask {
+        Ask {
+            purpose: "plan",
+            prompt: "say \"hi\"\nthen {x}".into(),
+            schema: json!({ "type": "object" }),
+            agent: None,
+            model: model.map(str::to_owned),
+            timeout: Duration::from_secs(10),
+            settings: OrchestratorSettings {
+                backend: BackendKind::DirectApi,
+                api_endpoint: endpoint,
+                price_in_micros_per_mtok: 3_000_000,
+                price_out_micros_per_mtok: 15_000_000,
+                ..OrchestratorSettings::default()
+            },
+            tools: vec![],
+            cwd: "/p".into(),
+        }
+    }
+
+    #[test]
+    fn it_posts_structured_output_with_the_key_and_records_the_tokens() {
+        let reply = json!({
+            "model": "fixture-model",
+            "choices": [{ "finish_reason": "stop", "message": { "content": "{\"title\":\"T\"}" } }],
+            "usage": { "prompt_tokens": 1000, "completion_tokens": 200 },
+        });
+        let (url, seen) = serve(200, reply.to_string());
+        let backend = DirectApiBackend::new(Key(Some("sk-test")));
+        assert!(backend.available());
+        let answer = backend
+            .ask(&ask(Some(url), Some("fixture-model")), &Cancel::default())
+            .unwrap();
+        assert_eq!(answer.json, json!({ "title": "T" }));
+        assert_eq!(answer.tokens, Some((1000, 200)));
+        // 1000 in at 3 per million + 200 out at 15 per million, in millionths.
+        assert_eq!(answer.cost_micros, 3_000 + 3_000);
+        let sent = seen.join().unwrap();
+        assert!(sent.contains("Bearer sk-test"), "{sent}");
+        let body: Value = serde_json::from_str(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["model"], "fixture-model");
+        assert_eq!(body["messages"][0]["content"], "say \"hi\"\nthen {x}");
+        assert_eq!(body["response_format"]["type"], "json_schema");
+    }
+
+    #[test]
+    fn a_refusal_a_bad_answer_a_missing_key_or_setting_are_said_and_the_key_is_not() {
+        let (url, _) = serve(401, json!({ "error": { "message": "bad key sk-test" } }).to_string());
+        let backend = DirectApiBackend::new(Key(Some("sk-test")));
+        let why = backend
+            .ask(&ask(Some(url), Some("m")), &Cancel::default())
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("401"), "{why}");
+
+        let not_json = json!({ "choices": [{ "finish_reason": "stop", "message": { "content": "sorry" } }] });
+        let (url, _) = serve(200, not_json.to_string());
+        assert!(matches!(
+            backend.ask(&ask(Some(url), Some("m")), &Cancel::default()),
+            Err(Error::NoJson(_))
+        ));
+
+        let cut = json!({ "choices": [{ "finish_reason": "length", "message": { "content": "{" } }] });
+        let (url, _) = serve(200, cut.to_string());
+        assert!(matches!(
+            backend.ask(&ask(Some(url), Some("m")), &Cancel::default()),
+            Err(Error::Stopped(why)) if why == "length"
+        ));
+
+        assert!(matches!(
+            backend.ask(&ask(None, Some("m")), &Cancel::default()),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(matches!(
+            backend.ask(&ask(Some("http://127.0.0.1:1".into()), None), &Cancel::default()),
+            Err(Error::Unavailable(_))
+        ));
+        let keyless = DirectApiBackend::new(Key(None));
+        assert!(!keyless.available());
+        assert!(matches!(
+            keyless.ask(&ask(Some("http://127.0.0.1:1".into()), Some("m")), &Cancel::default()),
+            Err(Error::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn the_endpoint_setting_refuses_a_key_in_the_clear() {
+        let with = |url: &str| OrchestratorSettings {
+            api_endpoint: Some(url.to_owned()),
+            ..OrchestratorSettings::default()
+        };
+        assert!(with("https://api.example.com/v1/chat/completions").check().is_ok());
+        assert!(with("http://127.0.0.1:8080/v1").check().is_ok());
+        assert!(with("http://localhost/v1").check().is_ok());
+        assert!(with("http://example.com/v1").check().is_err());
+        assert!(with("http://localhost.evil.com/v1").check().is_err());
+    }
+
+    #[test]
+    fn the_engine_runs_the_orchestrator_over_it_and_logs_the_tokens() {
+        let reply = json!({
+            "choices": [{ "finish_reason": "stop", "message": { "content": plan().to_string() } }],
+            "usage": { "prompt_tokens": 10, "completion_tokens": 5 },
+        });
+        let (url, _) = serve(200, reply.to_string());
+        let (rig, orchestrator) = Rig::new(vec![], true);
+        let orchestrator =
+            orchestrator.with_backend(Box::new(DirectApiBackend::new(Key(Some("sk-test")))));
+        let settings = OrchestratorSettings {
+            backend: BackendKind::DirectApi,
+            api_endpoint: Some(url),
+            model: Some("fixture-model".into()),
+            ..OrchestratorSettings::default()
+        };
+        rig.ok("board.set_orchestrator_settings", json!({ "settings": settings }));
+        orchestrator
+            .plan("/p", &request(), &Cancel::default())
+            .unwrap();
+        let calls = rig.calls();
+        assert_eq!(calls[0]["backend"], "DirectApi");
+        assert_eq!(calls[0]["model"], "fixture-model");
+        assert_eq!(calls[0]["note"], "tokens 10 in, 5 out");
     }
 }
