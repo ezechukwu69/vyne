@@ -7,8 +7,9 @@
 //! window and are tested without one; `window` draws them.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use board_core::{CardId, ProjectId};
+use board_core::{CardId, ProjectId, Session};
 
 pub mod engine;
 pub mod model;
@@ -85,9 +86,42 @@ pub const DAY: Palette = Palette {
     diff_removed: 0xfbe3e4,
 };
 
+/// An ACP agent that Vyne can start, as the Agents screen lists it (M46). The window has
+/// no part in running it: the host says what it knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcpAgent {
+    pub name: String,
+    pub command: String,
+    /// Whether the program is on the PATH.
+    pub found: bool,
+    /// Whether ACP version 2 is asked for; the agent may answer with 1.
+    pub asked_v2: bool,
+    /// The version its last connection settled on, if it has been started.
+    pub version: Option<u32>,
+}
+
+/// What only the host (Vyne's window process) can do for the window, so that this crate
+/// takes nothing from Vyne's own crates.
+#[derive(Clone)]
+pub struct Host {
+    /// Shows the terminal an agent session runs in (the session is of origin
+    /// `vyne_terminal`). Returns what to tell the user, or why it could not.
+    pub jump: Arc<dyn Fn(&Session) -> Result<String, String> + Send + Sync>,
+    /// The ACP agents Vyne can start, with the version each was given.
+    pub acp: Arc<dyn Fn() -> Vec<AcpAgent> + Send + Sync>,
+}
+
+impl std::fmt::Debug for Host {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Host")
+    }
+}
+
 /// What a Board window opens on.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// What the host does for the window, if it does anything.
+    pub host: Option<Host>,
     /// The project asked for: by id, or by name.
     pub project: Option<ProjectId>,
     /// A card to open, from a `vyne://board/<project>/<card>` link.
@@ -104,4 +138,4 @@ mod screens_work;
 mod window;
 
 #[cfg(target_os = "macos")]
-pub use window::open;
+pub use window::{Dock, DockEvent, DockKind, open};

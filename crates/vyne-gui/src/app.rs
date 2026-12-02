@@ -219,9 +219,49 @@ fn open_asked(cx: &mut App, asked: Asked, socket: PathBuf) {
             })
         }
         WindowKind::Board { project, card } => open_board(cx, project, card, &socket),
+        WindowKind::BoardDock { panel } => dock_board(cx, &panel, &socket),
     };
     if let Err(why) = opened {
         eprintln!("vyne: cannot open a window: {why}");
+    }
+}
+
+/// What the Board's windows and panels ask of this process: to show the terminal an
+/// agent runs in (through the server, which owns the terminals) and which ACP agents Vyne
+/// can start.
+#[cfg(feature = "board")]
+fn board_options(
+    project: Option<String>,
+    card: Option<String>,
+    socket: &Path,
+) -> board_ui::Options {
+    let server = socket.to_owned();
+    let jump = move |session: &board_core::Session| {
+        let tab = vyne_script::tab_for(&session.cwd, session.started_ms).ok_or_else(|| {
+            format!("no terminal was started by Vyne in {} for this agent", session.cwd)
+        })?;
+        vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
+    };
+    let acp = || {
+        vyne_script::acp_listing()
+            .into_iter()
+            .map(|l| board_ui::AcpAgent {
+                name: l.name,
+                command: l.command,
+                found: l.found,
+                asked_v2: l.asked_v2,
+                version: l.version,
+            })
+            .collect()
+    };
+    board_ui::Options {
+        host: Some(board_ui::Host {
+            jump: Arc::new(jump),
+            acp: Arc::new(acp),
+        }),
+        project: project.map(board_core::ProjectId),
+        card: card.and_then(|card| card.parse().ok()).map(board_core::CardId),
+        engine: board_ipc::socket_beside(socket),
     }
 }
 
@@ -232,14 +272,27 @@ fn open_board(
     card: Option<String>,
     socket: &Path,
 ) -> Result<(), String> {
-    board_ui::open(
-        cx,
-        board_ui::Options {
-            project: project.map(board_core::ProjectId),
-            card: card.and_then(|card| card.parse().ok()).map(board_core::CardId),
-            engine: board_ipc::socket_beside(socket),
-        },
-    )
+    board_ui::open(cx, board_options(project, card, socket))
+}
+
+/// Docks or takes away a panel of the Board in an editor window: the active one, else the
+/// first there is.
+#[cfg(feature = "board")]
+fn dock_board(cx: &mut App, panel: &str, socket: &Path) -> Result<(), String> {
+    let editors = || cx.windows().into_iter().filter_map(|w| w.downcast::<Editor>());
+    let active = cx.active_window().and_then(|w| w.downcast::<Editor>());
+    let Some(window) = active.or_else(|| editors().next()) else {
+        return Err("no editor window is open to dock the panel in".to_owned());
+    };
+    let (panel, socket) = (panel.to_owned(), socket.to_owned());
+    window
+        .update(cx, |editor, window, cx| editor.toggle_dock(&panel, &socket, window, cx))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(feature = "board"))]
+fn dock_board(_: &mut App, _: &str, _: &Path) -> Result<(), String> {
+    Err("built without the `board` feature".to_owned())
 }
 
 #[cfg(not(feature = "board"))]
@@ -334,7 +387,14 @@ struct Editor {
     pages: browser::Pages,
     /// The server's socket, for the windows it asks this process to open.
     socket: PathBuf,
+    /// A panel of the Board docked below the text (M39), and what hears it.
+    #[cfg(feature = "board")]
+    dock: Option<(board_ui::Dock, gpui::Subscription)>,
 }
+
+/// How tall a docked Board panel is, in pixels.
+#[cfg(feature = "board")]
+const DOCK: f32 = 300.;
 
 /// For each key, the microseconds until the server's next view had come and until the
 /// text was painted with it, a line each. The GPU and the screen come after.
@@ -421,7 +481,47 @@ impl Editor {
             unlit: false,
             drag: None,
             pages: browser::Pages::new(tell),
+            #[cfg(feature = "board")]
+            dock: None,
         }
+    }
+
+    /// `board-dock!`: shows this panel of the Board below the text and gives it the keyboard,
+    /// or takes it away if it is the one shown. Esc in it gives the keyboard back.
+    #[cfg(feature = "board")]
+    fn toggle_dock(
+        &mut self,
+        panel: &str,
+        socket: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = board_ui::DockKind::parse(panel) else {
+            return;
+        };
+        match &self.dock {
+            Some((dock, _)) if dock.kind(cx) == kind => {
+                self.dock = None;
+                window.focus(&self.focus, cx);
+            }
+            Some((dock, _)) => {
+                dock.show(kind, cx);
+                dock.focus(window, cx);
+            }
+            None => {
+                let dock = board_ui::Dock::new(cx, board_options(None, None, socket), kind);
+                let heard = dock.on_event(window, cx, |editor, event, window, cx| {
+                    if event == board_ui::DockEvent::Close {
+                        editor.dock = None;
+                    }
+                    window.focus(&editor.focus, cx);
+                    cx.notify();
+                });
+                dock.focus(window, cx);
+                self.dock = Some((dock, heard));
+            }
+        }
+        cx.notify();
     }
 
     /// Tells the server what a web page did, to the window that shows its surface.
@@ -825,6 +925,17 @@ impl Render for Editor {
         let viewport = window.viewport_size();
         let view = self.frontend.model().view.as_ref();
         let workspaces = view.is_some_and(|view| !view.workspaces.is_empty());
+        #[cfg(feature = "board")]
+        let docked = self.dock.as_ref().map(|(dock, _)| dock.view());
+        #[cfg(feature = "board")]
+        let viewport = if docked.is_some() {
+            gpui::Size {
+                height: (viewport.height - px(DOCK)).max(px(100.)),
+                ..viewport
+            }
+        } else {
+            viewport
+        };
         let rows = panels::rows_that_fit(&metrics, viewport.height, workspaces);
         self.frontend.handle(Event::Resize(rows), Instant::now());
         let palette = Palette::new(&self.frontend.model().style, dark);
@@ -852,7 +963,7 @@ impl Render for Editor {
             workspaces,
         };
         let frame = self.frontend.frame(painter.space(), painter.notices());
-        painter
+        let editor = painter
             .draw(&self.frontend, frame)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -863,7 +974,18 @@ impl Render for Editor {
             )
             .on_scroll(cx.listener(|editor, event, window, cx| {
                 editor.scroll(None, event, window, cx);
-            }))
+            }));
+        #[cfg(feature = "board")]
+        if let Some(docked) = docked {
+            return gpui::div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(editor.flex_none().h(viewport.height))
+                .child(gpui::div().flex_none().h(px(DOCK)).w_full().child(docked))
+                .into_any_element();
+        }
+        editor.into_any_element()
     }
 }
 

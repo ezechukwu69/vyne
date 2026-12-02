@@ -6,15 +6,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use board_core::{Section, Status};
 use gpui::{
-    App, Bounds, Context, Div, FocusHandle, IntoElement, KeyDownEvent, Render, ScrollHandle,
-    TitlebarOptions, Window, WindowAppearance, WindowBounds, WindowOptions, div, point,
-    prelude::*, px, rgb, size,
+    AnyView, App, Bounds, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, IntoElement,
+    KeyDownEvent, MouseButton, Render, ScrollHandle, Stateful, Subscription, TitlebarOptions,
+    Window, WindowAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
 };
 
 use crate::engine::{self, Link};
 use crate::model::{focused_column, ago};
 use crate::state::{Job, Key, Mode, Reply, State, Target, WorkTab};
-use crate::{DAY, NIGHT, Options, Palette};
+use crate::{DAY, Host, NIGHT, Options, Palette};
 
 /// The size of the window when it opens, in pixels.
 const SIZE: (f32, f32) = (1100., 700.);
@@ -26,6 +26,9 @@ const POLL: Duration = Duration::from_millis(1000);
 pub(crate) struct Board {
     pub(crate) state: State,
     link: Link,
+    host: Option<Host>,
+    /// Which panel this is, when it is docked in an editor window instead of a window.
+    pub(crate) dock: Option<DockKind>,
     focus: FocusHandle,
     /// Scrolls the lanes, so that the focused card is in view.
     pub(crate) lanes: ScrollHandle,
@@ -52,24 +55,141 @@ pub fn open(cx: &mut App, options: Options) -> Result<(), String> {
         ..Default::default()
     };
     cx.open_window(window, |window, cx| {
-        cx.new(|cx| {
-            let board = Board {
-                state: State::new(options.project.map(|p| p.0), options.card),
-                link: Link(options.engine),
-                focus: cx.focus_handle(),
-                lanes: ScrollHandle::new(),
-            };
-            window.focus(&board.focus, cx);
-            board.poll(cx);
-            board
-        })
+        let board = cx.new(|cx| Board::new(options, None, cx));
+        let focus = board.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        board
     })
     .map_err(|error| error.to_string())?;
     cx.activate(true);
     Ok(())
 }
 
+/// The panels of the Board that can be docked in Vyne's main window (M39): the lanes, the
+/// cards that need the user, and knowledge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockKind {
+    Board,
+    NeedsYou,
+    Knowledge,
+}
+
+impl DockKind {
+    pub const ALL: [DockKind; 3] = [DockKind::Board, DockKind::NeedsYou, DockKind::Knowledge];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DockKind::Board => "Board",
+            DockKind::NeedsYou => "Needs You",
+            DockKind::Knowledge => "Knowledge",
+        }
+    }
+
+    /// The word `board-dock!` names it by.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "board" => Some(DockKind::Board),
+            "needs-you" => Some(DockKind::NeedsYou),
+            "knowledge" => Some(DockKind::Knowledge),
+            _ => None,
+        }
+    }
+}
+
+/// What a docked panel tells its host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockEvent {
+    /// The user pressed Esc with nothing to dismiss: give the keyboard back to the editor.
+    Release,
+    /// The user closed the panel.
+    Close,
+}
+
+impl EventEmitter<DockEvent> for Board {}
+
+/// A panel of the Board for a host to place in its own window. It polls the engine and
+/// takes the keyboard when focused, as the Board window does.
+pub struct Dock {
+    view: Entity<Board>,
+}
+
+impl Dock {
+    pub fn new(cx: &mut App, options: Options, kind: DockKind) -> Self {
+        let view = cx.new(|cx| Board::new(options, Some(kind), cx));
+        view.update(cx, |board, _| board.show_kind(kind));
+        Self { view }
+    }
+
+    pub fn kind(&self, cx: &App) -> DockKind {
+        self.view.read(cx).dock.unwrap_or(DockKind::Board)
+    }
+
+    pub fn show(&self, kind: DockKind, cx: &mut App) {
+        self.view.update(cx, |board, cx| {
+            board.show_kind(kind);
+            cx.notify();
+        });
+    }
+
+    pub fn view(&self) -> AnyView {
+        self.view.clone().into()
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        let handle = self.view.read(cx).focus.clone();
+        window.focus(&handle, cx);
+    }
+
+    /// Calls `f` when the panel asks to be released or closed.
+    pub fn on_event<T: 'static>(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        f: impl Fn(&mut T, DockEvent, &mut Window, &mut Context<T>) + 'static,
+    ) -> Subscription {
+        cx.subscribe_in(&self.view, window, move |this, _, event: &DockEvent, window, cx| {
+            f(this, *event, window, cx);
+        })
+    }
+}
+
 impl Board {
+    fn new(options: Options, dock: Option<DockKind>, cx: &mut Context<Self>) -> Self {
+        let board = Board {
+            state: State::new(options.project.map(|p| p.0), options.card),
+            link: Link(options.engine),
+            host: options.host,
+            dock,
+            focus: cx.focus_handle(),
+            lanes: ScrollHandle::new(),
+        };
+        board.poll(cx);
+        board
+    }
+
+    /// Shows what a docked panel of this kind shows.
+    fn show_kind(&mut self, kind: DockKind) {
+        self.dock = Some(kind);
+        match kind {
+            DockKind::Board => self.state.show(Section::Workflow, false),
+            DockKind::NeedsYou => self.state.show(Section::Workflow, true),
+            DockKind::Knowledge => self.state.show(Section::Knowledge, false),
+        }
+    }
+
+    /// What a click on a button does: the same as its key.
+    pub(crate) fn press(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.state.now_ms = now_ms();
+        self.state.key(&Key::new(name));
+        self.after_change(cx);
+    }
+
+    /// A click on a row of a list: the row is chosen, then the key is pressed.
+    pub(crate) fn press_at(&mut self, row: usize, name: &str, cx: &mut Context<Self>) {
+        self.state.list = row;
+        self.press(name, cx);
+    }
+
     /// Asks the engine what changed, now and then, for as long as the window lives.
     fn poll(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
@@ -105,10 +225,11 @@ impl Board {
         for job in self.state.take_jobs() {
             let link = self.link.clone();
             let (project, working) = (self.state.project.clone(), working_dir(&self.state));
+            let host = self.host.clone();
             cx.spawn(async move |this, cx| {
                 let replies = cx
                     .background_executor()
-                    .spawn(async move { execute(&link, job, project.is_some(), &working) })
+                    .spawn(async move { execute(&link, host.as_ref(), job, project.is_some(), &working) })
                     .await;
                 this.update(cx, |board, cx| {
                     board.state.now_ms = now_ms();
@@ -143,6 +264,16 @@ impl Board {
             text: stroke.key_char.clone(),
         };
         self.state.now_ms = now_ms();
+        if self.dock.is_some() && matches!(self.state.mode, Mode::Normal) {
+            let digit = key.text.as_deref().and_then(|t| t.parse::<usize>().ok());
+            if let Some(kind) = digit.and_then(|n| n.checked_sub(1)).and_then(|i| DockKind::ALL.get(i)) {
+                self.show_kind(*kind);
+                return self.after_change(cx);
+            }
+            if key.name == "escape" && self.state.panel.is_none() && self.state.agents.diff.is_none() {
+                return cx.emit(DockEvent::Release);
+            }
+        }
         self.state.key(&key);
         self.after_change(cx);
     }
@@ -161,7 +292,13 @@ fn working_dir(state: &State) -> std::path::PathBuf {
 
 /// Runs one job and returns its answers: the only place the window changes anything, and
 /// each change is a command to the engine or a file the user was shown the diff of.
-fn execute(link: &Link, job: Job, _scoped: bool, working: &std::path::Path) -> Vec<Reply> {
+fn execute(
+    link: &Link,
+    host: Option<&Host>,
+    job: Job,
+    _scoped: bool,
+    working: &std::path::Path,
+) -> Vec<Reply> {
     let adapters = || {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
         let vyne = std::env::current_exe().unwrap_or_default();
@@ -175,7 +312,17 @@ fn execute(link: &Link, job: Job, _scoped: bool, working: &std::path::Path) -> V
         Job::Knowledge { project, query } => {
             vec![Reply::Knowledge(engine::knowledge(link, &project, &query))]
         }
-        Job::Detect => vec![Reply::Agents(engine::agent_rows(&adapters()))],
+        Job::Detect => {
+            let mut replies = vec![Reply::Agents(engine::agent_rows(&adapters()))];
+            if let Some(host) = host {
+                replies.push(Reply::Acp((host.acp)()));
+            }
+            replies
+        }
+        Job::Jump(session) => vec![Reply::Done(match host {
+            Some(host) => (host.jump)(&session),
+            None => Err("this window has no Vyne editor to show the terminal in".to_owned()),
+        })],
         Job::Diff { slug, install } => vec![Reply::Diff {
             slug,
             install,
@@ -254,6 +401,31 @@ pub(crate) fn hint(p: Palette, key: &str, what: &str) -> Div {
         .gap(px(6.))
         .child(cap(p, key))
         .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(what.to_owned()))
+}
+
+/// A button: a click does what its key does.
+pub(crate) fn button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    text: &str,
+    on_click: impl Fn(&mut Board, &mut Context<Board>) + 'static,
+    cx: &mut Context<Board>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(22.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(p.border))
+        .bg(rgb(p.raised))
+        .text_size(px(12.))
+        .text_color(rgb(p.accent))
+        .cursor_pointer()
+        .child(text.to_owned())
+        .on_mouse_down(MouseButton::Left, cx.listener(move |board, _, _, cx| on_click(board, cx)))
 }
 
 pub(crate) fn heading(p: Palette, text: &str) -> Div {
@@ -345,12 +517,19 @@ impl Board {
             Section::Workflow => vec![
                 ("hjkl", "move"),
                 ("RET", "open card"),
+                ("t", "agent's terminal"),
                 ("/", "filter"),
                 ("z", "fold lane"),
                 ("q", "close panel"),
             ],
             Section::Projects => vec![("j k", "move"), ("RET", "open"), ("a", "add"), ("x", "forget")],
-            Section::Agents => vec![("j k", "move"), ("c", "connect"), ("d", "disconnect"), ("g", "detect again")],
+            Section::Agents => vec![
+                ("j k", "move"),
+                ("c", "connect"),
+                ("d", "disconnect"),
+                ("t", "jump to terminal"),
+                ("g", "detect again"),
+            ],
             Section::Knowledge => vec![("/", "search"), ("j k", "move"), ("RET", "show text")],
             Section::Settings => vec![("j k", "move"), ("RET", "change"), ("x", "remove remote")],
             Section::Rules => vec![
@@ -524,10 +703,76 @@ fn prompt(target: Target) -> &'static str {
     }
 }
 
+impl Board {
+    /// The strip of a docked panel: its three tabs, how to leave it, and a close button.
+    fn dock_tabs(&self, p: Palette, current: DockKind, cx: &mut Context<Self>) -> Div {
+        let needs = self.state.snapshot.needs_you(self.state.project.as_ref());
+        let tabs = DockKind::ALL.iter().enumerate().map(|(i, kind)| {
+            let kind = *kind;
+            let text = if kind == DockKind::NeedsYou && needs > 0 {
+                format!("{} {} ({needs})", i + 1, kind.label())
+            } else {
+                format!("{} {}", i + 1, kind.label())
+            };
+            div()
+                .id(("dock-tab", i))
+                .h(px(24.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(4.))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .text_color(rgb(if kind == current { p.accent } else if kind == DockKind::NeedsYou && needs > 0 { p.warning } else { p.muted }))
+                .when(kind == current, |d| d.bg(rgb(p.raised)))
+                .child(text)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |board, _, _, cx| {
+                        board.show_kind(kind);
+                        cx.notify();
+                    }),
+                )
+        });
+        div()
+            .h(px(30.))
+            .flex_none()
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .border_b_1()
+            .border_color(rgb(p.border))
+            .bg(rgb(p.surface))
+            .children(tabs)
+            .child(div().flex_1())
+            .child(hint(p, "Esc", "back to the text"))
+            .child(button(p, "dock-close", "× close", |_, cx| cx.emit(DockEvent::Close), cx))
+    }
+}
+
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(window);
-        let screen = self.screen(p);
+        let screen = self.screen(p, cx);
+        if let Some(kind) = self.dock {
+            return div()
+                .id("board-dock")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|board, event: &KeyDownEvent, _, cx| board.on_key(event, cx)))
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(rgb(p.bg))
+                .text_color(rgb(p.text))
+                .text_size(px(13.))
+                .child(self.dock_tabs(p, kind, cx))
+                .child(div().flex_1().min_h(px(0.)).flex().child(screen))
+                .child(self.footer(p))
+                .children(self.menu(p))
+                .into_any_element();
+        }
         div()
             .id("board")
             .track_focus(&self.focus)
@@ -551,6 +796,7 @@ impl Render for Board {
                     .child(self.footer(p)),
             )
             .children(self.menu(p))
+            .into_any_element()
     }
 }
 

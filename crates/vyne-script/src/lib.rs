@@ -20,11 +20,14 @@ mod sources;
 mod style;
 mod syntax;
 mod tasks;
+mod terminals;
 mod ui;
 
 pub use documentation::{Documentation, reference, returns};
 pub use host::{JobError, JobId, ScriptThread};
 pub use packages::{API_VERSION, Load, Packages, Plan, plan};
 pub use runtime::Runtime;
+pub use acp::{Listing as AcpListing, read_listing as acp_listing};
+pub use terminals::{VyneTerminals, request_jump, tab_for};
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;

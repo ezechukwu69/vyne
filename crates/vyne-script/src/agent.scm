@@ -809,6 +809,85 @@
       [(not (equal? (list-ref row 3) "ended")) (message! cx "That session has not ended: stop it first (k)")]
       [else (acp-stop! sid)])))
 
+;;; Agents in terminals (M46): a coding agent such as `claude` in a Vyne terminal, started with
+;;; the variable that makes its `vyne mcp` session one of a Vyne terminal. Rust (terminals.rs)
+;;; queues and records the launch; this starts it, and shows the terminal again on request.
+
+(define %agent-terminal-agents
+  (list (list "Claude Code" "claude" (list))
+        (list "Codex" "codex" (list))
+        (list "Gemini CLI" "gemini" (list))
+        (list "Copilot CLI" "copilot" (list))
+        (list "Amp" "amp" (list))
+        (list "Goose" "goose" (list "session"))
+        (list "Aider" "aider" (list))))
+
+;; Starts every queued agent terminal in this editor. Returns the buffer names started.
+(define (%agent-terminals-start! cx)
+  (map (lambda (r)
+         (start-terminal! cx (list-ref r 0) (drop r 2) (list-ref r 1) "")
+         (list-ref r 0))
+       (agent-terminal-take!)))
+
+;; Notes which agent terminals have ended, as the buffers say.
+(define (%agent-terminals-refresh! cx)
+  (for-each
+   (lambda (t)
+     (when (equal? (list-ref t 1) "running")
+       (define tab (list-ref t 0))
+       (cond
+         [(not (member tab (buffer-names cx))) (agent-terminal-ended! tab #t)]
+         [(not (process-running? cx tab)) (agent-terminal-ended! tab #f)])))
+   (agent-terminals)))
+
+(define-command "agent-terminal" "agents"
+  "Start a coding agent in a terminal, in this project, with the Board's MCP server set up for it."
+  "C-c a t"
+  (lambda (cx)
+    (prompt! cx "Agent in a terminal: " "agent-terminal-chosen" (map car %agent-terminal-agents))))
+
+(define-command "agent-terminal-chosen" "agents"
+  "Start the agent the user chose in a terminal."
+  "M-x a g e n t - t e r m i n a l - c h o s e n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define found (if (pair? data) (filter (lambda (a) (equal? (car a) (car data))) %agent-terminal-agents) (list)))
+    (when (pair? found)
+      (define agent (car found))
+      (with-handler
+       (lambda (failure) (%agent-say cx failure))
+       (begin
+         (agent-terminal-launch! (car agent) (list-ref agent 1) (list-ref agent 2)
+                                 (with-handler (lambda (f) (default-directory cx)) (project-root cx)))
+         (define started (%agent-terminals-start! cx))
+         (when (pair? started)
+           (display-buffer cx (car (reverse started)))
+           (message! cx (string-append "Started " (car agent) " in " (car (reverse started)) "; it reports to the Board"))))))))
+
+(define-command "agent-terminal-jump" "agents"
+  "Show the terminal of an agent: the one a Board window asked for, else one you choose."
+  "C-c a o"
+  (lambda (cx)
+    (%agent-terminals-refresh! cx)
+    (define asked (agent-terminal-jump-asked))
+    (define tabs (map car (agent-terminals)))
+    (cond
+      [(pair? asked) (%agent-jump! cx (car asked))]
+      [(null? tabs) (message! cx "No agent has been started in a terminal")]
+      [else (prompt! cx "Jump to terminal: " "agent-terminal-jumped" tabs)])))
+
+(define (%agent-jump! cx tab)
+  (if (member tab (buffer-names cx))
+      (display-buffer cx tab)
+      (message! cx (string-append tab " is not open any more"))))
+
+(define-command "agent-terminal-jumped" "agents"
+  "Show the agent terminal the user chose."
+  "M-x a g e n t - t e r m i n a l - j u m p e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (pair? data) (%agent-jump! cx (car data)))))
+
 ;;; Keys.
 
 (define-major-mode "agent-mode" "Agent"
@@ -832,6 +911,8 @@
 
 (bind-key "C-c a a" "agent-panel")
 (bind-key "C-c a s" "agent-start")
+(bind-key "C-c a t" "agent-terminal")
+(bind-key "C-c a o" "agent-terminal-jump")
 (bind-key "C-c j" "agent-sessions")
 (bind-key "C-c C-k" "agent-stop")
 (bind-key "C-c m" "agent-model")

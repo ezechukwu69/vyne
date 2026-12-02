@@ -137,6 +137,24 @@
    (bind-key-in "start-mode" (string-append "b " digit) (string-append "start-board-" digit)))
  (list 1 2 3 4 5 6 7 8 9))
 
+(define-command "board-dock-board" "start"
+  "Dock the Board's lanes below the text of the window, or take them away again."
+  "C-c b b"
+  (lambda (cx) (board-dock! cx "board")))
+
+(define-command "board-dock-needs-you" "start"
+  "Dock the cards that need you, with the answer box, below the text of the window, or take them away again."
+  "C-c b n"
+  (lambda (cx) (board-dock! cx "needs-you")))
+
+(define-command "board-dock-knowledge" "start"
+  "Dock what the agents have learned, searchable, below the text of the window, or take it away again."
+  "C-c b k"
+  (lambda (cx) (board-dock! cx "knowledge")))
+
+(bind-key "C-c b b" "board-dock-board")
+(bind-key "C-c b n" "board-dock-needs-you")
+(bind-key "C-c b k" "board-dock-knowledge")
 (bind-key "C-c v" "board-open")
 (bind-key "C-c s" "start-screen")
 (bind-key-in "start-mode" "q" "start-screen-close")

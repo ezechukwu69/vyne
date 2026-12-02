@@ -7329,6 +7329,7 @@ dependencies = [
  "image",
  "vyne-client",
  "vyne-protocol",
+ "vyne-script",
  "vyne-server",
  "wry",
 ]
@@ -7345,6 +7346,7 @@ dependencies = [
 name = "vyne-script"
 version = "0.1.0"
 dependencies = [
+ "board-core",
  "log",
  "rustix",
  "steel-core",

@@ -177,6 +177,11 @@ pub enum Request {
         #[serde(default)]
         kind: WindowKind,
     },
+    /// Asks the editor to show the terminal buffer of this name (an agent's, started with
+    /// `agent-terminal`) in the window of one of its sessions, as `agent-terminal-jump`
+    /// does. A control connection may send it. Answered with a [`ServerMessage::Message`],
+    /// or an [`ServerMessage::Error`] if no editor window is open.
+    JumpTerminal { tab: String },
 }
 
 /// What a top-level window is for, in a request to open one.
@@ -192,6 +197,10 @@ pub enum WindowKind {
         #[serde(default)]
         card: Option<String>,
     },
+    /// One of the Board's panels docked in an editor window of the window process, or
+    /// taken away again if it is the one that is shown: `board`, `needs-you` or
+    /// `knowledge`. Neither `path` nor `session` apply.
+    BoardDock { panel: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

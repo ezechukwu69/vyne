@@ -3,9 +3,10 @@
 //! the window runs off the UI thread, and their answers come back as `Reply`s. That makes
 //! the keyboard, which drives all of it, testable without a window.
 
-use board_core::{Card, CardId, Knowledge, ProjectId, Remote, Section, Status};
+use board_core::{Card, CardId, Knowledge, Origin, ProjectId, Remote, Section, Session, Status};
 use serde_json::{Value, json};
 
+use crate::AcpAgent;
 use crate::engine::{AgentRow, Polled, Work};
 use crate::views::{Coverage, RuleView};
 use crate::model::{
@@ -178,6 +179,8 @@ pub enum Job {
         query: String,
     },
     Detect,
+    /// Show the terminal this session runs in.
+    Jump(Session),
     Diff {
         slug: &'static str,
         install: bool,
@@ -221,6 +224,8 @@ pub enum Reply {
     Detail(CardId, Result<Detail, String>),
     Knowledge(Result<Vec<Knowledge>, String>),
     Agents(Vec<AgentRow>),
+    /// The ACP agents Vyne can start, from the host.
+    Acp(Vec<AcpAgent>),
     Diff {
         slug: &'static str,
         install: bool,
@@ -237,6 +242,8 @@ pub enum Reply {
 #[derive(Clone, Debug, Default)]
 pub struct Agents {
     pub rows: Vec<AgentRow>,
+    /// The ACP agents Vyne can start (M46), with the version each was given.
+    pub acp: Vec<AcpAgent>,
     /// A diff shown and waiting for RET.
     pub diff: Option<(&'static str, bool, String)>,
 }
@@ -283,6 +290,8 @@ pub struct State {
     tick: u64,
     pub focus: Option<CardId>,
     pub folded: [bool; 3],
+    /// Only the cards that need the user (the docked Needs You panel).
+    pub needs_only: bool,
     pub filter: String,
     pub panel: Option<Panel>,
     pub mode: Mode,
@@ -326,6 +335,7 @@ impl State {
             tick: 0,
             focus: None,
             folded: [false; 3],
+            needs_only: false,
             filter: String::new(),
             panel: None,
             mode: Mode::Normal,
@@ -359,7 +369,56 @@ impl State {
     }
 
     pub fn layout(&self) -> Layout {
-        model::layout(&self.snapshot.cards, self.project.as_ref(), &self.filter)
+        let mut layout = model::layout(&self.snapshot.cards, self.project.as_ref(), &self.filter);
+        if self.needs_only {
+            for lane in &mut layout {
+                for (column, cards) in lane.iter_mut().enumerate() {
+                    if column != model::Column::NeedsYou.index() {
+                        cards.clear();
+                    }
+                }
+            }
+        }
+        layout
+    }
+
+    /// Shows a screen the way a docked panel does: the lanes (all, or only the cards that
+    /// need the user) or knowledge.
+    pub fn show(&mut self, screen: Section, needs_only: bool) {
+        self.needs_only = needs_only;
+        if self.screen != screen {
+            self.goto(screen);
+        }
+        self.mend_focus_after_fold();
+        let layout = self.layout();
+        if focused_column(&layout, self.focus).is_none() {
+            self.focus = step(&layout, &self.folded, None, Move::Down);
+            self.sync_panel();
+        }
+    }
+
+    /// The sessions the Agents screen lists, in its order: Vyne's agent panel, Vyne's
+    /// terminals, then the others. The list's rows after the tools are these.
+    pub fn live_sessions(&self) -> Vec<&Session> {
+        [Origin::VyneAcp, Origin::VyneTerminal, Origin::External]
+            .into_iter()
+            .flat_map(|origin| self.snapshot.sessions.iter().filter(move |s| s.origin == origin))
+            .collect()
+    }
+
+    /// The session a card is held by, if any.
+    pub fn holder_of(&self, card: CardId) -> Option<&Session> {
+        let claim = self.snapshot.card(card)?.claim.as_ref()?;
+        self.snapshot.sessions.iter().find(|s| s.id == claim.session)
+    }
+
+    /// Asks to jump to the terminal of a session, or says why it cannot.
+    fn jump_to(&mut self, session: Option<Session>) {
+        match session {
+            Some(s) if s.origin == Origin::VyneTerminal => self.jobs.push(Job::Jump(s)),
+            Some(_) => self.message = "this agent was not started in a Vyne terminal".to_owned(),
+            None => self.message = "no agent holds this card".to_owned(),
+        }
     }
 
     pub fn focused_card(&self) -> Option<&Card> {
@@ -439,7 +498,7 @@ impl State {
     fn rows(&self) -> usize {
         match self.screen {
             Section::Projects => self.snapshot.projects.len() + 1,
-            Section::Agents => self.agents.rows.len(),
+            Section::Agents => self.agents.rows.len() + self.snapshot.sessions.len(),
             Section::Knowledge => self.knowledge.entries.len(),
             Section::Settings => self.settings_rows().len(),
             Section::Rules => self.rules_shown().len(),
@@ -502,6 +561,7 @@ impl State {
             }
             Reply::Knowledge(Err(why)) => self.message = why,
             Reply::Agents(rows) => self.agents.rows = rows,
+            Reply::Acp(acp) => self.agents.acp = acp,
             Reply::Diff {
                 slug,
                 install,
@@ -934,6 +994,9 @@ impl State {
                 self.armed = Some(Armed::CancelCard(card));
                 self.message = "press c again to cancel this card".to_owned();
             }
+        } else if key.is("t") {
+            let holder = self.holder_of(card).cloned();
+            self.jump_to(holder);
         } else if key.is("u") {
             self.jobs.push(Job::RuleDraft(card));
         } else if key.is("y") {
@@ -1009,6 +1072,16 @@ impl State {
         }
         if self.walk(key) {
             return;
+        }
+        if key.is("t") {
+            let chosen = self
+                .list
+                .checked_sub(self.agents.rows.len())
+                .and_then(|i| self.live_sessions().get(i).map(|s| (*s).clone()));
+            return match chosen {
+                Some(s) => self.jump_to(Some(s)),
+                None => self.message = "choose a live session below the tools to jump to its terminal".to_owned(),
+            };
         }
         let Some(row) = self.agents.rows.get(self.list) else {
             return;

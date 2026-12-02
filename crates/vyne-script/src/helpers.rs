@@ -676,6 +676,21 @@ helpers! {
     crate::acp::acp_write_to_disk => "acp-write-to-disk!", "agents", "session write",
         "Write an accepted edit to its file, for a file no buffer holds, and tell the agent. Only inside the agent's project.",
         "(acp-write-to-disk! 1 4)";
+    crate::terminals::agent_terminal_launch => "agent-terminal-launch!", "agents", "title program args directory",
+        "Queue a coding agent for a terminal: the program with its arguments (a list of texts), started in the folder at the whole path directory with the variable that tells `vyne mcp` the board session is of a Vyne terminal. Returns the name of the terminal's buffer; agent-terminal-take! gives what to start.",
+        "(agent-terminal-launch! \"Claude Code\" \"claude\" (list) \"/home/ada/work\")";
+    crate::terminals::agent_terminal_take => "agent-terminal-take!", "agents", "",
+        "Return the agent terminals that wait to be started, as rows of the buffer's name, the folder and the command, and forget them. Start each with start-terminal!.",
+        "(agent-terminal-take!)";
+    crate::terminals::agent_terminals => "agent-terminals", "agents", "",
+        "Return the terminals started for agents as rows of the buffer's name and its state: running, exited or gone.",
+        "(agent-terminals)";
+    crate::terminals::agent_terminal_ended => "agent-terminal-ended!", "agents", "tab gone",
+        "Record that the agent terminal of this buffer name ended (gone is #f) or that its buffer is no longer open (gone is #t).",
+        "(agent-terminal-ended! \"*Claude Code*\" #f)";
+    crate::terminals::agent_terminal_jump_asked => "agent-terminal-jump-asked", "agents", "",
+        "Return, once, the name of the agent terminal that a Board window asked to jump to, as a list that is empty if none was asked.",
+        "(agent-terminal-jump-asked)";
     Context::agent_write => "agent-write!", "agents", "cx agent group path text command",
         "After the command ends, put text as the whole text of the open buffer of the file at the whole path, as a change of the named agent that undo takes back with the others of the same group number. Then run the command with the command-data \"agent-wrote\", the path, \"done\", \"not-open\" or \"refused\", and why. Nothing is saved.",
         "(agent-write! cx \"Claude\" 1 \"/home/ada/work/a.rs\" \"fn main() {}\" \"show-wrote\")";
@@ -910,6 +925,9 @@ helpers! {
     Context::open_board => "board-open!", "session", "cx project",
         "Ask for a Vyne Board window, on the project whose id is given or, with \"\", on none in particular, when the command returns. A window process opens it, the same as `vyne board` does, so it is the graphical window; with none connected there is a message saying so.",
         "(board-open! cx \"\")";
+    Context::dock_board => "board-dock!", "session", "cx panel",
+        "Ask the window process to dock a panel of the Board in the editor window it has open, below the text, or to take it away again if that panel is the one shown: panel is \"board\", \"needs-you\" or \"knowledge\". With no window process connected there is a message saying so.",
+        "(board-dock! cx \"needs-you\")";
     Context::disconnect => "disconnect!", "session", "cx",
         "End the connection of the client that ran the command. A server left with no client then quits, unless the setting keep-server-running is on.",
         "(disconnect! cx)";

@@ -872,6 +872,7 @@ impl Core {
                 session,
                 kind,
             } => self.open_window(id, seq, path, session, kind),
+            Request::JumpTerminal { tab } => self.jump_terminal(id, seq, &tab),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1090,6 +1091,31 @@ impl Core {
             .map(|(&id, _)| id)
     }
 
+    /// Has the editor show an agent's terminal in the window of the lowest session that
+    /// has one, the one that has been open longest.
+    fn jump_terminal(&mut self, id: ConnectionId, seq: u64, tab: &str) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        match target {
+            Some(session) => {
+                vyne_script::request_jump(tab);
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "agent-terminal-jump".to_owned(),
+                });
+                let text = "terminal requested".to_owned();
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
     /// Passes a request for a window to a connected window process, which is the one
     /// that has been connected longest, and says so to whoever asked.
     fn open_window(
@@ -1146,9 +1172,15 @@ impl Core {
                     .push(ServerMessage::OpenWindow {
                         path: None,
                         session: None,
-                        kind: vyne_protocol::WindowKind::Board {
-                            project,
-                            card: None,
+                        // `board-dock!` asks for a panel as "dock:<panel>".
+                        kind: match project.as_deref().and_then(|p| p.strip_prefix("dock:")) {
+                            Some(panel) => vyne_protocol::WindowKind::BoardDock {
+                                panel: panel.to_owned(),
+                            },
+                            None => vyne_protocol::WindowKind::Board {
+                                project,
+                                card: None,
+                            },
                         },
                     });
                 "Board window requested"

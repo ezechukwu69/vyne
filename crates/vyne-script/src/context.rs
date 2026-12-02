@@ -2382,6 +2382,14 @@ impl Context {
         self.act(Action::OpenBoard(project))
     }
 
+    /// Docks (or takes away) one of the Board's panels in the window process's editor window.
+    pub(crate) fn dock_board(self, panel: String) -> Result<(), String> {
+        if !["board", "needs-you", "knowledge"].contains(&panel.as_str()) {
+            return Err(format!("{panel} is not a Board panel: board, needs-you or knowledge"));
+        }
+        self.act(Action::OpenBoard(Some(format!("dock:{panel}"))))
+    }
+
     pub(crate) fn disconnect(self) -> Result<(), String> {
         self.act(Action::Disconnect)
     }

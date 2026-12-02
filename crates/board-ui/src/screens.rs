@@ -2,7 +2,7 @@
 //! Drawing only: what a screen holds and what keys do is in `state`.
 
 use board_core::{Card, Knowledge, Origin, Section, Stage, Status, StepKind, StepStatus};
-use gpui::{Div, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
+use gpui::{Context, Div, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
 
 use crate::Palette;
 
@@ -10,7 +10,7 @@ use crate::Palette;
 type Scroll = gpui::Stateful<Div>;
 use crate::model::{Column, LANES, Layout, ago, chip, focused_column, lane_label};
 use crate::state::{Input, Mode, SettingRow, Target};
-use crate::window::{Board, cap, heading, hint, label, status_face};
+use crate::window::{Board, button, cap, heading, hint, label, status_face};
 
 /// The width of the detail panel.
 const PANEL: f32 = 420.;
@@ -64,11 +64,11 @@ pub(crate) fn page(p: Palette) -> Scroll {
 }
 
 impl Board {
-    pub(crate) fn screen(&self, p: Palette) -> gpui::AnyElement {
+    pub(crate) fn screen(&self, p: Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
         match self.state.screen {
-            Section::Workflow => self.workflow(p).into_any_element(),
+            Section::Workflow => self.workflow(p, cx).into_any_element(),
             Section::Projects => self.projects(p).into_any_element(),
-            Section::Agents => self.agents(p).into_any_element(),
+            Section::Agents => self.agents(p, cx).into_any_element(),
             Section::Knowledge => self.knowledge(p).into_any_element(),
             Section::Settings => self.settings(p).into_any_element(),
             Section::Rules => self.rules(p).into_any_element(),
@@ -78,7 +78,7 @@ impl Board {
 
     // ---- Workflow ----
 
-    fn workflow(&self, p: Palette) -> Div {
+    fn workflow(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let layout = self.state.layout();
         let open = focused_column(&layout, self.state.focus);
         let lanes = LANES
@@ -110,7 +110,7 @@ impl Board {
             .h_full()
             .flex()
             .child(board)
-            .children(self.state.panel.as_ref().map(|_| self.panel(p)))
+            .children(self.state.panel.as_ref().map(|_| self.panel(p, cx)))
     }
 
     fn lane(&self, p: Palette, layout: &Layout, lane: usize, stage: Stage, open: Option<(usize, usize)>) -> Div {
@@ -198,7 +198,7 @@ impl Board {
             )
     }
 
-    fn panel(&self, p: Palette) -> Scroll {
+    fn panel(&self, p: Palette, cx: &mut Context<Self>) -> Scroll {
         let state = &self.state;
         let Some(panel) = &state.panel else {
             return div().id("panel");
@@ -274,6 +274,18 @@ impl Board {
             })
             .child(hint(p, "c", "cancel"))
             .when(open_question.is_some(), |d| d.child(hint(p, "i", "answer")));
+        let terminal = state
+            .holder_of(card.id)
+            .filter(|s| s.origin == Origin::VyneTerminal)
+            .map(|s| s.agent.clone());
+        let jump = terminal.map(|agent| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(format!("{agent} runs in a Vyne terminal")))
+                .child(button(p, "jump-card", "Jump to terminal (t)", |board, cx| board.press("t", cx), cx))
+        });
         div()
             .id("panel")
             .w(px(PANEL))
@@ -394,6 +406,7 @@ impl Board {
                         .map(|f| div().text_size(px(12.)).text_color(rgb(p.muted)).child(f.clone())),
                 )
             })
+            .children(jump)
             .child(actions)
     }
 
@@ -431,7 +444,7 @@ impl Board {
 
     // ---- Agents ----
 
-    fn agents(&self, p: Palette) -> Scroll {
+    fn agents(&self, p: Palette, cx: &mut Context<Self>) -> Scroll {
         let state = &self.state;
         let mut page = page(p).child(heading(p, "Detected tools"));
         if let Some((slug, install, diff)) = &state.agents.diff {
@@ -486,31 +499,69 @@ impl Board {
         if state.agents.rows.is_empty() {
             page = page.child(div().text_color(rgb(p.subtle)).child("looking for agents"));
         }
-        let mut origins = vec![];
-        for (origin, name) in [(Origin::VyneAcp, "Vyne agent panel"), (Origin::VyneTerminal, "Vyne terminal"), (Origin::External, "External")] {
-            let mine: Vec<_> = state.snapshot.sessions.iter().filter(|s| s.origin == origin).collect();
-            if !mine.is_empty() {
-                origins.push((name, mine));
-            }
-        }
-        page = page.child(div().h(px(12.))).child(heading(p, "Live sessions"));
-        for (name, sessions) in &origins {
-            page = page.child(div().pt(px(6.)).text_size(px(12.)).text_color(rgb(p.muted)).child(*name));
-            for session in sessions {
+        // The ACP agents Vyne starts itself: configured per session by Vyne's own client, not
+        // by a file, so what there is to show is which version each was given.
+        if !state.agents.acp.is_empty() {
+            page = page.child(div().h(px(12.))).child(heading(p, "ACP agents (Vyne's agent panel)"));
+            for agent in &state.agents.acp {
+                let version = match (agent.version, agent.asked_v2) {
+                    (Some(v), _) => (format!("ACP v{v}"), p.success),
+                    (None, true) => ("asks for v2".to_owned(), p.muted),
+                    (None, false) => ("asks for v1".to_owned(), p.muted),
+                };
                 page = page.child(
                     div()
                         .flex()
                         .gap(px(12.))
                         .px(px(12.))
                         .text_size(px(12.))
-                        .child(div().w(px(140.)).child(session.agent.clone()))
-                        .child(div().w(px(120.)).text_color(rgb(p.muted)).child(session.model.clone().unwrap_or_default()))
-                        .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(session.cwd.clone()))
-                        .child(div().text_color(rgb(p.subtle)).child(format!("heard {} ago", ago(state.now_ms, session.heartbeat_ms)))),
+                        .child(div().w(px(140.)).child(agent.name.clone()))
+                        .child(div().w(px(120.)).text_color(rgb(version.1)).child(version.0))
+                        .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(if agent.found {
+                            agent.command.clone()
+                        } else {
+                            format!("{} (not on the PATH)", agent.command)
+                        })),
                 );
             }
         }
-        if origins.is_empty() {
+        page = page.child(div().h(px(12.))).child(heading(p, "Live sessions"));
+        let first = state.agents.rows.len();
+        let mut last_origin = None;
+        for (i, session) in state.live_sessions().into_iter().enumerate() {
+            if last_origin != Some(session.origin) {
+                last_origin = Some(session.origin);
+                let name = match session.origin {
+                    Origin::VyneAcp => "Vyne agent panel",
+                    Origin::VyneTerminal => "Vyne terminal",
+                    _ => "External",
+                };
+                page = page.child(div().pt(px(6.)).text_size(px(12.)).text_color(rgb(p.muted)).child(name));
+            }
+            let at = first + i;
+            let jump = (session.origin == Origin::VyneTerminal).then(|| {
+                button(p, ("jump", i), "Jump to terminal (t)", move |board, cx| board.press_at(at, "t", cx), cx)
+            });
+            page = page.child(
+                row(p, state.list == at)
+                    .id(("session", i))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |board, _, _, cx| {
+                            board.state.list = at;
+                            cx.notify();
+                        }),
+                    )
+                    .child(div().w(px(140.)).child(session.agent.clone()))
+                    .child(div().w(px(120.)).text_color(rgb(p.muted)).child(session.model.clone().unwrap_or_default()))
+                    .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(session.cwd.clone()))
+                    .child(div().text_color(rgb(p.subtle)).child(format!("heard {} ago", ago(state.now_ms, session.heartbeat_ms))))
+                    .children(jump),
+            );
+        }
+        if state.snapshot.sessions.is_empty() {
             page = page.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no live sessions"));
         }
         page
