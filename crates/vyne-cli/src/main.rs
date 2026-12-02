@@ -2,6 +2,7 @@
 //! window. `vyne tui` is the terminal interface.
 
 mod attach;
+mod launchers;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +17,9 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne tui [--socket PATH] [--session NUMBER] [FILE]
        vyne server [--socket PATH] [--no-keep]
        vyne board [--socket PATH] [--project ID]
+       vyne launchers
        vyne mcp [--project ID]
+       vyne vyne://board[/PROJECT[/CARD]]
        vyne hook EVENT
        vyne engine --background
        vyne relay --remote
@@ -34,6 +37,10 @@ server  Run the editor's server in this terminal until it is stopped. It stays w
         last window closes (keep syncing in background, which `--no-keep` or
         VYNE_NO_KEEP turns off) in a build with the `board` feature, which is on by default.
 board   Open a Board window: in the running window process, or in this one if none runs.
+launchers
+        Register or repair the Vyne Board launcher entries: the link in /Applications on
+        macOS, the .desktop files in ~/.local/share/applications on Linux. Done once, on the
+        first run of an installed Vyne.
 mcp, hook, engine, relay, integrations
         Parsed, and not built yet: Board's later milestones.
 attach  Connect to a server, starting one if none is running, and follow
@@ -73,9 +80,12 @@ enum Asked {
     },
     Board {
         project: Option<String>,
+        /// From a `vyne://board/<project>/<card>` link, for M39 to open.
+        card: Option<String>,
     },
     /// A subcommand of the board that its milestone has yet to build, and what says so.
     NotYet(&'static str),
+    Launchers,
     Attach {
         session: Option<u64>,
         file: Option<PathBuf>,
@@ -92,6 +102,15 @@ enum Asked {
 /// Reads the arguments: what is asked for and, if given, the socket.
 fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
     let (verb, rest) = args.split_first()?;
+    // A `vyne://` link, as the desktop entry hands it over.
+    if verb.starts_with("vyne://") {
+        let link = vyne_protocol::parse_board_link(verb)?;
+        let asked = Asked::Board {
+            project: link.project,
+            card: link.card,
+        };
+        return rest.is_empty().then_some((asked, None));
+    }
     if verb == "api" {
         let (options, words): (Vec<&String>, Vec<&String>) =
             rest.iter().partition(|word| word.starts_with('-'));
@@ -138,7 +157,11 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "--version" if args.len() == 1 => Asked::Version,
         "--help" if args.len() == 1 => Asked::Help,
         "server" => Asked::Server { keep: !no_keep },
-        "board" => Asked::Board { project },
+        "board" => Asked::Board {
+            project,
+            card: None,
+        },
+        "launchers" => Asked::Launchers,
         "mcp" => Asked::NotYet("`vyne mcp` comes with the engine (M37)"),
         "hook" if word.is_some() => {
             Asked::NotYet("`vyne hook` comes with Claude Code's integration (M38)")
@@ -157,23 +180,25 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
 
 /// Whether the first argument names a subcommand that does not open a window.
 fn is_subcommand(first: Option<&str>) -> bool {
-    matches!(
-        first,
-        Some(
-            "server"
-                | "attach"
-                | "stop"
-                | "api"
-                | "board"
-                | "mcp"
-                | "hook"
-                | "engine"
-                | "relay"
-                | "integrations"
-                | "--version"
-                | "--help"
+    first.is_some_and(|first| first.starts_with("vyne://"))
+        || matches!(
+            first,
+            Some(
+                "server"
+                    | "attach"
+                    | "stop"
+                    | "api"
+                    | "board"
+                    | "launchers"
+                    | "mcp"
+                    | "hook"
+                    | "engine"
+                    | "relay"
+                    | "integrations"
+                    | "--version"
+                    | "--help"
+            )
         )
-    )
 }
 
 /// `vyne board`: hands off to the window process that runs, or becomes it.
@@ -257,7 +282,8 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Version => say(format!("vyne {}", env!("CARGO_PKG_VERSION")))?,
         Asked::Help => say(format!("{USAGE}\n\n{HELP}"))?,
         Asked::Server { keep } => serve(&socket()?, keep)?,
-        Asked::Board { project } => board(Some(socket()?), project)?,
+        Asked::Board { project, card: _ } => board(Some(socket()?), project)?,
+        Asked::Launchers => say(launchers::repair()?)?,
         Asked::NotYet(what) => return Err(format!("{what}, so it is not built yet").into()),
         Asked::Attach { session, file } => attach::attach(&socket()?, session, file)?,
         Asked::Stop { force } => stop(&socket()?, force)?,
@@ -286,6 +312,7 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|argument| argument.into_string().ok())
         .collect();
+    launchers::first_run();
     if let Some(args) = args.as_deref() {
         match args.split_first() {
             Some((verb, rest)) if verb == "tui" => return vyne_tui::cli::cli(rest),
@@ -334,11 +361,27 @@ mod tests {
                 socket.clone(),
             ),
             ("server --no-keep", Asked::Server { keep: false }, None),
-            ("board", Asked::Board { project: None }, None),
+            (
+                "board",
+                Asked::Board {
+                    project: None,
+                    card: None,
+                },
+                None,
+            ),
+            (
+                "vyne://board/p/c",
+                Asked::Board {
+                    project: Some("p".to_owned()),
+                    card: Some("c".to_owned()),
+                },
+                None,
+            ),
             (
                 "board --project p --socket s",
                 Asked::Board {
                     project: Some("p".to_owned()),
+                    card: None,
                 },
                 socket.clone(),
             ),
@@ -349,6 +392,7 @@ mod tests {
                 attach(None, Some("f")),
                 socket.clone(),
             ),
+            ("launchers", Asked::Launchers, None),
             ("stop", Asked::Stop { force: false }, None),
             (
                 "api",
@@ -383,6 +427,9 @@ mod tests {
             "server --socket",
             "server --socket a --socket b",
             "board f",
+            "launchers x",
+            "vyne://board/p/c x",
+            "vyne://elsewhere",
             "board --project",
             "board --no-keep",
             "engine",

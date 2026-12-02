@@ -70,6 +70,7 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
     let capture = options.capture;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
+    open_links(&application, &socket);
     application.run(move |cx: &mut App| {
         if let Err(why) = open(cx, connection, incoming, capture, socket) {
             eprintln!("vyne: cannot open a window: {why}");
@@ -77,6 +78,27 @@ pub fn run(socket: &Path, options: Options) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Has a `vyne://board/...` link, which macOS hands to the running app as an event and not
+/// as an argument, asked for of the window process, which may be this one. A thread, as
+/// the callback has no way to wait. The card waits for M39.
+fn open_links(application: &gpui::Application, socket: &Path) {
+    let socket = socket.to_owned();
+    application.on_open_urls(move |urls| {
+        for link in urls
+            .iter()
+            .filter_map(|url| vyne_protocol::parse_board_link(url))
+        {
+            let (socket, kind) = (
+                socket.clone(),
+                WindowKind::Board {
+                    project: link.project,
+                },
+            );
+            std::thread::spawn(move || vyne_server::request_window(&socket, None, None, kind));
+        }
+    });
 }
 
 /// Connects a window to the server at `socket`, starting one if none is running, to
@@ -206,6 +228,7 @@ pub fn run_board(socket: &Path, project: Option<String>) -> Result<(), String> {
     let (connection, mut incoming) = connect(socket, None, None)?;
     let socket = socket.to_owned();
     let application = gpui_platform::application().with_assets(Assets);
+    open_links(&application, &socket);
     application.run(move |cx: &mut App| {
         if let Err(why) = open_board(cx, project) {
             eprintln!("vyne: cannot open a window: {why}");
