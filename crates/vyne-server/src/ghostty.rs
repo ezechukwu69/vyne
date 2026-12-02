@@ -1,0 +1,227 @@
+//! The emulator that is Ghostty's `libghostty-vt`, behind the [`Emulator`] trait: what
+//! it parses is copied into Vyne's own [`Screen`] after every write, so nothing outside
+//! this file sees the library. Built only with the `ghostty` feature.
+//!
+//! Its types cannot move between threads, so one is made and used on the thread that
+//! reads its terminal.
+
+use libghostty_vt::Terminal;
+use libghostty_vt::render::{CellIterator, CursorVisualStyle, RenderState, RowIterator};
+use libghostty_vt::style::{StyleColor, Underline};
+use libghostty_vt::terminal::Options;
+use vyne_core::terminal::{Cell, Colour, CursorShape, Emulator, Modes, MouseMode, Screen, attr};
+
+pub(crate) struct Ghostty {
+    terminal: Terminal<'static, 'static>,
+    render: RenderState<'static>,
+    rows: RowIterator<'static>,
+    cells: CellIterator<'static>,
+    screen: Screen,
+    /// The modes the program set and the queries it made, read from its output by Vyne
+    /// itself: the library at the commit that builds here can neither be asked its modes
+    /// nor told to answer, and Vyne's answers are fixed forms in any case.
+    modes: Modes,
+    scan: Scan,
+    asked_cursor: bool,
+    asked_attributes: bool,
+}
+
+#[derive(Default)]
+enum Scan {
+    #[default]
+    Ground,
+    Escape,
+    /// In a control sequence: whether it began `?`, the number being read and those read.
+    Csi(bool, Option<u32>, Vec<u32>),
+}
+
+impl Ghostty {
+    pub(crate) fn new(cols: usize, rows: usize) -> Result<Self, libghostty_vt::Error> {
+        let screen = Screen::new(cols, rows);
+        let terminal = Terminal::new(Options {
+            cols: screen.cols as u16,
+            rows: screen.rows as u16,
+            max_scrollback: vyne_core::terminal::SCROLLBACK,
+        })?;
+        Ok(Self {
+            terminal,
+            render: RenderState::new()?,
+            rows: RowIterator::new()?,
+            cells: CellIterator::new()?,
+            screen,
+            modes: Modes::default(),
+            scan: Scan::Ground,
+            asked_cursor: false,
+            asked_attributes: false,
+        })
+    }
+
+    fn scan(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.scan = match (std::mem::take(&mut self.scan), byte) {
+                (_, 0x1b) => Scan::Escape,
+                (Scan::Escape, b'[') => Scan::Csi(false, None, Vec::new()),
+                (Scan::Csi(false, None, done), b'?') if done.is_empty() => Scan::Csi(true, None, done),
+                (Scan::Csi(private, n, done), b'0'..=b'9') => {
+                    let n = n.unwrap_or(0).saturating_mul(10).saturating_add(u32::from(byte - b'0'));
+                    Scan::Csi(private, Some(n), done)
+                }
+                (Scan::Csi(private, n, mut done), b';') => {
+                    done.push(n.unwrap_or(0));
+                    Scan::Csi(private, None, done)
+                }
+                (Scan::Csi(private, n, mut done), b'h' | b'l' | b'n' | b'c') => {
+                    done.push(n.unwrap_or(0));
+                    match (private, byte) {
+                        (true, b'h' | b'l') => done.iter().for_each(|&mode| self.set(mode, byte == b'h')),
+                        (false, b'n') => self.asked_cursor |= done == [6],
+                        (false, b'c') => self.asked_attributes |= done == [0],
+                        _ => {}
+                    }
+                    Scan::Ground
+                }
+                _ => Scan::Ground,
+            };
+        }
+    }
+
+    fn set(&mut self, mode: u32, on: bool) {
+        let modes = &mut self.modes;
+        match mode {
+            1 => modes.application_cursor = on,
+            47 | 1047 | 1049 => modes.alternate = on,
+            1006 => modes.mouse_sgr = on,
+            2004 => modes.bracketed_paste = on,
+            1000 | 1002 | 1003 => {
+                let level = match mode {
+                    1000 => MouseMode::Clicks,
+                    1002 => MouseMode::Drags,
+                    _ => MouseMode::Motion,
+                };
+                modes.mouse = if on { level } else { MouseMode::Off };
+            }
+            _ => {}
+        }
+    }
+
+    /// Copies what the library shows into the screen. A failure leaves it as it was.
+    fn sync(&mut self) -> Result<(), libghostty_vt::Error> {
+        let mut grid = vec![vec![Cell::BLANK; self.screen.cols]; self.screen.rows];
+        let snapshot = self.render.update(&self.terminal)?;
+        let (cursor, visible, shape) = (
+            snapshot.cursor_viewport()?,
+            snapshot.cursor_visible()?,
+            snapshot.cursor_visual_style()?,
+        );
+        let mut rows = self.rows.update(&snapshot)?;
+        let mut y = 0;
+        while let Some(row) = rows.next() {
+            let mut cells = self.cells.update(row)?;
+            let mut x = 0;
+            while let Some(cell) = cells.next() {
+                if let Some(slot) = grid.get_mut(y).and_then(|row| row.get_mut(x)) {
+                    let text = if cell.graphemes_len().unwrap_or(0) == 0 { Vec::new() } else { cell.graphemes()? };
+                    let style = cell.style()?;
+                    let tail = cell.raw_cell()?.wide()? == libghostty_vt::screen::CellWide::SpacerTail;
+                    let mut attrs = 0;
+                    for (on, bit) in [
+                        (style.bold, attr::BOLD),
+                        (style.faint, attr::FAINT),
+                        (style.italic, attr::ITALIC),
+                        (style.underline != Underline::None, attr::UNDERLINE),
+                        (style.strikethrough, attr::STRIKE),
+                        (style.inverse, attr::INVERSE),
+                        (style.invisible, attr::HIDDEN),
+                    ] {
+                        if on {
+                            attrs |= bit;
+                        }
+                    }
+                    *slot = Cell {
+                        ch: if tail { '\0' } else { text.first().copied().unwrap_or(' ') },
+                        fg: colour(style.fg_color),
+                        bg: colour(style.bg_color),
+                        attrs,
+                    };
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        let screen = &mut self.screen;
+        screen.set_grid(grid);
+        if let Some(at) = cursor {
+            screen.cursor_col = usize::from(at.x);
+            screen.cursor_row = usize::from(at.y);
+        }
+        screen.cursor_visible = visible && cursor.is_some();
+        screen.cursor_shape = match shape {
+            CursorVisualStyle::Bar => CursorShape::Bar,
+            CursorVisualStyle::Underline => CursorShape::Underline,
+            _ => CursorShape::Block,
+        };
+        screen.title = vyne_core::terminal::clean_title(self.terminal.title().unwrap_or(""));
+        screen.modes = self.modes;
+        screen.set_history(self.terminal.scrollback_rows().unwrap_or(0));
+        screen.revision += 1;
+        Ok(())
+    }
+}
+
+fn colour(colour: StyleColor) -> Colour {
+    match colour {
+        StyleColor::None => Colour::Default,
+        StyleColor::Palette(index) => Colour::Palette(index.0),
+        StyleColor::Rgb(rgb) => Colour::Rgb(rgb.r, rgb.g, rgb.b),
+    }
+}
+
+impl Emulator for Ghostty {
+    fn feed(&mut self, bytes: &[u8], reply: &mut Vec<u8>) {
+        self.terminal.vt_write(bytes);
+        self.scan(bytes);
+        let _ = self.sync();
+        if std::mem::take(&mut self.asked_cursor) {
+            let screen = &self.screen;
+            let answer = format!("\x1b[{};{}R", screen.cursor_row + 1, screen.cursor_col + 1);
+            reply.extend_from_slice(answer.as_bytes());
+        }
+        if std::mem::take(&mut self.asked_attributes) {
+            reply.extend_from_slice(b"\x1b[?62;c");
+        }
+    }
+
+    fn screen(&self) -> &Screen {
+        &self.screen
+    }
+
+    fn resize(&mut self, cols: usize, rows: usize) {
+        let (cols, rows) = (cols.clamp(1, 1000) as u16, rows.clamp(1, 1000) as u16);
+        if self.terminal.resize(cols, rows, 0, 0).is_ok() {
+            self.screen.set_size(usize::from(cols), usize::from(rows));
+            let _ = self.sync();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_colour_and_a_cursor_report() {
+        let mut emulator = Ghostty::new(10, 3).unwrap();
+        let mut reply = Vec::new();
+        emulator.feed(b"\x1b[31mhi\x1b[0m\r\nx\x1b[6n", &mut reply);
+        emulator.sync().unwrap();
+        let screen = emulator.screen();
+        assert_eq!(Screen::text_of(screen.row(0)), "hi");
+        assert_eq!(screen.row(0)[0].fg, Colour::Palette(1));
+        assert_eq!(screen.row(1)[0].ch, 'x');
+        assert_eq!(reply, b"\x1b[2;2R");
+        emulator.feed(b"\x1b[?2004;1006h\x1b[?1000h", &mut reply);
+        let modes = emulator.screen().modes;
+        assert!(modes.bracketed_paste && modes.mouse_sgr);
+        assert_eq!(modes.mouse, MouseMode::Clicks);
+    }
+}

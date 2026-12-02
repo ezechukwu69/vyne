@@ -14,5 +14,9 @@ vyne-client = { path = "../vyne-client" }
 vyne-protocol = { path = "../vyne-protocol" }
 vyne-server = { path = "../vyne-server" }
 
+[features]
+# Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
+ghostty = ["vyne-server/ghostty"]
+
 [lints]
 workspace = true

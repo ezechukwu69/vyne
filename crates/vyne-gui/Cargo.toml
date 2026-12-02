@@ -24,6 +24,8 @@ wry = { version = "0.58.2", default-features = false, features = ["os-webview"] 
 [features]
 # Draws the window to a PNG file, which GPUI offers only to tests.
 capture = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
+# Ghostty's emulator in terminal windows: see scripts/ghostty.sh.
+ghostty = ["vyne-server/ghostty"]
 
 # The workspace forbids unsafe code. This crate denies it instead, for the one call that
 # hands a web view to GPUI, in app/browser.rs (decision 0005); anything else fails.

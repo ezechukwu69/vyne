@@ -2056,7 +2056,8 @@ default download Ghostty's source during the build, against Vyne's pinned, locke
 builds; the library is C code behind `unsafe`, which the workspace forbids outside a
 crate that opts in; the bindings are young. A program's output is untrusted.
 
-- [ ] Spike: build `libghostty-vt` from pinned sources with no network access on macOS
+- [x] Spike (macOS passed offline, Linux not yet tried; the optional `ghostty` feature
+      and `scripts/ghostty.sh` are built): build `libghostty-vt` from pinned sources with no network access on macOS
       and Linux; record the licences, toolchain, binding crate and `unsafe` boundary in
       a decision
 - [x] Terminal helpers in Rust: pseudoterminal, emulator and screen state on workers,

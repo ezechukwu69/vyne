@@ -7,12 +7,19 @@ publish.workspace = true
 
 [dependencies]
 # To learn the user's number without unsafe code.
-rustix = { version = "1.1", features = ["process", "pty", "termios", "fs"] }
+rustix = { version = "1.1", features = ["process", "pty", "termios", "fs", "event"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 vyne-core = { path = "../vyne-core" }
 vyne-protocol = { path = "../vyne-protocol" }
 vyne-script = { path = "../vyne-script" }
+
+# Ghostty's terminal emulator, built by Zig: see docs/decisions/0030-embedded-terminal.md
+# and scripts/ghostty.sh. Off by default; the built-in emulator is used without it.
+libghostty-vt = { version = "=0.2.2", default-features = false, optional = true }
+
+[features]
+ghostty = ["dep:libghostty-vt"]
 
 [lints]
 workspace = true
