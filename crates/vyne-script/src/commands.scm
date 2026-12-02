@@ -1517,7 +1517,7 @@
 
 (%built-in "newline-and-indent" "editing"
   "Break the line at every cursor and indent the new line by the syntax; where there are no rules for it, as the line was and a step further after an open bracket, if smart-indent is on. Between a pair of brackets the closing one gets a line of its own. With an argument, this is newline."
-  "a RET b")
+  "a C-j b")
 (bind-key "RET" "newline-and-indent")
 
 (%built-in "indent-for-tab" "editing"

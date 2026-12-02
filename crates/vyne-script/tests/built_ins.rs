@@ -208,6 +208,8 @@ fn every_built_in_example_runs_its_command_without_complaint() {
             "No agent panel is open",
             "No session is chosen",
             "This agent offers no choice of model",
+            // The browse-url prompt's answer, run where nothing was asked.
+            "Not a web address",
             // A list of bookmarks run where there are none.
             "No bookmark on this line",
             "No bookmarks are flagged",
@@ -400,7 +402,12 @@ fn in_rust(scheme: &Editor) -> Editor {
             Binding {
                 keymap: keymap.map(str::to_owned),
                 keys: keys.join(" "),
-                command: command.to_owned(),
+                // In a buffer the user can type in, RET's Scheme command is newline-and-indent.
+                command: if command == "newline-or-open-link" {
+                    "newline-and-indent".to_owned()
+                } else {
+                    command.to_owned()
+                },
             }
         })
         .collect();
