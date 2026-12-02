@@ -386,10 +386,13 @@ impl Agent {
         };
         let answer = self.rpc.call("session/prompt", params);
         let shared = Arc::clone(&self.shared);
+        let rpc = Arc::clone(&self.rpc);
         thread::spawn(move || {
             let result = answer
                 .recv()
                 .unwrap_or_else(|_| Err(RpcError::new(RpcError::GONE, "no answer")));
+            // The updates before the answer must be applied before the answer ends the turn.
+            rpc.flush(Duration::from_secs(5));
             let mut state = lock(&shared.state);
             match (result, version) {
                 // The answer ends the turn on v1 ...
@@ -868,6 +871,9 @@ fn dispatch(ctx: &Ctx, inbound: &Receiver<Inbound>) {
                     let _ = ctx.rpc.respond(&id, result);
                 }
                 ctx.shared.changed.notify_all();
+            }
+            Inbound::Flush(done) => {
+                let _ = done.send(());
             }
             Inbound::Closed(why) => {
                 let tail = lock(&ctx.shared.stderr).trim().to_owned();

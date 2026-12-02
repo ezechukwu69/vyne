@@ -70,6 +70,8 @@ pub enum Inbound {
     },
     /// The stream ended, with why.
     Closed(String),
+    /// Answered once everything read before it has been handled (see [`Rpc::flush`]).
+    Flush(Sender<()>),
 }
 
 type Waiting = Mutex<HashMap<u64, Sender<Result<Value, RpcError>>>>;
@@ -78,6 +80,7 @@ pub struct Rpc {
     out: Mutex<Box<dyn Write + Send>>,
     next: AtomicU64,
     waiting: Arc<Waiting>,
+    inbound: Sender<Inbound>,
 }
 
 impl Rpc {
@@ -87,12 +90,13 @@ impl Rpc {
         output: impl Write + Send + 'static,
     ) -> (Arc<Rpc>, Receiver<Inbound>) {
         let waiting: Arc<Waiting> = Arc::default();
+        let (inbound, receiver) = channel();
         let rpc = Arc::new(Rpc {
             out: Mutex::new(Box::new(output)),
             next: AtomicU64::new(1),
             waiting: Arc::clone(&waiting),
+            inbound: inbound.clone(),
         });
-        let (inbound, receiver) = channel();
         thread::spawn(move || {
             let why = read_all(input, &waiting, &inbound);
             // Nobody left waiting is told nothing.
@@ -107,6 +111,16 @@ impl Rpc {
             let _ = inbound.send(Inbound::Closed(why));
         });
         (rpc, receiver)
+    }
+
+    /// Waits until the dispatcher has handled every notification read so far. A response is
+    /// handed to its waiter by the reader, ahead of the dispatcher's work on the updates that
+    /// came before it; whoever treats the response as the end of a turn flushes first.
+    pub fn flush(&self, limit: Duration) {
+        let (done, wait) = channel();
+        if self.inbound.send(Inbound::Flush(done)).is_ok() {
+            let _ = wait.recv_timeout(limit);
+        }
     }
 
     fn send(&self, message: &Value) -> Result<(), RpcError> {
