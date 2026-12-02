@@ -28,7 +28,8 @@
 
 (define (%monitor-chart label face history top)
   (define points (%monitor-points history))
-  (define shown (if (null? history) (list 0 0 1 0) points))
+  ;; An area and a line need two points; a first reading is one.
+  (define shown (if (< (length history) 2) (list 0 0 1 0) points))
   (canvas (list 'bounds (list 0 0 (- %monitor-history 1) top) 'label label 'rows 5)
           (canvas-axes 'ui-border 0 2)
           (apply canvas-area face 0 shown)
