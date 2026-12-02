@@ -824,7 +824,9 @@ terminal client, and a bad configuration can leave the editor unusable.
 - [ ] Fonts: family, size, weight, style, line height, ligatures and OpenType
       features, fallback fonts (CJK, emoji, symbols), per-face overrides, text
       scaling at runtime, listing installed fonts (all done in the window but a font
-      family and size for each face; a face can have [a weight](docs/site/themes.md#weights),
+      family and size for each face, which waits for the owner: a size other than the
+      editor's breaks the grid of cells that columns, cursors and wrapping count in, and
+      a family needs the wire's `Face` to carry it, which every client reads; a face can have [a weight](docs/site/themes.md#weights),
       bold and italic of its own. Ligatures, features, fallbacks, weight, style, the
       interface font and the cursor after wide characters were checked on 2026-11-29 in
       drawn images of the window on one Mac, where `text-rendering` made no difference;
@@ -918,7 +920,8 @@ terminal client, and a bad configuration can leave the editor unusable.
       windows, and the width and colour of
       dividers](docs/site/gui.md#scrollbars-dividers-and-prompts); not yet: the rest, of
       which the status line's contents are M18's, with tabs, and hiding the status line
-      or the message area, which changes how many lines the server counts)
+      or the message area, which changes how many lines the server counts, and so is
+      left to its own change to the protocol)
 - [x] Application window: title bar, decorations, opacity, background, initial size
       (the title bar is drawn in the theme's colours) (done:
       [settings](docs/site/gui.md#how-the-window-looks) hide the title bar with its
@@ -938,8 +941,10 @@ terminal client, and a bad configuration can leave the editor unusable.
       init file is reported, and `VYNE_NO_INIT` skips it; the window names a font or a
       theme there is none of, and draws with another, as checked on 2026-11-29 in a
       drawn image)
-- [ ] A documented terminal behaviour for each setting (a terminal chooses its own
-      font)
+- [x] A documented terminal behaviour for each setting (a terminal chooses its own
+      font) (done 2026-12-01: [every setting](docs/site/terminal.md#settings) is used,
+      ignored or not drawn there; read from what the terminal client draws, not tried in
+      each terminal)
 - [x] The margin beside the text, with its marks and line numbers, as wide as a setting
       says, and wider where what is set would not fit them (asked for by the owner on
       2026-11-30) (done 2026-11-30: the setting margin-width; seen in a window at 0,
@@ -1106,10 +1111,10 @@ Appearance follows the [design scheme](docs/design/design-scheme.md).
       (asked for by the owner on 2026-12-01) (done 2026-12-01: [declared as the status
       line's are](docs/site/status-line.md#on-the-tab-line-and-the-workspace-bar),
       checked by tests and drawn images; they cannot be clicked, which waits for M20)
-- [ ] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
-      terminal behaviour
-      (started 2026-11-29: the commands and the Emacs keys; terminal behaviour waits for
-      M13)
+- [x] Commands marked interactive, Emacs keybindings (Evil and Helix come with M6), and
+      terminal behaviour (done 2026-12-01: the commands and the Emacs keys earlier; the
+      terminal's lines are [described](docs/site/status-line.md#in-the-terminal) and
+      tested against a server, not seen in a real terminal)
 
 **Done when:** switching workspaces restores layout and buffers in both clients (the
 terminal client from M13); workspaces survive a restart; a slow segment does not delay
@@ -1135,8 +1140,9 @@ and versions vary.
       link one to files by a regular expression over their names, for some of a mode's
       files or whatever their mode (asked for by the owner on 2026-11-29). The same two
       ways of linking serve language servers (M5) and debug adapters (M16) (started:
-      both ways link grammars; not yet: language servers and debug adapters, with
-      their milestones)
+      both ways link grammars and language servers (M5, done 2026-12-01: see
+      [language servers](docs/site/language-servers.md)); not yet: debug adapters,
+      which wait for M16, where the same item is open)
 - [x] Imenu: list the code symbols of the buffer (functions, types, headings and so
       on) as a hierarchy in the command menu (M2), with annotations, grouping by kind,
       preview while moving through entries, and jump on selection; symbol queries per
@@ -1608,11 +1614,11 @@ Magit-like interface ([M9](#m9--git-and-jj)) waits for the packages.
 **Risk:** comparing a large file on every change can delay typing, and running Git in a
 repository nobody trusts can run what its configuration names.
 
-- [ ] Change indicators beside the line numbers for lines added, changed and removed since
+- [x] Change indicators beside the line numbers for lines added, changed and removed since
       the last commit, kept up to date as the buffer is edited, in the GUI and (from M13)
       the terminal, in theme faces (started 2026-11-30: [the marks](docs/site/git.md) in
       the GUI, also seen after a commit made outside the editor; the terminal draws
-      them beside the numbers since 2026-12-01, not seen in a real terminal)
+      them beside the numbers since 2026-12-01, checked since 2026-12-01 by a terminal test against a server and a real repository; not seen in a real terminal)
 - [x] The branch, and whether the file has changes, in the status line (a segment of M18's
       once that exists) (done 2026-11-30: [the `git` segment](docs/site/git.md), with
       counts of lines added, changed and removed)

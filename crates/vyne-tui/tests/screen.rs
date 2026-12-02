@@ -396,3 +396,40 @@ fn a_tree_surface_shows_its_rows_and_follows_the_keys() {
     terminal.leave();
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn a_changed_line_has_a_mark_beside_its_number() {
+    let directory = std::env::temp_dir().join(format!("vyne-marks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    let file = directory.join("a.txt");
+    std::fs::write(&file, "one\ntwo\nthree\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "x"]);
+    std::fs::write(&file, "one\nTWO\nthree\nfour\n").unwrap();
+    let terminal = start(60, 12, Depth::True);
+    terminal.seen("*scratch*");
+    terminal.key("x", true, false);
+    terminal.key("f", true, false);
+    terminal
+        .send
+        .send(Event::Text(file.display().to_string()))
+        .unwrap();
+    terminal.key("enter", false, false);
+    let screen = terminal.seen("three");
+    let screen = if screen.contains('▎') { screen } else { terminal.seen("▎") };
+    let marked = screen.lines().filter(|row| row.contains('▎')).count();
+    assert_eq!(marked, 2, "{screen}");
+    terminal.leave();
+    let _ = std::fs::remove_dir_all(directory);
+}
