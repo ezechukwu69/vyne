@@ -6,10 +6,12 @@
 
 mod client;
 mod frame;
+mod link;
 mod message;
 
 pub use client::{Client, ClientError, Receiver, Sender};
 pub use frame::{FrameError, MAX_FRAME, decode, encode, read_frame, write_frame};
+pub use link::{BoardLink, parse_board_link};
 pub use message::{
     Attach, BELOW, Candidate, Capabilities, ClientFrame, CloseReason, DIVIDE, Element, FINE_SHARE,
     FLOAT, Face, Hello, Highlight, KeyHint, Line, LineChange, MAX_ELEMENT_DEPTH, MAX_VALUE_DEPTH,

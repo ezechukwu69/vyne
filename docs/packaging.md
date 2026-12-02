@@ -14,8 +14,36 @@ open dist/Vyne.app              # or copy it to /Applications
 `Cargo.toml`) and `Contents/Resources/Vyne.icns`, made from `packaging/vyne.png`. The icon
 is a placeholder; `packaging/vyne.svg` is its source.
 
+`Contents/Library/Vyne Board.app` is a stub: a two-line shell script
+(`packaging/board-stub.sh`) that runs `../../../../MacOS/vyne board`, with its own
+`Info.plist` and a copy of the icon. It is signed first, then the whole bundle.
+`Vyne.app`'s `Info.plist` declares the `vyne://` scheme.
+
 Signed ad hoc only, with no Developer ID and no notarisation: on another Mac, right-click
 and Open once. Opened from the Dock, `vyne` runs with no subcommand and so opens the window.
+
+## Launcher entries (M36)
+
+`vyne launchers` registers them for the `vyne` that runs, and the first run of an
+installed Vyne (a `vyne` inside an `X.app` on macOS) does it once, leaving a marker,
+`launchers`, in the state directory so that an entry you remove stays removed.
+
+- macOS: a symlink `/Applications/Vyne Board.app` to the stub, then `lsregister -f` on
+  the bundle. `VYNE_APPLICATIONS_DIR` replaces `/Applications` (the tests use it). A link
+  of ours that points elsewhere is replaced; a real file or folder is left alone and
+  reported. If `/Applications` is not writable, it says so and does nothing else.
+- Linux: `vyne.desktop`, `vyne-board.desktop` and `vyne-url.desktop` (`Exec=vyne %u`,
+  `MimeType=x-scheme-handler/vyne`, hidden) in `~/.local/share/applications`, `Exec`
+  being the running binary. `scripts/install-linux.sh` writes the same three and, for the
+  default `~/.local` prefix, runs `xdg-mime default`.
+- Nothing is written outside the user's own directories.
+
+`vyne vyne://board[/PROJECT[/CARD]]` is how a link arrives where it is an argument (Linux);
+it means `vyne board --project PROJECT`, the card being kept for M39. On macOS the link
+arrives as an event, which the window process (`vyne` or `vyne board`) takes through
+GPUI's `on_open_urls` and asks the running window process for a Board window. Names are
+used as written; `%` and control characters are refused. Not yet seen working in
+Launch Services, and the Settings UI has no button for repair yet.
 
 ## Linux
 

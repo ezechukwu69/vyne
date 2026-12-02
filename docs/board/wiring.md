@@ -46,6 +46,15 @@ version the engine does not speak is refused. One line of JSON per message.
    (starting a server if none runs), declares `open_windows`, opens the Board window, and
    keeps answering `OpenWindow` requests. It leaves with its last window.
 
+## Launcher entries and links (M36)
+
+`vyne launchers` (and a first run) registers `Vyne Board.app` on macOS and the `.desktop`
+files on Linux: [docs/packaging.md](../packaging.md#launcher-entries-m36).
+`vyne_protocol::parse_board_link` reads `vyne://board[/<project>[/<card>]]`; `vyne
+vyne://board/p/c` is `vyne board --project p`, and the card rides in `Asked::Board` until
+M39 opens it. On macOS the window process takes the link as an event (`on_open_urls`) and
+requests a Board window with `request_window`, as `vyne board` does.
+
 ## The server stays
 
 `vyne_server::serve(socket, keep)`: with `keep` the server does not quit when its last

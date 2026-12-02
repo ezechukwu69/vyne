@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vyne Board
+Comment=Agent work board for Vyne
+Exec=vyne board
+Icon=vyne
+Terminal=false
+Categories=Development;
+StartupWMClass=vyne-board

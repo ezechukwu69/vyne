@@ -2405,12 +2405,18 @@ board.
 
 **Bucket B, step 2.** Spec milestone 2. Depends on M33, M34 and M35.
 
-- [ ] macOS: `Vyne Board.app` inside `Vyne.app/Contents/Library/`, whose stub runs
+- [x] macOS: `Vyne Board.app` inside `Vyne.app/Contents/Library/`, whose stub runs
       `../../MacOS/vyne board`, linked into `/Applications` on first run (M)
-- [ ] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S)
-- [ ] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
-- [ ] Settings: repair and re-register the launcher entries (S)
+- [x] The `vyne://board/<project>/<card>` scheme on macOS and Linux (S): parsed and routed
+      through `vyne board --project`; the card is carried and M39 opens it
+- [x] Linux: `vyne-board.desktop` with `Exec=vyne board`, and the scheme handler (S)
+- [ ] Settings: repair and re-register the launcher entries (S). Done as `vyne launchers`
+      (also run once on a first run of an installed Vyne); a button in the Settings UI is not
 - [ ] Windows' Start-menu entry waits for M49
+
+Built on branch `claude/m36-launchers` ([how it works](docs/packaging.md#launcher-entries-m36)).
+Checked: the bundle's structure, `plutil` and `codesign`. Not seen: a link opened from the
+Dock, Launch Services delivering a `vyne://` event, or anything on Linux.
 
 **Done when:** "Vyne Board" opens the board directly from the Dock and from the Linux
 application menu, and a `vyne://` link opens a card.
