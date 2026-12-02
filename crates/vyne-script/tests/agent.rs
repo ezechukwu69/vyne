@@ -283,3 +283,57 @@ fn reload(s: &mut Server, file: &std::path::Path) {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn the_panel_folds_a_step_pauses_after_it_and_keeps_what_is_mentioned() {
+    let Some(program) = fake() else { return };
+    let dir = std::env::temp_dir().join(format!("vyne-agent-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("w.txt");
+    std::fs::write(&file, "a\nb\nc\nd\ne\n").unwrap();
+    let mut s = Server::new();
+    start(&mut s, &program, &dir, &file);
+    // A mention is kept in the panel's state, and a click on its chip takes it away.
+    s.command(
+        "t-mention",
+        "C-c 3",
+        r#"(%agent-add-mention! cx (list "file" "w.txt" "w.txt"))"#,
+    );
+    s.run("C-c 3");
+    s.eval(r#"(unless (= 1 (length (hash-ref (ui-state "*agent*") 'mentions))) (error "no mention"))"#)
+        .unwrap();
+    s.command(
+        "t-unmention",
+        "C-c 4",
+        r#"(ui-set-state! cx "*agent*" (%agent-act cx (ui-state "*agent*") "unmention:0"))"#,
+    );
+    s.run("C-c 4");
+    s.eval(r#"(unless (null? (hash-ref (ui-state "*agent*") 'mentions)) (error "still mentioned"))"#)
+        .unwrap();
+    // `f` folds every step, again unfolds; the pause asks for a plan first.
+    s.run("f");
+    s.eval(r#"(%agent-toggle-pause (ui-state "*agent*"))"#).unwrap();
+    s.eval(r#"(unless (equal? (%agent-toggle (list "a") "a") (list)) (error "toggle"))"#).unwrap();
+    s.eval(r#"(unless (equal? (%agent-without (list 1 2 3) 1) (list 1 3)) (error "without"))"#).unwrap();
+    s.eval("(acp-stop! sid)").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define tab (agent-terminal-launch! "Launch test" "claude" (list "--x") "/tmp"))
+           (define mine (filter (lambda (r) (equal? (car r) tab)) (agent-terminal-take!)))
+           (unless (and (= 1 (length mine))
+                        (equal? (list-tail (car mine) 2)
+                                (list "env" (string-append "VYNE_BOARD_TERMINAL=" tab) "claude" "--x")))
+             (error "not queued as an env command" mine))
+           (unless (member (list tab "running") (agent-terminals)) (error "not known"))
+           (agent-terminal-ended! tab #f)
+           (unless (member (list tab "exited") (agent-terminals)) (error "not ended"))"#,
+    )
+    .unwrap();
+    // A relative folder is refused.
+    assert!(s.eval(r#"(agent-terminal-launch! "x" "claude" (list) "rel")"#).is_err());
+}

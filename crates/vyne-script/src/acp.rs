@@ -420,6 +420,16 @@ pub(crate) fn acp_prompt(
     agent(id)?.prompt(&text, &files)
 }
 
+/// The text of a file to mention to the agent, if it is text of at most 200,000 bytes.
+pub(crate) fn acp_read_file(path: String) -> Result<String, String> {
+    const LIMIT: u64 = 200_000;
+    let size = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len();
+    if size > LIMIT {
+        return Err(format!("{path} is {size} bytes: mention at most {LIMIT}"));
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
+}
+
 pub(crate) fn acp_cancel(id: isize) -> Result<(), String> {
     agent(id)?.cancel();
     Ok(())

@@ -667,6 +667,9 @@ helpers! {
     crate::acp::acp_overlay => "acp-overlay!", "agents", "session buffers",
         "Give the agent the unsaved text of open files to read in place of the disk: a list of lists of a whole path and the text.",
         "(acp-overlay! 1 (list (list \"/home/ada/work/a.rs\" \"fn main() {}\")))";
+    crate::acp::acp_read_file => "acp-read-file", "agents", "path",
+        "Return the text of the file at the whole path, to mention it to an agent: an error if it is not text or is over 200,000 bytes.",
+        "(acp-read-file \"/home/ada/work/a.rs\")";
     crate::acp::acp_take_writes => "acp-take-writes!", "agents", "session",
         "Return the edits the user accepted that are not in place yet, as rows of the write's number, the whole path and the whole new text, and forget them.",
         "(acp-take-writes! 1)";

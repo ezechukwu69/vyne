@@ -382,3 +382,31 @@ fn a_lost_engine_shows_why_and_the_board_comes_back_with_it() {
     s.apply(Reply::Polled(Ok(Polled::default())));
     assert!(s.error.is_none());
 }
+
+#[test]
+fn the_needs_you_panel_shows_only_the_cards_that_need_the_user() {
+    let mut s = state();
+    s.show(Section::Workflow, true);
+    let cards: usize = s.layout().iter().flatten().map(Vec::len).sum();
+    assert_eq!(cards, 1, "only card 2 needs the user");
+    assert_eq!(s.focus, Some(CardId(2)));
+    s.show(Section::Workflow, false);
+    let all: usize = s.layout().iter().flatten().map(Vec::len).sum();
+    assert_eq!(all, 3);
+    s.show(Section::Knowledge, false);
+    assert_eq!(s.screen, Section::Knowledge);
+}
+
+#[test]
+fn t_jumps_to_the_terminal_of_a_session_started_in_one_and_says_no_otherwise() {
+    let mut s = state();
+    press(&mut s, "2");
+    s.take_jobs();
+    press(&mut s, "t");
+    assert!(s.message.contains("not started in a Vyne terminal"), "{}", s.message);
+    assert!(s.take_jobs().is_empty());
+    s.snapshot.sessions[0].origin = Origin::VyneTerminal;
+    s.snapshot.sessions[0].tab = Some("*Claude*".into());
+    press(&mut s, "t");
+    assert!(matches!(s.take_jobs().as_slice(), [Job::Jump(x)] if x.tab.as_deref() == Some("*Claude*")));
+}
