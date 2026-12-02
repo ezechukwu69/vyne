@@ -9,6 +9,10 @@ colour is introduced. Decisions made here are marked **(chosen)** and can be cha
 A rendered mockup of the screens, in Vyne Night and Vyne Day:
 [board-mockup.html](board-mockup.html).
 
+Sections 1 to 7 cover the Workflow screen, the detail panel, Needs You, Import review, the
+start screen and the tray. The Agents, Deliverables, Rules, Knowledge, Projects and
+Settings screens are designed with their milestones (M37 to M47), from the same parts.
+
 The spec is [docs/board/CLAUDE.md](../board/CLAUDE.md). It rules out any chat surface:
 the only text the user writes to an agent is an answer to its question, or a plan edit.
 

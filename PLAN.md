@@ -290,7 +290,7 @@ its first leftover is built.
 | M36 | Board 2: launcher entries | M | M33, M34, M35 | B | 2 |
 | M37 | Board 3: engine and `vyne mcp` | XL | M33, M19 | B | 2 |
 | M38 | Board 4: Claude Code integration | M | M37 | B | 2 |
-| M39 | Board 5: Board UI | L | M37, M38 | B | 2 |
+| M39 | Board 5: Board UI | L | M36, M37, M38 | B | 2 |
 | M40 | Board 5b: initial sync import | L | M37, M39 | B | 2 |
 | M41 | ACP agent add-on | L | M7, M22 | A and B (new) | 3 |
 | M42 | Board 6: orchestrator on VyneAcp | L | M40, M41 | B | 4 |
@@ -347,10 +347,10 @@ Vyne's M1 to M12.
 Each status below was checked against the commit that landed it, not only against its
 tick here. Shas are on `main`.
 
-**Done milestones** (no open items; checked by diff): M0 (95c5752), M1 (648d0b9,
-28c451c), M2 (5b028fe, 7739264), M3 (7739264), M19 (d2bfc55, 878d94c), M18 (9bc0f78,
+**Done milestones** (no open items; each landing commit's files checked): M0 (95c5752), M1 (99678ef,
+af5aab9, 648d0b9), M2 (5b028fe, 7739264), M3 (7739264), M19 (d2bfc55, 878d94c), M18 (9bc0f78,
 05c543d), M5 (d2bfc55, fc79498), M7 (fc79498), M27 (8ca30d2, d02c614), M8 (a1696c1), M13
-(3af5089), M17 (833a4f0, 2a8c946).
+(773dad3), M17 (833a4f0, 2a8c946).
 
 **Found while checking:**
 - M4's open item (grammars linked to modes) says debug adapters wait for M16. 2ba108e
@@ -374,9 +374,9 @@ left behind).
 
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
-| Query-replace, `M-%` and `C-M-%` (no item here yet; it gets one in its own change) | A | S | M2 | `vyne-core` `lib.rs`, `vim.rs`; `vyne-script` `directories.rs`, `dired.scm`, `documentation.rs`, `runtime.rs`, new `replace.scm`, `tests/query_replace.rs` | Uncommitted in worktree `query-replace`; its session is working |
-| M28 slice: the link element, `Popup::surface`, clicks on the tab line and workspace bar | C, finished first because it is half-done | S | M20 | `vyne-protocol` `message.rs`, `vyne-gui` `panels.rs`, `vyne-client`, `vyne-core` `ui.rs`, `vyne-server` `surfaces.rs`, `view.rs`, `vyne-tui` `draw.rs`, `mouse.rs`, `ui.scm`, `api/1.txt`, PLAN.md | Uncommitted in worktree `m12-images-3c1f84`; its session is working |
-| M12 opening any address: the `browse-url` package, `C-c B` | C, built; only committing is left | S | M12 links (965d9f9, a56a152) | `vyne-script` `browser.scm`, `packages.rs`, `prelude.scm`, `tests/ui.rs`, new `packages/browse-url/`, PLAN.md | Built but uncommitted in worktree `interesting-lovelace-f7e2e5`; its session is idle. Commit and merge |
+| Query-replace, `M-%` and `C-M-%` (no item here yet; it gets one in its own change) | A | S | M2 | `vyne-core` `lib.rs`, `vim.rs`; `vyne-script` `directories.rs`, `dired.scm`, `documentation.rs`, `runtime.rs`, new `replace.scm`, `tests/query_replace.rs` | Uncommitted in worktree `query-replace`; its session is running (2026-12-02 10:18) |
+| M28 slice: the link element, `Popup::surface`, clicks on the tab line and workspace bar | C, finished first because it is half-done | S | M20 | `vyne-protocol` `message.rs`, `vyne-gui` `panels.rs`, `vyne-client`, `vyne-core` `ui.rs`, `vyne-server` `surfaces.rs`, `view.rs`, `vyne-tui` `draw.rs`, `mouse.rs`, `ui.scm`, `api/1.txt`, PLAN.md | Uncommitted in worktree `m12-images-3c1f84`; its session is idle |
+| M12 opening any address: the `browse-url` package, `C-c B` | C, built; only committing is left | S | M12 links (965d9f9, a56a152) | `vyne-script` `browser.scm`, `packages.rs`, `prelude.scm`, `tests/ui.rs`, new `packages/browse-url/`, PLAN.md | Committed as 8ce495b on `claude/intelligent-albattani-f3bdeb`, not merged. Merge |
 
 **Step 2: Board 1 to 5b, with the B tasks they need**, in this order: M32, M33, M34 and
 M35 (side by side once M33's protocol is in), M36, M37, M38, M39, M40. Their sections below
@@ -433,6 +433,9 @@ M48, then M49 (Windows, if the owner wants it now).
   merged.
 - **M39 (Board UI docked in the main window) against M28's slice:** both touch
   `vyne-gui/src/app/panels.rs`. M39 comes well after, so there is no overlap in time.
+- **The session "Design: ACP agent and terminal agent boards"** (running in the main
+  checkout, 2026-12-02) covers ground of M41 and of [the board's design](docs/design/board.md).
+  Reconcile the two designs before M39 or M41 starts.
 - **`Cargo.toml` and `Cargo.lock`:** every board milestone adds crates. Run board
   milestones one at a time, with one branch each, as usual.
 
@@ -2316,7 +2319,8 @@ stays where it is, as paths of about 100 bytes are refused.
 - [ ] Subcommands `board`, `mcp`, `hook`, `engine --background`, `relay --remote` and
       `integrations` parse, and say "not yet" until their milestone (S)
 - [ ] Crates `board-core` (types, no IO, no GPUI), `board-ipc` and `board-ui`, behind a
-      `board` cargo feature that is on by default (M)
+      `board` cargo feature that is on by default; `board-ui` takes GPUI from the
+      workspace's lock, never a pin of its own (M)
 - [ ] The engine is hosted in the server process; `board-ipc` socket and handshake (M)
 - [ ] `vyne board [--project ID]` asks the running window process for a Board window,
       starting one if none runs, then exits (M)
@@ -2391,6 +2395,8 @@ application menu, and a `vyne://` link opens a card.
       `vyne engine --background` when no engine runs (M)
 - [ ] Background mode and a tray or menu-bar icon with sessions, Needs You, Open Board,
       Pause sync and Quit (M; new dependency)
+- [ ] The Projects screen: connect, edit and remove a project, through `ProjectRegistry` (S)
+- [ ] Settings: keep syncing in background and start at login (S)
 - [ ] An end-to-end test with a fake agent (S)
 
 **Done when:** a fake agent connected through `vyne mcp` claims a card with every Vyne
@@ -2407,18 +2413,21 @@ window closed, and the tray shows its session.
       install, uninstall, status and a diff before writing, with the absolute `vyne`
       path (M)
 - [ ] Fixture test of install, reinstall and uninstall that round-trips (S)
+- [ ] The Agents screen: detected tools and live sessions by origin, Connect and Disconnect
+      with the diff shown first; `vyne integrations` does the same headless (M)
 
 **Done when:** Claude Code started in any terminal reports its session and steps to the
 board.
 
 ### M39 — Board 5: Board UI
 
-**Bucket B, step 2.** Spec milestone 5. Depends on M37 and M38.
+**Bucket B, step 2.** Spec milestone 5. Depends on M36 (deep links), M37 and M38.
 
 The screens are designed in [docs/design/board.md](docs/design/board.md) (with a
 [mockup](docs/design/board-mockup.html)), for the owner to see before building.
 
 - [ ] Plan, Build and Test swimlanes with live cards (L)
+- [ ] The Deliverables screen: create and edit deliverables and their acceptance criteria (M)
 - [ ] The detail panel: steps, answer box, and retry, reassign and cancel (M)
 - [ ] Needs You, and desktop notifications with deep links (M; new dependency)
 - [ ] The board, Needs You and Knowledge panels docked in Vyne's main window (M)
@@ -2437,6 +2446,7 @@ the user as a notification that opens the card.
 - [ ] The Import review screen: accept, edit, merge, split, reject, accept in bulk above
       a threshold (M)
 - [ ] Read-only by default; write-back is opt-in and only as a commit in a worktree (S)
+- [ ] Import settings in the UI: sources, depth of history, the threshold and auto-accept (S)
 - [ ] Fixture repositories in `tests/fixtures/import/` (S)
 
 **Done when:** connecting Vyne's own repository proposes PLAN.md's open items, the
@@ -2469,6 +2479,7 @@ external agent open.
 - [ ] Capability catalogue (M)
 - [ ] Grouping and classifying import candidates (M)
 - [ ] Every output validated in `board-sync` against a schema (S)
+- [ ] Orchestrator settings in the UI: backend, model, thresholds and budget (S)
 
 ### M43 — Board 7: routing rules
 
@@ -2502,7 +2513,8 @@ external agent open.
 - [ ] `TerminalLauncher` implemented over M22, Vyne terminals pre-configured, and "Jump to
       terminal" (M)
 - [ ] The MCP endpoint over HTTP on `127.0.0.1` with a token, off until a client needs it
-      (M; section 1.1 allows no network listener, so the owner decides)
+      (M; section 1.1 allows no network listener, so the owner decides); its port and
+      token rotation in Settings (S)
 
 ### M47 — Board 11: remotes
 
@@ -2510,6 +2522,7 @@ external agent open.
 
 - [ ] `board-exec`: the system's OpenSSH, upload of a matching `vyne` build, `vyne relay
       --remote`, tunnels, artifact sync (L) (M23 can reuse its connections later)
+- [ ] The Remotes settings: host, port, user, authentication and jump host (S)
 
 ### M48 — Board 12: polish
 
