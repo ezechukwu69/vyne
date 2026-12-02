@@ -88,6 +88,17 @@ impl Editor {
                 ProjectAction::End { id } => {
                     self.projects.remove(&id);
                 }
+                ProjectAction::Lines { id, edits, then } => {
+                    match self.projects.get_mut(&id) {
+                        Some(run) => run.plan = Some(edits),
+                        None => {
+                            let text = "There is no such search".to_owned();
+                            effects.push(Effect::Message { session, text });
+                            continue;
+                        }
+                    }
+                    self.apply_replace(session, id, then, effects);
+                }
             }
         }
     }
@@ -283,7 +294,10 @@ impl Editor {
         effects: &mut Vec<Effect>,
     ) -> Option<Result<Loaded, String>> {
         let all = self.applying.iter();
-        let Some(which) = all.into_iter().position(|one| one.unread.contains_key(&request)) else {
+        let Some(which) = all
+            .into_iter()
+            .position(|one| one.unread.contains_key(&request))
+        else {
             return Some(result);
         };
         let path = self.applying[which].unread.remove(&request)?;
@@ -324,7 +338,10 @@ impl Editor {
     /// Gives up on the file a replacement waits for, which is a directory.
     pub(super) fn replacement_found_directory(&mut self, request: RequestId, path: &Path) -> bool {
         let all = self.applying.iter();
-        let Some(which) = all.into_iter().position(|one| one.unread.contains_key(&request)) else {
+        let Some(which) = all
+            .into_iter()
+            .position(|one| one.unread.contains_key(&request))
+        else {
             return false;
         };
         self.applying[which].unread.remove(&request);
@@ -395,7 +412,11 @@ impl Editor {
                     .flatten();
                 // What is compared is what the buffer holds, unsaved changes included.
                 if now.as_deref() != Some(edit.expected.as_str()) {
-                    skip(&mut skipped, std::slice::from_ref(edit), "it has changed since the search");
+                    skip(
+                        &mut skipped,
+                        std::slice::from_ref(edit),
+                        "it has changed since the search",
+                    );
                     continue;
                 }
                 let start = text.line_range(edit.line).start;
@@ -487,7 +508,9 @@ impl Editor {
                 match in_the_way {
                     Some(buffer) => {
                         let name = &self.buffers[buffer].name;
-                        failure(format!("{name} was changed after the replacement; undo that first"))
+                        failure(format!(
+                            "{name} was changed after the replacement; undo that first"
+                        ))
                     }
                     None => {
                         for &buffer in &open {

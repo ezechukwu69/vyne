@@ -48,6 +48,8 @@ pub struct ProjectQuery {
     pub exclude: Vec<String>,
     /// Whether matches are given the lines that open what holds them.
     pub context: bool,
+    /// How many lines either side of a match are given with its context.
+    pub around: usize,
 }
 
 impl ProjectQuery {
@@ -188,7 +190,10 @@ impl ProjectJob {
             error,
         };
         let patterns = |lines: &[String]| -> Vec<Pattern> {
-            lines.iter().filter_map(|line| Pattern::read(line)).collect()
+            lines
+                .iter()
+                .filter_map(|line| Pattern::read(line))
+                .collect()
         };
         let include = patterns(&self.query.include);
         let exclude = patterns(&self.query.exclude);
@@ -281,17 +286,27 @@ impl ProjectJob {
                 let read = |from: usize| &bytes[from.min(bytes.len())..];
                 Tree::parse(language, read, None, || self.cancelled())
             });
-        let Some(tree) = tree else {
-            return found.into_iter().map(|(_, hit)| hit).collect();
-        };
         let mut hits = Vec::with_capacity(found.len());
         for (column, mut hit) in found {
-            let rows = tree.opening_rows(starts[hit.line] + column, hit.line);
-            let skip = rows.len().saturating_sub(CONTEXT);
-            let shown = rows[skip..].iter();
-            hit.context = shown
-                .filter_map(|&row| Some((row, kept(lines.get(row)?, &(0..0)).0)))
-                .collect();
+            if let Some(tree) = &tree {
+                let rows = tree.opening_rows(starts[hit.line] + column, hit.line);
+                let skip = rows.len().saturating_sub(CONTEXT);
+                let shown = rows[skip..].iter();
+                hit.context = shown
+                    .filter_map(|&row| Some((row, kept(lines.get(row)?, &(0..0)).0)))
+                    .collect();
+            }
+            if self.query.around > 0 {
+                let first = hit.line.saturating_sub(self.query.around);
+                // The empty piece after a last line break is not a line.
+                let end = lines.len() - usize::from(text.ends_with('\n') && lines.len() > 1);
+                let last = (hit.line + self.query.around).min(end - 1);
+                for row in (first..=last).filter(|&row| row != hit.line) {
+                    hit.context.push((row, kept(lines[row], &(0..0)).0));
+                }
+                hit.context.sort_by_key(|(row, _)| *row);
+                hit.context.dedup_by_key(|(row, _)| *row);
+            }
             hits.push(hit);
         }
         hits
@@ -332,6 +347,53 @@ pub enum ProjectAction {
     Undo { id: u64, then: String },
     /// Stop the search, if it is running, and forget it.
     End { id: u64 },
+    /// Make these changes to lines as a plan, and then as `Apply` does: lines of a
+    /// results buffer that were edited by hand.
+    Lines {
+        id: u64,
+        edits: Vec<LineEdit>,
+        then: String,
+    },
+}
+
+/// Matches found at once for a prompt that shows them as the text changes: at most
+/// `limit`, and what is found in `within`. Open buffers' unsaved text is not searched,
+/// and no context is given. `Err` is a pattern that cannot be read.
+pub fn grep(
+    root: &Path,
+    query: ProjectQuery,
+    limit: usize,
+    within: Duration,
+) -> Result<Vec<Hit>, String> {
+    let matcher = query.matcher()?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let job = ProjectJob {
+        id: 0,
+        root: root.to_owned(),
+        query,
+        matcher,
+        unsaved: BTreeMap::new(),
+        grammars: Grammars::default(),
+        cancel: cancel.clone(),
+    };
+    let (start, mut found) = (Instant::now(), Vec::new());
+    let mut failed = None;
+    job.run(|report| match report {
+        ProjectReport::Hits(more) => {
+            found.extend(more);
+            if found.len() >= limit || start.elapsed() >= within {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        ProjectReport::Done { error, .. } => failed = error,
+    });
+    match failed {
+        Some(why) => Err(why),
+        None => {
+            found.truncate(limit);
+            Ok(found)
+        }
+    }
 }
 
 /// A line to be given other text, if it still has what it had when it was read.
@@ -410,6 +472,7 @@ mod tests {
             include: Vec::new(),
             exclude: Vec::new(),
             context: false,
+            around: 0,
         }
     }
 
@@ -438,7 +501,8 @@ mod tests {
             fs::create_dir_all(root.join(directory)).unwrap();
         }
         fs::write(root.join(".gitignore"), "target/\n").unwrap();
-        let a = "struct A;\nimpl A {\n    fn one() {\n        needle(1);\n    }\n}\nNeedle needle\n";
+        let a =
+            "struct A;\nimpl A {\n    fn one() {\n        needle(1);\n    }\n}\nNeedle needle\n";
         fs::write(root.join("src/a.rs"), a).unwrap();
         fs::write(root.join("src/b.txt"), "no match\nneedle here\n").unwrap();
         fs::write(root.join("target/c.rs"), "needle ignored\n").unwrap();
@@ -545,13 +609,19 @@ mod tests {
         // Literal text takes the template as it is, `$` included.
         let literal = job(&root, query("needle"));
         let (hits, _) = collect(&literal);
-        let on_b: Vec<&Hit> = hits.iter().filter(|hit| hit.relative == "src/b.txt").collect();
+        let on_b: Vec<&Hit> = hits
+            .iter()
+            .filter(|hit| hit.relative == "src/b.txt")
+            .collect();
         let edits = plan_replacement(&on_b, &literal.matcher, "$1");
         assert_eq!(edits[0].new, "$1 here");
         // Every match on a line is replaced, in a line as it was.
         let twice = self::job(&root, query("e"));
         let (hits, _) = collect(&twice);
-        let first: Vec<&Hit> = hits.iter().filter(|hit| hit.text == "needle here").collect();
+        let first: Vec<&Hit> = hits
+            .iter()
+            .filter(|hit| hit.text == "needle here")
+            .collect();
         let edits = plan_replacement(&first, &twice.matcher, "E");
         assert_eq!(edits[0].new, "nEEdlE hErE");
         fs::remove_dir_all(root).unwrap();

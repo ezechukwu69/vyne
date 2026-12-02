@@ -12,6 +12,7 @@ mod change;
 mod command;
 mod commands;
 mod compare;
+pub mod decorate;
 pub mod diff;
 mod editor;
 mod editorconfig;
@@ -20,8 +21,8 @@ mod fontlock;
 mod format;
 mod git;
 mod hints;
-mod ignore;
 mod history;
+mod ignore;
 mod isearch;
 mod key;
 mod keymap;
@@ -38,7 +39,6 @@ mod script;
 mod search;
 mod selection;
 mod snippet;
-pub mod decorate;
 mod status;
 mod style;
 mod syntax;
@@ -48,10 +48,6 @@ mod vim;
 mod wrap;
 
 pub use ansi::{Ansi, Printed};
-pub use project_search::{
-    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery, ProjectReport, plan_replacement,
-};
-pub use ignore::{Listing, Pattern, patterns, walk};
 pub use argument::{ARGUMENT_KEYS, Argument};
 pub use bookmark::{line_found, text_around};
 pub use buffer::{
@@ -90,6 +86,7 @@ pub use git::{
 };
 pub use hints::{HINT_SETTING, Hint};
 pub use history::Author;
+pub use ignore::{Listing, Pattern, patterns, walk};
 pub use key::{Key, KeyCode, KeyParseError};
 pub use keymap::{BindError, Keymap, Lookup};
 pub use kill::{Join, KILL_BYTES, KILLS, Kill, KillRing};
@@ -105,6 +102,10 @@ pub use modes::{
     DIRECTORY_CHANGED_HOOK, DueHook, FILE_OPENED_HOOK, FILE_SAVED_HOOK, HOOKS, IDLE_HOOK,
     INPUT_MODES, Mode, ModeChange, ModeKind, Modes, SESSION_STARTED_HOOK, TEXT_CHANGED_HOOK,
     exit_hook, mode_hook,
+};
+pub use project_search::{
+    Grammars, HITS, Hit, LINE_BYTES, LineEdit, ProjectAction, ProjectJob, ProjectQuery,
+    ProjectReport, grep, plan_replacement,
 };
 pub use prompt::{
     CANDIDATES, Candidate, Candidates, Choice, HISTORY_ORDER_SETTING, MATCHING_SETTING, MINIBUFFER,

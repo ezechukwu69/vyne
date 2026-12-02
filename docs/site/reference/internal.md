@@ -3021,6 +3021,20 @@ Example:
 (lambda () (%project-file-opened cx))
 ```
 
+## `%project-grep`
+
+```scheme
+(%project-grep root text options limit)
+```
+
+Search the files of the project at a root for a text at once, as project-search! does, for up to limit matches or what is found in 400 milliseconds, and return them as lists of strings: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, and the line. Open buffers are not searched. For a prompt's source, which has no command to ask beside.
+
+Example:
+
+```scheme
+(lambda () (%project-grep "/home/ada/work" "TODO" (list) 50))
+```
+
 ## `%project-kill`
 
 ```scheme

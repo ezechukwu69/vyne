@@ -19,6 +19,7 @@
 - [The status line](status-line.md)
 - [Killing and saving buffers](buffers.md)
 - [Searching](search.md)
+- [Searching a project](project-search.md)
 - [Killing and yanking](killing.md)
 - [Projects](projects.md)
 - [Bookmarks](bookmarks.md)
