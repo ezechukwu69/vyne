@@ -88,6 +88,12 @@ const NOT_FOUND: i64 = -32601;
 /// Runs a language server's process.
 pub trait Spawn: Send + Sync {
     fn spawn(&self, command: &[String], directory: &Path) -> io::Result<Process>;
+
+    /// As `spawn`, in a process group of its own that is ended with it, for a program
+    /// such as a debug adapter that starts others.
+    fn spawn_group(&self, command: &[String], directory: &Path) -> io::Result<Process> {
+        self.spawn(command, directory)
+    }
 }
 
 /// A server that is running.
@@ -105,6 +111,39 @@ pub struct Process {
 pub struct LocalSpawn;
 
 impl Spawn for LocalSpawn {
+    fn spawn_group(&self, command: &[String], directory: &Path) -> io::Result<Process> {
+        use std::os::unix::process::CommandExt;
+        let none = || io::Error::other("it has no command");
+        let (program, arguments) = command.split_first().ok_or_else(none)?;
+        let mut child = Command::new(program)
+            .args(arguments)
+            .current_dir(directory)
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // shortcut: what an adapter writes to its standard error is lost, as a
+            // language server's is; keep it in a log when one is needed.
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take().ok_or_else(none)?;
+        let output = child.stdout.take().ok_or_else(none)?;
+        let group = rustix::process::Pid::from_child(&child);
+        Ok(Process {
+            input: Box::new(input),
+            output: Box::new(output),
+            end: Box::new(move |patience| {
+                let until = Instant::now() + patience;
+                while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                // What it started goes with it.
+                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+                let _ = child.kill();
+                let _ = child.wait();
+            }),
+        })
+    }
+
     fn spawn(&self, command: &[String], directory: &Path) -> io::Result<Process> {
         let none = || io::Error::other("it has no command");
         let (program, arguments) = command.split_first().ok_or_else(none)?;
@@ -999,7 +1038,7 @@ fn connect(
 }
 
 /// The next message, or none at the end.
-fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
+pub(crate) fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut length = None;
     loop {
         let mut line = String::new();

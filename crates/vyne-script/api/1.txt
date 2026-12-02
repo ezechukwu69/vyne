@@ -45,6 +45,32 @@ command context-menu-run
 command contract-selection
 command css-mode
 command dart-mode
+command debug--scopes
+command debug--stack
+command debug--variables
+command debug--watch
+command debug-add-watch
+command debug-conditional-breakpoint
+command debug-connect
+command debug-continue
+command debug-evaluate
+command debug-exception-breakpoints
+command debug-expand-variable
+command debug-focus-session
+command debug-go-to-breakpoint
+command debug-go-to-frame
+command debug-log-point
+command debug-next
+command debug-output
+command debug-panel
+command debug-pause
+command debug-restart
+command debug-start
+command debug-step-in
+command debug-step-out
+command debug-stop
+command debug-switch-session
+command debug-toggle-breakpoint
 command delete-backward-char
 command delete-char
 command delete-other-windows
@@ -328,6 +354,8 @@ command find-file-other-window
 command find-references
 command find-subtypes
 command find-supertypes
+command flutter-hot-reload
+command flutter-hot-restart
 command fold-all
 command follow-document-link
 command forget-history
@@ -692,6 +720,17 @@ function (copy! cx pieces)
 function (count-prompt-matches! cx forward)
 function (current-project cx)
 function (current-window cx)
+function (debug-adapters)
+function (debug-breakpoints cx)
+function (debug-exception-filters cx project)
+function (debug-focus! cx id)
+function (debug-focused cx project)
+function (debug-request! cx id command arguments then)
+function (debug-sessions cx)
+function (debug-set-breakpoints! cx path breakpoints)
+function (debug-set-exception-filters! cx project filters)
+function (debug-start! cx name adapter request arguments)
+function (debug-stop! cx id)
 function (decorate-line! cx buffer key line kind text face . command)
 function (decorate-range! cx buffer key start end face)
 function (default-directory cx)
@@ -699,6 +738,8 @@ function (define-command name category description example procedure)
 function (define-completion-source! name procedure)
 function (define-component name render . more)
 function (define-context-entry! where title command)
+function (define-debug-adapter! name command modes . options)
+function (define-debug-configuration! project name adapter request arguments)
 function (define-documented (name . arguments) category description example body ...)
 function (define-error-pattern! name pattern)
 function (define-face name . attributes)
@@ -743,6 +784,7 @@ function (evil-local-leader-bind mode keys command)
 function (feed-keys! cx keys)
 function (file-mode! pattern mode)
 function (find-bookmark name . list)
+function (flutter-reload-on-save! on)
 function (folds cx)
 function (font-lock! name where pattern face . group)
 function (forget-project! root)
@@ -1014,6 +1056,7 @@ hook buffer-switched-hook
 hook completion-exit-hook
 hook completion-hook
 hook cursor-moved-hook
+hook debug-event-hook
 hook directory-changed-hook
 hook file-opened-hook
 hook file-saved-hook

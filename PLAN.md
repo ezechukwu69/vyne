@@ -2252,32 +2252,50 @@ a network; a slow or unreachable forge never delays typing.
 **Risk:** adapters differ in behaviour, the interface is large, breakpoints must
 follow edits, and launching a program runs code.
 
-- [ ] Debug Adapter Protocol client with adapter supervision
-- [ ] Default adapter configs for common languages, extendable in Scheme, and
-      per-project launch configurations
-- [ ] Adapters connected to major modes, with the optional link by a file name regular
-      expression that grammars have (M4) (asked for by the owner on 2026-11-29)
+- [x] Debug Adapter Protocol client with adapter supervision (done 2026-12-01: Rust frames,
+      numbers and matches requests, starts adapters in a process group of their own and
+      ends the group with them, and ends one that stops reading; none is restarted by
+      itself)
+- [x] Default adapter configs for common languages, extendable in Scheme, and
+      per-project launch configurations (done 2026-12-01: lldb, debugpy, Dart and Flutter
+      declared; `.vyne-launch.json` and `.vscode/launch.json` read,
+      [Debugging](docs/site/debugging.md#starting))
+- [x] Adapters connected to major modes, with the optional link by a file name regular
+      expression that grammars have (M4) (asked for by the owner on 2026-11-29) (done
+      2026-12-01: [Debugging](docs/site/debugging.md))
 - [ ] Launch, attach, restart and stop, optionally building first through
-      compilation mode
-- [ ] Line, conditional, log and exception breakpoints that follow edits and are
-      saved with the project
-- [ ] Continue, pause, step over, into and out
-- [ ] Threads, call stack, variables, watches, debug console and program output
-- [ ] Debug sessions live in the server and survive a client reconnecting
-- [ ] Emacs keybindings (Evil and Helix come with M6), and defined terminal behaviour
-- [ ] Several adapters at once in one project, such as a Flutter app and its Dart or Rust
+      compilation mode (launch, attach, restart and stop done 2026-12-01; building first
+      is still by hand)
+- [x] Line, conditional, log and exception breakpoints that follow edits and are
+      saved with the project (done 2026-12-01: kept in Vyne's state by file, sent again
+      on save)
+- [x] Continue, pause, step over, into and out (done 2026-12-01:
+      [Debugging](docs/site/debugging.md))
+- [ ] Threads, call stack, variables, watches, debug console and program output (call
+      stack, variables, watches, evaluating and output done 2026-12-01 in the
+      [panel](docs/site/debugging.md#stepping-and-breakpoints); a list of threads to
+      choose from and a console buffer to type into remain)
+- [x] Debug sessions live in the server and survive a client reconnecting (done
+      2026-12-01: kept in the core by project; events go to another session once their
+      own has left)
+- [x] Emacs keybindings (Evil and Helix come with M6), and defined terminal behaviour
+      (done 2026-12-01: under `C-c d`, as Vyne has no function keys yet; the panel is M20's,
+      drawn in cells in a terminal)
+- [x] Several adapters at once in one project, such as a Flutter app and its Dart or Rust
       backend, each with its own threads, stack, breakpoint state and output; the user
       switches the focused session, and commands act on it unless told which (asked for
-      by the owner on 2026-12-01)
-- [ ] Launch and attach configurations kept per project, and running sessions belonging
+      by the owner on 2026-12-01) (done 2026-12-01: [Debugging](docs/site/debugging.md))
+- [x] Launch and attach configurations kept per project, and running sessions belonging
       to a project, so that two projects each run their own adapters (asked for by the
-      owner on 2026-12-01)
-- [ ] Scheme hooks send any request to a running adapter, custom ones included, and get
+      owner on 2026-12-01) (done 2026-12-01: [Debugging](docs/site/debugging.md))
+- [x] Scheme hooks send any request to a running adapter, custom ones included, and get
       the answer later, whether the adapter was launched or reached over TCP; shipped
       and documented example: Flutter hot reload on saving a Dart file (asked for by the
-      owner on 2026-12-01)
-- [ ] New debug adapters registered from Scheme, with a guide to doing so (asked for by
-      the owner on 2026-12-01)
+      owner on 2026-12-01) (done 2026-12-01:
+      [Flutter: hot reload on save](docs/site/debugging.md#flutter-hot-reload-on-save))
+- [x] New debug adapters registered from Scheme, with a guide to doing so (asked for by
+      the owner on 2026-12-01) (done 2026-12-01:
+      [Your own adapters](docs/site/debugging.md#your-own-adapters))
 - [x] Guides to adding a language: its major mode, its tree-sitter grammar and its
       language server (asked for by the owner on 2026-12-01) (done 2026-12-01:
       [Adding a language](docs/site/adding-a-language.md))

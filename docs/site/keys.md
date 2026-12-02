@@ -563,6 +563,33 @@ See [Git](git.md).
 | `compile-goto-error` | `RET` | Go to the place named on this line of a compilation's output, or on the first line after it that names one, in another window. |
 | `compilation-mode` |  | Show this buffer as the output of a command, with its errors to go to. |
 
+## Debugging
+
+[Debugging](debugging.md) runs debug adapters, several at once.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `debug-start` | `C-c d d` | Choose a launch or attach configuration of this project and start debugging with it. |
+| `debug-connect` | `C-c d c` | Attach to a debug adapter already listening on a host and port. |
+| `debug-restart` | `C-c d R` | Stop the debug session in focus and start the configuration this project ran last again. |
+| `debug-stop` | `C-c d q` | End the debug session in focus. |
+| `debug-continue` | `C-c d SPC` | Let the program in the session in focus run on. |
+| `debug-pause` | `C-c d P` | Pause the program in the session in focus. |
+| `debug-next` | `C-c d n` | Step over the line the session in focus stopped at. |
+| `debug-step-in` | `C-c d i` | Step into what the line the session stopped at calls. |
+| `debug-step-out` | `C-c d u` | Run until the function the session stopped in returns. |
+| `debug-toggle-breakpoint` | `C-c d b` | Put a breakpoint on the cursor's line, or take away the one there. |
+| `debug-conditional-breakpoint` | `C-c d B` | Put a breakpoint on the cursor's line that stops only where an expression holds. |
+| `debug-log-point` | `C-c d l` | Put a log point on the cursor's line. |
+| `debug-exception-breakpoints` | `C-c d e` | Choose the exceptions to stop at in this project. |
+| `debug-switch-session` | `C-c d s` | Choose the debug session of this project that commands act on. |
+| `debug-add-watch` | `C-c d w` | Watch an expression in this project. |
+| `debug-evaluate` | `C-c d :` | Evaluate an expression in the frame the session in focus stopped in. |
+| `debug-panel` | `C-c d p` | Show the debugging panel of this project. |
+| `debug-output` | `C-c d o` | Show the output of the debug session in focus. |
+| `flutter-hot-reload` | `C-c d r` | Hot reload the Flutter apps being debugged in this project. |
+| `flutter-hot-restart` | `C-c d S` | Hot restart the Flutter apps being debugged in this project, losing their state. |
+
 ## Packages
 
 See [packages](packages.md).

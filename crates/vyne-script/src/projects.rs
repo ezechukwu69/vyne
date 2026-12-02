@@ -13,7 +13,6 @@ use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 use vyne_core::{LANGUAGE_SERVERS_SETTING, Listing, Matching, match_texts, state_directory};
 
-
 /// The directories of version control.
 const CONTROL: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
 
@@ -443,6 +442,12 @@ pub(crate) fn register(engine: &mut Engine) {
             keep_in(&directory, "projects", &text)
         },
     );
+    engine.register_fn("%kept-breakpoints", |directory: String| {
+        kept(&directory, "breakpoints.json")
+    });
+    engine.register_fn("%keep-breakpoints!", |directory: String, text: String| {
+        keep_in(&directory, "breakpoints.json", &text)
+    });
     engine.register_fn("%kept-bookmarks", |directory: String, list: String| {
         let kept = read_bookmarks(&directory, &list)?;
         Ok::<_, String>(kept.into_iter().map(|one| one.to_vec()).collect::<Vec<_>>())

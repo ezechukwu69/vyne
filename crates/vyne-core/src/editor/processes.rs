@@ -257,7 +257,12 @@ impl Editor {
     }
 
     /// Adds output to a buffer, over the line unfinished if it says so.
-    fn write_output(&mut self, buffer: BufferId, printed: Printed, effects: &mut Vec<Effect>) {
+    pub(super) fn write_output(
+        &mut self,
+        buffer: BufferId,
+        printed: Printed,
+        effects: &mut Vec<Effect>,
+    ) {
         let Some(open) = self.buffers.get_mut(&buffer) else {
             return;
         };

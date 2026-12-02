@@ -53,8 +53,8 @@ the right session. What the user sees is Scheme over M20 panels.
 
 ## Breakpoints (core)
 
-- Kept by file: line, condition, hit condition, log message; with the text around the
-  line, as bookmarks are, to be found again in a changed file.
+- Kept by file: line, condition, hit condition, log message. While a file is open they
+  are anchored to byte offsets that edits move.
 - They follow edits as they are made, are drawn as gutter marks (owner `debug`), are
   saved in Vyne's state for the project, and are sent again to the project's running
   sessions when their file is saved. `setBreakpoints` replaces a file's whole list.
@@ -64,16 +64,17 @@ the right session. What the user sees is Scheme over M20 panels.
 
 | Function | Does |
 |---|---|
-| `define-debug-adapter!` name command modes [pattern] | Registers an adapter: a command to launch, or `(list "tcp" host port)` to connect. Only user Scheme declares programs. |
-| `debug-start!` cx name request arguments-json [then] | Starts a session in the buffer's project; returns its number |
-| `debug-request!` cx id command arguments-json then | Sends any request, custom ones too; `then` is told `id command success body` |
+| `define-debug-adapter!` name command modes [pattern defaults] | Registers an adapter: a command to launch, or `(list "tcp" host port)` to connect. Only user Scheme declares programs. |
+| `debug-start!` cx name adapter request arguments | Starts a session in the command's project; returns its number |
+| `debug-request!` cx id command arguments then | Sends any request, custom ones too; `then` is told `id command success body token` |
 | `debug-stop!`, `debug-focus!`, `debug-sessions`, `debug-focused` | Lifecycle, focus and the registry |
-| `debug-breakpoint!`, `debug-breakpoints`, `debug-exception-filters!` | Breakpoints |
+| `debug-set-breakpoints!`, `debug-breakpoints`, `debug-set-exception-filters!` | Breakpoints |
+| `define-debug-configuration!` | A configuration in Scheme, for one project or all |
 
-Hooks: `debug-event-hook` (data: id, event, body JSON) for every event but output, and
-`debug-stopped-hook` (id, thread, reason). Any hook (such as `file-saved-hook`) may call
-`debug-request!`, so a hook can send an adapter any request, and get its answer later as
-a command.
+Hook: `debug-event-hook` (data: id, event, body JSON) for every event but output, and
+`ended` when a session ends. Any hook (such as `file-saved-hook`) may call
+`debug-request!`, so a hook can send an adapter any request, and get its answer later
+as a command.
 
 ## Per-project configurations
 
@@ -88,7 +89,7 @@ a command.
 
 ## UI on M20
 
-`debug.scm` opens one panel per project: sessions (focus by `RET`), threads and stack of
+`debug.scm` (built in, loaded with Vyne; it moves to a package with M8/M26) opens one panel per project: sessions (focus by `RET`), threads and stack of
 the focused session, variables as a tree filled on expand, watches, breakpoints. The
 debug console is a buffer whose input line sends `evaluate`. Keys under `C-c d`, plus
 `F5`, `F9`, `F10`, `F11`, `S-F11`.

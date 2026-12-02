@@ -6,6 +6,7 @@
 - [buffers](buffers.md)
 - [commands](commands.md)
 - [completion](completion.md)
+- [debugging](debugging.md)
 - [display](display.md)
 - [editing](editing.md)
 - [files](files.md)

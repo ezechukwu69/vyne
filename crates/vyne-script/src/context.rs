@@ -7,11 +7,13 @@
 use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use steel::rvals::{Custom, SteelVal};
 use vyne_core::diff;
 use vyne_core::markdown::{self, Rendered};
+use vyne_core::ui::UiAction;
 use vyne_core::{
     Action, Argument, BufferId, BufferState, Candidate, Candidates, ChangeSet, Divide, Edge, Edit,
     Join, Key, Keymap, MatchStyle, Matching, Menu, MenuEntry, Offered, PopupPlace, Previous,
@@ -20,8 +22,8 @@ use vyne_core::{
     WorkspaceAction, as_stored, breaks, enclosing_pair, enclosing_tag, find_in, fold_lines,
     line_found, reindented, text_around, word_motion,
 };
+use vyne_core::{Breakpoint, DebugAction, Reach};
 use vyne_core::{Comparison, GitFile, change_mark, line_changes, lines_bytes};
-use vyne_core::ui::UiAction;
 use vyne_core::{ProjectAction, ProjectQuery, Query, Severity};
 use vyne_syntax::Tree;
 
@@ -1707,7 +1709,12 @@ impl Context {
         add: bool,
     ) -> Result<(), String> {
         let rows = crate::ui::rows(&rows)?;
-        self.act(Action::Ui(UiAction::Rows { name, model, rows, add }))
+        self.act(Action::Ui(UiAction::Rows {
+            name,
+            model,
+            rows,
+            add,
+        }))
     }
 
     pub(crate) fn ui_remove_rows(
@@ -1731,13 +1738,27 @@ impl Context {
         column: usize,
         descending: bool,
     ) -> Result<(), String> {
-        self.act(Action::Ui(UiAction::Sort { name, model, column, descending }))
+        self.act(Action::Ui(UiAction::Sort {
+            name,
+            model,
+            column,
+            descending,
+        }))
     }
 
     /// `seconds` of zero or less ends the timer.
-    pub(crate) fn ui_every(self, name: String, seconds: isize, event: String) -> Result<(), String> {
+    pub(crate) fn ui_every(
+        self,
+        name: String,
+        seconds: isize,
+        event: String,
+    ) -> Result<(), String> {
         let seconds = u64::try_from(seconds).ok().filter(|&seconds| seconds > 0);
-        self.act(Action::Ui(UiAction::Every { name, seconds, event }))
+        self.act(Action::Ui(UiAction::Every {
+            name,
+            seconds,
+            event,
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1763,7 +1784,15 @@ impl Context {
             "range" => return Err("a range ends after it starts".to_owned()),
             other => return Err(format!("there is no kind of decoration {other}")),
         };
-        let decoration = Decoration { owner, key, line, kind, text, face, command };
+        let decoration = Decoration {
+            owner,
+            key,
+            line,
+            kind,
+            text,
+            face,
+            command,
+        };
         self.act(Action::Ui(UiAction::Decorate { buffer, decoration }))
     }
 
@@ -2353,4 +2382,289 @@ fn ends(text: &Text, range: Range<usize>) -> Vec<usize> {
         text.floor_char_boundary(range.start),
         text.floor_char_boundary(range.end),
     ]
+}
+
+// Debugging: see docs/m16-debugging-plan.md.
+
+/// The last number given to a debug session or a request, unique while the server runs.
+static LAST: AtomicU64 = AtomicU64::new(0);
+
+fn debug_next() -> u64 {
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn debug_number(id: isize) -> Result<u64, String> {
+    u64::try_from(id).map_err(|_| format!("{id} is not a debug session"))
+}
+
+fn full_path(path: &str, what: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(path);
+    match path.is_absolute() {
+        true => Ok(path),
+        false => Err(format!("{what} {} is not a full path", path.display())),
+    }
+}
+
+fn steel_text(value: impl Into<String>) -> SteelVal {
+    SteelVal::StringV(value.into().into())
+}
+
+fn steel_int(value: impl TryInto<isize>) -> SteelVal {
+    SteelVal::IntV(value.try_into().unwrap_or_default())
+}
+
+impl Context {
+    fn debug(&self, action: DebugAction) -> Result<(), String> {
+        self.act(Action::Debug(action))
+    }
+
+    fn debug_begin(
+        &self,
+        name: String,
+        adapter: String,
+        reach: Reach,
+        project: String,
+        request: String,
+        arguments: String,
+    ) -> Result<isize, String> {
+        if name.is_empty() {
+            return Err("a debug session needs a name".to_owned());
+        }
+        if request != "launch" && request != "attach" {
+            return Err(format!("{request} is neither launch nor attach"));
+        }
+        let project = full_path(&project, "the project")?;
+        let debug = debug_next();
+        self.debug(DebugAction::Start {
+            debug,
+            name,
+            adapter,
+            reach,
+            project,
+            request,
+            arguments,
+        })?;
+        isize::try_from(debug).map_err(|_| "too many debug sessions".to_owned())
+    }
+
+    pub(crate) fn debug_launch(
+        self,
+        name: String,
+        adapter: String,
+        command: Vec<String>,
+        project: String,
+        request: String,
+        arguments: String,
+    ) -> Result<isize, String> {
+        if command.is_empty() {
+            return Err("an adapter needs a program to run".to_owned());
+        }
+        let directory = full_path(&project, "the project")?;
+        let reach = Reach::Launch { command, directory };
+        self.debug_begin(name, adapter, reach, project, request, arguments)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn debug_connect(
+        self,
+        name: String,
+        adapter: String,
+        host: String,
+        port: isize,
+        project: String,
+        request: String,
+        arguments: String,
+    ) -> Result<isize, String> {
+        let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?;
+        if host.is_empty() {
+            return Err("an adapter to connect to needs a host".to_owned());
+        }
+        let reach = Reach::Connect { host, port };
+        self.debug_begin(name, adapter, reach, project, request, arguments)
+    }
+
+    pub(crate) fn debug_request(
+        self,
+        id: isize,
+        command: String,
+        arguments: String,
+        then: String,
+    ) -> Result<isize, String> {
+        if command.is_empty() {
+            return Err("a request needs a command".to_owned());
+        }
+        let token = debug_next();
+        self.debug(DebugAction::Request {
+            debug: debug_number(id)?,
+            token,
+            command,
+            arguments,
+            then,
+        })?;
+        isize::try_from(token).map_err(|_| "too many requests".to_owned())
+    }
+
+    pub(crate) fn debug_stop(self, id: isize) -> Result<(), String> {
+        self.debug(DebugAction::Stop {
+            debug: debug_number(id)?,
+        })
+    }
+
+    pub(crate) fn debug_focus(self, id: isize) -> Result<(), String> {
+        self.debug(DebugAction::Focus {
+            debug: debug_number(id)?,
+        })
+    }
+
+    pub(crate) fn debug_sessions(self) -> Result<Vec<SteelVal>, String> {
+        self.with(|run| {
+            let all = run.call.debug.sessions.iter();
+            let listed = all.map(|one| {
+                let thread = one.thread.map_or(SteelVal::BoolV(false), steel_int);
+                let parts = vec![
+                    steel_int(one.id),
+                    steel_text(one.name.clone()),
+                    steel_text(one.adapter.clone()),
+                    steel_text(one.project.display().to_string()),
+                    steel_text(one.state),
+                    thread,
+                    steel_text(one.reason.clone()),
+                    steel_text(one.output.clone()),
+                ];
+                SteelVal::ListV(parts.into())
+            });
+            Ok(listed.collect())
+        })
+    }
+
+    pub(crate) fn debug_focused(self, project: String) -> Result<Option<isize>, String> {
+        self.with(|run| {
+            let focused = run.call.debug.focused.get(&PathBuf::from(project));
+            Ok(focused.and_then(|&id| isize::try_from(id).ok()))
+        })
+    }
+
+    pub(crate) fn debug_breakpoints(self) -> Result<Vec<SteelVal>, String> {
+        self.with(|run| {
+            let mut all = Vec::new();
+            for (path, points) in &run.call.debug.breakpoints {
+                for point in points {
+                    let parts = vec![
+                        steel_text(path.display().to_string()),
+                        steel_int(point.line + 1),
+                        steel_text(point.condition.clone()),
+                        steel_text(point.hits.clone()),
+                        steel_text(point.log.clone()),
+                    ];
+                    all.push(SteelVal::ListV(parts.into()));
+                }
+            }
+            Ok(all)
+        })
+    }
+
+    pub(crate) fn debug_set_breakpoints(
+        self,
+        path: String,
+        points: Vec<Vec<SteelVal>>,
+    ) -> Result<(), String> {
+        let path = full_path(&path, "the file")?;
+        let words = |value: Option<&SteelVal>| match value {
+            Some(SteelVal::StringV(text)) => Ok(text.to_string()),
+            None => Ok(String::new()),
+            Some(other) => Err(format!("{other} is not text")),
+        };
+        let mut breakpoints = Vec::new();
+        for point in points {
+            let line = match point.first() {
+                Some(SteelVal::IntV(line)) if *line >= 1 => line.unsigned_abs() - 1,
+                _ => return Err("a breakpoint begins with its line, from one".to_owned()),
+            };
+            breakpoints.push(Breakpoint {
+                line,
+                condition: words(point.get(1))?,
+                hits: words(point.get(2))?,
+                log: words(point.get(3))?,
+            });
+        }
+        self.debug(DebugAction::Breakpoints { path, breakpoints })
+    }
+
+    pub(crate) fn debug_set_exceptions(
+        self,
+        project: String,
+        filters: Vec<String>,
+    ) -> Result<(), String> {
+        let project = full_path(&project, "the project")?;
+        self.debug(DebugAction::Exceptions { project, filters })
+    }
+
+    pub(crate) fn debug_exceptions(self, project: String) -> Result<Vec<String>, String> {
+        self.with(|run| {
+            let found = run.call.debug.exceptions.get(&PathBuf::from(project));
+            Ok(found.cloned().unwrap_or_default())
+        })
+    }
+}
+
+/// The text of a JSON file with what JSON does not allow and VS Code's `launch.json`
+/// does taken out: comments, and commas before a closing bracket. False if it cannot
+/// be read.
+pub(crate) fn loose_json(path: String) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(strip(&text))
+}
+
+fn strip(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            match c {
+                '\\' => out.extend(chars.next()),
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match (c, chars.peek()) {
+            ('"', _) => {
+                in_string = true;
+                out.push(c);
+            }
+            ('/', Some('/')) => while chars.next_if(|&next| next != '\n').is_some() {},
+            ('/', Some('*')) => {
+                chars.next();
+                let mut last = ' ';
+                for next in chars.by_ref() {
+                    if last == '*' && next == '/' {
+                        break;
+                    }
+                    last = next;
+                }
+            }
+            (']' | '}', _) => {
+                let kept = out.trim_end().len();
+                if out[..kept].ends_with(',') {
+                    out.truncate(kept - 1);
+                }
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod debug_tests {
+    use super::strip;
+
+    #[test]
+    fn comments_and_last_commas_go_and_strings_stay() {
+        let text = "{\n // a note\n \"a\": \"//not\", /* gone */ \"b\": [1, 2,],\n}";
+        assert_eq!(strip(text), "{\n \n \"a\": \"//not\",  \"b\": [1, 2]}");
+    }
 }
