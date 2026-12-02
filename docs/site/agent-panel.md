@@ -39,8 +39,9 @@ On version 1 an agent asks to write a whole file; Vyne shows the changes as hunk
 only those you accept. The accepted text goes into the file's buffer as the agent's change,
 unsaved. Your own `undo` leaves it alone; `u` in the panel (or `M-x agent-undo-turn`) takes
 back **the agent's whole last turn in one step**, in every buffer it touched, and keeps what
-you did elsewhere. Press it again for the turn before. If you have since edited text the
-agent wrote, nothing is undone and the buffer in the way is named. A file that no buffer
+you did elsewhere. Press it again for the turn before. If you have since edited between the
+first and last place a write changed in a file, nothing is undone and the buffer in the way
+is named. A file that no buffer
 held is written to disk, and that is not undone. On version 2 an agent owns its files, so
 Vyne cannot split what it writes: you allow or refuse its whole edit.
 

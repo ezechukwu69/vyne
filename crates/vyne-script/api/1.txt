@@ -20,6 +20,8 @@ command agent-start
 command agent-started
 command agent-stop
 command agent-stopped
+command agent-turn-undone
+command agent-undo-turn
 command agent-wrote
 command agent-yes
 command answer-language-server
@@ -753,12 +755,14 @@ function (acp-set-v2! name v2)
 function (acp-snapshot session)
 function (acp-start! name folder)
 function (acp-stop! session)
+function (acp-take-changed! session)
 function (acp-take-writes! session)
 function (acp-write-to-disk! session write)
 function (acp-wrote! session write why)
 function (add-hook! hook name procedure)
 function (add-menu-entry! name heading entry)
 function (add-project-finder! name procedure)
+function (agent-undo! cx agent group command)
 function (agent-write! cx agent group path text command)
 function (answer-language-server! cx number title)
 function (apply-file-changes number changes)
@@ -1034,6 +1038,7 @@ function (replaying-keys? cx)
 function (resize-window! cx side amount)
 function (restart-language-servers! cx)
 function (revert! cx)
+function (revert-buffer-by-id! cx id)
 function (row options-or-element . elements)
 function (run-code-action! cx number)
 function (run-code-lens! cx number)

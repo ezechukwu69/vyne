@@ -53,7 +53,10 @@ its own ask. Accepted text waits in an outbox; Scheme puts it in the buffer with
 - No `@` mentions, plan pause or edit, `session/list`, or fold of one step.
 - Accepted writes are put in place only while the panel is shown (the tick drains them); close
   the panel right after accepting and the agent waits until it is shown again.
+- A write goes into a buffer as one span, from its first changed byte to its last
+  (`revert::difference`), so a user's edit on an untouched line between two hunks blocks the
+  undo. A line diff in the core would fix it.
 - `agent-undo-turn` undoes buffers only, not files written to disk, and cannot be redone.
 - v2 reload sees only files named in a completed tool call's `diff`, and only while the panel
-  is shown. A `session/resume` replay lists old changes again, which at worst asks needlessly.
+  is shown. A `move` names the new path, so a buffer of the old one is not touched. A `session/resume` replay lists old changes again, which at worst asks needlessly.
 - `C-c a a` shows the panel, not `C-c a`, which is also the prefix of `C-c a s`.

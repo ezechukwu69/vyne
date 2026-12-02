@@ -179,9 +179,15 @@ fn an_agents_turn_is_undone_as_one_in_every_buffer_and_the_users_changes_stay() 
     until(&mut s, "not written", |s| {
         held(s, &file).as_deref() == Some("A\nb\nc\nd\nE\n")
     });
+    // The user types below what the agent wrote, then takes the turn back.
+    s.command("t-file", "C-c 3", &format!(r#"(open-file! cx "{}")"#, file.display()));
+    s.run("C-c 3");
+    s.run("M->");
+    s.enter(A, "mine");
+    s.run("C-c 1");
     s.run("u");
     until(&mut s, "not undone", |s| {
-        held(s, &file).as_deref() == Some("a\nb\nc\nd\ne\n")
+        held(s, &file).as_deref() == Some("a\nb\nc\nd\ne\nmine")
     });
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
