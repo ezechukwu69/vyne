@@ -64,6 +64,7 @@ fn a_window_process_is_asked_to_open_a_window_and_the_asker_is_told() {
     // A Board window is asked for the same way.
     let board = WindowKind::Board {
         project: Some("p1".to_owned()),
+        card: Some("7".to_owned()),
     };
     assert_eq!(
         ask_for(&mut control, None, None, board.clone()),

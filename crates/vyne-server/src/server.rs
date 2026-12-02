@@ -1146,7 +1146,10 @@ impl Core {
                     .push(ServerMessage::OpenWindow {
                         path: None,
                         session: None,
-                        kind: vyne_protocol::WindowKind::Board { project },
+                        kind: vyne_protocol::WindowKind::Board {
+                            project,
+                            card: None,
+                        },
                     });
                 "Board window requested"
             }

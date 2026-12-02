@@ -1,0 +1,615 @@
+//! The screens: Workflow with its detail panel, Projects, Agents, Knowledge and Settings.
+//! Drawing only: what a screen holds and what keys do is in `state`.
+
+use board_core::{Card, Knowledge, Origin, Section, Stage, Status, StepKind, StepStatus};
+use gpui::{Div, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
+
+use crate::Palette;
+
+/// A div with an id, which is what scrolls.
+type Scroll = gpui::Stateful<Div>;
+use crate::model::{Column, LANES, Layout, ago, chip, focused_column, lane_label};
+use crate::state::{Input, Mode, SettingRow, Target};
+use crate::window::{Board, cap, heading, hint, label, status_face};
+
+/// The width of the detail panel.
+const PANEL: f32 = 420.;
+
+fn lane_face(p: Palette, stage: Stage) -> u32 {
+    match stage {
+        Stage::Plan => p.keyword,
+        Stage::Build => p.info,
+        Stage::Test => p.kind,
+    }
+}
+
+fn column_face(p: Palette, column: Column) -> u32 {
+    match column {
+        Column::Queued => p.muted,
+        Column::Waiting => p.subtle,
+        Column::Ongoing => p.info,
+        Column::NeedsYou => p.warning,
+        Column::Completed => p.success,
+        Column::Failed => p.error,
+    }
+}
+
+/// A row of a list screen: the chosen one is raised and marked.
+fn row(p: Palette, chosen: bool) -> Div {
+    div()
+        .min_h(px(34.))
+        .px(px(12.))
+        .py(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(rgb(if chosen { p.accent } else { p.bg }))
+        .when(chosen, |d| d.bg(rgb(p.raised)))
+}
+
+fn page(p: Palette) -> Scroll {
+    div()
+        .id("page")
+        .flex_1()
+        .min_w(px(0.))
+        .h_full()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .p(px(16.))
+        .overflow_y_scroll()
+        .text_color(rgb(p.text))
+}
+
+impl Board {
+    pub(crate) fn screen(&self, p: Palette) -> gpui::AnyElement {
+        match self.state.screen {
+            Section::Workflow => self.workflow(p).into_any_element(),
+            Section::Projects => self.projects(p).into_any_element(),
+            Section::Agents => self.agents(p).into_any_element(),
+            Section::Knowledge => self.knowledge(p).into_any_element(),
+            Section::Settings => self.settings(p).into_any_element(),
+            Section::Rules | Section::Deliverables => page(p)
+                .child(
+                    div()
+                        .text_color(rgb(p.subtle))
+                        .child(format!("{} is not built yet.", self.state.screen.label())),
+                )
+                .into_any_element(),
+        }
+    }
+
+    // ---- Workflow ----
+
+    fn workflow(&self, p: Palette) -> Div {
+        let layout = self.state.layout();
+        let open = focused_column(&layout, self.state.focus);
+        let lanes = LANES
+            .iter()
+            .enumerate()
+            .map(|(lane, stage)| self.lane(p, &layout, lane, *stage, open));
+        let board = div()
+            .id("lanes")
+            .track_scroll(&self.lanes)
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .p(px(16.))
+            .overflow_y_scroll()
+            .children(lanes)
+            .when(self.state.snapshot.cards.is_empty() && self.state.error.is_none(), |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(p.subtle))
+                        .child("No cards yet: an agent or a plan adds them, and they appear here."),
+                )
+            });
+        div()
+            .flex_1()
+            .min_w(px(0.))
+            .h_full()
+            .flex()
+            .child(board)
+            .children(self.state.panel.as_ref().map(|_| self.panel(p)))
+    }
+
+    fn lane(&self, p: Palette, layout: &Layout, lane: usize, stage: Stage, open: Option<(usize, usize)>) -> Div {
+        let folded = self.state.folded[lane];
+        let total: usize = layout[lane].iter().map(Vec::len).sum();
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .text_color(rgb(lane_face(p, stage)))
+                    .child(format!("{} {}", if folded { "▸" } else { "▾" }, lane_label(stage))),
+            )
+            .child(div().text_color(rgb(p.subtle)).child(format!("{total} cards")));
+        let columns = Column::ALL.iter().enumerate().map(|(col, column)| {
+            let cards = &layout[lane][col];
+            let expanded = !column.collapses() || open == Some((lane, col));
+            let head = div()
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(rgb(column_face(p, *column)))
+                .child(column.symbol())
+                .child(div().truncate().child(format!("{} {}", column.label(), cards.len())));
+            let body = div().flex().flex_col().gap(px(8.)).when(expanded, |d| {
+                d.children(cards.iter().filter_map(|id| self.state.snapshot.card(*id)).map(|card| {
+                    self.card(p, card, self.state.focus == Some(card.id))
+                }))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .min_w(px(0.))
+                .when(expanded, |d| d.flex_1().min_w(px(150.)))
+                .when(!expanded, |d| d.w(px(104.)).flex_none())
+                .child(head)
+                .child(body)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(title)
+            .when(!folded, |d| d.child(div().flex().gap(px(10.)).children(columns)))
+    }
+
+    fn card(&self, p: Palette, card: &Card, focused: bool) -> Div {
+        let chip = chip(&self.state.snapshot, card, self.state.now_ms);
+        let needs = card.status == Status::NeedsYou;
+        div()
+            .flex()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(rgb(if focused { p.accent } else { p.border }))
+            .bg(rgb(p.raised))
+            .overflow_hidden()
+            .when(needs, |d| d.child(div().w(px(3.)).flex_none().bg(rgb(p.warning))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .text_size(px(12.))
+                    .child(div().text_size(px(13.)).text_color(rgb(p.text)).child(card.title.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .text_color(rgb(p.muted))
+                            .child(div().truncate().child(format!("{} {}", chip.origin, chip.agent)))
+                            .when(chip.overlap > 0, |d| {
+                                d.child(div().text_color(rgb(p.warning)).child(format!("▲ {}", chip.overlap)))
+                            }),
+                    )
+                    .child(div().truncate().text_color(rgb(status_face(p, card.status))).child(chip.line)),
+            )
+    }
+
+    fn panel(&self, p: Palette) -> Scroll {
+        let state = &self.state;
+        let Some(panel) = &state.panel else {
+            return div().id("panel");
+        };
+        let Some(card) = state.snapshot.card(panel.card) else {
+            return div().id("panel").w(px(PANEL));
+        };
+        let chip = chip(&state.snapshot, card, state.now_ms);
+        let column = Column::of(card.status);
+        let detail = panel.detail.as_ref();
+        let steps = detail.map(|d| d.steps.as_slice()).unwrap_or_default();
+        let typing = match &state.mode {
+            Mode::Typing(Target::Answer, input) => Some(input.clone()),
+            _ => None,
+        };
+        let open_question = detail.and_then(|d| d.open_question());
+        let step_rows = steps.iter().map(|step| {
+            let (mark, face) = match step.status {
+                StepStatus::Done => ("✓", p.success),
+                StepStatus::Running => ("⟳", p.info),
+                StepStatus::Failed => ("✖", p.error),
+            };
+            let kind = match step.kind {
+                StepKind::Edit => "edit",
+                StepKind::Command => "command",
+                StepKind::Test => "test",
+                StepKind::Visual => "visual",
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .child(div().text_color(rgb(face)).child(mark))
+                        .child(div().w(px(56.)).flex_none().text_color(rgb(p.muted)).child(kind))
+                        .child(div().flex_1().min_w(px(0.)).truncate().child(step.title.clone()))
+                        .child(div().text_color(rgb(p.subtle)).child(ago(state.now_ms, step.at_ms))),
+                )
+                .children(step.screenshot.as_ref().map(|path| {
+                    gpui::img(std::path::PathBuf::from(path))
+                        .w(px(PANEL - 40.))
+                        .h(px(190.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgb(p.border))
+                }))
+        });
+        let answered = detail
+            .into_iter()
+            .flat_map(|d| d.questions.iter())
+            .filter(|q| q.answer.is_some())
+            .map(|q| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .text_size(px(12.))
+                    .child(div().text_color(rgb(p.muted)).child(format!("? {}", q.text)))
+                    .child(div().text_color(rgb(p.text)).child(format!("→ {}", q.answer.clone().unwrap_or_default())))
+            });
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(hint(p, "r", "retry"))
+            .child(hint(p, "a", "reassign"))
+            .child(hint(p, "u", "turn into rule"))
+            .child(hint(p, "c", "cancel"))
+            .when(open_question.is_some(), |d| d.child(hint(p, "i", "answer")));
+        div()
+            .id("panel")
+            .w(px(PANEL))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .overflow_y_scroll()
+            .bg(rgb(p.surface))
+            .border_l_1()
+            .border_color(rgb(p.border))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .text_color(rgb(column_face(p, column)))
+                            .child(format!("{} · {} {}", lane_label(card.stage), column.symbol(), column.label())),
+                    )
+                    .child(hint(p, "q", "close")),
+            )
+            .child(div().text_size(px(15.)).child(card.title.clone()))
+            .when(!card.detail.is_empty(), |d| {
+                d.child(div().text_color(rgb(p.muted)).child(card.detail.clone()))
+            })
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(label(p, p.muted, format!("{} {}", chip.origin, chip.agent)))
+                    .child(label(p, status_face(p, card.status), chip.line.clone())),
+            )
+            .when(open_question.is_some(), |d| {
+                let text = open_question.map(|q| q.text.clone()).unwrap_or_default();
+                let box_text = typing.clone().unwrap_or(Input::default()).0;
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .p(px(10.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgb(p.warning))
+                        .child(
+                            div().text_size(px(12.)).text_color(rgb(p.warning)).child(format!(
+                                "? {} asks · {} ago",
+                                card.assignee.as_deref().unwrap_or("an agent"),
+                                open_question.map_or(String::new(), |q| ago(state.now_ms, q.asked_ms))
+                            )),
+                        )
+                        .child(div().child(text))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .h(px(30.))
+                                .px(px(8.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(rgb(if typing.is_some() { p.accent } else { p.border }))
+                                .bg(rgb(p.bg))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .truncate()
+                                        .text_color(rgb(if typing.is_some() { p.text } else { p.subtle }))
+                                        .child(if typing.is_some() {
+                                            format!("{box_text}▌")
+                                        } else {
+                                            "press i to answer".to_owned()
+                                        }),
+                                )
+                                .child(cap(p, "RET")),
+                        ),
+                )
+            })
+            .child(heading(p, "Steps"))
+            .child(div().flex().flex_col().gap(px(6.)).children(step_rows).when(steps.is_empty(), |d| {
+                d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no steps reported yet"))
+            }))
+            .children(answered.collect::<Vec<_>>())
+            .when(!card.files.is_empty(), |d| {
+                d.child(heading(p, "Files")).children(
+                    card.files
+                        .iter()
+                        .map(|f| div().text_size(px(12.)).text_color(rgb(p.muted)).child(f.clone())),
+                )
+            })
+            .child(actions)
+    }
+
+    // ---- Projects ----
+
+    fn projects(&self, p: Palette) -> Scroll {
+        let state = &self.state;
+        let counts = |id: Option<&board_core::ProjectId>| {
+            let mine = state.snapshot.cards.iter().filter(|c| id.is_none_or(|i| &c.project == i));
+            let (all, needs) = mine.fold((0, 0), |(a, n), c| (a + 1, n + usize::from(c.status == Status::NeedsYou)));
+            format!("{all} cards · {needs} need you")
+        };
+        let all = row(p, state.list == 0)
+            .child(div().w(px(220.)).child("All projects"))
+            .child(div().text_color(rgb(p.subtle)).child(counts(None)));
+        let rows = state.snapshot.projects.iter().enumerate().map(|(i, project)| {
+            row(p, state.list == i + 1)
+                .child(
+                    div()
+                        .w(px(220.))
+                        .text_color(rgb(if state.project.as_ref() == Some(&project.id) { p.accent } else { p.text }))
+                        .child(project.name.clone()),
+                )
+                .child(div().w(px(260.)).truncate().text_color(rgb(p.muted)).child(project.root.display().to_string()))
+                .child(div().text_color(rgb(p.subtle)).child(counts(Some(&project.id))))
+        });
+        page(p)
+            .child(heading(p, "Projects"))
+            .child(all)
+            .children(rows)
+            .when(state.snapshot.projects.is_empty(), |d| {
+                d.child(div().text_color(rgb(p.subtle)).child("Vyne knows no projects yet: press a to add a folder."))
+            })
+    }
+
+    // ---- Agents ----
+
+    fn agents(&self, p: Palette) -> Scroll {
+        let state = &self.state;
+        let mut page = page(p).child(heading(p, "Detected tools"));
+        if let Some((slug, install, diff)) = &state.agents.diff {
+            let lines = diff.lines().map(|line| {
+                let (face, back) = match line.chars().next() {
+                    Some('+') => (p.success, Some(p.diff_added)),
+                    Some('-') => (p.error, Some(p.diff_removed)),
+                    Some('@') => (p.info, None),
+                    _ => (p.muted, None),
+                };
+                div()
+                    .px(px(8.))
+                    .font_family("Menlo")
+                    .text_size(px(12.))
+                    .text_color(rgb(face))
+                    .when_some(back, |d, b| d.bg(rgb(b)))
+                    .child(line.to_owned())
+            });
+            return page
+                .child(
+                    div()
+                        .text_color(rgb(p.warning))
+                        .child(format!("{} {slug}: this is what would be written", if *install { "Connect" } else { "Disconnect" })),
+                )
+                .child(div().flex().flex_col().children(lines))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(14.))
+                        .pt(px(8.))
+                        .child(hint(p, "RET", "write it"))
+                        .child(hint(p, "Esc", "leave it")),
+                );
+        }
+        let rows = state.agents.rows.iter().enumerate().map(|(i, agent)| {
+            let connected = agent.installed == "connected";
+            row(p, state.list == i)
+                .child(div().w(px(160.)).child(agent.name))
+                .child(
+                    div()
+                        .w(px(200.))
+                        .text_color(rgb(if connected { p.success } else if agent.installed.starts_with("not") { p.muted } else { p.warning }))
+                        .child(format!("{} {}", if connected { "●" } else { "○" }, agent.installed)),
+                )
+                .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(if agent.found.is_empty() {
+                    "not found on this machine".to_owned()
+                } else {
+                    agent.found.join(", ")
+                }))
+        });
+        page = page.children(rows);
+        if state.agents.rows.is_empty() {
+            page = page.child(div().text_color(rgb(p.subtle)).child("looking for agents"));
+        }
+        let mut origins = vec![];
+        for (origin, name) in [(Origin::VyneAcp, "Vyne agent panel"), (Origin::VyneTerminal, "Vyne terminal"), (Origin::External, "External")] {
+            let mine: Vec<_> = state.snapshot.sessions.iter().filter(|s| s.origin == origin).collect();
+            if !mine.is_empty() {
+                origins.push((name, mine));
+            }
+        }
+        page = page.child(div().h(px(12.))).child(heading(p, "Live sessions"));
+        for (name, sessions) in &origins {
+            page = page.child(div().pt(px(6.)).text_size(px(12.)).text_color(rgb(p.muted)).child(*name));
+            for session in sessions {
+                page = page.child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .px(px(12.))
+                        .text_size(px(12.))
+                        .child(div().w(px(140.)).child(session.agent.clone()))
+                        .child(div().w(px(120.)).text_color(rgb(p.muted)).child(session.model.clone().unwrap_or_default()))
+                        .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(session.cwd.clone()))
+                        .child(div().text_color(rgb(p.subtle)).child(format!("heard {} ago", ago(state.now_ms, session.heartbeat_ms)))),
+                );
+            }
+        }
+        if origins.is_empty() {
+            page = page.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no live sessions"));
+        }
+        page
+    }
+
+    // ---- Knowledge ----
+
+    fn knowledge(&self, p: Palette) -> Scroll {
+        let state = &self.state;
+        let typing = matches!(state.mode, Mode::Typing(Target::Knowledge, _));
+        let query = div()
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(if typing { p.accent } else { p.border }))
+            .bg(rgb(p.surface))
+            .child(cap(p, "/"))
+            .child(div().text_color(rgb(if state.knowledge.query.is_empty() { p.subtle } else { p.text })).child(
+                if state.knowledge.query.is_empty() && !typing {
+                    "search what the agents have learned".to_owned()
+                } else {
+                    format!("{}{}", state.knowledge.query, if typing { "▌" } else { "" })
+                },
+            ));
+        let entries = state.knowledge.entries.iter().enumerate().map(|(i, entry)| {
+            let chosen = state.list == i;
+            self.entry(p, entry, chosen, chosen && state.knowledge.expanded)
+        });
+        page(p)
+            .child(heading(p, &format!("Knowledge · {}", state.project_name())))
+            .child(query)
+            .child(div().h(px(6.)))
+            .children(entries)
+            .when(state.knowledge.entries.is_empty(), |d| {
+                d.child(div().text_color(rgb(p.subtle)).child("nothing recorded yet, or nothing matches"))
+            })
+    }
+
+    fn entry(&self, p: Palette, entry: &Knowledge, chosen: bool, expanded: bool) -> Div {
+        row(p, chosen)
+            .items_start()
+            .child(
+                div()
+                    .w(px(130.))
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.keyword))
+                    .child(format!("{:?}", entry.kind)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(div().child(entry.title.clone()))
+                    .when(expanded, |d| d.child(div().text_color(rgb(p.muted)).child(entry.body.clone())))
+                    .when(!entry.files.is_empty(), |d| {
+                        d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(entry.files.join("  ")))
+                    }),
+            )
+            .child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(format!("{:?}", entry.status)))
+    }
+
+    // ---- Settings ----
+
+    fn settings(&self, p: Palette) -> Scroll {
+        let state = &self.state;
+        let section = |text: &str| div().pt(px(10.)).child(heading(p, text));
+        let value = |text: String, face: u32| div().text_color(rgb(face)).child(text);
+        let mut page = page(p);
+        for (i, setting) in state.settings_rows().iter().enumerate() {
+            let heading_for = match setting {
+                SettingRow::Flag("keep_background", _) => Some("Background sync"),
+                SettingRow::Launchers => Some("Launcher entries"),
+                SettingRow::Port => Some("HTTP MCP endpoint"),
+                SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => Some("Remotes"),
+                _ => None,
+            };
+            if let Some(text) = heading_for {
+                page = page.child(section(text));
+            }
+            let line = row(p, state.list == i);
+            page = page.child(match setting {
+                SettingRow::Flag(key, text) => {
+                    let on = state.snapshot.flag(key);
+                    line.child(div().flex_1().child(*text))
+                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
+                }
+                SettingRow::Launchers => line
+                    .child(div().flex_1().child("Repair the launcher entries (Vyne Board.app, the vyne:// links)"))
+                    .child(cap(p, "RET")),
+                SettingRow::Port => line
+                    .child(div().flex_1().child("Port of `vyne mcp --http`, on 127.0.0.1"))
+                    .child(value(state.snapshot.settings.get("http_port").cloned().unwrap_or_default(), p.text)),
+                SettingRow::Rotate => line
+                    .child(div().flex_1().child("Rotate the endpoint's token (the file stays mode 0600)"))
+                    .child(cap(p, "RET RET")),
+                SettingRow::Remote(n) => {
+                    let remote = &state.snapshot.remotes[*n];
+                    line.child(div().w(px(140.)).child(remote.name.clone()))
+                        .child(div().flex_1().text_color(rgb(p.muted)).child(crate::state::format_remote(remote)))
+                        .child(hint(p, "x", "remove"))
+                }
+                SettingRow::AddRemote => line.child(div().text_color(rgb(p.muted)).child("+ Add a remote")),
+            });
+        }
+        page.child(div().pt(px(12.)).text_size(px(12.)).text_color(rgb(p.subtle)).child(
+            "Keep running and Start at login are saved here; the engine does not act on them yet. Orchestrator settings come with the orchestrator.",
+        ))
+    }
+
+    fn first_remote_row(&self) -> usize {
+        self.state
+            .settings_rows()
+            .iter()
+            .position(|r| matches!(r, SettingRow::Remote(_) | SettingRow::AddRemote))
+            .unwrap_or(0)
+    }
+}
+

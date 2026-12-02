@@ -82,6 +82,7 @@ fn requests() -> Vec<Request> {
             session: None,
             kind: WindowKind::Board {
                 project: Some("é".to_owned()),
+                card: Some("12".to_owned()),
             },
         },
     ]
@@ -263,7 +264,10 @@ fn messages() -> Vec<ServerMessage> {
         ServerMessage::OpenWindow {
             path: Some("/é".into()),
             session: None,
-            kind: WindowKind::Board { project: None },
+            kind: WindowKind::Board {
+                project: None,
+                card: None,
+            },
         },
         ServerMessage::Error {
             seq: Some(1),

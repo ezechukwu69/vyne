@@ -16,7 +16,7 @@ Vyne's server is in [vyne-integration.md](../vyne-integration.md#where-each-piec
 | `board-integrations` | Per-agent detect/install/uninstall: Claude Code (M38), the others (M46) | `serde_json`, `thiserror` |
 | `board-exec` | The local or SSH executor, OS and CPU detection, build upload, tunnels (M47) | `board-core`, `sha2` |
 | `board-tray` | The menu-bar icon of `vyne engine --background` (M37, macOS) | `board-ipc`, `tao`, `tray-icon` |
-| `board-ui` | The Board window and the Night faces it draws with | `board-core`, GPUI |
+| `board-ui` | The Board window, the state machine behind its keys, and Needs You notifications (M33, M39) | `board-core`, `board-ipc`, `board-integrations`, GPUI, `mac-notification-sys` |
 
 None of them depends on a crate of Vyne's editor. `board-ui` takes GPUI by the same
 `git` line as `vyne-gui`, so the workspace's `Cargo.lock` has one GPUI; macOS only, as the
@@ -52,8 +52,8 @@ version the engine does not speak is refused. One line of JSON per message.
 `vyne launchers` (and a first run) registers `Vyne Board.app` on macOS and the `.desktop`
 files on Linux: [docs/packaging.md](../packaging.md#launcher-entries-m36).
 `vyne_protocol::parse_board_link` reads `vyne://board[/<project>[/<card>]]`; `vyne
-vyne://board/p/c` is `vyne board --project p`, and the card rides in `Asked::Board` until
-M39 opens it. On macOS the window process takes the link as an event (`on_open_urls`) and
+vyne://board/p/c` is `vyne board --project p`, and the card rides in `WindowKind::Board` to
+the window, which opens it (M39). On macOS the window process takes the link as an event (`on_open_urls`) and
 requests a Board window with `request_window`, as `vyne board` does.
 
 ## The server stays
@@ -92,10 +92,8 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
-- **Not built.** The Projects
-  and Settings screens, the Board window's commands for the tray's actions, and acting on
-  `keep_background` and `start_at_login` are open M37 items. Orchestrator tools (M42) and
-  the HTTP endpoint (M46) come later.
+- **Not built.** Acting on `keep_background` and `start_at_login` is an open M37 item (the
+  Settings screen keeps them). Orchestrator tools (M42) come later.
 
 ## Claude Code (M38)
 
@@ -122,8 +120,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   the card that session holds; reading tools are not steps. No hook ends a session (`SessionEnd`
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
   directory share a session.
-- **Not built.** The Agents screen (the last M38 item). `uninstall` of a file that was `{}`
-  before the install removes it.
+- `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
+  [M39's](#board-ui-m39).
 - **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
   are from the documentation, whose hooks page was only partly readable. Whether the
   desktop app's Code tab reads `~/.claude.json` and `settings.json` is assumed.
@@ -141,7 +139,7 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   linked to the cards the session holds or to their files first, then the project's
   conventions, known issues and decisions, then the latest. Nothing is read from a
   session's `cwd`, so at `sync_start` (nothing held yet) the first group is empty.
-- **Not built.** The Knowledge screen (Board UI, M39) and editing an entry's text.
+- **Not built.** Editing an entry's text. The Knowledge screen is [M39's](#board-ui-m39).
 
 ## More agents (M46)
 
@@ -169,10 +167,62 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   redirected away, so its format is from a search result that cited the official page; the
   trust prompt for workspace servers (Amp, Claude Code's `.mcp.json`) is not handled.
 
-## Not built yet
+## Board UI (M39)
 
-Nothing in the subcommand list is unbuilt. The Board window shows the sidebar and an empty Workflow
-area; it has not been looked at on screen.
+`board-ui` is three layers, and only the last needs a window (macOS):
+
+- `model` and `engine`: the engine's answers as plain data (`Snapshot`, `Detail`), the
+  lanes and columns cards fall into (`layout`), how focus moves (`step`), the card chip,
+  and the calls (`poll`, `knowledge`, the Agents screen's `diff` and `apply` over
+  `board-integrations`). They hold no GPUI.
+- `state`: one `State` that every key and every reply goes through. A key may leave `Job`s
+  (a `board.` command, a knowledge search, a diff); the window runs them off the UI thread
+  and gives back `Reply`s. All the keyboard behaviour is tested here, without a window.
+- `window` and `screens`: GPUI. Drawing only, with `NIGHT` and `DAY` chosen from the
+  window's appearance.
+
+`board-ui` links no Vyne editor crate and none of the engine (`board-store` and `board-sync`
+are dev-dependencies, so a test can run a real engine). It only asks over `board-ipc`;
+`board-sync` is the only thing that changes the board. Writing an agent's config on the
+Agents screen is not engine state: it is `board-integrations`, as `vyne integrations`.
+
+**Live.** There is no push channel in `board-ipc`, so the window polls. Each second it asks
+`board.changes {after}`, which returns the last event's number, and refetches cards,
+sessions, projects, remotes and settings when it moved (and on every fifth poll, for the
+sessions' ages). It keeps no connection: each poll connects, so an engine that restarts
+is found at the next one, and the header says why when it cannot be reached.
+
+**New engine commands.** `board.cancel` (the lifecycle's `Cancel`: any unfinished card goes
+to Failed and loses its holder, and can be retried), `board.changes`, `board.knowledge
+{project, query?, limit?}`, and the setting `http_port` in `board.set_setting`.
+
+**Keys.** Every key is also drawn as a keycap in the sidebar. `1` to `7` change screen
+(the sidebar's order), `C-x p p` picks the project in a menu, `P` pauses sync. Workflow:
+`hjkl` or arrows move between cards (across columns, and into the lane above or below
+at the nearest column that has cards), `z` folds a lane, `/` filters, `RET` opens the panel
+and `q` closes it, and in the panel `r` retry, `a` reassign (a menu), `c` cancel (twice), `i`
+answer, `u` rule (not built). A card that asks puts the answer box in front: typing is
+text there, `RET` sends, `Esc` leaves it. Projects: `RET` `a` `x` (twice). Agents: `c`
+connect and `d` disconnect show the diff first, `RET` writes it, `Esc` leaves it. Knowledge:
+`/` searches as you type, `RET` shows an entry's text. Settings: `RET` toggles or edits.
+Anything that changes something hard to undo takes its key twice.
+
+**Opening a card.** `WindowKind::Board` carries `card`; `vyne://board/<project>/<card>`
+names the project by its name with anything but letters, digits, `.`, `_` and `-` turned
+into `-` (a link takes no percent-encoding, and a project's id is a path). The window
+finds the project by id, name or that form, then opens the card's panel.
+
+**Needs You notifications.** `board_ui::notify::watch` starts one thread per window process,
+from `vyne-gui` for any window, which asks `board.cards` every 2 s. A card that newly
+needs the user (those already waiting when the process starts are not news) shows a
+notification with the question; its click runs `open vyne://board/<project>/<card>`. The
+tray does not notify, so nothing does while no window process runs.
+
+**Known gaps.** No pointer handling; no scrolling to a card inside a column, only to its
+lane; Rules and Deliverables are empty screens; "Why this agent?" waits for the
+orchestrator; "Jump to terminal" for M46's launcher; the saved HTTP port is not yet read by
+`vyne mcp --http`. The window has been compiled and its state machine tested, and has not
+been looked at on screen.
 
 ## Remotes (M47)
 
@@ -216,7 +266,7 @@ Tests use `crates/board-exec/tests/fake-ssh`, a script that runs the command her
 sandbox `HOME` and turns `-R` into a symlink; `vyne-cli/tests/remote.rs` runs a fake agent
 through a real engine, an uploaded build and the tunnel. No real host is reached.
 
-Not built: the Remotes settings screen; one shared connection per host; passwords and
+The Remotes settings are in the Settings screen (M39). Not built: one shared connection per host; passwords and
 unknown host keys (with `BatchMode` they fail, so the user connects once with `ssh`);
 the engine does not yet open a `Session` when a remote project is connected.
 

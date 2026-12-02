@@ -1,0 +1,964 @@
+//! Everything the window knows and does, as a state machine over keys and the engine's
+//! replies. It draws nothing and touches nothing: a key may leave `Job`s to run, which
+//! the window runs off the UI thread, and their answers come back as `Reply`s. That makes
+//! the keyboard, which drives all of it, testable without a window.
+
+use board_core::{Card, CardId, Knowledge, ProjectId, Remote, Section, Status};
+use serde_json::{Value, json};
+
+use crate::engine::{AgentRow, Polled};
+use crate::model::{
+    self, Detail, Layout, Move, Snapshot, find_project, focused_column, step,
+};
+
+/// One keystroke, as the window reads it.
+#[derive(Clone, Debug, Default)]
+pub struct Key {
+    /// `enter`, `escape`, `backspace`, `tab`, `up`, `down`, `left`, `right`, `space`, or
+    /// the key's character.
+    pub name: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// What the key types, if it types: with Shift applied, and nothing for a chord.
+    pub text: Option<String>,
+}
+
+impl Key {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            text: (name.chars().count() == 1).then(|| name.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    pub fn ctrl(name: &str) -> Self {
+        Self {
+            ctrl: true,
+            text: None,
+            ..Self::new(name)
+        }
+    }
+
+    /// The text this key types, none for a chord.
+    fn typed(&self) -> Option<&str> {
+        if self.ctrl || self.alt {
+            None
+        } else {
+            self.text.as_deref().filter(|t| !t.chars().any(char::is_control))
+        }
+    }
+
+    /// Whether it is this key, with no Control or Alt.
+    fn is(&self, what: &str) -> bool {
+        !self.ctrl
+            && !self.alt
+            && match self.typed() {
+                Some(text) => text == what,
+                None => self.name == what,
+            }
+    }
+}
+
+/// A line being typed. It only appends and deletes at the end, which is all an answer, a
+/// search or a port needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Input(pub String);
+
+impl Input {
+    /// Applies a key to the line; whether it was one that edits.
+    fn edit(&mut self, key: &Key) -> bool {
+        if key.ctrl && key.name == "u" {
+            self.0.clear();
+        } else if key.name == "backspace" {
+            self.0.pop();
+        } else if let Some(text) = key.typed() {
+            self.0.push_str(text);
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+/// What a typed line is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Answer,
+    Filter,
+    Knowledge,
+    Port,
+    Remote,
+    AddProject,
+}
+
+/// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Menu {
+    pub title: String,
+    pub items: Vec<String>,
+    pub filter: String,
+    pub selected: usize,
+    pub then: Then,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Then {
+    Reassign(CardId),
+    Project,
+}
+
+impl Menu {
+    /// The indexes of the items the filter leaves.
+    pub fn visible(&self) -> Vec<usize> {
+        let filter = self.filter.to_lowercase();
+        (0..self.items.len())
+            .filter(|i| self.items[*i].to_lowercase().contains(&filter))
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Normal,
+    Typing(Target, Input),
+    Menu(Menu),
+}
+
+/// An action that takes a second press of its key, so nothing is lost by one slip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Armed {
+    CancelCard(CardId),
+    RemoveProject(String),
+    RemoveRemote(String),
+    RotateToken,
+}
+
+/// The detail panel of one card.
+#[derive(Clone, Debug)]
+pub struct Panel {
+    pub card: CardId,
+    pub detail: Option<Detail>,
+    /// Whether the answer box has been put in front of the user already for this card.
+    pub asked: bool,
+}
+
+/// What the window runs for the state, off the UI thread.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Job {
+    /// A `board.` command; the message is shown when it worked.
+    Call {
+        tool: &'static str,
+        args: Value,
+        done: String,
+    },
+    Detail(CardId),
+    Knowledge {
+        project: String,
+        query: String,
+    },
+    Detect,
+    Diff {
+        slug: &'static str,
+        install: bool,
+    },
+    Apply {
+        slug: &'static str,
+        install: bool,
+    },
+    Launchers,
+    RotateToken,
+}
+
+/// What a job, or a poll, found.
+#[derive(Debug)]
+pub enum Reply {
+    Polled(Result<Polled, String>),
+    Done(Result<String, String>),
+    Detail(CardId, Result<Detail, String>),
+    Knowledge(Result<Vec<Knowledge>, String>),
+    Agents(Vec<AgentRow>),
+    Diff {
+        slug: &'static str,
+        install: bool,
+        result: Result<String, String>,
+    },
+}
+
+/// The agents screen's own state.
+#[derive(Clone, Debug, Default)]
+pub struct Agents {
+    pub rows: Vec<AgentRow>,
+    /// A diff shown and waiting for RET.
+    pub diff: Option<(&'static str, bool, String)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct KnowledgeView {
+    pub query: String,
+    pub entries: Vec<Knowledge>,
+    pub expanded: bool,
+}
+
+/// A row of the settings screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingRow {
+    Flag(&'static str, &'static str),
+    Launchers,
+    Port,
+    Rotate,
+    Remote(usize),
+    AddRemote,
+}
+
+pub struct State {
+    pub screen: Section,
+    pub project: Option<ProjectId>,
+    pub snapshot: Snapshot,
+    /// Whether the engine answered the last poll, and if not, why.
+    pub error: Option<String>,
+    pub message: String,
+    pub now_ms: u64,
+    pub synced_ms: Option<u64>,
+    seq: i64,
+    first: bool,
+    tick: u64,
+    pub focus: Option<CardId>,
+    pub folded: [bool; 3],
+    pub filter: String,
+    pub panel: Option<Panel>,
+    pub mode: Mode,
+    pub armed: Option<Armed>,
+    chord: Option<&'static str>,
+    pub list: usize,
+    pub agents: Agents,
+    pub knowledge: KnowledgeView,
+    /// What the window was asked to open, until the board has it.
+    open_project: Option<String>,
+    open_card: Option<CardId>,
+    jobs: Vec<Job>,
+}
+
+/// The agents a card may be given to, besides those with a live session.
+const KINDS: [&str; 8] = [
+    "claude-code",
+    "codex",
+    "gemini",
+    "copilot",
+    "cursor",
+    "amp",
+    "goose",
+    "aider",
+];
+
+impl State {
+    pub fn new(project: Option<String>, card: Option<CardId>) -> Self {
+        Self {
+            screen: Section::Workflow,
+            project: None,
+            snapshot: Snapshot::default(),
+            error: Some("connecting to the engine".to_owned()),
+            message: String::new(),
+            now_ms: 0,
+            synced_ms: None,
+            seq: 0,
+            first: true,
+            tick: 0,
+            focus: None,
+            folded: [false; 3],
+            filter: String::new(),
+            panel: None,
+            mode: Mode::Normal,
+            armed: None,
+            chord: None,
+            list: 0,
+            agents: Agents::default(),
+            knowledge: KnowledgeView::default(),
+            open_project: project,
+            open_card: card,
+            jobs: Vec::new(),
+        }
+    }
+
+    pub fn take_jobs(&mut self) -> Vec<Job> {
+        std::mem::take(&mut self.jobs)
+    }
+
+    /// What the next poll asks: after which event, whether it is the first, whether to
+    /// refetch whatever happened, and which card's detail is open.
+    pub fn next_poll(&mut self) -> (i64, bool, bool, Option<CardId>) {
+        self.tick += 1;
+        (
+            self.seq,
+            self.first,
+            self.tick.is_multiple_of(5),
+            self.panel.as_ref().map(|p| p.card),
+        )
+    }
+
+    pub fn layout(&self) -> Layout {
+        model::layout(&self.snapshot.cards, self.project.as_ref(), &self.filter)
+    }
+
+    pub fn focused_card(&self) -> Option<&Card> {
+        self.focus.and_then(|id| self.snapshot.card(id))
+    }
+
+    /// The project the knowledge screen and new work are about.
+    fn working_project(&self) -> Option<String> {
+        self.project
+            .as_ref()
+            .map(|p| p.0.clone())
+            .or_else(|| self.snapshot.projects.first().map(|p| p.id.0.clone()))
+    }
+
+    pub fn project_name(&self) -> String {
+        match &self.project {
+            Some(id) => self
+                .snapshot
+                .projects
+                .iter()
+                .find(|p| &p.id == id)
+                .map_or_else(|| id.0.clone(), |p| p.name.clone()),
+            None => "All projects".to_owned(),
+        }
+    }
+
+    /// The agents a card can be given to.
+    pub fn agent_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .snapshot
+            .sessions
+            .iter()
+            .map(|s| s.agent.clone())
+            .collect();
+        names.extend(KINDS.iter().map(|k| (*k).to_owned()));
+        let mut seen = Vec::new();
+        names.retain(|n| {
+            let new = !seen.contains(n);
+            seen.push(n.clone());
+            new
+        });
+        names
+    }
+
+    pub fn settings_rows(&self) -> Vec<SettingRow> {
+        let mut rows = vec![
+            SettingRow::Flag("keep_background", "Keep running in the background"),
+            SettingRow::Flag("start_at_login", "Start at login"),
+            SettingRow::Flag("paused", "Pause sync"),
+            SettingRow::Launchers,
+            SettingRow::Port,
+            SettingRow::Rotate,
+        ];
+        rows.extend((0..self.snapshot.remotes.len()).map(SettingRow::Remote));
+        rows.push(SettingRow::AddRemote);
+        rows
+    }
+
+    /// How many rows the current list screen has.
+    fn rows(&self) -> usize {
+        match self.screen {
+            Section::Projects => self.snapshot.projects.len() + 1,
+            Section::Agents => self.agents.rows.len(),
+            Section::Knowledge => self.knowledge.entries.len(),
+            Section::Settings => self.settings_rows().len(),
+            _ => 0,
+        }
+    }
+
+    // ---- replies ----
+
+    pub fn apply(&mut self, reply: Reply) {
+        match reply {
+            Reply::Polled(Ok(polled)) => {
+                self.error = None;
+                self.seq = polled.seq;
+                self.synced_ms = Some(self.now_ms);
+                if let Some(snapshot) = polled.snapshot {
+                    self.snapshot = snapshot;
+                    self.first_open();
+                    self.mend_focus();
+                    if self.list >= self.rows().max(1) {
+                        self.list = 0;
+                    }
+                }
+                self.first = false;
+                if let Some((id, detail)) = polled.detail {
+                    self.set_detail(id, detail);
+                }
+            }
+            Reply::Polled(Err(why)) => self.error = Some(why),
+            Reply::Done(Ok(message)) => {
+                self.message = message;
+                // Whatever it changed arrives as an event on the next poll.
+            }
+            Reply::Done(Err(why)) => self.message = why,
+            Reply::Detail(id, Ok(detail)) => self.set_detail(id, detail),
+            Reply::Detail(_, Err(why)) => self.message = why,
+            Reply::Knowledge(Ok(entries)) => {
+                self.knowledge.entries = entries;
+                self.list = self.list.min(self.knowledge.entries.len().saturating_sub(1));
+            }
+            Reply::Knowledge(Err(why)) => self.message = why,
+            Reply::Agents(rows) => self.agents.rows = rows,
+            Reply::Diff {
+                slug,
+                install,
+                result,
+            } => match result {
+                Ok(text) if text.is_empty() => {
+                    self.message = format!("{slug}: nothing to change");
+                    self.agents.diff = None;
+                }
+                Ok(text) => self.agents.diff = Some((slug, install, text)),
+                Err(why) => self.message = why,
+            },
+        }
+    }
+
+    /// Opens what the window was asked to: the project, and the card with its panel.
+    fn first_open(&mut self) {
+        if let Some(named) = self.open_project.take() {
+            match find_project(&self.snapshot.projects, &named) {
+                Some(found) => self.project = Some(found.id.clone()),
+                None => self.message = format!("no project {named}"),
+            }
+        }
+        if let Some(id) = self.open_card.take() {
+            match self.snapshot.card(id) {
+                Some(card) => {
+                    self.project.get_or_insert_with(|| card.project.clone());
+                    self.screen = Section::Workflow;
+                    self.focus = Some(id);
+                    self.open_panel(id);
+                }
+                None => self.message = format!("no card {}", id.0),
+            }
+        }
+    }
+
+    /// Keeps focus on a card that is on the board.
+    fn mend_focus(&mut self) {
+        let layout = self.layout();
+        if focused_column(&layout, self.focus).is_none() {
+            self.focus = step(&layout, &self.folded, None, Move::Down);
+            self.sync_panel();
+        }
+    }
+
+    fn set_detail(&mut self, id: CardId, detail: Detail) {
+        let Some(panel) = self.panel.as_mut().filter(|p| p.card == id) else {
+            return;
+        };
+        // A question answered, and then another asked, puts the box in front again.
+        if detail.open_question().is_none() {
+            panel.asked = false;
+        }
+        let wants_answer = detail.open_question().is_some() && !panel.asked;
+        panel.detail = Some(detail);
+        if wants_answer && self.mode == Mode::Normal {
+            panel.asked = true;
+            self.mode = Mode::Typing(Target::Answer, Input::default());
+        }
+    }
+
+    fn open_panel(&mut self, card: CardId) {
+        self.panel = Some(Panel {
+            card,
+            detail: None,
+            asked: false,
+        });
+        self.jobs.push(Job::Detail(card));
+    }
+
+    /// The panel follows focus while it is open.
+    fn sync_panel(&mut self) {
+        match (self.panel.as_ref().map(|p| p.card), self.focus) {
+            (Some(open), Some(focus)) if open != focus => {
+                if matches!(self.mode, Mode::Typing(Target::Answer, _)) {
+                    self.mode = Mode::Normal;
+                }
+                self.open_panel(focus);
+            }
+            (Some(_), None) => self.panel = None,
+            _ => {}
+        }
+    }
+
+    // ---- keys ----
+
+    pub fn key(&mut self, key: &Key) {
+        let armed = self.armed.take();
+        let chord = self.chord.take();
+        match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::Typing(target, input) => self.typing(target, input, key),
+            Mode::Menu(menu) => self.menu(menu, key),
+            Mode::Normal => self.normal(key, armed, chord),
+        }
+    }
+
+    fn typing(&mut self, target: Target, mut input: Input, key: &Key) {
+        if key.name == "escape" {
+            match target {
+                Target::Filter => self.filter.clear(),
+                Target::Knowledge => {
+                    self.knowledge.query.clear();
+                    self.search();
+                }
+                _ => {}
+            }
+            return;
+        }
+        if key.name == "enter" {
+            self.enter(target, &input.0);
+            return;
+        }
+        if input.edit(key) {
+            match target {
+                Target::Filter => {
+                    self.filter.clone_from(&input.0);
+                    self.mend_focus();
+                }
+                Target::Knowledge => {
+                    self.knowledge.query.clone_from(&input.0);
+                    self.search();
+                }
+                _ => {}
+            }
+        }
+        self.mode = Mode::Typing(target, input);
+    }
+
+    fn enter(&mut self, target: Target, text: &str) {
+        let text = text.trim();
+        match target {
+            Target::Answer => {
+                let card = self.panel.as_ref().map(|p| p.card);
+                let (Some(card), false) = (card, text.is_empty()) else {
+                    self.mode = Mode::Typing(Target::Answer, Input(text.to_owned()));
+                    return;
+                };
+                self.call(
+                    "board.answer",
+                    json!({ "card_id": card, "answer": text }),
+                    "answered",
+                );
+            }
+            Target::Filter | Target::Knowledge => {}
+            Target::Port => self.call(
+                "board.set_setting",
+                json!({ "key": "http_port", "value": text }),
+                format!("HTTP port set to {text}: restart `vyne mcp --http {text}` to use it"),
+            ),
+            Target::Remote => match parse_remote(text) {
+                Ok(remote) => {
+                    let done = format!("remote {} saved", remote.name);
+                    self.call("board.set_remote", json!({ "remote": remote }), done);
+                }
+                Err(why) => {
+                    self.message = why;
+                    self.mode = Mode::Typing(Target::Remote, Input(text.to_owned()));
+                }
+            },
+            Target::AddProject => self.call(
+                "board.add_project",
+                json!({ "path": text }),
+                format!("project {text} added"),
+            ),
+        }
+    }
+
+    fn menu(&mut self, mut menu: Menu, key: &Key) {
+        let visible = menu.visible();
+        match key.name.as_str() {
+            "escape" => return,
+            "enter" => {
+                if let Some(item) = visible.get(menu.selected).map(|i| menu.items[*i].clone()) {
+                    self.chosen(&menu.then, &item);
+                }
+                return;
+            }
+            "down" => menu.selected = (menu.selected + 1).min(visible.len().saturating_sub(1)),
+            "up" => menu.selected = menu.selected.saturating_sub(1),
+            "n" if key.ctrl => {
+                menu.selected = (menu.selected + 1).min(visible.len().saturating_sub(1));
+            }
+            "p" if key.ctrl => menu.selected = menu.selected.saturating_sub(1),
+            "backspace" => {
+                menu.filter.pop();
+                menu.selected = 0;
+            }
+            _ => {
+                if let Some(text) = key.typed() {
+                    menu.filter.push_str(text);
+                    menu.selected = 0;
+                }
+            }
+        }
+        self.mode = Mode::Menu(menu);
+    }
+
+    fn chosen(&mut self, then: &Then, item: &str) {
+        match then {
+            Then::Reassign(card) => self.call(
+                "board.assign",
+                json!({ "card_id": card, "agent": item }),
+                format!("assigned to {item}"),
+            ),
+            Then::Project => {
+                self.project = self
+                    .snapshot
+                    .projects
+                    .iter()
+                    .find(|p| p.name == item)
+                    .map(|p| p.id.clone());
+                self.focus = None;
+                self.mend_focus();
+            }
+        }
+    }
+
+    fn call(&mut self, tool: &'static str, args: Value, done: impl Into<String>) {
+        self.jobs.push(Job::Call {
+            tool,
+            args,
+            done: done.into(),
+        });
+    }
+
+    fn search(&mut self) {
+        if let Some(project) = self.working_project() {
+            self.jobs.push(Job::Knowledge {
+                project,
+                query: self.knowledge.query.clone(),
+            });
+        }
+    }
+
+    fn goto(&mut self, screen: Section) {
+        self.screen = screen;
+        self.list = 0;
+        self.message.clear();
+        match screen {
+            Section::Agents => self.jobs.push(Job::Detect),
+            Section::Knowledge => self.search(),
+            _ => {}
+        }
+    }
+
+    fn normal(&mut self, key: &Key, armed: Option<Armed>, chord: Option<&'static str>) {
+        // C-x p p: the editor's own way to switch project.
+        match (chord, key) {
+            (Some("C-x"), k) if k.is("p") => {
+                self.chord = Some("C-x p");
+                return;
+            }
+            (Some("C-x p"), k) if k.is("p") => return self.project_menu(),
+            (Some(_), k) if k.name == "escape" => return,
+            _ => {}
+        }
+        if key.ctrl && key.name == "x" {
+            self.chord = Some("C-x");
+            return;
+        }
+        if let Some(number) = key.typed().and_then(|t| t.parse::<usize>().ok())
+            && (1..=Section::ALL.len()).contains(&number)
+        {
+            return self.goto(Section::ALL[number - 1]);
+        }
+        if key.is("P") {
+            let value = if self.snapshot.paused { "false" } else { "true" };
+            let done = if self.snapshot.paused { "sync resumed" } else { "sync paused" };
+            return self.call("board.set_setting", json!({ "key": "paused", "value": value }), done);
+        }
+        match self.screen {
+            Section::Workflow => self.workflow(key, armed),
+            Section::Projects => self.projects(key, armed),
+            Section::Agents => self.agents(key),
+            Section::Knowledge => self.knowledge(key),
+            Section::Settings => self.settings(key, armed),
+            Section::Rules | Section::Deliverables => {}
+        }
+    }
+
+    fn project_menu(&mut self) {
+        let mut items = vec!["All projects".to_owned()];
+        items.extend(self.snapshot.projects.iter().map(|p| p.name.clone()));
+        self.mode = Mode::Menu(Menu {
+            title: "Project".to_owned(),
+            items,
+            filter: String::new(),
+            selected: 0,
+            then: Then::Project,
+        });
+    }
+
+    /// Moves in a list screen; whether the key was a move.
+    fn walk(&mut self, key: &Key) -> bool {
+        let last = self.rows().saturating_sub(1);
+        if key.is("j") || key.name == "down" || (key.ctrl && key.name == "n") {
+            self.list = (self.list + 1).min(last);
+        } else if key.is("k") || key.name == "up" || (key.ctrl && key.name == "p") {
+            self.list = self.list.saturating_sub(1);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn workflow(&mut self, key: &Key, armed: Option<Armed>) {
+        let go = if key.is("h") || key.name == "left" {
+            Some(Move::Left)
+        } else if key.is("l") || key.name == "right" {
+            Some(Move::Right)
+        } else if key.is("k") || key.name == "up" || (key.ctrl && key.name == "p") {
+            Some(Move::Up)
+        } else if key.is("j") || key.name == "down" || (key.ctrl && key.name == "n") {
+            Some(Move::Down)
+        } else {
+            None
+        };
+        if let Some(to) = go {
+            self.focus = step(&self.layout(), &self.folded, self.focus, to);
+            self.sync_panel();
+            return;
+        }
+        if key.is("z") {
+            if let Some((lane, _)) = focused_column(&self.layout(), self.focus) {
+                self.folded[lane] = !self.folded[lane];
+                self.mend_focus_after_fold();
+            }
+        } else if key.is("/") {
+            self.mode = Mode::Typing(Target::Filter, Input(self.filter.clone()));
+        } else if key.name == "enter" {
+            if let Some(id) = self.focus {
+                self.open_panel(id);
+            }
+        } else if key.is("q") || key.name == "escape" {
+            self.panel = None;
+        } else if let Some(panel) = &self.panel {
+            let card = panel.card;
+            self.panel_action(card, key, armed);
+        }
+    }
+
+    fn mend_focus_after_fold(&mut self) {
+        let layout = self.layout();
+        let hidden = focused_column(&layout, self.focus).is_some_and(|(lane, _)| self.folded[lane]);
+        if hidden {
+            self.focus = step(&layout, &self.folded, None, Move::Down);
+            self.sync_panel();
+        }
+    }
+
+    fn panel_action(&mut self, card: CardId, key: &Key, armed: Option<Armed>) {
+        let Some(status) = self.snapshot.card(card).map(|c| c.status) else {
+            return;
+        };
+        if key.is("r") {
+            if status == Status::Failed {
+                self.call("board.retry", json!({ "card_id": card }), "back in the queue");
+            } else {
+                self.message = "only a failed card can be retried".to_owned();
+            }
+        } else if key.is("a") {
+            let items = self.agent_names();
+            self.mode = Mode::Menu(Menu {
+                title: "Give the card to".to_owned(),
+                items,
+                filter: String::new(),
+                selected: 0,
+                then: Then::Reassign(card),
+            });
+        } else if key.is("c") {
+            if matches!(status, Status::Completed | Status::Failed) {
+                self.message = "this card is already finished".to_owned();
+            } else if armed == Some(Armed::CancelCard(card)) {
+                self.call("board.cancel", json!({ "card_id": card }), "cancelled");
+            } else {
+                self.armed = Some(Armed::CancelCard(card));
+                self.message = "press c again to cancel this card".to_owned();
+            }
+        } else if key.is("u") {
+            self.message = "turning a card into a rule needs the Rules screen, which is not built yet".to_owned();
+        } else if key.is("i") {
+            let open = self
+                .panel
+                .as_ref()
+                .and_then(|p| p.detail.as_ref())
+                .is_some_and(|d| d.open_question().is_some());
+            if open {
+                self.mode = Mode::Typing(Target::Answer, Input::default());
+            } else {
+                self.message = "this card asks nothing".to_owned();
+            }
+        }
+    }
+
+    fn projects(&mut self, key: &Key, armed: Option<Armed>) {
+        if self.walk(key) {
+            return;
+        }
+        let chosen = self.list.checked_sub(1).and_then(|i| self.snapshot.projects.get(i)).cloned();
+        if key.name == "enter" {
+            self.project = chosen.map(|p| p.id);
+            self.focus = None;
+            self.mend_focus();
+            self.goto(Section::Workflow);
+        } else if key.is("a") {
+            self.mode = Mode::Typing(Target::AddProject, Input::default());
+        } else if key.is("x")
+            && let Some(project) = chosen
+        {
+            if armed == Some(Armed::RemoveProject(project.id.0.clone())) {
+                self.call(
+                    "board.remove_project",
+                    json!({ "project": project.id }),
+                    format!("{} removed from Vyne's projects", project.name),
+                );
+            } else {
+                self.message = format!("press x again to forget {} (nothing on disk is touched)", project.name);
+                self.armed = Some(Armed::RemoveProject(project.id.0));
+            }
+        }
+    }
+
+    fn agents(&mut self, key: &Key) {
+        if let Some((slug, install, _)) = self.agents.diff.clone() {
+            if key.name == "enter" || key.is("y") {
+                self.agents.diff = None;
+                self.jobs.push(Job::Apply { slug, install });
+            } else if key.name == "escape" || key.is("n") || key.is("q") {
+                self.agents.diff = None;
+            }
+            return;
+        }
+        if self.walk(key) {
+            return;
+        }
+        let Some(row) = self.agents.rows.get(self.list) else {
+            return;
+        };
+        let slug = row.slug;
+        if key.is("c") {
+            self.jobs.push(Job::Diff { slug, install: true });
+        } else if key.is("d") {
+            self.jobs.push(Job::Diff { slug, install: false });
+        } else if key.is("g") {
+            self.jobs.push(Job::Detect);
+        }
+    }
+
+    fn knowledge(&mut self, key: &Key) {
+        if self.walk(key) {
+            self.knowledge.expanded = false;
+        } else if key.is("/") {
+            self.mode = Mode::Typing(Target::Knowledge, Input(self.knowledge.query.clone()));
+        } else if key.name == "enter" {
+            self.knowledge.expanded = !self.knowledge.expanded;
+        }
+    }
+
+    fn settings(&mut self, key: &Key, armed: Option<Armed>) {
+        if self.walk(key) {
+            return;
+        }
+        let rows = self.settings_rows();
+        let Some(row) = rows.get(self.list).cloned() else {
+            return;
+        };
+        let activate = key.name == "enter" || key.is(" ") || key.name == "space";
+        match row {
+            SettingRow::Remote(i) if key.is("x") => {
+                let name = self.snapshot.remotes[i].name.clone();
+                if armed == Some(Armed::RemoveRemote(name.clone())) {
+                    self.call(
+                        "board.remove_remote",
+                        json!({ "name": name }),
+                        format!("remote {name} removed"),
+                    );
+                } else {
+                    self.message = format!("press x again to remove remote {name}");
+                    self.armed = Some(Armed::RemoveRemote(name));
+                }
+            }
+            _ if !activate => {}
+            SettingRow::Flag(key, label) => {
+                let on = self.snapshot.flag(key);
+                self.call(
+                    "board.set_setting",
+                    json!({ "key": key, "value": if on { "false" } else { "true" } }),
+                    format!("{label}: {}", if on { "off" } else { "on" }),
+                );
+            }
+            SettingRow::Launchers => self.jobs.push(Job::Launchers),
+            SettingRow::Port => {
+                let port = self.snapshot.settings.get("http_port").cloned().unwrap_or_default();
+                self.mode = Mode::Typing(Target::Port, Input(port));
+            }
+            SettingRow::Rotate => {
+                if armed == Some(Armed::RotateToken) {
+                    self.jobs.push(Job::RotateToken);
+                } else {
+                    self.message = "press RET again to rotate: every client of the endpoint must then be given the new token".to_owned();
+                    self.armed = Some(Armed::RotateToken);
+                }
+            }
+            SettingRow::Remote(i) => {
+                let text = format_remote(&self.snapshot.remotes[i]);
+                self.mode = Mode::Typing(Target::Remote, Input(text));
+            }
+            SettingRow::AddRemote => self.mode = Mode::Typing(Target::Remote, Input::default()),
+        }
+    }
+}
+
+/// `name host [user=U] [port=N] [key=PATH] [jump=J]`: one remote on one line.
+pub fn parse_remote(text: &str) -> Result<Remote, String> {
+    let mut words = text.split_whitespace();
+    let (Some(name), Some(host)) = (words.next(), words.next()) else {
+        return Err("a remote is `name host [user=U] [port=N] [key=PATH] [jump=J]`".to_owned());
+    };
+    let mut remote = Remote {
+        name: name.to_owned(),
+        host: host.to_owned(),
+        port: None,
+        user: None,
+        auth: board_core::Auth::Default,
+        jump: None,
+    };
+    for word in words {
+        match word.split_once('=') {
+            Some(("user", v)) => remote.user = Some(v.to_owned()),
+            Some(("port", v)) => {
+                remote.port = Some(v.parse().map_err(|_| format!("{v} is not a port"))?);
+            }
+            Some(("key", v)) => remote.auth = board_core::Auth::Key(v.to_owned()),
+            Some(("jump", v)) => remote.jump = Some(v.to_owned()),
+            _ => return Err(format!("{word}: say user=, port=, key= or jump=")),
+        }
+    }
+    remote.check()?;
+    Ok(remote)
+}
+
+pub fn format_remote(remote: &Remote) -> String {
+    let mut text = format!("{} {}", remote.name, remote.host);
+    if let Some(user) = &remote.user {
+        text.push_str(&format!(" user={user}"));
+    }
+    if let Some(port) = remote.port {
+        text.push_str(&format!(" port={port}"));
+    }
+    if let board_core::Auth::Key(path) = &remote.auth {
+        text.push_str(&format!(" key={path}"));
+    }
+    if let Some(jump) = &remote.jump {
+        text.push_str(&format!(" jump={jump}"));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests;

@@ -42,25 +42,38 @@ fn hand_off(socket: &std::path::Path, options: &Options) -> bool {
 
 /// `vyne board`: asks the running window process for a Board window, or else becomes the
 /// window process with one.
-pub fn board(socket: Option<PathBuf>, project: Option<String>) -> Result<(), String> {
+pub fn board(
+    socket: Option<PathBuf>,
+    project: Option<String>,
+    card: Option<String>,
+) -> Result<(), String> {
     self::socket(socket).and_then(|path| {
         let kind = WindowKind::Board {
             project: project.clone(),
+            card: card.clone(),
         };
         if vyne_server::request_window(&path, None, None, kind) {
             return Ok(());
         }
-        board_window(&path, project)
+        board_window(&path, project, card)
     })
 }
 
 #[cfg(all(target_os = "macos", feature = "board"))]
-fn board_window(socket: &std::path::Path, project: Option<String>) -> Result<(), String> {
-    crate::app::run_board(socket, project)
+fn board_window(
+    socket: &std::path::Path,
+    project: Option<String>,
+    card: Option<String>,
+) -> Result<(), String> {
+    crate::app::run_board(socket, project, card)
 }
 
 #[cfg(not(all(target_os = "macos", feature = "board")))]
-fn board_window(_: &std::path::Path, _: Option<String>) -> Result<(), String> {
+fn board_window(
+    _: &std::path::Path,
+    _: Option<String>,
+    _: Option<String>,
+) -> Result<(), String> {
     Err("no Board window can be opened here: it needs macOS and the `board` feature".to_owned())
 }
 

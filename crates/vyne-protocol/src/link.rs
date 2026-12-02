@@ -4,7 +4,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardLink {
     pub project: Option<String>,
-    /// For M39 to open; the Board window does not use it yet.
+    /// The card to open, as the engine numbers it.
     pub card: Option<String>,
 }
 
