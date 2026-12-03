@@ -418,8 +418,8 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
   on 2026-12-03 (in read-only buffers done the same day); Linux and
   Windows (L; Linux follows M34, Windows M49).
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
-  edits (M), Vyne's own packages on the framework (ongoing), the canvas seen in a window
-  (S).
+  edits (M), Vyne's own packages on the framework (ongoing). The canvas was seen in a
+  window on 2026-12-03.
 - M28: help links, transient menus, which-key, prompts and the command menu, popups and
   hover, the status, tab and workspace lines, compatibility (L).
 - M22: copy mode as a real buffer (M), the Rex session listing (S). OSC 8 links, mouse
@@ -2094,14 +2094,16 @@ that is too large is hard to keep stable and to reproduce in a terminal.
 - [x] A plugin that errors or is unloaded leaves no elements behind
 - [x] Terminal behaviour for every element
 - [x] Examples, user documentation and a function reference
-- [ ] Graph canvas element (asked for by the owner on 2026-12-01): a canvas in data
+- [x] Graph canvas element (asked for by the owner on 2026-12-01): a canvas in data
       coordinates that a plugin fills with vector primitives (polylines and line series,
       points, rectangles and bars, filled areas, text labels, axes) coloured by faces, for
       M30's usage history, charts and M9's commit graph. Declarative and updated like other
       elements, not a draw callback, within the size and rate limits
   - [x] Canvas model and rasteriser in `vyne-client` (shared logic, tested directly)
   - [x] GUI: painted natively with GPUI paths and quads (`vyne-gui/src/app/surface.rs`:
-        strokes, quads and filled paths in the face colours; compiles, not seen in a window)
+        strokes, quads and filled paths in the face colours; seen 2026-12-03 in the window's own
+        drawing (`vyne --capture`): the process monitor's history as filled areas and lines,
+        and the same history in braille cells in the terminal client)
   - [x] Terminal: Kitty graphics where the terminal reports it, else Unicode braille cells
         (2×4 dots) with block characters for bars, one colour per cell, else the text
         placeholder; no sixel (drawn in surfaces by `vyne-tui/src/draw.rs`; `Screen` puts
