@@ -144,6 +144,8 @@ fn every_built_in_example_runs_its_command_without_complaint() {
     let commands: Vec<Command> = commands
         .into_iter()
         .filter(|command| only.as_ref().is_none_or(|only| command.category == *only))
+        // The % commands are for other commands to run; M-x does not offer them.
+        .filter(|command| !command.name.starts_with('%'))
         .collect();
     // Each example starts its own engine, so they run on every core at once.
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -246,6 +248,10 @@ fn run_example(command: &Command) {
             // The commands of a directory listing, run where there is none.
             "Not a directory listing",
             "No names are being edited here",
+            // The review commands run in a buffer that is not one.
+            "Not a review",
+            // Reloading, with no views to reload.
+            "Nothing to reload",
             // A key on a line of the explorer that names no file.
             "No file on this line",
             "Filter",

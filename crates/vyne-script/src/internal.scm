@@ -1526,6 +1526,24 @@
             "Search the files of the project at a root for a text at once, as project-search! does, for up to limit matches or what is found in 400 milliseconds, and return them as lists of strings: the file's path from the root, its line counted from one, the bytes into the line that the match starts and ends at, and the line. Open buffers are not searched. For a prompt's source, which has no command to ask beside."
             "(lambda () (%project-grep \"/home/ada/work\" \"TODO\" (list) 50))")
 
+(%document! "%reload-count"
+            "internal"
+            "n one many"
+            "Say a number with the noun it counts, one for 1 and many for any other: (%reload-count 2 \"view\" \"views\") is \"2 views\". For the message reload-all-views ends with."
+            "(%reload-count 2 \"view\" \"views\")")
+
+(%document! "%reload-message"
+            "internal"
+            "cx"
+            "Say what reload-all-views did, from the counts it kept: the views and files reloaded and the files left because they have unsaved changes."
+            "(%reload-message cx)")
+
+(%document! "%reload-here!"
+            "internal"
+            "cx"
+            "Run the reload command of the buffer the window shows, if its mode has one, and count the view as reloaded."
+            "(%reload-here! cx)")
+
 (%document! "%git-directory"
             "internal"
             "path"

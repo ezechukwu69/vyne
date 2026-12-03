@@ -124,13 +124,13 @@
             "git"
             "root"
             "Return the status of the Git repository at a full path as a list of lists of strings. The first holds the branch (\"\" if the head is detached), the commit, the upstream (\"\" if none), and how many commits the branch is ahead of it and behind it. Each of the others is a path: its kind (\"ordinary\", \"renamed\", \"copied\", \"unmerged\" or \"untracked\"), its state in the index and in the working tree as one letter each (\".\" for none, \"?\" for an untracked file), its name, and the name it had before if it was renamed or copied, else \"\". It fails with the reason if Git fails or takes too long. Nothing a repository's configuration names is run. It runs Git: call it in a task (see start-task!) if the repository is large."
-            "(vc-git-status \"/work/vyne\")")
+            "(lambda () (vc-git-status \"/work/vyne\"))")
 
 (%document! "vc-git-file-hunks"
             "git"
             "root path staged"
             "Return the changes of one file of the Git repository at a full path, as a list of lists of strings, one for each hunk: its @@ line, the line its old text starts at and how many lines that is, the same for its new text, and then its lines, each led by a space, + or - (or a backslash for a note that a line ends the file without a break). The path is as the repository names it. Changes not yet staged if staged is #f, and those staged if it is #t. The list is empty for a file with no text changes, a binary file or one Git does not know. It fails with the reason if Git fails or takes too long. It runs Git: call it in a task (see start-task!) if the file is large."
-            "(vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)")
+            "(lambda () (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f))")
 
 ;; What the vc package changes in a repository: see vcs.rs. Each fails with the reason if
 ;; Git refuses or takes too long, and runs Git.
@@ -138,44 +138,44 @@
             "git"
             "root path staged index action expected"
             "Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is \"stage\" (staged must be #f), \"unstage\" (staged must be #t) or \"discard\", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it."
-            "(vc-git-apply-hunk \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)))")
+            "(lambda () (vc-git-apply-hunk \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f))))")
 
 (%document! "vc-git-apply-lines"
             "git"
             "root path staged index action expected lines"
             "As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen (\"No changed lines in the region\"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk."
-            "(vc-git-apply-lines \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)) (list 5 6))")
+            "(lambda () (vc-git-apply-lines \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)) (list 5 6)))")
 
 (%document! "vc-git-stage-files"
             "git"
             "root paths"
             "Stage the files at these paths of the Git repository at a full path, whole: new, changed and deleted ones alike, as git add does. A path is as the repository names it, and may not leave it."
-            "(vc-git-stage-files \"/work/vyne\" (list \"README.md\"))")
+            "(lambda () (vc-git-stage-files \"/work/vyne\" (list \"README.md\")))")
 
 (%document! "vc-git-unstage-files"
             "git"
             "root paths"
             "Take the files at these paths of the Git repository at a full path out of the index, putting back what the last commit has there, or forgetting them if there is no commit yet. Their working files are not touched."
-            "(vc-git-unstage-files \"/work/vyne\" (list \"README.md\"))")
+            "(lambda () (vc-git-unstage-files \"/work/vyne\" (list \"README.md\")))")
 
 (%document! "vc-git-discard-files"
             "git"
             "root paths staged"
             "Put the working files at these paths of the Git repository at a full path back as the index has them, or as the last commit has them too if staged is #t, which loses their staged changes as well. This cannot be undone. Files Git does not know are not for this: see vc-git-delete-untracked."
-            "(vc-git-discard-files \"/work/vyne\" (list \"README.md\") #f)")
+            "(lambda () (vc-git-discard-files \"/work/vyne\" (list \"README.md\") #f))")
 
 (%document! "vc-git-delete-untracked"
             "git"
             "root paths"
             "Delete the files at these paths of the Git repository at a full path, each of which must be one Git lists as untracked and not ignored; it fails at the first that is not. The files are not kept anywhere, so this cannot be undone."
-            "(vc-git-delete-untracked \"/work/vyne\" (list \"scratch.txt\"))")
+            "(lambda () (vc-git-delete-untracked \"/work/vyne\" (list \"scratch.txt\")))")
 
 ;; What the status buffer shows of each file: see vcs.rs.
 (%document! "vc-git-numstat"
             "git"
             "root"
             "Return how many lines each changed file has added and removed, from one `git diff --numstat -z` of the index and one of the working tree, as a list of lists of strings: \"staged\" or \"unstaged\", the path, the lines added and the lines removed (\"-\" for both of a file Git calls binary)."
-            "(vc-git-numstat \"/work/vyne\")")
+            "(lambda () (vc-git-numstat \"/work/vyne\"))")
 
 (%document! "vc-hunk-draw"
             "git"
@@ -194,19 +194,19 @@
             "git"
             "root"
             "Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named *.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run."
-            "(vc-git-hooks \"/work/vyne\")")
+            "(lambda () (vc-git-hooks \"/work/vyne\"))")
 
 (%document! "vc-git-hook-text"
             "git"
             "root path"
             "Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error."
-            "(vc-git-hook-text \"/work/vyne\" (car (vc-git-hooks \"/work/vyne\")))")
+            "(lambda () (vc-git-hook-text \"/work/vyne\" (car (vc-git-hooks \"/work/vyne\"))))")
 
 (%document! "vc-git-write-message"
             "git"
             "root name text"
             "Write a commit message into the git directory of the repository at a full path and return the full path of the file. The name is \"COMMIT_EDITMSG\", the file the message is edited in, or \"VYNE_COMMIT_MSG\", the one git commit -F reads. Any other name is an error."
-            "(vc-git-write-message \"/work/vyne\" \"VYNE_COMMIT_MSG\" \"fix: a bug\\n\")")
+            "(lambda () (vc-git-write-message \"/work/vyne\" \"VYNE_COMMIT_MSG\" \"fix: a bug\\n\"))")
 
 (%document! "vc-git-diff"
             "git"
@@ -218,13 +218,13 @@
             "git"
             "root"
             "Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long."
-            "(vc-git-staged-diff \"/work/vyne\")")
+            "(lambda () (vc-git-staged-diff \"/work/vyne\"))")
 
 (%document! "forge-of"
             "git"
             "root hosts"
             "Return the forge of the repository at a full path as the list (kind host owner repo branch upstream): its kind (\"github\" or \"gitlab\"), the host, owner and name of its remote (the one the current branch follows, else origin), the current branch (\"\" when detached) and the branch it follows on the remote, which is the one a pull request is opened from. hosts is the text of the forge-hosts setting, host=kind pairs separated by commas, which says what a self-hosted host is; github.com, gitlab.com and codeberg.org are known. An error says why there is no forge, and for a Forgejo or Gitea that Vyne cannot review them yet. It asks Git only."
-            "(forge-of \"/work/vyne\" \"git.example.com=github\")")
+            "(lambda () (forge-of \"/work/vyne\" \"git.example.com=github\"))")
 
 (%document! "forge-pull-for-branch"
             "git"
@@ -254,13 +254,13 @@
             "git"
             "root head suggestions"
             "Apply suggestions to the working tree of the repository at a full path, and return the sorted paths changed. Each suggestion is the list (path first-line last-line text expected), the lines first to last of the file (from 1) being replaced by text, with a line break after each of its lines, once they read as expected does (the lines the review shows there). Nothing is written unless every check passes: the repository's HEAD is head (the pull request's head commit), each path is a plain file inside the repository that Git keeps, not a link and not under .git, has no changes staged or not, still holds the expected lines, and the suggestions on one file do not overlap. They are applied from the bottom of a file up, and a file is written whole beside itself and renamed over, with its mode and line breaks kept. It stages nothing and sends nothing: see vc-git-stage-files. An error says what was refused."
-            "(vc-apply-suggestions \"/work/vyne\" \"0123abc\" (list (list \"src/lib.rs\" \"2\" \"3\" \"let x = 1;\\n\" \"let x = 0;\\nlet y = 0;\\n\")))")
+            "(lambda () (vc-apply-suggestions \"/work/vyne\" \"0123abc\" (list (list \"src/lib.rs\" \"2\" \"3\" \"let x = 1;\\n\" \"let x = 0;\\nlet y = 0;\\n\"))))")
 
 (%document! "forge-pending"
             "git"
             "root owner repo number op fields"
             "Read or change the pending review of a pull request: the comments and replies written and not yet submitted, kept in the file vyne/review-OWNER-REPO-NUMBER.json of the git directory of the repository at a full path, which survives a restart. It sends nothing to the forge. op is \"load\", which returns records as forge-review does: \"pending\" (the commit the review began on, the summary), \"comment\" (id, path, line, side, first line, first side, text) and \"reply\" (id, thread, number of the thread's first comment, text); \"comment\", whose fields are the commit, path, line, side, first line, first side and text, \"reply\" (commit, thread, number, text), \"body\" (commit, summary), each returning the new id; \"begin\" (commit, base, start), which keeps the commits a GitLab review is placed against; and \"remove\" (id). The commit is kept the first time and the comments are placed on it when the review is submitted."
-            "(forge-pending \"/work/vyne\" \"acme\" \"widgets\" 7 \"load\" (list))")
+            "(lambda () (forge-pending \"/work/vyne\" \"acme\" \"widgets\" 7 \"load\" (list)))")
 
 (%document! "forge-submit"
             "git"

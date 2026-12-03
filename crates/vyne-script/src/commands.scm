@@ -250,7 +250,7 @@
 
 (define-command "%reload-step" "prompts"
   "Reload the buffer shown, then show the next one reload-all-views has left, or the one it began in."
-  "(run-command! cx \"%reload-step\")"
+  "M-x % r e l o a d - s t e p RET"
   (lambda (cx)
     (when (and (pair? %reload-queue) (equal? (car %reload-queue) (buffer-name cx)))
       (%reload-here! cx))
@@ -260,7 +260,7 @@
        (display-buffer cx (car %reload-queue))
        (run-command! cx "%reload-step")]
       [else
-       (when (buffer-id cx %reload-origin) (display-buffer cx %reload-origin))
+       (when (and %reload-origin (buffer-id cx %reload-origin)) (display-buffer cx %reload-origin))
        (%reload-message cx)])))
 
 (define-command "reload-all-views" "files"
