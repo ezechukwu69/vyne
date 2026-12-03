@@ -1798,6 +1798,9 @@
        (set-buffer-text! cx name (string-append "Cannot read the pull request: " (caddr data) "\n"))]
       [else
        (vc-review-put! name "records" (vc-review-records (cddr data)))
+       (when (hash-try-get (hash-ref vc-reviews name) "follow")
+         (vc-review-put! name "follow" #f)
+         (when (equal? (buffer-name cx) name) (vc-review-put! name "line" (vc-current-line cx))))
        (vc-review-put! name "mode" "whole")
        (vc-review-put! name "alt" #f)
        ;; A suggestion that is not there any more, or is resolved, leaves the batch.
@@ -2706,7 +2709,10 @@
     (when (hash-try-get vc-reviews name)
       (vc-review-notice! cx name (caddr data))
       (message! cx (caddr data))
-      (when (equal? (cadr data) "ok") (vc-review-read! cx name)))))
+      (when (equal? (cadr data) "ok")
+        ;; The reading lands later: the cursor stays where it is then, not where the action began.
+        (vc-review-put! name "follow" #t)
+        (vc-review-read! cx name)))))
 
 ;; What an error says, without the wrapping Steel gives it.
 (define (vc-review-plain failure)
