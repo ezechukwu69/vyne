@@ -35,6 +35,7 @@ command agent-terminal
 command agent-terminal-chosen
 command agent-terminal-jump
 command agent-terminal-jumped
+command agent-terminal-start-queued
 command agent-turn-undone
 command agent-undo-turn
 command agent-wrote
