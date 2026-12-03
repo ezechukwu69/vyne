@@ -420,6 +420,13 @@ fn a_session_comes_back_by_load_in_v1_and_resume_in_v2() {
     for speaks in [&[1u32][..], &[2]] {
         let agent = connect(Fake::speaking(speaks), true, options()).unwrap();
         agent.resume("old").unwrap();
+        // The replay is read on the agent's own thread, and may land just after.
+        for _ in 0..200 {
+            if !said(&agent).is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
         assert_eq!(said(&agent), "replayed");
     }
 }
