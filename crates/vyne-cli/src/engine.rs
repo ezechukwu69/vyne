@@ -96,7 +96,10 @@ mod with_board {
 
     /// Starts `vyne` again with `arguments`, detached: it outlives this process.
     fn spawn(arguments: &[&std::ffi::OsStr]) -> io::Result<()> {
+        // The program itself, not the link to it in ~/.local/bin: started from inside
+        // Vyne.app, a window is the app's, with its name and icon.
         let exe = std::env::current_exe()?;
+        let exe = exe.canonicalize().unwrap_or(exe);
         Command::new(exe)
             .args(arguments)
             .stdin(Stdio::null())
@@ -357,6 +360,9 @@ mod with_board {
                         "--socket".as_ref(),
                         open_socket.as_os_str(),
                     ]);
+                }),
+                open_editor: Box::new(|| {
+                    let _ = spawn(&[]);
                 }),
                 pause: Box::new(move |paused| {
                     let args = serde_json::json!({ "key": "paused", "value": paused.to_string() });

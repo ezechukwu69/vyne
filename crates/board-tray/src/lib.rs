@@ -17,6 +17,9 @@ pub struct Actions {
     pub status: Box<dyn Fn() -> Option<Status> + Send + 'static>,
     /// Opens a Board window.
     pub open_board: Box<dyn FnMut()>,
+    /// Opens an editor window: on macOS, when Vyne is opened from the Dock or the
+    /// Finder while the engine, which runs the app's own program, counts as Vyne running.
+    pub open_editor: Box<dyn FnMut()>,
     /// Pauses or resumes syncing.
     pub pause: Box<dyn FnMut(bool)>,
     /// Stops the engine. The tray ends after it.

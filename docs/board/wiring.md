@@ -94,6 +94,10 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
+  On macOS the engine runs the program inside Vyne.app, so the system takes it for Vyne
+  running: opening Vyne from the Dock or the Finder then asks the engine to reopen, and
+  it opens an editor window (the tray's `open_editor`). Windows it opens are started from
+  the program inside the app, not the `~/.local/bin` link, so they carry the app's name.
 - **Not built.** Acting on `keep_background` and `start_at_login` is an open M37 item (the
   Settings screen keeps them). Orchestrator tools (M42) come later.
 
