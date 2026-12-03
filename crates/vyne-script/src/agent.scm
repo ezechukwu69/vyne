@@ -214,8 +214,9 @@
   (define hidden (if (> (length entries) tail) (- (length entries) tail) 0))
   (define shown (if (> hidden 0) (drop entries hidden) entries))
   (define why (%agent-cell meta 9))
+  ;; Follows: in a short window the latest reply and the message field stay in view.
   (column
-   (list 'gap 1)
+   (list 'gap 1 'follow #t)
    (row (list 'gap 2)
         (text (string-append (%agent-cell meta 2) "  ACP v" (%agent-cell meta 1)
                              (if (equal? (%agent-cell meta 4) "") "" (string-append "  " (%agent-cell meta 4))))

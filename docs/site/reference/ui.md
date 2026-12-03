@@ -122,7 +122,7 @@ Example:
 (column options-or-element . elements)
 ```
 
-Make an element that puts the elements inside it one under another. The first argument may be a list of options before them: 'gap n for rows left between them, 'align 'start, 'center or 'end for where each is across.
+Make an element that puts the elements inside it one under another. The first argument may be a list of options before them: 'gap n for rows left between them, 'align 'start, 'center or 'end for where each is across, and 'follow #t, which on the outermost element of a surface keeps its end in view when it is taller than its window, as a chat does.
 
 Example:
 

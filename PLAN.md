@@ -2617,8 +2617,9 @@ needs its interface. Depends on M7 and M22.
       help all shown. It found two layout faults, fixed: empty spacers, rows and columns took
       a gap each, pushing the transcript out of a half-height pane; and wrapped text did not
       wrap in the window
-- [ ] The panel keeps its latest lines in view in a pane too short for it all (M): it does
-      not scroll, so in a half-height window the reply is below the bottom
+- [x] The panel keeps its latest lines in view in a pane too short for it all (M): a
+      surface's outermost column may `'follow #t`, which shows its end when it is taller than
+      its window; the panel follows, seen in the window and the terminal at half height
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.

@@ -568,8 +568,17 @@ fn place(
 pub fn layout(root: &Node, columns: u32, rows: u32, measure: Measure) -> Vec<Placed> {
     let mut out = Vec::new();
     let (_, height) = natural(root, columns, false, measure);
-    place(root, (0, 0, columns, height.min(rows)), measure, &mut out);
+    // A root marked `follow` that is taller than the surface shows its end, as a chat or a
+    // terminal does: what is above the top is left out whole.
+    let follow = root.attributes.get("follow") == Some(&Value::Bool(true));
+    let over = if follow { height.saturating_sub(rows) } else { 0 };
+    let height = if follow { height } else { height.min(rows) };
+    place(root, (0, 0, columns, height), measure, &mut out);
     out.retain_mut(|placed| {
+        if placed.y < over {
+            return false;
+        }
+        placed.y -= over;
         if placed.x >= columns || placed.y >= rows {
             return false;
         }
@@ -635,6 +644,21 @@ mod tests {
         assert_eq!(at(&placed, "a"), (0, 2, 1, 1));
         // After a, a gap, a spacer of three and another gap.
         assert_eq!(at(&placed, "b"), (8, 2, 1, 1));
+    }
+
+    #[test]
+    fn a_root_that_follows_shows_its_end() {
+        let lines = || (0..6).map(|n| text(&format!("line {n}"))).collect::<Vec<_>>();
+        let placed = layout(&node("column", &[], lines()), 20, 4, count);
+        assert_eq!(at(&placed, "line 0"), (0, 0, 6, 1));
+        let follow = [("follow", Value::Bool(true))];
+        let placed = layout(&node("column", &follow, lines()), 20, 4, count);
+        assert!(placed.iter().all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1")));
+        assert_eq!(at(&placed, "line 2"), (0, 0, 6, 1));
+        assert_eq!(at(&placed, "line 5"), (0, 3, 6, 1));
+        // Short enough, it starts at the top as any other.
+        let placed = layout(&node("column", &follow, lines()), 20, 10, count);
+        assert_eq!(at(&placed, "line 0"), (0, 0, 6, 1));
     }
 
     #[test]
