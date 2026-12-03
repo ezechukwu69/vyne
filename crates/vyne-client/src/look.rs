@@ -5,8 +5,13 @@ use std::collections::BTreeMap;
 
 use vyne_protocol::{Face, Style, Theme, Value};
 
-/// The editor's font if the setting names none: the platform's monospace font.
-pub const PLATFORM_FONT: &str = "Menlo";
+/// The editor's font if the setting names none: the platform's monospace font. Linux has
+/// no one font everywhere; DejaVu Sans Mono comes with nearly every desktop.
+pub const PLATFORM_FONT: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else {
+    "DejaVu Sans Mono"
+};
 
 /// The colours of one face, or of several laid over each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

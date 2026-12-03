@@ -59,7 +59,7 @@ pub fn board(
     })
 }
 
-#[cfg(all(target_os = "macos", feature = "board"))]
+#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "board"))]
 fn board_window(
     socket: &std::path::Path,
     project: Option<String>,
@@ -68,13 +68,13 @@ fn board_window(
     crate::app::run_board(socket, project, card)
 }
 
-#[cfg(not(all(target_os = "macos", feature = "board")))]
+#[cfg(not(all(any(target_os = "macos", target_os = "linux"), feature = "board")))]
 fn board_window(
     _: &std::path::Path,
     _: Option<String>,
     _: Option<String>,
 ) -> Result<(), String> {
-    Err("no Board window can be opened here: it needs macOS and the `board` feature".to_owned())
+    Err("no Board window can be opened here: it needs macOS or Linux and the `board` feature".to_owned())
 }
 
 /// Runs `vyne` for the arguments after the program's name, which are not a subcommand
@@ -114,23 +114,23 @@ pub fn cli(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn window(socket: &std::path::Path, options: args::Options) -> Result<(), String> {
     crate::app::run(socket, options)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn fonts() -> Result<(), String> {
     crate::app::list_fonts();
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn fonts() -> Result<(), String> {
-    Err("fonts are listed only on macOS so far".to_owned())
+    Err("fonts are listed only on macOS and Linux so far".to_owned())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn window(_: &std::path::Path, _: args::Options) -> Result<(), String> {
-    Err("the graphical client runs only on macOS so far; use `vyne tui`".to_owned())
+    Err("the graphical client runs only on macOS and Linux so far; use `vyne tui`".to_owned())
 }

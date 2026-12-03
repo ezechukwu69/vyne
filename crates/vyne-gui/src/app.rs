@@ -1,5 +1,7 @@
 //! The window: all that touches GPUI.
 
+// Linux has no web view yet: its pages show their address (M34).
+#[cfg_attr(not(target_os = "macos"), path = "app/no_browser.rs")]
 mod browser;
 mod panels;
 mod surface;
@@ -131,7 +133,9 @@ fn connect(
     // This process draws web pages, which a client that cannot is sent a line instead
     // of, and opens more windows when the server asks.
     let mut declared = capabilities();
-    declared.versions.insert("browser".to_owned(), 1);
+    if cfg!(target_os = "macos") {
+        declared.versions.insert("browser".to_owned(), 1);
+    }
     declared.open_windows = true;
     let mut connection = Connection::open(stream, attach, declared, move |message| {
         send.unbounded_send(message).is_ok()
@@ -912,12 +916,14 @@ impl Render for Editor {
         if self.framed != (background, metrics.title_bar) {
             self.framed = (background, metrics.title_bar);
             window.set_background_appearance(background);
-            // Without a title bar, its buttons are put out of sight.
+            // Without a title bar, its buttons are put out of sight (macOS draws them).
+            #[cfg(target_os = "macos")]
             let across = if metrics.title_bar {
                 BUTTONS_AT.0
             } else {
                 -200.
             };
+            #[cfg(target_os = "macos")]
             window.set_traffic_light_position(point(px(across), px(BUTTONS_AT.1)));
         }
         self.blink(&metrics, window, cx);

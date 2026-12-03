@@ -170,8 +170,10 @@ a physical keyboard, and a quiet machine.
 ## Known risks and limits
 
 - GPUI is pre-1.0 and taken from a moving branch; `Cargo.lock` records the commit.
-- Not built for Linux: the GPUI dependencies are declared for macOS only, and elsewhere the
-  program says so. Linux CI therefore builds and tests everything but the window.
+- Linux: built with GPUI's X11 and Wayland backends and run in a container under Xvfb (M34).
+  The window opened, took its title from the server and ran, but its pixels were not seen:
+  there, a bare GPUI window drew nothing either. Web pages show their address on Linux
+  (no web view). Other platforms say the window does not run there.
 - Tested through simulated keys. The owner tried the window by hand on 2026-11-29 and
   reported that it worked, without saying what was tried, so an input method, pasting and
   the wheel are still to be checked, as is each of these. `C-h`: GPUI's macOS code

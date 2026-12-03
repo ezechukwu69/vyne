@@ -718,7 +718,7 @@ So far tested against a server in the same process, including a second client ed
 same file and a session taken up again. Drawn images were checked for editing, saving,
 prompts, search, selection, wide and long lines and a narrow window. A window opened on
 screen stayed up while a command-line client edited its file, and left when the server
-stopped. Linux is not built.
+stopped. Linux builds and opens the window (M34); not yet seen drawn there.
 
 ### M2 — Scheme, modes and keymaps
 
@@ -2370,10 +2370,12 @@ needs a different web view (M12).
 - [x] `Vyne.app` bundle: `Info.plist`, icon, `vyne` as its one executable, built by a
       script (M): `scripts/package-macos.sh`, docs/packaging.md; placeholder icon, ad hoc
       signature, not opened from the Dock by hand
-- [ ] Linux: the window and the terminal build and run, with the browser left out where
-      it cannot be drawn; CI builds Linux (L). Not done: CI already builds and tests
-      Linux without the window; the window needs GPUI declared for Linux and `app` compiled
-      there, which cannot be tried from macOS (docs/packaging.md)
+- [x] Linux: the window and the terminal build and run, with the browser left out where
+      it cannot be drawn; CI builds Linux (L): GPUI with its X11 and Wayland backends, web
+      pages shown as their address, CI installs GPUI's libraries; in an arm64 container
+      `vyne tui` and its terminal ran, and the window opened and ran under Xvfb but drew
+      nothing, as a bare GPUI window there did not either (docs/packaging.md)
+- [ ] The Linux window seen drawn on a real desktop, opened from its menu entry (S)
 - [x] Linux install: the binary, `vyne.desktop` and an icon (S): `scripts/install-linux.sh`,
       tried only into a temporary prefix on macOS; the entry opens a build with no window
       until the Linux window item above is done

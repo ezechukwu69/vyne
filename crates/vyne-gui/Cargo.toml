@@ -15,15 +15,19 @@ board-ipc = { path = "../board-ipc", optional = true }
 board-ui = { path = "../board-ui", optional = true }
 vyne-script = { path = "../vyne-script", optional = true }
 
-# macOS only for now: docs/features/gui.md. All GPUI types stay in this crate
+# macOS and Linux: docs/features/gui.md. All GPUI types stay in this crate
 # (docs/decisions/0002-gpui.md).
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 futures = "0.3"
 gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
 # `runtime_shaders` compiles Metal shaders at launch, so building does not need
-# Xcode's separately downloaded Metal Toolchain.
-gpui_platform = { git = "https://github.com/zed-industries/zed", branch = "main", features = ["font-kit", "runtime_shaders"] }
+# Xcode's separately downloaded Metal Toolchain. `x11` and `wayland` are the Linux display
+# servers: without them GPUI on Linux starts headless and no window is seen.
+gpui_platform = { git = "https://github.com/zed-industries/zed", branch = "main", features = ["font-kit", "runtime_shaders", "x11", "wayland"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+
+# Web pages in the window, on macOS only: Linux draws the address instead (M34).
+[target.'cfg(target_os = "macos")'.dependencies]
 wry = { version = "0.58.2", default-features = false, features = ["os-webview"] }
 
 [features]

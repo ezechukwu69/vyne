@@ -7,5 +7,5 @@
 pub mod args;
 pub mod cli;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod app;
