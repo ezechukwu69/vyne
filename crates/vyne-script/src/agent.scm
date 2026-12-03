@@ -703,9 +703,10 @@
 (define-component "agent-picker"
   (lambda (state)
     (define agents (hash-ref state 'agents))
-    (column
+    (framed
+     (list 'title "Start an agent" 'border 'rounded 'padding 1 'width 76)
+     (column
      (list 'gap 1)
-     (text "Start an agent" 'face 'ui-heading)
      (if (null? agents)
          (text "No agent is set up." 'face 'ui-muted)
          (ui-choice "Agent" (map car agents) (hash-ref state 'agent)))
@@ -718,14 +719,15 @@
                   'face 'ui-muted 'wrap #t)
             (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
                        (equal? (list-ref chosen 3) "yes") 'key "v2"))))
-     (ui-field "Project" (hash-ref state 'project) 'key "project" 'width 50)
+     ;; Labels padded to one width, so the two fields start in the same column.
+     (ui-field "Project      " (hash-ref state 'project) 'key "project" 'width 50)
      (ui-field "First message" (hash-ref state 'prompt) 'key "prompt" 'width 50)
      (row (list 'gap 1)
           (ui-button "Start (RET)" 'key "start")
           (ui-button "Cancel (C-g)" 'key "cancel"))
      (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
      (text "The agent can read the files of the project and ask to change them; nothing is written until you accept it."
-           'face 'ui-muted 'wrap #t)))
+           'face 'ui-muted 'wrap #t))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define name (ui-event-name event))
@@ -784,7 +786,14 @@
   (lambda (cx)
     (ui-open! cx "agent-picker" %agent-picker)
     (ui-set-state! cx %agent-picker
-                   (hash 'agents (acp-agents) 'agent 0 'project (with-handler (lambda (failure) "") (project-root cx)) 'prompt "" 'note ""))))
+                   (hash 'agents (acp-agents) 'agent 0 'project (%agent-default-project cx) 'prompt "" 'note ""))))
+
+;; The project of the directory files are asked in, or else the one opened last.
+(define (%agent-default-project cx)
+  (with-handler
+   (lambda (failure) "")
+   (or (current-project cx)
+       (let ([known (known-projects)]) (if (pair? known) (car known) "")))))
 
 ;;; The sessions: every agent that is running or ended, and what each waits for.
 
