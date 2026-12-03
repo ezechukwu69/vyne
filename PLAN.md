@@ -1031,7 +1031,18 @@ terminal client, and a bad configuration can leave the editor unusable.
       syntax, language servers and decorations as the window's fitting does, and gave
       `#` and `##` headings in Markdown files the scales 1.4 and 1.2 in the default
       theme. Not yet: steps 3 to 5; visual line moves (`gj`, `gk`) and paging in a
-      wrapped scaled line, which count by the editor's size; a family per face (F1c).
+      wrapped scaled line, which count by the editor's size; a family per face (F1c), set
+      aside on 2026-12-03: proportional text's widths are not a scale of the cell, so the
+      server could no longer wrap or count columns by itself, and the app's window would
+      have to send each line's widths back; that belongs with step 3.
+      F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
+      lines, scrolling through them (`latency -- scaled`, recorded in
+      [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
+      faces the median was 0.7 ms and the 99th percentile 4.5 ms (8.5 ms at worst), against
+      0.1 to 0.2 ms and 0.2 to 1.1 ms without, so within the 16 ms budget but 3 to 20
+      times slower, from weighing each line by a syntax query on every key; keeping the
+      weights between keys would cut it. Painting is not included, as the example has no
+      GUI.
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -3069,9 +3080,11 @@ wanted before G4). A bundled package, `vc`; one commit each:
       F1b is built too: the end-of-line cursor, line breaks, indent guides, whitespace
       marks and composed text by the size of the text at them, the server's cursor-following
       counting every face the window's fitting does, and Markdown's `#` and `##` headings
-      at 1.4 and 1.2 (diff and help headings stay unscaled). Left: `gj`/`gk` and paging in
+      at 1.4 and 1.2 (diff and help headings stay unscaled). F1d timed typing: 99th
+      percentile 4.5 ms with scaled faces, 1.1 ms without, 20,000 lines (painting not
+      included). Left: `gj`/`gk` and paging in
       a wrapped scaled line, which read no line weights (scripts and commands have none to
-      read); F1c, a family per face; F1d, typing timed in a long file of mixed sizes
+      read); F1c, a family per face
 - [ ] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
