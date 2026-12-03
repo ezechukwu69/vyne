@@ -842,6 +842,18 @@ fn card_with_attachments(read: &Reader<'_>, card: &Card) -> Result<Value> {
     Ok(value)
 }
 
+/// Makes a folder of copies the engine keeps in a project, with a `.gitignore` that keeps
+/// them out of git: they are this machine's, and are not carried over by version control.
+fn ignored_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let ignore = dir.join(".gitignore");
+    if ignore.exists() {
+        Ok(())
+    } else {
+        std::fs::write(ignore, "*\n")
+    }
+}
+
 /// Checks a file named by its path: absolute, there, a file, and at most 20 MiB. Gives its
 /// extension, in lower case.
 fn checked_file(what: &str, path: &str) -> Result<Option<String>> {
@@ -1882,7 +1894,7 @@ impl Context<'_> {
         };
         let dir = root.join(".vyne").join("screenshots");
         let kept = dir.join(format!("card{}-{}.{ext}", card.id.0, self.now));
-        let copy = std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(file, &kept));
+        let copy = ignored_dir(&dir).and_then(|()| std::fs::copy(file, &kept));
         copy.map_err(|error| Error::refused(format!("could not keep the screenshot: {error}")))?;
         Ok(kept.to_string_lossy().into_owned())
     }
@@ -1911,15 +1923,8 @@ impl Context<'_> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "file".to_owned());
-        let made = std::fs::create_dir_all(&dir).and_then(|()| {
-            let ignore = dir.join(".gitignore");
-            if ignore.exists() {
-                Ok(())
-            } else {
-                std::fs::write(ignore, "*\n")
-            }
-        });
-        made.map_err(|error| Error::refused(format!("could not keep the file: {error}")))?;
+        ignored_dir(&dir)
+            .map_err(|error| Error::refused(format!("could not keep the file: {error}")))?;
         let mut kept = dir.join(format!("card{}-{}-{name}", card.id.0, self.now));
         let mut again = 1;
         while kept.exists() {

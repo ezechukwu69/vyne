@@ -812,6 +812,8 @@ fn the_card_detail_shows_the_worktrees_diff_and_screenshots_are_kept() {
         "{kept}"
     );
     assert_eq!(std::fs::read(kept).unwrap(), b"png");
+    let ignore = repo.root.join(".vyne/screenshots/.gitignore");
+    assert_eq!(std::fs::read_to_string(ignore).unwrap(), "*\n");
     let text = std::env::temp_dir().join(format!("board-sync-{}-note.txt", std::process::id()));
     std::fs::write(&text, b"x").unwrap();
     let said = rig
