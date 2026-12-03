@@ -425,7 +425,7 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
 - M30: clients and grammar builds listed (S).
 - M22: OSC 8 links behind a safety rule (S), mouse drags, releases and motion (S), `r` to
   rerun an ended terminal (S), copy mode as a real buffer (M), the Rex session listing
-  (S). Linux and CI checks go with M34.
+  (S). The Linux check is done (M34); CI still builds without Ghostty.
 - M23 (XL), M10 (L), M26 in its order M6, M15, M9, M21, M16's leftovers, M11 (XL), M31
   (M, each item waiting on something).
 - M1's other known limits (S each), and SCRATCH.md's ideas (unscheduled).
@@ -2251,7 +2251,7 @@ default download Ghostty's source during the build, against Vyne's pinned, locke
 builds; the library is C code behind `unsafe`, which the workspace forbids outside a
 crate that opts in; the bindings are young. A program's output is untrusted.
 
-- [x] Spike (macOS passed offline, Linux not yet tried; the optional `ghostty` feature
+- [x] Spike (macOS and Linux passed offline, Linux on 2026-12-03; the optional `ghostty` feature
       and `scripts/ghostty.sh` are built): build `libghostty-vt` from pinned sources with no network access on macOS
       and Linux; record the licences, toolchain, binding crate and `unsafe` boundary in
       a decision
@@ -2383,7 +2383,10 @@ needs a different web view (M12).
 - [x] Linux install: the binary, `vyne.desktop` and an icon (S): `scripts/install-linux.sh`,
       tried only into a temporary prefix on macOS; the entry opens a build with no window
       until the Linux window item above is done
-- [ ] M22's Linux check, which waits for this build (S)
+- [x] M22's Linux check, which waits for this build (S): Zig 0.15.2 and the pinned Ghostty
+      prepared once, then `libghostty-vt-sys` rebuilt with no network in an arm64 container;
+      the emulator's test and the terminal tests passed, and a terminal in `vyne tui` ran
+      (docs/decisions/0030-embedded-terminal.md)
 
 **Done when:** a built `Vyne.app` opens from the Dock, and Vyne opens from the Linux
 application menu.

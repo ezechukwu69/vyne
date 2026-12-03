@@ -99,8 +99,13 @@ changing it, `cargo clean -p libghostty-vt-sys -p libghostty-vt`.
   sets `GHOSTTY_SOURCE_DIR`, `ZIG_GLOBAL_CACHE_DIR` and the `PATH` (shim, `/usr/bin`).
   Zig 0.15.x must be the `zig` found first.
 
-Still open: Linux and CI; the offline rebuild was proved for the `vt-1.0.2` pairing above and
-not repeated for the pinned commit (its Zig packages were fetched while building); the library's own replies are not yet limited to the fixed forms
+Linux (2026-12-03, M34): in a `rust:bookworm` container on arm64 with Zig 0.15.2,
+`scripts/ghostty.sh prepare` fetched and built once; then, with no network
+(`docker run --network none`), `libghostty-vt-sys` was cleaned and rebuilt from the cache in
+28 s. That is the offline rebuild for the pinned commit too. Ghostty's emulator test and
+the terminal tests passed there, and a terminal in `vyne tui` ran a shell with colour.
+
+Still open: CI (it builds without the `ghostty` feature); the library's own replies are not yet limited to the fixed forms
 the built-in emulator uses (its answers to queries echo no program-chosen text, but this
 has not been audited); wide characters are marked (tail cells are NUL) but not drawn
 specially.
