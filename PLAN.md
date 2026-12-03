@@ -1040,9 +1040,11 @@ terminal client, and a bad configuration can leave the editor unusable.
       [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
       faces the median was 0.7 ms and the 99th percentile 4.5 ms (8.5 ms at worst), against
       0.1 to 0.2 ms and 0.2 to 1.1 ms without, so within the 16 ms budget but 3 to 20
-      times slower, from weighing each line by a syntax query on every key; keeping the
-      weights between keys would cut it. Painting is not included, as the example has no
-      GUI.
+      times slower, from weighing each line by a syntax query on every key. Weighing the
+      window's lines with one query (`Editor::line_weights`), and only the window's rows of
+      lines before the cursor, brought it to a median of 0.2 to 0.7 ms and a 99th
+      percentile of 0.4 to 1.3 ms, against 0.1 to 0.6 ms and 0.2 to 1.2 ms without.
+      Painting is not included, as the example has no GUI.
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -3081,8 +3083,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
       marks and composed text by the size of the text at them, the server's cursor-following
       counting every face the window's fitting does, and Markdown's `#` and `##` headings
       at 1.4 and 1.2 (diff and help headings stay unscaled). F1d timed typing: 99th
-      percentile 4.5 ms with scaled faces, 1.1 ms without, 20,000 lines (painting not
-      included). Left: `gj`/`gk` and paging in
+      percentile 1.3 ms with scaled faces, 1.2 ms without, 20,000 lines, once the lines
+      were weighed with one syntax query for the window (painting not included). Left: `gj`/`gk` and paging in
       a wrapped scaled line, which read no line weights (scripts and commands have none to
       read); F1c, a family per face
 - [ ] R1 Code review on the forge, brought forward from

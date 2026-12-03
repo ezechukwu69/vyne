@@ -244,7 +244,16 @@ fn text_window(
 
     // A window that wraps its lines or folds some away is filled with rows instead.
     // Either way, `whole` is each line they are of, by number.
-    let by_line = |line: usize| editor.line_weight(window.buffer, line);
+    // Every line on show is among the window's rows and one more from the first.
+    let weights = if share.scaled {
+        editor.line_weights(window.buffer, first..first + window.rows + 2)
+    } else {
+        Vec::new()
+    };
+    let by_line = |line: usize| match line.checked_sub(first).and_then(|n| weights.get(n)) {
+        Some(&weight) => weight,
+        None => editor.line_weight(window.buffer, line),
+    };
     let (mut lines, mut whole) = match editor.wrapping(window) {
         Some(columns) => {
             let hidden = editor.hidden(window);

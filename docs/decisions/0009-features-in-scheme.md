@@ -272,8 +272,23 @@ break). A profile showed the time in the line weights: each is a query of the sy
 for the line (`Editor::line_weight`), made for every line the window shows and again for
 those between its top and the cursor, on every key, as the view's own faces are made
 once for the whole window. Weighing each line once in a view did not change the times.
-Keeping weights between keys would, but needs the changes of text, syntax, faces and
-font lock to invalidate them, and has not been done. Keys over 16 ms, 70 to 80 ms
+The cost was the number of queries, not the work of each: weighing the window's lines
+with one query of the syntax tree and of language servers (`Editor::line_weights`), and
+weighing only the window's rows of lines before the cursor (a line further back can't be
+on show with it), made scaling cost little. Run again the same way on the same day, at a
+load average near 9:
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| scaled-off | letter | 3,900 | 0.23 ms | 1.19 ms | 73.83 ms | 78.24 ms | 11 |
+| scaled-off | `RET` | 390 | 0.56 ms | 0.99 ms | 73.83 ms | 73.83 ms | 2 |
+| scaled-off | `C-n` | 7,800 | 0.13 ms | 0.22 ms | 72.59 ms | 76.18 ms | 19 |
+| scaled | letter | 3,620 | 0.31 ms | 1.34 ms | 74.01 ms | 80.42 ms | 13 |
+| scaled | `RET` | 362 | 0.71 ms | 1.17 ms | 74.32 ms | 74.32 ms | 1 |
+| scaled | `C-n` | 7,240 | 0.20 ms | 0.43 ms | 73.31 ms | 77.57 ms | 18 |
+
+Weights are not kept between keys, which would need the changes of text, syntax, faces
+and font lock to invalidate them; it is not needed at these times. Keys over 16 ms, 70 to 80 ms
 long, came in both runs about as often (9 to 23 of them), so they are not from scaling;
 what they are has not been found. Painting is not included, and nothing was measured on
 Linux.

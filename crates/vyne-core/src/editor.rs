@@ -5085,15 +5085,27 @@ impl Editor {
             .primary()
             .head;
         let budget = window.rows * 100;
-        let weight = |line: usize| usize::from(self.line_weight(window.buffer, line));
         let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
-        let top = buffer
+        let mut top = buffer
             .selection(window.anchor)
             .expect("a window's view is attached to its buffer")
             .primary()
             .head;
+        // A line more than the window's rows before the cursor's can't be on show with
+        // it, as each is at least a row: only the lines after it are weighed.
+        let line = text.line_of(head);
+        let low = line.saturating_sub(window.rows);
+        let start = top;
+        if text.line_of(top) < low {
+            top = text.line_range(low).start;
+        }
+        let weights = self.line_weights(window.buffer, low..line + 1);
+        let by_line = |at: usize| match at.checked_sub(low).and_then(|n| weights.get(n)) {
+            Some(&weight) => weight,
+            None => self.line_weight(window.buffer, at),
+        };
+        let weight = |at: usize| usize::from(by_line(at));
         let to = if let Some(columns) = columns {
-            let by_line = |line: usize| self.line_weight(window.buffer, line);
             let wrapped = Rows {
                 text,
                 columns,
@@ -5130,7 +5142,7 @@ impl Editor {
             }
             text.line_range(at).start
         };
-        if to != top {
+        if to != start {
             self.show_at(session, to);
         }
     }
