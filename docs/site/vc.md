@@ -97,8 +97,9 @@ unchanged. The [keys](keys.md#version-control) lists the commands.
 ## Reviewing a pull request
 
 `R` in the status buffer opens the pull request of the current branch from its forge: GitHub
-or GitLab (a merge request there), at github.com or gitlab.com, or at a host named in the
-`forge-hosts` setting, as `host=github` or `host=gitlab` pairs separated by commas; `@` asks
+GitLab (a merge request there), or Forgejo and Gitea (Codeberg and others), at github.com,
+gitlab.com or codeberg.org, or at a host named in the `forge-hosts` setting, as
+`host=github`, `host=gitlab`, `host=forgejo` or `host=gitea` pairs separated by commas; `@` asks
 for a number instead. The buffer, `*review: owner/repo*`,
 shows the title, author, state, the branches, the checks and the commits (and how many
 came after your last review), then each file with its changes, and the review threads
@@ -133,7 +134,7 @@ reply at once and then your comments as one review of the commit you began on, s
 places them there even if the pull request has moved, which Vyne says. If GitHub refuses it
 (a line that is not in the diff, a request for changes without a summary), the pending
 review is kept as it was and the reason GitHub gave is shown in the buffer; when it goes,
-the file is removed and the pull request is read again. Forgejo and Gitea (R3) come next.
+the file is removed and the pull request is read again. Forgejo and Gitea work the same way, with differences below.
 
 ### On GitLab
 
@@ -156,3 +157,21 @@ The same keys work, with these differences, which the screens say where they mat
   that was current when you last approved or wrote a note; if that cannot be told, it
   says unknown.
 
+### On Forgejo and Gitea
+
+Codeberg (`codeberg.org`) and a self-hosted Forgejo or Gitea named in `forge-hosts`
+(`host=forgejo` or `host=gitea`) are reviewed with the same keys. Vyne signs in with the token
+of your `tea` login for the host (`tea login add`; Vyne reads tea's own configuration file, and
+only if it is yours and nobody else can write it), else a token kept in the keychain (service
+`vyne-forge`, account the host). What their API lacks is said where it matters:
+
+- `x` cannot resolve or reopen a thread: it says so, and sends nothing. Do it on the web page.
+- `v` is kept by Vyne, as on GitLab: nothing is sent.
+- There are no threads in the API: comments on one line of one file are shown as a thread.
+- There is no reply to a comment: your reply is sent as a new comment on the same line, in the
+  review, and the forge shows it in the same conversation. A reply to an outdated comment (one
+  whose line has gone) cannot be sent.
+- A comment is on one line: a comment on a range goes on its last line, and its text starts
+  with `(lines A to B)`.
+- Your comments, replies and summary go as one review, as comment, approval or request for
+  changes; a reply to a review's own text is a comment on the pull request.

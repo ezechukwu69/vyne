@@ -3189,9 +3189,25 @@ wanted before G4). A bundled package, `vc`; one commit each:
       request" and `#7`, not "merge request" and `!7`; a merge request from a fork is not
       found by branch (`@` finds it); viewed marks are not reset when a file changes; no
       GUI capture of GitLab's screen; the "Discussion" rows are plain text, not faced
-- [ ] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
+- [x] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
       are the same family; sign-in with the `tea` tool or a token. Bitbucket and others
       are left to packages, over the same trait exposed to Scheme
+      Built 2026-12-03: `forgejo.rs` implements the `Forge` trait for codeberg.org and any
+      host `forge-hosts` calls forgejo or gitea (`/api/v1`, `Authorization: token`). The
+      same screens read the pull request, its commit statuses as checks, commits, the files
+      with patches cut from the one `.diff`, and threads made by grouping review comments on
+      a path, side and line (a review's own text is a general discussion). Submitting sends
+      one review (`event`, the stored `commit_id`, `comments` with `new_position` or
+      `old_position`), with replies as comments on the same line, a reply to a review's text
+      as a pull request comment, and a range on its last line marked with its lines. Sign-in:
+      the token of the `tea` login for the host, read from tea's config file only if it is
+      the user's and not writable by others, else the keychain. Not yet: `x` says the API has
+      no resolve and sends nothing; `v` is kept by Vyne, as on GitLab; no reply to a comment
+      or comment on a range exists in the API (done as above); a comment's line is of its own
+      commit, so a moved one may sit on a wrong line; `position` and `original_position`,
+      the order of a pull request's commits and tea's file are assumed from the API's
+      description, and it is checked only against a fake server, never a real one; the
+      screens still say "pull request" and no GUI capture was made
 - [ ] R4 Suggestions: write one by editing the proposed code in the composer, and apply
       others' suggestions as commits, one or several at once (from M21)
 - [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by

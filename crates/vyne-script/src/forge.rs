@@ -301,7 +301,7 @@ pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
 
 /// What kind of forge a host is: those Vyne knows, then those the `forge-hosts` setting
 /// names (`host=kind` separated by commas; the kinds are github, gitlab, forgejo and
-/// gitea).
+/// gitea). codeberg.org is a Forgejo.
 pub(crate) fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
     let named = setting
         .split(',')
@@ -318,7 +318,8 @@ pub(crate) fn kind_of(host: &str, setting: &str) -> Result<&'static str, String>
     match kind.as_str() {
         "github" => Ok("github"),
         "gitlab" => Ok("gitlab"),
-        "forgejo" | "gitea" => Err(format!("{host} is a Forgejo or Gitea, which Vyne cannot review yet (R3)")),
+        "forgejo" => Ok("forgejo"),
+        "gitea" => Ok("gitea"),
         other => Err(format!("forge-hosts says {host} is {other:?}: use github, gitlab, forgejo or gitea")),
     }
 }
@@ -401,19 +402,22 @@ fn token_from_keychain(_: &str) -> Option<String> {
     None
 }
 
-/// The token for a host: `gh`'s or `glab`'s, else the keychain's (service `vyne-forge`,
+/// The token for a host: `gh`'s, `glab`'s or `tea`'s, else the keychain's (service `vyne-forge`,
 /// account the host). It never leaves Rust.
 fn token_for(host: &str, kind: &str, testing: bool) -> Result<String, String> {
     if testing {
         let kept = TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         return kept.clone().ok_or_else(|| "not signed in".to_owned());
     }
-    token_from_tool(host, kind).or_else(|| token_from_keychain(host)).ok_or_else(|| {
-        let tool = if kind == "gitlab" { "glab" } else { "gh" };
-        format!(
-            "not signed in to {host}: run {tool} auth login --hostname {host}, or keep a token in the \
-             keychain (service {SERVICE}, account {host})"
-        )
+    let forgejo = matches!(kind, "forgejo" | "gitea");
+    let tool = if forgejo { crate::forgejo::token_from_tea(host) } else { token_from_tool(host, kind) };
+    tool.or_else(|| token_from_keychain(host)).ok_or_else(|| {
+        let how = match kind {
+            "gitlab" => format!("run glab auth login --hostname {host}"),
+            _ if forgejo => "run tea login add".to_owned(),
+            _ => format!("run gh auth login --hostname {host}"),
+        };
+        format!("not signed in to {host}: {how}, or keep a token in the keychain (service {SERVICE}, account {host})")
     })
 }
 
@@ -425,6 +429,14 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
         return Err("vc-forge-base is for a server on this machine: http://127.0.0.1 or http://localhost".to_owned());
     }
     let token = token_for(&located.repo.host, located.kind, testing)?;
+    if matches!(located.kind, "forgejo" | "gitea") {
+        if located.repo.owner.contains('/') {
+            return Err(format!("{} has no groups inside groups: {}/{} is not a repository there", located.kind, located.repo.owner, located.repo.name));
+        }
+        let rest = if testing { base.trim_end_matches('/').to_owned() } else { format!("https://{}/api/v1", located.repo.host) };
+        let forgejo = crate::forgejo::Forgejo::new(rest, token, located.repo.clone(), located.kind);
+        return Ok((located, Box::new(forgejo)));
+    }
     if located.kind == "gitlab" {
         let rest = if testing { base.trim_end_matches('/').to_owned() } else { format!("https://{}/api/v4", located.repo.host) };
         let gitlab = crate::gitlab::GitLab::new(rest, token, located.repo.clone());
@@ -929,7 +941,7 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
 
 /// A forge whose API keeps no viewed files has them kept by Vyne, with the pending review.
 fn keeps_viewed(kind: &str) -> bool {
-    kind == "gitlab"
+    matches!(kind, "gitlab" | "forgejo" | "gitea")
 }
 
 /// A call that waits for the network may only be made in a task.
@@ -1190,7 +1202,8 @@ mod tests {
         assert_eq!(kind_of("ghe.example.com", "ghe.example.com = GitHub, x.org=gitlab"), Ok("github"));
         assert_eq!(kind_of("gitlab.com", ""), Ok("gitlab"));
         assert_eq!(kind_of("git.corp.example", "git.corp.example=GitLab"), Ok("gitlab"));
-        assert!(kind_of("codeberg.org", "").unwrap_err().contains("(R3)"));
+        assert_eq!(kind_of("codeberg.org", ""), Ok("forgejo"));
+        assert_eq!(kind_of("git.corp.example", "git.corp.example = Gitea"), Ok("gitea"));
         assert!(kind_of("x.org", "").unwrap_err().contains("no forge for x.org"));
         assert!(kind_of("x.org", "x.org=svn").unwrap_err().contains("use github"));
     }

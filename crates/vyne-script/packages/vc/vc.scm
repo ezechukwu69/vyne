@@ -1364,6 +1364,13 @@
 
 (define (vc-review-gitlab? view) (equal? (hash-ref view "kind") "gitlab"))
 
+;; Forgejo and Gitea share one API, which has no resolving and no viewed files.
+(define (vc-review-forgejo? view) (member (hash-ref view "kind") (list "forgejo" "gitea")))
+
+(define (vc-review-forge-name view)
+  (define kind (hash-ref view "kind"))
+  (cond [(equal? kind "gitlab") "GitLab"] [(equal? kind "forgejo") "Forgejo"] [(equal? kind "gitea") "Gitea"] [else "GitHub"]))
+
 ;; What a way of submitting does on this forge.
 (define (vc-review-event-words view event)
   (cond
@@ -1512,7 +1519,10 @@
                                        (cond [(equal? event "comment") "The summary is a note, if any.\n"]
                                              [(equal? event "approve") "The summary is a note, if any, and then you approve.\n"]
                                              [else "The summary is a note, which this choice needs, and your approval is removed.\n"]))
-                        "")
+                        (if (vc-review-forgejo? view)
+                            (string-append "# On " (vc-review-forge-name view) " a reply is a new comment on the same line, and a comment is on one line:\n"
+                                           "# a range goes on its last line, with its lines said first.\n")
+                            ""))
                     "# Write the summary above; it may be empty"
                     (if (and (vc-review-gitlab? view) (equal? event "request-changes")) " (not for this choice)." "."))
      (if (null? pending) "" (vc-rf (car pending) 1)))))
@@ -1653,6 +1663,8 @@
        (define thread (and id (vc-review-thread-named view id)))
        (cond
          [(not view) (void)]
+         [(vc-review-forgejo? view)
+          (message! cx (string-append (vc-review-forge-name view) "'s API has no way to resolve a conversation: do it on the pull request's page"))]
          [(not thread) (message! cx "No thread here")]
          [else
           (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
@@ -1700,7 +1712,9 @@
                        (lambda ()
                          (forge-viewed root hosts base number path (if viewed "false" "true"))
                          (string-append path (if viewed " is no longer marked viewed" " is marked viewed")
-                                       (if (vc-review-gitlab? view) " (GitLab keeps no viewed files: Vyne keeps this one, and sends nothing)" ""))))])))
+                                       (if (or (vc-review-gitlab? view) (vc-review-forgejo? view))
+                                           (string-append " (" (vc-review-forge-name view) " keeps no viewed files: Vyne keeps this one, and sends nothing)")
+                                           ""))))])))
 
 (define-command "vc-review-discard" "vc"
   "Take the pending comment or reply at point out of your pending review, after asking."
