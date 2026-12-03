@@ -48,6 +48,7 @@
 - [The process monitor](process-monitor.md)
 - [The start screen](start-screen.md)
 - [Coding agents](agent-panel.md)
+- [The Board window](board.md)
 - [Modes and hooks](modes.md)
 - [Adding a language](adding-a-language.md)
 - [Where buffers open](display-rules.md)

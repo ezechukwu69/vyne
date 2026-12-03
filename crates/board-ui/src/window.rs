@@ -6,15 +6,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use board_core::{Section, Status};
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, IntoElement,
-    KeyDownEvent, MouseButton, Render, ScrollHandle, Stateful, Subscription, TitlebarOptions,
-    Window, WindowAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
+    AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Render, ScrollHandle, Stateful,
+    Subscription, TitlebarOptions, WeakEntity, Window, WindowAppearance, WindowBounds,
+    WindowOptions, div, point, prelude::*, px, rgb, size,
 };
 
 use crate::engine::{self, Link};
 use crate::model::{ago, focused_column};
 use crate::state::{Job, Key, Mode, Reply, State, Target, WorkTab};
-use crate::{DAY, Host, NIGHT, Options, Palette};
+use crate::{Host, Look, Options, Palette};
 
 /// The size of the window when it opens, in pixels.
 const SIZE: (f32, f32) = (1100., 700.);
@@ -32,6 +33,8 @@ pub(crate) struct Board {
     focus: FocusHandle,
     /// Scrolls the lanes, so that the focused card is in view.
     pub(crate) lanes: ScrollHandle,
+    /// This view, for the mouse's listeners, which drawing makes without a `Context`.
+    this: WeakEntity<Board>,
 }
 
 fn now_ms() -> u64 {
@@ -166,6 +169,7 @@ impl Board {
             dock,
             focus: cx.focus_handle(),
             lanes: ScrollHandle::new(),
+            this: cx.weak_entity(),
         };
         board.poll(cx);
         board
@@ -188,6 +192,63 @@ impl Board {
         self.after_change(cx);
     }
 
+    /// A listener for the mouse that runs `f` on the board, then whatever jobs it left.
+    pub(crate) fn act<E>(
+        &self,
+        f: impl Fn(&mut Board, &E, &mut Context<Board>) + 'static,
+    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+        let this = self.this.clone();
+        move |event, _, cx| {
+            this.update(cx, |board, cx| {
+                board.state.now_ms = now_ms();
+                f(board, event, cx);
+                board.after_change(cx);
+            })
+            .ok();
+        }
+    }
+
+    /// A row of a list made to answer the mouse: a click chooses it, a double click
+    /// presses RET on it, and a right click opens the menu of what the keys do there.
+    pub(crate) fn pointed(&self, el: Div, name: &'static str, at: usize) -> Stateful<Div> {
+        el.id((name, at))
+            .cursor_pointer()
+            .on_click(self.act(move |board, event: &ClickEvent, _| {
+                board.state.point(at);
+                if event.click_count() >= 2 {
+                    board.state.key(&Key::new("enter"));
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.act(move |board, _: &MouseDownEvent, cx| {
+                    cx.stop_propagation();
+                    board.state.point(at);
+                    board.state.context_menu(None);
+                }),
+            )
+    }
+
+    /// What every click and right click in the window does first: the keys go to the
+    /// board again, a click outside the menu closes it, and a right click on nothing else
+    /// opens the menu of this screen's keys.
+    fn root_mouse(&self, el: Stateful<Div>) -> Stateful<Div> {
+        let focus = self.focus.clone();
+        el.on_mouse_down(
+            MouseButton::Left,
+            self.act(move |board, _: &MouseDownEvent, _| {
+                if matches!(board.state.mode, Mode::Menu(_)) {
+                    board.state.key(&Key::new("escape"));
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            self.act(|board, _: &MouseDownEvent, _| board.state.context_menu(None)),
+        )
+        .on_any_mouse_down(move |_, window, cx| window.focus(&focus, cx))
+    }
+
     /// A click on a row of a list: the row is chosen, then the key is pressed.
     pub(crate) fn press_at(&mut self, row: usize, name: &str, cx: &mut Context<Self>) {
         self.state.list = row;
@@ -198,16 +259,21 @@ impl Board {
     fn poll(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok((link, after, first, refresh, card)) = this.update(cx, |board, _| {
-                    board.state.now_ms = now_ms();
-                    let (after, first, refresh, card) = board.state.next_poll();
-                    (board.link.clone(), after, first, refresh, card)
-                }) else {
+                let Ok((link, after, first, refresh, card, project)) =
+                    this.update(cx, |board, _| {
+                        board.state.now_ms = now_ms();
+                        let (after, first, refresh, card) = board.state.next_poll();
+                        let project = board.state.project.clone();
+                        (board.link.clone(), after, first, refresh, card, project)
+                    })
+                else {
                     return;
                 };
                 let found = cx
                     .background_executor()
-                    .spawn(async move { engine::poll(&link, after, first, refresh, card) })
+                    .spawn(async move {
+                        engine::poll(&link, after, first, refresh, card, project.as_ref())
+                    })
                     .await;
                 let alive = this.update(cx, |board, cx| {
                     board.state.now_ms = now_ms();
@@ -382,18 +448,43 @@ fn execute(
 
 // ---- drawing ----
 
-pub(crate) fn palette(window: &Window) -> Palette {
-    match window.appearance() {
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => NIGHT,
-        _ => DAY,
+/// The look the host last set, from Vyne's settings.
+struct Current(Look);
+
+impl gpui::Global for Current {}
+
+/// Has every Board window and panel draw with `look` from now on. Hosts call it whenever
+/// Vyne's settings or theme change; a look like the last one changes nothing.
+pub fn set_look(cx: &mut App, look: Look) {
+    if cx
+        .try_global::<Current>()
+        .is_some_and(|current| current.0 == look)
+    {
+        return;
     }
+    cx.set_global(Current(look));
+    cx.refresh_windows();
+}
+
+fn look(cx: &App) -> Look {
+    cx.try_global::<Current>()
+        .map(|current| current.0.clone())
+        .unwrap_or_default()
+}
+
+pub(crate) fn palette(window: &Window, cx: &App) -> Palette {
+    let dark = matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    look(cx).palette(dark)
 }
 
 /// A key, drawn as a keycap, as the design does.
 pub(crate) fn cap(p: Palette, key: &str) -> Div {
     div()
         .px(px(6.))
-        .h(px(18.))
+        .h(p.r(18.))
         .flex()
         .items_center()
         .rounded(px(4.))
@@ -401,14 +492,14 @@ pub(crate) fn cap(p: Palette, key: &str) -> Div {
         .border_color(rgb(p.border))
         .bg(rgb(p.raised))
         .text_color(rgb(p.key))
-        .text_size(px(12.))
+        .text_size(p.t(12.))
         .child(key.to_owned())
 }
 
 /// A status label of the header, in the style of the editor's status line.
 pub(crate) fn label(p: Palette, face: u32, text: String) -> Div {
     div()
-        .h(px(22.))
+        .h(p.r(22.))
         .px(px(8.))
         .flex()
         .items_center()
@@ -416,7 +507,7 @@ pub(crate) fn label(p: Palette, face: u32, text: String) -> Div {
         .border_1()
         .border_color(rgb(p.border))
         .bg(rgb(p.raised))
-        .text_size(px(12.))
+        .text_size(p.t(12.))
         .text_color(rgb(face))
         .child(text)
 }
@@ -430,7 +521,7 @@ pub(crate) fn hint(p: Palette, key: &str, what: &str) -> Div {
         .child(cap(p, key))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .text_color(rgb(p.muted))
                 .child(what.to_owned()),
         )
@@ -446,7 +537,7 @@ pub(crate) fn button(
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .h(px(22.))
+        .h(p.r(22.))
         .px(px(8.))
         .flex()
         .items_center()
@@ -454,7 +545,7 @@ pub(crate) fn button(
         .border_1()
         .border_color(rgb(p.border))
         .bg(rgb(p.raised))
-        .text_size(px(12.))
+        .text_size(p.t(12.))
         .text_color(rgb(p.accent))
         .cursor_pointer()
         .child(text.to_owned())
@@ -466,7 +557,7 @@ pub(crate) fn button(
 
 pub(crate) fn heading(p: Palette, text: &str) -> Div {
     div()
-        .text_size(px(11.))
+        .text_size(p.t(11.))
         .text_color(rgb(p.subtle))
         .child(text.to_uppercase())
 }
@@ -483,14 +574,20 @@ impl Board {
         let screens = Section::ALL.iter().enumerate().map(|(i, section)| {
             let current = *section == state.screen;
             let count = counts(*section);
+            let digit = (i + 1).to_string();
             div()
-                .h(px(30.))
+                .id(("screen", i))
+                .cursor_pointer()
+                .on_click(self.act(move |board, _: &ClickEvent, _| {
+                    board.state.key(&Key::new(&digit));
+                }))
+                .h(p.r(30.))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .rounded(px(6.))
-                .text_size(px(13.))
+                .text_size(p.t(13.))
                 .text_color(rgb(if current { p.accent } else { p.muted }))
                 .when(current, |row| row.bg(rgb(p.raised)))
                 .child(cap(p, &(i + 1).to_string()))
@@ -498,21 +595,29 @@ impl Board {
                 .when(count > 0, |row| {
                     row.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(p.t(12.))
                             .text_color(rgb(p.subtle))
                             .child(count.to_string()),
                     )
                 })
         });
-        let projects = state.snapshot.projects.iter().take(8).map(|project| {
+        let projects = state.snapshot.projects.iter().take(8).enumerate();
+        let projects = projects.map(|(i, project)| {
             let current = state.project.as_ref() == Some(&project.id);
+            // A click on the project shown shows all of them again.
+            let id = (!current).then(|| project.id.clone());
             div()
+                .id(("project", i))
+                .cursor_pointer()
+                .on_click(self.act(move |board, _: &ClickEvent, _| {
+                    board.state.pick_project(id.clone());
+                }))
                 .px(px(10.))
-                .h(px(24.))
+                .h(p.r(24.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .text_size(px(13.))
+                .text_size(p.t(13.))
                 .text_color(rgb(if current { p.accent } else { p.muted }))
                 .child(if current { "●" } else { "○" })
                 .child(project.name.clone())
@@ -532,7 +637,7 @@ impl Board {
                 div()
                     .px(px(10.))
                     .pb(px(10.))
-                    .text_size(px(14.))
+                    .text_size(p.t(14.))
                     .text_color(rgb(p.text))
                     .child("◆ Vyne Board"),
             )
@@ -623,7 +728,7 @@ impl Board {
         let sessions = state.snapshot.sessions.len();
         let needs = state.snapshot.needs_you(state.project.as_ref());
         div()
-            .h(px(44.))
+            .h(p.r(44.))
             .flex_none()
             .px(px(16.))
             .flex()
@@ -633,9 +738,16 @@ impl Board {
             .border_color(rgb(p.border))
             .child(
                 div()
-                    .text_size(px(14.))
+                    .id("project-menu")
+                    .cursor_pointer()
+                    .text_size(p.t(14.))
                     .text_color(rgb(p.text))
-                    .child(format!("{} ▾", state.project_name())),
+                    .child(format!("{} ▾", state.project_name()))
+                    .on_click(self.act(|board, _: &ClickEvent, _| {
+                        for key in [Key::ctrl("x"), Key::new("p"), Key::new("p")] {
+                            board.state.key(&key);
+                        }
+                    })),
             )
             .child(if state.snapshot.orchestrator.enabled {
                 label(p, p.success, "Orchestrator on".to_owned())
@@ -662,6 +774,12 @@ impl Board {
             .when(!state.filter.is_empty(), |row| {
                 row.child(label(p, p.info, format!("filter: {}", state.filter)))
             })
+            .child(
+                label(p, p.accent, "⋯ Actions".to_owned())
+                    .id("actions")
+                    .cursor_pointer()
+                    .on_click(self.act(|board, _: &ClickEvent, _| board.state.context_menu(None))),
+            )
     }
 
     /// The message line, which is also where a line is typed.
@@ -686,13 +804,16 @@ impl Board {
         let synced = state.synced_ms.map_or("not synced".to_owned(), |at| {
             format!("synced {} ago", ago(state.now_ms, at))
         });
+        // The cards of the project shown only: another project's are none of its business.
+        let shown = state.snapshot.cards.iter();
+        let shown = shown.filter(|c| state.project.as_ref().is_none_or(|p| &c.project == p));
         let counts = format!(
             "board: {} cards · {} sessions · {synced}",
-            state.snapshot.cards.len(),
+            shown.count(),
             state.snapshot.sessions.len()
         );
         div()
-            .h(px(30.))
+            .h(p.r(30.))
             .flex_none()
             .px(px(16.))
             .flex()
@@ -700,13 +821,13 @@ impl Board {
             .gap(px(16.))
             .border_t_1()
             .border_color(rgb(p.border))
-            .text_size(px(12.))
+            .text_size(p.t(12.))
             .child(div().flex_1().truncate().text_color(rgb(face)).child(text))
             .child(div().text_color(rgb(p.subtle)).child(counts))
     }
 
     /// The command menu, over the board's lower left, in the editor's style.
-    fn menu(&self, p: Palette) -> Option<Div> {
+    fn menu(&self, p: Palette) -> Option<Stateful<Div>> {
         let Mode::Menu(menu) = &self.state.mode else {
             return None;
         };
@@ -714,17 +835,25 @@ impl Board {
         let rows = visible.iter().enumerate().take(10).map(|(row, item)| {
             let chosen = row == menu.selected;
             div()
-                .h(px(28.))
+                .id(("menu-row", row))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(p.menu_selected)))
+                .on_click(self.act(move |board, _: &ClickEvent, _| board.state.choose_row(row)))
+                .h(p.r(28.))
                 .px(px(12.))
                 .flex()
                 .items_center()
-                .text_size(px(13.))
+                .text_size(p.t(13.))
                 .text_color(rgb(if chosen { p.text } else { p.muted }))
                 .when(chosen, |d| d.bg(rgb(p.menu_selected)))
                 .child(menu.items[*item].clone())
         });
         Some(
             div()
+                .id("menu")
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .absolute()
                 .left(px(SIDEBAR + 16.))
                 .bottom(px(38.))
@@ -737,14 +866,14 @@ impl Board {
                 .bg(rgb(p.surface))
                 .child(
                     div()
-                        .h(px(30.))
+                        .h(p.r(30.))
                         .px(px(12.))
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .border_b_1()
                         .border_color(rgb(p.border))
-                        .text_size(px(13.))
+                        .text_size(p.t(13.))
                         .child(div().text_color(rgb(p.warning)).child(menu.title.clone()))
                         .child(
                             div()
@@ -756,7 +885,7 @@ impl Board {
                 .when(visible.is_empty(), |d| {
                     d.child(
                         div()
-                            .h(px(28.))
+                            .h(p.r(28.))
                             .px(px(12.))
                             .text_color(rgb(p.subtle))
                             .child("nothing matches"),
@@ -782,6 +911,7 @@ fn prompt(target: Target) -> &'static str {
         Target::ImportSplit => "split into (titles separated by ;):",
         Target::Setting(_) => "setting:",
         Target::ApiKey => "API key (kept in the keychain, not shown):",
+        Target::NewDraft(_) => "new draft, its title:",
     }
 }
 
@@ -798,12 +928,12 @@ impl Board {
             };
             div()
                 .id(("dock-tab", i))
-                .h(px(24.))
+                .h(p.r(24.))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .rounded(px(4.))
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .cursor_pointer()
                 .text_color(rgb(if kind == current {
                     p.accent
@@ -823,7 +953,7 @@ impl Board {
                 )
         });
         div()
-            .h(px(30.))
+            .h(p.r(30.))
             .flex_none()
             .px(px(8.))
             .flex()
@@ -847,38 +977,42 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(window);
+        let p = palette(window, cx);
+        let look = look(cx);
         let screen = self.screen(p, cx);
         if let Some(kind) = self.dock {
-            return div()
-                .id("board-dock")
+            return self
+                .root_mouse(div().id("board-dock"))
                 .track_focus(&self.focus)
                 .on_key_down(
                     cx.listener(|board, event: &KeyDownEvent, _, cx| board.on_key(event, cx)),
                 )
+                .when(!look.font.is_empty(), |d| d.font_family(look.font.clone()))
+                .line_height(gpui::relative(look.line_ratio()))
                 .relative()
                 .size_full()
                 .flex()
                 .flex_col()
                 .bg(rgb(p.bg))
                 .text_color(rgb(p.text))
-                .text_size(px(13.))
+                .text_size(p.t(13.))
                 .child(self.dock_tabs(p, kind, cx))
                 .child(div().flex_1().min_h(px(0.)).flex().child(screen))
                 .child(self.footer(p))
                 .children(self.menu(p))
                 .into_any_element();
         }
-        div()
-            .id("board")
+        self.root_mouse(div().id("board"))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|board, event: &KeyDownEvent, _, cx| board.on_key(event, cx)))
+            .when(!look.font.is_empty(), |d| d.font_family(look.font.clone()))
+            .line_height(gpui::relative(look.line_ratio()))
             .relative()
             .size_full()
             .flex()
             .bg(rgb(p.bg))
             .text_color(rgb(p.text))
-            .text_size(px(13.))
+            .text_size(p.t(13.))
             .child(self.sidebar(p))
             .child(
                 div()
@@ -899,6 +1033,7 @@ impl Render for Board {
 /// The face of a card's status, for its chip and its line.
 pub(crate) fn status_face(p: Palette, status: Status) -> u32 {
     match status {
+        Status::Draft => p.subtle,
         Status::Queued | Status::Assigned => p.muted,
         Status::WaitingForAgent => p.subtle,
         Status::Claimed => p.info,

@@ -189,8 +189,8 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
 - `state`: one `State` that every key and every reply goes through. A key may leave `Job`s
   (a `board.` command, a knowledge search, a diff); the window runs them off the UI thread
   and gives back `Reply`s. All the keyboard behaviour is tested here, without a window.
-- `window` and `screens`: GPUI. Drawing only, with `NIGHT` and `DAY` chosen from the
-  window's appearance.
+- `window` and `screens`: GPUI. Drawing only, with the `Look` the host last set (see
+  below), or `NIGHT` and `DAY`, chosen by the window's appearance.
 
 `board-ui` links no Vyne editor crate and none of the engine (`board-store` and `board-sync`
 are dev-dependencies, so a test can run a real engine). It only asks over `board-ipc`;
@@ -238,10 +238,54 @@ needs the user (those already waiting when the process starts are not news) show
 notification with the question; its click runs `open vyne://board/<project>/<card>`. The
 tray does not notify, so nothing does while no window process runs.
 
-**Known gaps.** No pointer handling; no scrolling to a card inside a column, only to its
-lane; "Jump to terminal" for M46's launcher; the saved HTTP port is not yet read by
+**Known gaps.** No scrolling to a card inside a column, only to its lane; "Jump to terminal" for M46's launcher; the saved HTTP port is not yet read by
 `vyne mcp --http`. The window has been compiled and its state machine tested, and has not
 been looked at on screen.
+
+### Mouse, drag and drop, drafts, look and isolation (2026-12-03)
+
+- **Drafts.** `board_core::Status::Draft` is a status, not a flag, so every path that
+  picks work up (`route` wants `Queued`, `wake` `WaitingForAgent`, `next_work` `Assigned`,
+  `Card::claim`/`assign` their own) passes drafts over with no check of its own. The
+  lifecycle gains `Shelve` (unheld Queued, Assigned, WaitingForAgent or Failed to Draft,
+  dropping the agent), `Promote` (Draft to Queued) and `Restage` (a draft stays one; the
+  others are queued again with no agent, since rules match on stage), in the table test.
+- **Order.** Migration 8 adds `cards.position`; `Reader::cards` orders by it, a new card
+  goes last, and `Tx::place_card(card, before)` renumbers the card's project and stage.
+  `board.move_card {card_id, stage, draft, before}` is the one move: shelve or promote,
+  restage, place, then `route`. `board.add_card` takes `draft`. Both are the user's
+  commands (`is_agents` lets them through while sync is paused).
+- **Isolation.** `before` must be of the card's project; a session of no project is
+  offered no card and `card_of` refuses it every card (it could take any before); the
+  overlap warning on `claim` compares only cards of the claimed card's project (paths are
+  project-relative); import settings are kept per project under `import:<project>`, with
+  `import` as the defaults a project starts from (`board.import_settings` and
+  `board.set_import_settings` take `project`; the window sends the one shown). Still
+  global, by design: the orchestrator's settings and budget, `paused`, remotes, the HTTP
+  port, and `*` rules.
+- **Keys and mouse in `state`.** `H` `J` `K` `L` on Workflow move the focused card
+  (`model::moved` says where: up and down the column and on across lanes, or into and out
+  of Drafts), and `State::drop_card(card, lane, col, before)` is what a drop calls; both
+  end in the same `board.move_card`, which a test checks. `n` asks for a draft's title.
+  `State::actions(card)` lists (label, key) for the right-click menu, `Then::Press` presses
+  the chosen key (opening the card's panel first for the panel's keys); `point`,
+  `choose_row`, `pick_project`, `fold` and `click_card` are the clicks.
+- **Mouse in `window`.** `Board` keeps a `WeakEntity` of itself, so `Board::act` makes
+  listeners without a `Context` and the screens did not need one threaded through.
+  `pointed` makes a list row clickable (click, double click, right click), `root_mouse`
+  gives the keyboard back on any click, closes a menu clicked outside of and opens the
+  screen's menu on a right click elsewhere. A card is `on_drag` with a `Dragged` value;
+  each card is `drag_over`/`on_drop` (lands before it: an accent line above it), and each
+  column is too (lands at its end; tinted by `Dragged::fits`). The lanes scroll both ways.
+- **Look.** `board_ui::Look` (interface font, size, line height, editor font size, both
+  palettes, an appearance override) is a GPUI global set with `board_ui::set_look`, which
+  refreshes the windows when it changed. `vyne-gui`'s `app/board_look.rs` builds it from
+  the same `Style` editor windows draw with (`vyne_client::look::Palette::metrics`, and
+  `own_foreground`/`own_background` of the faces, each falling back to Night or Day): an
+  `Editor` sets it after every batch it receives, and `vyne board`'s own process sets it on
+  every `ServerMessage::Style` its connection gets. `Palette::t` and `Palette::r` scale the
+  design's text sizes and row heights by the interface size over 14 and the line height
+  over 22; the root sets the font family and the editor's line-height ratio.
 
 ## Remotes (M47)
 

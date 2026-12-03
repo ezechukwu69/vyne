@@ -3,6 +3,7 @@
 use board_core::{Origin, ProjectInfo, Question, QuestionId, Session, SessionId, Stage};
 
 use super::*;
+use crate::model::Column;
 
 fn card(id: i64, stage: Stage, status: Status) -> Card {
     let mut card = Card::new(
@@ -508,4 +509,130 @@ fn t_jumps_to_the_terminal_of_a_session_started_in_one_and_says_no_otherwise() {
     assert!(
         matches!(s.take_jobs().as_slice(), [Job::Jump(x)] if x.tab.as_deref() == Some("*Claude*"))
     );
+}
+
+// ---- moving cards, drafts and the mouse ----
+
+fn move_calls(state: &mut State) -> Vec<Value> {
+    state
+        .take_jobs()
+        .into_iter()
+        .filter_map(|job| match job {
+            Job::Call {
+                tool: "board.move_card",
+                args,
+                ..
+            } => Some(args),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two queued Build cards and a Build draft, focused on the first queued one.
+fn moving() -> State {
+    let mut s = state();
+    s.snapshot.cards = vec![
+        card(1, Stage::Build, Status::Queued),
+        card(4, Stage::Build, Status::Queued),
+        card(5, Stage::Build, Status::Draft),
+    ];
+    s.focus = Some(CardId(1));
+    s.take_jobs();
+    s
+}
+
+#[test]
+fn shifted_keys_move_the_focused_card_and_a_drop_sends_the_same_command() {
+    let mut s = moving();
+    press(&mut s, "J");
+    assert_eq!(
+        move_calls(&mut s),
+        [json!({ "card_id": 1, "stage": "build", "draft": false, "before": null })]
+    );
+    // Down at a column's end goes on into the lane below, at its top.
+    s.focus = Some(CardId(4));
+    press(&mut s, "J");
+    assert_eq!(
+        move_calls(&mut s),
+        [json!({ "card_id": 4, "stage": "test", "draft": false, "before": null })]
+    );
+    // Up at the top goes into the lane above.
+    s.focus = Some(CardId(1));
+    press(&mut s, "K");
+    assert_eq!(move_calls(&mut s)[0]["stage"], "plan");
+    // H puts a queued card among the drafts, L promotes a draft.
+    press(&mut s, "H");
+    assert_eq!(move_calls(&mut s)[0]["draft"], true);
+    s.focus = Some(CardId(5));
+    press(&mut s, "L");
+    assert_eq!(move_calls(&mut s)[0]["draft"], false);
+    // Dropping card 4 before card 1 is K's command for it.
+    s.drop_card(CardId(4), 1, Column::Queued.index(), Some(CardId(1)));
+    let dropped = move_calls(&mut s);
+    s.focus = Some(CardId(4));
+    press(&mut s, "K");
+    assert_eq!(dropped, move_calls(&mut s));
+    // A drop on Drafts shelves it; on a column of another status it is refused.
+    s.drop_card(CardId(4), 0, Column::Drafts.index(), None);
+    assert_eq!(
+        move_calls(&mut s),
+        [json!({ "card_id": 4, "stage": "plan", "draft": true, "before": null })]
+    );
+    s.drop_card(CardId(4), 1, Column::Completed.index(), None);
+    assert!(move_calls(&mut s).is_empty());
+    assert!(s.message.contains("Drafts or Queued"));
+}
+
+#[test]
+fn n_makes_a_draft_in_the_focused_lane_of_the_shown_project_only() {
+    let mut s = moving();
+    s.focus = None;
+    press(&mut s, "n");
+    assert!(matches!(s.mode, Mode::Normal));
+    assert!(s.message.contains("choose a project"));
+    s.focus = Some(CardId(4));
+    press(&mut s, "n");
+    type_text(&mut s, "Later");
+    press(&mut s, "enter");
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call { tool: "board.add_card", args, .. }]
+            if args["draft"] == true && args["stage"] == "build" && args["project"] == "/p"
+    ));
+}
+
+#[test]
+fn the_right_click_menu_presses_the_keys_of_its_items() {
+    let mut s = moving();
+    s.context_menu(Some(CardId(5)));
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("no menu");
+    };
+    assert!(menu.items.iter().any(|i| i == "Promote to the queue"));
+    assert!(!menu.items.iter().any(|i| i == "Give to an agent"));
+    let row = menu
+        .visible()
+        .iter()
+        .position(|i| menu.items[*i] == "Promote to the queue");
+    s.choose_row(row.unwrap());
+    assert_eq!(move_calls(&mut s)[0]["draft"], false);
+    // A panel key opens the card first.
+    s.context_menu(Some(CardId(4)));
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("no menu");
+    };
+    let row = menu
+        .visible()
+        .iter()
+        .position(|i| menu.items[*i] == "Give to an agent");
+    s.choose_row(row.unwrap());
+    assert_eq!(s.panel.as_ref().map(|p| p.card), Some(CardId(4)));
+    assert!(matches!(&s.mode, Mode::Menu(m) if m.then == Then::Reassign(CardId(4))));
+    // A screen's menu: clicking a row of the Projects screen chooses it.
+    press(&mut s, "escape");
+    s.goto(Section::Projects);
+    s.point(1);
+    assert_eq!(s.list, 1);
+    s.context_menu(None);
+    assert!(matches!(&s.mode, Mode::Menu(m) if m.items.iter().any(|i| i == "Add a project")));
 }

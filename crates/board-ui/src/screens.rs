@@ -1,8 +1,11 @@
 //! The screens: Workflow with its detail panel, Projects, Agents, Knowledge and Settings.
 //! Drawing only: what a screen holds and what keys do is in `state`.
 
-use board_core::{Card, Knowledge, Origin, Section, Stage, Status, StepKind, StepStatus};
-use gpui::{Context, Div, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
+use board_core::{Card, CardId, Knowledge, Origin, Section, Stage, Status, StepKind, StepStatus};
+use gpui::{
+    ClickEvent, Context, Div, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
+    Styled, Window, div, prelude::*, px, rgb,
+};
 
 use crate::Palette;
 
@@ -11,6 +14,40 @@ type Scroll = gpui::Stateful<Div>;
 use crate::model::{Column, LANES, Layout, ago, chip, focused_column, lane_label};
 use crate::state::{Input, Mode, SettingRow, Target};
 use crate::window::{Board, button, cap, heading, hint, label, status_face};
+
+/// A card being dragged: which, from which column, and how it looks under the pointer.
+#[derive(Clone)]
+pub(crate) struct Dragged {
+    card: CardId,
+    col: usize,
+    title: String,
+    p: Palette,
+}
+
+impl Dragged {
+    /// Whether dropping it on column `col` moves it: Drafts and Queued take any card, and
+    /// a column of another status only its own cards (`State::drop_card` says why not).
+    fn fits(&self, col: usize) -> bool {
+        col == self.col || col == Column::Drafts.index() || col == Column::Queued.index()
+    }
+}
+
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p;
+        div()
+            .w(px(220.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(rgb(p.accent))
+            .bg(rgb(p.raised))
+            .text_color(rgb(p.text))
+            .opacity(0.9)
+            .child(self.title.clone())
+    }
+}
 
 /// The width of the detail panel.
 const PANEL: f32 = 420.;
@@ -25,6 +62,7 @@ fn lane_face(p: Palette, stage: Stage) -> u32 {
 
 fn column_face(p: Palette, column: Column) -> u32 {
     match column {
+        Column::Drafts => p.key,
         Column::Queued => p.muted,
         Column::Waiting => p.subtle,
         Column::Ongoing => p.info,
@@ -37,7 +75,7 @@ fn column_face(p: Palette, column: Column) -> u32 {
 /// A row of a list screen: the chosen one is raised and marked.
 pub(crate) fn row(p: Palette, chosen: bool) -> Div {
     div()
-        .min_h(px(34.))
+        .min_h(p.r(34.))
         .px(px(12.))
         .py(px(6.))
         .flex()
@@ -96,7 +134,7 @@ impl Board {
                 .flex_col()
                 .gap(px(14.))
                 .p(px(16.))
-                .overflow_y_scroll()
+                .overflow_scroll()
                 .children(lanes)
                 .when(
                     self.state.snapshot.cards.is_empty() && self.state.error.is_none(),
@@ -126,10 +164,13 @@ impl Board {
         let folded = self.state.folded[lane];
         let total: usize = layout[lane].iter().map(Vec::len).sum();
         let title = div()
+            .id(("lane", lane))
+            .cursor_pointer()
+            .on_click(self.act(move |board, _: &ClickEvent, _| board.state.fold(lane)))
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(12.))
+            .text_size(p.t(12.))
             .child(div().text_color(rgb(lane_face(p, stage))).child(format!(
                 "{} {}",
                 if folded { "▸" } else { "▾" },
@@ -142,13 +183,17 @@ impl Board {
             );
         let columns = Column::ALL.iter().enumerate().map(|(col, column)| {
             let cards = &layout[lane][col];
-            let expanded = !column.collapses() || open == Some((lane, col));
+            // Drafts, like Completed and Failed, take little room while no lane holds one,
+            // so that the columns of the lanes stay in line.
+            let drafts = layout.iter().any(|l| !l[Column::Drafts.index()].is_empty());
+            let expanded = (!column.collapses() || open == Some((lane, col)))
+                && (*column != Column::Drafts || drafts);
             let head = div()
-                .h(px(24.))
+                .h(p.r(24.))
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .text_color(rgb(column_face(p, *column)))
                 .child(column.symbol())
                 .child(
@@ -161,18 +206,47 @@ impl Board {
                     cards
                         .iter()
                         .filter_map(|id| self.state.snapshot.card(*id))
-                        .map(|card| self.card(p, card, self.state.focus == Some(card.id))),
+                        .map(|card| {
+                            let focused = self.state.focus == Some(card.id);
+                            self.card_in(p, card, focused, lane, col)
+                        }),
                 )
             });
+            // Where a card dropped below the column's cards lands: a line shows it.
+            let tail = div()
+                .id(("tail", lane * Column::ALL.len() + col))
+                .flex_1()
+                .min_h(p.r(28.))
+                .rounded(px(6.))
+                .border_t_2()
+                .border_color(rgb(p.bg))
+                .drag_over::<Dragged>(move |style, dragged, _, _| {
+                    let face = if dragged.fits(col) { p.accent } else { p.error };
+                    style.border_color(rgb(face))
+                });
             div()
+                .id(("column", lane * Column::ALL.len() + col))
                 .flex()
                 .flex_col()
                 .gap(px(6.))
                 .min_w(px(0.))
+                .rounded(px(8.))
                 .when(expanded, |d| d.flex_1().min_w(px(150.)))
                 .when(!expanded, |d| d.w(px(104.)).flex_none())
+                .drag_over::<Dragged>(move |style, dragged, _, _| {
+                    let face = if dragged.fits(col) {
+                        p.diff_added
+                    } else {
+                        p.diff_removed
+                    };
+                    style.bg(rgb(face))
+                })
+                .on_drop(self.act(move |board, dragged: &Dragged, _| {
+                    board.state.drop_card(dragged.card, lane, col, None);
+                }))
                 .child(head)
                 .child(body)
+                .child(tail)
         });
         div()
             .flex()
@@ -182,6 +256,54 @@ impl Board {
             .when(!folded, |d| {
                 d.child(div().flex().gap(px(10.)).children(columns))
             })
+    }
+
+    /// A card in column `col` of lane `lane`: a click focuses it, a double click opens it,
+    /// a right click opens its menu, and it is dragged to move it. A card dropped on it
+    /// lands just before it, where a line shows.
+    fn card_in(&self, p: Palette, card: &Card, focused: bool, lane: usize, col: usize) -> Div {
+        let id = card.id;
+        let dragged = Dragged {
+            card: id,
+            col,
+            title: card.title.clone(),
+            p,
+        };
+        let face = self
+            .card(p, card, focused)
+            .id(("card", usize::try_from(id.0).unwrap_or(0)))
+            .cursor_pointer()
+            .on_click(self.act(move |board, event: &ClickEvent, _| {
+                board.state.click_card(id);
+                if event.click_count() >= 2 {
+                    board.state.key(&crate::state::Key::new("enter"));
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.act(move |board, _: &MouseDownEvent, cx| {
+                    cx.stop_propagation();
+                    board.state.click_card(id);
+                    board.state.context_menu(Some(id));
+                }),
+            )
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()));
+        // The line above the card, where a dropped card would land.
+        div()
+            .flex()
+            .flex_col()
+            .pt(px(3.))
+            .border_t_2()
+            .border_color(rgb(p.bg))
+            .drag_over::<Dragged>(move |style, dragged, _, _| {
+                let face = if dragged.fits(col) { p.accent } else { p.error };
+                style.border_color(rgb(face))
+            })
+            .on_drop(self.act(move |board, dragged: &Dragged, cx| {
+                cx.stop_propagation();
+                board.state.drop_card(dragged.card, lane, col, Some(id));
+            }))
+            .child(face)
     }
 
     fn card(&self, p: Palette, card: &Card, focused: bool) -> Div {
@@ -206,10 +328,10 @@ impl Board {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(p.t(13.))
                             .text_color(rgb(p.text))
                             .child(card.title.clone()),
                     )
@@ -278,7 +400,7 @@ impl Board {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .text_size(px(12.))
+                        .text_size(p.t(12.))
                         .child(div().text_color(rgb(face)).child(mark))
                         .child(
                             div()
@@ -317,7 +439,7 @@ impl Board {
                 div()
                     .flex()
                     .flex_col()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .child(
                         div()
                             .text_color(rgb(p.muted))
@@ -353,7 +475,7 @@ impl Board {
                 .gap(px(8.))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(p.t(12.))
                         .text_color(rgb(p.muted))
                         .child(format!("{agent} runs in a Vyne terminal")),
                 )
@@ -382,7 +504,7 @@ impl Board {
                 div()
                     .flex()
                     .justify_between()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .child(div().text_color(rgb(column_face(p, column))).child(format!(
                         "{} · {} {}",
                         lane_label(card.stage),
@@ -391,7 +513,7 @@ impl Board {
                     )))
                     .child(hint(p, "q", "close")),
             )
-            .child(div().text_size(px(15.)).child(card.title.clone()))
+            .child(div().text_size(p.t(15.)).child(card.title.clone()))
             .when(!card.detail.is_empty(), |d| {
                 d.child(div().text_color(rgb(p.muted)).child(card.detail.clone()))
             })
@@ -416,7 +538,7 @@ impl Board {
                         .border_color(rgb(p.warning))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.warning))
                                 .child(format!(
                                     "? {} asks · {} ago",
@@ -431,7 +553,7 @@ impl Board {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .h(px(30.))
+                                .h(p.r(30.))
                                 .px(px(8.))
                                 .rounded(px(4.))
                                 .border_1()
@@ -471,7 +593,7 @@ impl Board {
                     .flex_col()
                     .gap(px(4.))
                     .child(heading(p, "Why this agent?"))
-                    .child(div().text_size(px(12.)).child(format!(
+                    .child(div().text_size(p.t(12.)).child(format!(
                         "{}{} by {source}{}",
                         found.agent,
                         found.model.as_ref().map(|m| format!(" · {m}")).unwrap_or_default(),
@@ -484,7 +606,7 @@ impl Board {
                     .when(!found.reason.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.muted))
                                 .child(found.reason.clone()),
                         )
@@ -500,7 +622,7 @@ impl Board {
                     .when(steps.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.subtle))
                                 .child("no steps reported yet"),
                         )
@@ -516,7 +638,7 @@ impl Board {
                 d.child(heading(p, "Files"))
                     .children(card.files.iter().map(|f| {
                         div()
-                            .text_size(px(12.))
+                            .text_size(p.t(12.))
                             .text_color(rgb(p.muted))
                             .child(f.clone())
                     }))
@@ -540,7 +662,8 @@ impl Board {
             });
             format!("{all} cards · {needs} need you")
         };
-        let all = row(p, state.list == 0)
+        let all = self
+            .pointed(row(p, state.list == 0), "project", 0)
             .child(div().w(px(220.)).child("All projects"))
             .child(div().text_color(rgb(p.subtle)).child(counts(None)));
         let rows = state
@@ -549,7 +672,7 @@ impl Board {
             .iter()
             .enumerate()
             .map(|(i, project)| {
-                row(p, state.list == i + 1)
+                self.pointed(row(p, state.list == i + 1), "project", i + 1)
                     .child(
                         div()
                             .w(px(220.))
@@ -602,7 +725,7 @@ impl Board {
                 div()
                     .px(px(8.))
                     .font_family("Menlo")
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(face))
                     .when_some(back, |d, b| d.bg(rgb(b)))
                     .child(line.to_owned())
@@ -624,7 +747,7 @@ impl Board {
         }
         let rows = state.agents.rows.iter().enumerate().map(|(i, agent)| {
             let connected = agent.installed == "connected";
-            row(p, state.list == i)
+            self.pointed(row(p, state.list == i), "agent", i)
                 .child(div().w(px(160.)).child(agent.name))
                 .child(
                     div()
@@ -658,7 +781,7 @@ impl Board {
         // by a file, so what there is to show is which version each was given.
         if !state.agents.acp.is_empty() {
             page = page
-                .child(div().h(px(12.)))
+                .child(div().h(p.r(12.)))
                 .child(heading(p, "ACP agents (Vyne's agent panel)"));
             for agent in &state.agents.acp {
                 let version = match (agent.version, agent.asked_v2) {
@@ -671,7 +794,7 @@ impl Board {
                         .flex()
                         .gap(px(12.))
                         .px(px(12.))
-                        .text_size(px(12.))
+                        .text_size(p.t(12.))
                         .child(div().w(px(140.)).child(agent.name.clone()))
                         .child(
                             div()
@@ -690,7 +813,7 @@ impl Board {
             }
         }
         page = page
-            .child(div().h(px(12.)))
+            .child(div().h(p.r(12.)))
             .child(heading(p, "Live sessions"));
         let first = state.agents.rows.len();
         let mut last_origin = None;
@@ -705,7 +828,7 @@ impl Board {
                 page = page.child(
                     div()
                         .pt(px(6.))
-                        .text_size(px(12.))
+                        .text_size(p.t(12.))
                         .text_color(rgb(p.muted))
                         .child(name),
                 );
@@ -721,17 +844,8 @@ impl Board {
                 )
             });
             page = page.child(
-                row(p, state.list == at)
-                    .id(("session", i))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |board, _, _, cx| {
-                            board.state.list = at;
-                            cx.notify();
-                        }),
-                    )
+                self.pointed(row(p, state.list == at), "session", at)
+                    .text_size(p.t(12.))
                     .child(div().w(px(140.)).child(session.agent.clone()))
                     .child(
                         div()
@@ -756,7 +870,7 @@ impl Board {
         if state.snapshot.sessions.is_empty() {
             page = page.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.subtle))
                     .child("no live sessions"),
             );
@@ -770,7 +884,7 @@ impl Board {
         let state = &self.state;
         let typing = matches!(state.mode, Mode::Typing(Target::Knowledge, _));
         let query = div()
-            .h(px(32.))
+            .h(p.r(32.))
             .px(px(10.))
             .flex()
             .items_center()
@@ -800,7 +914,8 @@ impl Board {
             .enumerate()
             .map(|(i, entry)| {
                 let chosen = state.list == i;
-                self.entry(p, entry, chosen, chosen && state.knowledge.expanded)
+                let line = self.entry(p, entry, chosen, chosen && state.knowledge.expanded);
+                self.pointed(line, "entry", i)
             });
         page(p)
             .child(heading(p, &format!("Knowledge · {}", state.project_name())))
@@ -823,7 +938,7 @@ impl Board {
                 div()
                     .w(px(130.))
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.keyword))
                     .child(format!("{:?}", entry.kind)),
             )
@@ -841,7 +956,7 @@ impl Board {
                     .when(!entry.files.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.subtle))
                                 .child(entry.files.join("  ")),
                         )
@@ -849,7 +964,7 @@ impl Board {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.subtle))
                     .child(format!("{:?}", entry.status)),
             )
@@ -877,7 +992,7 @@ impl Board {
             if let Some(text) = heading_for {
                 page = page.child(section(text));
             }
-            let line = row(p, state.list == i);
+            let line = self.pointed(row(p, state.list == i), "setting", i);
             page =
                 page.child(match setting {
                     SettingRow::Flag(key, text) => {
@@ -1027,7 +1142,7 @@ impl Board {
                     }
                 });
         }
-        page.child(div().pt(px(12.)).text_size(px(12.)).text_color(rgb(p.subtle)).child(
+        page.child(div().pt(px(12.)).text_size(p.t(12.)).text_color(rgb(p.subtle)).child(
             "Start at login writes a login item when it is turned on and removes it when off. Keep running is read when the server starts. The orchestrator starts an agent only while it is on.",
         ))
     }
@@ -1083,7 +1198,7 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
         .child(heading(p, "Changes"))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .text_color(rgb(p.muted))
                 .child(format!(
                     "{} on {} · {} commit{} · {} file{}",
@@ -1096,7 +1211,7 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
                 )),
         )
         .children(changes.commits.iter().take(5).map(|c| {
-            div().text_size(px(12.)).truncate().child(format!(
+            div().text_size(p.t(12.)).truncate().child(format!(
                 "{} {}",
                 c.sha.chars().take(7).collect::<String>(),
                 c.subject
@@ -1104,7 +1219,7 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
         }))
         .children(changes.files.iter().map(|f| {
             div()
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .text_color(rgb(p.muted))
                 .child(f.clone())
         }))
@@ -1113,7 +1228,7 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
                 .flex()
                 .flex_col()
                 .font_family("monospace")
-                .text_size(px(11.))
+                .text_size(p.t(11.))
                 .children(
                     changes
                         .diff
@@ -1130,7 +1245,7 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
         .when(total > DIFF_LINES || changes.truncated, |d| {
             d.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.subtle))
                     .child("diff cut: see the worktree"),
             )

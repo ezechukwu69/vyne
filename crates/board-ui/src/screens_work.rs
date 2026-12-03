@@ -14,17 +14,33 @@ use crate::window::{Board, heading, hint};
 
 type Scroll = gpui::Stateful<Div>;
 
-fn tabs(p: Palette, names: &[(&str, bool, usize)]) -> Div {
-    div()
-        .flex()
-        .gap(px(16.))
-        .pb(px(8.))
-        .children(names.iter().map(|(name, current, n)| {
-            div()
-                .text_size(px(13.))
-                .text_color(rgb(if *current { p.accent } else { p.muted }))
-                .child(format!("{name} {n}"))
-        }))
+impl Board {
+    /// The tabs of a screen; a click on one goes to it, as `]` pressed enough times does.
+    fn tabs(&self, p: Palette, names: &[(&str, bool, usize)]) -> Div {
+        let count = names.len();
+        let at = names
+            .iter()
+            .position(|(_, current, _)| *current)
+            .unwrap_or(0);
+        div()
+            .flex()
+            .gap(px(16.))
+            .pb(px(8.))
+            .children(names.iter().enumerate().map(|(i, (name, current, n))| {
+                let steps = (i + count - at) % count;
+                div()
+                    .id(("tab", i))
+                    .cursor_pointer()
+                    .on_click(self.act(move |board, _: &gpui::ClickEvent, _| {
+                        for _ in 0..steps {
+                            board.state.key(&crate::state::Key::new("]"));
+                        }
+                    }))
+                    .text_size(p.t(13.))
+                    .text_color(rgb(if *current { p.accent } else { p.muted }))
+                    .child(format!("{name} {n}"))
+            }))
+    }
 }
 
 fn on_off(on: bool) -> &'static str {
@@ -75,7 +91,7 @@ impl Board {
                 .filter(|r| tab_has(tab, r.status))
                 .count()
         };
-        let head = tabs(
+        let head = self.tabs(
             p,
             &RulesTab::ALL.map(|t| (t.label(), t == state.rules.tab, count(t))),
         );
@@ -90,7 +106,7 @@ impl Board {
             Pane::Preview => {
                 out = out.child(div().text_color(rgb(p.warning)).child("Preview"));
                 for line in &state.rules.preview {
-                    out = out.child(div().text_size(px(12.)).child(line.clone()));
+                    out = out.child(div().text_size(p.t(12.)).child(line.clone()));
                 }
                 return out.child(
                     div()
@@ -108,7 +124,8 @@ impl Board {
         for (i, rule) in shown.iter().enumerate() {
             let chosen = state.list == i;
             let open = chosen && (state.rules.opened || !suggested);
-            let line = row(p, chosen)
+            let line = self
+                .pointed(row(p, chosen), "rule", i)
                 .items_start()
                 .child(div().w(px(24.)).flex_none().text_color(rgb(p.subtle)).child(format!("{}", i + 1)))
                 .child(
@@ -123,15 +140,15 @@ impl Board {
                             rule.rule.name,
                             if rule.global { "  · every project" } else { "" }
                         )))
-                        .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(matches_line(rule)))
+                        .child(div().text_size(p.t(12.)).text_color(rgb(p.muted)).child(matches_line(rule)))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.info))
                                 .child(format!("→ {}", format_allow(&rule.rule.allow))),
                         )
                         .when(open, |d| {
-                            d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(format!(
+                            d.child(div().text_size(p.t(12.)).text_color(rgb(p.muted)).child(format!(
                                 "fallback {} · escalate on retry {} · max concurrent {} · approval {}",
                                 on_off(rule.rule.fallback),
                                 on_off(rule.rule.escalate_on_retry),
@@ -140,13 +157,13 @@ impl Board {
                             )))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(p.t(12.))
                                     .text_color(rgb(p.subtle))
                                     .child(format!("evidence: {}", rule.rule.evidence)),
                             )
                         }),
                 )
-                .child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(rule.author.clone()));
+                .child(div().text_size(p.t(12.)).text_color(rgb(p.subtle)).child(rule.author.clone()));
             out = out.child(line);
         }
         if shown.is_empty() {
@@ -180,7 +197,7 @@ impl Board {
             };
             let flips = RuleEditor::flips(i);
             out = out.child(
-                row(p, editor.at == i)
+                self.pointed(row(p, editor.at == i), "field", i)
                     .child(
                         div()
                             .w(px(260.))
@@ -191,7 +208,7 @@ impl Board {
                     .child(div().flex_1().min_w(px(0.)).child(shown))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(p.t(12.))
                             .text_color(rgb(p.subtle))
                             .child(if flips { "RET changes" } else { "RET types" }),
                     ),
@@ -225,7 +242,7 @@ impl Board {
         for (id, name, wins) in &found.rules {
             out = out.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .child(format!("#{id} {name}: {wins} cards")),
             );
         }
@@ -233,7 +250,7 @@ impl Board {
         for (id, stage, title) in &found.uncovered {
             out = out.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.muted))
                     .child(format!("#{id} [{stage}] {title}")),
             );
@@ -241,7 +258,7 @@ impl Board {
         if found.uncovered.is_empty() {
             out = out.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(p.t(12.))
                     .text_color(rgb(p.subtle))
                     .child("every open card is covered"),
             );
@@ -271,7 +288,7 @@ impl Board {
                     _ => editor.value(i),
                 };
                 out = out.child(
-                    row(p, editor.at == i)
+                    self.pointed(row(p, editor.at == i), "field", i)
                         .child(
                             div()
                                 .w(px(260.))
@@ -296,7 +313,7 @@ impl Board {
             work.data.plans.len(),
             work.data.candidates.len(),
         ];
-        let head = tabs(
+        let head = self.tabs(
             p,
             &[
                 (
@@ -333,7 +350,7 @@ impl Board {
         let state = &self.state;
         for (i, d) in state.work.data.deliverables.iter().enumerate() {
             out = out.child(
-                row(p, state.list == i)
+                self.pointed(row(p, state.list == i), "deliverable", i)
                     .child(
                         div()
                             .flex_1()
@@ -343,7 +360,7 @@ impl Board {
                             .child(div().child(d.item.title.clone()))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(p.t(12.))
                                     .text_color(rgb(p.muted))
                                     .truncate()
                                     .child(if d.item.criteria.is_empty() {
@@ -413,7 +430,7 @@ impl Board {
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(p.t(12.))
                                 .text_color(rgb(p.subtle))
                                 .child(plan.plan.criteria.join("; ")),
                         ),
@@ -422,7 +439,7 @@ impl Board {
             let item = &plan.plan.items[ii];
             let picked = work.picked.contains(&(plan.id, ii));
             out = out.child(
-                row(p, state.list == row_at)
+                self.pointed(row(p, state.list == row_at), "plan-row", row_at)
                     .child(div().w(px(20.)).child(if picked { "☑" } else { "☐" }))
                     .child(
                         div()
@@ -431,7 +448,7 @@ impl Board {
                             .flex()
                             .flex_col()
                             .child(div().child(item.title.clone()))
-                            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(
+                            .child(div().text_size(p.t(12.)).text_color(rgb(p.muted)).child(
                                 format!("{} {}", item.tags.join(" "), item.files.join(" ")),
                             )),
                     ),
@@ -450,7 +467,7 @@ impl Board {
             div()
                 .flex()
                 .gap(px(14.))
-                .text_size(px(12.))
+                .text_size(p.t(12.))
                 .text_color(rgb(p.subtle))
                 .child(format!("scan: {}", work.data.scan))
                 .child(format!(
@@ -473,7 +490,7 @@ impl Board {
             let chosen = state.list == i;
             let marked = work.marked.contains(&c.fingerprint);
             out = out.child(
-                row(p, chosen)
+                self.pointed(row(p, chosen), "candidate", i)
                     .items_start()
                     .child(div().w(px(20.)).child(if marked { "☑" } else { "☐" }))
                     .child(
@@ -484,13 +501,13 @@ impl Board {
                             .flex_col()
                             .gap(px(2.))
                             .child(div().child(c.title.clone()))
-                            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(
+                            .child(div().text_size(p.t(12.)).text_color(rgb(p.muted)).child(
                                 format!("{} · {} · {}", c.class, c.becomes, c.tags.join(" ")),
                             ))
                             .when(chosen, |d| {
                                 d.children(c.sources.iter().map(|s| {
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(p.t(12.))
                                         .text_color(rgb(p.subtle))
                                         .child(format!("from {s}"))
                                 }))
@@ -499,7 +516,7 @@ impl Board {
                                     |d| {
                                         d.child(
                                             div()
-                                                .text_size(px(12.))
+                                                .text_size(p.t(12.))
                                                 .text_color(rgb(p.muted))
                                                 .child(c.detail.clone()),
                                         )

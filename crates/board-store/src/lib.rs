@@ -187,6 +187,11 @@ CREATE TABLE deliverables (
 ",
     // The Vyne terminal tab an agent session runs in (M46).
     "ALTER TABLE sessions ADD COLUMN tab TEXT;",
+    // Cards have an order within their stage, which the user sets by moving them.
+    "
+ALTER TABLE cards ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+UPDATE cards SET position = id;
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -487,9 +492,9 @@ impl Reader<'_> {
         Ok(self.0.query_row(&sql, [id.0], card_row).optional()?)
     }
 
-    /// The cards of a project, or of all, oldest first.
+    /// The cards of a project, or of all, in the order the user gave them (oldest first).
     pub fn cards(&self, project: Option<&ProjectId>) -> Result<Vec<Card>> {
-        let sql = format!("{CARD} WHERE (?1 IS NULL OR project = ?1) ORDER BY id");
+        let sql = format!("{CARD} WHERE (?1 IS NULL OR project = ?1) ORDER BY position, id");
         let mut statement = self.0.prepare(&sql)?;
         let found = statement.query_map([project.map(|project| &project.0)], card_row)?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
@@ -837,14 +842,40 @@ impl Tx<'_> {
         now: u64,
     ) -> Result<Card> {
         self.0.execute(
-            "INSERT INTO cards (project, stage, status, title, detail, created_ms, updated_ms) \
-             VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?5)",
+            "INSERT INTO cards (project, stage, status, title, detail, created_ms, updated_ms, position) \
+             VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?5, \
+             (SELECT COALESCE(MAX(position), 0) + 1 FROM cards))",
             params![project.0, stage.as_str(), title, detail, stored(now)],
         )?;
         let id = CardId(self.0.last_insert_rowid());
         self.read()
             .card(id)?
             .ok_or_else(|| Error::Corrupt("a card just made is gone".to_owned()))
+    }
+
+    /// Puts a card just before `before` among the cards of its project and stage, or after
+    /// them all, and numbers that stage's cards again in their order.
+    pub fn place_card(&self, card: &Card, before: Option<CardId>) -> Result<()> {
+        let mut statement = self.0.prepare(
+            "SELECT id FROM cards WHERE project = ?1 AND stage = ?2 AND id != ?3 \
+             ORDER BY position, id",
+        )?;
+        let found = statement.query_map(
+            params![card.project.0, card.stage.as_str(), card.id.0],
+            |row| row.get::<_, i64>(0),
+        )?;
+        let mut order: Vec<i64> = found.collect::<rusqlite::Result<_>>()?;
+        let at = before
+            .and_then(|b| order.iter().position(|id| *id == b.0))
+            .unwrap_or(order.len());
+        order.insert(at, card.id.0);
+        for (position, id) in order.iter().enumerate() {
+            self.0.execute(
+                "UPDATE cards SET position = ?2 WHERE id = ?1",
+                params![id, i64::try_from(position).unwrap_or(i64::MAX) + 1],
+            )?;
+        }
+        Ok(())
     }
 
     /// Writes a card as it now is.
@@ -1251,6 +1282,42 @@ mod tests {
     }
 
     #[test]
+    fn cards_keep_the_order_they_are_placed_in_within_their_stage() {
+        let mut store = Store::in_memory().unwrap();
+        store
+            .transaction(|tx| {
+                let a = tx.new_card(&project(), Stage::Plan, "a", "", 1)?;
+                let b = tx.new_card(&project(), Stage::Plan, "b", "", 1)?;
+                let c = tx.new_card(&project(), Stage::Plan, "c", "", 1)?;
+                let other = ProjectId("/q".to_owned());
+                tx.new_card(&other, Stage::Plan, "elsewhere", "", 1)?;
+                tx.place_card(&c, Some(a.id))?;
+                tx.place_card(&a, None)?;
+                let mut b = b;
+                b.restage(Stage::Build, 2).unwrap();
+                tx.save_card(&b)?;
+                tx.place_card(&b, None)?;
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+        let titles = |store: &Store, stage: Stage| -> Vec<String> {
+            let cards = store.read().cards(Some(&project())).unwrap();
+            cards
+                .into_iter()
+                .filter(|c| c.stage == stage)
+                .map(|c| c.title)
+                .collect()
+        };
+        assert_eq!(titles(&store, Stage::Plan), ["c", "a"]);
+        assert_eq!(titles(&store, Stage::Build), ["b"]);
+        let made = store
+            .transaction(|tx| tx.new_card(&project(), Stage::Plan, "d", "", 3))
+            .unwrap();
+        assert_eq!(made.title, "d");
+        assert_eq!(titles(&store, Stage::Plan), ["c", "a", "d"]);
+    }
+
+    #[test]
     fn a_failed_transaction_writes_nothing() {
         let mut store = Store::in_memory().unwrap();
         let failed = store.transaction(|tx| {
@@ -1406,7 +1473,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 7);
+        assert_eq!(MIGRATIONS.len(), 8);
     }
 
     #[test]

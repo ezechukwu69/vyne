@@ -2527,8 +2527,8 @@ design canvas (Agents page, Vyne Board row), for the owner to see before buildin
 - [x] Everything driven by the keyboard (asked for by the owner on 2026-12-02): move between
       lanes, columns and cards, open and close the panel, answer, retry, reassign, turn into a
       rule and cancel by keys, with focus always visible; mouse optional (M). Done for every
-      screen, with the keys drawn as keycaps in the sidebar; the window handles no pointer at
-      all, so there is no dragging: rules are reordered with `J` and `K`
+      screen, with the keys drawn as keycaps in the sidebar. The mouse came later (below):
+      rules are still reordered with `J` and `K` only
 - [x] The detail panel: steps, answer box, and retry, reassign and cancel (M). `board.cancel`
       is new: it fails a card whoever holds it, and it can be retried. Not built: "Why this
       agent?", the plan editor and diffs, since the engine keeps no assignment reasons yet
@@ -2542,12 +2542,37 @@ design canvas (Agents page, Vyne Board row), for the owner to see before buildin
       window, with clickable tabs and a close button; `Esc` hands the focus back. Never seen
       in a real window
 
+Asked for by the owner on 2026-12-03, in build order:
+
+- [x] Drafts and project isolation (M): a card can be a draft (`Status::Draft`), which no
+      rule, orchestrator or agent sees until the user promotes it; `board.add_card` takes
+      `draft`, and `board.move_card` moves a card among the drafts or out of them. Each
+      project keeps its own import settings (`import:<project>`); a session of no project
+      is offered and may claim no card; claims warn of shared files only within a project
+- [x] Everything the keys do, the mouse does too (M): click to choose a card, lane, row,
+      screen, project, tab or button; double-click to open; a right-click menu of what the
+      keys do there; the wheel scrolls
+- [x] Drag and drop (M): cards are dragged between lanes, into and out of Drafts, and
+      within a column, with a line where the card will land; it saves with
+      `board.move_card`, as `J`, `K`, `H` and `L` do. Cards keep the order given
+      (migration 8, `cards.position`)
+- [x] Vyne's font and settings (M): the window draws with the interface font family, size
+      and line height and the theme's faces that Vyne's editor windows use, from the
+      server's `Style`, and follows them when they change
+
+Built on branch `board-mouse-drafts` ([how it is wired](docs/board/wiring.md#mouse-drag-and-drop-drafts-look-and-isolation-2026-12-03),
+[the user page](docs/site/board.md)). Seen in the real macOS window (`dist/Vyne.app` with the
+debug binary, against a scratch engine): two projects kept apart, the Drafts columns, Vyne's
+own font and theme, cards promoted, reordered and drafted live, a move across projects
+refused, and a right-click menu open. Not seen: a drag, a click or a double click made by
+me, as full-screen control of the window was not granted; those paths are tested in `state`.
+
 Built on branch `claude/m39-board-ui` ([how it is wired](docs/board/wiring.md#board-ui-m39)).
 Seen: the window against a real engine with seeded cards, in a screenshot of the Workflow
 screen (its columns past the screen's edge were cut off). Not seen: the detail panel, the
 answer box, the menu, the other screens, Day, a notification, or a click on one.
 Not built: the Deliverables screen, "turn into a
-rule", "Why this agent?", pointer handling.
+rule", "Why this agent?" (pointer handling came on 2026-12-03, below).
 
 **Done when:** an agent's card moves across the board live, a question it asks reaches the
 user as a notification that opens the card, and all of it is done without a pointer.

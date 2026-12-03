@@ -222,6 +222,19 @@ pub enum Command {
         assignee: Option<String>,
         /// The slug of the deliverable the card works on, which has a worktree.
         deliverable: Option<String>,
+        /// Made as a draft: nothing routes or offers it until the user promotes it.
+        #[serde(default)]
+        draft: bool,
+    },
+    /// The user moves a card: to `stage`, among the drafts or out of them, and just before
+    /// card `before` of that stage (or after them all). Keys and dragging both send it.
+    #[serde(rename = "board.move_card")]
+    MoveCard {
+        card_id: CardId,
+        stage: Stage,
+        #[serde(default)]
+        draft: bool,
+        before: Option<CardId>,
     },
     #[serde(rename = "board.assign")]
     Assign { card_id: CardId, agent: String },
@@ -321,10 +334,18 @@ pub enum Command {
         fingerprint: String,
         titles: Vec<String>,
     },
+    /// A project's import settings, or the default ones every project starts from.
     #[serde(rename = "board.import_settings")]
-    ImportSettings {},
+    ImportSettings {
+        #[serde(default)]
+        project: Option<String>,
+    },
     #[serde(rename = "board.set_import_settings")]
-    SetImportSettings { settings: board_import::Settings },
+    SetImportSettings {
+        settings: board_import::Settings,
+        #[serde(default)]
+        project: Option<String>,
+    },
     /// Opt-in (the `write_back` import setting): ticks the roadmap items of completed
     /// imported cards, as a commit on a new branch in a new worktree.
     #[serde(rename = "board.import_write_back")]
@@ -474,6 +495,7 @@ impl Command {
             Command::Heartbeat { .. }
                 | Command::EndSession { .. }
                 | Command::AddCard { .. }
+                | Command::MoveCard { .. }
                 | Command::Assign { .. }
                 | Command::Answer { .. }
                 | Command::Retry { .. }
@@ -500,7 +522,7 @@ impl Command {
                 | Command::ImportEdit { .. }
                 | Command::ImportMerge { .. }
                 | Command::ImportSplit { .. }
-                | Command::ImportSettings {}
+                | Command::ImportSettings { .. }
                 | Command::SetImportSettings { .. }
                 | Command::ImportWriteBack { .. }
                 | Command::ImportGroup { .. }
@@ -845,11 +867,15 @@ impl Context<'_> {
     fn card_of(&self, tx: &Tx<'_>, session: &Session, id: CardId) -> Result<Card> {
         let card = self.card(tx, id)?;
         match &session.project {
-            Some(project) if project != &card.project => Err(Error::refused(format!(
+            Some(project) if project == &card.project => Ok(card),
+            Some(_) => Err(Error::refused(format!(
                 "card {} belongs to another project than this session's",
                 id.0
             ))),
-            _ => Ok(card),
+            None => Err(Error::refused(
+                "this session belongs to no project, so it can take no card: start it with a \
+                 project, or in a directory of one",
+            )),
         }
     }
 
@@ -976,7 +1002,7 @@ impl Context<'_> {
             | Command::ImportEdit { .. }
             | Command::ImportMerge { .. }
             | Command::ImportSplit { .. }
-            | Command::ImportSettings {}
+            | Command::ImportSettings { .. }
             | Command::SetImportSettings { .. }) => self.import_command(tx, command),
             command @ (Command::SubmitPlan { .. }
             | Command::OrchestratorAssign { .. }
@@ -1113,8 +1139,14 @@ impl Context<'_> {
             }
             Command::NextWork { session_id } => {
                 let session = self.session(tx, session_id)?;
-                self.wake(tx, session.project.as_ref())?;
-                let cards = tx.read().cards(session.project.as_ref())?;
+                // A session of no project is offered nothing: no project's work is its.
+                let cards = match &session.project {
+                    Some(project) => {
+                        self.wake(tx, Some(project))?;
+                        tx.read().cards(Some(project))?
+                    }
+                    None => Vec::new(),
+                };
                 let offered: Vec<&Card> = cards
                     .iter()
                     .filter(|card| {
@@ -1146,7 +1178,9 @@ impl Context<'_> {
                 )?;
                 self.save(tx, &card, "card.claimed", Some(session.id))?;
                 let mut overlaps = Vec::new();
-                for other in tx.read().claimed_cards()? {
+                let claimed = tx.read().claimed_cards()?;
+                // Paths are relative to the project, so only its own cards can share them.
+                for other in claimed.iter().filter(|other| other.project == card.project) {
                     let shared = overlapping(&named, &other.files);
                     if other.id != card.id && !shared.is_empty() {
                         // A warning on both cards, to read in their steps (not a refusal).
@@ -1406,8 +1440,14 @@ impl Context<'_> {
                 detail,
                 assignee,
                 deliverable,
+                draft,
             } => {
                 text("title", &title, TITLE)?;
+                if draft && assignee.is_some() {
+                    return Err(Error::refused(
+                        "a draft has no agent: promote it, and the rules give it one",
+                    ));
+                }
                 if !detail.is_empty() {
                     text("detail", &detail, TEXT)?;
                 }
@@ -1431,7 +1471,10 @@ impl Context<'_> {
                     Some(card.id),
                     &json!({ "title": title }),
                 )?;
-                if let Some(agent) = assignee {
+                if draft {
+                    card.shelve(self.now)?;
+                    self.save(tx, &card, "card.drafted", None)?;
+                } else if let Some(agent) = assignee {
                     text("assignee", &agent, 100)?;
                     card.assign(&agent, self.now)?;
                     self.settle(tx, &mut card)?;
@@ -1439,6 +1482,33 @@ impl Context<'_> {
                 } else {
                     self.route(tx, &mut card)?;
                 }
+                Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::MoveCard {
+                card_id,
+                stage,
+                draft,
+                before,
+            } => {
+                let mut card = self.card(tx, card_id)?;
+                if let Some(before) = before
+                    && self.card(tx, before)?.project != card.project
+                {
+                    return Err(Error::refused(
+                        "a card moves only among the cards of its own project",
+                    ));
+                }
+                let was_draft = card.status == Status::Draft;
+                if draft && !was_draft {
+                    card.shelve(self.now)?;
+                }
+                card.restage(stage, self.now)?;
+                if was_draft && !draft {
+                    card.promote(self.now)?;
+                }
+                self.save(tx, &card, "card.moved", None)?;
+                tx.place_card(&card, before)?;
+                self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
             Command::Assign { card_id, agent } => {

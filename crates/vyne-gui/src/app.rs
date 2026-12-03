@@ -1,6 +1,8 @@
 //! The window: all that touches GPUI.
 
 // Linux has no web view yet: its pages show their address (M34).
+#[cfg(feature = "board")]
+mod board_look;
 #[cfg_attr(not(target_os = "macos"), path = "app/no_browser.rs")]
 mod browser;
 mod panels;
@@ -339,7 +341,19 @@ pub fn run_board(
         cx.spawn(async move |cx| {
             // Held, so that the server keeps seeing a window process.
             let _connection = connection;
+            // The Board draws as the editor does, and follows the style when it changes.
+            #[cfg(feature = "board")]
+            let fonts: HashSet<String> = cx.update(|cx| {
+                let names = cx.text_system().all_font_names();
+                names.iter().map(|name| name.to_lowercase()).collect()
+            });
             while let Some(incoming) = incoming.next().await {
+                #[cfg(feature = "board")]
+                if let Incoming::Message(message) = &incoming
+                    && let ServerMessage::Style(style) = &**message
+                {
+                    cx.update(|cx| board_look::follow(cx, style, None, &fonts));
+                }
                 if let Incoming::Message(message) = incoming
                     && let ServerMessage::OpenWindow {
                         path,
@@ -580,6 +594,9 @@ impl Editor {
             self.frontend
                 .handle(Event::Server(incoming), Instant::now());
         }
+        // The Board's windows and panels in this process draw with this style too.
+        #[cfg(feature = "board")]
+        board_look::follow(cx, &self.frontend.model().style, self.dark, &self.fonts);
         self.reach_clipboard(cx);
         self.open_asked(cx);
         if let Some(why) = self.frontend.closed() {

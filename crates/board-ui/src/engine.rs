@@ -58,6 +58,7 @@ pub fn poll(
     first: bool,
     refresh: bool,
     card: Option<CardId>,
+    project: Option<&board_core::ProjectId>,
 ) -> Result<Polled, String> {
     let mut client = link.client()?;
     let call = |client: &mut Client, tool: &str, args: Value| {
@@ -87,7 +88,7 @@ pub fn poll(
             .and_then(|said| serde_json::from_value(said).ok())
             .unwrap_or_default();
         snapshot.import = client
-            .call("board.import_settings", json!({}))
+            .call("board.import_settings", json!({ "project": project }))
             .ok()
             .and_then(|said| serde_json::from_value(said).ok())
             .unwrap_or_default();
@@ -351,18 +352,18 @@ mod tests {
         );
         let _listening = board_ipc::listen_with(&socket, Arc::new(engine)).unwrap();
         let link = Link(socket);
-        let first = poll(&link, 0, true, false, None).unwrap();
+        let first = poll(&link, 0, true, false, None, None).unwrap();
         assert!(first.snapshot.as_ref().unwrap().cards.is_empty());
         assert_eq!(first.snapshot.unwrap().projects.len(), 1);
         // Nothing changed: nothing is fetched.
-        let quiet = poll(&link, first.seq, false, false, None).unwrap();
+        let quiet = poll(&link, first.seq, false, false, None, None).unwrap();
         assert!(quiet.snapshot.is_none());
         link.call(
             "board.add_card",
             json!({ "project": "/p", "stage": "build", "title": "t" }),
         )
         .unwrap();
-        let after = poll(&link, first.seq, false, false, None).unwrap();
+        let after = poll(&link, first.seq, false, false, None, None).unwrap();
         assert!(after.seq > first.seq);
         assert_eq!(after.snapshot.unwrap().cards.len(), 1);
         std::fs::remove_dir_all(dir).unwrap();

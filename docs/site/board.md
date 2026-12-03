@@ -1,0 +1,81 @@
+# The Board window
+
+Vyne Board is a kanban of the work your coding agents do. `vyne board`, the **Vyne Board**
+launcher entry, `C-c v` and the start screen's **Open Board** tile open it. Every screen
+works from the keyboard and with the mouse.
+
+## Lanes, columns and drafts
+
+The Workflow screen has three lanes, **Plan**, **Build** and **Test**. Each has the columns
+**Drafts**, Queued, Waiting for agent, Ongoing, Needs you, Completed and Failed. A card's
+column is its state; Drafts, Completed and Failed are narrow until they hold the card in
+focus (Drafts: until they hold any card).
+
+A **draft** is a card that is not ready. No routing rule, no orchestrator and no agent sees
+it: it is never assigned, offered or claimed. When it is ready, promote it: it joins the
+queue, and the rules give it an agent as they do any new card. A queued card that is not
+held can go back among the drafts; it loses its agent.
+
+- `n` (or **New draft** in the right-click menu) asks for a title and makes a draft in the
+  lane of the card in focus, in the project shown. With **All projects** shown, a draft
+  needs a card in focus to know its project.
+- `L` promotes the draft in focus; `H` puts the queued card in focus back among the drafts.
+
+## Moving cards
+
+Cards keep the order you give them.
+
+| Keys | What it does |
+|---|---|
+| `K` / `J` | Move the card up or down its column; at the top or bottom, on into the lane above or below (its stage changes) |
+| `H` | A queued card goes to Drafts |
+| `L` | A draft is promoted to Queued |
+
+With the mouse, **drag a card**. While you drag, a line shows where it lands: above the card
+under the pointer, or at the end of a column. The column under the pointer is tinted green
+if the card can land there and red if it cannot. A card can be dropped:
+
+- in **Drafts** or **Queued** of any lane, which makes it a draft or queues it;
+- in its own column, to reorder it, or in the same column of another lane.
+
+A card in another column, such as Ongoing, keeps its column: its state is the agent's.
+A card an agent holds keeps its stage. Moving a card to another stage queues it again with
+no agent, because the rules that chose its agent go by its stage. A drag and the keys save
+the same move.
+
+## The mouse
+
+| Where | Click | Double click | Right click |
+|---|---|---|---|
+| A card | Focus it | Open its panel | Its menu: open, promote or draft, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
+| A row of a list | Choose it | Press `RET` on it | The screen's menu |
+| A lane's title | Fold or unfold it | | |
+| A screen or project in the sidebar | Go to it (a click on the project shown shows all) | | |
+| The project's name in the header | The project menu (`C-x p p`) | | |
+| A tab (Rules, Deliverables) | Go to it | | |
+| **⋯ Actions** in the header, or anywhere else | | | The screen's menu |
+
+Each menu lists what the keys do there and presses the key of the item you choose; a click
+outside a menu closes it. The wheel (or a trackpad) scrolls the lanes, both ways, and every
+list.
+
+## Its look
+
+The Board draws with Vyne's own settings, the ones editor windows use: the
+`interface-font-family` (else `font-family`), the `interface-font-size` (else `font-size`),
+the `line-height`, the `text-scale`, and the theme chosen for each appearance
+(`theme-dark`, `theme-light`), from its faces `bg`, `surface`, `raised`, `menu-selected`,
+`border`, `text`, `muted`, `subtle`, `accent`, `key`, `error`, `warning`, `info`,
+`success`, `keyword`, `type`, `diff-added` and `diff-removed`. When you change a setting or
+the theme, the Board follows. A face a theme does not give is Vyne Night's or Day's. See
+[Themes and settings](themes.md).
+
+## Projects stay apart
+
+Each project's cards, drafts and import settings are its own: a project's cards move only
+among its own, and the import settings (sources, depth, threshold, write-back) are kept per
+project. An agent works only on cards of the project it started in (by `--project`, or by
+its directory); an agent started outside every project is offered nothing. Shared-file
+warnings compare a card only with the cards of its own project. Routing rules can be
+global (`*`) or a project's; the orchestrator, its budget and the background-sync settings
+are yours, for all projects.

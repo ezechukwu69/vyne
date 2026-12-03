@@ -24,6 +24,8 @@ pub fn lane_label(stage: Stage) -> &'static str {
 /// The columns of a lane, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Column {
+    /// Cards not yet ready: no agent sees them until promoted.
+    Drafts,
     Queued,
     Waiting,
     Ongoing,
@@ -33,7 +35,8 @@ pub enum Column {
 }
 
 impl Column {
-    pub const ALL: [Column; 6] = [
+    pub const ALL: [Column; COLUMNS] = [
+        Column::Drafts,
         Column::Queued,
         Column::Waiting,
         Column::Ongoing,
@@ -46,6 +49,7 @@ impl Column {
     /// to claim it; only one with no live agent shows as waiting for one.
     pub fn of(status: Status) -> Column {
         match status {
+            Status::Draft => Column::Drafts,
             Status::Queued | Status::Assigned => Column::Queued,
             Status::WaitingForAgent => Column::Waiting,
             Status::Claimed => Column::Ongoing,
@@ -61,6 +65,7 @@ impl Column {
 
     pub fn label(self) -> &'static str {
         match self {
+            Column::Drafts => "Drafts",
             Column::Queued => "Queued",
             Column::Waiting => "Waiting for agent",
             Column::Ongoing => "Ongoing",
@@ -73,6 +78,7 @@ impl Column {
     /// A symbol and a word as well as a face, so colour is never the only signal.
     pub fn symbol(self) -> &'static str {
         match self {
+            Column::Drafts => "✎",
             Column::Queued => "○",
             Column::Waiting => "◌",
             Column::Ongoing => "⟳",
@@ -191,17 +197,19 @@ pub fn parse_knowledge(value: &Value) -> Result<Vec<Knowledge>, String> {
     serde_json::from_value(value["knowledge"].clone()).map_err(|e| format!("knowledge: {e}"))
 }
 
+/// How many columns a lane has.
+pub const COLUMNS: usize = 7;
+
 /// Card ids by lane and column, in the order the board draws them.
-pub type Layout = [[Vec<CardId>; 6]; 3];
+pub type Layout = [[Vec<CardId>; COLUMNS]; 3];
 
 /// Sorts the cards of a project (all, if none) into lanes and columns, keeping those whose
 /// title or agent holds `filter`.
 pub fn layout(cards: &[Card], project: Option<&ProjectId>, filter: &str) -> Layout {
     let filter = filter.trim().to_lowercase();
     let mut found: Layout = Default::default();
-    let mut sorted: Vec<&Card> = cards.iter().collect();
-    sorted.sort_by_key(|card| card.id);
-    for card in sorted {
+    // In the engine's order, which is the one the user gave them.
+    for card in cards {
         let wanted = project.is_none_or(|p| &card.project == p)
             && (filter.is_empty()
                 || card.title.to_lowercase().contains(&filter)
@@ -231,7 +239,7 @@ pub enum Move {
 pub fn step(layout: &Layout, folded: &[bool; 3], at: Option<CardId>, to: Move) -> Option<CardId> {
     let position = at.and_then(|id| {
         (0..3).find_map(|lane| {
-            (0..6).find_map(|col| {
+            (0..COLUMNS).find_map(|col| {
                 layout[lane][col]
                     .iter()
                     .position(|c| *c == id)
@@ -253,7 +261,7 @@ pub fn step(layout: &Layout, folded: &[bool; 3], at: Option<CardId>, to: Move) -
             .rev()
             .find(|c| !layout[lane][*c].is_empty())
             .and_then(|c| pick(lane, c, row)),
-        Move::Right => (col + 1..6)
+        Move::Right => (col + 1..COLUMNS)
             .find(|c| !layout[lane][*c].is_empty())
             .and_then(|c| pick(lane, c, row)),
         Move::Up if row > 0 => pick(lane, col, row - 1),
@@ -269,9 +277,28 @@ pub fn step(layout: &Layout, folded: &[bool; 3], at: Option<CardId>, to: Move) -
     moved.or(at)
 }
 
+/// Where a key moves a card: `K` and `J` up and down its column, and on into the lane
+/// above or below at its edge; `H` into the drafts from the queue, `L` out of them. The
+/// answer is the lane, whether it is a draft, and the card it goes before (none: last).
+pub fn moved(layout: &Layout, card: CardId, to: Move) -> Option<(usize, bool, Option<CardId>)> {
+    let (lane, col) = focused_column(layout, Some(card))?;
+    let cards = &layout[lane][col];
+    let row = cards.iter().position(|c| *c == card)?;
+    let draft = col == Column::Drafts.index();
+    match to {
+        Move::Up if row > 0 => Some((lane, draft, Some(cards[row - 1]))),
+        Move::Up if lane > 0 => Some((lane - 1, draft, None)),
+        Move::Down if row + 1 < cards.len() => Some((lane, draft, cards.get(row + 2).copied())),
+        Move::Down if lane < 2 => Some((lane + 1, draft, layout[lane + 1][col].first().copied())),
+        Move::Left if col == Column::Queued.index() => Some((lane, true, None)),
+        Move::Right if draft => Some((lane, false, None)),
+        _ => None,
+    }
+}
+
 /// The column of `lane` with cards that is nearest to `col`, the left one if two are.
 fn nearest(layout: &Layout, lane: usize, col: usize) -> Option<usize> {
-    (0..6)
+    (0..COLUMNS)
         .filter(|c| !layout[lane][*c].is_empty())
         .min_by_key(|c| (c.abs_diff(col), *c))
 }
@@ -280,7 +307,7 @@ fn nearest(layout: &Layout, lane: usize, col: usize) -> Option<usize> {
 pub fn focused_column(layout: &Layout, at: Option<CardId>) -> Option<(usize, usize)> {
     let at = at?;
     (0..3).find_map(|lane| {
-        (0..6).find_map(|col| layout[lane][col].contains(&at).then_some((lane, col)))
+        (0..COLUMNS).find_map(|col| layout[lane][col].contains(&at).then_some((lane, col)))
     })
 }
 
@@ -328,6 +355,7 @@ pub fn chip(snapshot: &Snapshot, card: &Card, now_ms: u64) -> Chip {
         (Status::NeedsYou, _) => format!("? needs you · {} ago", ago(now_ms, card.updated_ms)),
         (Status::WaitingForAgent, _) => "◌ no live session".to_owned(),
         (Status::Completed, _) => format!("✓ done {} ago", ago(now_ms, card.updated_ms)),
+        (Status::Draft, _) => "✎ draft · no agent sees it yet".to_owned(),
         (Status::Failed, _) => format!("✖ failed, attempt {}", card.attempt + 1),
         (Status::Assigned, _) => "○ assigned".to_owned(),
         (Status::Queued, _) => "○ queued".to_owned(),

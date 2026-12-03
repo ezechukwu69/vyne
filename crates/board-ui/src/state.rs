@@ -11,6 +11,7 @@ use crate::engine::{AgentRow, Polled, Work};
 use crate::model::{self, Detail, Layout, Move, Snapshot, find_project, focused_column, step};
 use crate::views::{Coverage, RuleView};
 
+mod mouse;
 mod rules;
 mod work;
 
@@ -109,6 +110,8 @@ pub enum Target {
     Setting(&'static str),
     /// The DirectApi key, typed once and handed to the keychain; never shown.
     ApiKey,
+    /// The title of a new draft card of this stage, in the project being shown.
+    NewDraft(board_core::Stage),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -125,6 +128,9 @@ pub struct Menu {
 pub enum Then {
     Reassign(CardId),
     Project,
+    /// A menu of what the keys do here: each item, by its label, is the key pressed, on
+    /// the card if there is one (the right-click menu).
+    Press(Option<CardId>, Vec<(String, String)>),
 }
 
 impl Menu {
@@ -782,6 +788,17 @@ impl State {
                     self.mode = Mode::Typing(Target::Remote, Input(text.to_owned()));
                 }
             },
+            Target::NewDraft(..) if text.is_empty() => {
+                self.message = "no title typed: no draft made".to_owned()
+            }
+            Target::NewDraft(stage) => match self.draft_project() {
+                Some(project) => self.call(
+                    "board.add_card",
+                    json!({ "project": project, "stage": stage, "title": text, "draft": true }),
+                    format!("draft {text:?} made"),
+                ),
+                None => self.message = "choose a project first (C-x p p)".to_owned(),
+            },
             Target::AddProject => self.call(
                 "board.add_project",
                 json!({ "path": text }),
@@ -828,14 +845,14 @@ impl State {
                 format!("assigned to {item}"),
             ),
             Then::Project => {
-                self.project = self
-                    .snapshot
-                    .projects
-                    .iter()
-                    .find(|p| p.name == item)
-                    .map(|p| p.id.clone());
-                self.focus = None;
-                self.mend_focus();
+                let project = self.snapshot.projects.iter().find(|p| p.name == item);
+                self.pick_project(project.map(|p| p.id.clone()));
+            }
+            Then::Press(card, keys) => {
+                if let Some((_, key)) = keys.iter().find(|(label, _)| label == item) {
+                    let key = key.clone();
+                    self.press_on(*card, &key);
+                }
             }
         }
     }
@@ -995,6 +1012,19 @@ impl State {
             self.focus = step(&self.layout(), &self.folded, self.focus, to);
             self.sync_panel();
             return;
+        }
+        let carry = match key.typed() {
+            Some("H") => Some(Move::Left),
+            Some("J") => Some(Move::Down),
+            Some("K") => Some(Move::Up),
+            Some("L") => Some(Move::Right),
+            _ => None,
+        };
+        if let (Some(to), Some(card)) = (carry, self.focus) {
+            return self.carry(card, to);
+        }
+        if key.is("n") {
+            return self.new_draft();
         }
         if key.is("z") {
             if let Some((lane, _)) = focused_column(&self.layout(), self.focus) {

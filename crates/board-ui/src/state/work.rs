@@ -306,7 +306,7 @@ impl State {
             let done = format!("threshold {}%", settings.threshold);
             return self.call(
                 "board.set_import_settings",
-                json!({ "settings": settings }),
+                json!({ "settings": settings, "project": self.project }),
                 done,
             );
         }
@@ -436,7 +436,7 @@ impl State {
         change(&mut settings);
         self.call(
             "board.set_orchestrator_settings",
-            json!({ "settings": settings }),
+            json!({ "settings": settings, "project": self.project }),
             done,
         );
     }
@@ -450,7 +450,7 @@ impl State {
         change(&mut settings);
         self.call(
             "board.set_import_settings",
-            json!({ "settings": settings }),
+            json!({ "settings": settings, "project": self.project }),
             done,
         );
     }

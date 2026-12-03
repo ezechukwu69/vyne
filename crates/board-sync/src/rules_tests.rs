@@ -471,3 +471,173 @@ fn a_vyne_terminal_session_keeps_its_tab_and_other_origins_do_not() {
     );
     assert!(tabs.contains(&("b".into(), None)), "{tabs:?}");
 }
+
+// ---- drafts, moves and project isolation ----
+
+impl Rig {
+    fn draft(&self, project: &str, stage: &str, title: &str) -> i64 {
+        self.ok(
+            "board.add_card",
+            json!({ "project": project, "stage": stage, "title": title, "draft": true }),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    }
+
+    fn titles(&self, project: &str, stage: &str) -> Vec<String> {
+        let all = self.ok("board.cards", json!({ "project": project }));
+        all["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["stage"] == stage)
+            .map(|c| c["title"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn a_draft_is_never_routed_offered_or_claimed_until_promoted() {
+    let rig = Rig::new();
+    let session = rig.session("codex");
+    rig.rule("/p", build_to("codex"));
+    let card = rig.draft("/p", "build", "Not yet");
+    assert_eq!(rig.status(card), "draft");
+    assert!(rig.detail(card)["card"]["assignee"].is_null());
+    let work = rig.ok("next_work", json!({ "session_id": session }));
+    assert_eq!(work["cards"], json!([]));
+    assert!(
+        rig.engine
+            .call("claim", json!({ "session_id": session, "card_id": card }))
+            .is_err()
+    );
+    assert!(
+        rig.engine
+            .call("board.assign", json!({ "card_id": card, "agent": "codex" }))
+            .is_err()
+    );
+    // Promoting it is a move out of the drafts: the rules route it, and it is offered.
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": card, "stage": "build", "draft": false }),
+    );
+    assert_eq!(rig.status(card), "assigned");
+    let work = rig.ok("next_work", json!({ "session_id": session }));
+    assert_eq!(work["cards"][0]["id"], card);
+    // And back among the drafts, it loses its agent.
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": card, "stage": "build", "draft": true }),
+    );
+    assert_eq!(rig.status(card), "draft");
+    assert!(rig.detail(card)["card"]["assignee"].is_null());
+}
+
+#[test]
+fn moving_a_card_orders_its_stage_and_a_new_stage_routes_it_again() {
+    let rig = Rig::new();
+    rig.session("codex");
+    rig.rule("/p", build_to("codex"));
+    let a = rig.card("plan", "a");
+    let b = rig.card("plan", "b");
+    let c = rig.card("plan", "c");
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": c, "stage": "plan", "before": a }),
+    );
+    assert_eq!(rig.titles("/p", "plan"), ["c", "a", "b"]);
+    rig.ok("board.move_card", json!({ "card_id": b, "stage": "build" }));
+    assert_eq!(rig.titles("/p", "plan"), ["c", "a"]);
+    assert_eq!(rig.titles("/p", "build"), ["b"]);
+    assert_eq!(rig.detail(b)["card"]["assignee"], "codex");
+    // A held card keeps its stage.
+    let session = rig.session("codex");
+    rig.ok("claim", json!({ "session_id": session, "card_id": b }));
+    assert!(
+        rig.engine
+            .call("board.move_card", json!({ "card_id": b, "stage": "test" }))
+            .is_err()
+    );
+    let _ = (a, c);
+}
+
+#[test]
+fn projects_see_and_touch_only_their_own_cards() {
+    let rig = Rig::new();
+    let a_card = rig.card("build", "in p");
+    let other = rig.ok(
+        "board.add_card",
+        json!({ "project": "/q", "stage": "build", "title": "in q", "assignee": "codex" }),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    // A card moves only among its own project's cards.
+    assert!(
+        rig.engine
+            .call(
+                "board.move_card",
+                json!({ "card_id": a_card, "stage": "build", "before": other }),
+            )
+            .is_err()
+    );
+    // A session of /p is offered nothing of /q and cannot claim it.
+    let p = rig.session("codex");
+    assert_eq!(
+        rig.ok("next_work", json!({ "session_id": p }))["cards"],
+        json!([])
+    );
+    assert!(
+        rig.engine
+            .call("claim", json!({ "session_id": p, "card_id": other }))
+            .is_err()
+    );
+    // A session of no project is offered nothing and can claim nothing.
+    let lost = rig.ok("sync_start", json!({ "agent": "codex", "cwd": "/nowhere" }))["session_id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        rig.ok("next_work", json!({ "session_id": lost }))["cards"],
+        json!([])
+    );
+    assert!(
+        rig.engine
+            .call("claim", json!({ "session_id": lost, "card_id": other }))
+            .is_err()
+    );
+    // Files of the same name in two projects are not shared.
+    let q = rig.ok(
+        "sync_start",
+        json!({ "agent": "codex", "cwd": "/q", "project": "/q" }),
+    )["session_id"]
+        .as_i64()
+        .unwrap();
+    let claimed = rig.ok(
+        "claim",
+        json!({ "session_id": q, "card_id": other, "files": ["src/lib.rs"] }),
+    );
+    assert_eq!(claimed["overlaps"], json!([]));
+    rig.ok(
+        "board.assign",
+        json!({ "card_id": a_card, "agent": "codex" }),
+    );
+    let claimed = rig.ok(
+        "claim",
+        json!({ "session_id": p, "card_id": a_card, "files": ["src/lib.rs"] }),
+    );
+    assert_eq!(claimed["overlaps"], json!([]));
+    // Each project keeps its own import settings.
+    let mut changed = rig.ok("board.import_settings", json!({ "project": "/p" }));
+    changed["depth"] = json!(7);
+    rig.ok(
+        "board.set_import_settings",
+        json!({ "project": "/p", "settings": changed }),
+    );
+    assert_eq!(
+        rig.ok("board.import_settings", json!({ "project": "/p" }))["depth"],
+        7
+    );
+    assert_ne!(
+        rig.ok("board.import_settings", json!({ "project": "/q" }))["depth"],
+        7
+    );
+}

@@ -47,13 +47,26 @@ impl Jobs {
     }
 }
 
-/// The settings are one JSON setting, so that no migration is needed to add one.
-pub(crate) fn settings(read: &board_store::Reader<'_>) -> Result<Settings> {
-    match read.setting("import")? {
+/// The settings are one JSON setting, so that no migration is needed to add one. Each
+/// project keeps its own under `import:<project>`; one that has none yet takes the
+/// defaults under `import`.
+pub(crate) fn settings(read: &board_store::Reader<'_>, project: Option<&str>) -> Result<Settings> {
+    let own = match project {
+        Some(project) => read.setting(&settings_key(Some(project)))?,
+        None => None,
+    };
+    match own.map_or_else(|| read.setting("import"), |own| Ok(Some(own)))? {
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| Error::refused(format!("the import settings are damaged: {error}"))),
         None => Ok(Settings::default()),
     }
+}
+
+fn settings_key(project: Option<&str>) -> String {
+    project.map_or_else(
+        || "import".to_owned(),
+        |project| format!("import:{project}"),
+    )
 }
 
 fn corrupt(error: &serde_json::Error) -> Error {
@@ -196,7 +209,7 @@ impl Engine {
                 None => (board_exec::Executor::Local, self.root_of(&project)),
             }
         };
-        let settings = settings(&self.lock().read())?;
+        let settings = settings(&self.lock().read(), Some(&project.0))?;
         let mut options = Options::from_settings(&settings);
         if let Some(depth) = depth {
             options.history_depth = depth;
@@ -293,7 +306,7 @@ impl Engine {
         let completed: Vec<ImportCandidate> = {
             let store = self.lock();
             let read = store.read();
-            if !settings(&read)?.write_back {
+            if !settings(&read, Some(&project.0))?.write_back {
                 return Err(Error::refused(
                     "write-back is off: importing never changes the repository unless the user turns it on",
                 ));
@@ -518,15 +531,29 @@ impl Context<'_> {
                 save(tx, &project, &parent)?;
                 Ok(json!({ "candidates": made }))
             }
-            C::ImportSettings {} => Ok(json!(settings(&tx.read())?)),
-            C::SetImportSettings { settings } => {
+            C::ImportSettings { project } => {
+                let project = project.map(|p| self.project(&p)).transpose()?;
+                Ok(json!(settings(
+                    &tx.read(),
+                    project.as_ref().map(|p| p.0.as_str())
+                )?))
+            }
+            C::SetImportSettings { settings, project } => {
+                let project = project.map(|p| self.project(&p)).transpose()?;
+                let key = settings_key(project.as_ref().map(|p| p.0.as_str()));
                 if settings.threshold > 100 || settings.depth > 100_000 {
                     return Err(Error::refused(
                         "the threshold is at most 100, the depth at most 100000",
                     ));
                 }
-                tx.set_setting("import", &json!(settings).to_string())?;
-                tx.log(self.now, "import.settings", None, None, &json!(settings))?;
+                tx.set_setting(&key, &json!(settings).to_string())?;
+                tx.log(
+                    self.now,
+                    "import.settings",
+                    None,
+                    None,
+                    &json!({ "key": key, "settings": settings }),
+                )?;
                 Ok(json!({}))
             }
             _ => Err(Error::refused("not an import command")),

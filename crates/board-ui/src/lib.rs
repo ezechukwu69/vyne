@@ -1,6 +1,7 @@
-//! The Board window. All GPUI that the board uses is here, and it draws with Vyne's Night
-//! and Day faces (`docs/design/design-scheme.md`), copied as constants because this crate
-//! takes nothing from Vyne's own crates.
+//! The Board window. All GPUI that the board uses is here. It draws with Vyne's own font,
+//! sizes and theme, which the host reads from Vyne's settings and hands over as a [`Look`]
+//! (this crate takes nothing from Vyne's own crates); until it does, with Vyne's Night and
+//! Day faces (`docs/design/design-scheme.md`), copied here as constants.
 //!
 //! It talks to the engine only through `board-ipc` commands, and only `board-sync` changes
 //! state. What the screens show and what keys do is `state` and `model`, which need no
@@ -20,7 +21,7 @@ pub mod views;
 /// The faces the window draws with, as `0xRRGGBB`: the design scheme's table
 /// (`docs/design/design-scheme.md`, "Faces"), copied because this crate takes nothing from
 /// Vyne's own crates.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub bg: u32,
     pub surface: u32,
@@ -40,6 +41,83 @@ pub struct Palette {
     pub kind: u32,
     pub diff_added: u32,
     pub diff_removed: u32,
+    /// How much larger than the design's text Vyne's interface text is (1: the same).
+    pub text_scale: f32,
+    /// How much higher than the design's rows Vyne's lines are (1: the same).
+    pub row_scale: f32,
+}
+
+impl Palette {
+    /// A text size of the design, in Vyne's interface size.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn t(&self, size: f32) -> gpui::Pixels {
+        gpui::px((size * self.text_scale).round())
+    }
+
+    /// A row height of the design, in Vyne's line height.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn r(&self, height: f32) -> gpui::Pixels {
+        gpui::px((height * self.row_scale).round())
+    }
+}
+
+/// How the window looks: Vyne's interface font, its sizes, and its theme for either
+/// appearance, as the host reads them from Vyne's settings. The window follows the last
+/// one set with `set_look`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    /// The interface font family; empty for the system's.
+    pub font: String,
+    /// The interface text size, in pixels.
+    pub size: f32,
+    /// The height of a line of text, in pixels, at the editor's font size.
+    pub line: f32,
+    /// The editor's font size, which `line` is for.
+    pub font_size: f32,
+    /// The faces for a dark appearance and for a light one.
+    pub night: Palette,
+    pub day: Palette,
+    /// The appearance Vyne is set to, when it is not the system's.
+    pub dark: Option<bool>,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            font: String::new(),
+            size: DESIGN_TEXT,
+            line: DESIGN_LINE,
+            font_size: DESIGN_TEXT,
+            night: NIGHT,
+            day: DAY,
+            dark: None,
+        }
+    }
+}
+
+/// The interface text size and line height the window was designed at.
+pub const DESIGN_TEXT: f32 = 14.;
+pub const DESIGN_LINE: f32 = 22.;
+
+impl Look {
+    /// The faces for an appearance, with the sizes scaled to Vyne's.
+    pub fn palette(&self, dark: bool) -> Palette {
+        let base = if self.dark.unwrap_or(dark) {
+            self.night
+        } else {
+            self.day
+        };
+        Palette {
+            text_scale: (self.size / DESIGN_TEXT).clamp(0.5, 4.),
+            row_scale: (self.line / DESIGN_LINE).clamp(0.5, 4.),
+            ..base
+        }
+    }
+
+    /// How high a line is for its text, as the editor's lines are.
+    pub fn line_ratio(&self) -> f32 {
+        (self.line / self.font_size.max(1.)).clamp(1.1, 3.)
+    }
 }
 
 /// Vyne Night.
@@ -62,6 +140,8 @@ pub const NIGHT: Palette = Palette {
     kind: 0x5fdccd,
     diff_added: 0x132b22,
     diff_removed: 0x331c24,
+    text_scale: 1.,
+    row_scale: 1.,
 };
 
 /// Vyne Day.
@@ -84,6 +164,8 @@ pub const DAY: Palette = Palette {
     kind: 0x0a655f,
     diff_added: 0xdff3e6,
     diff_removed: 0xfbe3e4,
+    text_scale: 1.,
+    row_scale: 1.,
 };
 
 /// An ACP agent that Vyne can start, as the Agents screen lists it (M46). The window has
@@ -141,4 +223,27 @@ mod screens_work;
 mod window;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub use window::{Dock, DockEvent, DockKind, open};
+pub use window::{Dock, DockEvent, DockKind, open, set_look};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_scales_the_design_and_follows_the_appearance_vyne_is_set_to() {
+        let look = Look {
+            size: 21.,
+            line: 33.,
+            ..Look::default()
+        };
+        let p = look.palette(true);
+        assert_eq!((p.bg, p.text_scale, p.row_scale), (NIGHT.bg, 1.5, 1.5));
+        assert_eq!(look.palette(false).bg, DAY.bg);
+        let set = Look {
+            dark: Some(false),
+            ..look
+        };
+        assert_eq!(set.palette(true).bg, DAY.bg);
+        assert_eq!(Look::default().palette(true).text_scale, 1.);
+    }
+}
