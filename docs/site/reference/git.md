@@ -27,7 +27,7 @@ Return the forge of the repository at a full path as the list (kind host owner r
 Example:
 
 ```scheme
-(forge-of "/work/vyne" "git.example.com=github")
+(lambda () (forge-of "/work/vyne" "git.example.com=github"))
 ```
 
 ## `forge-pending`
@@ -41,7 +41,7 @@ Read or change the pending review of a pull request: the comments and replies wr
 Example:
 
 ```scheme
-(forge-pending "/work/vyne" "acme" "widgets" 7 "load" (list))
+(lambda () (forge-pending "/work/vyne" "acme" "widgets" 7 "load" (list)))
 ```
 
 ## `forge-pull-for-branch`
@@ -209,7 +209,7 @@ Apply suggestions to the working tree of the repository at a full path, and retu
 Example:
 
 ```scheme
-(vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n")))
+(lambda () (vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n"))))
 ```
 
 ## `vc-git-apply-hunk`
@@ -223,7 +223,7 @@ Stage, unstage or discard one hunk of a file of the Git repository at a full pat
 Example:
 
 ```scheme
-(vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
+(lambda () (vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f))))
 ```
 
 ## `vc-git-apply-lines`
@@ -237,7 +237,7 @@ As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places 
 Example:
 
 ```scheme
-(vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6))
+(lambda () (vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6)))
 ```
 
 ## `vc-git-delete-untracked`
@@ -251,7 +251,7 @@ Delete the files at these paths of the Git repository at a full path, each of wh
 Example:
 
 ```scheme
-(vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
+(lambda () (vc-git-delete-untracked "/work/vyne" (list "scratch.txt")))
 ```
 
 ## `vc-git-diff`
@@ -279,7 +279,7 @@ Put the working files at these paths of the Git repository at a full path back a
 Example:
 
 ```scheme
-(vc-git-discard-files "/work/vyne" (list "README.md") #f)
+(lambda () (vc-git-discard-files "/work/vyne" (list "README.md") #f))
 ```
 
 ## `vc-git-file-hunks`
@@ -293,7 +293,7 @@ Return the changes of one file of the Git repository at a full path, as a list o
 Example:
 
 ```scheme
-(vc-git-file-hunks "/work/vyne" "README.md" #f)
+(lambda () (vc-git-file-hunks "/work/vyne" "README.md" #f))
 ```
 
 ## `vc-git-hook-text`
@@ -307,7 +307,7 @@ Return the text of a hook that vc-git-hooks lists for the repository at a full p
 Example:
 
 ```scheme
-(vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne")))
+(lambda () (vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne"))))
 ```
 
 ## `vc-git-hooks`
@@ -321,7 +321,7 @@ Return the full paths of the hooks Git would run for the repository at a full pa
 Example:
 
 ```scheme
-(vc-git-hooks "/work/vyne")
+(lambda () (vc-git-hooks "/work/vyne"))
 ```
 
 ## `vc-git-numstat`
@@ -335,7 +335,7 @@ Return how many lines each changed file has added and removed, from one \`git di
 Example:
 
 ```scheme
-(vc-git-numstat "/work/vyne")
+(lambda () (vc-git-numstat "/work/vyne"))
 ```
 
 ## `vc-git-recent`
@@ -363,7 +363,7 @@ Stage the files at these paths of the Git repository at a full path, whole: new,
 Example:
 
 ```scheme
-(vc-git-stage-files "/work/vyne" (list "README.md"))
+(lambda () (vc-git-stage-files "/work/vyne" (list "README.md")))
 ```
 
 ## `vc-git-staged-diff`
@@ -377,7 +377,7 @@ Return the plain text of what is staged in the Git repository at a full path, as
 Example:
 
 ```scheme
-(vc-git-staged-diff "/work/vyne")
+(lambda () (vc-git-staged-diff "/work/vyne"))
 ```
 
 ## `vc-git-status`
@@ -391,7 +391,7 @@ Return the status of the Git repository at a full path as a list of lists of str
 Example:
 
 ```scheme
-(vc-git-status "/work/vyne")
+(lambda () (vc-git-status "/work/vyne"))
 ```
 
 ## `vc-git-unstage-files`
@@ -405,7 +405,7 @@ Take the files at these paths of the Git repository at a full path out of the in
 Example:
 
 ```scheme
-(vc-git-unstage-files "/work/vyne" (list "README.md"))
+(lambda () (vc-git-unstage-files "/work/vyne" (list "README.md")))
 ```
 
 ## `vc-git-write-message`
@@ -419,7 +419,7 @@ Write a commit message into the git directory of the repository at a full path a
 Example:
 
 ```scheme
-(vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
+(lambda () (vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n"))
 ```
 
 ## `vc-hunk-draw`

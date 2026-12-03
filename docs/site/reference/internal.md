@@ -3595,6 +3595,48 @@ Example:
 (%region cx)
 ```
 
+## `%reload-count`
+
+```scheme
+(%reload-count n one many)
+```
+
+Say a number with the noun it counts, one for 1 and many for any other: (%reload-count 2 "view" "views") is "2 views". For the message reload-all-views ends with.
+
+Example:
+
+```scheme
+(%reload-count 2 "view" "views")
+```
+
+## `%reload-here!`
+
+```scheme
+(%reload-here! cx)
+```
+
+Run the reload command of the buffer the window shows, if its mode has one, and count the view as reloaded.
+
+Example:
+
+```scheme
+(%reload-here! cx)
+```
+
+## `%reload-message`
+
+```scheme
+(%reload-message cx)
+```
+
+Say what reload-all-views did, from the counts it kept: the views and files reloaded and the files left because they have unsaved changes.
+
+Example:
+
+```scheme
+(%reload-message cx)
+```
+
 ## `%remember!`
 
 ```scheme
