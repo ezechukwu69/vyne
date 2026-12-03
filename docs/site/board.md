@@ -53,7 +53,9 @@ the same move.
 | A screen or project in the sidebar | Go to it (a click on the project shown shows all) | | |
 | The project's name in the header | The project menu (`C-x p p`) | | |
 | A tab (Rules, Deliverables) | Go to it | | |
-| **⋯ Actions** in the header, or anywhere else | | | The screen's menu |
+| A key in the card's panel (retry, reassign, cancel, close…) | Press that key | | |
+| **⋯ Actions** in the header | The screen's menu | | |
+| Anywhere else | | | The screen's menu |
 
 Each menu lists what the keys do there and presses the key of the item you choose; a click
 outside a menu closes it. The wheel (or a trackpad) scrolls the lanes, both ways, and every

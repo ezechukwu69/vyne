@@ -2564,8 +2564,14 @@ Built on branch `board-mouse-drafts` ([how it is wired](docs/board/wiring.md#mou
 [the user page](docs/site/board.md)). Seen in the real macOS window (`dist/Vyne.app` with the
 debug binary, against a scratch engine): two projects kept apart, the Drafts columns, Vyne's
 own font and theme, cards promoted, reordered and drafted live, a move across projects
-refused, and a right-click menu open. Not seen: a drag, a click or a double click made by
-me, as full-screen control of the window was not granted; those paths are tested in `state`.
+refused. Then, by mouse in that window: a click focuses a card, a double click opens its
+panel and a click on its "close" closes it (the panel's hints are buttons), a draft dragged to
+Queued is promoted, a drag within Queued reorders, a drop on Ongoing is refused with its
+message, the "⋯ Actions" menu opens and a click on its row runs it, a lane title folds, the
+sidebar switches projects, and the wheel scrolls. `interface-font-size` and `theme-dark`
+changed on the server redrew the open window at once. Not seen: a right click (the tool
+would not send one; the menu it opens is the one "⋯ Actions" opens, tested in `state`), and
+the tint and line while a drag is held.
 
 Built on branch `claude/m39-board-ui` ([how it is wired](docs/board/wiring.md#board-ui-m39)).
 Seen: the window against a real engine with seeded cards, in a screenshot of the Workflow

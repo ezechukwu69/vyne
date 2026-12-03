@@ -455,15 +455,17 @@ impl Board {
             .flex()
             .flex_wrap()
             .gap(px(12.))
-            .child(hint(p, "r", "retry"))
-            .child(hint(p, "a", "reassign"))
-            .child(hint(p, "u", "turn into rule"))
+            .child(self.key_hint(p, "r", "retry"))
+            .child(self.key_hint(p, "a", "reassign"))
+            .child(self.key_hint(p, "u", "turn into rule"))
             .when(
                 card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()),
-                |d| d.child(hint(p, "y", "approve the agent")),
+                |d| d.child(self.key_hint(p, "y", "approve the agent")),
             )
-            .child(hint(p, "c", "cancel"))
-            .when(open_question.is_some(), |d| d.child(hint(p, "i", "answer")));
+            .child(self.key_hint(p, "c", "cancel"))
+            .when(open_question.is_some(), |d| {
+                d.child(self.key_hint(p, "i", "answer"))
+            });
         let terminal = state
             .holder_of(card.id)
             .filter(|s| s.origin == Origin::VyneTerminal)
@@ -511,7 +513,7 @@ impl Board {
                         column.symbol(),
                         column.label()
                     )))
-                    .child(hint(p, "q", "close")),
+                    .child(self.key_hint(p, "q", "close")),
             )
             .child(div().text_size(p.t(15.)).child(card.title.clone()))
             .when(!card.detail.is_empty(), |d| {

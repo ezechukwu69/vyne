@@ -229,6 +229,14 @@ impl Board {
             )
     }
 
+    /// A hint that is also a button: a click presses its key.
+    pub(crate) fn key_hint(&self, p: Palette, key: &'static str, what: &str) -> Stateful<Div> {
+        hint(p, key, what)
+            .id(gpui::SharedString::from(format!("hint {key}")))
+            .cursor_pointer()
+            .on_click(self.act(move |board, _: &ClickEvent, _| board.state.key(&Key::new(key))))
+    }
+
     /// What every click and right click in the window does first: the keys go to the
     /// board again, a click outside the menu closes it, and a right click on nothing else
     /// opens the menu of this screen's keys.
@@ -355,6 +363,15 @@ impl Board {
         self.state.key(&key);
         self.after_change(cx);
     }
+}
+
+/// The sessions of the project shown, or all of them when all projects are.
+fn shown_sessions(state: &State) -> usize {
+    let project = state.project.as_ref();
+    let sessions = state.snapshot.sessions.iter();
+    sessions
+        .filter(|s| project.is_none_or(|p| s.project.as_ref() == Some(p)))
+        .count()
 }
 
 /// Where the Agents screen looks for project-scope configuration.
@@ -661,6 +678,8 @@ impl Board {
         let mut all = match self.state.screen {
             Section::Workflow => vec![
                 ("hjkl", "move"),
+                ("HJKL", "move card"),
+                ("n", "new draft"),
                 ("RET", "open card"),
                 ("t", "agent's terminal"),
                 ("/", "filter"),
@@ -725,7 +744,7 @@ impl Board {
 
     fn header(&self, p: Palette) -> Div {
         let state = &self.state;
-        let sessions = state.snapshot.sessions.len();
+        let sessions = shown_sessions(state);
         let needs = state.snapshot.needs_you(state.project.as_ref());
         div()
             .h(p.r(44.))
@@ -810,7 +829,7 @@ impl Board {
         let counts = format!(
             "board: {} cards · {} sessions · {synced}",
             shown.count(),
-            state.snapshot.sessions.len()
+            shown_sessions(state)
         );
         div()
             .h(p.r(30.))
