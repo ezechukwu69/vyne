@@ -2,6 +2,20 @@
 
 Vyne is one binary, `vyne`. Nothing is packaged beside it: no helper, no sidecar.
 
+## Install in one step
+
+```sh
+scripts/install.sh
+```
+
+On macOS it builds `dist/Vyne.app` (below), copies it to `/Applications`, or to
+`~/Applications` when `/Applications` is not writable, and links `~/.local/bin/vyne` to the
+binary inside it, so `vyne tui`, `vyne mcp` and the rest run from a shell. On Linux it runs
+`scripts/install-linux.sh ~/.local` (below). `VYNE_APPS` and `VYNE_PREFIX` move the two
+places; `VYNE_BIN` uses a binary already built. It says so when the prefix's `bin` is not
+on `PATH`. The Vyne Board entry and the `vyne://` scheme are registered by the installed
+copy the first time it runs.
+
 ## macOS: `Vyne.app`
 
 ```sh

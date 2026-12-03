@@ -2383,6 +2383,9 @@ needs a different web view (M12).
 - [x] Linux install: the binary, `vyne.desktop` and an icon (S): `scripts/install-linux.sh`,
       tried only into a temporary prefix on macOS; the entry opens a build with no window
       until the Linux window item above is done
+- [x] One-step install (S): `scripts/install.sh` puts `Vyne.app` in /Applications (or
+      ~/Applications) and links `~/.local/bin/vyne` on macOS, and runs
+      `scripts/install-linux.sh` on Linux; tried on macOS into scratch directories
 - [x] M22's Linux check, which waits for this build (S): Zig 0.15.2 and the pinned Ghostty
       prepared once, then `libghostty-vt-sys` rebuilt with no network in an arm64 container;
       the emulator's test and the terminal tests passed, and a terminal in `vyne tui` ran
