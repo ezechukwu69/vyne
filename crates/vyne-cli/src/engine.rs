@@ -179,7 +179,10 @@ mod with_board {
             .map(PathBuf::from)
             .ok_or("HOME is not set".to_owned())?;
         let project = std::env::current_dir().map_err(|error| error.to_string())?;
-        let vyne = std::env::current_exe().map_err(|error| error.to_string())?;
+        let vyne = board_integrations::vyne_path(
+            &home,
+            std::env::current_exe().map_err(|error| error.to_string())?,
+        );
         let mut adapters: Vec<(&str, Box<dyn Adapter>)> = vec![(
             "claude-code",
             Box::new(ClaudeCode {

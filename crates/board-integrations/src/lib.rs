@@ -219,6 +219,40 @@ impl Document {
     }
 }
 
+/// The path of `vyne` that agents' configurations name: the `~/.local/bin/vyne` link
+/// scripts/install.sh makes, when it leads to `exe`, so that a window started from
+/// Vyne.app and the command line write and check the same path; else `exe` itself.
+pub fn vyne_path(home: &Path, exe: PathBuf) -> PathBuf {
+    let link = home.join(".local/bin/vyne");
+    match (link.canonicalize(), exe.canonicalize()) {
+        (Ok(led), Ok(this)) if led == this => link,
+        _ => exe,
+    }
+}
+
+#[cfg(test)]
+mod vyne_path_tests {
+    use super::*;
+
+    #[test]
+    fn the_link_is_named_only_when_it_leads_to_this_program() {
+        let home = std::env::temp_dir().join(format!("vyne-path-{}", std::process::id()));
+        let bin = home.join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let exe = home.join("vyne-program");
+        let other = home.join("another");
+        fs::write(&exe, "").unwrap();
+        fs::write(&other, "").unwrap();
+        // No link: the program itself.
+        assert_eq!(vyne_path(&home, exe.clone()), exe);
+        std::os::unix::fs::symlink(&exe, bin.join("vyne")).unwrap();
+        assert_eq!(vyne_path(&home, exe.clone()), bin.join("vyne"));
+        // A link to another program is not this one's.
+        assert_eq!(vyne_path(&home, other.clone()), other);
+        let _ = fs::remove_dir_all(&home);
+    }
+}
+
 /// Writes what `changes` say: a file in one step (a temporary beside it, then renamed), with
 /// the mode it had; a file that goes, with the directory it leaves empty.
 pub fn write(changes: &[Change]) -> Result<(), Error> {

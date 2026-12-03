@@ -863,8 +863,10 @@ impl Board {
             self.pointed(row(p, state.list == i), "agent", i)
                 .child(div().w(px(160.)).child(agent.name))
                 .child(
+                    // One line: what needs repair in full is in the diff Connect shows.
                     div()
                         .w(px(200.))
+                        .truncate()
                         .text_color(rgb(if connected {
                             p.success
                         } else if agent.installed.starts_with("not") {

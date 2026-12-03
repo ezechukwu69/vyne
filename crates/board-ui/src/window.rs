@@ -423,7 +423,8 @@ fn execute(
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
-        let vyne = std::env::current_exe().unwrap_or_default();
+        let vyne =
+            board_integrations::vyne_path(&home, std::env::current_exe().unwrap_or_default());
         engine::adapters(&home, working, &vyne)
     };
     match job {
