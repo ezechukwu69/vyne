@@ -95,3 +95,234 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
     s.run("C-c p");
     assert!(s.heard()[0].contains("a.txt"), "visited");
 }
+
+// G2: staging, unstaging and discarding.
+
+fn out(directory: &Directory, arguments: &[&str]) -> Vec<u8> {
+    let done = Command::new("git")
+        .args(arguments)
+        .current_dir(&directory.0)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "git {arguments:?}");
+    done.stdout
+}
+
+fn repository(test: &str, files: &[(&str, &[u8])]) -> Directory {
+    let directory = Directory::with(test, &[]);
+    git(&directory, &["init", "-q", "-b", "main"]);
+    for (name, contents) in files {
+        std::fs::write(directory.0.join(name), contents).unwrap();
+    }
+    git(&directory, &["add", "."]);
+    git(&directory, &["commit", "-q", "-m", "first"]);
+    directory
+}
+
+/// A server with the package loaded, in a file of the repository.
+fn server_in(repository: &Directory, file: &str) -> Server {
+    let mut s = Server::new();
+    s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
+    visit(&mut s, &format!("{}/{file}", repository.0.display()), "x");
+    s.settle();
+    s
+}
+
+/// What the Scheme code comes to, or the reason it failed, as a string.
+fn call(s: &mut Server, code: &str) -> String {
+    s.command(
+        "probe-call",
+        "C-c t",
+        &format!("(message! cx (to-string (with-handler (lambda (e) (to-string e)) (begin {code} \"ok\"))))"),
+    );
+    s.run("C-c t");
+    s.heard().pop().unwrap_or_default()
+}
+
+fn hunk_call(root: &Directory, file: &str, staged: bool, at: usize, action: &str) -> String {
+    let (root, flag) = (root.0.display(), if staged { "#t" } else { "#f" });
+    format!(
+        "(vc-git-apply-hunk \"{root}\" \"{file}\" {flag} {at} \"{action}\" \
+         (list-ref (vc-git-file-hunks \"{root}\" \"{file}\" {flag}) {at}))"
+    )
+}
+
+fn twenty(change: &[(usize, &str)], ending: &str, last_newline: bool) -> Vec<u8> {
+    let mut text = String::new();
+    for number in 1..=20 {
+        let line = change
+            .iter()
+            .find(|(at, _)| *at == number)
+            .map_or(format!("line {number}"), |(_, text)| (*text).to_owned());
+        text.push_str(&line);
+        if number < 20 || last_newline {
+            text.push_str(ending);
+        }
+    }
+    text.into_bytes()
+}
+
+#[test]
+fn one_of_two_hunks_is_staged_unstaged_and_discarded() {
+    let before = twenty(&[], "\n", true);
+    let r = repository("vc-hunks", &[("f.txt", &before)]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    let mut s = server_in(&r, "f.txt");
+
+    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, 0, "stage")), "ok");
+    let staged = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
+    assert!(staged.contains("+TWO") && !staged.contains("EIGHTEEN"), "{staged}");
+    // What is left unstaged is the other hunk, which is now the first.
+    let rest = String::from_utf8(out(&r, &["diff"])).unwrap();
+    assert!(rest.contains("+EIGHTEEN") && !rest.contains("TWO"), "{rest}");
+
+    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")), "ok");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+
+    // Discarding puts one hunk back in the working file and leaves the other.
+    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, 0, "discard")), "ok");
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        twenty(&[(18, "EIGHTEEN")], "\n", true)
+    );
+    // Staging and unstaging name the side they act on.
+    let wrong = call(&mut s, &hunk_call(&r, "f.txt", false, 0, "unstage"));
+    assert!(wrong.contains("not staged"), "{wrong}");
+}
+
+#[test]
+fn a_hunk_of_a_file_with_crlf_or_no_final_newline_stages_as_git_add_would() {
+    // (name, line ending, final newline, hunk to stage, the change that hunk makes)
+    for (name, ending, last_newline, hunk, partial) in [
+        ("crlf", "\r\n", true, 0, vec![(2, "TWO")]),
+        ("nonl", "\n", false, 1, vec![(20, "END")]),
+        ("nonl-first", "\n", false, 0, vec![(2, "TWO")]),
+    ] {
+        let before = twenty(&[], ending, last_newline);
+        let changes = [(2, "TWO"), (20, "END")];
+        let r = repository(&format!("vc-{name}"), &[("f.txt", &before)]);
+        std::fs::write(r.0.join("f.txt"), twenty(&changes, ending, last_newline)).unwrap();
+        // What a plain `git add` of a file with only that hunk's change gives.
+        let alone = repository(&format!("vc-{name}-alone"), &[("f.txt", &before)]);
+        std::fs::write(alone.0.join("f.txt"), twenty(&partial, ending, last_newline)).unwrap();
+        git(&alone, &["add", "f.txt"]);
+
+        let mut s = server_in(&r, "f.txt");
+        assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, hunk, "stage")), "ok", "{name}");
+        assert_eq!(
+            out(&r, &["diff", "--cached"]),
+            out(&alone, &["diff", "--cached"]),
+            "{name}"
+        );
+        // Unstaged again, the index is as it was.
+        assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")), "ok", "{name}");
+        assert!(out(&r, &["diff", "--cached"]).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn whole_files_are_staged_unstaged_and_removed() {
+    let r = repository("vc-whole", &[("gone.txt", b"bye\n"), ("keep.txt", b"keep\n")]);
+    std::fs::remove_file(r.0.join("gone.txt")).unwrap();
+    std::fs::write(r.0.join("new.txt"), "new\n").unwrap();
+    std::fs::write(r.0.join("keep.txt"), "changed\n").unwrap();
+    let mut s = server_in(&r, "keep.txt");
+    let root = r.0.display();
+
+    let both = format!("(vc-git-stage-files \"{root}\" (list \"gone.txt\" \"new.txt\"))");
+    assert_eq!(call(&mut s, &both), "ok");
+    assert_eq!(out(&r, &["diff", "--cached", "--name-status"]), b"D\tgone.txt\nA\tnew.txt\n");
+    let both = format!("(vc-git-unstage-files \"{root}\" (list \"gone.txt\" \"new.txt\"))");
+    assert_eq!(call(&mut s, &both), "ok");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+
+    // A file Git does not know goes only when it is listed as untracked.
+    let gone = format!("(vc-git-delete-untracked \"{root}\" (list \"keep.txt\"))");
+    assert!(call(&mut s, &gone).contains("not an untracked file"));
+    assert!(r.0.join("keep.txt").exists());
+    let gone = format!("(vc-git-delete-untracked \"{root}\" (list \"new.txt\"))");
+    assert_eq!(call(&mut s, &gone), "ok");
+    assert!(!r.0.join("new.txt").exists());
+    let discard = format!("(vc-git-discard-files \"{root}\" (list \"keep.txt\" \"gone.txt\") #f)");
+    assert_eq!(call(&mut s, &discard), "ok");
+    assert!(out(&r, &["status", "--porcelain"]).is_empty());
+    let outside = format!("(vc-git-stage-files \"{root}\" (list \"../x\"))");
+    assert!(call(&mut s, &outside).contains("not a path in the repository"));
+}
+
+#[test]
+fn a_stale_hunk_and_a_binary_file_are_refused_and_change_nothing() {
+    let r = repository("vc-stale", &[("f.txt", &twenty(&[], "\n", true)), ("pic", b"a\0b\0c")]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO")], "\n", true)).unwrap();
+    std::fs::write(r.0.join("pic"), b"a\0b\0d\0").unwrap();
+    let mut s = server_in(&r, "f.txt");
+    let root = r.0.display();
+
+    // The diff is read, then the file is edited again, as an editor may do.
+    let read = format!("(vc-git-file-hunks \"{root}\" \"f.txt\" #f)");
+    s.eval(&format!("(define old-hunks {read})")).unwrap();
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "OTHER")], "\n", true)).unwrap();
+    let stale = call(
+        &mut s,
+        &format!("(vc-git-apply-hunk \"{root}\" \"f.txt\" #f 0 \"stage\" (car old-hunks))"),
+    );
+    assert!(stale.contains("changed since its diff was read"), "{stale}");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+    // A hunk number the diff no longer has is refused the same way.
+    let gone = call(
+        &mut s,
+        &format!("(vc-git-apply-hunk \"{root}\" \"f.txt\" #f 3 \"stage\" (car old-hunks))"),
+    );
+    assert!(gone.contains("changed since"), "{gone}");
+
+    let binary = call(
+        &mut s,
+        &format!("(vc-git-apply-hunk \"{root}\" \"pic\" #f 0 \"stage\" (list \"@@ -1 +1 @@\"))"),
+    );
+    assert!(binary.contains("binary"), "{binary}");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+    // As a whole it can be staged.
+    assert_eq!(call(&mut s, &format!("(vc-git-stage-files \"{root}\" (list \"pic\"))")), "ok");
+    assert_eq!(out(&r, &["diff", "--cached", "--name-only"]), b"pic\n");
+}
+
+#[test]
+fn the_keys_stage_unstage_and_discard_after_asking() {
+    let r = repository("vc-keys", &[("f.txt", &twenty(&[], "\n", true))]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    std::fs::write(r.0.join("loose"), "x").unwrap();
+    let mut s = server_in(&r, "f.txt");
+    s.run("C-x g");
+    s.heard();
+
+    // On the file: n to Untracked file, n to the Unstaged section, n to its file.
+    s.run("n n n n");
+    s.run("TAB");
+    s.run("n");
+    s.run("s");
+    assert_eq!(s.heard().pop().unwrap(), "Staged a hunk of f.txt");
+    assert!(String::from_utf8(out(&r, &["diff", "--cached"])).unwrap().contains("+TWO"));
+    assert!(s.text().contains("▾ Staged changes (1)"), "{}", s.text());
+    s.run("U");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+    s.run("S");
+    assert_eq!(out(&r, &["diff", "--cached", "--name-status"]), b"M\tf.txt\nA\tloose\n");
+    s.run("U");
+
+    // k asks; no keeps the file as it is, and RET alone answers no.
+    s.run("g");
+    s.run("n n");
+    s.run("k");
+    s.run("RET");
+    assert!(s.heard().contains(&"Nothing discarded".to_owned()));
+    assert!(r.0.join("loose").exists());
+    // An untracked file is asked about twice.
+    s.run("p p");
+    s.run("n");
+    s.run("k");
+    s.run("y e s RET");
+    assert!(r.0.join("loose").exists(), "once is not enough");
+    s.run("y e s RET");
+    assert!(!r.0.join("loose").exists());
+    assert!(!s.text().contains("loose"), "{}", s.text());
+}

@@ -374,12 +374,17 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
+| `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
+| `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
 | `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
 | `vc-status-mode` |  | Read what has changed in a repository, and open its files. |
 | `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
+| `vc-unstage` | `u` | Unstage the staged hunk, file or section at point, leaving the working files as they are. |
+| `vc-unstage-all` | `U` | Unstage everything that is staged, leaving the working files as they are. |
 | `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
 
 ## Buffers

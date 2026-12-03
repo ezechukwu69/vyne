@@ -72,6 +72,48 @@ Example:
 (start-task! cx "git" "say" (lambda () (git-statuses "/")))
 ```
 
+## `vc-git-apply-hunk`
+
+```scheme
+(vc-git-apply-hunk root path staged index action expected)
+```
+
+Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is "stage" (staged must be #f), "unstage" (staged must be #t) or "discard", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it.
+
+Example:
+
+```scheme
+(vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
+```
+
+## `vc-git-delete-untracked`
+
+```scheme
+(vc-git-delete-untracked root paths)
+```
+
+Delete the files at these paths of the Git repository at a full path, each of which must be one Git lists as untracked and not ignored; it fails at the first that is not. The files are not kept anywhere, so this cannot be undone.
+
+Example:
+
+```scheme
+(vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
+```
+
+## `vc-git-discard-files`
+
+```scheme
+(vc-git-discard-files root paths staged)
+```
+
+Put the working files at these paths of the Git repository at a full path back as the index has them, or as the last commit has them too if staged is #t, which loses their staged changes as well. This cannot be undone. Files Git does not know are not for this: see vc-git-delete-untracked.
+
+Example:
+
+```scheme
+(vc-git-discard-files "/work/vyne" (list "README.md") #f)
+```
+
 ## `vc-git-file-hunks`
 
 ```scheme
@@ -86,6 +128,20 @@ Example:
 (vc-git-file-hunks "/work/vyne" "README.md" #f)
 ```
 
+## `vc-git-stage-files`
+
+```scheme
+(vc-git-stage-files root paths)
+```
+
+Stage the files at these paths of the Git repository at a full path, whole: new, changed and deleted ones alike, as git add does. A path is as the repository names it, and may not leave it.
+
+Example:
+
+```scheme
+(vc-git-stage-files "/work/vyne" (list "README.md"))
+```
+
 ## `vc-git-status`
 
 ```scheme
@@ -98,6 +154,20 @@ Example:
 
 ```scheme
 (vc-git-status "/work/vyne")
+```
+
+## `vc-git-unstage-files`
+
+```scheme
+(vc-git-unstage-files root paths)
+```
+
+Take the files at these paths of the Git repository at a full path out of the index, putting back what the last commit has there, or forgetting them if there is no commit yet. Their working files are not touched.
+
+Example:
+
+```scheme
+(vc-git-unstage-files "/work/vyne" (list "README.md"))
 ```
 
 ## `vc-root`

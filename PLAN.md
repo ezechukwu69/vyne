@@ -2966,7 +2966,13 @@ wanted before G4). A bundled package, `vc`; one commit each:
       limits, not on a task; hunks are coloured by sign only, without `diff.rs`'s syntax
       and word colours (G5); a staged rename's hunks show as a new file; untracked and
       unmerged files do not expand; a JJ repository without Git says so and stops (J1))
-- [ ] G2 Stage and unstage by file and hunk; discard, after asking
+- [x] G2 Stage and unstage by file and hunk; discard, after asking (done 2026-12-03: `s`,
+      `u`, `S`, `U` and `k` in [the status buffer](docs/site/vc.md); a hunk's patch is
+      built in Rust, checked with `git apply --check` and refused if the diff no longer
+      holds it; checked by tests against a real repository, CRLF and a missing final
+      newline staged byte for byte as `git add` would, not seen in a window. Not yet: new
+      and deleted files are staged whole, not by hunk; there is no system bin, so an
+      untracked file is removed after two questions; `k` refuses a staged section)
 - [ ] G3 Stage and unstage by line
 - [ ] G4 Commit, with its transient menu and message buffer
 - [ ] G5 Diff views: unstaged, staged, commit, range, a file's history

@@ -267,7 +267,9 @@ fn git_status(root: &Path) -> Result<Status, String> {
     Ok(parse_status(&said))
 }
 
-fn git_hunks(root: &Path, path: &str, staged: bool) -> Result<Vec<Hunk>, String> {
+/// The diff of one file, which must be UTF-8: a patch is built from its text, and text
+/// that was altered in reading would stage something else.
+fn git_diff(root: &Path, path: &str, staged: bool) -> Result<Vec<FileDiff>, String> {
     let mut arguments = vec![
         "-c",
         "core.quotePath=false",
@@ -283,8 +285,198 @@ fn git_hunks(root: &Path, path: &str, staged: bool) -> Result<Vec<Hunk>, String>
     }
     arguments.extend(["--", path]);
     let said = repository::query(root, &arguments)?;
-    let files = parse_diff(&String::from_utf8_lossy(&said));
-    Ok(files.into_iter().flat_map(|file| file.hunks).collect())
+    let text = String::from_utf8(said).map_err(|_| format!("{path} is not UTF-8 text: stage it whole"))?;
+    Ok(parse_diff(&text))
+}
+
+fn git_hunks(root: &Path, path: &str, staged: bool) -> Result<Vec<Hunk>, String> {
+    Ok(git_diff(root, path, staged)?
+        .into_iter()
+        .flat_map(|file| file.hunks)
+        .collect())
+}
+
+/// A hunk as Scheme holds it: its `@@` line, its four numbers, then its lines.
+fn hunk_row(hunk: &Hunk) -> Vec<String> {
+    let mut row = vec![hunk.header.clone()];
+    for number in [hunk.old.0, hunk.old.1, hunk.new.0, hunk.new.1] {
+        row.push(number.to_string());
+    }
+    row.extend(hunk.lines.iter().map(|line| format!("{}{}", line.kind, line.text)));
+    row
+}
+
+/// A name as a patch writes it, led by `a/` or `b/`: Git quotes those with a quote, a
+/// backslash or a control character.
+fn patch_name(side: &str, name: &str) -> String {
+    if !name.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
+        return format!("{side}/{name}");
+    }
+    let mut quoted = format!("\"{side}/");
+    for c in name.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\t' => quoted.push_str("\\t"),
+            '\n' => quoted.push_str("\\n"),
+            c if c.is_control() => quoted.push_str(&format!("\\{:03o}", c as u32)),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The patch for one hunk of a file that is in both sides of its diff: Git's headers
+/// and the hunk with every line as it was, including a CR before the break and a note
+/// that a line ends the file without one.
+fn build_patch(path: &str, hunk: &Hunk) -> String {
+    let (old, new) = (patch_name("a", path), patch_name("b", path));
+    let mut patch = format!("diff --git {old} {new}\n--- {old}\n+++ {new}\n");
+    patch.push_str(&hunk.header);
+    patch.push('\n');
+    for line in &hunk.lines {
+        patch.push(line.kind);
+        patch.push_str(&line.text);
+        patch.push('\n');
+    }
+    patch
+}
+
+/// A path inside the repository, as Git names it.
+fn inside(path: &str) -> Result<&str, String> {
+    let bad = path.is_empty()
+        || path.starts_with('/')
+        || path.split('/').any(|part| part == ".." || part == ".git");
+    if bad {
+        Err(format!("{path} is not a path in the repository"))
+    } else {
+        Ok(path)
+    }
+}
+
+/// Runs `git apply` of a patch twice: with `--check`, and then for real only if that
+/// passed. The patch is a file of its own, as the runner gives Git no input.
+fn apply_patch(root: &Path, patch: &str, flags: &[&str]) -> Result<(), String> {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let file = std::env::temp_dir().join(format!(
+        "vyne-patch-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    {
+        use std::io::Write;
+        let mut made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file)
+            .map_err(|error| format!("cannot write the patch: {error}"))?;
+        made.write_all(patch.as_bytes())
+            .map_err(|error| format!("cannot write the patch: {error}"))?;
+    }
+    let named = file.to_string_lossy().into_owned();
+    let run = |check: bool| {
+        let mut arguments = vec!["apply", "--whitespace=nowarn"];
+        arguments.extend(flags);
+        if check {
+            arguments.push("--check");
+        }
+        arguments.push(&named);
+        repository::query(root, &arguments)
+    };
+    let done = run(true).and_then(|_| run(false));
+    let _ = std::fs::remove_file(&file);
+    done.map(|_| ())
+}
+
+/// Stages, unstages or discards the hunk at `index` of a file's diff, `expected` being
+/// the hunk as it was read: it is refused if the diff now holds another there.
+fn apply_hunk(
+    root: &Path,
+    path: &str,
+    staged: bool,
+    index: usize,
+    action: &str,
+    expected: &[String],
+) -> Result<(), String> {
+    inside(path)?;
+    let (from_index, flags): (bool, &[&str]) = match (action, staged) {
+        ("stage", false) => (false, &["--cached"]),
+        ("unstage", true) => (true, &["--cached", "--reverse"]),
+        ("discard", false) => (false, &["--reverse"]),
+        ("discard", true) => (true, &["--index", "--reverse"]),
+        ("stage", true) => return Err("That hunk is staged already".to_owned()),
+        ("unstage", false) => return Err("That hunk is not staged".to_owned()),
+        _ => return Err(format!("{action} is not stage, unstage or discard")),
+    };
+    let files = git_diff(root, path, from_index)?;
+    let [file] = files.as_slice() else {
+        return Err(format!("{path} has no changes of that kind now: read again"));
+    };
+    if file.binary {
+        return Err(format!("{path} is binary: act on the whole file"));
+    }
+    if file.old.is_none() || file.new.is_none() {
+        return Err(format!("{path} is new or deleted: act on the whole file"));
+    }
+    let Some(hunk) = file.hunks.get(index).filter(|hunk| hunk_row(hunk) == expected) else {
+        return Err(format!("{path} changed since its diff was read: read again"));
+    };
+    apply_patch(root, &build_patch(path, hunk), flags)
+}
+
+fn paths_inside(paths: &[String]) -> Result<Vec<&str>, String> {
+    paths.iter().map(|path| inside(path)).collect()
+}
+
+/// Runs Git with its arguments and then the paths, in batches.
+fn on_paths(root: &Path, front: &[&str], paths: &[String]) -> Result<(), String> {
+    for batch in paths_inside(paths)?.chunks(200) {
+        let mut arguments = front.to_vec();
+        arguments.push("--");
+        arguments.extend(batch);
+        repository::query(root, &arguments)?;
+    }
+    Ok(())
+}
+
+fn stage_files(root: &Path, paths: &[String]) -> Result<(), String> {
+    on_paths(root, &["add"], paths)
+}
+
+fn unstage_files(root: &Path, paths: &[String]) -> Result<(), String> {
+    if repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_ok() {
+        on_paths(root, &["restore", "--staged"], paths)
+    } else {
+        on_paths(root, &["rm", "--cached", "-q"], paths)
+    }
+}
+
+/// Puts back what the last commit, or the index, has of tracked files.
+fn discard_files(root: &Path, paths: &[String], staged: bool) -> Result<(), String> {
+    let front: &[&str] = if staged {
+        &["restore", "--staged", "--worktree"]
+    } else {
+        &["restore", "--worktree"]
+    };
+    on_paths(root, front, paths)
+}
+
+/// Removes files Git does not know. Each must be one it lists as untracked, so that
+/// nothing tracked or ignored goes.
+fn delete_untracked(root: &Path, paths: &[String]) -> Result<(), String> {
+    for path in paths_inside(paths)? {
+        let listed = repository::query(
+            root,
+            &["ls-files", "--others", "--exclude-standard", "-z", "--", path],
+        )?;
+        if listed.split(|&byte| byte == 0).next() != Some(path.as_bytes()) {
+            return Err(format!("{path} is not an untracked file"));
+        }
+        std::fs::remove_file(root.join(path))
+            .map_err(|error| format!("cannot remove {path}: {error}"))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -321,16 +513,31 @@ pub(crate) fn register(engine: &mut Engine) {
         Ok::<_, String>(
             hunks
                 .into_iter()
-                .map(|hunk| {
-                    let mut row = vec![hunk.header];
-                    for number in [hunk.old.0, hunk.old.1, hunk.new.0, hunk.new.1] {
-                        row.push(number.to_string());
-                    }
-                    row.extend(hunk.lines.iter().map(|line| format!("{}{}", line.kind, line.text)));
-                    row
-                })
+                .map(|hunk| hunk_row(&hunk))
                 .collect::<Vec<_>>(),
         )
+    });
+    // The functions below change the repository. A hunk is named by its place in the
+    // file's diff and the hunk as it was read (a row of vc-git-file-hunks); each path is
+    // as the repository names it.
+    engine.register_fn(
+        "vc-git-apply-hunk",
+        |root: String, path: String, staged: bool, index: usize, action: String, expected: Vec<String>| {
+            apply_hunk(full(&root)?, &path, staged, index, &action, &expected)
+        },
+    );
+    engine.register_fn("vc-git-stage-files", |root: String, paths: Vec<String>| {
+        stage_files(full(&root)?, &paths)
+    });
+    engine.register_fn("vc-git-unstage-files", |root: String, paths: Vec<String>| {
+        unstage_files(full(&root)?, &paths)
+    });
+    engine.register_fn(
+        "vc-git-discard-files",
+        |root: String, paths: Vec<String>, staged: bool| discard_files(full(&root)?, &paths, staged),
+    );
+    engine.register_fn("vc-git-delete-untracked", |root: String, paths: Vec<String>| {
+        delete_untracked(full(&root)?, &paths)
     });
 }
 
@@ -424,5 +631,44 @@ mod tests {
         assert_eq!(files[3].new.as_deref(), Some("q\"uote"));
         assert!(files[4].binary && files[4].hunks.is_empty());
         assert_eq!(files[5].new.as_deref(), Some("my file"));
+    }
+
+    fn hunks_of(text: &str) -> Vec<Hunk> {
+        parse_diff(text).remove(0).hunks
+    }
+
+    #[test]
+    fn a_patch_keeps_crlf_and_the_missing_final_newline() {
+        let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+B\r\n\
+                    @@ -9 +9 @@\n-last\n\\ No newline at end of file\n+end\n\\ No newline at end of file\n";
+        let hunks = hunks_of(text);
+        assert_eq!(
+            build_patch("f", &hunks[0]),
+            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+B\r\n"
+        );
+        assert_eq!(
+            build_patch("my \"f\"", &hunks[1]),
+            "diff --git \"a/my \\\"f\\\"\" \"b/my \\\"f\\\"\"\n--- \"a/my \\\"f\\\"\"\n+++ \"b/my \\\"f\\\"\"\n\
+             @@ -9 +9 @@\n-last\n\\ No newline at end of file\n+end\n\\ No newline at end of file\n"
+        );
+    }
+
+    #[test]
+    fn adjacent_hunks_each_make_a_patch_of_their_own() {
+        let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -3,2 +3,2 @@\n c\n-d\n+D\n";
+        let hunks = hunks_of(text);
+        let first = build_patch("f", &hunks[0]);
+        let last = build_patch("f", &hunks[1]);
+        assert!(first.ends_with("@@ -1,2 +1,2 @@\n-a\n+A\n b\n") && !first.contains("+D"));
+        assert!(last.ends_with("@@ -3,2 +3,2 @@\n c\n-d\n+D\n") && !last.contains("+A"));
+        assert_eq!(hunk_row(&hunks[1])[1..5], ["3", "2", "3", "2"]);
+    }
+
+    #[test]
+    fn paths_that_leave_the_repository_are_refused() {
+        for bad in ["", "/etc/passwd", "../x", "a/../b", ".git/config"] {
+            assert!(inside(bad).is_err(), "{bad}");
+        }
+        assert!(inside("src/a b.rs").is_ok());
     }
 }

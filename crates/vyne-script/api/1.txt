@@ -688,12 +688,17 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-discard
 command vc-next
 command vc-previous
 command vc-refresh
+command vc-stage
+command vc-stage-all
 command vc-status
 command vc-status-mode
 command vc-toggle-fold
+command vc-unstage
+command vc-unstage-all
 command vc-visit
 command view-echo-area-messages
 command view-language-server-log
@@ -1230,8 +1235,13 @@ function (undecorate! cx buffer . key)
 function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
+function (vc-git-apply-hunk root path staged index action expected)
+function (vc-git-delete-untracked root paths)
+function (vc-git-discard-files root paths staged)
 function (vc-git-file-hunks root path staged)
+function (vc-git-stage-files root paths)
 function (vc-git-status root)
+function (vc-git-unstage-files root paths)
 function (vc-root path)
 function (vyne-api-version)
 function (vyne-source file)
