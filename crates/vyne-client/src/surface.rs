@@ -55,7 +55,9 @@ pub enum Paint {
     /// renderer finds in the surface and cuts with [`visible`].
     /// A button, toggle, field or choice, written out; the one with the keyboard is
     /// drawn as chosen, which a renderer knows from the surface's `focus`.
-    Control { element: u64, text: String },
+    /// The window draws it from its kind, label and value (a toggle's is `x` when it is
+    /// on, a field's the text shown); a terminal writes `text`.
+    Control { element: u64, text: String, kind: String, label: String, value: String },
     Rows {
         element: u64,
         label: String,
@@ -268,7 +270,9 @@ fn edge(node: &Node) -> u32 {
 /// only what it needs.
 fn fills(node: &Node) -> bool {
     // A row with something that stretches in it takes the width too, or that has none.
-    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "box" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+    matches!(node.kind.as_str(), "separator" | "canvas" | "image" | "browser" | "list" | "tree" | "table" | "progress" | "grid" | "split" | "scroll")
+        // A box takes the width unless it is told its own.
+        || (node.kind == "box" && number(node, "width", 0) == 0)
         || (node.kind == "row" && nodes(node).any(|child| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table")))
 }
 
@@ -335,9 +339,12 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         "row" => stacked(node, across, true, measure),
         "box" => {
             let edge = edge(node);
+            let told = number(node, "width", 0);
+            let across = if told > 0 { told.min(across) } else { across };
             let inside = stacked(node, across.saturating_sub(2 * edge), false, measure);
             let title = text_of(node, "title").map_or(0, |title| measure(title) as u32 + 2);
-            ((inside.0 + 2 * edge).max(title), inside.1 + 2 * edge)
+            let wide = if told > 0 { across } else { inside.0 + 2 * edge };
+            (wide.max(title), inside.1 + 2 * edge)
         }
         // A kind this does not know is drawn as its name in brackets.
         other => (measure(other) as u32 + 2, 1),
@@ -414,6 +421,13 @@ fn place(
         "button" | "link" | "toggle" | "field" | "choice" => put(Paint::Control {
             element: u64::from(number(node, "id", 0)),
             text: control_text(node),
+            kind: node.kind.clone(),
+            label: text_of(node, "label").unwrap_or_default().to_owned(),
+            value: match node.kind.as_str() {
+                "toggle" if node.attributes.get("checked") == Some(&Value::Bool(true)) => "x".to_owned(),
+                "field" => text_of(node, "value").unwrap_or_default().to_owned(),
+                _ => String::new(),
+            },
         }),
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
@@ -659,6 +673,14 @@ mod tests {
         // Short enough, it starts at the top as any other.
         let placed = layout(&node("column", &follow, lines()), 20, 10, count);
         assert_eq!(at(&placed, "line 0"), (0, 0, 6, 1));
+    }
+
+    #[test]
+    fn a_box_told_its_width_is_centred_in_a_column() {
+        let card = node("box", &[("width", Value::Integer(10))], vec![text("hi")]);
+        let tree = node("column", &[("align", Value::Text("center".into()))], vec![card]);
+        // In 40 columns the box starts at 15; its border puts the text one further in.
+        assert_eq!(at(&layout(&tree, 40, 10, count), "hi"), (16, 1, 2, 1));
     }
 
     #[test]

@@ -24,10 +24,21 @@
   (define all (known-projects))
   (if (> (length all) %start-shown) (take all %start-shown) all))
 
+;; How wide the cards of the start screen are, in columns.
+(define %start-width 64)
+;; The tiles' buttons are all as wide as the longest label, so they line up.
+(define %start-label-width 14)
+
+;; A label with blanks either side, centred in the width of the longest.
+(define (%start-pad label)
+  (define room (max 0 (- %start-label-width (string-length label))))
+  (define before (quotient room 2))
+  (string-append (make-string before #\space) label (make-string (- room before) #\space)))
+
 ;; A tile: a button, which a click or RET presses, and the keys that do the same anywhere.
 (define (%start-tile label key keys)
-  (row (list 'gap 2)
-       (ui-button label 'key key 'on-activate "start-activate")
+  (row (list 'gap 3)
+       (ui-button (%start-pad label) 'key key 'on-activate "start-activate")
        (text keys 'face 'ui-muted)))
 
 (define (%start-project-row number root)
@@ -36,9 +47,7 @@
        (ui-link (project-name root) root 'key (string-append "project:" root)
                 'on-activate "start-activate")
        (text root 'face 'ui-muted)
-       (ui-button (string-append "Board of " (project-name root))
-                  'key (string-append "board:" root) 'on-activate "start-activate")
-       (text (string-append "b " (number->string number)) 'face 'ui-muted)))
+       (ui-button "Board" 'key (string-append "board:" root) 'on-activate "start-activate")))
 
 (define (%start-rows projects)
   (let loop ([rest projects] [n 1])
@@ -46,25 +55,32 @@
         (list)
         (cons (%start-project-row n (car rest)) (loop (cdr rest) (+ n 1))))))
 
+(define (%start-card title . children)
+  (framed (list 'title title 'border 'rounded 'padding 1 'width %start-width)
+          (apply column (list 'gap 1) children)))
+
 (define-component "start-screen"
   (lambda (state)
     (define projects (hash-ref state 'projects))
     (column
-     (list 'gap 1)
+     (list 'gap 1 'align 'center)
+     (spacer 1)
      (text "Vyne" 'face 'ui-heading)
-     (separator)
-     (%start-tile "Open Board" "board" "C-c v")
-     (%start-tile "Open file" "file" "C-x C-f")
-     (%start-tile "Open project" "choose" "C-x p p")
-     (%start-tile "Start an agent" "agent" "C-c a s")
-     (text "RECENT PROJECTS" 'face 'ui-muted)
+     (text "Files, terminals, agents and the Board, in one editor" 'face 'ui-muted)
+     (%start-card "Start"
+                  (%start-tile "Open Board" "board" "C-c v")
+                  (%start-tile "Open file" "file" "C-x C-f")
+                  (%start-tile "Open project" "choose" "C-x p p")
+                  (%start-tile "Start an agent" "agent" "C-c a s"))
      (if (null? projects)
-         (text "No project is known yet: open a file of one." 'face 'ui-muted)
-         (apply column (%start-rows projects)))
-     (separator)
-     (ui-toggle "Show this when Vyne opens with no file" (hash-ref state 'show) 'key "show")
-     (text "TAB moves between the buttons, RET presses one, a digit opens that project, b and a digit opens its board, q closes this."
-           'face 'ui-muted 'wrap #t)))
+         (%start-card "Recent projects"
+                      (text "None yet: open a file in a project and it is kept here." 'face 'ui-muted))
+         (apply %start-card "Recent projects" (%start-rows projects)))
+     (framed (list 'border 'none 'width %start-width)
+             (column (list 'gap 1)
+                     (ui-toggle "Show this when Vyne opens with no file" (hash-ref state 'show) 'key "show")
+                     (text "TAB moves · RET presses · 1–9 open a project · b and a digit open its board · q closes"
+                           'face 'ui-muted 'wrap #t)))))
   (lambda (state event)
     (cond
       [(equal? (ui-event-name event) "toggle")

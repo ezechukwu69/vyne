@@ -78,7 +78,8 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                     .left(x + cell * 2.)
                     .px(px(4.))
                     .bg(rgb(palette.base()))
-                    .text_color(colour)
+                    // A title is read, so it is in muted text, not the faint border.
+                    .text_color(rgb(palette.foreground("ui-muted")))
                     .child(SharedString::from(title))
             });
             div().child(frame).children(title).into_any_element()
@@ -124,22 +125,79 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                 .child(SharedString::from(format!("[web page: {label}] {url}")))
                 .into_any_element(),
         },
-        Paint::Control { element, text } => {
+        Paint::Control { element, text, kind, label, value } => {
             let focused = shown.focus == Some(element);
-            let look = palette.look(Some("ui-button"));
-            spot()
-                .w(w)
-                .h(h)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_color(rgb(look.foreground))
-                .when(focused, |control| {
-                    control
-                        .bg(rgb(palette.either_background("ui-selected", "selection")))
-                        .font_weight(FontWeight::BOLD)
-                })
-                .child(SharedString::from(text))
-                .into_any_element()
+            let metrics = drawing.palette.metrics();
+            let accent = rgb(palette.foreground("accent"));
+            let border = rgb(palette.foreground("border"));
+            let raised = rgb(palette.either_background("raised", "surface"));
+            let base = spot().w(w).h(h).overflow_hidden().whitespace_nowrap().flex().items_center();
+            match kind.as_str() {
+                // A chip as wide as the cells the terminal's `[ label ]` takes.
+                "button" => base
+                    .justify_center()
+                    .rounded(px(metrics.spacing))
+                    .border(px(metrics.border))
+                    .border_color(if focused { accent } else { border })
+                    .bg(if focused { rgb(palette.either_background("ui-selected", "selection")) } else { raised })
+                    .text_color(rgb(palette.look(Some("ui-button")).foreground))
+                    .when(focused, |chip| chip.font_weight(FontWeight::MEDIUM))
+                    .child(SharedString::from(label))
+                    .into_any_element(),
+                "link" => base
+                    .text_color(rgb(palette.foreground("link")))
+                    .when(focused, |link| link.underline())
+                    .child(SharedString::from(format!("{label} →")))
+                    .into_any_element(),
+                "toggle" => {
+                    let side = line_height(drawing) * 0.7;
+                    let on = value == "x";
+                    let check = div()
+                        .flex_none()
+                        .size(side)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(metrics.spacing / 2.))
+                        .border(px(metrics.border))
+                        .border_color(if focused || on { accent } else { border })
+                        .when(on, |check| check.bg(accent).text_color(rgb(palette.background("ui-text"))).child("✓"));
+                    base.gap(px(2. * metrics.spacing))
+                        .text_color(rgb(palette.foreground("ui-text")))
+                        .child(check)
+                        .child(SharedString::from(label))
+                        .into_any_element()
+                }
+                "field" => {
+                    let input = div()
+                        .flex_1()
+                        .h_full()
+                        .px(px(metrics.spacing))
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .rounded(px(metrics.spacing))
+                        .border(px(metrics.border))
+                        .border_color(if focused { accent } else { border })
+                        .bg(raised)
+                        .text_color(rgb(palette.foreground("ui-text")))
+                        .child(SharedString::from(value));
+                    base.gap(px(2. * metrics.spacing))
+                        .text_color(rgb(palette.foreground("ui-muted")))
+                        .child(div().flex_none().child(SharedString::from(label)))
+                        .child(input)
+                        .into_any_element()
+                }
+                _ => base
+                    .text_color(rgb(palette.look(Some("ui-button")).foreground))
+                    .when(focused, |control| {
+                        control
+                            .bg(rgb(palette.either_background("ui-selected", "selection")))
+                            .font_weight(FontWeight::BOLD)
+                    })
+                    .child(SharedString::from(text))
+                    .into_any_element(),
+            }
         }
         Paint::Rows { element, label: _, columns } => {
             let Some(page) = shown.pages.iter().find(|page| page.element == element) else {

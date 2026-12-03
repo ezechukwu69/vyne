@@ -19,7 +19,7 @@ in first, as [the project list](projects.md) keeps them. Each row has a number a
 targets:
 
 - the project's name opens its folder; the key is the digit, `1` to `9`;
-- **Board of** the project opens its board in the Board window; the keys are `b` and the
+- **Board** opens the project's board in the Board window; the keys are `b` and the
   digit.
 
 `TAB` moves between the buttons and links, `RET` or a click presses one, and `q` closes the

@@ -26,47 +26,64 @@
         (cons x (cons (car rest) (go (cdr rest) (+ x 1))))))
   (go history 0))
 
-(define (%monitor-chart label face history top)
+(define (%monitor-chart label caption face history top)
   (define points (%monitor-points history))
   ;; An area and a line need two points; a first reading is one.
   (define shown (if (< (length history) 2) (list 0 0 1 0) points))
-  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) top) 'label label 'rows 5)
+  (canvas (list 'bounds (list 0 0 (- %monitor-history 1) top) 'label label 'rows 6)
           (canvas-axes 'ui-border 0 2)
           (apply canvas-area face 0 shown)
-          (apply canvas-line face shown)))
+          (apply canvas-line face shown)
+          ;; What it is and its last reading, in its top corner, as btop has it. Text
+          ;; stands above its point, so it goes a row (a sixth of the height) down.
+          (canvas-text 'ui-text 1 (quotient (* top 5) 6) caption)))
 
-(define (%monitor-totals-text totals)
-  (string-append
-   (number->string (quotient (list-ref totals 0) 10)) "% of one core in use, "
-   (number->string (quotient (list-ref totals 1) 1024)) " MiB of memory, "
-   (number->string (list-ref totals 3)) " processes, "
-   (number->string (list-ref totals 2)) " cores"))
+(define (%monitor-last history)
+  (if (null? history) 0 (list-ref history (- (length history) 1))))
+
+;; The totals as one quiet line: each figure in the text's colour, what it is in muted.
+(define (%monitor-totals totals)
+  (define (figure value what) (text (list (list value "ui-text") (list what "ui-muted"))))
+  (row (list 'gap 3)
+       (figure (number->string (list-ref totals 3)) " processes")
+       (figure (string-append (number->string (quotient (list-ref totals 0) 10)) "%") " of one core")
+       (figure (string-append (number->string (quotient (list-ref totals 1) 1024)) " MiB") " of memory")
+       (figure (number->string (list-ref totals 2)) " cores")))
 
 (define-component "process-monitor"
   (lambda (state)
     (define cpu (hash-ref state 'cpu))
     (define mem (hash-ref state 'mem))
-    (column
-     (framed (list 'title "Vyne's processes" 'border 'rounded)
-             (row (list 'gap 2)
-                  (%monitor-chart "CPU use of what Vyne started, over the last readings"
-                                  'ui-progress cpu (%monitor-peak cpu 100))
-                  (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
-                                  'ui-link mem (%monitor-peak mem 64)))
-             (text (%monitor-totals-text (hash-ref state 'totals)) 'face 'ui-heading))
-     (ui-field "Filter" (hash-ref state 'filter) 'width 24)
-     (ui-table "procs"
-               (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
-               'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop")
-     (if (equal? (hash-ref state 'note) "")
-         (spacer 0)
-         (text (hash-ref state 'note) 'face 'ui-heading))
-     (if (equal? (hash-ref state 'asked) "")
-         (spacer 0)
-         (ui-button "Force it to end: it did not end when asked" 'on-activate "process-monitor-force"))
-     (text "RET on a process asks before stopping it; S sorts. Stopping a language server or a script's process can take completion, diagnostics or running output away, and is said before it is done."
-           'face 'ui-muted 'wrap #t)
-     (text (hash-ref state 'gpu) 'face 'ui-muted 'wrap #t)))
+    (framed
+     (list 'border 'none 'padding 1)
+     (column
+      (list 'gap 1)
+      (framed (list 'border 'rounded)
+              (row (list 'gap 3)
+                   (%monitor-chart "CPU use of what Vyne started, over the last readings"
+                                   (string-append "CPU " (number->string (%monitor-last cpu)) "%")
+                                   'ui-progress cpu (%monitor-peak cpu 100))
+                   (%monitor-chart "Memory of what Vyne started, in MiB, over the last readings"
+                                   (string-append "Memory " (number->string (%monitor-last mem)) " MiB")
+                                   'ui-button mem (%monitor-peak mem 64))))
+      (%monitor-totals (hash-ref state 'totals))
+      (row (list 'gap 3)
+           (ui-field "Filter" (hash-ref state 'filter) 'width 24)
+           (text "RET stops a process, asking first · S sorts" 'face 'ui-muted))
+      (framed (list 'title "Processes" 'border 'rounded)
+              (ui-table "procs"
+                        (list "Process" "PID" "CPU %" "Mem MiB" "GPU" "Kind" "Started by" "For")
+                        'label "Processes Vyne started" 'rows 14 'on-activate "process-monitor-stop"))
+      (if (equal? (hash-ref state 'note) "")
+          (spacer 0)
+          (text (hash-ref state 'note) 'face 'ui-error 'wrap #t))
+      (if (equal? (hash-ref state 'asked) "")
+          (spacer 0)
+          (ui-button "Force it to end: it did not end when asked" 'on-activate "process-monitor-force"))
+      (text (string-append "Stopping a language server or a script's process takes away what it gives, "
+                           "such as completion or diagnostics; you are told first. "
+                           (hash-ref state 'gpu))
+            'face 'ui-muted 'wrap #t))))
   (lambda (state event)
     (define name (ui-event-name event))
     (cond

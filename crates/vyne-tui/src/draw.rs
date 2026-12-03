@@ -771,7 +771,7 @@ impl Painter<'_> {
                     let line = format!("[web page: {label}] {url}");
                     self.grid.put(x, y, &shortened(&line, w), style, 0, x + w);
                 }
-                Paint::Control { element, text } => {
+                Paint::Control { element, text, .. } => {
                     let mut style = self.style(&["ui-button"]);
                     if surface.focus == Some(element) {
                         style.reverse = true;

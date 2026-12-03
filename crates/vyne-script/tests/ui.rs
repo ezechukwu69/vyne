@@ -331,7 +331,8 @@ fn the_process_monitor_opens_and_lists_what_vyne_started() {
     s.command("open-monitor", "C-c 9", r#"(run-command! cx "process-monitor")"#);
     s.run("C-c 9");
     let surface = s.editor.surfaces().by_name("*processes*").expect("it is open");
-    assert_eq!(surface.tree.kind, "column");
+    // A padded box round the view, which gives it a margin.
+    assert_eq!(surface.tree.kind, "box");
     vyne_script::monitor::forget(std::process::id());
 }
 
