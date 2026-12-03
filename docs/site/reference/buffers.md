@@ -478,6 +478,20 @@ Example:
 (begin (set-buffer-text! cx "*notes*" "Hello") (display-buffer cx "*notes*"))
 ```
 
+## `set-diff-files!`
+
+```scheme
+(set-diff-files! cx name rows)
+```
+
+As set-diff-text!, for many files at once: rows is the flat list of strings that vc-git-diff returns, six for each file or commit header, which are written one after another, each file as set-diff-text! writes it, by the grammar its name has. A file that cannot be shown has a note under its heading, and one past the limits only a heading.
+
+Example:
+
+```scheme
+(set-diff-files! cx "*diff*" (list))
+```
+
 ## `set-diff-text!`
 
 ```scheme

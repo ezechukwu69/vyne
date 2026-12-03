@@ -382,7 +382,15 @@ list that `C-x r l` shows.
 | `vc-commit-menu` | `c` | Make a commit from the status buffer. |
 | `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
 | `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
+| `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
+| `vc-diff-menu` | `d` | Show changes in a diff buffer. |
 | `vc-diff-mode` |  | Read what is staged, beside a commit message. |
+| `vc-diff-next-file` | `N`, `M-n` | Go to the next file's heading, going round at the end. |
+| `vc-diff-previous-file` | `P`, `M-p` | Go to the previous file's heading, going round at the start. |
+| `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
+| `vc-diff-refresh` | `g` | Read the changes again and draw them. |
+| `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |

@@ -8,6 +8,9 @@ use std::path::Path;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
+use vyne_core::markdown::Rendered;
+use vyne_core::{COMPARED_BYTES, diff};
+
 use crate::repository;
 
 /// What `git status` says of one path.
@@ -575,7 +578,7 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
             .filter_map(|line| line.split_once('\t'))
             .filter(|(scope, path)| *scope != "command" && !path.is_empty())
             .map(|(_, path)| path.to_owned())
-            .last()
+            .next_back()
     });
     let directory = match configured {
         Some(path) => root.join(path),
@@ -618,6 +621,292 @@ fn staged_diff(root: &Path) -> Result<String, String> {
         &["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color"],
     )?;
     Ok(String::from_utf8_lossy(&said).into_owned())
+}
+
+// G5: diff views. A diff is made of the two texts of each changed file, so that
+// `diff::between` colours it as every other diff of Vyne is coloured.
+
+/// The most files whose changes are read and shown, and the most text of them.
+const SHOWN_FILES: usize = 50;
+const SHOWN_BYTES: usize = 2 << 20;
+
+/// Where one side of a diff reads a file from.
+enum Side {
+    Rev(String),
+    Index,
+    Worktree,
+}
+
+/// A revision is not an option: Git would take a name with a leading dash for one.
+fn revision(rev: &str) -> Result<&str, String> {
+    if rev.is_empty() || rev.starts_with('-') || rev.contains(['\0', '\n']) {
+        return Err(format!("{rev:?} is not a revision"));
+    }
+    Ok(rev)
+}
+
+fn text_of(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).trim().to_owned()
+}
+
+/// The commit a name stands for, as its full hash.
+fn resolve(root: &Path, rev: &str) -> Result<String, String> {
+    let named = format!("{}^{{commit}}", revision(rev)?);
+    repository::query(root, &["rev-parse", "--verify", "--quiet", &named])
+        .map(text_of)
+        .map_err(|_| format!("{rev} is not a commit"))
+}
+
+/// The tree with nothing in it, which a first commit is a change from.
+fn empty_tree(root: &Path) -> Result<String, String> {
+    repository::query(root, &["hash-object", "-t", "tree", "--stdin"]).map(text_of)
+}
+
+fn head_or_empty(root: &Path) -> Result<String, String> {
+    resolve(root, "HEAD").or_else(|_| empty_tree(root))
+}
+
+/// A file's text on a side. "Git printed too much" is a file past the size limit.
+fn side_text(root: &Path, side: &Side, path: &str) -> Result<Vec<u8>, String> {
+    match side {
+        Side::Worktree => {
+            let full = root.join(inside(path)?);
+            let size = std::fs::metadata(&full).map_err(|error| error.to_string())?.len();
+            if usize::try_from(size).is_ok_and(|size| size > COMPARED_BYTES) {
+                return Err("Git printed too much".to_owned());
+            }
+            std::fs::read(&full).map_err(|error| format!("cannot read {path}: {error}"))
+        }
+        Side::Index => repository::query(root, &["cat-file", "blob", &format!(":{path}")]),
+        Side::Rev(rev) => repository::query(root, &["cat-file", "blob", &format!("{rev}:{path}")]),
+    }
+}
+
+/// The files that differ between two sides, as status letter, old path and new path.
+fn changed_files(
+    root: &Path,
+    old: &Side,
+    new: &Side,
+    paths: &[String],
+) -> Result<Vec<(char, String, String)>, String> {
+    let mut arguments: Vec<&str> = vec![
+        "-c", "core.quotePath=false", "diff", "--name-status", "-z", "-M", "--no-ext-diff",
+        "--no-color",
+    ];
+    match (old, new) {
+        (Side::Rev(a), Side::Rev(b)) => arguments.extend([a.as_str(), b.as_str()]),
+        (Side::Rev(a), Side::Index) => arguments.extend(["--cached", a.as_str()]),
+        (Side::Rev(a), Side::Worktree) => arguments.push(a.as_str()),
+        (Side::Index, Side::Worktree) => {}
+        _ => return Err("those two cannot be compared".to_owned()),
+    }
+    arguments.push("--");
+    arguments.extend(paths.iter().map(String::as_str));
+    let said = repository::query(root, &arguments)?;
+    let mut fields = said.split(|&byte| byte == 0).map(|field| String::from_utf8_lossy(field).into_owned());
+    let mut found = Vec::new();
+    while let Some(status) = fields.next().filter(|status| !status.is_empty()) {
+        let letter = status.chars().next().unwrap_or('M');
+        let first = fields.next().unwrap_or_default();
+        let second = if matches!(letter, 'R' | 'C') { fields.next().unwrap_or_default() } else { first.clone() };
+        found.push((letter, first, second));
+    }
+    Ok(found)
+}
+
+/// What is left of the limits as files are read.
+struct Budget {
+    files: usize,
+    bytes: usize,
+}
+
+fn row(status: char, from: &str, to: &str, kind: &str, old: String, new: String) -> [String; 6] {
+    [status.to_string(), from.to_owned(), to.to_owned(), kind.to_owned(), old, new]
+}
+
+/// A row of six strings for each file that differs: its status letter, old path, new
+/// path, then "text" with the two texts, "note" with a note in the place of the first,
+/// or "left-out", a file past the limits that is not read.
+fn file_rows(
+    root: &Path,
+    old: &Side,
+    new: &Side,
+    paths: &[String],
+    budget: &mut Budget,
+) -> Result<Vec<String>, String> {
+    let mut rows = Vec::new();
+    for (status, from, to) in changed_files(root, old, new, paths)? {
+        let made = if budget.files == 0 || budget.bytes == 0 {
+            row(status, &from, &to, "left-out", String::new(), String::new())
+        } else {
+            budget.files -= 1;
+            let before = if status == 'A' { Ok(Vec::new()) } else { side_text(root, old, &from) };
+            let after = if status == 'D' { Ok(Vec::new()) } else { side_text(root, new, &to) };
+            let note = |text: &str| row(status, &from, &to, "note", text.to_owned(), String::new());
+            match (before, after) {
+                (Err(error), _) | (_, Err(error)) if error.contains("too much") => {
+                    note("Too large to compare (over 4 MB)")
+                }
+                (Err(error), _) | (_, Err(error)) => note(&error),
+                (Ok(before), Ok(after)) => {
+                    budget.bytes = budget.bytes.saturating_sub(before.len() + after.len());
+                    match (String::from_utf8(before), String::from_utf8(after)) {
+                        (Ok(before), Ok(after)) if !before.contains('\0') && !after.contains('\0') => {
+                            row(status, &from, &to, "text", before, after)
+                        }
+                        _ => note("Binary file differs"),
+                    }
+                }
+            }
+        };
+        rows.extend(made);
+    }
+    Ok(rows)
+}
+
+/// A commit's header, as `git log` writes it, in the place of a file's row.
+fn commit_rows(root: &Path, hash: &str) -> Result<Vec<String>, String> {
+    let said = repository::query(
+        root,
+        &[
+            "show", "-s", "--no-color", "--date=iso",
+            "--format=commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%w(0,4,4)%B", hash,
+        ],
+    )?;
+    Ok(row(' ', "", "", "commit", text_of(said), String::new()).into())
+}
+
+/// The rows of a view of changes: "unstaged", "staged", "worktree" (against HEAD),
+/// "commit" and "range" (named by `spec`), and "history", the last commits that
+/// changed the file `spec`. Only the paths given, if any.
+fn git_diff_rows(root: &Path, kind: &str, spec: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    let mut budget = Budget { files: SHOWN_FILES, bytes: SHOWN_BYTES };
+    let mut rows = Vec::new();
+    let of_commit = |hash: &str, paths: &[String], budget: &mut Budget| -> Result<Vec<String>, String> {
+        let before = resolve(root, &format!("{hash}^1")).or_else(|_| empty_tree(root))?;
+        let mut rows = commit_rows(root, hash)?;
+        rows.extend(file_rows(root, &Side::Rev(before), &Side::Rev(hash.to_owned()), paths, budget)?);
+        Ok(rows)
+    };
+    match kind {
+        "unstaged" => rows = file_rows(root, &Side::Index, &Side::Worktree, paths, &mut budget)?,
+        "staged" => {
+            rows = file_rows(root, &Side::Rev(head_or_empty(root)?), &Side::Index, paths, &mut budget)?;
+        }
+        "worktree" => {
+            rows = file_rows(root, &Side::Rev(head_or_empty(root)?), &Side::Worktree, paths, &mut budget)?;
+        }
+        "commit" => rows = of_commit(&resolve(root, spec)?, paths, &mut budget)?,
+        "range" => {
+            let (from, to, merge_base) = match spec.split_once("...") {
+                Some((from, to)) => (from, to, true),
+                None => {
+                    let (from, to) = spec.split_once("..").ok_or("A range is written A..B")?;
+                    (from, to, false)
+                }
+            };
+            let (from, to) = (resolve(root, from)?, resolve(root, to)?);
+            let from = if merge_base {
+                text_of(repository::query(root, &["merge-base", &from, &to])?)
+            } else {
+                from
+            };
+            rows = file_rows(root, &Side::Rev(from), &Side::Rev(to), paths, &mut budget)?;
+        }
+        "history" => {
+            // shortcut: the plain log of the path, not `--follow`, whose renames would need
+            // each commit's own name for the file; add it if history across renames is wanted.
+            let hashes = repository::query(
+                root,
+                &["log", "-20", "--format=%H", "--", inside(spec)?],
+            )?;
+            for hash in text_of(hashes).lines() {
+                if !rows.is_empty() {
+                    rows.extend(row(' ', "", "", "gap", String::new(), String::new()));
+                }
+                rows.extend(of_commit(hash, &[spec.to_owned()], &mut budget)?);
+            }
+        }
+        _ => return Err(format!("{kind} is not a kind of diff")),
+    }
+    Ok(rows)
+}
+
+/// The grammar for a file's name, if Vyne has one.
+fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
+    let name = match path.rsplit_once('.')?.1 {
+        "rs" => "rust",
+        "py" => "python",
+        "js" | "mjs" | "cjs" | "jsx" => "javascript",
+        "ts" => "typescript",
+        "tsx" => "tsx",
+        "go" => "go",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "hpp" | "cxx" => "cpp",
+        "css" => "css",
+        "json" => "json",
+        "md" => "markdown",
+        "sh" | "bash" => "bash",
+        "yaml" | "yml" => "yaml",
+        "scm" => "scheme",
+        "dart" => "dart",
+        _ => return None,
+    };
+    vyne_syntax::language(name)
+}
+
+/// The text and faces of the rows of `git_diff_rows`: each text file as `diff::between`
+/// writes it, one after another, a note under the heading of one that cannot be shown,
+/// and one line for each file left out, which a line at the top counts.
+pub(crate) fn render_rows(rows: &[String]) -> Rendered {
+    let mut out = Rendered { text: String::new(), faces: Vec::new() };
+    let add = |out: &mut Rendered, text: &str, faces: &[&'static str]| {
+        let range = out.text.len()..out.text.len() + text.len();
+        out.faces.extend(faces.iter().map(|&face| (range.clone(), face)));
+        out.text.push_str(text);
+    };
+    let left = rows.as_chunks::<6>().0.iter().filter(|row| row[3] == "left-out").count();
+    if left > 0 {
+        let said = format!(
+            "{left} more file{} left out, shown as headings only: past {SHOWN_FILES} files or {} MB of text\n\n",
+            if left == 1 { "" } else { "s" },
+            SHOWN_BYTES >> 20
+        );
+        add(&mut out, &said, &["muted"]);
+    }
+    if rows.is_empty() {
+        add(&mut out, "No differences\n", &["muted"]);
+    }
+    for row in rows.as_chunks::<6>().0 {
+        let label = match (row[0].as_str(), row[1] == row[2]) {
+            ("A", _) => format!("{}  (added)", row[2]),
+            ("D", _) => format!("{}  (deleted)", row[1]),
+            (_, false) => format!("{} → {}", row[1], row[2]),
+            _ => row[2].clone(),
+        };
+        match row[3].as_str() {
+            "text" => {
+                let shown = diff::between(&label, &row[4], &row[5], diff::CONTEXT, grammar_of(&row[2]));
+                let at = out.text.len();
+                out.faces.extend(shown.faces.into_iter().map(|(r, face)| (r.start + at..r.end + at, face)));
+                out.text.push_str(&shown.text);
+            }
+            "note" => {
+                add(&mut out, &format!("▾ {label}"), &["text", "diff-heading"]);
+                out.text.push('\n');
+                add(&mut out, &format!("  {}\n", row[4]), &["muted"]);
+            }
+            "left-out" => {
+                add(&mut out, &format!("▸ {label}"), &["text", "diff-heading"]);
+                out.text.push('\n');
+            }
+            "gap" => out.text.push('\n'),
+            _ => {
+                add(&mut out, &format!("{}\n\n", row[4]), &["muted"]);
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -690,6 +979,11 @@ pub(crate) fn register(engine: &mut Engine) {
     });
     engine.register_fn("vc-git-write-message", |root: String, name: String, text: String| {
         write_message(full(&root)?, &name, &text)
+    });
+    // The rows of a view of changes (see `git_diff_rows`), six strings for each, flat.
+    // It asks Git for many things: call it in a task.
+    engine.register_fn("vc-git-diff", |root: String, kind: String, spec: String, paths: Vec<String>| {
+        git_diff_rows(full(&root)?, &kind, &spec, &paths)
     });
     engine.register_fn("vc-git-staged-diff", |root: String| staged_diff(full(&root)?));
     engine.register_fn("vc-git-stage-files", |root: String, paths: Vec<String>| {
@@ -891,5 +1185,34 @@ mod tests {
             assert!(inside(bad).is_err(), "{bad}");
         }
         assert!(inside("src/a b.rs").is_ok());
+    }
+
+    fn strings(row: [&str; 6]) -> Vec<String> {
+        row.iter().map(|&text| text.to_owned()).collect()
+    }
+
+    #[test]
+    fn rows_are_drawn_file_after_file_with_notes_and_a_count_of_those_left_out() {
+        let rows = [
+            strings(["", "", "", "commit", "commit abc", ""]),
+            strings(["M", "a.rs", "a.rs", "text", "fn a() {}\n", "fn b() {}\n"]),
+            strings(["R", "x", "y", "note", "Binary file differs", ""]),
+            strings(["A", "n", "n", "left-out", "", ""]),
+        ]
+        .concat();
+        let drawn = render_rows(&rows);
+        assert!(drawn.text.starts_with("1 more file left out"), "{}", drawn.text);
+        let after = drawn.text.split("commit abc\n\n").nth(1).unwrap();
+        assert!(after.starts_with("▾ a.rs  ▎1  ┆1\n▾ line 1\n"), "{after}");
+        assert!(after.ends_with("▾ x → y\n  Binary file differs\n▸ n  (added)\n"), "{after}");
+        // diff.rs's word face is on the one word that differs, past the commit header.
+        let words: Vec<&str> = drawn
+            .faces
+            .iter()
+            .filter(|(_, face)| *face == "diff-added-word")
+            .map(|(range, _)| &drawn.text[range.clone()])
+            .collect();
+        assert_eq!(words, ["b"]);
+        assert_eq!(render_rows(&[]).text, "No differences\n");
     }
 }

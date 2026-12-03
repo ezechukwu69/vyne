@@ -2990,11 +2990,55 @@ wanted before G4). A bundled package, `vc`; one commit each:
       prompt history, so it lasts across runs only while history is saved, and is asked
       again otherwise; no 72-character count; key hints are a message, not a line)
 - [ ] G5 Diff views: unstaged, staged, commit, range, a file's history
+- [ ] D1 Design pass on the status and commit screens, checked by `--capture` against the
+      canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
+      `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff
+      colours of G5; one key bar for every vc buffer, an M20 bottom panel that follows
+      point; a vc status line item and the mode named "Git status"; the summary's count
+      out of 72; the hooks question checked against its panel. From here every step ends
+      with a capture checked against its canvas screen, and what still differs is listed
+- [ ] R1 Code review on the forge, brought forward from
+      [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
+      with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
+      a pull request's header (title, branches, checks, commits, changes since your last
+      review) and its diff and review threads in G5's diff view; comment on lines and
+      ranges, reply, resolve, mark files viewed, keep a pending review that survives
+      restarts and submit it as comment, approval or request for changes; nothing sent
+      without being asked, and forge text treated as untrusted. The rest of M21 (issues,
+      lists, notifications, suggestions, merging) stays there. The interface is one Rust
+      trait that each forge implements, chosen from the remote's host, with a setting
+      naming the kind of a self-hosted host
+- [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
+      approvals through the same review screens; sign-in with the `glab` tool or a token.
+      GitLab has no "request changes" state, so that choice is a comment and an
+      unapproval, and viewed files are kept by Vyne, as GitLab's API does not keep them
+- [ ] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
+      are the same family; sign-in with the `tea` tool or a token. Bitbucket and others
+      are left to packages, over the same trait exposed to Scheme
+- [ ] R4 Suggestions: write one by editing the proposed code in the composer, and apply
+      others' suggestions as commits, one or several at once (from M21)
+- [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
+      capture against them, for each forge of R1 to R4
 - [ ] G6 Log, with the commit graph
 - [ ] G7 Branches, checkout, worktrees
-- [ ] G8 Fetch, pull, push, rebase, merge, stash
+- [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
+      editable buffer, and a stash list with show, apply, pop and drop
+- [ ] R5 Pull requests: create from the current branch, check out, update, request
+      reviewers, merge and close (from M21)
+- [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
+      on a worker, readable offline, with filters; issues created, edited, commented,
+      labelled, assigned, closed and reopened; notifications; topics shown from the status
+      buffer (from M21)
+- [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
+      pending review, which the user edits and sends; nothing reaches the forge from the
+      agent itself
+- [ ] D3 Design pass on the pull request, issue, notification, agent review, rebase and
+      stash screens, checked by capture against the canvas
 - [ ] G9 Merge editor for text conflicts
 - [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
+- [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
+      blame before a commit
+- [ ] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
 - [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
 - [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
 - [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor
@@ -3007,6 +3051,14 @@ load without blocking input.
 
 **Goal:** work with issues and pull requests and review code without leaving Vyne,
 covering what Magit Forge and Forge-based review tools do in Emacs.
+
+The forge interface with GitHub, sign-in, and the review of a pull request in the diff
+view (comments, threads, viewed files, pending reviews and submitting them) are built
+earlier, as step R1 of [M9](#m9--git-and-jj), moved there by the owner on 2026-12-03,
+with GitLab (R2) and Forgejo and Gitea (R3) after it. The rest followed the same day, when
+the owner's canvas drew it: suggestions (R4), pull requests (R5), lists, issues and
+notifications (R6). So M21's items below are built as M9's steps R1 to R6 and ticked as
+those land.
 
 **Risk:** each forge's API differs and changes, and a mistake here is public: a wrong
 comment, review or merge is seen by others at once.

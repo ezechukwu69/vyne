@@ -736,3 +736,184 @@ fn the_hooks_and_recent_commits_are_read_from_the_repository() {
     s.run("C-c r");
     assert_eq!(s.heard().pop().unwrap(), "second|second\n\nbody|first|first");
 }
+
+// G5: diff views.
+
+type Faces = Vec<(std::ops::Range<usize>, &'static str)>;
+
+fn diff_buffer(s: &Server, name: &str) -> Option<(String, Faces)> {
+    let (_, open) = s.editor.buffers().find(|(_, open)| open.name() == name)?;
+    Some((open.buffer().text().to_string(), open.faces().to_vec()))
+}
+
+/// The text and faces of a diff buffer once its task has filled it.
+fn shown(s: &mut Server, name: &str) -> (String, Faces) {
+    until(s, |s| diff_buffer(s, name).is_some_and(|(text, _)| !text.starts_with("Reading")));
+    diff_buffer(s, name).unwrap()
+}
+
+fn faced<'a>(text: &'a str, faces: &Faces, face: &str) -> Vec<&'a str> {
+    faces.iter().filter(|(_, f)| *f == face).map(|(r, _)| &text[r.clone()]).collect()
+}
+
+/// Leaves a diff buffer for the status buffer, if the cursor is in one.
+fn to_status(s: &mut Server) {
+    s.command("probe-mode", "C-c m", "(message! cx (major-mode cx))");
+    s.run("C-c m");
+    if s.heard().iter().any(|said| said.contains("vc-diff-mode")) {
+        s.run("q");
+    }
+}
+
+#[test]
+fn the_diff_menu_shows_unstaged_staged_and_a_commit_with_word_faces() {
+    let r = repository(
+        "vc-diff-views",
+        &[("a.txt", b"alpha one two\nsecond\n"), ("b.txt", b"b1\nb2\n")],
+    );
+    std::fs::write(r.0.join("a.txt"), "alpha one 2\nsecond\n").unwrap();
+    std::fs::write(r.0.join("b.txt"), "b1\nstaged\n").unwrap();
+    git(&r, &["add", "b.txt"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+
+    s.run("d u");
+    let (text, faces) = shown(&mut s, "*vc-diff: unstaged*");
+    assert!(text.contains("▾ a.txt") && !text.contains("b.txt"), "{text}");
+    assert!(text.contains("alpha one two") && text.contains("alpha one 2"), "{text}");
+    // diff.rs's word faces: only the word that differs.
+    assert_eq!(faced(&text, &faces, "diff-added-word"), ["2"], "{text}");
+    assert_eq!(faced(&text, &faces, "diff-removed-word"), ["two"], "{text}");
+
+    to_status(&mut s);
+    s.run("d s");
+    let (text, _) = shown(&mut s, "*vc-diff: staged*");
+    assert!(text.contains("▾ b.txt") && !text.contains("a.txt") && text.contains("staged"), "{text}");
+
+    to_status(&mut s);
+    s.run("d w");
+    let (text, _) = shown(&mut s, "*vc-diff: worktree*");
+    assert!(text.contains("▾ a.txt") && text.contains("▾ b.txt"), "{text}");
+
+    // A commit, typed: its header, then its files.
+    git(&r, &["commit", "-q", "-m", "second change"]);
+    to_status(&mut s);
+    s.run("g");
+    s.run("d c");
+    // The recent commits first; what is typed is offered ahead of them.
+    assert_eq!(found(&mut s).len(), 2);
+    s.enter(A, "HEAD");
+    assert_eq!(found(&mut s)[0], "HEAD this revision, as typed");
+    s.run("RET");
+    let (text, _) = shown(&mut s, "*vc-diff: HEAD*");
+    assert!(text.starts_with("commit "), "{text}");
+    assert!(text.contains("Author: t <t@t>") && text.contains("    second change"), "{text}");
+    assert!(text.contains("▾ b.txt") && text.contains("staged") && !text.contains("▾ a.txt"), "{text}");
+
+    // A range, as A..B.
+    to_status(&mut s);
+    s.run("d r");
+    s.run("H E A D ~ 1 . . H E A D RET");
+    let (text, _) = shown(&mut s, "*vc-diff: HEAD~1..HEAD*");
+    assert!(text.contains("▾ b.txt"), "{text}");
+}
+
+#[test]
+fn added_deleted_renamed_and_binary_files_each_have_a_heading() {
+    let lines: String = (0..20).map(|n| format!("line {n}\n")).collect();
+    let r = repository(
+        "vc-diff-kinds",
+        &[("keep.txt", b"k\n"), ("gone.txt", b"bye\n"), ("old.txt", lines.as_bytes()), ("bin.dat", b"\0\x01\x02")],
+    );
+    std::fs::write(r.0.join("new.txt"), "fresh\n").unwrap();
+    std::fs::write(r.0.join("bin.dat"), b"\0\x03\x04\x05").unwrap();
+    git(&r, &["rm", "-q", "gone.txt"]);
+    git(&r, &["mv", "old.txt", "renamed.txt"]);
+    git(&r, &["add", "-A"]);
+    let mut s = server_in(&r, "keep.txt");
+    s.run("C-x g");
+    s.run("d s");
+    let (text, _) = shown(&mut s, "*vc-diff: staged*");
+    assert!(text.contains("▾ new.txt  (added)"), "{text}");
+    assert!(text.contains("▾ gone.txt  (deleted)"), "{text}");
+    assert!(text.contains("▾ old.txt → renamed.txt"), "{text}");
+    assert!(text.contains("▾ bin.dat\n  Binary file differs\n"), "{text}");
+    assert!(text.contains("fresh") && text.contains("bye"), "{text}");
+}
+
+#[test]
+fn files_past_the_cap_are_headings_only_with_a_count() {
+    let r = repository("vc-diff-cap", &[("seed", b"x\n")]);
+    for n in 0..53 {
+        std::fs::write(r.0.join(format!("f{n:02}.txt")), format!("text {n}\n")).unwrap();
+    }
+    git(&r, &["add", "-A"]);
+    let mut s = server_in(&r, "seed");
+    s.run("C-x g");
+    s.run("d s");
+    let (text, _) = shown(&mut s, "*vc-diff: staged*");
+    assert!(text.starts_with("3 more files left out"), "{text}");
+    assert_eq!(text.lines().filter(|line| line.starts_with("▾ f")).count(), 50, "{text}");
+    assert_eq!(text.lines().filter(|line| line.starts_with("▸ f")).count(), 3, "{text}");
+    assert!(text.contains("text 49") && !text.contains("text 50"), "{text}");
+}
+
+#[test]
+fn keys_move_between_hunks_and_files_and_ret_visits_the_new_line() {
+    let old: String = (1..=30).map(|n| format!("row {n}\n")).collect();
+    let new = old.replace("row 4\n", "row four\n").replace("row 25\n", "row twenty-five\n");
+    let r = repository("vc-diff-keys", &[("a.txt", old.as_bytes()), ("z.txt", b"z\n")]);
+    std::fs::write(r.0.join("a.txt"), &new).unwrap();
+    std::fs::write(r.0.join("z.txt"), "zz\n").unwrap();
+    let mut s = server_in(&r, "z.txt");
+    s.run("C-x g");
+    s.run("d u");
+    let (text, _) = shown(&mut s, "*vc-diff: unstaged*");
+    let at = |s: &mut Server| {
+        s.command("probe-line", "C-c l", "(message! cx (number->string (line-at cx (car (cdr (list-ref (selections cx) 0))))))");
+        s.run("C-c l");
+        s.heard()[0].parse::<usize>().unwrap()
+    };
+    let line_of = |needle: &str| text.lines().position(|line| line.contains(needle)).unwrap();
+    // n goes to the first part's heading, N to the next file's.
+    s.run("n");
+    assert_eq!(at(&mut s), line_of("▾ lines"));
+    s.run("N");
+    assert_eq!(at(&mut s), line_of("▾ z.txt"));
+    s.run("P");
+    assert_eq!(at(&mut s), line_of("▾ a.txt"));
+    // On the added line of the second hunk, RET opens a.txt there.
+    let target = line_of("row twenty-five");
+    s.run("n n");
+    for _ in at(&mut s)..target {
+        s.run("C-n");
+    }
+    s.run("RET");
+    open_asked(&mut s);
+    s.command("probe-visit", "C-c v", "(message! cx (string-append (buffer-name cx) \":\" (number->string (+ 1 (line-at cx (car (cdr (list-ref (selections cx) 0))))))))");
+    s.run("C-c v");
+    assert_eq!(s.heard(), ["a.txt:25"]);
+}
+
+#[test]
+fn the_history_of_a_file_lists_the_commits_that_changed_it() {
+    let r = repository("vc-diff-history", &[("a.txt", b"v1\n"), ("b.txt", b"b\n")]);
+    std::fs::write(r.0.join("a.txt"), "v2\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "make v2"]);
+    std::fs::write(r.0.join("b.txt"), "other\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "only b"]);
+    std::fs::write(r.0.join("a.txt"), "v3\n").unwrap();
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.run("n n");
+    s.run("d d");
+    let (text, _) = shown(&mut s, "*vc-diff: unstaged a.txt*");
+    assert!(text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
+    to_status(&mut s);
+    s.run("d h");
+    let (text, _) = shown(&mut s, "*vc-diff: history a.txt*");
+    assert_eq!(text.lines().filter(|line| line.starts_with("commit ")).count(), 2, "{text}");
+    assert!(text.contains("make v2") && text.contains("first") && !text.contains("only b"), "{text}");
+    assert!(!text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
+}

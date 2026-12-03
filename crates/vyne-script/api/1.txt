@@ -696,7 +696,15 @@ command vc-commit-hooks
 command vc-commit-menu
 command vc-commit-mode
 command vc-commit-pick
+command vc-diff-commit
+command vc-diff-done
+command vc-diff-menu
 command vc-diff-mode
+command vc-diff-next-file
+command vc-diff-previous-file
+command vc-diff-range
+command vc-diff-refresh
+command vc-diff-visit
 command vc-discard
 command vc-next
 command vc-previous
@@ -1147,6 +1155,7 @@ function (set-bookmark! cx name . list position)
 function (set-buffer-read-only! cx on)
 function (set-buffer-state-of! cx id read-only major)
 function (set-buffer-text! cx name text)
+function (set-diff-files! cx name rows)
 function (set-diff-text! cx name file old new grammar context)
 function (set-display-buffer-function! procedure)
 function (set-face! name . attributes)
@@ -1247,6 +1256,7 @@ function (use-other-window! cx)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
 function (vc-git-delete-untracked root paths)
+function (vc-git-diff root kind spec paths)
 function (vc-git-discard-files root paths staged)
 function (vc-git-file-hunks root path staged)
 function (vc-git-hook-text root path)

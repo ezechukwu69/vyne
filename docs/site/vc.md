@@ -19,6 +19,32 @@ is folded.
 | `k` | Discard the hunk, file or section at point, after asking. A file Git does not know is asked about twice, as it cannot be got back |
 | `g` | Ask Git again, keeping the folds and your place |
 | `c` | Open the Commit menu |
+| `d` | Open the Diff menu |
+| `q` | Close the window |
+
+## Diffs
+
+`d` opens the Diff menu: `d` the change at point (the file's, unstaged or staged as its section says),
+`u` unstaged, `s` staged, `w` the worktree against HEAD, `c` a commit (pick one of the recent ones or type
+any revision) and `r` a range written `A..B` (`A...B` starts from the merge base). `h` shows the last 20
+commits that changed the file at point, each as its own diff; it follows the file's name now, not across renames.
+
+The diff is in `*vc-diff: <what>*`, each file under a heading with the lines that come and go, its hunks in
+the syntax colours of its language with the words that differ marked. A commit or history has the hash,
+author, date and message above its files. A renamed file reads `old → new`, a binary file or one over 4 MB
+says so under its heading. The changes are read in the background, so typing never waits; the buffer says
+"Reading the changes..." until they are in.
+
+Past 50 files, or 2 MB of text, the rest are only headings beginning with `▸`, and a line at the top says how many.
+They are not read; open the file's own diff from the status buffer.
+
+| Key | Does |
+|---|---|
+| `n`, `p` | Next or previous hunk |
+| `N`, `P`, `M-n`, `M-p` | Next or previous file |
+| `TAB` | Fold or unfold the hunk or file at point |
+| `RET` | Open the file at the line of its new text |
+| `g` | Read the changes again |
 | `q` | Close the window |
 
 ## Committing

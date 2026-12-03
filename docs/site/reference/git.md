@@ -114,6 +114,20 @@ Example:
 (vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
 ```
 
+## `vc-git-diff`
+
+```scheme
+(vc-git-diff root kind spec paths)
+```
+
+Return the changes of the Git repository at a full path as a flat list of strings, six for each file or commit header, for set-diff-files!: the status letter, the old and new paths, "text", "note" or "left-out" or "commit", and the old and new texts. kind is "unstaged" (the files against the index), "staged" (the index against HEAD), "worktree" (against HEAD), "commit" (spec names it; its header comes first), "range" (spec is A..B, or A...B from the merge base) or "history" (the last 20 commits that changed the file spec, by its name now). paths, if not empty, limit the files. Files past 50, or past 2 MB of text, are "left-out", and a file past 4 MB or that is not text is a "note". It runs Git many times: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(start-task! cx "diff" "show-rows" (lambda () (vc-git-diff "/work/vyne" "staged" "" (list))))
+```
+
 ## `vc-git-discard-files`
 
 ```scheme

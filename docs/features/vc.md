@@ -1,7 +1,7 @@
 # Version control (M9)
 
 The `vc` package, [for users](../site/vc.md). The plan is in
-[m9-git-plan.md](../m9-git-plan.md); this is steps G1, the status buffer, G2, staging, unstaging and discarding, and G4, commit.
+[m9-git-plan.md](../m9-git-plan.md); this is steps G1, the status buffer, G2, staging, unstaging and discarding, G4, commit, and G5, the diff views.
 
 ## Where it is
 
@@ -96,3 +96,29 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   changes: `s`, `u` and `k` say there is nothing to do.
 - Tests: `tests/vc.rs` runs the process the editor asked for itself and sends
   `Event::ProcessEnded`, as the server's process runner does.
+
+## Diff views (G5)
+
+- `d` in the status buffer is `vc-diff-menu`: `d` change at point, `u`, `s`, `w`, `c`, `r`, `h`. `vc-diff-start!`
+  opens `*vc-diff: <what>*` (mode `vc-diff-mode`, declared for the name) with "Reading the changes..." and
+  starts a task (`start-task!`) that runs `vc-git-diff` and returns `name, "ok", rows...` (or `name, "failed",
+  reason`); the command `vc-diff-done` fills the buffer with `set-diff-files!`. The task is why a large diff
+  does not hold typing: the editor thread only draws the rows. `g` starts it again from the kept arguments.
+- `vc-git-diff root kind spec paths` (`git_diff_rows` in `vcs.rs`) lists the files with
+  `git diff --name-status -z -M` between two sides (a revision, the index or the worktree) and reads each
+  side's text with `git cat-file blob rev:path` / `:path` or from the disk; added and deleted files have an empty
+  side. A row is six strings: status, old path, new path, `text`/`note`/`left-out`/`commit`/`gap`, old text, new text.
+  Not UTF-8, a NUL byte, past `COMPARED_BYTES` (4 MB, the reading's own limit) or unreadable: a `note` row.
+- Limits: `SHOWN_FILES` 50 and `SHOWN_BYTES` 2 MB of both texts, shared by a history's commits; the rest are
+  `left-out` rows, never read.
+- `render_rows` (`vcs.rs`, called by `set-diff-files!`) writes each `text` row with `diff::between` (syntax by
+  `grammar_of` the file's extension, word faces) and puts them one after another; the headings are
+  `diff.rs`'s own `▾ name` lines, so `%diff-folds`, `%diff-parts` and `toggle-diff-section` work unchanged
+  (`n`/`p` are `next-diff`/`previous-diff`, `TAB` is `toggle-diff-section`). A left-out file is a lone `▸` line,
+  which they do not match; `N`/`P` use the headings of both kinds minus the parts.
+- `RET` counts the file headings above the cursor to find the file in the view's `files`, and reads the new
+  side's line from the gutter (the second number of a context line, the only one of an added line); a removed
+  line or a heading goes to its part's first line.
+- Not done: `-w` (ignore whitespace; the texts are compared whole), `--follow` in history (plain log of the path),
+  a merge commit shows against its first parent, untracked files are not in `u`/`w`, and G1's inline hunks in
+  the status buffer are still the plain signs.

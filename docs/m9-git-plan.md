@@ -97,30 +97,98 @@ and the merge editor; then JJ.
   switches `--all`, `--signoff`, `--no-verify`, `--allow-empty`). The message is a buffer
   (`vc-commit-mode`, with the staged diff beside it); `C-c C-c` commits with
   `git commit -F`, `C-c C-k` cancels and keeps the text. Decision 2 applies from here.
-- **G5 Diff views.** `d` menu: unstaged, staged, a commit, a range, a file's history.
+- **G5 Diff views.** `d` menu: unstaged, staged, a commit, a range, a file's history
+  (the canvas's `FileHistory` and `VcDiffMenu`, where file history is `f`).
   Word-level and syntax colours from `diff.rs`; a large diff is parsed on a task and shown
   file by file, folded past a size.
+- **D1 Design pass** (added 2026-12-03, after the owner chose the canvas's screens). The
+  status and commit screens matched to the canvas, checked by `--capture` on a scratch
+  clone of this repository with staged, unstaged and untracked changes and a fresh server
+  per shot: the head line with the commit's subject and an `Upstream:` line; no line
+  numbers; `+N −M` and `▾`/`▸` on file rows; hunks in G5's diff colours; one key bar for
+  every vc buffer, an M20 bottom panel ("Here" actions for what is at point, "Menus"),
+  shared by the later screens; a vc status line item and the mode named "Git status";
+  the summary's count out of 72; the hooks question checked against its panel. From D1
+  on, each step ends with a capture checked against its canvas screen, and its PLAN.md
+  item lists what still differs.
+- **R1 Code review on the forge** (M21's review, brought forward by the owner on
+  2026-12-03). The forge interface, GitHub first, in Rust: sign-in through the `gh` tool
+  if it is signed in, else a token kept in the system keychain (never in settings,
+  buffers or logs); a pull request's header (title, branches, checks, its commits, and
+  the changes since your last review: the canvas's `PrHeader`, `PrChecks`, `PrCommits`,
+  `PrSinceLast`), files, diff and review threads read over GitHub's
+  API on a worker, rate limits respected. The diff is shown in G5's view, and threads as
+  `above` decorations (M20) on their lines, outdated ones marked. Comment on a line or a
+  range, reply, resolve, mark a file viewed; a pending review is kept locally (in the
+  repository's Git directory) so it survives restarts, and a failed submission keeps the
+  text; submit as comment, approval or request for changes from a transient menu. Nothing
+  goes to the forge unless asked; forge text is untrusted and cannot run commands or
+  fetch remote content. M21 keeps the rest: issues, lists, notifications, suggestions and
+  merging.
+
+  Other forges (asked for by the owner on 2026-12-03). R1 defines one Rust trait, `Forge`,
+  with what review needs: who is signed in, a pull request's files and diff base, its
+  threads, adding, replying to and resolving comments, a pending review and submitting
+  it. Each forge implements it, and the review screens only use the trait. The forge is
+  chosen from the remote's host (github.com, gitlab.com, codeberg.org), and a setting
+  maps a self-hosted host to its kind. What a forge lacks is said plainly in the screen
+  rather than faked.
+- **R2 GitLab.** Merge requests through the same screens: discussions on lines and
+  ranges, resolving, approving. Sign-in with `glab` if it is signed in, else a token in
+  the keychain. GitLab has no "request changes" state: that choice posts the summary and
+  removes an approval. GitLab's API keeps no viewed files, so Vyne keeps them with the
+  pending review.
+- **R3 Forgejo and Gitea.** One backend for both (Codeberg and self-hosted); their review
+  API is close to GitHub's, with approve, comment and request changes. Sign-in with `tea`
+  or a token. Bitbucket and others are left to packages, through the trait exposed to
+  Scheme.
+- **R4 Suggestions** (from M21; the canvas's `PrSuggest`). Write a suggestion by editing
+  the proposed code in the composer; apply others' as commits, one or several at once,
+  through G4's commit path.
+- **D2 Design pass on the code review screens.** The review screens are drawn on the canvas
+  first, then R1 to R3 are matched to them and checked by capture, with what a forge
+  lacks shown as the screens say.
 - **G6 Log.** `l` menu (current, all, a file, a range; switches). Rust parses and pages;
   the graph drawn on an M20 canvas beside the rows, or as box characters in the terminal
   client. `RET` shows the commit; from a commit: checkout, cherry-pick, revert, reset.
-- **G7 Branches, checkout, worktrees.** `b` and `Z` menus; branch list as a `ui-table`.
-- **G8 Remotes.** `f` fetch, `F` pull, `P` push, `r` rebase (onto, continue, skip, abort,
-  and the interactive todo as an editable buffer), `m` merge, `z` stash. Ahead/behind in
+- **G7 Branches, checkout, worktrees** (`VcBranches`, `VcWorktrees`). `b` and `Z` menus; branch list as a `ui-table`.
+- **G8 Remotes** (`VcProcess`, `VcProcessFail`: progress, a rejected push, a pull stopped
+  on a conflict, the passphrase prompt). `f` fetch, `F` pull, `P` push, `r` rebase (onto, continue, skip, abort,
+  and the interactive todo as an editable buffer, the canvas's `RebaseTodo`), `m` merge,
+  `z` stash with a stash list (show, apply, pop, drop; `Stashes`). Ahead/behind in the
+  status buffer.
+- **R5 Pull requests** (from M21; `PrCreate`, `PrCheckout`, `PrMerge`). Create from the
+  current branch after G8's push, check out through G7, update, request reviewers, merge
+  and close, each behind a transient menu and sent only when asked.
+- **R6 Lists, issues, notifications** (from M21; `PrList`, `Issue`, `Notifications`). Pull
+  requests, issues, comments and notifications read into a local store on a worker,
+  incrementally and within rate limits, readable offline; lists with filters; issues
+  created, edited, commented, labelled, assigned, closed and reopened; topics reached from
   the status buffer.
+- **R7 Agent review** (`AgentReview`). An agent through M41's ACP add-on reviews a pull
+  request and drafts comments into the pending review; the user edits and sends them. The
+  agent never reaches the forge itself.
+- **D3 Design pass** on the pull request, issue, notification, agent review, rebase and
+  stash screens, checked by capture against the canvas.
 - **G9 Merge editor, text conflicts.** Rust conflict model from Git's stages. Base, ours,
   theirs and the editable result together, in the `merge-*` faces, word-level
   differences; take ours, theirs, both or neither per conflict or the whole file; move
   between conflicts; undo; nothing written as resolved unless asked; markers left in the
   result reported first; mark resolved (`git add`) and continue the merge or rebase.
   Checked against your merge editor screen first.
-- **G10 Merge editor, the rest.** Renamed, deleted and binary conflicts; started as Git's
+- **G10 Merge editor, the rest** (`VcMergeOther`). Renamed, deleted and binary conflicts; started as Git's
   merge tool (`vyne mergetool`, documented with the `git config` lines).
+- **G11 Blame** (`Blame`). Each line's commit, author and age beside the text, from
+  `git blame --porcelain` parsed in Rust on a task; moving to the blame before a line's
+  commit.
+- **G12 Bisect** (`Bisect`). Start, mark good or bad, skip, the remaining range shown,
+  reset; real Git as a process, as for G4.
 - **J1 JJ reads.** The shared interface: `vc` procedures dispatch on the repository's kind
   and keep what differs (Git's index; JJ's working-copy change, change ids, operations).
   Status and log for JJ, M27's change marks in JJ repositories.
 - **J2 JJ changes.** describe, new, squash, split by files, edit, abandon, bookmarks,
   workspaces, `jj git fetch`/`push`, undo by operation log.
-- **J3 JJ conflicts and line choices.** JJ conflicts in the merge editor; Vyne as JJ's diff
+- **J3 JJ conflicts and line choices** (`VcJjSplit`). JJ conflicts in the merge editor; Vyne as JJ's diff
   editor for `split -i` and `squash -i`.
 
 M9's PLAN.md items map onto these: shared interface (J1, with G1–G8's Rust laid out to
@@ -142,5 +210,5 @@ documented API version in the manifest and docs).
 
 ## 5. Not in M9
 
-Forges (M21), blame, bisect, submodule management, Git LFS beyond what M27 does,
-signing set-up. Ask if any is wanted inside M9.
+Submodule management, Git LFS beyond what M27 does, signing set-up. Forges, blame and
+bisect were here until 2026-12-03, when the owner moved M21 in and the canvas drew them.

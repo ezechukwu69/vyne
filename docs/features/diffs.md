@@ -26,3 +26,6 @@ text is unchanged.
 
 The window draws `diff-added`, `diff-removed` and `diff-heading` across itself where one
 covers a whole row (`Row::filled` in `vyne-client/src/layout.rs`).
+
+`set-diff-files!` (vyne-script) draws the rows `vc-git-diff` gives, many files, as `between` writes each
+one, one after another in a buffer; see [vc](vc.md#diff-views-g5).

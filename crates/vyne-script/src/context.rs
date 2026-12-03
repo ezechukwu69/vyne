@@ -2062,6 +2062,22 @@ impl Context {
         })
     }
 
+    /// Fills a buffer with the diffs of the rows `vc-git-diff` gives, one file after another.
+    pub(crate) fn set_diff_files(self, name: String, rows: Vec<String>) -> Result<(), String> {
+        if !rows.len().is_multiple_of(6) {
+            return Err("the rows are six strings each".to_owned());
+        }
+        let Rendered { text, faces } = crate::vcs::render_rows(&rows);
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines: false,
+            line: None,
+        })
+    }
+
     pub(crate) fn markdown_line(self, markdown: String) -> Result<Option<String>, String> {
         Ok(markdown::summary(&markdown))
     }

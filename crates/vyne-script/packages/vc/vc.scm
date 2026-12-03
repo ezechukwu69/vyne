@@ -573,6 +573,222 @@
                         (append (take data 4) (list "2")))]
       [else (vc-discard-run! cx (buffer-name cx) data)])))
 
+;;; Diff views (G5)
+
+;; By buffer name: what a diff buffer shows, so that g can ask again, and its files'
+;; paths in order ("" for a deleted file), as RET needs them.
+(define vc-diff-views (hash))
+
+(define (vc-diff-put! name key value)
+  (set! vc-diff-views
+        (hash-insert vc-diff-views name (hash-insert (hash-ref vc-diff-views name) key value))))
+
+;; The files of rows, six strings each: a path for each file (not a commit's header).
+(define (vc-diff-files rows)
+  (let loop ([left rows] [found (list)])
+    (cond
+      [(null? left) (reverse found)]
+      [(member (list-ref left 3) (list "commit" "gap")) (loop (list-tail left 6) found)]
+      [else (loop (list-tail left 6)
+                  (cons (if (equal? (car left) "D") "" (list-ref left 2)) found))])))
+
+;; Shows the buffer at once and reads Git on a task, so that a large diff never holds
+;; up typing; vc-diff-done fills the buffer in.
+(define (vc-diff-start! cx root kind spec paths what)
+  (define name (string-append "*vc-diff: " what "*"))
+  (set! vc-diff-views
+        (hash-insert vc-diff-views name
+                     (hash "root" root "kind" kind "spec" spec "paths" paths "what" what
+                           "files" (list))))
+  (%declare-mode-files! name "vc-diff-mode")
+  (set-buffer-text! cx name "Reading the changes...\n")
+  (display-buffer cx name)
+  (start-task! cx "vc diff" "vc-diff-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name "failed" (to-string failure)))
+                  (cons name (cons "ok" (vc-git-diff root kind spec paths)))))))
+
+(define-command "vc-diff-done" "vc"
+  "Show the changes a task has read, in the diff buffer that asked."
+  "M-x v c - d i f f - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (car data))
+    (cond
+      [(not (hash-try-get vc-diff-views name)) (void)]
+      [(equal? (cadr data) "failed")
+       (set-buffer-text! cx name (string-append (caddr data) "\n"))]
+      [else
+       (vc-diff-put! name "files" (vc-diff-files (cddr data)))
+       (set-diff-files! cx name (cddr data))])))
+
+(define (vc-diff-view cx) (hash-try-get vc-diff-views (buffer-name cx)))
+
+(define-command "vc-diff-refresh" "vc"
+  "Read the changes again and draw them."
+  "g"
+  (lambda (cx)
+    (define view (vc-diff-view cx))
+    (if view
+        (vc-diff-start! cx (hash-ref view "root") (hash-ref view "kind") (hash-ref view "spec")
+                        (hash-ref view "paths") (hash-ref view "what"))
+        (message! cx "Not a diff of a repository"))))
+
+;; The headings of files, which the headings of changed parts are among.
+(define (vc-diff-heads cx)
+  (define parts (%diff-parts cx))
+  (filter (lambda (at) (not (member at parts))) (%found-from cx "(?m:^[▾▸] )" 0)))
+
+(define-command "vc-diff-next-file" "vc" "Go to the next file's heading, going round at the end." "N"
+  (lambda (cx) (%to-diff cx (vc-diff-heads cx) >)))
+(define-command "vc-diff-previous-file" "vc" "Go to the previous file's heading, going round at the start." "P"
+  (lambda (cx) (%to-diff cx (reverse (vc-diff-heads cx)) <)))
+
+(define (vc-diff-line-text cx line)
+  (buffer-substring cx (line-start cx line) (line-end cx line)))
+
+;; The line of the new text a line of the diff stands for: a context or added line's
+;; number, or the first line of its part for a heading or a removed line.
+(define (vc-diff-new-line cx line)
+  (define text (vc-diff-line-text cx line))
+  (define tokens (filter (lambda (token) (not (equal? token ""))) (split-many text " ")))
+  (cond
+    [(starts-with? text "▾ line")
+     (max 1 (or (string->number (car (split-many (list-ref tokens 2) "–"))) 1))]
+    [(starts-with? text "▎") (string->number (cadr tokens))]
+    [(and (starts-with? text " ") (pair? tokens) (pair? (cdr tokens))
+          (string->number (car tokens)) (string->number (cadr tokens)))
+     (string->number (cadr tokens))]
+    [(or (starts-with? text "┆") (starts-with? text " "))
+     (if (> line 0) (vc-diff-new-line cx (- line 1)) 1)]
+    [else 1]))
+
+(define-command "vc-diff-visit" "vc"
+  "Open the file the cursor is in, at the line of its new text that the cursor is on."
+  "RET"
+  (lambda (cx)
+    (define view (vc-diff-view cx))
+    (define head (%syntax-head cx))
+    (define at (- (length (filter (lambda (found) (<= found head)) (vc-diff-heads cx))) 1))
+    (define files (if view (hash-ref view "files") (list)))
+    (cond
+      [(not view) (message! cx "Not a diff of a repository")]
+      [(or (< at 0) (>= at (length files))) (message! cx "Not in a file")]
+      [(equal? (list-ref files at) "") (message! cx "That file was deleted")]
+      [else
+       (define line (vc-diff-new-line cx (line-at cx head)))
+       (open-file! cx (vc-join (hash-ref view "root") (list-ref files at)))
+       (show-at-line! cx line)])))
+
+;; What the d menu asks for, once a prompt has been answered: the status buffer's root.
+(define vc-diff-pending (hash))
+
+(define (vc-diff-here cx)
+  (define view (vc-view (buffer-name cx)))
+  (cond
+    [view (hash-ref view "root")]
+    [else (message! cx "Diff from a status buffer: C-x g") #f]))
+
+(define (vc-diff-pick! cx root command question)
+  (set! vc-diff-pending (hash "root" root))
+  ;; What is typed is offered first, so that any revision can be named; the recent
+  ;; commits follow.
+  (prompt-with-data!
+   cx question command
+   (lambda (input)
+     (append (if (equal? input "") (list) (list (list input "this revision, as typed")))
+             (map (lambda (row) (list (car row) (cadr row))) (vc-recent root))))
+   (list root)))
+
+(define-command "vc-diff-commit" "vc"
+  "Show a commit, chosen from the recent ones or typed."
+  "M-x v c - d i f f - c o m m i t RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (vc-diff-start! cx (car data) "commit" answer (list) answer)
+        (message! cx "No commit given"))))
+
+(define-command "vc-diff-range" "vc"
+  "Show the changes between two commits, given as A..B."
+  "M-x v c - d i f f - r a n g e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-diff-pending "root"))
+    (if (and answer root (not (equal? answer "")))
+        (vc-diff-start! cx root "range" answer (list) answer)
+        (message! cx "No range given"))))
+
+;; The change at point: the file's, unstaged or staged as its section says.
+(define (vc-diff-point! cx)
+  (define view (vc-view (buffer-name cx)))
+  (define row (and view (vc-row cx)))
+  (cond
+    [(not view) (message! cx "Diff from a status buffer: C-x g")]
+    [(and row (member (car row) (list "file" "hunk" "hunk-line" "note"))
+          (member (list-ref row 1) (list "unstaged" "staged")))
+     (define section (list-ref row 1))
+     (define path (list-ref row 2))
+     (vc-diff-start! cx (hash-ref view "root") section "" (vc-file-paths view section path)
+                     (string-append section " " path))]
+    [(and row (equal? (car row) "section") (member (list-ref row 1) (list "unstaged" "staged")))
+     (vc-diff-start! cx (hash-ref view "root") (list-ref row 1) "" (list) (list-ref row 1))]
+    [(and row (equal? (car row) "commit"))
+     (vc-diff-start! cx (hash-ref view "root") "commit" (list-ref row 1) (list) (list-ref row 1))]
+    [else (message! cx "No change here: the other keys of the menu show the rest")]))
+
+;; The last 20 commits that changed the file on the cursor's row, each as its own diff.
+(define (vc-diff-history! cx)
+  (define view (vc-view (buffer-name cx)))
+  (define row (and view (vc-row cx)))
+  (if (and row (member (car row) (list "file" "hunk" "hunk-line" "note")))
+      (vc-diff-start! cx (hash-ref view "root") "history" (list-ref row 2) (list)
+                      (string-append "history " (list-ref row 2)))
+      (message! cx "Not on a file")))
+
+(define (vc-diff-simple! cx kind)
+  (define root (vc-diff-here cx))
+  (when root (vc-diff-start! cx root kind "" (list) kind)))
+
+(define-menu 'vc-diff-menu "Diff" "Show changes in a diff buffer."
+  (list
+   (list "Diff"
+         (menu-action "d" "the change at point" (lambda (cx arguments) (vc-diff-point! cx)))
+         (menu-action "u" "unstaged (worktree against the index)"
+                      (lambda (cx arguments) (vc-diff-simple! cx "unstaged")))
+         (menu-action "s" "staged (the index against HEAD)"
+                      (lambda (cx arguments) (vc-diff-simple! cx "staged")))
+         (menu-action "w" "the worktree against HEAD"
+                      (lambda (cx arguments) (vc-diff-simple! cx "worktree")))
+         (menu-action "c" "a commit..."
+                      (lambda (cx arguments)
+                        (define root (vc-diff-here cx))
+                        (when root (vc-diff-pick! cx root "vc-diff-commit" "Diff of commit: "))))
+         (menu-action "r" "a range (A..B)..."
+                      (lambda (cx arguments)
+                        (define root (vc-diff-here cx))
+                        (when root
+                          (set! vc-diff-pending (hash "root" root))
+                          (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
+         (menu-action "h" "the history of the file at point"
+                      (lambda (cx arguments) (vc-diff-history! cx))))))
+
+(bind-key-in "vc-status-mode" "d" "vc-diff-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-diff-mode" (car binding) (cadr binding)))
+ (list (list "n" "next-diff")
+       (list "p" "previous-diff")
+       (list "N" "vc-diff-next-file")
+       (list "P" "vc-diff-previous-file")
+       (list "M-n" "vc-diff-next-file")
+       (list "M-p" "vc-diff-previous-file")
+       (list "TAB" "toggle-diff-section")
+       (list "RET" "vc-diff-visit")
+       (list "g" "vc-diff-refresh")
+       (list "q" "quit-window")))
+
 ;;; Commit (G4)
 
 ;; Commit runs the user's own Git, not the hardened one: it is a visible process whose
