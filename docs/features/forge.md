@@ -1,6 +1,6 @@
-# Code review on the forge (M9 R1)
+# Code review on the forge (M9 R1 to R4)
 
-R1a read a pull request and R1b writes a review, for users in
+R1a read a pull request and R1b writes a review, R2 does the same on GitLab and R3 on Forgejo and Gitea, for users in
 [vc.md](../site/vc.md#reviewing-a-pull-request). The plan is in
 [m9-git-plan.md](../m9-git-plan.md).
 
@@ -9,10 +9,13 @@ R1a read a pull request and R1b writes a review, for users in
 | File | Holds |
 |---|---|
 | `vyne-script/src/forge.rs` | The `Forge` trait, GitHub's backend, the choice of forge from the remote, the token, and `forge-of`, `forge-pull-for-branch`, `forge-review`, `forge-submit`, `forge-resolve`, `forge-viewed`, `forge-anchor` |
+| `vyne-script/src/gitlab.rs` | GitLab's backend of the trait (R2): reads, writes, positions, the diff walk |
+| `vyne-script/src/forgejo.rs` | Forgejo's and Gitea's backend of the trait (R3): reads, the one review, the `.diff` split, comments grouped into threads, `tea`'s token |
 | `vyne-script/src/pending.rs` | The pending review's file (`forge-pending`) and where a comment on a row of the diff goes |
 | `vyne-script/src/vcs.rs` | `patch_lines`: a forge's patch drawn as G2 draws hunks |
+| `vyne-script/src/suggest.rs` | Suggestion blocks of comments (`forge-suggestions`) and applying them to the working tree with every check (`vc-apply-suggestions`) (R4) |
 | `vyne-script/packages/vc/vc.scm` | `vc-review` (`R` in the status buffer), `vc-review-number` (`@`) and the review buffer |
-| `vyne-script/tests/forge.rs` | A GitHub that is a small server on this machine, with canned answers |
+| `vyne-script/tests/forge.rs` | A GitHub, a GitLab and a Forgejo that are small servers on this machine, with canned answers |
 
 ## The trait
 
@@ -21,7 +24,12 @@ head branch; a pull request's header (title, body, author, state, draft, base an
 checks, commits, and the head of your latest review); its files (path, previous path,
 status, counts, patch); its review threads (path, line, start line, side, outdated,
 resolved, comments, the number of the first one, which a reply names); the files you viewed. The writes: `submit_review(number, sha, event, body, comments, replies, sent)`, `resolve(thread, bool)` and `mark_viewed(number, path, bool)`. GitLab (R2) and Forgejo and
-Gitea (R3) implement it, and the screens only use it. What a forge lacks is said, never
+Gitea (R3) implement it too, and the screens only use it. A thread's id is the forge's own string (GitHub's node id; GitLab's is the merge
+request's number, a colon and the discussion's hex id, as the discussion is found by both).
+A thread on no line (GitLab's general discussion) has an empty path and is shown under
+"Discussion". `submit_review` is given `At`, the head, base and start commits the review
+began on (GitLab places a comment against all three), and tells `sent` the id of each
+reply, and on GitLab of each comment too, as GitLab has no review that holds them. What a forge lacks is said, never
 faked.
 
 ## Choosing the forge
@@ -30,17 +38,23 @@ The remote of the current branch's upstream, else `origin`, is read with the har
 (`git remote get-url`) and parsed from `https://host/o/r(.git)`, `ssh://git@host/o/r` and
 `git@host:o/r.git`; a user name or password in it is dropped. github.com is GitHub; a
 setting maps a self-hosted host (`forge-hosts`, `host=kind` pairs separated by commas,
-the kinds github, gitlab, forgejo and gitea). gitlab.com and codeberg.org are known but
-refused until R2 and R3 ("cannot review yet"); any other host is "no forge for HOST".
-GitHub Enterprise is `https://HOST/api/v3` and `https://HOST/api/graphql`.
+the kinds github, gitlab, forgejo and gitea). gitlab.com is GitLab; codeberg.org is a Forgejo;
+any other host is "no forge for HOST". Forgejo and Gitea are `https://HOST/api/v1`.
+GitHub Enterprise is `https://HOST/api/v3` and `https://HOST/api/graphql`; GitLab is
+`https://HOST/api/v4`, with the project named by its percent-encoded path (`a%2Fb%2Frepo`,
+so groups and subgroups work).
 
 ## The token
 
-First `gh auth token --hostname HOST` (a few seconds, no input, only if `gh` runs), else
+First `gh auth token --hostname HOST` (GitHub), `glab config get token --host HOST`
+(GitLab) or, for Forgejo and Gitea, the token of the `tea` login for the host, read from
+tea's own file (tea has no command that prints one; see "Forgejo and Gitea" below) (a few seconds, no input, only if the tool runs, output that is not printable
+is refused), else
 the system keychain (service `vyne-forge`, account the host; the `keyring` crate, as the
 orchestrator's key). It stays in Rust: it is never given to Scheme, a setting, a buffer or
 a log, and goes only in the `Authorization` header of a request to the forge's own API
-host over https. H1's errors hold no header value, and the backend also takes the token
+host over https (GitLab as `Authorization: Bearer`, which serves personal and OAuth
+tokens; Forgejo and Gitea as `Authorization: token`). H1's errors hold no header value, and the backend also takes the token
 out of what a server says. There is no command to store a token yet: Vyne has no secret
 prompt, so only `gh`'s sign-in, or a keychain entry made by hand, works. The tests ask a
 server on this machine with a token set by `%forge-test-token!`, which is used for no
@@ -101,3 +115,134 @@ listed under its file.
 `vc-review-compose-mode`, as the commit message's is: `#` lines are left out. A refusal
 by the forge is shown as a `Note:` in the review buffer with what the forge said, cleaned
 and with the token taken out; the pending file stays.
+
+## GitLab (R2)
+
+What is asked: `GET /user` (the username); `merge_requests?state=opened&source_branch=B`; the
+merge request (title, description, author, state, draft, branches, `diff_refs`, the head
+pipeline), that pipeline's jobs as the checks (failed is a failure, any other status is shown
+as it is), its commits (newest first, reversed to the oldest first the screen counts from),
+`diffs` (paged: a patch from its first `@@`; the counts come from walking it), `discussions`
+(paged) and `versions`. A discussion whose first note has a `position` of type text is a
+thread on a line (RIGHT where there is a new line, else LEFT; a range from `line_range`;
+outdated when the position's head is not the diff's head), any other is general. System
+notes are left out. "Since your last review" is the head of the latest `versions` entry no
+newer than your last note or approval note, or unknown.
+
+| Key | Sends |
+|---|---|
+| `c`, `r`, `d` | nothing |
+| `x` | after y/n, `PUT merge_requests/N/discussions/ID` with `{"resolved": bool}` |
+| `v` | nothing: the file is kept in the pending file's `viewed` list |
+| `s` then c, a or r | each reply `POST .../discussions/ID/notes`; each comment `POST .../discussions` with `body` and `position` (`position_type`, `base_sha`, `start_sha`, `head_sha`, `old_path`, `new_path`, `new_line` and/or `old_line`, and for a range `line_range` with `type`, `line_code` (`sha1(path)_old_new`), `old_line`, `new_line` of the start and end); then comment: the summary `POST .../notes` if any; approve: the summary note, then `POST .../approve` with `{"sha": head}`; request changes: the summary note (required), then `POST .../unapprove`, a 404 or 401 of which is ignored (not approved) |
+
+An unchanged line needs both its numbers, and a renamed file its old path, so a submit reads
+the diff again and finds them from it. Each reply and comment is removed from the pending file
+as it goes, so submitting again after a failure does not repeat them; the error says how many
+had gone. The pending file keeps `base` and `start` beside `head` (written by the `begin` of
+`forge-pending` when the review is begun; files without them are read as before), and `viewed`,
+which a submit keeps when it removes the rest.
+
+Errors: 401 says to sign in again (`glab auth login --hostname HOST`); 403 or 404 that there
+is no such merge request or the token cannot see it; 429, or 403 with `ratelimit-remaining: 0`
+or `retry-after`, when to try again (`retry-after`, else `ratelimit-reset`); other statuses
+GitLab's `message` or `error`, cleaned and cut.
+
+## Forgejo and Gitea (R3)
+
+One struct, `Forgejo`, serves both (they share API v1), with the kind's name (Forgejo or
+Gitea, from `forge-hosts`; codeberg.org is Forgejo) kept for what it says. Owner and
+repository are two path segments, each percent-encoded; a remote with more than one owner
+(a GitLab subgroup) is refused.
+
+**Sign-in.** The token of the `tea` login whose URL has the host (read from
+`$XDG_CONFIG_HOME/tea/config.yml`, `~/.config/tea/config.yml`, and on macOS
+`~/Library/Application Support/tea/config.yml`; only a regular file that is the current
+user's and that no one else may write, at most 1 MiB, read by a few lines' parser of
+`logins:` entries with `url:` and `token:`, not YAML in general), else the keychain
+(service `vyne-forge`, account the host). The tests never reach either: a base on this
+machine is asked with the test token. A tea login that keeps its token elsewhere (not in
+the file) is not found.
+
+**What is asked.** `GET /user` (`login`); `pulls?state=open` (paged; the one whose `head.ref`
+is the branch and whose head repository is this one: a pull request from a fork is found
+by `@`, not by branch); `pulls/N` (`merge_base` is the start sha, `merged` makes the state
+merged, a `WIP:` title is a draft); `commits/SHA/status` (each status's `context` and
+`status` are a check, `error` shown as failure); `pulls/N/commits` (the API's order is not
+documented: the list is reversed if it starts with the head commit); `pulls/N/files` (paged;
+names, status, counts) and `pulls/N.diff` (raw text, split on `diff --git` and matched by
+path to give each file's patch from its first `@@`; a file git quotes in the diff, or
+one with no hunk, has no text to show); `pulls/N/reviews` (paged: your latest submitted
+review's `commit_id` is "since your last review", and a review's own text is a general
+discussion, shown under "Discussion") and `pulls/N/reviews/ID/comments` for each review
+that may have comments. Lists are read with `limit=50&page=N` until an empty page or
+until `x-total-count` or the `Link` header say it is the last, as a server's page size is its
+own.
+
+**Threads.** The API has none: comments with one path, side and line make a thread, oldest
+first. A comment with `position` (the line in the new text) is RIGHT, else one with
+`original_position` (the old) is LEFT, which is assumed from Gitea's `PullReviewComment`
+and not checked against a running server. A comment with neither has no place in the
+diff as it is: it is outdated, grouped by path and commit and listed under its file.
+Resolved is any comment having a `resolver`. A comment's line number is the one of its own
+commit, so a comment made before a later push may sit on a line that has since moved: the
+API does not say.
+
+| Key | Sends |
+|---|---|
+| `c`, `r`, `d` | nothing |
+| `x` | nothing: the screen says the API has no way to resolve a conversation (there may be one on the web page) |
+| `v` | nothing: the file is kept in the pending file's `viewed` list, as on GitLab |
+| `s` then c, a or r | a reply to a review's own text `POST issues/N/comments`; then one `POST pulls/N/reviews` with `commit_id` (the stored head), `event` (COMMENT, APPROVED, REQUEST_CHANGES), `body` if any and `comments`: the replies, then the comments, each `path`, `body` and `new_position` (RIGHT) or `old_position` (LEFT), the line in that file |
+
+The API has no reply to a comment, so a reply is a comment on the same path and line (and
+side) in the same review, which Forgejo and Gitea show in the same conversation; a reply to
+an outdated comment, which has no line, is refused before anything is sent. It has no range
+either: a range comment goes on its last line with `(lines A to B)` as its first line, and
+the submit composer says so. Errors: 401 says to sign in again; 403 or 404 that there is no
+such pull request or the token cannot see it; 429, or 403 with `x-ratelimit-remaining: 0` or
+`retry-after`, when to try again; others the API's `message` (and `errors`), cleaned and
+cut. A failed review keeps the pending file as it was.
+
+## Suggestions (R4)
+
+**Writing.** `S` (`vc-review-suggest`) is `c` with the lines of the new text in a fence as the
+composer's first lines, so the pending comment is an ordinary one (`forge-anchor`, RIGHT side
+only, anchored on the last line of a range). The rows must all be `diff` rows of one file
+with a number in the new text, so a removed line, a heading or a note is refused plainly. The
+fence is `suggestion` for GitHub, Forgejo and Gitea (Forgejo shows it as code; the composer's
+heading says it cannot be applied there) and `suggestion:-N+0` for GitLab, N being
+last line minus first line. The composer's text drops lines that start with `#`, except
+between fence lines (`vc-review-compose-text`), as code has them.
+
+**Reading.** `forge-suggestions kind line start body` gives `(first last text)` for each block
+of a comment. Fences of ``` or ~~~ (closed by the same mark, at least as long), CRLF read as
+LF, indentation tolerated; the info string must be exactly `suggestion` or `suggestion:-A+B`;
+any other fence is skipped whole with what it holds, and a block never closed is not one.
+The lines a block replaces: GitLab, from the line minus A to the line plus B; the others, the
+thread's `start_line` to `line`. A thread has a suggestion (`vc-review-suggestion`) if it is on
+the RIGHT side, has a line and is not outdated; it takes the first block of the latest comment
+that has one. The review's layout draws "suggestion · lines" after the thread's rows (or on the
+folded line of a resolved one).
+
+**Applying.** `a` (one thread, resolved or not) and `A` (the open ones, or those whose lines
+are in the region) call `vc-apply-suggestions root head ((path first last text expected) ...)`,
+where `expected` is what the review's own diff shows on those new lines. `suggest.rs` `plan`
+makes every check before `apply` writes: `rev-parse HEAD` equals the pull request's head;
+`vcs::inside` (no empty, absolute, `..` or `.git` part); the path is a plain file by
+`symlink_metadata` whose parent resolves inside the repository; `ls-files` keeps it;
+`status --porcelain=v2` of it is empty (nothing staged, unstaged or untracked); sorted by
+start, no two edits of a file overlap; the lines read equal `expected` and exist. Each file
+is edited in memory from the bottom up, keeping CRLF if it has any and the lack of a final
+line break, then written to a temporary file beside it with the file's mode and renamed
+over it. Vyne has no buffer write path for a package that updates open buffers, so Scheme
+then reads again, with `revert-buffer-by-id!`, the buffers visiting a changed file that hold
+nothing unsaved and names those that do. Scheme stages the files (`vc-git-stage-files`: G4
+commits what is staged) and opens `COMMIT_EDITMSG` through the same files and keys as a
+commit from the status buffer, with "Apply suggestions from code review" and
+`- author: path, line N`; a composer that holds unsaved text is not replaced, and applying
+is refused first. Nothing is pushed and no request is made.
+
+Tests: `suggest.rs` (fences, ranges, each refusal and the bottom-up edit on temporary
+repositories) and `tests/forge.rs` (a GitHub whose head is the repository's HEAD: marks, `a`,
+`A`, refusals, `S`, GitLab's fence for a range, Forgejo's heading).

@@ -257,10 +257,10 @@
     (when (pair? %reload-queue) (set! %reload-queue (cdr %reload-queue)))
     (cond
       [(pair? %reload-queue)
-       (%show-buffer! cx (car %reload-queue))
+       (display-buffer cx (car %reload-queue))
        (run-command! cx "%reload-step")]
       [else
-       (when (buffer-id cx %reload-origin) (%show-buffer! cx %reload-origin))
+       (when (buffer-id cx %reload-origin) (display-buffer cx %reload-origin))
        (%reload-message cx)])))
 
 (define-command "reload-all-views" "files"
@@ -287,7 +287,7 @@
      (buffer-names cx))
     (cond
       [(pair? %reload-queue)
-       (%show-buffer! cx (car %reload-queue))
+       (display-buffer cx (car %reload-queue))
        (run-command! cx "%reload-step")]
       [else (%reload-message cx)])))
 (bind-key "C-x x G" "reload-all-views")

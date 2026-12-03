@@ -357,6 +357,19 @@ fn run_example(command: &Command) {
             "Nothing here to do",
             // Its numbers, where no project or board is known.
             "No such project here",
+            // The version control commands, run in a buffer that is no repository's,
+            // with nothing asked, written or waiting.
+            "Not in a repository",
+            "No commit given",
+            "No range given",
+            "No commit is waiting",
+            "No commit is being written",
+            "Nothing is being written",
+            "Nothing committed",
+            "A pull request is given by its number",
+            // The reload commands, in a buffer of a file with no changes.
+            "Reloaded ",
+            "Nothing to reload",
             // A link, run on a line with none.
             "no web address on this line",
             // Query replace says how many it replaced.

@@ -8,6 +8,8 @@ mod context;
 mod directories;
 mod documentation;
 mod forge;
+mod forgejo;
+mod gitlab;
 mod helpers;
 mod host;
 mod http;
@@ -25,6 +27,7 @@ mod syntax;
 mod tasks;
 mod terminals;
 mod ui;
+mod suggest;
 mod vcs;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};

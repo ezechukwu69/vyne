@@ -3173,16 +3173,70 @@ wanted before G4). A bundled package, `vc`; one commit each:
       line, `r` and `x` take the first; the app's window draws no rows above a line, so
       threads follow their line's text and several on one line run past the window's edge
       (D2's design pass); the "Commits (3)" heading's underline stops at the bracket;
-      suggestions are R4; GitLab and Forgejo and Gitea are R2 and R3
-- [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
+      suggestions are R4; Forgejo and Gitea are R3
+- [x] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
       approvals through the same review screens; sign-in with the `glab` tool or a token.
       GitLab has no "request changes" state, so that choice is a comment and an
       unapproval, and viewed files are kept by Vyne, as GitLab's API does not keep them
-- [ ] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
+      Built 2026-12-03: `gitlab.rs` implements the `Forge` trait for gitlab.com and any
+      host the `forge-hosts` setting calls gitlab (`/api/v4`, the project by its encoded
+      path so subgroups work, `Authorization: Bearer`, the token from `glab config get
+      token` else the keychain). The same screens (R, @, c, r, d, x, v, s) read the merge
+      request, its jobs as checks, commits, diffs, line and range threads, outdated ones
+      and the general discussion (shown under "Discussion", replied to like a thread).
+      Submitting sends replies, then each comment as a discussion with its `position`
+      (base, start and head commits kept in the pending file when the review begins; the
+      other number of an unchanged line and a renamed file's old path found by reading
+      the diff), then the summary as a note, approval with the head's sha, and for request
+      changes the note (needed) and an unapproval whose 404 is ignored; a comment or reply
+      sent is taken out of the pending file, so a retry does not repeat it. `x` is a
+      `PUT` of `resolved`; `v` sends nothing, as the pending file keeps the viewed files
+      (kept when a review is submitted). Threads' ids are now `N:hex` on GitLab. The
+      pending file's new keys are optional, so R1b's files are read as before. Not yet:
+      checked only against a fake GitLab, never the real one (the `line_code` of a range
+      follows GitLab's `sha1(path)_old_new` as remembered); the screens still say "pull
+      request" and `#7`, not "merge request" and `!7`; a merge request from a fork is not
+      found by branch (`@` finds it); viewed marks are not reset when a file changes; no
+      GUI capture of GitLab's screen; the "Discussion" rows are plain text, not faced
+- [x] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
       are the same family; sign-in with the `tea` tool or a token. Bitbucket and others
       are left to packages, over the same trait exposed to Scheme
-- [ ] R4 Suggestions: write one by editing the proposed code in the composer, and apply
+      Built 2026-12-03: `forgejo.rs` implements the `Forge` trait for codeberg.org and any
+      host `forge-hosts` calls forgejo or gitea (`/api/v1`, `Authorization: token`). The
+      same screens read the pull request, its commit statuses as checks, commits, the files
+      with patches cut from the one `.diff`, and threads made by grouping review comments on
+      a path, side and line (a review's own text is a general discussion). Submitting sends
+      one review (`event`, the stored `commit_id`, `comments` with `new_position` or
+      `old_position`), with replies as comments on the same line, a reply to a review's text
+      as a pull request comment, and a range on its last line marked with its lines. Sign-in:
+      the token of the `tea` login for the host, read from tea's config file only if it is
+      the user's and not writable by others, else the keychain. Not yet: `x` says the API has
+      no resolve and sends nothing; `v` is kept by Vyne, as on GitLab; no reply to a comment
+      or comment on a range exists in the API (done as above); a comment's line is of its own
+      commit, so a moved one may sit on a wrong line; `position` and `original_position`,
+      the order of a pull request's commits and tea's file are assumed from the API's
+      description, and it is checked only against a fake server, never a real one; the
+      screens still say "pull request" and no GUI capture was made
+- [x] R4 Suggestions: write one by editing the proposed code in the composer, and apply
       others' suggestions as commits, one or several at once (from M21)
+      Built 2026-12-03: `S` in the review buffer opens the comment composer with the line
+      or region (added or unchanged lines of one file) in the forge's fence: `suggestion`
+      for GitHub and, shown as code, Forgejo and Gitea (the heading says they cannot apply
+      it), `suggestion:-N+0` on GitLab, anchored on the last line; it joins the pending
+      review and sends nothing. `#` lines are kept inside a fence in composers. Threads
+      with a suggestion block (GitHub's, GitLab's `-A+B`, `~~~`, CRLF) say so; `a` applies
+      one and `A` all open ones (or those in the region): `suggest.rs` checks that HEAD is
+      the pull request's head, that each file is clean (nothing staged, unstaged or
+      untracked), is a plain file Git keeps inside the tree, still holds the lines the
+      diff shows, and that edits do not overlap, then edits bottom-up and renames temp
+      files over the originals; Scheme stages them and opens G4's commit message ("Apply
+      suggestions from code review", who suggested what). Nothing is pushed or sent. Not
+      yet: a thread's first block of its latest suggestion comment is the only one used;
+      GitLab suggestions are checked only against its documented fence, and GitHub's
+      "applied" state is not read (a used suggestion simply no longer fits); open buffers
+      are read again by `revert-buffer-by-id!`, not by a package write path, and a buffer
+      with unsaved text is only named; suggestions on a renamed file's old path and on a
+      file not in the shown changes are refused; no GUI capture
 - [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
       capture against them, for each forge of R1 to R4
 - [ ] G6 Log, with the commit graph

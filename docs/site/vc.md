@@ -96,16 +96,19 @@ unchanged. The [keys](keys.md#version-control) lists the commands.
 
 ## Reviewing a pull request
 
-`R` in the status buffer opens the pull request of the current branch from its forge, now
-GitHub (github.com, or a host named in the `forge-hosts` setting, as `host=github` pairs
-separated by commas); `@` asks for a number instead. The buffer, `*review: owner/repo*`,
+`R` in the status buffer opens the pull request of the current branch from its forge: GitHub
+GitLab (a merge request there), or Forgejo and Gitea (Codeberg and others), at github.com,
+gitlab.com or codeberg.org, or at a host named in the `forge-hosts` setting, as
+`host=github`, `host=gitlab`, `host=forgejo` or `host=gitea` pairs separated by commas; `@` asks
+for a number instead. The buffer, `*review: owner/repo*`,
 shows the title, author, state, the branches, the checks and the commits (and how many
 came after your last review), then each file with its changes, and the review threads
 above the lines they are on. A resolved thread is one line; an outdated one is listed
 under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
 
-Vyne signs in with the token of the `gh` tool if it is signed in (`gh auth login`), else
-one kept in the system keychain (service `vyne-forge`, account the host). The token is
+Vyne signs in with the token of the `gh` tool (GitHub) or the `glab` tool (GitLab,
+`glab auth login --hostname HOST`) if it is signed in, else one kept in the system keychain
+(service `vyne-forge`, account the host). The token is
 only sent, with its requests, to the forge's own address, and is never shown or saved by
 Vyne. The text of a pull request cannot run anything or fetch anything.
 
@@ -131,6 +134,82 @@ reply at once and then your comments as one review of the commit you began on, s
 places them there even if the pull request has moved, which Vyne says. If GitHub refuses it
 (a line that is not in the diff, a request for changes without a summary), the pending
 review is kept as it was and the reason GitHub gave is shown in the buffer; when it goes,
-the file is removed and the pull request is read again. GitLab (R2) and Forgejo and Gitea
-(R3) come next.
+the file is removed and the pull request is read again. Forgejo and Gitea work the same way, with differences below.
 
+### On GitLab
+
+The same keys work, with these differences, which the screens say where they matter:
+
+- GitLab has no review that holds comments until it is submitted. Submitting sends each
+  reply at once to its discussion, then each comment as a new discussion on its line (or
+  lines, for a range) of the diff you began the review on, then the summary as a note.
+  If one is refused, those already sent are not sent again when you submit again.
+- *Approve* posts the summary as a note, if there is one, and approves the commit you
+  reviewed. GitLab refuses it if the merge request has moved on since.
+- GitLab has no "request changes" state. That choice posts the summary, which it needs,
+  as a note and removes your approval, if you gave one.
+- Notes on the whole merge request, not on a line, are shown under "Discussion", and can
+  be replied to. A thread that is not resolvable (a plain comment) cannot be resolved.
+- GitLab keeps no record of which files you viewed. `v` still marks a file viewed, but
+  Vyne keeps the mark with your pending review (in the same file, nothing is sent), so it
+  is only on this repository, and it stays after you submit.
+- "Since your last review" counts the commits after the version of the merge request
+  that was current when you last approved or wrote a note; if that cannot be told, it
+  says unknown.
+
+### On Forgejo and Gitea
+
+Codeberg (`codeberg.org`) and a self-hosted Forgejo or Gitea named in `forge-hosts`
+(`host=forgejo` or `host=gitea`) are reviewed with the same keys. Vyne signs in with the token
+of your `tea` login for the host (`tea login add`; Vyne reads tea's own configuration file, and
+only if it is yours and nobody else can write it), else a token kept in the keychain (service
+`vyne-forge`, account the host). What their API lacks is said where it matters:
+
+- `x` cannot resolve or reopen a thread: it says so, and sends nothing. Do it on the web page.
+- `v` is kept by Vyne, as on GitLab: nothing is sent.
+- There are no threads in the API: comments on one line of one file are shown as a thread.
+- There is no reply to a comment: your reply is sent as a new comment on the same line, in the
+  review, and the forge shows it in the same conversation. A reply to an outdated comment (one
+  whose line has gone) cannot be sent.
+- A comment is on one line: a comment on a range goes on its last line, and its text starts
+  with `(lines A to B)`.
+- Your comments, replies and summary go as one review, as comment, approval or request for
+  changes; a reply to a review's own text is a comment on the pull request.
+
+### Suggestions
+
+`S` suggests a change. On an added or an unchanged line (or a region of them, in one file)
+it opens the comment buffer with those lines already in the forge's suggestion fence;
+edit the code in the fence into what you propose and keep the fence, then `C-c C-c` adds it
+to your pending review as an ordinary comment, which sends nothing until you submit. On
+a removed line, a heading or a region that holds one it says so and opens nothing. The
+buffer's first lines say what the forge makes of it. Lines that start with `#` are kept
+inside a fence, where code has them; outside one they are left out, as in any comment.
+
+| Forge | Fence | Applied from the page |
+|---|---|---|
+| GitHub | `suggestion` | yes, by its Apply button |
+| GitLab | `suggestion:-N+0`, N the lines above the last one (a single line is `-0+0`) | yes |
+| Forgejo, Gitea | `suggestion`, which they show as a block of code | no: they cannot apply suggestions |
+
+`a` on a thread with someone's suggestion applies it, and `A` applies every suggestion of
+the open threads that are not outdated (or those on the lines of the region). A thread
+that has one says so under its comments. Applying is done in your own working tree only:
+Vyne edits the files, stages them and opens the commit message with "Apply suggestions
+from code review" and a list of who suggested what; `C-c C-c` commits it like any commit,
+`C-c C-k` leaves it. Nothing is pushed and nothing is sent to the forge. It works on
+every forge, as it is local. Before any file is touched, all of these are checked, and
+the first that fails is said and nothing is applied:
+
+- the repository's HEAD is the pull request's head commit: you have its branch checked out
+  and up to date;
+- each file has no changes of yours, staged or not, so the edit is only the suggestion;
+- the file still has, in the lines a suggestion replaces, the lines the review shows
+  there, and those lines are among the changes shown;
+- the path is a plain file inside the repository that Git keeps: not under `.git`, not a
+  link, not reached through a link out of the tree;
+- suggestions on one file do not overlap (they are applied from the bottom up).
+
+A file's line breaks and mode are kept. An open buffer of an applied file is read again if
+it holds nothing unsaved. If a thread has several comments with suggestions, the latest
+one is used, and the first block of it.

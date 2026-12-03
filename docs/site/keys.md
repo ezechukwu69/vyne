@@ -209,6 +209,8 @@ are.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `%reload-step` |  | Reload the buffer shown, then show the next one reload-all-views has left, or the one it began in. |
+| `reload-view` |  | Read this buffer again: run the reload command of its major mode, such as the directory listing's, or else read its file again. A file with unsaved changes is left as it is; revert-buffer asks before discarding them. |
 | `save-buffer` | `C-x C-s`, `SPC f s` | Save the buffer to its file. |
 | `save-buffer-anyway` | `C-x M-s` | Save the buffer to its file even if the file has changed on disk. |
 | `save-some-buffers` | `C-x s`, `SPC f S` | Save buffers that have files and unsaved changes, asking about each. |
@@ -387,15 +389,39 @@ list that `C-x r l` shows.
 | `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
 | `vc-diff-menu` | `d` | Show changes in a diff buffer. |
 | `vc-diff-mode` |  | Read what is staged, beside a commit message. |
-| `vc-diff-next-file` | `N`, `M-n` | Go to the next file's heading, going round at the end. |
-| `vc-diff-previous-file` | `P`, `M-p` | Go to the previous file's heading, going round at the start. |
+| `vc-diff-next-file` | `M-n`, `N` | Go to the next file's heading, going round at the end. |
+| `vc-diff-previous-file` | `M-p`, `P` | Go to the previous file's heading, going round at the start. |
 | `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
 | `vc-diff-refresh` | `g` | Read the changes again and draw them. |
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
+| `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
+| `vc-review` | `R` | Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number. |
+| `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
+| `vc-review-apply` | `a` | Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge. |
+| `vc-review-apply-all` | `A` | Apply every suggestion of the threads that are open and not outdated, or of those on the lines of the region, as vc-review-apply does, in one commit message. |
+| `vc-review-comment` | `c` | Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing. |
+| `vc-review-compose-cancel` | `C-c C-k` | Give up what is being written, asking first if there is any text. |
+| `vc-review-compose-finish` | `C-c C-c` | Keep what was written in your pending review (a comment or a reply), or, for a summary, submit the review. Nothing else is sent. |
+| `vc-review-compose-mode` |  | Write a comment, a reply or a summary. C-c C-c keeps it, C-c C-k gives it up. |
+| `vc-review-discard` | `d` | Take the pending comment or reply at point out of your pending review, after asking. |
+| `vc-review-done` |  | Show the pull request a task has read, in the review buffer that asked. |
+| `vc-review-found` |  | Read the pull request a task found for the branch, in the review buffer that asked. |
+| `vc-review-menu` |  | Submit your pending review. |
+| `vc-review-mode` |  | Read a pull request: its header, then each file's changes with the review threads on their lines. |
+| `vc-review-next-file` | `N`, `n` | Go to the next file's heading, going round at the end. |
+| `vc-review-number` | `@` | Review the pull request of a number, asked for. |
+| `vc-review-number-go` |  | Open the review of the number that was asked for. |
+| `vc-review-previous-file` | `P`, `p` | Go to the previous file's heading, going round at the start. |
+| `vc-review-refresh` | `g` | Read the pull request again, in a task, and draw it, keeping the line the cursor is on. |
+| `vc-review-reply` | `r` | Reply to the thread at point, in a buffer: C-c C-c adds the reply to your pending review, which sends nothing. |
+| `vc-review-resolve` | `x` | Resolve the thread at point, or reopen it if it is resolved, after asking. It is sent at once, as the forge has no pending form of it. |
+| `vc-review-submit` | `C-c C-c`, `s` | Submit your pending review as a comment, an approval or a request for changes, after writing its summary. This is what sends the comments and replies to the forge. |
+| `vc-review-suggest` | `S` | Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on. |
+| `vc-review-viewed` | `v` | Mark the file at point viewed, or not viewed if it is, on the forge, at once. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
 | `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
@@ -617,7 +643,7 @@ evaluates it.
 | `apropos-command` |  | List the commands whose name or description mentions what is typed. |
 | `help-menu` | `C-h C-h` | Choose from a menu what to ask help about. |
 | `help-open-source` | `o` | In help, open the file where the command or function whose name is at the cursor is defined, at that line. Vyne's own files open as copies that cannot be changed. |
-| `describe-mode` | `C-h m`, `SPC h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
+| `describe-mode` | `?`, `C-h m`, `SPC h m` | Describe the modes on in the buffer and list the keys each binds. After C-u, describe a mode chosen by name. |
 | `describe-bindings` | `C-h b`, `SPC h b` | List the keys in effect in the buffer and the commands they run, except those of prompts and searches. |
 | `describe-variable` | `C-h v`, `SPC h v` | Describe a setting chosen by name: what it is, its value and how to change it. |
 | `describe-at-cursor` | `C-c c k`, `C-h p`, `K` | Show what is at the cursor in a box beside it, until the next key: what a language server says of it, or else what help says of the name. |
@@ -630,8 +656,8 @@ evaluates it.
 | `help-quit` | `q` | Leave help: close a window made for it, or show what the window showed before. |
 | `apply-server-changes` | `C-c C-c` | Make the changes of a language server that were shown to you, in the buffer *server changes*, if the text is still as it was. |
 | `discard-server-changes` | `C-c C-k` | Drop the changes of a language server that were shown to you. |
-| `next-diff` | `M-n` | Go to the heading of the next changed part of a diff, going round at the end. M-n in the buffer *server changes* and in a .diff file. |
-| `previous-diff` | `M-p` | Go to the changed part of a diff before the cursor, going round at the start. M-p in the buffer *server changes* and in a .diff file. |
+| `next-diff` | `M-n`, `n` | Go to the heading of the next changed part of a diff, going round at the end. M-n in the buffer *server changes* and in a .diff file. |
+| `previous-diff` | `M-p`, `p` | Go to the changed part of a diff before the cursor, going round at the start. M-p in the buffer *server changes* and in a .diff file. |
 | `toggle-diff-section` | `TAB` | Fold away what is under the heading of a diff at or above the cursor, or show it again: one changed part, or on a file's heading the whole file. TAB in the buffer *server changes*, where a click on a heading does the same. |
 | `toggle-diff-compact` | `C-c C-f` | Make a diff compact, by folding away every changed part under its heading, or if anything is folded show all of it again. C-c C-f in the buffer *server changes*. |
 | `describe-call` | `C-c C-d` | Describe the function whose call is being typed at the cursor. |

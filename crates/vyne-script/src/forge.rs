@@ -23,13 +23,13 @@ use crate::pending::{self, Pending};
 use crate::{repository, vcs};
 
 /// The most files and commits read, which a pull request past them is told of.
-const MOST_FILES: usize = 3000;
-const MOST_COMMITS: usize = 250;
-const MOST_THREADS: usize = 1000;
+pub(crate) const MOST_FILES: usize = 3000;
+pub(crate) const MOST_COMMITS: usize = 250;
+pub(crate) const MOST_THREADS: usize = 1000;
 /// The most lines of patches drawn in all: a file past them is shown as a heading.
 const SHOWN_LINES: usize = 20_000;
 const SERVICE: &str = "vyne-forge";
-const REQUEST: Options = Options {
+pub(crate) const REQUEST: Options = Options {
     timeout: Duration::from_secs(30),
     max_bytes: 32 << 20,
 };
@@ -69,9 +69,9 @@ pub(crate) struct Pull {
     pub state: String,
     pub draft: bool,
     pub base_ref: String,
-    // R1b names the base when it places a comment.
-    #[allow(dead_code)]
     pub base_sha: String,
+    /// Where the merge base starts, which GitLab places a comment against; none for GitHub.
+    pub start_sha: String,
     pub head_ref: String,
     pub head_sha: String,
     pub url: String,
@@ -159,6 +159,15 @@ pub(crate) struct Reply {
     pub body: String,
 }
 
+/// The commits a review was begun against: `head` is what its comments are placed on, and
+/// GitLab also names the base and start of the diff they are placed in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct At {
+    pub head: String,
+    pub base: String,
+    pub start: String,
+}
+
 /// What was read, and whether there was more than it was willing to read.
 #[derive(Debug, Default)]
 pub(crate) struct Listed<T> {
@@ -183,20 +192,22 @@ pub(crate) trait Forge {
     /// The paths of the files the signed-in user has marked viewed.
     fn viewed(&self, number: u64) -> Result<Vec<String>, String>;
     /// Sends the replies, each at once (a forge has no pending form for them; `sent` is
-    /// told the id of each as it goes), then the comments as one review of the commit
-    /// `sha`, in the way `event` says.
+    /// told the id of each as it goes), then the comments, in the way `event` says. GitHub
+    /// sends them as one review of the commit `at.head`; GitLab has no such review, so it
+    /// sends each comment at once too, and tells `sent` the id of each.
     #[allow(clippy::too_many_arguments)]
     fn submit_review(
         &self,
         number: u64,
-        sha: &str,
+        at: &At,
         event: Event,
         body: &str,
         comments: &[NewComment],
         replies: &[Reply],
         sent: &mut dyn FnMut(&str),
     ) -> Result<(), String>;
-    /// Resolves a thread, or reopens it.
+    /// Resolves a thread, or reopens it. A thread's id says all a forge needs to find it
+    /// (GitLab's names the merge request too).
     fn resolve(&self, thread: &str, resolved: bool) -> Result<(), String>;
     /// Marks a file of the pull request viewed, or not.
     fn mark_viewed(&self, number: u64, path: &str, viewed: bool) -> Result<(), String>;
@@ -290,8 +301,8 @@ pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
 
 /// What kind of forge a host is: those Vyne knows, then those the `forge-hosts` setting
 /// names (`host=kind` separated by commas; the kinds are github, gitlab, forgejo and
-/// gitea).
-fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
+/// gitea). codeberg.org is a Forgejo.
+pub(crate) fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
     let named = setting
         .split(',')
         .filter_map(|pair| pair.split_once('='))
@@ -306,8 +317,9 @@ fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
     };
     match kind.as_str() {
         "github" => Ok("github"),
-        "gitlab" => Err(format!("{host} is a GitLab, which Vyne cannot review yet (R2)")),
-        "forgejo" | "gitea" => Err(format!("{host} is a Forgejo or Gitea, which Vyne cannot review yet (R3)")),
+        "gitlab" => Ok("gitlab"),
+        "forgejo" => Ok("forgejo"),
+        "gitea" => Ok("gitea"),
         other => Err(format!("forge-hosts says {host} is {other:?}: use github, gitlab, forgejo or gitea")),
     }
 }
@@ -360,14 +372,20 @@ fn loopback(base: &str) -> bool {
     })
 }
 
-/// The token `gh` holds for a host, if `gh` is there and signed in. It has a few seconds,
-/// no input, and never asks anything.
-fn token_from_gh(host: &str) -> Option<String> {
+/// The token `gh` (GitHub) or `glab` (GitLab) holds for a host, if it is there and signed
+/// in. It has a few seconds, no input, and never asks anything.
+fn token_from_tool(host: &str, kind: &str) -> Option<String> {
     if !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
         return None;
     }
-    let mut ask = Command::new("gh");
-    ask.args(["auth", "token", "--hostname", host]).env("GH_PROMPT_DISABLED", "1");
+    let mut ask;
+    if kind == "gitlab" {
+        ask = Command::new("glab");
+        ask.args(["config", "get", "token", "--host", host]).env("NO_PROMPT", "1");
+    } else {
+        ask = Command::new("gh");
+        ask.args(["auth", "token", "--hostname", host]).env("GH_PROMPT_DISABLED", "1");
+    }
     let said = repository::run(ask, 4096, Duration::from_secs(5)).ok()?;
     let token = String::from_utf8(said).ok()?.trim().to_owned();
     (!token.is_empty() && token.chars().all(|c| c.is_ascii_graphic())).then_some(token)
@@ -384,18 +402,22 @@ fn token_from_keychain(_: &str) -> Option<String> {
     None
 }
 
-/// The token for a host: `gh`'s, else the keychain's (service `vyne-forge`, account the
-/// host). It never leaves Rust.
-fn token_for(host: &str, testing: bool) -> Result<String, String> {
+/// The token for a host: `gh`'s, `glab`'s or `tea`'s, else the keychain's (service `vyne-forge`,
+/// account the host). It never leaves Rust.
+fn token_for(host: &str, kind: &str, testing: bool) -> Result<String, String> {
     if testing {
         let kept = TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         return kept.clone().ok_or_else(|| "not signed in".to_owned());
     }
-    token_from_gh(host).or_else(|| token_from_keychain(host)).ok_or_else(|| {
-        format!(
-            "not signed in to {host}: run gh auth login --hostname {host}, or keep a token in the \
-             keychain (service {SERVICE}, account {host})"
-        )
+    let forgejo = matches!(kind, "forgejo" | "gitea");
+    let tool = if forgejo { crate::forgejo::token_from_tea(host) } else { token_from_tool(host, kind) };
+    tool.or_else(|| token_from_keychain(host)).ok_or_else(|| {
+        let how = match kind {
+            "gitlab" => format!("run glab auth login --hostname {host}"),
+            _ if forgejo => "run tea login add".to_owned(),
+            _ => format!("run gh auth login --hostname {host}"),
+        };
+        format!("not signed in to {host}: {how}, or keep a token in the keychain (service {SERVICE}, account {host})")
     })
 }
 
@@ -406,7 +428,20 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
     if testing && !loopback(base) {
         return Err("vc-forge-base is for a server on this machine: http://127.0.0.1 or http://localhost".to_owned());
     }
-    let token = token_for(&located.repo.host, testing)?;
+    let token = token_for(&located.repo.host, located.kind, testing)?;
+    if matches!(located.kind, "forgejo" | "gitea") {
+        if located.repo.owner.contains('/') {
+            return Err(format!("{} has no groups inside groups: {}/{} is not a repository there", located.kind, located.repo.owner, located.repo.name));
+        }
+        let rest = if testing { base.trim_end_matches('/').to_owned() } else { format!("https://{}/api/v1", located.repo.host) };
+        let forgejo = crate::forgejo::Forgejo::new(rest, token, located.repo.clone(), located.kind);
+        return Ok((located, Box::new(forgejo)));
+    }
+    if located.kind == "gitlab" {
+        let rest = if testing { base.trim_end_matches('/').to_owned() } else { format!("https://{}/api/v4", located.repo.host) };
+        let gitlab = crate::gitlab::GitLab::new(rest, token, located.repo.clone());
+        return Ok((located, Box::new(gitlab)));
+    }
     let (rest, graphql) = if testing {
         let base = base.trim_end_matches('/');
         (base.to_owned(), format!("{base}/graphql"))
@@ -428,11 +463,11 @@ struct GitHub {
     login: OnceLock<String>,
 }
 
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     clean(value.as_str().unwrap_or_default())
 }
 
-fn percent(text: &str) -> String {
+pub(crate) fn percent(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
@@ -444,7 +479,7 @@ fn percent(text: &str) -> String {
     out
 }
 
-fn wait_words(seconds: u64) -> String {
+pub(crate) fn wait_words(seconds: u64) -> String {
     if seconds < 120 {
         format!("{seconds} seconds")
     } else {
@@ -501,6 +536,33 @@ fn answer(response: Response) -> Result<Value, String> {
     }
 }
 
+/// The items of a list that comes in pages of `per`, up to `most`, and whether more were
+/// left, each page read by `get`.
+pub(crate) fn paged(
+    get: impl Fn(&str) -> Result<Value, String>,
+    path: &str,
+    per: usize,
+    most: usize,
+) -> Result<(Vec<Value>, bool), String> {
+    let mut all: Vec<Value> = Vec::new();
+    for page in 1.. {
+        let joined = if path.contains('?') { '&' } else { '?' };
+        let got = get(&format!("{path}{joined}per_page={per}&page={page}"))?;
+        let items = got.as_array().ok_or("The forge's answer is not a list")?;
+        let full = items.len() >= per;
+        all.extend(items.iter().cloned());
+        if all.len() >= most {
+            let more = all.len() > most || full;
+            all.truncate(most);
+            return Ok((all, more));
+        }
+        if !full {
+            break;
+        }
+    }
+    Ok((all, false))
+}
+
 impl GitHub {
     fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
         let headers = [
@@ -540,23 +602,7 @@ impl GitHub {
     /// The items of a list that comes in pages of `per`, up to `most`, and whether more
     /// were left.
     fn pages(&self, path: &str, per: usize, most: usize) -> Result<(Vec<Value>, bool), String> {
-        let mut all: Vec<Value> = Vec::new();
-        for page in 1.. {
-            let joined = if path.contains('?') { '&' } else { '?' };
-            let got = self.get(&format!("{path}{joined}per_page={per}&page={page}"))?;
-            let items = got.as_array().ok_or("GitHub's answer is not a list")?;
-            let full = items.len() >= per;
-            all.extend(items.iter().cloned());
-            if all.len() >= most {
-                let more = all.len() > most || full;
-                all.truncate(most);
-                return Ok((all, more));
-            }
-            if !full {
-                break;
-            }
-        }
-        Ok((all, false))
+        paged(|path| self.get(path), path, per, most)
     }
 
     fn checks(&self, sha: &str) -> Result<Vec<Check>, String> {
@@ -611,6 +657,7 @@ impl Forge for GitHub {
             draft: got["draft"].as_bool() == Some(true),
             base_ref: text(&got["base"]["ref"]),
             base_sha: text(&got["base"]["sha"]),
+            start_sha: String::new(),
             head_ref: text(&got["head"]["ref"]),
             head_sha: text(&got["head"]["sha"]),
             url: text(&got["html_url"]),
@@ -732,13 +779,14 @@ impl Forge for GitHub {
     fn submit_review(
         &self,
         number: u64,
-        sha: &str,
+        at: &At,
         event: Event,
         body: &str,
         comments: &[NewComment],
         replies: &[Reply],
         sent: &mut dyn FnMut(&str),
     ) -> Result<(), String> {
+        let sha = at.head.as_str();
         let mut done = 0;
         for reply in replies {
             let path = format!("{}/pulls/{number}/comments/{}/replies", self.prefix(), reply.to);
@@ -823,7 +871,7 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
     record(&mut out, "pull", &[
         pull.number.to_string(), said(&pull.title), said(&pull.author), said(&pull.state),
         pull.draft.to_string(), said(&pull.base_ref), said(&pull.head_ref), said(&pull.head_sha),
-        said(&pull.url), said(&pull.body), since, said(login),
+        said(&pull.url), said(&pull.body), since, said(login), said(&pull.base_sha), said(&pull.start_sha),
     ]);
     for check in &pull.checks {
         record(&mut out, "check", &[said(&check.name), said(&check.state)]);
@@ -891,6 +939,11 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
     out
 }
 
+/// A forge whose API keeps no viewed files has them kept by Vyne, with the pending review.
+fn keeps_viewed(kind: &str) -> bool {
+    matches!(kind, "gitlab" | "forgejo" | "gitea")
+}
+
 /// A call that waits for the network may only be made in a task.
 fn in_task(name: &str) -> Result<(), String> {
     if crate::tasks::on_task() {
@@ -922,11 +975,19 @@ pub(crate) fn register(engine: &mut Engine) {
     });
     engine.register_fn("forge-review", |root: String, hosts: String, base: String, number: usize| {
         in_task("forge-review")?;
-        let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+        let root = root_of(&root)?;
+        let (located, forge) = connect(root, &hosts, &base)?;
         let mut pull = forge.pull(number as u64)?;
         let files = forge.files(number as u64)?;
         let threads = forge.threads(number as u64)?;
-        let viewed = forge.viewed(number as u64).unwrap_or_else(|error| {
+        let viewed = if keeps_viewed(located.kind) {
+            pending::file_of(root, &located.repo.owner, &located.repo.name, number as u64)
+                .and_then(|path| pending::load(&path))
+                .map(|kept| kept.map(|kept| kept.viewed).unwrap_or_default())
+        } else {
+            forge.viewed(number as u64)
+        }
+        .unwrap_or_else(|error| {
             pull.notes.push(format!("The files you viewed could not be read: {error}"));
             Vec::new()
         });
@@ -945,7 +1006,8 @@ pub(crate) fn register(engine: &mut Engine) {
     });
     // The pending review's file, which is local: see pending.rs. `op` is "load", "comment"
     // (fields: head, path, line, side, first line, first side, text), "reply" (head,
-    // thread, number of its first comment, text), "body" (head, text) or "remove" (id).
+    // thread, number of its first comment, text), "body" (head, text), "begin" (head, base,
+    // start: kept the first time) or "remove" (id).
     engine.register_fn(
         "forge-pending",
         |root: String, owner: String, repo: String, number: usize, op: String, fields: Vec<String>| {
@@ -978,11 +1040,18 @@ pub(crate) fn register(engine: &mut Engine) {
                 }
                 return Ok(Vec::new());
             }
-            let mut now = pending.unwrap_or_else(|| Pending { head: String::new(), ..Pending::default() });
+            let mut now = pending.unwrap_or_default();
             if now.head.is_empty() {
                 now.head = field(0)?;
+                if op == "begin" {
+                    // GitLab places a comment against the diff's base and start too.
+                    now.base = fields.get(1).cloned().unwrap_or_default();
+                    now.start = fields.get(2).cloned().unwrap_or_default();
+                }
             }
             let made = match op.as_str() {
+                // The review begins: its commits are kept, and nothing else.
+                "begin" => String::new(),
                 "comment" => {
                     let start = field(4)?;
                     now.add_comment(NewComment {
@@ -1024,19 +1093,30 @@ pub(crate) fn register(engine: &mut Engine) {
                 return Err("There is nothing to submit: write a comment, a reply or a summary first".to_owned());
             }
             let head = if review.head.is_empty() { current.clone() } else { review.head.clone() };
+            let at = At { head: head.clone(), base: review.base.clone(), start: review.start.clone() };
             let (comments, replies) = (review.comments.len(), review.replies.len());
             review.body = body.clone();
             let (sending_comments, sending_replies) = (review.comments.clone(), review.replies.clone());
             forge
-                .submit_review(number as u64, &head, event, &body, &sending_comments, &sending_replies, &mut |id| {
-                    // A reply that has gone must not go twice if the review is sent again.
+                .submit_review(number as u64, &at, event, &body, &sending_comments, &sending_replies, &mut |id| {
+                    // A reply or comment that has gone must not go twice if the review is sent again.
                     if review.remove(id) {
                         let _ = pending::save(&path, &review);
                     }
                 })?;
-            pending::clear(&path);
-            let words = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-            let mut said = format!("Submitted: {}, {}", words(comments, "comment"), words(replies, "reply"));
+            // The files marked viewed are kept: they are Vyne's own on a forge that keeps none.
+            if review.viewed.is_empty() {
+                pending::clear(&path);
+            } else {
+                let kept = Pending { viewed: std::mem::take(&mut review.viewed), ..Pending::default() };
+                pending::save(&path, &kept)?;
+            }
+            let words = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+            let mut said = format!(
+                "Submitted: {}, {}",
+                words(comments, "comment", "comments"),
+                words(replies, "reply", "replies")
+            );
             if !current.is_empty() && current != head {
                 let short: String = head.chars().take(7).collect();
                 said.push_str(&format!(". The pull request has moved on since this review began: its comments are placed on {short}"));
@@ -1050,12 +1130,29 @@ pub(crate) fn register(engine: &mut Engine) {
         let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
         forge.resolve(&thread, resolved == "true")
     });
-    // Marks a file of a pull request viewed (`viewed` "true") or not.
+    // Marks a file of a pull request viewed (`viewed` "true") or not. A forge that keeps no
+    // viewed files has it kept in the pending review's file, and nothing is sent.
     engine.register_fn(
         "forge-viewed",
         |root: String, hosts: String, base: String, number: usize, path: String, viewed: String| {
             in_task("forge-viewed")?;
-            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            let root = root_of(&root)?;
+            let located = locate(root, &hosts)?;
+            if keeps_viewed(located.kind) {
+                let file = pending::file_of(root, &located.repo.owner, &located.repo.name, number as u64)?;
+                let mut now = pending::load(&file)?.unwrap_or_default();
+                now.viewed.retain(|kept| *kept != path);
+                if viewed == "true" {
+                    now.viewed.push(path);
+                }
+                return if now.is_blank() {
+                    pending::clear(&file);
+                    Ok(())
+                } else {
+                    pending::save(&file, &now)
+                };
+            }
+            let (_, forge) = connect(root, &hosts, &base)?;
             forge.mark_viewed(number as u64, &path, viewed == "true")
         },
     );
@@ -1103,8 +1200,10 @@ mod tests {
     fn the_forge_is_chosen_from_the_host() {
         assert_eq!(kind_of("github.com", ""), Ok("github"));
         assert_eq!(kind_of("ghe.example.com", "ghe.example.com = GitHub, x.org=gitlab"), Ok("github"));
-        assert!(kind_of("gitlab.com", "").unwrap_err().contains("cannot review yet"));
-        assert!(kind_of("codeberg.org", "").unwrap_err().contains("cannot review yet"));
+        assert_eq!(kind_of("gitlab.com", ""), Ok("gitlab"));
+        assert_eq!(kind_of("git.corp.example", "git.corp.example=GitLab"), Ok("gitlab"));
+        assert_eq!(kind_of("codeberg.org", ""), Ok("forgejo"));
+        assert_eq!(kind_of("git.corp.example", "git.corp.example = Gitea"), Ok("gitea"));
         assert!(kind_of("x.org", "").unwrap_err().contains("no forge for x.org"));
         assert!(kind_of("x.org", "x.org=svn").unwrap_err().contains("use github"));
     }
