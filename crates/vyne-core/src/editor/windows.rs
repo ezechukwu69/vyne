@@ -1203,6 +1203,45 @@ impl Editor {
         Ok(())
     }
 
+    /// Moves the window with the focus to one edge of the others, taking the whole of
+    /// that side and half the room, as Vim's `CTRL-W H` does. A panel stays put, and
+    /// the only window has nowhere to go.
+    pub(super) fn move_window(
+        &mut self,
+        session: SessionId,
+        edge: Edge,
+    ) -> Result<(), &'static str> {
+        let Some(state) = self.sessions.get(&session) else {
+            return Ok(());
+        };
+        let id = state.window.id;
+        if state.edge_of(id).is_some() {
+            return Err("A panel stays at its edge");
+        }
+        if state.main_windows() == 1 {
+            return Ok(());
+        }
+        let mut layout = state.layout.clone();
+        if layout.remove(id).is_none() {
+            return Ok(());
+        }
+        let half = WHOLE / 2;
+        let panel = Panel {
+            window: id,
+            size: half,
+            spawned: half,
+        };
+        let layout = layout.beside(edge, panel);
+        if !fit(&around(&layout, &state.panels), state.height) {
+            return Err("There is no room for the window there");
+        }
+        if let Some(state) = self.sessions.get_mut(&session) {
+            state.layout = layout;
+        }
+        self.arrange(session);
+        Ok(())
+    }
+
     /// Takes out the only window that is not a panel: a window beside it shows what
     /// it showed before, as `previous-buffer` would, and it is popped out from there.
     fn take_out_only(&mut self, session: SessionId) -> Result<(), &'static str> {

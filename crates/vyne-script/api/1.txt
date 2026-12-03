@@ -279,6 +279,7 @@ command evil-matching-bracket
 command evil-mode
 command evil-motion-mode
 command evil-newer-change
+command evil-next-conflict
 command evil-next-file
 command evil-next-line
 command evil-next-line-start
@@ -304,6 +305,7 @@ command evil-paste-after-past
 command evil-paste-before
 command evil-paste-before-past
 command evil-play-macro
+command evil-previous-conflict
 command evil-previous-file
 command evil-previous-line
 command evil-previous-line-start

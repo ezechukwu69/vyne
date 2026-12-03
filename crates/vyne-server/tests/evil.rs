@@ -38,6 +38,39 @@ const SCRIPT: &[(&str, &str, &str)] = &[
     ("one two", "e w g e", "on|e two"),
     ("  indented", "^", "  |indented"),
     ("one\ntwo\nthree", "G", "one\ntwo\n|three"),
+    // The marker lines of a merge conflict, in each state; with none, the cursor stays.
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "] n",
+        "a\n|<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+    ),
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "] n ] n",
+        "a\n<<<<<<< ours\nb\n|=======\nc\n>>>>>>> theirs\nd",
+    ),
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "3 ] n",
+        "a\n<<<<<<< ours\nb\n=======\nc\n|>>>>>>> theirs\nd",
+    ),
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "G [ n",
+        "a\n<<<<<<< ours\nb\n=======\nc\n|>>>>>>> theirs\nd",
+    ),
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "d ] n",
+        "|<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+    ),
+    (
+        "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+        "v ] n d",
+        "|<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd",
+    ),
+    ("x\ny", "] n", "|x\ny"),
+    ("a\n=======x", "] n", "|a\n=======x"),
     ("one\ntwo\nthree", "G g g", "|one\ntwo\nthree"),
     ("one\ntwo\nthree", "2 G", "one\n|two\nthree"),
     ("one\ntwo\n\nthree", "}", "one\ntwo\n|\nthree"),

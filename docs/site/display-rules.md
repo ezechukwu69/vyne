@@ -182,7 +182,7 @@ bottom.
 |---|---|---|
 | `C-x w u` | `C-w u` | Make a panel or window a floating popup, or float a popup at an edge |
 | `C-x w d` | `C-w D` | Dock the popup that is up |
-| `C-x w H` `J` `K` `L` | `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge |
+| `C-x w H` `J` `K` `L` | `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge; with no popup up, move the window you are in there, beside the whole of the others |
 
 A window popped out keeps what it shows and your place in it. Docking puts it back: a
 panel at its edge, a window where it was among the others, with the room it had. If

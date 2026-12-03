@@ -264,7 +264,11 @@ impl Editor {
             return Ok(());
         };
         let (Some(_), Some(mut popup)) = (state.popup(), state.popups.latest()) else {
-            return Err("No popup is up");
+            // With no popup up, the window with the focus goes to that edge.
+            return match place {
+                PopupPlace::Edge(edge) => self.move_window(session, edge),
+                PopupPlace::Float => Err("No popup is up"),
+            };
         };
         if place == PopupPlace::Float && !state.floats {
             return Err("This client draws no floating popup");

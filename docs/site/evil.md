@@ -57,6 +57,7 @@ A number before a motion repeats it: `3w`, `10j`.
 | `(` `)` `{` `}` | The sentence or paragraph before or after |
 | `[[` `]]` `[]` `][` | A line that starts with `{` or `}` |
 | `[(` `[{` `])` `]}` | The bracket that holds the cursor |
+| `[n` `]n` | The marker line of a merge conflict before or after (`<<<<<<<`, `=======`, `>>>>>>>`, or the line of seven bars before the base); with none, the cursor stays |
 | `%` | The bracket that matches the next one on the line; with a number, that percentage of the buffer |
 | `f` `t` `F` `T` | A character on the line, or just short of it; `;` and `,` again |
 | `/` `?` | Search for a regular expression, onward or back; `n` and `N` again |
@@ -296,7 +297,7 @@ last command line again. Macros are kept apart from the text registers. Recordin
 | `C-w + - < >` | Change its size |
 | `C-w _` `C-w \|` `C-w =` | As tall, or as wide, as it can be; every window back to the size it was made with |
 | `C-w u` `C-w D` | [Pop a window out](display-rules.md#popping-out-and-docking) as a floating popup, and dock the popup back |
-| `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge. Vim's move the window you are in, which these do not: with no popup up they say so |
+| `C-w H` `J` `K` `L` | Move the popup to the left, bottom, top or right edge; with no popup up, move the window you are in there, taking that whole side, as Vim's do |
 | `ZZ` `ZQ` | Close the window, saving or not |
 | `C-^` | The buffer shown before |
 | `gt` `gT` | The next and previous tabs |
@@ -387,8 +388,7 @@ listing's names (`C-x C-q`) gives normal state.
 
 ## What is not there, or differs
 
-- Spelling (`]s`, `z=` and the rest), location lists, the tag list, and `[n` `]n` in
-  visual state.
+- Spelling (`]s`, `z=` and the rest), location lists and the tag list.
 - `C-k` and `C-l` do nothing outside insert state.
 - `C-x` and `C-c` are Vyne's, so no number is taken one down, and `C-c` does not leave
   insert state. `C-h` outside insert state is help.

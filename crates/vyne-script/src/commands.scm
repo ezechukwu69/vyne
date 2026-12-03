@@ -576,7 +576,7 @@
 (bind-key "C-x w d" "dock-popup")
 
 (define (%popup-to name place where key)
-  (define-command name "windows" (string-append "Have the popup come up " where ".")
+  (define-command name "windows" (string-append "Have the popup come up " where ", or with no popup up, move this window there, beside the whole of the others.")
     (string-append "C-x 2 C-x w u " key)
     (lambda (cx) (move-popup! cx place)))
   (bind-key key name))

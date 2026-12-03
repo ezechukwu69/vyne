@@ -2216,6 +2216,27 @@
 (%evil-jump-motion "evil-previous-section-end" "Move back to a line that starts with }." "[ ]"
                    (%evil-section "(?m)^\\}" #f))
 
+;; The marker lines of a merge conflict, as Git writes them; with none that way the
+;; cursor stays.
+(define %evil-conflict-marker "(?m)^(<{7}|={7}|>{7}|\\|{7})( |$)")
+
+(define (%evil-conflict forward)
+  (lambda (cx point count given)
+    (define buffer (%evil-buffer cx))
+    (define (step at)
+      (define found
+        (if forward
+            (search-regexp cx buffer %evil-conflict-marker (next-grapheme cx (%evil-eol cx at)))
+            (search-regexp-backward cx buffer %evil-conflict-marker (%evil-bol cx at))))
+      (if found (car found) at))
+    (list (%evil-times count step point) 'exclusive)))
+
+(%evil-jump-motion "evil-next-conflict" "Move to the next marker line of a merge conflict."
+                   "] n" (%evil-conflict #t))
+(%evil-jump-motion "evil-previous-conflict"
+                   "Move back to the marker line of a merge conflict before the cursor."
+                   "[ n" (%evil-conflict #f))
+
 ;; The bracket that opens or closes what holds the cursor, and so many further out.
 (define (%evil-unmatched open close back)
   (lambda (cx point count given)
@@ -4202,6 +4223,7 @@
        (list "{" "evil-backward-paragraph") (list "}" "evil-forward-paragraph")
        (list "(" "evil-backward-sentence") (list ")" "evil-forward-sentence")
        (list "] ]" "evil-next-section") (list "[ [" "evil-previous-section")
+       (list "] n" "evil-next-conflict") (list "[ n" "evil-previous-conflict")
        (list "] [" "evil-next-section-end") (list "[ ]" "evil-previous-section-end")
        (list "[ (" "evil-open-paren") (list "[ {" "evil-open-brace")
        (list "] )" "evil-close-paren") (list "] }" "evil-close-brace")

@@ -1142,6 +1142,44 @@ fn a_panel_pops_out_and_docks_back_as_it_was() {
 }
 
 #[test]
+fn with_no_popup_up_a_window_moves_to_an_edge_of_the_others() {
+    let mut s = server(41);
+    // Two side by side, and one below the second: the focus is on the third.
+    s.run("C-x 3 C-x o C-x 2 C-x o");
+    let third = s.editor.session(A).unwrap().window().id;
+    // To the bottom, under the whole of the others.
+    s.run("C-x w J");
+    let state = s.editor.session(A).unwrap();
+    let Layout::Split {
+        divide: Divide::Below,
+        second,
+        ..
+    } = state.layout()
+    else {
+        panic!("{:?}", state.layout())
+    };
+    assert_eq!(*second, Layout::Window(third));
+    // Then to the left, beside the whole of them.
+    s.run("C-x w H");
+    let state = s.editor.session(A).unwrap();
+    let Layout::Split {
+        divide: Divide::Right,
+        first,
+        ..
+    } = state.layout()
+    else {
+        panic!("{:?}", state.layout())
+    };
+    assert_eq!(*first, Layout::Window(third));
+    assert_eq!(state.window().id, third);
+    // The only window has nowhere to go, and says nothing.
+    s.run("C-x 1");
+    s.heard();
+    s.run("C-x w L");
+    assert!(s.heard().is_empty());
+}
+
+#[test]
 fn a_window_pops_out_and_docks_back_among_the_others() {
     let mut s = server(41);
     // One above two side by side, the keyboard in each in turn.

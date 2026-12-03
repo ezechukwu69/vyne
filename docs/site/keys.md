@@ -401,10 +401,10 @@ list that `C-x r l` shows.
 | `minimize-window-vertically` |  | Make this window as short as it can be. |
 | `next-popup` | `C-x w n` | Bring up the next of the buffers that have been popups. |
 | `other-window` | `C-w C-w`, `C-w w`, `C-x o`, `SPC w w` | Move the keyboard to the next window, or as many windows on as the argument says. |
-| `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom. |
-| `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge. |
-| `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge. |
-| `popup-to-top` | `C-w K`, `C-x w K` | Have the popup come up at the top. |
+| `popup-to-bottom` | `C-w J`, `C-x w J` | Have the popup come up at the bottom, or with no popup up, move this window there, beside the whole of the others. |
+| `popup-to-left` | `C-w H`, `C-x w H` | Have the popup come up at the left edge, or with no popup up, move this window there, beside the whole of the others. |
+| `popup-to-right` | `C-w L`, `C-x w L` | Have the popup come up at the right edge, or with no popup up, move this window there, beside the whole of the others. |
+| `popup-to-top` | `C-w K`, `C-x w K` | Have the popup come up at the top, or with no popup up, move this window there, beside the whole of the others. |
 | `popup-window` | `C-w u`, `C-x w u` | Make this window a floating popup, or float the popup it is. A panel or window leaves its place until it is docked. |
 | `quit-window` | `C-x 4 q`, `q` | Put away what this window shows: close a window made for it, or show what it showed before. |
 | `set-window-width` |  | Give this window a width in columns of text: as the argument says, or ask for it. |
@@ -847,6 +847,7 @@ names. `evil-mode` turns it on and off.
 | `evil-mode` |  | Turn Vim's way of editing on everywhere, or off again for Emacs's keys. |
 | `evil-motion-mode` |  | Vim's motions in a buffer that has keys of its own, such as a directory listing. |
 | `evil-newer-change` | `g ,` | Go on again after g; went back. |
+| `evil-next-conflict` | `] n` | Move to the next marker line of a merge conflict. |
 | `evil-next-file` | `] a` | Open the next file of the argument list. |
 | `evil-next-line` | `<down>`, `C-j`, `C-n`, `j` | Move down, keeping to the column. |
 | `evil-next-line-start` | `+`, `RET` | Move to the first character of the next line that is not blank. |
@@ -872,6 +873,7 @@ names. `evil-mode` turns it on and off.
 | `evil-paste-before` | `P` | Put in what was last deleted or copied, before the cursor. |
 | `evil-paste-before-past` | `g P` | Put in what was last deleted or copied before the cursor, which goes after it. |
 | `evil-play-macro` | `@` | Type again the keys recorded in the register named next; @ plays the last one again. |
+| `evil-previous-conflict` | `[ n` | Move back to the marker line of a merge conflict before the cursor. |
 | `evil-previous-file` | `[ a` | Open the file before in the argument list. |
 | `evil-previous-line` | `<up>`, `C-p`, `k` | Move up, keeping to the column. |
 | `evil-previous-line-start` | `-` | Move to the first character of the line before that is not blank. |
