@@ -2951,6 +2951,34 @@ screen before building it.
 Suggested order: Git status, diff, stage and commit; then the rest of Git and the
 merge editor; then JJ.
 
+Build order ([the plan](docs/m9-git-plan.md), agreed by the owner on 2026-12-03 with its
+five decisions: status, log and diff are text buffers, M20 for the graph, toolbar and
+tables; commands that change things run real Git, asking once per repository before its
+hooks run; Magit's keys, motion state under Evil; colocated repositories open as JJ, read
+with `--ignore-working-copy`, and get M27's change marks; the design's M9 screens are
+wanted before G4). A bundled package, `vc`; one commit each:
+
+- [x] G1 Status, read only: `vcs.rs` parses porcelain v2 status and unified diffs;
+      `vc-status` (`C-x g`) with foldable sections, hunks inline, visit, refresh (done
+      2026-12-03: [the status buffer](docs/site/vc.md), `vc-root`, `vc-git-status`,
+      `vc-git-file-hunks`; checked by parser tests and a test against a real repository,
+      not seen in a window. Not yet: Git is run in the command, within M27's time and size
+      limits, not on a task; hunks are coloured by sign only, without `diff.rs`'s syntax
+      and word colours (G5); a staged rename's hunks show as a new file; untracked and
+      unmerged files do not expand; a JJ repository without Git says so and stops (J1))
+- [ ] G2 Stage and unstage by file and hunk; discard, after asking
+- [ ] G3 Stage and unstage by line
+- [ ] G4 Commit, with its transient menu and message buffer
+- [ ] G5 Diff views: unstaged, staged, commit, range, a file's history
+- [ ] G6 Log, with the commit graph
+- [ ] G7 Branches, checkout, worktrees
+- [ ] G8 Fetch, pull, push, rebase, merge, stash
+- [ ] G9 Merge editor for text conflicts
+- [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
+- [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
+- [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
+- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor
+
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs
 load without blocking input.

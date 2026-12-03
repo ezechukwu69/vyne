@@ -22,6 +22,7 @@ mod syntax;
 mod tasks;
 mod terminals;
 mod ui;
+mod vcs;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};
 pub use documentation::{Documentation, reference, returns};

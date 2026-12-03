@@ -71,3 +71,45 @@ Example:
 ```scheme
 (start-task! cx "git" "say" (lambda () (git-statuses "/")))
 ```
+
+## `vc-git-file-hunks`
+
+```scheme
+(vc-git-file-hunks root path staged)
+```
+
+Return the changes of one file of the Git repository at a full path, as a list of lists of strings, one for each hunk: its @@ line, the line its old text starts at and how many lines that is, the same for its new text, and then its lines, each led by a space, + or - (or a backslash for a note that a line ends the file without a break). The path is as the repository names it. Changes not yet staged if staged is #f, and those staged if it is #t. The list is empty for a file with no text changes, a binary file or one Git does not know. It fails with the reason if Git fails or takes too long. It runs Git: call it in a task (see start-task!) if the file is large.
+
+Example:
+
+```scheme
+(vc-git-file-hunks "/work/vyne" "README.md" #f)
+```
+
+## `vc-git-status`
+
+```scheme
+(vc-git-status root)
+```
+
+Return the status of the Git repository at a full path as a list of lists of strings. The first holds the branch ("" if the head is detached), the commit, the upstream ("" if none), and how many commits the branch is ahead of it and behind it. Each of the others is a path: its kind ("ordinary", "renamed", "copied", "unmerged" or "untracked"), its state in the index and in the working tree as one letter each ("." for none, "?" for an untracked file), its name, and the name it had before if it was renamed or copied, else "". It fails with the reason if Git fails or takes too long. Nothing a repository's configuration names is run. It runs Git: call it in a task (see start-task!) if the repository is large.
+
+Example:
+
+```scheme
+(vc-git-status "/work/vyne")
+```
+
+## `vc-root`
+
+```scheme
+(vc-root path)
+```
+
+Return the root of the repository that holds the directory or file at a full path, and its kind, as a list of two strings: "git", or "jj" if the root has a .jj directory, even if it has a .git too. Return #f outside a repository.
+
+Example:
+
+```scheme
+(vc-root "/work/vyne")
+```

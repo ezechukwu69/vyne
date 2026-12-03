@@ -1,0 +1,4 @@
+name vc
+api 1
+load vc.scm
+description Git and Jujutsu in a buffer: the status of a repository, read at a glance.

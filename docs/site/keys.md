@@ -368,6 +368,20 @@ list that `C-x r l` shows.
 | `project-shell` | `C-x p s` | Start a terminal in the root of the current project. |
 | `project-vc-dir` | `C-x p v` | Show the version control status of the current project, once Vyne has it. |
 
+## Version control
+
+[Version control](vc.md) shows a repository's changes.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `vc-next` | `n` | Move to the next section, file or hunk. |
+| `vc-previous` | `p` | Move to the previous section, file or hunk. |
+| `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
+| `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
+| `vc-status-mode` |  | Read what has changed in a repository, and open its files. |
+| `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
+| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
+
 ## Buffers
 
 | Command | Keys | What it does |

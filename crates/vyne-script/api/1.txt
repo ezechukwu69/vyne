@@ -68,6 +68,7 @@ command bookmark-rename
 command bookmark-set
 command browse-url
 command browse-url-open
+command browser-link
 command browser-navigated
 command c++-mode
 command c-mode
@@ -501,6 +502,7 @@ command next-line
 command next-popup
 command next-syntax-capture
 command open-link
+command open-link-clicked
 command open-link-run
 command other-window
 command package-continue
@@ -584,6 +586,11 @@ command regex-mode
 command rename-symbol
 command revert-buffer
 command revert-change
+command rex-session-chosen
+command rex-session-run
+command rex-session-shown
+command rex-sessions
+command rex-sessions-listed
 command run-code-lens
 command rust-mode
 command save-buffer
@@ -654,6 +661,7 @@ command terminal
 command terminal-open-link
 command terminal-port-embedded
 command terminal-port-external
+command terminal-yank
 command text-mode
 command text-scale-decrease
 command text-scale-increase
@@ -680,6 +688,13 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-next
+command vc-previous
+command vc-refresh
+command vc-status
+command vc-status-mode
+command vc-toggle-fold
+command vc-visit
 command view-echo-area-messages
 command view-language-server-log
 command vue-mode
@@ -1215,6 +1230,9 @@ function (undecorate! cx buffer . key)
 function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
+function (vc-git-file-hunks root path staged)
+function (vc-git-status root)
+function (vc-root path)
 function (vyne-api-version)
 function (vyne-source file)
 function (watch-directories! cx name paths)
@@ -1305,6 +1323,7 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major
 mode yaml-mode major

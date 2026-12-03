@@ -71,6 +71,14 @@ fn ask(
     run_while(question, most, PATIENCE, wanted).ok()
 }
 
+/// What a question of the hardened Git prints, or why there is none: it keeps the time
+/// and size limits, and is ended once the task asking is dropped.
+pub(crate) fn query(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, String> {
+    let mut question = git(directory);
+    question.args(arguments);
+    run_while(question, LISTED, PATIENCE, &crate::tasks::wanted)
+}
+
 /// What a command prints, or why there is none: it fails, takes too long, cannot be
 /// run or prints more than `most` bytes.
 pub(crate) fn run(command: Command, most: usize, patience: Duration) -> Result<Vec<u8>, String> {

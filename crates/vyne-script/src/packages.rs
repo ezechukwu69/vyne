@@ -40,7 +40,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The packages compiled into Vyne: name, manifest, and the file it loads with its
 /// code. Each is loaded unless the lockfile turns it off or gives it an address.
-pub(crate) const BUNDLED: [(&str, &str, &str, &str); 3] = [
+pub(crate) const BUNDLED: [(&str, &str, &str, &str); 4] = [
     (
         "evil",
         include_str!("../packages/evil/vyne-package"),
@@ -52,6 +52,12 @@ pub(crate) const BUNDLED: [(&str, &str, &str, &str); 3] = [
         include_str!("../packages/search/vyne-package"),
         "search.scm",
         include_str!("../packages/search/search.scm"),
+    ),
+    (
+        "vc",
+        include_str!("../packages/vc/vyne-package"),
+        "vc.scm",
+        include_str!("../packages/vc/vc.scm"),
     ),
     (
         "browse-url",
