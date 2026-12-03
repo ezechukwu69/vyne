@@ -1986,6 +1986,26 @@ fn a_files_editorconfig_says_how_tab_indents_it() {
 }
 
 #[test]
+fn a_files_editorconfig_says_what_saving_tidies() {
+    let d = Directory::new();
+    d.file(
+        ".editorconfig",
+        "root = true\n[*.txt]\ninsert_final_newline = true\ntrim_trailing_whitespace = true\n",
+    );
+    let path = d.file("a.txt", "one  \ntwo\t\nthree \t");
+    // A file it does not name is left as it is.
+    let other = d.file("b.md", "four  ");
+    let (server, _started) = faked("");
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    a.run("M-> x C-x C-s");
+    a.until(|_| std::fs::read_to_string(&path).unwrap() == "one\ntwo\nthree \tx\n");
+    a.show(&other);
+    a.run("M-> y C-x C-s");
+    a.until(|_| std::fs::read_to_string(&other).unwrap() == "four  y");
+}
+
+#[test]
 fn a_server_may_change_a_file_before_it_is_written_but_not_hold_it_up() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

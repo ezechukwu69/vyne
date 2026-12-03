@@ -24,11 +24,13 @@ pub fn editorconfig_root(text: &str) -> bool {
     preamble.any(|line| property(line) == Some(("root".to_owned(), "true".to_owned())))
 }
 
-/// The settings `.editorconfig` files give the file at `path`: `indent-unit` and
-/// `tab-width`. Each file comes with the directory it is in, the nearest first.
-// shortcut: only indentation is taken: line endings, the charset, the final newline
-// and trailing spaces are not. Without `indent_style` the step is left as it is, so
-// that a size for every file does not turn tabs into spaces.
+/// The settings `.editorconfig` files give the file at `path`: `indent-unit`,
+/// `tab-width`, `insert-final-newline` and `trim-trailing-whitespace`. Each file comes
+/// with the directory it is in, the nearest first.
+// shortcut: line endings and the charset are not taken, as Vyne keeps a file's own
+// and writes UTF-8; take them when a file's format can be chosen. Without
+// `indent_style` the step is left as it is, so that a size for every file does not
+// turn tabs into spaces.
 pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Setting)> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
     // The nearest has the last word.
@@ -63,7 +65,18 @@ pub fn editorconfig(files: &[(PathBuf, String)], path: &Path) -> Vec<(String, Se
     let unit = unit.map(|unit| ("indent-unit".to_owned(), Setting::Text(unit)));
     let tab = tab.and_then(|tab| i64::try_from(tab).ok());
     let tab = tab.map(|tab| (TAB_WIDTH_SETTING.to_owned(), Setting::Integer(tab)));
-    unit.into_iter().chain(tab).collect()
+    // Saving reads these, through the hook in commands.scm.
+    let switches = ["insert_final_newline", "trim_trailing_whitespace"]
+        .into_iter()
+        .filter_map(|name| {
+            let on = match found.get(name).map(String::as_str) {
+                Some("true") => true,
+                Some("false") => false,
+                _ => return None,
+            };
+            Some((name.replace('_', "-"), Setting::Bool(on)))
+        });
+    unit.into_iter().chain(tab).chain(switches).collect()
 }
 
 /// A line's name and value, both in small letters.
@@ -229,6 +242,17 @@ mod tests {
         assert_eq!(given("/p/web/a.js"), [text("  "), wide(2)]);
         assert_eq!(given("/p/web/a.c"), [text("\t"), wide(8)]);
         assert!(editorconfig_root(far) && !editorconfig_root(near));
+        let on = [(
+            PathBuf::from("/p"),
+            "[*]\ninsert_final_newline = true\ntrim_trailing_whitespace = FALSE\n".to_owned(),
+        )];
+        assert_eq!(
+            editorconfig(&on, Path::new("/p/a.txt")),
+            [
+                ("insert-final-newline".to_owned(), Setting::Bool(true)),
+                ("trim-trailing-whitespace".to_owned(), Setting::Bool(false)),
+            ]
+        );
         let sized = [(PathBuf::from("/p"), "[*]\nindent_size = 4\n".to_owned())];
         assert_eq!(editorconfig(&sized, Path::new("/p/a.go")), [wide(4)]);
     }

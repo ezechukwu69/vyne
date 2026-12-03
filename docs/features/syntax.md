@@ -139,7 +139,9 @@ what a client lays tabs out by. Markdown, inline diagnostics and `columns` count
 
 As a file is read, the server reads the `.editorconfig` files above it
 (`project_indentation` in `vyne-server/src/server.rs`), and
-`vyne-core/src/editorconfig.rs` makes of them the `indent-unit` and `tab-width` of
+`vyne-core/src/editorconfig.rs` makes of them the `indent-unit`, `tab-width`, `insert-final-newline` and
+`trim-trailing-whitespace` of
 `Loaded::settings`. The buffer keeps them (`OpenBuffer::file_settings`), and
 `Locals::of` ranks them above rules for modes and patterns, below those for a directory
-or the buffer. A file that is written under another name keeps what it had.
+or the buffer. A file that is written under another name keeps what it had. The last two
+are read on saving by the `save-tidying` hook of `before-save-hook` in `commands.scm`.

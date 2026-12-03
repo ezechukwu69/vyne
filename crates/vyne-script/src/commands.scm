@@ -1797,6 +1797,25 @@
 (%language-mode "toml-mode" "TOML" "" "# %s" (list "*.toml"))
 (%language-mode "vue-mode" "Vue" "" "<!-- %s -->" (list "*.vue"))
 
+;; What saving does to the text, as .editorconfig files may ask: they set these in the
+;; buffers of their files, and set-setting-for! can too.
+(define-setting 'insert-final-newline #f)
+(define-setting 'trim-trailing-whitespace #f)
+
+(add-hook! "before-save-hook" "save-tidying"
+  (lambda (cx)
+    (define size (buffer-size cx))
+    (define text (buffer-substring cx 0 size))
+    ;; At the end first, so that the lines trimmed after keep their places.
+    (when (and (equal? (buffer-setting cx 'insert-final-newline) #t) (> size 0)
+               (not (ends-with? text "\n")))
+      (replace! cx size size "\n"))
+    (when (equal? (buffer-setting cx 'trim-trailing-whitespace) #t)
+      (for-each (lambda (found)
+                  (define end (line-end cx (string->number (car found))))
+                  (replace! cx (- end (string-length (caddr found))) end ""))
+                (reverse (regexp-lines (list "^(.*?)([ \t]+)$") text))))))
+
 ;; Where one step of indentation is not four spaces.
 (for-each
   (lambda (mode) (set-setting-for! (list 'mode mode) 'indent-unit "  "))

@@ -2913,8 +2913,9 @@ tools configured by a project can execute that project's code.
 - [ ] One diagnostics list for LSP and linters, showing each source, with
       navigation and quick fixes where the tool offers them
 - [ ] Respect project configuration files, including EditorConfig (started 2026-11-30:
-      how a file is indented is read from its .editorconfig files; not line endings,
-      charset, the final newline or trailing spaces, nor other tools' files)
+      how a file is indented is read from its .editorconfig files; since 2026-12-03 the
+      final newline and trailing spaces too, on saving; not line endings or the charset,
+      nor other tools' files)
 - [ ] Ask before running tools from a project the user has not trusted
 
 **Done when:** Rust and at least two other languages lint and format from default

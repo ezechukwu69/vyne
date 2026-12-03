@@ -1366,6 +1366,7 @@ setting indent-unit string
 setting inlay-hints boolean
 setting inline-diagnostics boolean
 setting inline-diagnostics-lines string
+setting insert-final-newline boolean
 setting interface-font-family string
 setting interface-font-size integer
 setting keep-server-running boolean
@@ -1404,6 +1405,7 @@ setting text-scale integer
 setting theme-dark string
 setting theme-light string
 setting title-bar boolean
+setting trim-trailing-whitespace boolean
 setting which-key boolean
 setting which-key-delay integer
 setting window-blur boolean
