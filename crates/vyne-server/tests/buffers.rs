@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::*;
-use vyne_server::{Options, Recovery, Server};
+use vyne_server::{Options, Recovery};
 
 /// Waits until the directory holds this many copies.
 #[track_caller]
@@ -29,7 +29,7 @@ fn files_are_saved_and_buffers_killed_with_their_recovery_copies() {
     let d = Directory::new();
     let (one, two) = (d.file("one", "1"), d.file("two", "2"));
     let kept = d.0.join("recovery");
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         recovery: Some(Recovery {
             directory: kept.clone(),
             every: Duration::from_millis(20),

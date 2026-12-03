@@ -45,7 +45,7 @@ fn a_path_an_init_file_requires_is_looked_for_beside_it() {
         init: Some(init.into()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.run("C-c s");
     a.hear("beside");
@@ -110,7 +110,7 @@ fn kept(d: &Directory, store: &str) -> Packages {
 }
 
 fn with(packages: Packages) -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         packages: Some(packages),
         ..Options::default()
     })
@@ -266,7 +266,7 @@ fn a_broken_package_keeps_to_itself_and_is_turned_off_in_safe_start() {
     };
     // Safe start leaves the init file unread too.
     let init = d.file("init.scm", "(error \"init ran\")");
-    let c = Server::start(Options {
+    let c = common::isolated(Options {
         init: Some(init.into()),
         packages: Some(safe),
         ..Options::default()
@@ -304,7 +304,7 @@ fn the_lockfile_and_safe_start_leave_out_evil() {
     );
     let said = |lock: &str| {
         d.file("packages.lock", lock);
-        let server = Server::start(Options {
+        let server = common::isolated(Options {
             init: Some(init.clone().into()),
             packages: Some(kept(&d, "store")),
             ..Options::default()
@@ -358,7 +358,7 @@ fn what_changes_packages_takes_effect_at_once() {
            (lambda (cx) (message! cx \"asked\") (run-hooks! cx 'asked-hook)))
          (bind-key \"C-c 9\" 'ask)",
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         packages: Some(kept(&d, "store")),
         ..Options::default()
@@ -448,7 +448,7 @@ fn a_package_of_themes_adds_them() {
            (lambda (cx) (message! cx (string-join (theme-names) \" \"))))
          (bind-key \"C-c t\" 'say-themes)",
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         packages: Some(kept(&d, "store")),
         ..Options::default()
@@ -482,7 +482,7 @@ fn evil_is_turned_on_and_off_while_vyne_runs() {
     let d = Directory::new();
     d.file("packages.lock", "evil off - - -\n");
     let init = d.file("init.scm", "(set-setting! 'evil #t)");
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         packages: Some(kept(&d, "store")),
         ..Options::default()

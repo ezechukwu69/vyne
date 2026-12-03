@@ -244,7 +244,7 @@ fn a_file_s_syntax_is_parsed_beside_typing_and_sent_as_faces() {
         spawn: Arc::new(Silent),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.show(&path);
     let faces = |client: &TestClient| -> Vec<(u64, u64, String)> {

@@ -104,7 +104,8 @@ use completion::SNIPPET_KEYS;
 pub use completion::{COMPLETION_KEYS, Completions};
 pub(crate) use completion::{Chosen, CompletionOp, Snippet};
 pub use display::{
-    BufferMatch, Placement, Rule, RuleChange, Rules, SEMANTIC_SETTING, Size, syntax_faces, token_face,
+    BufferMatch, Placement, Rule, RuleChange, Rules, SEMANTIC_SETTING, Size, syntax_faces,
+    token_face,
 };
 use display::{Showing, Spot};
 pub use popups::PopupPlace;

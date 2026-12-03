@@ -14,7 +14,7 @@ fn start(directory: &str) -> Server {
            (lambda (cx) (search-open! cx \"{directory}\" \"needle\")))
          (bind-key \"C-c 7\" \"open-results\")"
     );
-    Server::start(Options {
+    common::isolated(Options {
         scheme: Some(scheme),
         ..Options::default()
     })

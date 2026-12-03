@@ -11,8 +11,9 @@ For users, see [the start screen](../site/start-screen.md).
   `project:ROOT`, `board:ROOT`. A click or RET sends the same event, so each action has a
   mouse target. The keys are the commands `board-open` (`C-c v`, global),
   `start-project-N` (`N`) and `start-board-N` (`b N`), for `N` from 1 to 9, in `start-mode`.
-- **Projects** come from `known-projects` (projects.scm), the first nine. The project id
-  given to the board is the project's root path, as `vyne board --project ROOT` takes it.
+- **Projects** come from `known-projects` (projects.scm), the first nine whose directory is
+  still there. The project id given to the board is the project's root path, as `vyne board
+  --project ROOT` takes it. A row's path is cut at the left, after `…`, to fit the card.
 - **Rust:** `board-open!` (`Context::open_board`) pushes `Action::OpenBoard`, which the
   editor turns into `Effect::OpenBoard`; the server passes `ServerMessage::OpenWindow
   { kind: WindowKind::Board { project } }` to the window process connected longest

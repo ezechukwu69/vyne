@@ -122,7 +122,7 @@ fn faked(more: &str) -> (Server, Receiver<Fake>) {
     let (processes, started) = mpsc::channel();
     let scheme = "(define-language-server! \"rust-analyzer\" (list \"fake\")
                     (list (list \"rust-mode\" \"rust\")) (list \"Cargo.toml\"))";
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         spawn: Arc::new(Faked(Mutex::new(processes))),
         scheme: Some(format!("{scheme}\n{more}")),
         ..Options::default()
@@ -489,7 +489,7 @@ fn the_servers_installed_here_work_as_declared() {
         d.file(marker, marks);
         std::fs::create_dir_all(d.0.join("src")).unwrap();
         let path = d.file(name, source);
-        let server = Server::start(Options::default()).unwrap();
+        let server = common::isolated(Options::default()).unwrap();
         let mut a = TestClient::new(&server);
         a.open(&path);
         a.until(|client| client.view.is_some() && !marked(client).is_empty());

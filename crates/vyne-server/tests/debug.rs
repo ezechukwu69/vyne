@@ -204,7 +204,7 @@ pub fn listening() -> u16 {
 }
 
 pub fn server(scheme: String) -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         spawn: Arc::new(Fake),
         scheme: Some(scheme),
         ..Options::default()

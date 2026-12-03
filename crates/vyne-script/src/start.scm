@@ -21,7 +21,8 @@
 (set-setting-for! (list 'mode 'start-mode) 'line-numbers 'off)
 
 (define (%start-recent)
-  (define all (known-projects))
+  ;; A project whose directory is gone, such as a test's, has nothing to open.
+  (define all (filter %file-there? (known-projects)))
   (if (> (length all) %start-shown) (take all %start-shown) all))
 
 ;; How wide the cards of the start screen are, in columns.
@@ -41,12 +42,23 @@
        (ui-button (%start-pad label) 'key key 'on-activate "start-activate")
        (text keys 'face 'ui-muted)))
 
+;; The end of a path, cut at the left to at most `most` characters, so the row fits.
+(define (%start-fit path most)
+  (define size (string-length path))
+  (if (<= size most) path (string-append "…" (substring path (- size (- most 1)) size))))
+
+;; A row's columns beside its path: the number, the name and its arrow, the Board
+;; button and the gaps, out of the card's width less its border and padding.
+(define (%start-path-room name)
+  (max 8 (- %start-width 4 1 (+ (string-length name) 2) 7 6)))
+
 (define (%start-project-row number root)
+  (define name (project-name root))
   (row (list 'gap 2)
        (text (number->string number) 'face 'ui-muted)
-       (ui-link (project-name root) root 'key (string-append "project:" root)
+       (ui-link name root 'key (string-append "project:" root)
                 'on-activate "start-activate")
-       (text root 'face 'ui-muted)
+       (text (%start-fit root (%start-path-room name)) 'face 'ui-muted)
        (ui-button "Board" 'key (string-append "board:" root) 'on-activate "start-activate")))
 
 (define (%start-rows projects)

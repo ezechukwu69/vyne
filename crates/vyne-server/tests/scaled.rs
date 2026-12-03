@@ -20,7 +20,7 @@ fn file() -> String {
 }
 
 fn server() -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         scheme: Some(
             "(define-face 'big 'scale \"2.0\")
              (font-lock! \"headings\" (list \"any\") \"^# .*$\" 'big)"
@@ -97,7 +97,7 @@ fn a_scaled_face_of_syntax_keeps_the_cursor_in_sight_as_one_of_font_lock_does() 
     let path = d.path("h.md");
     fs::write(&path, file()).unwrap();
     // Markdown's headings are the grammar's, not a rule of font lock.
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some("(define-face 'syntax.title.markup.h1 'scale \"2.0\")".to_owned()),
         ..Options::default()
     })

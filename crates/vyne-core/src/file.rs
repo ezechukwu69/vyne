@@ -120,10 +120,22 @@ pub fn age_text(since: Duration) -> String {
     format!("{count} {unit}{s} ago")
 }
 
-/// Where Vyne keeps what is its own to keep: `VYNE_STATE_DIR`, else `vyne` under
-/// `XDG_STATE_HOME`, else under the home directory. `None` without any.
+/// Where Vyne keeps what is its own to keep: the directory given to
+/// [`keep_state_in`], else `VYNE_STATE_DIR`, else `vyne` under `XDG_STATE_HOME`, else
+/// under the home directory. `None` without any.
 pub fn state_directory() -> Option<PathBuf> {
+    if let Some(kept) = KEPT_STATE.get() {
+        return Some(kept.clone());
+    }
     own_directory("VYNE_STATE_DIR", "XDG_STATE_HOME", ".local/state/vyne")
+}
+
+static KEPT_STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keeps this process's state in `directory` from now on, whatever the environment says:
+/// for tests, which must not write to the user's own. The first directory given stays.
+pub fn keep_state_in(directory: PathBuf) {
+    let _ = KEPT_STATE.set(directory);
 }
 
 /// Where Vyne keeps what it fetches for the user, such as packages: `VYNE_DATA_DIR`,

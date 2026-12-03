@@ -63,7 +63,6 @@ pub use editor::{
     Answered, CopyStep, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING,
     SIGNALS, TERMINAL_ESCAPE, TERMINAL_SIZE, TerminalJob,
 };
-pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};
 pub use editor::{Breakpoint, DebugAction, DebugHeard, DebugJob, DebugSession, DebugView, Reach};
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
@@ -77,11 +76,12 @@ pub use editor::{
     FIRST_WORKSPACE, Pane, SAVE_WORKSPACES_SETTING, Shown, StoredWorkspace, WORKSPACES, Windows,
     Workspace, WorkspaceAction, WorkspaceId, WorkspaceState,
 };
+pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};
 pub use editor::{TAB_LINE_SETTING, TAB_ROWS, Tab, TabAction, tab_labels};
 pub use editorconfig::{editorconfig, editorconfig_root};
 pub use file::{
     DirEntry, Expect, FileStamp, Found, Loaded, LoadedFile, WriteError, age_text, data_directory,
-    size_text, state_directory,
+    keep_state_in, size_text, state_directory,
 };
 pub use fontlock::{LOCKS, Lock, LockChange, Locks, regexp_lines};
 pub use format::{DecodeError, FileFormat, LineEnding, decode, encode};

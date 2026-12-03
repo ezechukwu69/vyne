@@ -131,7 +131,9 @@ impl Event {
             "comment" => Ok(Event::Comment),
             "approve" => Ok(Event::Approve),
             "request-changes" => Ok(Event::RequestChanges),
-            other => Err(format!("{other:?} is not a way to submit a review: comment, approve or request-changes")),
+            other => Err(format!(
+                "{other:?} is not a way to submit a review: comment, approve or request-changes"
+            )),
         }
     }
 }
@@ -246,7 +248,9 @@ pub(crate) fn name_ok(text: &str) -> bool {
     !text.is_empty()
         && text != "."
         && text != ".."
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// The host, owner and name in a remote's URL: `https://host/o/r(.git)`,
@@ -262,7 +266,11 @@ pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
     {
         let (authority, path) = rest.split_once('/')?;
         let host = authority.rsplit('@').next()?;
-        let host = if url.starts_with("https://") { host } else { host.split(':').next()? };
+        let host = if url.starts_with("https://") {
+            host
+        } else {
+            host.split(':').next()?
+        };
         (host, path)
     } else {
         let (left, path) = url.split_once(':')?;
@@ -273,7 +281,9 @@ pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
     };
     let host = host.to_ascii_lowercase();
     if host.is_empty()
-        || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
         || host.starts_with(['-', '.'])
     {
         return None;
@@ -285,7 +295,11 @@ pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
         return None;
     }
     let (name, owner) = parts.split_last()?;
-    Some(Repo { host, owner: owner.join("/"), name: (*name).to_owned() })
+    Some(Repo {
+        host,
+        owner: owner.join("/"),
+        name: (*name).to_owned(),
+    })
 }
 
 /// What kind of forge a host is: those Vyne knows, then those the `forge-hosts` setting
@@ -302,13 +316,23 @@ fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
         (None, "github.com") => "github".to_owned(),
         (None, "gitlab.com") => "gitlab".to_owned(),
         (None, "codeberg.org") => "forgejo".to_owned(),
-        (None, _) => return Err(format!("no forge for {host}: the forge-hosts setting says what a host is")),
+        (None, _) => {
+            return Err(format!(
+                "no forge for {host}: the forge-hosts setting says what a host is"
+            ));
+        }
     };
     match kind.as_str() {
         "github" => Ok("github"),
-        "gitlab" => Err(format!("{host} is a GitLab, which Vyne cannot review yet (R2)")),
-        "forgejo" | "gitea" => Err(format!("{host} is a Forgejo or Gitea, which Vyne cannot review yet (R3)")),
-        other => Err(format!("forge-hosts says {host} is {other:?}: use github, gitlab, forgejo or gitea")),
+        "gitlab" => Err(format!(
+            "{host} is a GitLab, which Vyne cannot review yet (R2)"
+        )),
+        "forgejo" | "gitea" => Err(format!(
+            "{host} is a Forgejo or Gitea, which Vyne cannot review yet (R3)"
+        )),
+        other => Err(format!(
+            "forge-hosts says {host} is {other:?}: use github, gitlab, forgejo or gitea"
+        )),
     }
 }
 
@@ -334,19 +358,35 @@ fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
     let branch = git_line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
     let config = |key: &str| {
         (!branch.is_empty())
-            .then(|| git_line(root, &["config", "--get", &format!("branch.{branch}.{key}")]))
+            .then(|| {
+                git_line(
+                    root,
+                    &["config", "--get", &format!("branch.{branch}.{key}")],
+                )
+            })
             .flatten()
     };
     let remote = config("remote").filter(|remote| remote != "." && !remote.starts_with('-'));
     let remote = remote.unwrap_or_else(|| "origin".to_owned());
     let url = git_line(root, &["remote", "get-url", "--", &remote])
         .ok_or_else(|| format!("the repository has no remote called {remote}"))?;
-    let repo = parse_remote(&url).ok_or_else(|| format!("the remote {remote} is not a URL of a forge"))?;
+    let repo =
+        parse_remote(&url).ok_or_else(|| format!("the remote {remote} is not a URL of a forge"))?;
     let kind = kind_of(&repo.host, hosts)?;
     let upstream = config("merge")
-        .map(|merge| merge.strip_prefix("refs/heads/").unwrap_or(&merge).to_owned())
+        .map(|merge| {
+            merge
+                .strip_prefix("refs/heads/")
+                .unwrap_or(&merge)
+                .to_owned()
+        })
         .unwrap_or_else(|| branch.clone());
-    Ok(Located { repo, kind, branch, upstream })
+    Ok(Located {
+        repo,
+        kind,
+        branch,
+        upstream,
+    })
 }
 
 /// A token for tests, used only with a base on this machine, so that no test touches
@@ -354,20 +394,26 @@ fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
 static TEST_TOKEN: Mutex<Option<String>> = Mutex::new(None);
 
 fn loopback(base: &str) -> bool {
-    ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().any(|start| {
-        base.strip_prefix(start)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
-    })
+    ["http://127.0.0.1", "http://localhost", "http://[::1]"]
+        .iter()
+        .any(|start| {
+            base.strip_prefix(start)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
+        })
 }
 
 /// The token `gh` holds for a host, if `gh` is there and signed in. It has a few seconds,
 /// no input, and never asks anything.
 fn token_from_gh(host: &str) -> Option<String> {
-    if !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+    {
         return None;
     }
     let mut ask = Command::new("gh");
-    ask.args(["auth", "token", "--hostname", host]).env("GH_PROMPT_DISABLED", "1");
+    ask.args(["auth", "token", "--hostname", host])
+        .env("GH_PROMPT_DISABLED", "1");
     let said = repository::run(ask, 4096, Duration::from_secs(5)).ok()?;
     let token = String::from_utf8(said).ok()?.trim().to_owned();
     (!token.is_empty() && token.chars().all(|c| c.is_ascii_graphic())).then_some(token)
@@ -375,7 +421,10 @@ fn token_from_gh(host: &str) -> Option<String> {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn token_from_keychain(host: &str) -> Option<String> {
-    let token = keyring::Entry::new(SERVICE, host).ok()?.get_password().ok()?;
+    let token = keyring::Entry::new(SERVICE, host)
+        .ok()?
+        .get_password()
+        .ok()?;
     Some(token.trim().to_owned()).filter(|token| !token.is_empty())
 }
 
@@ -388,7 +437,9 @@ fn token_from_keychain(_: &str) -> Option<String> {
 /// host). It never leaves Rust.
 fn token_for(host: &str, testing: bool) -> Result<String, String> {
     if testing {
-        let kept = TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let kept = TEST_TOKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         return kept.clone().ok_or_else(|| "not signed in".to_owned());
     }
     token_from_gh(host).or_else(|| token_from_keychain(host)).ok_or_else(|| {
@@ -404,19 +455,34 @@ fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn For
     let located = locate(root, hosts)?;
     let testing = !base.is_empty();
     if testing && !loopback(base) {
-        return Err("vc-forge-base is for a server on this machine: http://127.0.0.1 or http://localhost".to_owned());
+        return Err(
+            "vc-forge-base is for a server on this machine: http://127.0.0.1 or http://localhost"
+                .to_owned(),
+        );
     }
     let token = token_for(&located.repo.host, testing)?;
     let (rest, graphql) = if testing {
         let base = base.trim_end_matches('/');
         (base.to_owned(), format!("{base}/graphql"))
     } else if located.repo.host == "github.com" {
-        ("https://api.github.com".to_owned(), "https://api.github.com/graphql".to_owned())
+        (
+            "https://api.github.com".to_owned(),
+            "https://api.github.com/graphql".to_owned(),
+        )
     } else {
         let host = &located.repo.host;
-        (format!("https://{host}/api/v3"), format!("https://{host}/api/graphql"))
+        (
+            format!("https://{host}/api/v3"),
+            format!("https://{host}/api/graphql"),
+        )
     };
-    let github = GitHub { rest, graphql, token, repo: located.repo.clone(), login: OnceLock::new() };
+    let github = GitHub {
+        rest,
+        graphql,
+        token,
+        repo: located.repo.clone(),
+        login: OnceLock::new(),
+    };
     Ok((located, Box::new(github)))
 }
 
@@ -455,7 +521,11 @@ fn wait_words(seconds: u64) -> String {
 /// GitHub's answer as JSON, or why there is none. Never holds the token.
 fn answer(response: Response) -> Result<Value, String> {
     let header = |name: &str| {
-        response.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+        response
+            .headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
     };
     match response.status {
         200..=299 => serde_json::from_slice(&response.body)
@@ -464,7 +534,9 @@ fn answer(response: Response) -> Result<Value, String> {
         403 | 429
             if header("x-ratelimit-remaining") == Some("0") || header("retry-after").is_some() =>
         {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
             let seconds = header("retry-after")
                 .and_then(|text| text.trim().parse::<u64>().ok())
                 .or_else(|| {
@@ -472,7 +544,10 @@ fn answer(response: Response) -> Result<Value, String> {
                     Some(at.saturating_sub(now))
                 });
             Err(match seconds {
-                Some(seconds) => format!("GitHub's rate limit is reached: try again in {}", wait_words(seconds)),
+                Some(seconds) => format!(
+                    "GitHub's rate limit is reached: try again in {}",
+                    wait_words(seconds)
+                ),
                 None => "GitHub's rate limit is reached: try again later".to_owned(),
             })
         }
@@ -481,7 +556,13 @@ fn answer(response: Response) -> Result<Value, String> {
             // What it says, with the reasons a refusal lists ("line must be part of the diff").
             let value = serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null);
             let mut said = text(&value["message"]);
-            for error in value["errors"].as_array().map(Vec::as_slice).unwrap_or_default().iter().take(5) {
+            for error in value["errors"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .take(5)
+            {
                 let detail = match error {
                     Value::String(detail) => clean(detail),
                     other => text(&other["message"]),
@@ -505,13 +586,22 @@ impl GitHub {
     fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
         let headers = [
             ("authorization".to_owned(), format!("Bearer {}", self.token)),
-            ("accept".to_owned(), "application/vnd.github+json".to_owned()),
+            (
+                "accept".to_owned(),
+                "application/vnd.github+json".to_owned(),
+            ),
             ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
             ("content-type".to_owned(), "application/json".to_owned()),
         ];
         // A server may say what it was sent, so what it says is cleaned of the token too.
-        answer(http::request(method, url, &headers, body.as_bytes(), REQUEST)?)
-            .map_err(|error| error.replace(&self.token, "[redacted]"))
+        answer(http::request(
+            method,
+            url,
+            &headers,
+            body.as_bytes(),
+            REQUEST,
+        )?)
+        .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
     fn get(&self, path: &str) -> Result<Value, String> {
@@ -527,7 +617,11 @@ impl GitHub {
         let body = json!({"query": query, "variables": variables});
         let got = self.send("POST", &self.graphql, &body.to_string())?;
         if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
-            let said: String = text(&first["message"]).replace('\n', " ").chars().take(200).collect();
+            let said: String = text(&first["message"])
+                .replace('\n', " ")
+                .chars()
+                .take(200)
+                .collect();
             return Err(format!("GitHub's request failed: {said}"));
         }
         Ok(got)
@@ -560,7 +654,11 @@ impl GitHub {
     }
 
     fn checks(&self, sha: &str) -> Result<Vec<Check>, String> {
-        let got = self.get(&format!("{}/commits/{}/check-runs?per_page=100", self.prefix(), percent(sha)))?;
+        let got = self.get(&format!(
+            "{}/commits/{}/check-runs?per_page=100",
+            self.prefix(),
+            percent(sha)
+        ))?;
         Ok(got["check_runs"]
             .as_array()
             .map(Vec::as_slice)
@@ -568,18 +666,31 @@ impl GitHub {
             .iter()
             .map(|run| {
                 let status = text(&run["status"]);
-                let state = if status == "completed" { text(&run["conclusion"]) } else { status };
-                Check { name: text(&run["name"]), state }
+                let state = if status == "completed" {
+                    text(&run["conclusion"])
+                } else {
+                    status
+                };
+                Check {
+                    name: text(&run["name"]),
+                    state,
+                }
             })
             .collect())
     }
 
     fn reviewed(&self, number: u64) -> Result<Option<String>, String> {
         let me = self.login()?;
-        let (reviews, _) = self.pages(&format!("{}/pulls/{number}/reviews", self.prefix()), 100, 1000)?;
+        let (reviews, _) = self.pages(
+            &format!("{}/pulls/{number}/reviews", self.prefix()),
+            100,
+            1000,
+        )?;
         Ok(reviews
             .iter()
-            .rfind(|review| text(&review["user"]["login"]) == me && text(&review["state"]) != "PENDING")
+            .rfind(|review| {
+                text(&review["user"]["login"]) == me && text(&review["state"]) != "PENDING"
+            })
             .map(|review| text(&review["commit_id"]))
             .filter(|sha| !sha.is_empty()))
     }
@@ -596,8 +707,14 @@ impl Forge for GitHub {
 
     fn pull_for_branch(&self, branch: &str) -> Result<Option<u64>, String> {
         let head = percent(&format!("{}:{branch}", self.repo.owner));
-        let got = self.get(&format!("{}/pulls?state=open&head={head}&per_page=5", self.prefix()))?;
-        Ok(got.as_array().and_then(|list| list.first()).and_then(|pull| pull["number"].as_u64()))
+        let got = self.get(&format!(
+            "{}/pulls?state=open&head={head}&per_page=5",
+            self.prefix()
+        ))?;
+        Ok(got
+            .as_array()
+            .and_then(|list| list.first())
+            .and_then(|pull| pull["number"].as_u64()))
     }
 
     fn pull(&self, number: u64) -> Result<Pull, String> {
@@ -607,7 +724,11 @@ impl Forge for GitHub {
             title: text(&got["title"]),
             body: text(&got["body"]),
             author: text(&got["user"]["login"]),
-            state: if got["merged"].as_bool() == Some(true) { "merged".to_owned() } else { text(&got["state"]) },
+            state: if got["merged"].as_bool() == Some(true) {
+                "merged".to_owned()
+            } else {
+                text(&got["state"])
+            },
             draft: got["draft"].as_bool() == Some(true),
             base_ref: text(&got["base"]["ref"]),
             base_sha: text(&got["base"]["sha"]),
@@ -618,14 +739,24 @@ impl Forge for GitHub {
         };
         match self.checks(&pull.head_sha) {
             Ok(checks) => pull.checks = checks,
-            Err(error) => pull.notes.push(format!("The checks could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("The checks could not be read: {error}")),
         }
-        let (commits, cut) = self.pages(&format!("{}/pulls/{number}/commits", self.prefix()), 100, MOST_COMMITS)?;
+        let (commits, cut) = self.pages(
+            &format!("{}/pulls/{number}/commits", self.prefix()),
+            100,
+            MOST_COMMITS,
+        )?;
         pull.commits = commits
             .iter()
             .map(|commit| CommitInfo {
                 sha: text(&commit["sha"]),
-                subject: text(&commit["commit"]["message"]).lines().next().unwrap_or_default().to_owned(),
+                subject: text(&commit["commit"]["message"])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
                 author: match text(&commit["author"]["login"]) {
                     login if login.is_empty() => text(&commit["commit"]["author"]["name"]),
                     login => login,
@@ -633,17 +764,24 @@ impl Forge for GitHub {
             })
             .collect();
         if cut {
-            pull.notes.push(format!("Only the first {MOST_COMMITS} commits are read."));
+            pull.notes
+                .push(format!("Only the first {MOST_COMMITS} commits are read."));
         }
         match self.reviewed(number) {
             Ok(sha) => pull.reviewed_sha = sha,
-            Err(error) => pull.notes.push(format!("Your last review could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("Your last review could not be read: {error}")),
         }
         Ok(pull)
     }
 
     fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String> {
-        let (files, cut) = self.pages(&format!("{}/pulls/{number}/files", self.prefix()), 100, MOST_FILES)?;
+        let (files, cut) = self.pages(
+            &format!("{}/pulls/{number}/files", self.prefix()),
+            100,
+            MOST_FILES,
+        )?;
         let items = files
             .iter()
             .map(|file| ChangedFile {
@@ -670,7 +808,9 @@ impl Forge for GitHub {
             let got = self.graph(QUERY, &json!({
                 "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}))?;
             let page = &got["data"]["repository"]["pullRequest"]["reviewThreads"];
-            let nodes = page["nodes"].as_array().ok_or("GitHub has no review threads for that pull request")?;
+            let nodes = page["nodes"]
+                .as_array()
+                .ok_or("GitHub has no review threads for that pull request")?;
             for node in nodes {
                 threads.push(Thread {
                     id: text(&node["id"]),
@@ -696,10 +836,16 @@ impl Forge for GitHub {
             }
             if threads.len() >= MOST_THREADS {
                 threads.truncate(MOST_THREADS);
-                return Ok(Listed { items: threads, cut: true });
+                return Ok(Listed {
+                    items: threads,
+                    cut: true,
+                });
             }
             if page["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
-                return Ok(Listed { items: threads, cut: false });
+                return Ok(Listed {
+                    items: threads,
+                    cut: false,
+                });
             }
             after = page["pageInfo"]["endCursor"].clone();
         }
@@ -716,10 +862,15 @@ impl Forge for GitHub {
             let got = self.graph(QUERY, &json!({
                 "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}))?;
             let page = &got["data"]["repository"]["pullRequest"]["files"];
-            let nodes = page["nodes"].as_array().ok_or("GitHub has no files for that pull request")?;
+            let nodes = page["nodes"]
+                .as_array()
+                .ok_or("GitHub has no files for that pull request")?;
             seen += nodes.len();
             viewed.extend(
-                nodes.iter().filter(|node| node["viewerViewedState"] == "VIEWED").map(|node| text(&node["path"])),
+                nodes
+                    .iter()
+                    .filter(|node| node["viewerViewedState"] == "VIEWED")
+                    .map(|node| text(&node["path"])),
             );
             if seen >= MOST_FILES || page["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
                 return Ok(viewed);
@@ -741,7 +892,11 @@ impl Forge for GitHub {
     ) -> Result<(), String> {
         let mut done = 0;
         for reply in replies {
-            let path = format!("{}/pulls/{number}/comments/{}/replies", self.prefix(), reply.to);
+            let path = format!(
+                "{}/pulls/{number}/comments/{}/replies",
+                self.prefix(),
+                reply.to
+            );
             self.post(&path, &json!({"body": reply.body}))
                 .map_err(|error| format!("A reply was not sent: {error}"))?;
             sent(&reply.id);
@@ -771,8 +926,16 @@ impl Forge for GitHub {
         if !body.is_empty() {
             review["body"] = json!(body);
         }
-        self.post(&format!("{}/pulls/{number}/reviews", self.prefix()), &review).map_err(|error| {
-            let sent = if done > 0 { format!(" ({done} replies were already sent)") } else { String::new() };
+        self.post(
+            &format!("{}/pulls/{number}/reviews", self.prefix()),
+            &review,
+        )
+        .map_err(|error| {
+            let sent = if done > 0 {
+                format!(" ({done} replies were already sent)")
+            } else {
+                String::new()
+            };
             format!("The review was not sent: {error}{sent}")
         })?;
         Ok(())
@@ -797,7 +960,8 @@ impl Forge for GitHub {
         } else {
             "mutation($pr:ID!,$path:String!){unmarkFileAsViewed(input:{pullRequestId:$pr,path:$path}){pullRequest{id}}}"
         };
-        self.graph(query, &json!({"pr": node, "path": path})).map(drop)
+        self.graph(query, &json!({"pr": node, "path": path}))
+            .map(drop)
     }
 }
 
@@ -809,7 +973,13 @@ pub(crate) fn record(out: &mut Vec<String>, kind: &str, fields: &[String]) {
     out.extend_from_slice(fields);
 }
 
-fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Listed<Thread>, viewed: &[String]) -> Vec<String> {
+fn encode(
+    login: &str,
+    pull: &Pull,
+    files: &Listed<ChangedFile>,
+    threads: &Listed<Thread>,
+    viewed: &[String],
+) -> Vec<String> {
     let mut out = Vec::new();
     let said = |text: &str| text.to_owned();
     // "none": no review of yours; "unknown": its head is no longer among the commits.
@@ -820,23 +990,46 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
             None => "unknown".to_owned(),
         },
     };
-    record(&mut out, "pull", &[
-        pull.number.to_string(), said(&pull.title), said(&pull.author), said(&pull.state),
-        pull.draft.to_string(), said(&pull.base_ref), said(&pull.head_ref), said(&pull.head_sha),
-        said(&pull.url), said(&pull.body), since, said(login),
-    ]);
+    record(
+        &mut out,
+        "pull",
+        &[
+            pull.number.to_string(),
+            said(&pull.title),
+            said(&pull.author),
+            said(&pull.state),
+            pull.draft.to_string(),
+            said(&pull.base_ref),
+            said(&pull.head_ref),
+            said(&pull.head_sha),
+            said(&pull.url),
+            said(&pull.body),
+            since,
+            said(login),
+        ],
+    );
     for check in &pull.checks {
         record(&mut out, "check", &[said(&check.name), said(&check.state)]);
     }
     for commit in &pull.commits {
-        record(&mut out, "commit", &[said(&commit.sha), said(&commit.subject), said(&commit.author)]);
+        record(
+            &mut out,
+            "commit",
+            &[
+                said(&commit.sha),
+                said(&commit.subject),
+                said(&commit.author),
+            ],
+        );
     }
     let mut notes = pull.notes.clone();
     if files.cut {
         notes.push(format!("Only the first {MOST_FILES} files are read."));
     }
     if threads.cut {
-        notes.push(format!("Only the first {MOST_THREADS} review threads are read."));
+        notes.push(format!(
+            "Only the first {MOST_THREADS} review threads are read."
+        ));
     }
     // Each file's drawn lines, to put a thread on the line it is on.
     let mut drawn: Vec<(&str, Vec<[String; 4]>)> = Vec::new();
@@ -854,11 +1047,23 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
             "patch"
         };
         budget = budget.saturating_sub(lines.len());
-        record(&mut out, "file", &[
-            said(&file.path), said(&file.previous), said(&file.status),
-            file.additions.to_string(), file.deletions.to_string(), shown.to_owned(),
-            if viewed.contains(&file.path) { "viewed".to_owned() } else { String::new() },
-        ]);
+        record(
+            &mut out,
+            "file",
+            &[
+                said(&file.path),
+                said(&file.previous),
+                said(&file.status),
+                file.additions.to_string(),
+                file.deletions.to_string(),
+                shown.to_owned(),
+                if viewed.contains(&file.path) {
+                    "viewed".to_owned()
+                } else {
+                    String::new()
+                },
+            ],
+        );
         for line in &lines {
             record(&mut out, "line", line);
         }
@@ -874,14 +1079,29 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
             _ => None,
         };
         let mut fields = vec![
-            said(&thread.id), said(&thread.path), at.map_or_else(String::new, |at| at.to_string()),
-            thread.line.map_or_else(String::new, |line| line.to_string()),
-            thread.start_line.map_or_else(String::new, |line| line.to_string()),
-            said(&thread.side), thread.outdated.to_string(), thread.resolved.to_string(),
-            thread.comments.first().map_or_else(String::new, |first| first.number.to_string()),
+            said(&thread.id),
+            said(&thread.path),
+            at.map_or_else(String::new, |at| at.to_string()),
+            thread
+                .line
+                .map_or_else(String::new, |line| line.to_string()),
+            thread
+                .start_line
+                .map_or_else(String::new, |line| line.to_string()),
+            said(&thread.side),
+            thread.outdated.to_string(),
+            thread.resolved.to_string(),
+            thread
+                .comments
+                .first()
+                .map_or_else(String::new, |first| first.number.to_string()),
         ];
         for comment in &thread.comments {
-            fields.extend([said(&comment.author), said(&comment.body), said(&comment.created)]);
+            fields.extend([
+                said(&comment.author),
+                said(&comment.body),
+                said(&comment.created),
+            ]);
         }
         record(&mut out, "thread", &fields);
     }
@@ -896,59 +1116,103 @@ fn in_task(name: &str) -> Result<(), String> {
     if crate::tasks::on_task() {
         Ok(())
     } else {
-        Err(format!("{name} waits for the network: call it in a task (see start-task!), never in a command"))
+        Err(format!(
+            "{name} waits for the network: call it in a task (see start-task!), never in a command"
+        ))
     }
 }
 
 fn root_of(root: &str) -> Result<&Path, String> {
     let path = Path::new(root);
-    if path.is_absolute() { Ok(path) } else { Err("a root is a full path".to_owned()) }
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err("a root is a full path".to_owned())
+    }
 }
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("forge-of", |root: String, hosts: String| {
         let found = locate(root_of(&root)?, &hosts)?;
-        let Located { repo, kind, branch, upstream } = found;
-        Ok::<_, String>(vec![kind.to_owned(), repo.host, repo.owner, repo.name, branch, upstream])
-    });
-    engine.register_fn("forge-pull-for-branch", |root: String, hosts: String, base: String| {
-        in_task("forge-pull-for-branch")?;
-        let (located, forge) = connect(root_of(&root)?, &hosts, &base)?;
-        if located.upstream.is_empty() {
-            return Err("the head is detached: there is no branch whose pull request to find".to_owned());
-        }
-        let found = forge.pull_for_branch(&located.upstream)?;
-        Ok::<_, String>(found.map_or_else(String::new, |number| number.to_string()))
-    });
-    engine.register_fn("forge-review", |root: String, hosts: String, base: String, number: usize| {
-        in_task("forge-review")?;
-        let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
-        let mut pull = forge.pull(number as u64)?;
-        let files = forge.files(number as u64)?;
-        let threads = forge.threads(number as u64)?;
-        let viewed = forge.viewed(number as u64).unwrap_or_else(|error| {
-            pull.notes.push(format!("The files you viewed could not be read: {error}"));
-            Vec::new()
-        });
-        Ok::<_, String>(encode(&forge.login().unwrap_or_default(), &pull, &files, &threads, &viewed))
-    });
-    // Where a comment on the rows from a first to a last goes: line, side, and for more
-    // than a row the first line and its side, as numbers in the old and new text.
-    engine.register_fn("forge-anchor", |first_old: String, first_new: String, last_old: String, last_new: String| {
-        let found = pending::anchor((&first_old, &first_new), (&last_old, &last_new))?;
+        let Located {
+            repo,
+            kind,
+            branch,
+            upstream,
+        } = found;
         Ok::<_, String>(vec![
-            found.line.to_string(),
-            found.side.to_owned(),
-            found.start_line.map_or_else(String::new, |line| line.to_string()),
-            found.start_side.unwrap_or_default().to_owned(),
+            kind.to_owned(),
+            repo.host,
+            repo.owner,
+            repo.name,
+            branch,
+            upstream,
         ])
     });
+    engine.register_fn(
+        "forge-pull-for-branch",
+        |root: String, hosts: String, base: String| {
+            in_task("forge-pull-for-branch")?;
+            let (located, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            if located.upstream.is_empty() {
+                return Err(
+                    "the head is detached: there is no branch whose pull request to find"
+                        .to_owned(),
+                );
+            }
+            let found = forge.pull_for_branch(&located.upstream)?;
+            Ok::<_, String>(found.map_or_else(String::new, |number| number.to_string()))
+        },
+    );
+    engine.register_fn(
+        "forge-review",
+        |root: String, hosts: String, base: String, number: usize| {
+            in_task("forge-review")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            let mut pull = forge.pull(number as u64)?;
+            let files = forge.files(number as u64)?;
+            let threads = forge.threads(number as u64)?;
+            let viewed = forge.viewed(number as u64).unwrap_or_else(|error| {
+                pull.notes
+                    .push(format!("The files you viewed could not be read: {error}"));
+                Vec::new()
+            });
+            Ok::<_, String>(encode(
+                &forge.login().unwrap_or_default(),
+                &pull,
+                &files,
+                &threads,
+                &viewed,
+            ))
+        },
+    );
+    // Where a comment on the rows from a first to a last goes: line, side, and for more
+    // than a row the first line and its side, as numbers in the old and new text.
+    engine.register_fn(
+        "forge-anchor",
+        |first_old: String, first_new: String, last_old: String, last_new: String| {
+            let found = pending::anchor((&first_old, &first_new), (&last_old, &last_new))?;
+            Ok::<_, String>(vec![
+                found.line.to_string(),
+                found.side.to_owned(),
+                found
+                    .start_line
+                    .map_or_else(String::new, |line| line.to_string()),
+                found.start_side.unwrap_or_default().to_owned(),
+            ])
+        },
+    );
     // The pending review's file, which is local: see pending.rs. `op` is "load", "comment"
     // (fields: head, path, line, side, first line, first side, text), "reply" (head,
     // thread, number of its first comment, text), "body" (head, text) or "remove" (id).
     engine.register_fn(
         "forge-pending",
-        |root: String, owner: String, repo: String, number: usize, op: String, fields: Vec<String>| {
+        |root: String,
+         owner: String,
+         repo: String,
+         number: usize,
+         op: String,
+         fields: Vec<String>| {
             let path = pending::file_of(root_of(&root)?, &owner, &repo, number as u64)?;
             let mut pending = pending::load(&path)?;
             if op == "load" {
@@ -957,19 +1221,44 @@ pub(crate) fn register(engine: &mut Engine) {
                     record(&mut out, "pending", &[pending.head, clean(&pending.body)]);
                     for c in pending.comments {
                         let line = c.line.to_string();
-                        let start = c.start_line.map_or_else(String::new, |line| line.to_string());
-                        record(&mut out, "comment", &[
-                            c.id, c.path, line, c.side, start, c.start_side.unwrap_or_default(), clean(&c.body),
-                        ]);
+                        let start = c
+                            .start_line
+                            .map_or_else(String::new, |line| line.to_string());
+                        record(
+                            &mut out,
+                            "comment",
+                            &[
+                                c.id,
+                                c.path,
+                                line,
+                                c.side,
+                                start,
+                                c.start_side.unwrap_or_default(),
+                                clean(&c.body),
+                            ],
+                        );
                     }
                     for r in pending.replies {
-                        record(&mut out, "reply", &[r.id, r.thread, r.to.to_string(), clean(&r.body)]);
+                        record(
+                            &mut out,
+                            "reply",
+                            &[r.id, r.thread, r.to.to_string(), clean(&r.body)],
+                        );
                     }
                 }
                 return Ok::<_, String>(out);
             }
-            let field = |at: usize| fields.get(at).cloned().ok_or_else(|| format!("{op} needs more fields"));
-            let number_of = |at: usize| field(at)?.parse::<u64>().map_err(|_| "not a number".to_owned());
+            let field = |at: usize| {
+                fields
+                    .get(at)
+                    .cloned()
+                    .ok_or_else(|| format!("{op} needs more fields"))
+            };
+            let number_of = |at: usize| {
+                field(at)?
+                    .parse::<u64>()
+                    .map_err(|_| "not a number".to_owned())
+            };
             if op == "remove" {
                 if let Some(pending) = pending.as_mut()
                     && pending.remove(&field(0)?)
@@ -978,7 +1267,10 @@ pub(crate) fn register(engine: &mut Engine) {
                 }
                 return Ok(Vec::new());
             }
-            let mut now = pending.unwrap_or_else(|| Pending { head: String::new(), ..Pending::default() });
+            let mut now = pending.unwrap_or_else(|| Pending {
+                head: String::new(),
+                ..Pending::default()
+            });
             if now.head.is_empty() {
                 now.head = field(0)?;
             }
@@ -991,11 +1283,20 @@ pub(crate) fn register(engine: &mut Engine) {
                         line: number_of(2)?,
                         side: field(3)?,
                         start_line: start.parse().ok(),
-                        start_side: if start.is_empty() { None } else { Some(field(5)?) },
+                        start_side: if start.is_empty() {
+                            None
+                        } else {
+                            Some(field(5)?)
+                        },
                         body: field(6)?,
                     })
                 }
-                "reply" => now.add_reply(Reply { id: String::new(), thread: field(1)?, to: number_of(2)?, body: field(3)? }),
+                "reply" => now.add_reply(Reply {
+                    id: String::new(),
+                    thread: field(1)?,
+                    to: number_of(2)?,
+                    body: field(3)?,
+                }),
                 "body" => {
                     now.body = field(1)?;
                     String::new()
@@ -1045,11 +1346,14 @@ pub(crate) fn register(engine: &mut Engine) {
         },
     );
     // Resolves (`resolved` "true") or reopens a thread, by the forge's name for it.
-    engine.register_fn("forge-resolve", |root: String, hosts: String, base: String, thread: String, resolved: String| {
-        in_task("forge-resolve")?;
-        let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
-        forge.resolve(&thread, resolved == "true")
-    });
+    engine.register_fn(
+        "forge-resolve",
+        |root: String, hosts: String, base: String, thread: String, resolved: String| {
+            in_task("forge-resolve")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            forge.resolve(&thread, resolved == "true")
+        },
+    );
     // Marks a file of a pull request viewed (`viewed` "true") or not.
     engine.register_fn(
         "forge-viewed",
@@ -1061,7 +1365,9 @@ pub(crate) fn register(engine: &mut Engine) {
     );
     // Only a server on this machine is ever asked with it.
     engine.register_fn("%forge-test-token!", |token: String| {
-        *TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token);
+        *TEST_TOKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token);
     });
 }
 
@@ -1092,9 +1398,23 @@ mod tests {
         ] {
             assert_eq!(repo(url), found("github.com", "o", "r"), "{url}");
         }
-        assert_eq!(repo("https://ghe.corp.example:8443/team/app.git"), found("ghe.corp.example:8443", "team", "app"));
-        assert_eq!(repo("https://gitlab.com/a/b/c.git"), found("gitlab.com", "a/b", "c"));
-        for url in ["", "/a/b", "./a:b/c", "https://github.com/o", "https://github.com/o/../r", "file:///a/b", "https://-x.com/o/r"] {
+        assert_eq!(
+            repo("https://ghe.corp.example:8443/team/app.git"),
+            found("ghe.corp.example:8443", "team", "app")
+        );
+        assert_eq!(
+            repo("https://gitlab.com/a/b/c.git"),
+            found("gitlab.com", "a/b", "c")
+        );
+        for url in [
+            "",
+            "/a/b",
+            "./a:b/c",
+            "https://github.com/o",
+            "https://github.com/o/../r",
+            "file:///a/b",
+            "https://-x.com/o/r",
+        ] {
             assert_eq!(repo(url), None, "{url}");
         }
     }
@@ -1102,24 +1422,57 @@ mod tests {
     #[test]
     fn the_forge_is_chosen_from_the_host() {
         assert_eq!(kind_of("github.com", ""), Ok("github"));
-        assert_eq!(kind_of("ghe.example.com", "ghe.example.com = GitHub, x.org=gitlab"), Ok("github"));
-        assert!(kind_of("gitlab.com", "").unwrap_err().contains("cannot review yet"));
-        assert!(kind_of("codeberg.org", "").unwrap_err().contains("cannot review yet"));
-        assert!(kind_of("x.org", "").unwrap_err().contains("no forge for x.org"));
-        assert!(kind_of("x.org", "x.org=svn").unwrap_err().contains("use github"));
+        assert_eq!(
+            kind_of("ghe.example.com", "ghe.example.com = GitHub, x.org=gitlab"),
+            Ok("github")
+        );
+        assert!(
+            kind_of("gitlab.com", "")
+                .unwrap_err()
+                .contains("cannot review yet")
+        );
+        assert!(
+            kind_of("codeberg.org", "")
+                .unwrap_err()
+                .contains("cannot review yet")
+        );
+        assert!(
+            kind_of("x.org", "")
+                .unwrap_err()
+                .contains("no forge for x.org")
+        );
+        assert!(
+            kind_of("x.org", "x.org=svn")
+                .unwrap_err()
+                .contains("use github")
+        );
     }
 
     #[test]
     fn forge_text_loses_escapes_and_controls() {
-        assert_eq!(clean("a\u{1b}[31mred\u{1b}[0m b\u{7}c\r\nd\te"), "ared bc\nd e");
-        assert_eq!(clean("x\u{1b}]0;title\u{7}y\u{1b}]8;;http://e\u{1b}\\z"), "xyz");
+        assert_eq!(
+            clean("a\u{1b}[31mred\u{1b}[0m b\u{7}c\r\nd\te"),
+            "ared bc\nd e"
+        );
+        assert_eq!(
+            clean("x\u{1b}]0;title\u{7}y\u{1b}]8;;http://e\u{1b}\\z"),
+            "xyz"
+        );
         assert_eq!(clean("a\u{202e}b\u{200b}c\u{9b}d"), "abcd");
     }
 
     #[test]
     fn only_this_machine_is_a_test_base() {
-        assert!(loopback("http://127.0.0.1:9/x") && loopback("http://localhost") && loopback("http://[::1]:1"));
-        assert!(!loopback("http://127.0.0.1.evil.com/") && !loopback("https://127.0.0.1") && !loopback("http://example.com"));
+        assert!(
+            loopback("http://127.0.0.1:9/x")
+                && loopback("http://localhost")
+                && loopback("http://[::1]:1")
+        );
+        assert!(
+            !loopback("http://127.0.0.1.evil.com/")
+                && !loopback("https://127.0.0.1")
+                && !loopback("http://example.com")
+        );
     }
 
     #[test]
@@ -1127,12 +1480,21 @@ mod tests {
         let said = |status, headers: &[(&str, &str)]| {
             answer(Response {
                 status,
-                headers: headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                headers: headers
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
                 body: br#"{"message":"API rate limit exceeded"}"#.to_vec(),
             })
             .unwrap_err()
         };
-        assert!(said(403, &[("x-ratelimit-remaining", "0"), ("retry-after", "30")]).contains("30 seconds"));
+        assert!(
+            said(
+                403,
+                &[("x-ratelimit-remaining", "0"), ("retry-after", "30")]
+            )
+            .contains("30 seconds")
+        );
         assert!(said(429, &[("retry-after", "600")]).contains("10 minutes"));
         assert!(said(403, &[]).contains("GitHub answered 403: API rate limit exceeded"));
     }

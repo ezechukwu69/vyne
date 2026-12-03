@@ -389,7 +389,7 @@ fn a_file_under_the_home_directory_is_found_by_beginning_with_a_tilde() {
     home.file("notes/today", "from home");
     let elsewhere = Directory::new();
     let start = elsewhere.file("start", "start");
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         home: Some(home.0.clone()),
         ..Options::default()
     })
@@ -626,7 +626,7 @@ impl FileStore for Awkward {
 }
 
 fn with(files: &Arc<Awkward>, scheme: &str) -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         files: Arc::clone(files) as Arc<dyn FileStore>,
         readers: 2,
         scheme: Some(scheme.to_owned()),
@@ -1283,7 +1283,7 @@ fn the_socket_is_the_owners_alone() {
     fs::set_permissions(exposed, fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(connect().unwrap().unwrap().session(), 1);
     // A second server leaves the first alone.
-    let second = Server::start(Options::default()).unwrap();
+    let second = common::isolated(Options::default()).unwrap();
     let taken = listen(&socket, second.connector()).map(|_| ()).unwrap_err();
     assert!(taken.to_string().contains("already listening"), "{taken}");
     assert!(connect().unwrap().is_ok());
@@ -1313,7 +1313,7 @@ fn the_socket_is_the_owners_alone() {
 
 #[test]
 fn scheme_that_does_not_load_stops_the_start() {
-    let result = Server::start(Options {
+    let result = common::isolated(Options {
         scheme: Some("(".to_owned()),
         ..Options::default()
     });
@@ -1332,7 +1332,7 @@ fn started_with(directory: &Directory, init: &str) -> (Server, TestClient) {
         init: Some(directory.file("init.scm", init).into()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let client = TestClient::new(&server);
     (server, client)
 }
@@ -1438,7 +1438,7 @@ fn saved_history_is_there_in_the_next_run() {
             )),
             ..Options::default()
         };
-        Server::start(options).unwrap()
+        common::isolated(options).unwrap()
     };
     // Off, nothing is written.
     let server = started("#f");
@@ -1491,7 +1491,7 @@ fn a_menu_s_saved_defaults_are_there_in_the_next_run() {
             ),
             ..Options::default()
         };
-        Server::start(options).unwrap()
+        common::isolated(options).unwrap()
     };
     let server = started();
     let mut a = TestClient::new(&server);
@@ -1518,7 +1518,7 @@ fn a_view_says_what_font_lock_shows_and_follows_changes_to_it() {
         ),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     // A view comes with the new rule's stretches although no text changed.
     a.run("a b b RET b C-t");
@@ -1556,7 +1556,7 @@ fn font_lock_asks_procedures_beside_typing_and_removes_one_that_never_answers() 
         ),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     // Columns are bytes, and the stretches a procedure gives are characters.
     a.run("é b RET b");
@@ -1598,7 +1598,7 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
         ),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.show(&file);
     a.run("C-e C-t");
@@ -1623,7 +1623,7 @@ fn font_lock_finds_its_place_in_a_line_sent_in_part_and_looks_no_further_than_it
         )),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.send(Request::Resize { rows: 40 });
     a.show(&file);
@@ -1649,7 +1649,7 @@ fn each_window_of_a_view_says_what_settings_differ_in_it() {
         ),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.send(Request::Resize { rows: 20 });
     // The scratch buffer's mode has settings of its own, but not this one.
@@ -1662,7 +1662,7 @@ fn each_window_of_a_view_says_what_settings_differ_in_it() {
 
 /// A server that keeps recovery copies in `directory`.
 fn keeping(directory: &Path, every: Duration) -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         recovery: Some(Recovery {
             directory: directory.to_owned(),
             every,
@@ -1869,7 +1869,7 @@ fn a_floating_popup_is_sent_its_width_and_takes_a_dragged_one() {
         scheme: Some(scheme.to_owned()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let capabilities = Capabilities {
         elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
         ..Capabilities::default()
@@ -1917,7 +1917,7 @@ fn the_tab_line_and_workspace_bar_have_segments_of_ones_own() {
         scheme: Some(scheme.to_owned()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let capabilities = Capabilities {
         elements: vec![TAB_LINE.to_owned()],
         ..Capabilities::default()
@@ -1957,7 +1957,7 @@ fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
         scheme: Some(scheme.to_owned()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let capabilities = Capabilities {
         elements: vec![TAB_LINE.to_owned()],
         ..Capabilities::default()

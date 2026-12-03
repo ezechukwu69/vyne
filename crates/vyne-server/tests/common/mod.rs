@@ -47,8 +47,19 @@ impl Drop for Directory {
     }
 }
 
+/// Starts a server kept from the user's own state: what it remembers, such as the
+/// projects its files are in, goes to a directory of this test program's own.
+pub fn isolated(options: Options) -> io::Result<Server> {
+    static STATE: std::sync::Once = std::sync::Once::new();
+    STATE.call_once(|| {
+        let state = std::env::temp_dir().join(format!("vyne-state-{}", std::process::id()));
+        vyne_core::keep_state_in(state);
+    });
+    Server::start(options)
+}
+
 pub fn server() -> Server {
-    Server::start(Options {
+    isolated(Options {
         spawn: Arc::new(Silent),
         ..Options::default()
     })
