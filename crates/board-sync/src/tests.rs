@@ -1140,3 +1140,63 @@ fn an_agent_that_finished_a_card_is_kept_going_one_card_at_a_time_and_up_to_the_
     );
     rig.ok("claim", json!({"session_id": b, "card_id": three}));
 }
+
+#[test]
+fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
+    let rig = Rig::with(Some(Arc::new(Later(std::sync::Mutex::new(true)))));
+    let start = |tab: &str| {
+        rig.ok(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/w", "project": "/w", "tab": tab, "origin": "vyne_terminal"}),
+        )["session_id"]
+            .as_i64()
+            .unwrap()
+    };
+    let hook = |event: &str, tab: &str| {
+        rig.ok(
+            "board.hook",
+            json!({"event": event, "payload": {"cwd": "/w", "vyne_tab": tab}}),
+        )
+    };
+    let wake = |tabs: &[&str]| rig.ok("board.wake", json!({"tabs": tabs}))["wakes"].clone();
+    let (a, _b) = (start("*A*"), start("*B*"));
+    // Nothing waits yet; A stops, idle; B is still working on a prompt.
+    hook("Stop", "*A*");
+    hook("UserPromptSubmit", "*B*");
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    let card = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    // A tab that is not running is not woken.
+    assert_eq!(wake(&["*B*"]), json!([]));
+    let woken = wake(&["*A*", "*B*"]);
+    assert_eq!(woken.as_array().unwrap().len(), 1, "{woken}");
+    assert_eq!(woken[0]["tab"], "*A*");
+    let prompt = woken[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("#{card}")) && prompt.contains("next_work"),
+        "{prompt}"
+    );
+    // Not again while the offer stands, to A or to anyone.
+    hook("Stop", "*B*");
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    // Holding a card, it is not idle; with Agents at once full, nobody is woken.
+    rig.ok("claim", json!({"session_id": a, "card_id": card}));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "1"}),
+    );
+    rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Another"}),
+    );
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "2"}),
+    );
+    assert_eq!(wake(&["*A*", "*B*"])[0]["tab"], "*B*");
+}

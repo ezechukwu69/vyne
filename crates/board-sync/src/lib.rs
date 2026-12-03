@@ -222,6 +222,10 @@ pub enum Command {
     /// the JSON it wrote to the hook's standard input.
     #[serde(rename = "board.hook")]
     Hook { event: String, payload: Value },
+    /// Vyne asks which of its agent terminals, idle at their prompt, are to be given a card,
+    /// and with what words; `tabs` are those still running.
+    #[serde(rename = "board.wake")]
+    Wake { tabs: Vec<String> },
     #[serde(rename = "board.add_card")]
     AddCard {
         project: String,
@@ -859,6 +863,13 @@ fn busy_sessions(read: &Reader<'_>) -> Result<Vec<SessionId>> {
     Ok(busy)
 }
 
+/// Events of the work loop: an agent waits at its prompt, is given a prompt, is offered a card.
+const IDLE: &str = "agent.idle";
+const BUSY: &str = "agent.busy";
+const OFFERED: &str = "card.next_offered";
+/// How long an offered card is left for its agent before it may be offered again.
+const OFFER_MS: u64 = 2 * 60 * 1000;
+
 /// How many cards one agent session works through before the Stop hook lets it stop.
 // shortcut: a constant, not a setting; make it one when someone wants another number.
 const CARDS_PER_SESSION: u64 = 5;
@@ -1120,9 +1131,100 @@ impl Context<'_> {
             }
         }
         if event == "Stop" {
-            return self.keep_going(tx, &mine, cwd);
+            let answer = self.keep_going(tx, &mine, cwd)?;
+            // Nothing more for it: it waits at its prompt, and may be woken (`board.wake`).
+            if answer.get("decision").is_none() {
+                for session in &mine {
+                    tx.log(self.now, IDLE, Some(session.id), None, &json!({}))?;
+                }
+            }
+            return Ok(answer);
+        }
+        if event == "UserPromptSubmit" {
+            for session in &mine {
+                tx.log(self.now, BUSY, Some(session.id), None, &json!({}))?;
+            }
         }
         self.nudge(tx, event, cwd)
+    }
+
+    /// The agents in Vyne terminals that wait at their prompt and are to be given a card, as
+    /// `{tab, prompt}`, for Vyne to type. A session is idle when its last Stop offered it
+    /// nothing and no prompt came since. Each is given one card it can claim, under Agents
+    /// at once, and not within [`OFFER_MS`] of its last offer; a card offered to anyone in
+    /// that time is not offered again, so two agents are not sent after one card.
+    fn wake_idle(&self, tx: &Tx<'_>, tabs: &[String]) -> Result<Value> {
+        let read = tx.read();
+        let busy = busy_sessions(&read)?;
+        let mut room = max_agents(&read)?.saturating_sub(busy.len() as u64);
+        let open = queue_is_open(&read)?;
+        let recent = |at: Option<u64>| at.is_some_and(|at| at + OFFER_MS > self.now);
+        let mut taken: Vec<CardId> = Vec::new();
+        let mut wakes = Vec::new();
+        for session in read.open_sessions()? {
+            if room == 0 {
+                break;
+            }
+            let Some(tab) = session.tab.clone() else {
+                continue;
+            };
+            if session.origin != Origin::VyneTerminal
+                || !tabs.contains(&tab)
+                || busy.contains(&session.id)
+                || !session.live(self.now, self.timing.session_ms)
+            {
+                continue;
+            }
+            let last = read.last_session_event(session.id, &[IDLE, BUSY])?;
+            if last.as_ref().is_none_or(|(kind, _)| kind != IDLE) {
+                continue;
+            }
+            let offered = read.last_session_event(session.id, &[OFFERED])?;
+            let finished = read.session_events(session.id, "card.completed")?
+                + read.session_events(session.id, "card.failed")?;
+            if recent(offered.map(|(_, at)| at)) || finished >= CARDS_PER_SESSION {
+                continue;
+            }
+            let project = session.project.clone().or_else(|| {
+                self.registry
+                    .and_then(|registry| registry.project_for_path(Path::new(&session.cwd)))
+                    .map(|found| found.id)
+            });
+            let Some(project) = project else {
+                continue;
+            };
+            let mut next = None;
+            for card in read.cards(Some(&project))? {
+                if offered_to(&session.agent, &card, open)
+                    && !taken.contains(&card.id)
+                    && !recent(read.last_card_event(card.id, OFFERED)?)
+                {
+                    next = Some(card);
+                    break;
+                }
+            }
+            let Some(card) = next else {
+                continue;
+            };
+            tx.log(
+                self.now,
+                OFFERED,
+                Some(session.id),
+                Some(card.id),
+                &json!({}),
+            )?;
+            taken.push(card.id);
+            room -= 1;
+            wakes.push(json!({
+                "tab": tab,
+                "prompt": format!(
+                    "Vyne Board: card #{} \"{}\" waits for you. Call the board's next_work tool, \
+                     claim the card you take, then do it and complete it.",
+                    card.id.0, card.title
+                ),
+            }));
+        }
+        Ok(json!({ "wakes": wakes }))
     }
 
     /// When Claude Code stops after finishing a card, it is kept going with the next card
@@ -1147,7 +1249,7 @@ impl Context<'_> {
         for id in &ids {
             finished += read.session_events(*id, "card.completed")?
                 + read.session_events(*id, "card.failed")?;
-            offered += read.session_events(*id, "card.next_offered")?;
+            offered += read.session_events(*id, OFFERED)?;
         }
         if finished == 0 || offered >= finished || finished >= CARDS_PER_SESSION {
             return Ok(json!({}));
@@ -1171,7 +1273,7 @@ impl Context<'_> {
         };
         tx.log(
             self.now,
-            "card.next_offered",
+            OFFERED,
             ids.first().copied(),
             Some(card.id),
             &json!({}),
@@ -1328,6 +1430,7 @@ impl Context<'_> {
                 }))
             }
             Command::Hook { event, payload } => self.hook(tx, &event, &payload),
+            Command::Wake { tabs } => self.wake_idle(tx, &tabs),
             Command::Heartbeat { session_id } => {
                 // Extends the leases of the cards it holds, too.
                 let session = self.session(tx, session_id)?;

@@ -133,6 +133,16 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   stopping. Once per finished card (`card.next_offered` in the log), so an agent that does
   not take the card is not pushed again; not after 5 cards in one session
   (`CARDS_PER_SESSION`); never to a session that finished none, which may be the user's.
+- **Waking an idle agent** (`board.wake {tabs}`). A Stop that offered nothing logs
+  `agent.idle` for the session, a `UserPromptSubmit` logs `agent.busy`. Every 20 s the Vyne
+  server (`launch.rs`, thread `vyne-board-wake`) sends the engine the agent terminals still
+  running; the engine answers `{tab, prompt}` for each live `vyne_terminal` session whose last
+  mark is idle, holds no card, was offered nothing in the last 2 minutes and finished fewer
+  than 5 cards, with a card offered to its agent that nobody was offered in that time, up to
+  Agents at once, logging `card.next_offered`. The server types the prompt into the tab
+  (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
+  Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
+  Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.
 - **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
   sessions may hold cards across the board. `claim` by a session beyond it is refused, the
   Stop answer offers nothing, and `s` starts no agent.

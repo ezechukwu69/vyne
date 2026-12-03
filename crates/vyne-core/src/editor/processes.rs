@@ -311,8 +311,13 @@ impl Editor {
             return Ok(());
         };
         if terminal {
-            // The screen shows what the program makes of it, so there is no echo.
-            let job = TerminalJob::Paste { buffer, text };
+            // The screen shows what the program makes of it, so there is no echo: in a
+            // terminal, `echo` has it typed as keys rather than pasted.
+            let job = if echo {
+                TerminalJob::Type { buffer, text }
+            } else {
+                TerminalJob::Paste { buffer, text }
+            };
             effects.push(Effect::Terminal(job));
             return Ok(());
         }

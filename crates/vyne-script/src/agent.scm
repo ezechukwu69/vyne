@@ -1125,6 +1125,18 @@
       (display-buffer cx (car (reverse started)))
       (message! cx (string-append "Started an agent in " (car (reverse started)) "; it reports to the Board")))))
 
+(define-command "agent-terminal-wake" "agents"
+  "Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt."
+  "M-x a g e n t - t e r m i n a l - w a k e RET"
+  (lambda (cx)
+    (%agent-terminals-refresh! cx)
+    (for-each
+     (lambda (w)
+       (define tab (car w))
+       (when (and (member tab (buffer-names cx)) (process-running? cx tab))
+         (send-to-process! cx tab (cadr w) #t)))
+     (agent-terminal-wakes-take!))))
+
 (define-command "agent-terminal-jump" "agents"
   "Show the terminal of an agent: the one a Board window asked for, else one you choose."
   "C-c a o"

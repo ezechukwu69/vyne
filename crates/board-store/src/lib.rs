@@ -836,6 +836,40 @@ impl Reader<'_> {
         Ok(number(count))
     }
 
+    /// The kind and time of the latest event of one of `kinds` that a session logged.
+    pub fn last_session_event(
+        &self,
+        session: SessionId,
+        kinds: &[&str],
+    ) -> Result<Option<(String, u64)>> {
+        let mut latest: Option<(String, u64, i64)> = None;
+        for kind in kinds {
+            let sql = "SELECT id, at_ms FROM events WHERE session = ?1 AND kind = ?2 \
+                       ORDER BY id DESC LIMIT 1";
+            let found: Option<(i64, i64)> = self
+                .0
+                .query_row(sql, params![session.0, kind], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()?;
+            if let Some((id, at)) = found
+                && latest.as_ref().is_none_or(|(_, _, newest)| id > *newest)
+            {
+                latest = Some(((*kind).to_owned(), number(at), id));
+            }
+        }
+        Ok(latest.map(|(kind, at, _)| (kind, at)))
+    }
+
+    /// When an event of `kind` about a card was last logged.
+    pub fn last_card_event(&self, card: CardId, kind: &str) -> Result<Option<u64>> {
+        let sql = "SELECT MAX(at_ms) FROM events WHERE card = ?1 AND kind = ?2";
+        let at: Option<i64> = self
+            .0
+            .query_row(sql, params![card.0, kind], |row| row.get(0))?;
+        Ok(at.map(number))
+    }
+
     /// The event log after `after` (0 for all), oldest first: `(id, at_ms, kind, data)`.
     pub fn events(&self, after: i64, limit: usize) -> Result<Vec<(i64, u64, String, Value)>> {
         let mut statement = self.0.prepare(

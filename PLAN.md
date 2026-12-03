@@ -2859,8 +2859,11 @@ server's host thread.
       card waiting in its project (the Stop hook blocks with it), one card at a time, once per
       finished card, up to 5 a session; agents in Vyne terminals are told apart by their tab.
       Agents at once (`max_agents`, default 3) in Settings caps how many hold cards: `claim`
-      beyond it is refused and `s` starts none. Not yet: an agent idle at its prompt is not
-      woken when a card arrives
+      beyond it is refused and `s` starts none
+- [x] Wake an idle agent (M): an agent in a Vyne terminal that waits at its prompt is given a
+      card that arrives: every 20 s the server asks the engine (`board.wake`), which picks
+      idle sessions and cards under Agents at once, each card offered once in 2 minutes, and
+      types the prompt and Enter into the tab. Agents opened outside Vyne cannot be woken
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

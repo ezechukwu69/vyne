@@ -37,4 +37,6 @@ pub use packages::{API_VERSION, Load, Packages, Plan, plan};
 pub use runtime::Runtime;
 /// The Scheme implementation, for registering helpers and reading values.
 pub use steel;
-pub use terminals::{VyneTerminals, queue_agent_terminal, request_jump};
+pub use terminals::{
+    VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
+};

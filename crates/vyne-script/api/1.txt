@@ -36,6 +36,7 @@ command agent-terminal-chosen
 command agent-terminal-jump
 command agent-terminal-jumped
 command agent-terminal-start-queued
+command agent-terminal-wake
 command agent-turn-undone
 command agent-undo-turn
 command agent-wrote
@@ -886,6 +887,7 @@ function (agent-terminal-ended! tab gone)
 function (agent-terminal-jump-asked)
 function (agent-terminal-launch! title program args directory)
 function (agent-terminal-take!)
+function (agent-terminal-wakes-take!)
 function (agent-terminals)
 function (agent-undo! cx agent group command)
 function (agent-write! cx agent group path text command)

@@ -380,6 +380,20 @@ Example:
 (agent-terminal-take!)
 ```
 
+## `agent-terminal-wakes-take!`
+
+```scheme
+(agent-terminal-wakes-take!)
+```
+
+Return the text the Board's wake-up asked to type into agent terminals, as rows of the buffer's name and the text, and forget it.
+
+Example:
+
+```scheme
+(agent-terminal-wakes-take!)
+```
+
 ## `agent-terminals`
 
 ```scheme

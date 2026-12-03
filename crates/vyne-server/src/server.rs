@@ -164,6 +164,11 @@ enum Input {
     Broken(ConnectionId, String),
     /// Nothing more will come from a connection.
     Gone(ConnectionId),
+    /// Text for an agent's terminal, from the Board's wake-up (`board.wake`).
+    Wake {
+        tab: String,
+        text: String,
+    },
     Stop,
 }
 
@@ -239,6 +244,12 @@ pub struct Connector {
 }
 
 impl Connector {
+    /// Has the editor type text into an agent's terminal; false once the server is gone.
+    pub fn wake_agent(&self, tab: &str, text: &str) -> bool {
+        let (tab, text) = (tab.to_owned(), text.to_owned());
+        self.inputs.send(Input::Wake { tab, text }).is_ok()
+    }
+
     /// Serves a client at the other end of a stream.
     pub fn connect(&self, stream: UnixStream) -> io::Result<()> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
@@ -847,6 +858,7 @@ impl Core {
             }
             Input::Broken(id, why) => self.close(id, Some(CloseReason::Refused(why))),
             Input::Gone(id) => self.close(id, None),
+            Input::Wake { tab, text } => self.wake_agent(&tab, &text),
             Input::Stop => self.stopping = true,
         }
     }
@@ -1175,6 +1187,24 @@ impl Core {
                     .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Types text into an agent's terminal through the lowest editor session, as
+    /// `jump_terminal` shows one; with no editor open there is nobody to type it.
+    fn wake_agent(&mut self, tab: &str, text: &str) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        if let Some(session) = target {
+            vyne_script::queue_wake(tab, text);
+            self.handle(Event::Invoke {
+                session: SessionId(session),
+                command: "agent-terminal-wake".to_owned(),
+            });
         }
     }
 

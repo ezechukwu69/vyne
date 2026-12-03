@@ -112,12 +112,53 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
             None => board_ipc::listen(&path),
         }
         .map_err(other)?;
+        wake_idle_agents(path, server.connector());
         (listening, host)
     };
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);
     drop(listening);
     stopped
+}
+
+/// How often the engine is asked which idle agents to give a card.
+#[cfg(feature = "board")]
+const WAKE_EVERY: Duration = Duration::from_secs(20);
+
+/// Every [`WAKE_EVERY`], asks the board's engine (`board.wake`) which agents in this
+/// editor's terminals, idle at their prompt, are to be given a card, and types each its
+/// prompt, then Enter a moment later, so that the agent reads it as typed and not pasted.
+#[cfg(feature = "board")]
+fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
+    let _ = std::thread::Builder::new()
+        .name("vyne-board-wake".to_owned())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(WAKE_EVERY);
+                let tabs = vyne_script::running_agent_tabs();
+                if tabs.is_empty() {
+                    continue;
+                }
+                let Ok(mut client) = board_ipc::Client::connect(&engine) else {
+                    continue;
+                };
+                let Ok(answer) = client.call("board.wake", serde_json::json!({ "tabs": tabs }))
+                else {
+                    continue;
+                };
+                for wake in answer["wakes"].as_array().into_iter().flatten() {
+                    let (Some(tab), Some(prompt)) = (wake["tab"].as_str(), wake["prompt"].as_str())
+                    else {
+                        continue;
+                    };
+                    if !connector.wake_agent(tab, prompt) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                    connector.wake_agent(tab, "\r");
+                }
+            }
+        });
 }
 
 /// Asks the window process connected to the server at `socket`, if there is one, to open
