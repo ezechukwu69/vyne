@@ -830,6 +830,8 @@
 ;; draws what it read. Every string arrives without escape sequences or control
 ;; characters, and is only ever shown: nothing a forge says is run or fetched.
 (define-setting 'forge-hosts "")
+(document-setting! 'forge-hosts
+  "What a self-hosted forge is: host=kind pairs separated by commas, such as git.example.com=gitlab, where kind is github, gitlab, forgejo or gitea. github.com, gitlab.com and codeberg.org are known without it.")
 ;; A server on this machine to ask in the place of the forge, for tests: a variable and
 ;; not a setting, which would be a promise of the interface. Rust honours only an
 ;; http://127.0.0.1, http://localhost or http://[::1] URL.
