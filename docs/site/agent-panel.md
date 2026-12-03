@@ -22,7 +22,8 @@ Every button of the panel can be clicked, or reached with `TAB` and pressed with
 
 ## Agents
 
-Claude, Codex and Gemini CLI are set up (they are started with `npx`, which needs Node).
+Claude, Codex and Gemini CLI are set up (they are started with `npx`, which needs Node),
+and so is OpenCode (`opencode acp`, which needs OpenCode installed).
 Add your own in your init file:
 
 ```scheme

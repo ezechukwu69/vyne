@@ -415,3 +415,44 @@ fn the_browse_url_package_keeps_what_was_visited_latest_first_and_offers_it() {
     )
     .unwrap();
 }
+
+const TICKER: &str = r#"
+(define-component "ticker"
+  (lambda (state) (text (string-append "ticks " (number->string (hash-ref state 'n)))))
+  (lambda (state event) (hash-insert state 'n (+ 1 (hash-ref state 'n))))
+  (hash 'n 0))
+"#;
+
+/// A surface opened by the command a task's answer runs, as the agent panel is when its
+/// agent has started, keeps its timer.
+#[test]
+fn a_timer_set_by_a_task_s_command_is_kept() {
+    let mut s = Server::new();
+    s.eval(TICKER).unwrap();
+    s.define(
+        "ticker-opened",
+        r#"(ui-open! cx "ticker" "*ticker*") (ui-every! cx "*ticker*" 1 "tick")"#,
+    );
+    s.command(
+        "ticker-later",
+        "C-c 1",
+        r#"(start-task! cx "t" "ticker-opened" (lambda () "ok"))"#,
+    );
+    s.run("C-c 1");
+    let deadline = std::time::Instant::now() + LIMIT;
+    while s.editor.surfaces().by_name("*ticker*").is_none() {
+        assert!(std::time::Instant::now() < deadline, "the task's command never opened it");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.take_reports();
+        s.settle();
+    }
+    // It is shown beside the window with the keyboard, which keeps it: still on show.
+    assert!(s.editor.surface_due().is_some(), "no timer is due");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.send(vyne_core::Event::SurfaceTick);
+    s.settle();
+    s.command("ticks", "C-c 2", r#"(message! cx (to-string (hash-ref (ui-state "*ticker*") 'n)))"#);
+    s.heard();
+    s.run("C-c 2");
+    assert_eq!(s.heard(), ["1"]);
+}

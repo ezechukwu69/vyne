@@ -2602,11 +2602,16 @@ needs its interface. Depends on M7 and M22.
       cancels the turn once that plan step completes; vyne-acp has no `session/list`, so
       resume offers only the sessions seen in this run. Terminal agents are M46 (below);
       worktrees and card links are not built
-- [ ] Seen in a real window and a real terminal, and run against a real agent (S).
-      2026-12-02: `tests/real_agent.rs` (`VYNE_ACP_REAL="opencode acp"`) ran against
-      OpenCode 1.15.5: v1 settled, `session/new` and `session/prompt` answered, the turn
-      ended `end_turn`, but OpenCode's own model failed (it fails outside Vyne too), so
-      no reply was seen. Gemini CLI refused the account. Still to do with a working agent
+- [x] Run against a real agent and seen in a real terminal (S). 2026-12-03:
+      `tests/real_agent.rs` (`VYNE_ACP_REAL="opencode acp"`) passes against OpenCode
+      1.19.6 on a free OpenCode Zen model: v1 settles, and asked for v2 it answers 1; the
+      reply comes back. In `vyne tui` (tmux, isolated state) the panel showed OpenCode, ACP
+      v1, the model, effort and mode, the prompt and the reply "pong". That found a bug: a
+      surface's timer ran only while the window with the keyboard showed it, so a panel
+      opened beside it never refreshed; any window showing it counts now. OpenCode is one
+      of the default agents
+- [ ] Seen in the GPUI window (S): `dist/Vyne.app` ran with the agent started, but the
+      screenshot needs the owner's grant to the app
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.

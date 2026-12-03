@@ -202,8 +202,7 @@ impl Editor {
     /// that is running goes over its time.
     #[must_use]
     pub fn surface_due(&self) -> Option<std::time::Instant> {
-        let shown: std::collections::BTreeSet<BufferId> =
-            self.sessions.values().map(|state| state.window.buffer).collect();
+        let shown = self.shown_buffers();
         let limits = self
             .sessions
             .values()
@@ -236,11 +235,19 @@ impl Editor {
         }
     }
 
+    /// The buffers some window of a session shows, with the keyboard or not: a surface a
+    /// command put beside the one the user is in is on show too.
+    fn shown_buffers(&self) -> std::collections::BTreeSet<BufferId> {
+        self.sessions
+            .values()
+            .flat_map(|state| state.windows().map(|window| window.buffer))
+            .collect()
+    }
+
     /// Sends each due timer's event to the component, as a session that shows it.
     pub(super) fn surface_tick(&mut self, effects: &mut Vec<Effect>) {
         self.surface_overdue(std::time::Instant::now(), effects);
-        let shown: std::collections::BTreeSet<BufferId> =
-            self.sessions.values().map(|state| state.window.buffer).collect();
+        let shown = self.shown_buffers();
         let due = self
             .surfaces
             .take_due(std::time::Instant::now(), |buffer| shown.contains(&buffer));
@@ -251,7 +258,7 @@ impl Editor {
             let Some(session) = self
                 .sessions
                 .iter()
-                .find(|(_, state)| state.window.buffer == buffer)
+                .find(|(_, state)| state.windows().any(|window| window.buffer == buffer))
                 .map(|(&session, _)| session)
             else {
                 continue;

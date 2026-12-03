@@ -41,8 +41,8 @@ pub fn all() -> Vec<(u64, Arc<Agent>)> {
         .clone()
 }
 
-/// The agents Vyne starts with, as the ACP registry (2026-12-02) says to run them. Each
-/// runs through `npx`, so it needs Node. The version 2 request is on in each (decided
+/// The agents Vyne starts with, as the ACP registry (2026-12-02) says to run them: those
+/// run through `npx` need Node, and OpenCode its own `opencode`. The version 2 request is on in each (decided
 /// 2026-12-02): an agent that does not speak 2 answers 1 and is served as v1.
 pub fn defaults() -> Vec<Config> {
     let npx = |name: &str, package: &str, more: &[&str]| Config {
@@ -64,6 +64,14 @@ pub fn defaults() -> Vec<Config> {
         ),
         npx("Codex", "@agentclientprotocol/codex-acp@2.13.0", &[]),
         npx("Gemini CLI", "@google/gemini-cli@0.72.0", &["--acp"]),
+        // Speaks version 1 only (checked 2026-12-03 against 1.19.6), so it answers 1.
+        Config {
+            name: "OpenCode".to_owned(),
+            command: "opencode".to_owned(),
+            args: vec!["acp".to_owned()],
+            env: Vec::new(),
+            v2: true,
+        },
     ]
 }
 
