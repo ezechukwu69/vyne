@@ -1159,6 +1159,11 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
         )
     };
     let wake = |tabs: &[&str]| rig.ok("board.wake", json!({"tabs": tabs}))["wakes"].clone();
+    // Only waking here: starting agents is the next test's.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "spawn_agents", "value": "false"}),
+    );
     let (a, _b) = (start("*A*"), start("*B*"));
     // Nothing waits yet; A stops, idle; B is still working on a prompt.
     hook("Stop", "*A*");
@@ -1198,5 +1203,51 @@ fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
         "board.set_setting",
         json!({"key": "max_agents", "value": "2"}),
     );
+    // With room, B is still not woken while A works in the same project.
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": a, "card_id": card, "summary": "done"}),
+    );
     assert_eq!(wake(&["*A*", "*B*"])[0]["tab"], "*B*");
+}
+
+#[test]
+fn the_board_starts_an_agent_for_a_waiting_card_one_to_a_project_and_under_the_limit() {
+    // No registry: any project is known.
+    let rig = Rig::new();
+    let starts = || rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    let card = |project: &str, title: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": project, "stage": "build", "title": title}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let one = card("/w", "one");
+    card("/w", "two");
+    card("/v", "three");
+    // One agent for each project, Claude Code for a card nobody was given, told to claim it.
+    let started = starts();
+    let started = started.as_array().unwrap();
+    assert_eq!(started.len(), 2, "{started:?}");
+    assert_eq!(started[0]["card"], one);
+    assert_eq!(started[0]["agent"], "claude-code");
+    assert_eq!(started[0]["directory"], "/w");
+    let prompt = started[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("claim tool for card {one}")),
+        "{prompt}"
+    );
+    assert_eq!(started[1]["directory"], "/v");
+    // Not again while those agents start, nor a second one in /w.
+    assert_eq!(starts(), json!([]));
+    // Off in Settings, none is started.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "spawn_agents", "value": "false"}),
+    );
+    assert_eq!(rig.ok("board.settings", json!({}))["spawn_agents"], "false");
+    assert_eq!(starts(), json!([]));
 }

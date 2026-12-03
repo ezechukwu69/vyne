@@ -2864,6 +2864,11 @@ server's host thread.
       card that arrives: every 20 s the server asks the engine (`board.wake`), which picks
       idle sessions and cards under Agents at once, each card offered once in 2 minutes, and
       types the prompt and Enter into the tab. Agents opened outside Vyne cannot be woken
+- [x] Vyne starts the agents (M): for a card that waits for an agent, the server starts one
+      (Claude Code, or Codex if assigned) in a terminal of the editor in the card's project,
+      told to claim it, on the same 20 s tick (`board.wake` answers `starts`): up to Agents at
+      once, one agent at a time in a project, each card once in 2 minutes. "Start agents for
+      waiting cards" in Settings, on by default. Not yet: cards that depend on one another
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

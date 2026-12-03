@@ -164,6 +164,13 @@ enum Input {
     Broken(ConnectionId, String),
     /// Nothing more will come from a connection.
     Gone(ConnectionId),
+    /// An agent the board starts for a card that waits, in a terminal of the editor.
+    StartAgent {
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    },
     /// Text for an agent's terminal, from the Board's wake-up (`board.wake`).
     Wake {
         tab: String,
@@ -244,6 +251,24 @@ pub struct Connector {
 }
 
 impl Connector {
+    /// Has the editor start an agent in a terminal, without showing it; false once the
+    /// server is gone.
+    pub fn start_agent(
+        &self,
+        title: &str,
+        program: &str,
+        args: Vec<String>,
+        directory: &str,
+    ) -> bool {
+        let input = Input::StartAgent {
+            title: title.to_owned(),
+            program: program.to_owned(),
+            args,
+            directory: directory.to_owned(),
+        };
+        self.inputs.send(input).is_ok()
+    }
+
     /// Has the editor type text into an agent's terminal; false once the server is gone.
     pub fn wake_agent(&self, tab: &str, text: &str) -> bool {
         let (tab, text) = (tab.to_owned(), text.to_owned());
@@ -859,6 +884,12 @@ impl Core {
             Input::Broken(id, why) => self.close(id, Some(CloseReason::Refused(why))),
             Input::Gone(id) => self.close(id, None),
             Input::Wake { tab, text } => self.wake_agent(&tab, &text),
+            Input::StartAgent {
+                title,
+                program,
+                args,
+                directory,
+            } => self.start_agent(title, program, args, directory),
             Input::Stop => self.stopping = true,
         }
     }
@@ -1187,6 +1218,31 @@ impl Core {
                     .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Starts an agent the board asked for in a terminal of the lowest editor session, left
+    /// in the background; with no editor open there is nowhere to start it.
+    fn start_agent(
+        &mut self,
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    ) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        if let Some(session) = target
+            && vyne_script::queue_agent_terminal(title, program, args, directory).is_ok()
+        {
+            self.handle(Event::Invoke {
+                session: SessionId(session),
+                command: "agent-terminal-start-quietly".to_owned(),
+            });
         }
     }
 

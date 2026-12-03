@@ -1125,6 +1125,14 @@
       (display-buffer cx (car (reverse started)))
       (message! cx (string-append "Started an agent in " (car (reverse started)) "; it reports to the Board")))))
 
+(define-command "agent-terminal-start-quietly" "agents"
+  "Start the agent terminals the Board asked for, for cards that wait, without showing them; C-c a o shows one."
+  "M-x a g e n t - t e r m i n a l - s t a r t - q u i e t l y RET"
+  (lambda (cx)
+    (define started (%agent-terminals-start! cx))
+    (when (pair? started)
+      (message! cx (string-append "The Board started an agent in " (car (reverse started)) " for a waiting card; C-c a o shows it")))))
+
 (define-command "agent-terminal-wake" "agents"
   "Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt."
   "M-x a g e n t - t e r m i n a l - w a k e RET"

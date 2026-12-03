@@ -121,13 +121,14 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
     stopped
 }
 
-/// How often the engine is asked which idle agents to give a card.
+/// How often the engine is asked which agents to start or wake.
 #[cfg(feature = "board")]
 const WAKE_EVERY: Duration = Duration::from_secs(20);
 
-/// Every [`WAKE_EVERY`], asks the board's engine (`board.wake`) which agents in this
-/// editor's terminals, idle at their prompt, are to be given a card, and types each its
-/// prompt, then Enter a moment later, so that the agent reads it as typed and not pasted.
+/// Every [`WAKE_EVERY`], asks the board's engine (`board.wake`) which cards to start an
+/// agent for, and starts each in a terminal of this editor, and which agents in its
+/// terminals, idle at their prompt, are to be given a card, and types each its prompt, then
+/// Enter a moment later, so that the agent reads it as typed and not pasted.
 #[cfg(feature = "board")]
 fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
     let _ = std::thread::Builder::new()
@@ -136,9 +137,6 @@ fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
             loop {
                 std::thread::sleep(WAKE_EVERY);
                 let tabs = vyne_script::running_agent_tabs();
-                if tabs.is_empty() {
-                    continue;
-                }
                 let Ok(mut client) = board_ipc::Client::connect(&engine) else {
                     continue;
                 };
@@ -146,6 +144,28 @@ fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
                 else {
                     continue;
                 };
+                for start in answer["starts"].as_array().into_iter().flatten() {
+                    let (Some(agent), Some(directory), Some(prompt)) = (
+                        start["agent"].as_str(),
+                        start["directory"].as_str(),
+                        start["prompt"].as_str(),
+                    ) else {
+                        continue;
+                    };
+                    // shortcut: the two agents the Board's `s` starts too; others are left.
+                    let (title, program) = match agent {
+                        "claude-code" => ("Claude Code", "claude"),
+                        "codex" => ("Codex", "codex"),
+                        _ => continue,
+                    };
+                    if !Path::new(directory).is_dir() {
+                        continue;
+                    }
+                    let args = vec![prompt.to_owned()];
+                    if !connector.start_agent(title, program, args, directory) {
+                        return;
+                    }
+                }
                 for wake in answer["wakes"].as_array().into_iter().flatten() {
                     let (Some(tab), Some(prompt)) = (wake["tab"].as_str(), wake["prompt"].as_str())
                     else {

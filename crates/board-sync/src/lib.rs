@@ -68,7 +68,9 @@ const URL: usize = 2048;
 /// The extensions of the pictures that agents and the panel show as pictures.
 const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The settings that may be changed, and no others.
-const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
+const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN];
+/// Whether Vyne starts an agent for a card that waits for one (on unless turned off).
+const SPAWN: &str = "spawn_agents";
 /// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
 /// Settings; the endpoint is started with it by whoever launches `vyne mcp`.
 pub const HTTP_PORT: &str = "http_port";
@@ -867,6 +869,7 @@ fn busy_sessions(read: &Reader<'_>) -> Result<Vec<SessionId>> {
 const IDLE: &str = "agent.idle";
 const BUSY: &str = "agent.busy";
 const OFFERED: &str = "card.next_offered";
+const SPAWNED: &str = "card.agent_started";
 /// How long an offered card is left for its agent before it may be offered again.
 const OFFER_MS: u64 = 2 * 60 * 1000;
 
@@ -1193,11 +1196,20 @@ impl Context<'_> {
             let Some(project) = project else {
                 continue;
             };
+            // One agent at a time in a project, as with starting one (`starts`).
+            if read
+                .claimed_cards()?
+                .iter()
+                .any(|card| card.project == project)
+            {
+                continue;
+            }
             let mut next = None;
             for card in read.cards(Some(&project))? {
                 if offered_to(&session.agent, &card, open)
                     && !taken.contains(&card.id)
                     && !recent(read.last_card_event(card.id, OFFERED)?)
+                    && !recent(read.last_card_event(card.id, SPAWNED)?)
                 {
                     next = Some(card);
                     break;
@@ -1224,7 +1236,83 @@ impl Context<'_> {
                 ),
             }));
         }
-        Ok(json!({ "wakes": wakes }))
+        let starts = self.starts(tx, room, &taken)?;
+        Ok(json!({ "wakes": wakes, "starts": starts }))
+    }
+
+    /// The cards to start an agent for, once idle agents were given theirs (`taken`), while
+    /// the `spawn_agents` setting is on: up to `room`, less the agents started in the last
+    /// [`OFFER_MS`] that have not claimed yet, each card once in that time. An agent is started
+    /// for a card of Claude Code or Codex, or nobody's (Claude Code), as `{card, agent,
+    /// directory, prompt}`; the directory is the card's project.
+    fn starts(&self, tx: &Tx<'_>, room: u64, taken: &[CardId]) -> Result<Vec<Value>> {
+        let read = tx.read();
+        let on = read.setting(SPAWN)?.is_none_or(|value| value == "true");
+        if !on || room == 0 {
+            return Ok(Vec::new());
+        }
+        let open = queue_is_open(&read)?;
+        let recent = |at: Option<u64>| at.is_some_and(|at| at + OFFER_MS > self.now);
+        let cards = read.cards(None)?;
+        let mut starting = 0;
+        // shortcut: one agent at a time in a project, which shares one checkout, so agents
+        // do not edit over each other; per-card worktrees or dependencies would allow more.
+        let mut working: Vec<ProjectId> = Vec::new();
+        for card in &cards {
+            let started = card.claim.is_none() && recent(read.last_card_event(card.id, SPAWNED)?);
+            if started {
+                starting += 1;
+            }
+            if started || card.claim.is_some() {
+                working.push(card.project.clone());
+            }
+        }
+        let mut room = room.saturating_sub(starting);
+        let mut starts = Vec::new();
+        for card in cards {
+            if room == 0 {
+                break;
+            }
+            let agent = card
+                .assignee
+                .clone()
+                .unwrap_or_else(|| "claude-code".to_owned());
+            let waiting = card.claim.is_none()
+                && match card.status {
+                    Status::Queued => open && card.assignee.is_none(),
+                    Status::Assigned | Status::WaitingForAgent => true,
+                    _ => false,
+                };
+            if !waiting
+                || !matches!(agent.as_str(), "claude-code" | "codex")
+                || working.contains(&card.project)
+                || taken.contains(&card.id)
+                || recent(read.last_card_event(card.id, SPAWNED)?)
+                || recent(read.last_card_event(card.id, OFFERED)?)
+            {
+                continue;
+            }
+            tx.log(
+                self.now,
+                SPAWNED,
+                None,
+                Some(card.id),
+                &json!({ "agent": agent }),
+            )?;
+            working.push(card.project.clone());
+            room -= 1;
+            starts.push(json!({
+                "card": card.id.0,
+                "agent": agent,
+                "directory": card.project.0,
+                "prompt": format!(
+                    "Work on Vyne Board card #{} \"{}\". First call the board's claim tool for \
+                     card {}, then do the work it describes, reporting your steps to the board.",
+                    card.id.0, card.title, card.id.0
+                ),
+            }));
+        }
+        Ok(starts)
     }
 
     /// When Claude Code stops after finishing a card, it is kept going with the next card
@@ -1968,7 +2056,7 @@ impl Context<'_> {
                 let read = tx.read();
                 let mut settings = serde_json::Map::new();
                 for key in SETTINGS {
-                    let default = if *key == "keep_background" {
+                    let default = if *key == "keep_background" || *key == SPAWN {
                         "true"
                     } else {
                         "false"

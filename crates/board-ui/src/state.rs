@@ -601,6 +601,7 @@ impl State {
             SettingRow::ImportNumber("threshold"),
             SettingRow::ImportAuto,
             SettingRow::ImportWriteBack,
+            SettingRow::Flag("spawn_agents", "Start agents for waiting cards"),
             SettingRow::MaxAgents,
         ]);
         rows

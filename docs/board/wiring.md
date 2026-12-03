@@ -133,6 +133,15 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   stopping. Once per finished card (`card.next_offered` in the log), so an agent that does
   not take the card is not pushed again; not after 5 cards in one session
   (`CARDS_PER_SESSION`); never to a session that finished none, which may be the user's.
+- **Starting agents** (`board.wake` answers `starts` too). While `spawn_agents` is on (the
+  default; "Start agents for waiting cards" in Settings), each tick the engine picks cards
+  that wait for an agent (queued for anyone, or assigned to Claude Code or Codex), up to
+  Agents at once less the agents still starting, one agent at a time in a project (it shares
+  one checkout), each card once in 2 minutes (`card.agent_started`). The server starts each
+  as `s` does, in a terminal of the editor in the card's project, told to claim it, without
+  showing it (`agent-terminal-start-quietly`; `C-c a o` shows it). This is Vyne starting
+  agents, not the engine: with no editor open nothing is started. An idle agent is not woken
+  in a project where another holds a card, nor with a card an agent was just started for.
 - **Waking an idle agent** (`board.wake {tabs}`). A Stop that offered nothing logs
   `agent.idle` for the session, a `UserPromptSubmit` logs `agent.busy`. Every 20 s the Vyne
   server (`launch.rs`, thread `vyne-board-wake`) sends the engine the agent terminals still
