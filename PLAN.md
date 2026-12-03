@@ -402,7 +402,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
 | M25 and M0 checks by hand: physical keyboard, a real input method, Command-V, the wheel | A | S | M25 | — | Written, not tried |
-| M1 known limit: one soak test hung once, unexplained | A, flagged: may hide a hang | S to find out | M1 | `vyne-script` | Not looked into |
+| M1 known limit: one soak test hung once, unexplained | A, flagged: may hide a hang | S to find out | M1 | `vyne-script` | Looked into 2026-12-03: every engine call in the test fails after 120 s, so a true hang came from outside them, or the hang was a 120 s stall; it predates the safepoint-panic patch (2026-11-29), whose bug hung plain Steel 1 time in 1,276. `.github/workflows/soak.yml` runs the soak many times on GitHub, started by hand, to settle it |
 | M41 ACP agent add-on, ACP v1 and v2, and the `VyneAcpAgent` interface | A and B, new | L | M7, M22 | `crates/vyne-acp`, `vyne-script` | Built and tested with a fake agent; not seen in a window, not run against a real agent |
 
 **Step 4: Board 6 onwards**, in this order: M42 (waits for M41), M43, M44, M45, M46, M47,
@@ -414,8 +414,8 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
   of frame and widgets (M).
 - M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
   agree to).
-- M12: pages' events seen in a window (S); left click and Enter on links in pages (S; in
-  read-only buffers done 2026-12-03); Linux and
+- M12: pages' events seen in a window (S), and with them the link clicks in pages built
+  on 2026-12-03 (in read-only buffers done the same day); Linux and
   Windows (L; Linux follows M34, Windows M49).
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
   edits (M), Vyne's own packages on the framework (ongoing), the canvas seen in a window
@@ -677,7 +677,9 @@ Known limits, not fixed:
 - Undo refusing to cross another author's changes has not been tried end to end,
   because clients of one server act as one user.
 - One soak test run hung once, unexplained
-  ([notes](docs/features/scheme-runtime.md)).
+  ([notes](docs/features/scheme-runtime.md)). Looked into 2026-12-03: it came before the
+  safepoint-panic patch of 2026-11-29; `.github/workflows/soak.yml`, started by hand on
+  GitHub, runs the soak many times to settle whether it still happens.
 
 ### M25 — Basic graphical client
 
@@ -1888,8 +1890,10 @@ must also keep the keys it needs while the web view has focus.
       first; Enter in a read-only buffer and Evil's `gx` do the same; `browse!` and
       `open-external!` do it; seen in a live window; 2026-12-03: a left click on a link in
       a read-only buffer asks too (`open-link-clicked`), in both clients, as the window now
-      puts the cursor where text is clicked, and the question names the address; not yet:
-      left click and Enter on a link inside a page): a right click, a left click or Enter on any link, in a buffer or a
+      puts the cursor where text is clicked, and the question names the address; also built,
+      not yet seen in a window: a click or Enter on a web link inside a page is stopped by
+      the page's script and asks the same question, through the browser surface's
+      `on-link`, `browser-link`): a right click, a left click or Enter on any link, in a buffer or a
       web page, asks whether to open it in the embedded or the external browser, and
       opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
       which a Mac hands to the window as a right click). Proposed: left click and Enter

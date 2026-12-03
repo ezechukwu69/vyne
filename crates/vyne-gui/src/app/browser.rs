@@ -24,7 +24,22 @@ pub(super) struct Posted {
 }
 
 /// Lets the page post text to the script that shows it: `window.vyne.postMessage(text)`.
-const SCRIPT: &str = "window.vyne = { postMessage: (text) => window.ipc.postMessage(String(text)) };";
+/// Gives the page `window.vyne.postMessage`, and stops a click on a web link (Enter on a
+/// link is a click too) so that Vyne asks where to open it, as it does for links
+/// elsewhere. A link is told with [`LINK`] before it; a page could send that itself, which
+/// only asks the same question.
+const SCRIPT: &str = r#"window.vyne = { postMessage: (text) => window.ipc.postMessage(String(text)) };
+document.addEventListener("click", (event) => {
+  const link = event.target instanceof Element && event.target.closest("a[href]");
+  if (!link || event.defaultPrevented || event.button !== 0) return;
+  const href = link.href;
+  if (!/^https?:\/\//.test(href)) return;
+  event.preventDefault();
+  window.ipc.postMessage("\u0000link:" + href);
+}, true);"#;
+
+/// What starts a message from [`SCRIPT`] that a link was chosen.
+const LINK: &str = "\u{0}link:";
 
 struct Page {
     view: NativeView,
@@ -164,7 +179,13 @@ impl Pages {
         let web = WebViewBuilder::new()
             .with_url(if browsable(address) { address } else { "about:blank" })
             .with_initialization_script(SCRIPT)
-            .with_ipc_handler(move |request| post(&messages, "message", request.into_body()))
+            .with_ipc_handler(move |request| {
+                let body = request.into_body();
+                match body.strip_prefix(LINK) {
+                    Some(address) => post(&messages, "link", address.to_owned()),
+                    None => post(&messages, "message", body),
+                }
+            })
             .with_navigation_handler(move |address| {
                 if !browsable(&address) {
                     return false;

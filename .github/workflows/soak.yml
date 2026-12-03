@@ -1,0 +1,53 @@
+name: Soak
+
+# Runs the Scheme heap soak many times, to find out whether the hang seen once on
+# 2026-11-28 (PLAN.md, M1's known limits) still happens. Started by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "How many times each of the four shards runs the soak"
+        default: "25"
+      seconds:
+        description: "How long each soak runs"
+        default: "10"
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  soak:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        # The runs are split four ways, so that each job fits in CI's 30 minutes.
+        shard: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    # Each step of the engine fails the test after two minutes, so a job that goes past
+    # this limit hung somewhere the test's own limits do not reach.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the soak
+        run: cargo test -p vyne-script --test soak --no-run
+      - name: Run it again and again
+        env:
+          RUNS: ${{ inputs.runs }}
+          VYNE_SOAK_SECONDS: ${{ inputs.seconds }}
+        run: |
+          for run in $(seq 1 "$RUNS"); do
+            echo "shard ${{ matrix.shard }}, run $run of $RUNS, $(date +%T)"
+            cargo test -p vyne-script --test soak -- --nocapture || {
+              echo "::error::run $run failed"
+              exit 1
+            }
+          done

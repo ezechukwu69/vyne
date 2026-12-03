@@ -54,7 +54,8 @@
   (lambda (state)
     (browser (list 'url (hash-ref state 'url)
                    'label "Web page"
-                   'on-navigated "browser-navigated")))
+                   'on-navigated "browser-navigated"
+                   'on-link "browser-link")))
   #f
   (hash 'url "about:blank"))
 
@@ -94,6 +95,14 @@
     (when (and (pair? data) (>= (length data) 4) (%browser-web-address? (list-ref data 3)))
       (ui-set-state! cx "*browser*" (hash 'url (list-ref data 3)))
       (%browser-visited! cx (list-ref data 3)))))
+
+(define-command "browser-link" "browser"
+  "Ask where to open a link chosen in the page in *browser*, by a click or Enter, as open-link does."
+  "M-x b r o w s e r - l i n k RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (>= (length data) 4) (%browser-web-address? (list-ref data 3)))
+      (open-link! cx (list-ref data 3)))))
 
 (%document! "open-link!"
             "browser"

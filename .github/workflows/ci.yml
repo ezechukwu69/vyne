@@ -11,13 +11,17 @@ env:
   # Official GPUI needs 1.100 or newer; see docs/decisions/0002-gpui.md.
   RUST_TOOLCHAIN: "1.100.0"
 
+# Every job has 30 minutes. The checks of scripts/check.sh are split across jobs so that
+# each fits: formatting and clippy in one, the tests in shards of crates. A shard that
+# grows past the limit is split again, not given longer.
 jobs:
-  check:
+  lint:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -32,6 +36,52 @@ jobs:
           sudo apt-get install -y libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev \
             libxcb1-dev libx11-xcb-dev libvulkan-dev libasound2-dev libfontconfig-dev \
             libfreetype-dev libssl-dev libzstd-dev clang cmake pkg-config
+      - uses: Swatinem/rust-cache@v2
       - name: Check that the vendored Steel is upstream plus Vyne's patches
         run: ./scripts/vendor-steel.sh --check
-      - run: ./scripts/check.sh
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        shard:
+          - name: script
+            crates: -p vyne-script
+          - name: server
+            crates: -p vyne-server -p vyne-acp
+          - name: clients
+            crates: -p vyne-gui -p vyne-tui -p vyne-cli -p vyne-client
+          - name: board
+            crates: -p board-core -p board-exec -p board-git -p board-import -p board-integrations -p board-ipc -p board-mcp -p board-orchestrator -p board-store -p board-sync -p board-tray -p board-ui
+          # Everything not named above, so that a new crate is tested without being listed.
+          - name: rest
+            crates: >-
+              --workspace --exclude vyne-script --exclude vyne-server --exclude vyne-acp
+              --exclude vyne-gui --exclude vyne-tui --exclude vyne-cli --exclude vyne-client
+              --exclude board-core --exclude board-exec --exclude board-git --exclude board-import
+              --exclude board-integrations --exclude board-ipc --exclude board-mcp
+              --exclude board-orchestrator --exclude board-store --exclude board-sync
+              --exclude board-tray --exclude board-ui
+    name: test ${{ matrix.shard.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Install the window's system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan-dev libasound2-dev libfontconfig-dev \
+            libfreetype-dev libssl-dev libzstd-dev clang cmake pkg-config
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.shard.name }}
+      - run: cargo test --locked ${{ matrix.shard.crates }}
