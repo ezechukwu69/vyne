@@ -3164,11 +3164,31 @@ wanted before G4). A bundled package, `vc`; one commit each:
       line, `r` and `x` take the first; the app's window draws no rows above a line, so
       threads follow their line's text and several on one line run past the window's edge
       (D2's design pass); the "Commits (3)" heading's underline stops at the bracket;
-      suggestions are R4; GitLab and Forgejo and Gitea are R2 and R3
-- [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
+      suggestions are R4; Forgejo and Gitea are R3
+- [x] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
       approvals through the same review screens; sign-in with the `glab` tool or a token.
       GitLab has no "request changes" state, so that choice is a comment and an
       unapproval, and viewed files are kept by Vyne, as GitLab's API does not keep them
+      Built 2026-12-03: `gitlab.rs` implements the `Forge` trait for gitlab.com and any
+      host the `forge-hosts` setting calls gitlab (`/api/v4`, the project by its encoded
+      path so subgroups work, `Authorization: Bearer`, the token from `glab config get
+      token` else the keychain). The same screens (R, @, c, r, d, x, v, s) read the merge
+      request, its jobs as checks, commits, diffs, line and range threads, outdated ones
+      and the general discussion (shown under "Discussion", replied to like a thread).
+      Submitting sends replies, then each comment as a discussion with its `position`
+      (base, start and head commits kept in the pending file when the review begins; the
+      other number of an unchanged line and a renamed file's old path found by reading
+      the diff), then the summary as a note, approval with the head's sha, and for request
+      changes the note (needed) and an unapproval whose 404 is ignored; a comment or reply
+      sent is taken out of the pending file, so a retry does not repeat it. `x` is a
+      `PUT` of `resolved`; `v` sends nothing, as the pending file keeps the viewed files
+      (kept when a review is submitted). Threads' ids are now `N:hex` on GitLab. The
+      pending file's new keys are optional, so R1b's files are read as before. Not yet:
+      checked only against a fake GitLab, never the real one (the `line_code` of a range
+      follows GitLab's `sha1(path)_old_new` as remembered); the screens still say "pull
+      request" and `#7`, not "merge request" and `!7`; a merge request from a fork is not
+      found by branch (`@` finds it); viewed marks are not reset when a file changes; no
+      GUI capture of GitLab's screen; the "Discussion" rows are plain text, not faced
 - [ ] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
       are the same family; sign-in with the `tea` tool or a token. Bitbucket and others
       are left to packages, over the same trait exposed to Scheme

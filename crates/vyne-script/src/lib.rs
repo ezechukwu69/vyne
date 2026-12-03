@@ -8,6 +8,7 @@ mod context;
 mod directories;
 mod documentation;
 mod forge;
+mod gitlab;
 mod helpers;
 mod host;
 mod http;

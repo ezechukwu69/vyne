@@ -96,16 +96,18 @@ unchanged. The [keys](keys.md#version-control) lists the commands.
 
 ## Reviewing a pull request
 
-`R` in the status buffer opens the pull request of the current branch from its forge, now
-GitHub (github.com, or a host named in the `forge-hosts` setting, as `host=github` pairs
-separated by commas); `@` asks for a number instead. The buffer, `*review: owner/repo*`,
+`R` in the status buffer opens the pull request of the current branch from its forge: GitHub
+or GitLab (a merge request there), at github.com or gitlab.com, or at a host named in the
+`forge-hosts` setting, as `host=github` or `host=gitlab` pairs separated by commas; `@` asks
+for a number instead. The buffer, `*review: owner/repo*`,
 shows the title, author, state, the branches, the checks and the commits (and how many
 came after your last review), then each file with its changes, and the review threads
 above the lines they are on. A resolved thread is one line; an outdated one is listed
 under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
 
-Vyne signs in with the token of the `gh` tool if it is signed in (`gh auth login`), else
-one kept in the system keychain (service `vyne-forge`, account the host). The token is
+Vyne signs in with the token of the `gh` tool (GitHub) or the `glab` tool (GitLab,
+`glab auth login --hostname HOST`) if it is signed in, else one kept in the system keychain
+(service `vyne-forge`, account the host). The token is
 only sent, with its requests, to the forge's own address, and is never shown or saved by
 Vyne. The text of a pull request cannot run anything or fetch anything.
 
@@ -131,6 +133,26 @@ reply at once and then your comments as one review of the commit you began on, s
 places them there even if the pull request has moved, which Vyne says. If GitHub refuses it
 (a line that is not in the diff, a request for changes without a summary), the pending
 review is kept as it was and the reason GitHub gave is shown in the buffer; when it goes,
-the file is removed and the pull request is read again. GitLab (R2) and Forgejo and Gitea
-(R3) come next.
+the file is removed and the pull request is read again. Forgejo and Gitea (R3) come next.
+
+### On GitLab
+
+The same keys work, with these differences, which the screens say where they matter:
+
+- GitLab has no review that holds comments until it is submitted. Submitting sends each
+  reply at once to its discussion, then each comment as a new discussion on its line (or
+  lines, for a range) of the diff you began the review on, then the summary as a note.
+  If one is refused, those already sent are not sent again when you submit again.
+- *Approve* posts the summary as a note, if there is one, and approves the commit you
+  reviewed. GitLab refuses it if the merge request has moved on since.
+- GitLab has no "request changes" state. That choice posts the summary, which it needs,
+  as a note and removes your approval, if you gave one.
+- Notes on the whole merge request, not on a line, are shown under "Discussion", and can
+  be replied to. A thread that is not resolvable (a plain comment) cannot be resolved.
+- GitLab keeps no record of which files you viewed. `v` still marks a file viewed, but
+  Vyne keeps the mark with your pending review (in the same file, nothing is sent), so it
+  is only on this repository, and it stays after you submit.
+- "Since your last review" counts the commits after the version of the merge request
+  that was current when you last approved or wrote a note; if that cannot be told, it
+  says unknown.
 

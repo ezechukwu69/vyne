@@ -22,7 +22,7 @@ Example:
 (forge-of root hosts)
 ```
 
-Return the forge of the repository at a full path as the list (kind host owner repo branch upstream): its kind ("github"), the host, owner and name of its remote (the one the current branch follows, else origin), the current branch ("" when detached) and the branch it follows on the remote, which is the one a pull request is opened from. hosts is the text of the forge-hosts setting, host=kind pairs separated by commas, which says what a self-hosted host is; github.com, gitlab.com and codeberg.org are known. An error says why there is no forge, and for a GitLab, Forgejo or Gitea that Vyne cannot review them yet. It asks Git only.
+Return the forge of the repository at a full path as the list (kind host owner repo branch upstream): its kind ("github" or "gitlab"), the host, owner and name of its remote (the one the current branch follows, else origin), the current branch ("" when detached) and the branch it follows on the remote, which is the one a pull request is opened from. hosts is the text of the forge-hosts setting, host=kind pairs separated by commas, which says what a self-hosted host is; github.com, gitlab.com and codeberg.org are known. An error says why there is no forge, and for a Forgejo or Gitea that Vyne cannot review them yet. It asks Git only.
 
 Example:
 
@@ -36,7 +36,7 @@ Example:
 (forge-pending root owner repo number op fields)
 ```
 
-Read or change the pending review of a pull request: the comments and replies written and not yet submitted, kept in the file vyne/review-OWNER-REPO-NUMBER.json of the git directory of the repository at a full path, which survives a restart. It sends nothing to the forge. op is "load", which returns records as forge-review does: "pending" (the commit the review began on, the summary), "comment" (id, path, line, side, first line, first side, text) and "reply" (id, thread, number of the thread's first comment, text); "comment", whose fields are the commit, path, line, side, first line, first side and text, "reply" (commit, thread, number, text), "body" (commit, summary), each returning the new id; and "remove" (id). The commit is kept the first time and the comments are placed on it when the review is submitted.
+Read or change the pending review of a pull request: the comments and replies written and not yet submitted, kept in the file vyne/review-OWNER-REPO-NUMBER.json of the git directory of the repository at a full path, which survives a restart. It sends nothing to the forge. op is "load", which returns records as forge-review does: "pending" (the commit the review began on, the summary), "comment" (id, path, line, side, first line, first side, text) and "reply" (id, thread, number of the thread's first comment, text); "comment", whose fields are the commit, path, line, side, first line, first side and text, "reply" (commit, thread, number, text), "body" (commit, summary), each returning the new id; "begin" (commit, base, start), which keeps the commits a GitLab review is placed against; and "remove" (id). The commit is kept the first time and the comments are placed on it when the review is submitted.
 
 Example:
 
@@ -50,7 +50,7 @@ Example:
 (forge-pull-for-branch root hosts base)
 ```
 
-Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or "" if there is none. It asks the forge for it with the token of the signed-in user, which \`gh auth token\` gives if gh is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only reads are sent. base is "" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task.
+Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or "" if there is none. It asks the forge for it with the token of the signed-in user, which \`gh auth token\` (GitHub) or \`glab config get token\` (GitLab) gives if the tool is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only reads are sent. base is "" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task.
 
 Example:
 
@@ -78,7 +78,7 @@ Example:
 (forge-review root hosts base number)
 ```
 
-Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. "pull": number, title, author, state, draft ("true" or "false"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, "none" if you made no review, "unknown" if its commit is no longer among them) and your login. Then "check" (name, state), "commit" (hash, subject, author), "file" (path, previous path, status, lines added, lines removed, "patch", "left-out" or "none") each followed by its "line" records (text, faces as hunk\_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), "thread" (id, path, the index of its line among its file's "line" records or "", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or "", then author, text and time of each comment), and "note" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task.
+Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. "pull": number, title, author, state, draft ("true" or "false"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, "none" if you made no review, "unknown" if its commit is no longer among them), your login, and the base and start commits of the diff ("" on GitHub). Then "check" (name, state), "commit" (hash, subject, author), "file" (path, previous path, status, lines added, lines removed, "patch", "left-out" or "none") each followed by its "line" records (text, faces as hunk\_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), "thread" (id, path, the index of its line among its file's "line" records or "", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or ""; a thread on no line, GitLab's general discussion, has an empty path; then author, text and time of each comment), and "note" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task.
 
 Example:
 
@@ -92,7 +92,7 @@ Example:
 (forge-submit root hosts base number event current)
 ```
 
-Submit the pending review of a pull request (see forge-pending) to its forge, which is what sends its comments and replies: each reply at once, then the comments and the summary as one review of the commit it began on, as event says, "comment", "approve" or "request-changes". current is the head commit the screen shows, to say if the pull request has moved since. On success the pending file is removed and a sentence says what was sent; on failure it is kept, but for replies already sent, and the error says what the forge said. See forge-pull-for-branch for the sign-in. It waits for the network, so it is an error in a command: call it in a task.
+Submit the pending review of a pull request (see forge-pending) to its forge, which is what sends its comments and replies: each reply at once, then the comments and the summary as one review of the commit it began on (GitLab has no such review: each comment goes at once as a discussion, then the summary as a note, and "approve" approves, "request-changes" removes your approval), as event says, "comment", "approve" or "request-changes". current is the head commit the screen shows, to say if the pull request has moved since. On success the pending file is removed and a sentence says what was sent; on failure it is kept, but for replies already sent, and the error says what the forge said. See forge-pull-for-branch for the sign-in. It waits for the network, so it is an error in a command: call it in a task.
 
 Example:
 
@@ -106,7 +106,7 @@ Example:
 (forge-viewed root hosts base number path viewed)
 ```
 
-Mark a file of a pull request viewed on the forge when viewed is "true", or not viewed when it is "false". It sends at once. It waits for the network, so it is an error in a command: call it in a task.
+Mark a file of a pull request viewed on the forge when viewed is "true", or not viewed when it is "false". It sends at once; but for GitLab, whose API keeps no viewed files, Vyne keeps the mark in the pending review's file and sends nothing. It waits for the network, so it is an error in a command: call it in a task.
 
 Example:
 

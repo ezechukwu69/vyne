@@ -1,6 +1,6 @@
-# Code review on the forge (M9 R1)
+# Code review on the forge (M9 R1, R2)
 
-R1a read a pull request and R1b writes a review, for users in
+R1a read a pull request and R1b writes a review, and R2 does the same on GitLab, for users in
 [vc.md](../site/vc.md#reviewing-a-pull-request). The plan is in
 [m9-git-plan.md](../m9-git-plan.md).
 
@@ -9,10 +9,11 @@ R1a read a pull request and R1b writes a review, for users in
 | File | Holds |
 |---|---|
 | `vyne-script/src/forge.rs` | The `Forge` trait, GitHub's backend, the choice of forge from the remote, the token, and `forge-of`, `forge-pull-for-branch`, `forge-review`, `forge-submit`, `forge-resolve`, `forge-viewed`, `forge-anchor` |
+| `vyne-script/src/gitlab.rs` | GitLab's backend of the trait (R2): reads, writes, positions, the diff walk |
 | `vyne-script/src/pending.rs` | The pending review's file (`forge-pending`) and where a comment on a row of the diff goes |
 | `vyne-script/src/vcs.rs` | `patch_lines`: a forge's patch drawn as G2 draws hunks |
 | `vyne-script/packages/vc/vc.scm` | `vc-review` (`R` in the status buffer), `vc-review-number` (`@`) and the review buffer |
-| `vyne-script/tests/forge.rs` | A GitHub that is a small server on this machine, with canned answers |
+| `vyne-script/tests/forge.rs` | A GitHub and a GitLab that are small servers on this machine, with canned answers |
 
 ## The trait
 
@@ -20,8 +21,13 @@ R1a read a pull request and R1b writes a review, for users in
 head branch; a pull request's header (title, body, author, state, draft, base and head,
 checks, commits, and the head of your latest review); its files (path, previous path,
 status, counts, patch); its review threads (path, line, start line, side, outdated,
-resolved, comments, the number of the first one, which a reply names); the files you viewed. The writes: `submit_review(number, sha, event, body, comments, replies, sent)`, `resolve(thread, bool)` and `mark_viewed(number, path, bool)`. GitLab (R2) and Forgejo and
-Gitea (R3) implement it, and the screens only use it. What a forge lacks is said, never
+resolved, comments, the number of the first one, which a reply names); the files you viewed. The writes: `submit_review(number, sha, event, body, comments, replies, sent)`, `resolve(thread, bool)` and `mark_viewed(number, path, bool)`. GitLab (R2) implements it too, and Forgejo and
+Gitea (R3) will, and the screens only use it. A thread's id is the forge's own string (GitHub's node id; GitLab's is the merge
+request's number, a colon and the discussion's hex id, as the discussion is found by both).
+A thread on no line (GitLab's general discussion) has an empty path and is shown under
+"Discussion". `submit_review` is given `At`, the head, base and start commits the review
+began on (GitLab places a comment against all three), and tells `sent` the id of each
+reply, and on GitLab of each comment too, as GitLab has no review that holds them. What a forge lacks is said, never
 faked.
 
 ## Choosing the forge
@@ -30,17 +36,22 @@ The remote of the current branch's upstream, else `origin`, is read with the har
 (`git remote get-url`) and parsed from `https://host/o/r(.git)`, `ssh://git@host/o/r` and
 `git@host:o/r.git`; a user name or password in it is dropped. github.com is GitHub; a
 setting maps a self-hosted host (`forge-hosts`, `host=kind` pairs separated by commas,
-the kinds github, gitlab, forgejo and gitea). gitlab.com and codeberg.org are known but
-refused until R2 and R3 ("cannot review yet"); any other host is "no forge for HOST".
-GitHub Enterprise is `https://HOST/api/v3` and `https://HOST/api/graphql`.
+the kinds github, gitlab, forgejo and gitea). gitlab.com is GitLab; codeberg.org is known
+but refused until R3 ("cannot review yet"); any other host is "no forge for HOST".
+GitHub Enterprise is `https://HOST/api/v3` and `https://HOST/api/graphql`; GitLab is
+`https://HOST/api/v4`, with the project named by its percent-encoded path (`a%2Fb%2Frepo`,
+so groups and subgroups work).
 
 ## The token
 
-First `gh auth token --hostname HOST` (a few seconds, no input, only if `gh` runs), else
+First `gh auth token --hostname HOST` (GitHub) or `glab config get token --host HOST`
+(GitLab) (a few seconds, no input, only if the tool runs, output that is not printable
+is refused), else
 the system keychain (service `vyne-forge`, account the host; the `keyring` crate, as the
 orchestrator's key). It stays in Rust: it is never given to Scheme, a setting, a buffer or
 a log, and goes only in the `Authorization` header of a request to the forge's own API
-host over https. H1's errors hold no header value, and the backend also takes the token
+host over https (GitLab as `Authorization: Bearer`, which serves personal and OAuth
+tokens). H1's errors hold no header value, and the backend also takes the token
 out of what a server says. There is no command to store a token yet: Vyne has no secret
 prompt, so only `gh`'s sign-in, or a keychain entry made by hand, works. The tests ask a
 server on this machine with a token set by `%forge-test-token!`, which is used for no
@@ -101,3 +112,35 @@ listed under its file.
 `vc-review-compose-mode`, as the commit message's is: `#` lines are left out. A refusal
 by the forge is shown as a `Note:` in the review buffer with what the forge said, cleaned
 and with the token taken out; the pending file stays.
+
+## GitLab (R2)
+
+What is asked: `GET /user` (the username); `merge_requests?state=opened&source_branch=B`; the
+merge request (title, description, author, state, draft, branches, `diff_refs`, the head
+pipeline), that pipeline's jobs as the checks (failed is a failure, any other status is shown
+as it is), its commits (newest first, reversed to the oldest first the screen counts from),
+`diffs` (paged: a patch from its first `@@`; the counts come from walking it), `discussions`
+(paged) and `versions`. A discussion whose first note has a `position` of type text is a
+thread on a line (RIGHT where there is a new line, else LEFT; a range from `line_range`;
+outdated when the position's head is not the diff's head), any other is general. System
+notes are left out. "Since your last review" is the head of the latest `versions` entry no
+newer than your last note or approval note, or unknown.
+
+| Key | Sends |
+|---|---|
+| `c`, `r`, `d` | nothing |
+| `x` | after y/n, `PUT merge_requests/N/discussions/ID` with `{"resolved": bool}` |
+| `v` | nothing: the file is kept in the pending file's `viewed` list |
+| `s` then c, a or r | each reply `POST .../discussions/ID/notes`; each comment `POST .../discussions` with `body` and `position` (`position_type`, `base_sha`, `start_sha`, `head_sha`, `old_path`, `new_path`, `new_line` and/or `old_line`, and for a range `line_range` with `type`, `line_code` (`sha1(path)_old_new`), `old_line`, `new_line` of the start and end); then comment: the summary `POST .../notes` if any; approve: the summary note, then `POST .../approve` with `{"sha": head}`; request changes: the summary note (required), then `POST .../unapprove`, a 404 or 401 of which is ignored (not approved) |
+
+An unchanged line needs both its numbers, and a renamed file its old path, so a submit reads
+the diff again and finds them from it. Each reply and comment is removed from the pending file
+as it goes, so submitting again after a failure does not repeat them; the error says how many
+had gone. The pending file keeps `base` and `start` beside `head` (written by the `begin` of
+`forge-pending` when the review is begun; files without them are read as before), and `viewed`,
+which a submit keeps when it removes the rest.
+
+Errors: 401 says to sign in again (`glab auth login --hostname HOST`); 403 or 404 that there
+is no such merge request or the token cannot see it; 429, or 403 with `ratelimit-remaining: 0`
+or `retry-after`, when to try again (`retry-after`, else `ratelimit-reset`); other statuses
+GitLab's `message` or `error`, cleaned and cut.

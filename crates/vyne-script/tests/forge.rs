@@ -25,6 +25,14 @@ enum Mode {
     Echo,
     /// Submitting a review is refused as GitHub does, with reasons; reads are as normal.
     Refusing,
+    /// A GitLab with a merge request 7 of `acme/team/widgets`, as the tests of R2 read it.
+    Lab,
+    /// A GitLab that does not accept the token.
+    LabUnauthorized,
+    /// A GitLab that answers 429 with a time.
+    LabLimited,
+    /// A GitLab whose errors say what it was sent.
+    LabEcho,
 }
 
 const PATCH: &str = "@@ -1,3 +1,5 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n+// \u{1b}[31mred\u{1b}[0m\n fn d() {}";
@@ -46,6 +54,12 @@ fn files(page: u64) -> Value {
 fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16, Vec<(String, String)>, String) {
     let none = Vec::new();
     match mode {
+        Mode::Lab => return gitlab(method, path),
+        Mode::LabUnauthorized => return (401, none, json!({"message": "401 Unauthorized"}).to_string()),
+        Mode::LabLimited => {
+            return (429, vec![("retry-after".to_owned(), "90".to_owned())], json!({"message": "Retry later"}).to_string());
+        }
+        Mode::LabEcho => return (500, none, json!({"message": format!("bad request {sent}")}).to_string()),
         Mode::Limited => {
             let headers = vec![("x-ratelimit-remaining".to_owned(), "0".to_owned()), ("retry-after".to_owned(), "90".to_owned())];
             return (403, headers, json!({"message": "rate limit"}).to_string());
@@ -55,7 +69,7 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16,
             let said = json!({"message": "Unprocessable \u{1b}[31mEntity", "errors": ["Pull request review thread line must be part of the diff", {"message": "second reason"}]});
             return (422, none, said.to_string());
         }
-        Mode::Normal | Mode::Refusing => {}
+        _ => {}
     }
     let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
     let body = match (method, path.split('?').next().unwrap_or("")) {
@@ -97,6 +111,93 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16,
                "diffSide": "RIGHT", "comments": {"nodes": [
                  {"body": "old remark", "createdAt": "2026-11-01T10:00:00Z", "author": {"login": "erin"}}]}}]}}}}}),
         _ => return (404, none, "{}".to_owned()),
+    };
+    (200, Vec::new(), body.to_string())
+}
+
+const LAB: &str = "/projects/acme%2Fteam%2Fwidgets";
+
+/// A GitLab's diffs of the merge request: the same files as GitHub's, as GitLab words them.
+fn gitlab_diffs(page: u64) -> Value {
+    let all: Vec<Value> = (0..103)
+        .map(|i| match i {
+            0 => json!({"old_path": "src/lib.rs", "new_path": "src/lib.rs", "new_file": false, "renamed_file": false,
+                        "deleted_file": false,
+                        "diff": format!("{}\n", PATCH)}),
+            1 => json!({"old_path": "img.png", "new_path": "img.png", "new_file": true, "renamed_file": false,
+                        "deleted_file": false, "diff": ""}),
+            2 => json!({"old_path": "old.rs", "new_path": "new.rs", "new_file": false, "renamed_file": true,
+                        "deleted_file": false, "diff": "@@ -1 +1 @@\n-a\n+b\n"}),
+            _ => json!({"old_path": format!("f{i}.txt"), "new_path": format!("f{i}.txt"), "new_file": true,
+                        "renamed_file": false, "deleted_file": false, "diff": "@@ -0,0 +1 @@\n+x\n"}),
+        })
+        .collect();
+    Value::Array(all.into_iter().skip(100 * (page as usize - 1)).take(100).collect())
+}
+
+fn position(new: Option<u64>, old: Option<u64>, head: &str, range: Option<(u64, u64)>) -> Value {
+    let mut at = json!({"position_type": "text", "base_sha": "b1", "start_sha": "s1", "head_sha": head,
+                        "old_path": "src/lib.rs", "new_path": "src/lib.rs", "new_line": new, "old_line": old});
+    if let Some((from, to)) = range {
+        at["line_range"] = json!({"start": {"type": "new", "new_line": from, "old_line": null},
+                                  "end": {"type": "new", "new_line": to, "old_line": null}});
+    }
+    at
+}
+
+fn gitlab(method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
+    if path == "/user" {
+        return (200, Vec::new(), json!({"username": "me"}).to_string());
+    }
+    let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
+    let route = path.split('?').next().unwrap_or("").strip_prefix(LAB).unwrap_or("").to_owned();
+    let note = |id: u64, who: &str, body: &str, at: &str, position: Value, resolvable: bool, resolved: bool| {
+        json!({"id": id, "author": {"username": who}, "body": body, "created_at": at, "system": false,
+               "position": position, "resolvable": resolvable, "resolved": resolved})
+    };
+    let body = match (method, route.as_str()) {
+        ("GET", "/merge_requests") => json!([{"iid": 7}]),
+        ("GET", "/merge_requests/7") => json!({
+            "iid": 7, "title": "Fix \u{1b}[31mthe\u{1b}[0m bug", "description": "Line one\nline two",
+            "author": {"username": "alice"}, "state": "opened", "draft": false, "web_url": "https://gitlab.com/acme/team/widgets/-/merge_requests/7",
+            "source_branch": "feature", "target_branch": "main", "sha": "c3",
+            "diff_refs": {"base_sha": "b1", "start_sha": "s1", "head_sha": "c3"}, "head_pipeline": {"id": 55}}),
+        ("GET", "/pipelines/55/jobs") => json!([
+            {"name": "build", "status": "success"}, {"name": "lint", "status": "failed"}, {"name": "deploy", "status": "running"}]),
+        ("GET", "/merge_requests/7/commits") => json!([
+            {"id": "c3cccccccc", "title": "third", "author_name": "A"},
+            {"id": "c2bbbbbbbb", "title": "second", "author_name": "B"},
+            {"id": "c1aaaaaaaa", "title": "first commit", "author_name": "A"}]),
+        ("GET", "/merge_requests/7/versions") => json!([
+            {"created_at": "2026-12-01T00:00:00.000Z", "head_commit_sha": "c3cccccccc"},
+            {"created_at": "2026-11-10T00:00:00.000Z", "head_commit_sha": "c2bbbbbbbb"},
+            {"created_at": "2026-11-01T00:00:00.000Z", "head_commit_sha": "c1aaaaaaaa"}]),
+        ("GET", "/merge_requests/7/diffs") => gitlab_diffs(page),
+        ("GET", "/merge_requests/7/discussions") => json!([
+            {"id": "d1", "individual_note": false, "notes": [
+                note(301, "bob", "Please \u{1b}[1mnote\u{1b}[0m this\nsecond line", "2026-12-01T10:00:00.000Z", position(Some(2), None, "c3", None), true, false),
+                note(302, "carol", "ok", "2026-12-02T10:00:00.000Z", position(Some(2), None, "c3", None), true, false)]},
+            {"id": "d2", "individual_note": false, "notes": [
+                note(303, "bob", "Why this range", "2026-12-01T11:00:00.000Z", position(Some(3), None, "c3", Some((2, 3))), true, false)]},
+            {"id": "d3", "individual_note": false, "notes": [
+                note(304, "erin", "old remark", "2026-11-01T10:00:00.000Z", position(Some(1), None, "oldhead", None), true, false)]},
+            {"id": "d4", "individual_note": true, "notes": [
+                note(305, "dave", "General remark\nsecond", "2026-12-02T09:00:00.000Z", Value::Null, false, false)]},
+            {"id": "d5", "individual_note": true, "notes": [
+                {"id": 306, "author": {"username": "me"}, "body": "added 1 commit", "created_at": "2026-12-01T00:00:00.000Z",
+                 "system": true, "resolvable": false}]},
+            {"id": "d6", "individual_note": false, "notes": [
+                note(307, "dave", "done", "2026-12-01T10:00:00.000Z", position(None, Some(2), "c3", None), true, true)]},
+            {"id": "d7", "individual_note": true, "notes": [
+                note(308, "me", "earlier", "2026-11-20T10:00:00.000Z", Value::Null, false, false)]}]),
+        ("POST", "/merge_requests/7/discussions") => json!({"id": "new"}),
+        ("POST", "/merge_requests/7/notes") => json!({"id": 9}),
+        ("POST", "/merge_requests/7/approve") => json!({}),
+        // Not approved by you.
+        ("POST", "/merge_requests/7/unapprove") => return (404, Vec::new(), json!({"message": "404 Not Found"}).to_string()),
+        ("POST", r) if r.starts_with("/merge_requests/7/discussions/") && r.ends_with("/notes") => json!({"id": 11}),
+        ("PUT", r) if r.starts_with("/merge_requests/7/discussions/") => json!({}),
+        _ => return (404, Vec::new(), "{}".to_owned()),
     };
     (200, Vec::new(), body.to_string())
 }
@@ -187,12 +288,21 @@ fn git(directory: &Directory, arguments: &[&str]) {
 
 /// A repository on the branch `feature`, which follows `origin/feature` of a GitHub.
 fn repository(test: &str) -> Directory {
+    repository_of(test, "git@github.com:acme/widgets.git")
+}
+
+/// The same, with a remote of GitLab's, whose owner is a group and a subgroup.
+fn gitlab_repository(test: &str) -> Directory {
+    repository_of(test, "git@gitlab.com:acme/team/widgets.git")
+}
+
+fn repository_of(test: &str, remote: &str) -> Directory {
     let directory = Directory::with(test, &[]);
     git(&directory, &["init", "-q", "-b", "feature"]);
     std::fs::write(directory.0.join("a.txt"), "a\n").unwrap();
     git(&directory, &["add", "."]);
     git(&directory, &["commit", "-q", "-m", "first"]);
-    git(&directory, &["remote", "add", "origin", "git@github.com:acme/widgets.git"]);
+    git(&directory, &["remote", "add", "origin", remote]);
     git(&directory, &["config", "branch.feature.remote", "origin"]);
     git(&directory, &["config", "branch.feature.merge", "refs/heads/feature"]);
     directory
@@ -377,11 +487,11 @@ fn a_remote_that_is_not_a_known_forge_is_refused_plainly() {
     s.run("R");
     let said = heard_until(&mut s, "no forge");
     assert!(said.contains("no forge for git.example.org"), "{said}");
-    // A setting says what a self-hosted host is, and a GitLab is not yet reviewed.
-    s.eval("(set-setting! 'forge-hosts \"git.example.org=gitlab\")").unwrap();
+    // A setting says what a self-hosted host is, and a Forgejo is not yet reviewed (R3).
+    s.eval("(set-setting! 'forge-hosts \"git.example.org=forgejo\")").unwrap();
     s.run("R");
-    let said = heard_until(&mut s, "GitLab");
-    assert!(said.contains("cannot review yet"), "{said}");
+    let said = heard_until(&mut s, "Forgejo");
+    assert!(said.contains("cannot review yet (R3)"), "{said}");
 }
 
 #[test]
@@ -671,4 +781,266 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     let said = heard_until(&mut s, "nothing to submit");
     assert!(said.contains("There is nothing to submit"), "{said}");
     assert!(writes(&bodies).is_empty());
+}
+
+// R2: the same screens against a GitLab, whose project is `acme/team/widgets`.
+
+const LAB_NAME: &str = "*review: acme/team/widgets*";
+const LAB_BASE: &str = "/projects/acme%2Fteam%2Fwidgets/merge_requests/7";
+
+fn lab_pending(r: &Directory) -> std::path::PathBuf {
+    r.0.join(".git/vyne/review-acme_team-widgets-7.json")
+}
+
+fn lab_reviewing(s: &mut Server) -> String {
+    s.run("C-x g");
+    s.heard();
+    s.run("R");
+    review(s, LAB_NAME)
+}
+
+/// What was sent that is no read.
+fn lab_writes(bodies: &Mutex<Vec<Sent>>) -> Vec<Sent> {
+    bodies.lock().unwrap().iter().filter(|(method, _, _)| method != "GET").cloned().collect()
+}
+
+fn lab_decorations(s: &Server) -> Vec<(usize, String)> {
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == LAB_NAME).unwrap().0;
+    s.editor.decorations(buffer).iter().map(|d| (d.line, d.text.clone())).collect()
+}
+
+fn json_of(sent: &Sent) -> Value {
+    serde_json::from_str(&sent.2).unwrap()
+}
+
+#[test]
+fn a_gitlab_merge_request_is_read_into_the_same_screen() {
+    let (url, asked) = serve(Mode::Lab);
+    let r = gitlab_repository("forge-lab-review");
+    let mut s = server_for(&r, &url);
+    let text = lab_reviewing(&mut s);
+    let lines: Vec<&str> = text.lines().collect();
+
+    assert_eq!(lines[0], "Review:   acme/team/widgets#7  Fix the bug", "{text}");
+    assert_eq!(lines[1], "Author:   alice   open", "{text}");
+    assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
+    // Checks are the jobs of the pipeline: failed is a failure, running is pending.
+    assert!(text.contains("Checks:   1 passed, 1 failed, 1 pending"), "{text}");
+    assert!(text.contains("  ✓ build\n") && text.contains("  ✗ lint  (failure)\n") && text.contains("  … deploy  (running)\n"), "{text}");
+    // Commits are oldest first, though GitLab lists the newest first; the version that was
+    // current at your last note ends at the second commit, so one is since.
+    assert!(text.contains("Commits (3)  1 since your last review"), "{text}");
+    let first = text.find("  c1aaaaa first commit  · A").unwrap_or_else(|| panic!("{text}"));
+    assert!(first < text.find("  c3ccccc third  · A").unwrap(), "{text}");
+    assert!(text.contains("Description\n  Line one\n  line two"), "{text}");
+    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+
+    // Files over both pages of /diffs; counts from the diff; the patch drawn as hunks are.
+    assert!(text.contains("▾ modified  src/lib.rs  +3 −1\n"), "{text}");
+    assert!(text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"), "{text}");
+    assert!(text.contains("▾ renamed   old.rs -> new.rs  +1 −1"), "{text}");
+    assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
+    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
+    // An outdated thread is listed under its file; a general discussion under the header,
+    // and a system note is not shown.
+    assert!(text.contains("  [outdated] erin: old remark\n"), "{text}");
+    assert!(
+        text.contains("Discussion\n  ┃ dave · 2026-12-02\n  ┃ General remark\n  ┃ second\n  ┃ me · 2026-11-20\n  ┃ earlier\n"),
+        "{text}"
+    );
+    assert!(!text.contains("added 1 commit"), "{text}");
+
+    // A line thread, a thread on a range (at its last line) and a resolved one on the old text.
+    let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
+    let decorations = lab_decorations(&s);
+    let on = |line: usize| -> Vec<String> { decorations.iter().filter(|(at, _)| *at == line).map(|(_, text)| text.clone()).collect() };
+    assert_eq!(on(line_of("  + fn b() { 1 }")), ["  ┃ bob · 2026-12-01", "  ┃ Please note this", "  ┃ second line", "  ┃ carol · 2026-12-02", "  ┃ ok"]);
+    assert_eq!(on(line_of("  + fn c() {}")), ["  ┃ bob · 2026-12-01", "  ┃ Why this range"]);
+    assert_eq!(on(line_of("  − fn b() {}")), ["  ✓ resolved · dave: done"]);
+    assert_eq!(decorations.len(), 8, "{decorations:?}");
+
+    // Only reads, with the token as a bearer, in a project named by its encoded path.
+    let asked = asked.lock().unwrap();
+    assert!(asked.iter().all(|line| line.starts_with("GET ") && line.contains(&format!("[authorization: Bearer {TOKEN}]"))), "{asked:?}");
+    assert!(asked.iter().any(|line| line.contains("page=2")), "{asked:?}");
+    assert!(asked.iter().any(|line| line.contains("/projects/acme%2Fteam%2Fwidgets/merge_requests?state=opened&source_branch=feature")), "{asked:?}");
+    assert!(asked.iter().any(|line| line.contains(&format!("GET {LAB_BASE}/discussions?"))), "{asked:?}");
+}
+
+#[test]
+fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Lab);
+    let r = gitlab_repository("forge-lab-submit");
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("c");
+    write(&mut s, "Use a constant");
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("C-SPC C-n C-n c");
+    write(&mut s, "These two belong together");
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("r");
+    write(&mut s, "Agreed");
+    // A general discussion is replied to too.
+    goto(&mut s, "  ┃ General remark");
+    s.run("r");
+    write(&mut s, "Noted");
+    assert!(lab_writes(&bodies).is_empty());
+    // The file holds the commits the review began on, for the positions.
+    let file = lab_pending(&r);
+    let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!((&kept["head"], &kept["base"], &kept["start"]), (&json!("c3"), &json!("b1"), &json!("s1")));
+    drop(s);
+
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    assert!(lab_decorations(&s).iter().any(|(_, text)| text == "  ┃ Use a constant"));
+    s.run("s");
+    s.run("a");
+    write(&mut s, "Ship it");
+    let said = heard_until(&mut s, "Submitted");
+    assert!(said.contains("Submitted: 2 comments, 2 replies"), "{said}");
+    let sent = lab_writes(&bodies);
+    assert_eq!(sent.len(), 6, "{sent:?}");
+    // Replies first, to their discussions.
+    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("POST", format!("{LAB_BASE}/discussions/d1/notes").as_str()));
+    assert_eq!(json_of(&sent[0]), json!({"body": "Agreed"}));
+    assert_eq!(sent[1].1, format!("{LAB_BASE}/discussions/d4/notes"));
+    assert_eq!(json_of(&sent[1]), json!({"body": "Noted"}));
+    // Then each comment as a discussion with its position, on the stored commits.
+    assert_eq!(sent[2].1, format!("{LAB_BASE}/discussions"));
+    assert_eq!(
+        json_of(&sent[2]),
+        json!({"body": "Use a constant", "position": {
+            "position_type": "text", "base_sha": "b1", "start_sha": "s1", "head_sha": "c3",
+            "old_path": "src/lib.rs", "new_path": "src/lib.rs", "new_line": 2}})
+    );
+    let range = json_of(&sent[3])["position"].clone();
+    assert_eq!((range["new_line"].clone(), range.get("old_line").cloned()), (json!(3), None));
+    let (start, end) = (&range["line_range"]["start"], &range["line_range"]["end"]);
+    assert_eq!((start["type"].clone(), start["new_line"].clone(), end["new_line"].clone()), (json!("new"), json!(2), json!(3)));
+    let code = start["line_code"].as_str().unwrap();
+    assert!(code.ends_with("_3_2") && code.len() == 40 + 4 && code[..40].chars().all(|c| c.is_ascii_hexdigit()), "{code}");
+    assert!(end["line_code"].as_str().unwrap().ends_with("_3_3"));
+    // Then the summary as a note, and the approval of the stored commit.
+    assert_eq!((sent[4].1.as_str(), json_of(&sent[4])), (format!("{LAB_BASE}/notes").as_str(), json!({"body": "Ship it"})));
+    assert_eq!((sent[5].1.as_str(), json_of(&sent[5])), (format!("{LAB_BASE}/approve").as_str(), json!({"sha": "c3"})));
+    assert!(!file.exists());
+    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+}
+
+#[test]
+fn on_gitlab_request_changes_is_a_note_and_an_unapproval_and_needs_a_summary() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Lab);
+    let r = gitlab_repository("forge-lab-changes");
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    goto(&mut s, "  + fn c() {}");
+    s.run("c");
+    write(&mut s, "Odd");
+    // Without a summary it is refused where it is written, and nothing is sent.
+    s.run("s");
+    s.run("r");
+    open_asked(&mut s);
+    s.run("C-c C-c");
+    assert!(s.heard().iter().any(|said| said.contains("GitLab has no request-changes state")));
+    assert!(lab_writes(&bodies).is_empty());
+    s.enter(A, "Please fix");
+    s.run("C-c C-c");
+    let said = heard_until(&mut s, "Submitted");
+    assert!(said.contains("Submitted: 1 comment, 0 replies"), "{said}");
+    // The 404 of the unapproval, as you had not approved, is no failure.
+    let sent = lab_writes(&bodies);
+    let paths: Vec<&str> = sent.iter().map(|one| one.1.as_str()).collect();
+    assert_eq!(paths, [format!("{LAB_BASE}/discussions"), format!("{LAB_BASE}/notes"), format!("{LAB_BASE}/unapprove")]);
+    assert_eq!(json_of(&sent[1]), json!({"body": "Please fix"}));
+    assert!(!lab_pending(&r).exists());
+
+    // A comment of only a summary is a note, and neither approves nor unapproves.
+    review(&mut s, LAB_NAME);
+    s.run("s");
+    s.run("c");
+    write(&mut s, "Just a note");
+    heard_until(&mut s, "Submitted: 0 comments, 0 replies");
+    let sent = lab_writes(&bodies);
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert_eq!(sent[3].1, format!("{LAB_BASE}/notes"));
+}
+
+#[test]
+fn on_gitlab_a_thread_is_resolved_with_a_put() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Lab);
+    let r = gitlab_repository("forge-lab-resolve");
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("x");
+    s.run("y e s RET");
+    heard_until(&mut s, "Thread resolved");
+    let sent = lab_writes(&bodies);
+    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("PUT", format!("{LAB_BASE}/discussions/d1").as_str()));
+    assert_eq!(json_of(&sent[0]), json!({"resolved": true}));
+    review(&mut s, LAB_NAME);
+    goto(&mut s, "  − fn b() {}");
+    s.run("x");
+    s.run("y e s RET");
+    heard_until(&mut s, "Thread reopened");
+    let sent = lab_writes(&bodies);
+    assert_eq!(sent[1].1, format!("{LAB_BASE}/discussions/d6"));
+    assert_eq!(json_of(&sent[1]), json!({"resolved": false}));
+}
+
+#[test]
+fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Lab);
+    let r = gitlab_repository("forge-lab-viewed");
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    goto(&mut s, "▾ added     img.png  +0 −0");
+    s.run("v");
+    let said = heard_until(&mut s, "img.png is marked viewed");
+    assert!(said.contains("GitLab keeps no viewed files"), "{said}");
+    until(&mut s, |s| buffer_text(s, LAB_NAME).is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n")));
+    assert!(lab_writes(&bodies).is_empty());
+    let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
+    assert_eq!((kept["viewed"].clone(), kept["comments"].clone()), (json!(["img.png"]), json!([])));
+    drop(s);
+
+    // It is remembered by a new Vyne, and survives submitting a review.
+    let mut s = server_for(&r, &url);
+    let text = lab_reviewing(&mut s);
+    assert!(text.contains("▾ added     img.png  +0 −0  viewed\n"), "{text}");
+    goto(&mut s, "  + fn c() {}");
+    s.run("c");
+    write(&mut s, "Odd");
+    s.run("s");
+    s.run("c");
+    write(&mut s, "Summary");
+    heard_until(&mut s, "Submitted: 1 comment");
+    let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
+    assert_eq!((kept["viewed"].clone(), kept["comments"].clone()), (json!(["img.png"]), json!([])));
+    // Marking it not viewed takes it out, and with nothing else the file goes.
+    review(&mut s, LAB_NAME);
+    goto(&mut s, "▾ added     img.png  +0 −0  viewed");
+    s.run("v");
+    heard_until(&mut s, "no longer marked viewed");
+    assert!(!lab_pending(&r).exists());
+    assert!(lab_writes(&bodies).iter().all(|(_, path, _)| !path.contains("viewed")));
+}
+
+#[test]
+fn gitlab_errors_are_plain_and_hold_no_token() {
+    for (mode, wanted) in [
+        (Mode::LabUnauthorized, "GitLab did not accept the token: sign in again (glab auth login --hostname gitlab.com)"),
+        (Mode::LabLimited, "GitLab's rate limit is reached: try again in 90 seconds"),
+        (Mode::LabEcho, "GitLab answered 500: bad request authorization: Bearer [redacted]"),
+    ] {
+        let (url, _) = serve(mode);
+        let r = gitlab_repository("forge-lab-errors");
+        let mut s = server_for(&r, &url);
+        let said = lab_reviewing(&mut s);
+        assert!(said.contains(wanted), "{said}");
+        assert!(!said.contains(TOKEN) && !said.contains("sekrit"), "{said}");
+    }
 }

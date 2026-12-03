@@ -1036,6 +1036,19 @@
     (string-append "  " (if (equal? (vc-rf thread 6) "true") "[outdated] " "[not on a shown line] ")
                    (if (equal? (vc-rf thread 7) "true") "resolved · " "")
                    (if (null? comments) "" (string-append (car comments) ": " (vc-review-clip (cadr comments) 80)))))
+  ;; What is said on the whole request and not on a line (GitLab's general discussions).
+  (define general (filter (lambda (thread) (equal? (vc-rf thread 1) "")) threads))
+  (unless (null? general)
+    (add! "Discussion" (list "head"))
+    (for-each (lambda (thread)
+                (for-each (lambda (row) (add! (cadr row) (list "thread" (vc-rf thread 0))))
+                          (vc-review-thread-rows thread))
+                (for-each (lambda (reply)
+                            (for-each (lambda (row) (add! (cadr row) (list "pending" (vc-rf reply 0))))
+                                      (vc-review-pending-rows reply #t)))
+                          (replies-to thread)))
+              general)
+    (add! "" (list "blank")))
   (let loop ([left files] [index 0])
     (unless (null? left)
       (define file (car (car left)))
@@ -1104,7 +1117,7 @@
       (add! "" (list "blank"))
       (loop (cdr left) (+ index 1))))
   (define paths (map (lambda (file) (vc-rf (car file) 0)) files))
-  (define lost (filter (lambda (thread) (not (member (vc-rf thread 1) paths))) threads))
+  (define lost (filter (lambda (thread) (not (or (equal? (vc-rf thread 1) "") (member (vc-rf thread 1) paths)))) threads))
   (unless (null? lost)
     (add! (string-append "Threads on files not shown (" (number->string (length lost)) ")") (list "head"))
     (for-each (lambda (thread)
@@ -1201,6 +1214,7 @@
         (hash-insert vc-reviews name
                      (hash "root" root "number" number "repo" repo "records" (list)
                            "rows" (list) "line" 0 "owner" (list-ref found 2) "name" (list-ref found 3)
+                           "kind" (list-ref found 0)
                            "pending" (list) "marks" (list) "notice" "")))
   (%declare-mode-files! name "vc-review-mode")
   (undecorate! cx name)
@@ -1343,6 +1357,21 @@
   (define pull (filter (lambda (record) (equal? (car record) "pull")) (hash-ref (hash-ref vc-reviews name) "records")))
   (if (null? pull) "" (vc-rf (car pull) 7)))
 
+;; The base and start of the diff, which GitLab places a comment against.
+(define (vc-review-shas name)
+  (define pull (filter (lambda (record) (equal? (car record) "pull")) (hash-ref (hash-ref vc-reviews name) "records")))
+  (if (null? pull) (list "" "") (list (vc-rf (car pull) 12) (vc-rf (car pull) 13))))
+
+(define (vc-review-gitlab? view) (equal? (hash-ref view "kind") "gitlab"))
+
+;; What a way of submitting does on this forge.
+(define (vc-review-event-words view event)
+  (cond
+    [(equal? event "comment") "comment"]
+    [(equal? event "approve") "approve"]
+    [(vc-review-gitlab? view) "request changes (GitLab: a note, and your approval removed)"]
+    [else "request changes"]))
+
 ;; The id of the first thing of a kind ("thread" or "pending") the cursor is on: the row
 ;; itself, or a thread or a pending comment drawn above the line.
 (define (vc-review-at cx kind)
@@ -1460,6 +1489,13 @@
   (string-append (number->string comments) (if (= comments 1) " comment" " comments") " and "
                  (number->string replies) (if (= replies 1) " reply" " replies")))
 
+(define (vc-review-submit-menu view)
+  (list (string-append "Submit " (vc-review-counts view))
+        (menu-action "c" (vc-review-event-words view "comment") (lambda (cx arguments) (vc-review-submit-begin! cx "comment")))
+        (menu-action "a" (vc-review-event-words view "approve") (lambda (cx arguments) (vc-review-submit-begin! cx "approve")))
+        (menu-action "r" (vc-review-event-words view "request-changes")
+                     (lambda (cx arguments) (vc-review-submit-begin! cx "request-changes")))))
+
 (define (vc-review-submit-begin! cx event)
   (define view (vc-review-ready cx))
   (when view
@@ -1471,7 +1507,14 @@
                                              [(equal? event "approve") "an approval"]
                                              [else "a request for changes"])
                     ", with " (vc-review-counts view) " from your pending review.\n"
-                    "# Write the summary above; it may be empty.")
+                    (if (vc-review-gitlab? view)
+                        (string-append "# On GitLab each comment and reply goes at once as a discussion. "
+                                       (cond [(equal? event "comment") "The summary is a note, if any.\n"]
+                                             [(equal? event "approve") "The summary is a note, if any, and then you approve.\n"]
+                                             [else "The summary is a note, which this choice needs, and your approval is removed.\n"]))
+                        "")
+                    "# Write the summary above; it may be empty"
+                    (if (and (vc-review-gitlab? view) (equal? event "request-changes")) " (not for this choice)." "."))
      (if (null? pending) "" (vc-rf (car pending) 1)))))
 
 (define-menu 'vc-review-menu "Submit review" "Submit your pending review."
@@ -1489,12 +1532,7 @@
     (define view (vc-review-ready cx))
     (when view
       (define-menu 'vc-review-menu "Submit review" (string-append "Sends " (vc-review-counts view) " to the forge.")
-        (list
-         (list (string-append "Submit " (vc-review-counts view))
-               (menu-action "c" "comment" (lambda (cx arguments) (vc-review-submit-begin! cx "comment")))
-               (menu-action "a" "approve" (lambda (cx arguments) (vc-review-submit-begin! cx "approve")))
-               (menu-action "r" "request changes"
-                            (lambda (cx arguments) (vc-review-submit-begin! cx "request-changes"))))))
+        (list (vc-review-submit-menu view)))
       (run-command! cx "vc-review-menu"))))
 
 ;; What a write came to: the buffer, "ok" or "failed", and what to say.
@@ -1543,12 +1581,17 @@
   (cond
     [(not (and name (hash-try-get vc-reviews name))) (message! cx "Nothing is being written")]
     [(and (member kind (list "comment" "reply")) (equal? text "")) (message! cx "The text is empty: C-c C-k gives it up")]
+    [(and (equal? kind "submit") (equal? (car data) "request-changes") (equal? text "")
+          (vc-review-gitlab? (hash-ref vc-reviews name)))
+     (message! cx "GitLab has no request-changes state: this choice posts the summary as a note, so write one")]
     [else
      (define head (vc-review-head name))
+     (define shas (vc-review-shas name))
      (define failure
        (with-handler
         (lambda (failure) (to-string failure))
         (begin
+          (vc-review-pending-op! name "begin" (list head (car shas) (cadr shas)))
           (cond
             [(equal? kind "comment")
              (vc-review-pending-op! name "comment"
@@ -1656,7 +1699,8 @@
        (vc-review-act! cx name "vc review viewed"
                        (lambda ()
                          (forge-viewed root hosts base number path (if viewed "false" "true"))
-                         (string-append path (if viewed " is no longer marked viewed" " is marked viewed"))))])))
+                         (string-append path (if viewed " is no longer marked viewed" " is marked viewed")
+                                       (if (vc-review-gitlab? view) " (GitLab keeps no viewed files: Vyne keeps this one, and sends nothing)" ""))))])))
 
 (define-command "vc-review-discard" "vc"
   "Take the pending comment or reply at point out of your pending review, after asking."

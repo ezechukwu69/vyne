@@ -17,17 +17,28 @@ use crate::repository;
 pub(crate) struct Pending {
     /// The commit the review was begun against, which its comments are placed on.
     pub head: String,
+    /// GitLab places a comment against the base and start of the diff as well as its head;
+    /// they are kept when the review begins. Empty for GitHub, and in files made before.
+    pub base: String,
+    pub start: String,
     /// The summary, as written for the submission.
     pub body: String,
     /// The number of the next id.
     pub next: u64,
     pub comments: Vec<NewComment>,
     pub replies: Vec<Reply>,
+    /// The files marked viewed, kept here by a forge whose API keeps none (GitLab).
+    pub viewed: Vec<String>,
 }
 
 impl Pending {
     pub(crate) fn is_empty(&self) -> bool {
         self.comments.is_empty() && self.replies.is_empty()
+    }
+
+    /// Holds nothing at all: a file that is no longer needed.
+    pub(crate) fn is_blank(&self) -> bool {
+        self.is_empty() && self.viewed.is_empty() && self.body.is_empty()
     }
 
     fn id(&mut self, kind: char) -> String {
@@ -71,8 +82,9 @@ impl Pending {
             .iter()
             .map(|r| json!({"id": r.id, "thread": r.thread, "to": r.to, "body": r.body}))
             .collect();
-        json!({"version": 1, "head": self.head, "body": self.body, "next": self.next,
-               "comments": comments, "replies": replies})
+        json!({"version": 1, "head": self.head, "base": self.base, "start": self.start,
+               "body": self.body, "next": self.next, "comments": comments, "replies": replies,
+               "viewed": self.viewed})
     }
 
     fn from_json(value: &Value) -> Option<Pending> {
@@ -105,6 +117,13 @@ impl Pending {
             next: value["next"].as_u64()?,
             comments,
             replies,
+            // Absent from the files R1b made.
+            base: text(&value["base"]).unwrap_or_default(),
+            start: text(&value["start"]).unwrap_or_default(),
+            viewed: value["viewed"]
+                .as_array()
+                .map(|list| list.iter().filter_map(text).collect())
+                .unwrap_or_default(),
         })
     }
 }
@@ -223,7 +242,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         let path = directory.join("vyne").join("review-o-r-7.json");
         assert_eq!(load(&path), Ok(None));
-        let mut pending = Pending { head: "abc".to_owned(), body: "Looks good".to_owned(), ..Pending::default() };
+        let mut pending = Pending {
+            head: "abc".to_owned(),
+            base: "b1".to_owned(),
+            start: "s1".to_owned(),
+            body: "Looks good".to_owned(),
+            viewed: vec!["src/a.rs".to_owned()],
+            ..Pending::default()
+        };
         assert_eq!(pending.add_comment(comment("src/a.rs", 5)), "c1");
         assert_eq!(pending.add_reply(Reply { id: String::new(), thread: "T1".to_owned(), to: 101, body: "yes".to_owned() }), "r2");
         save(&path, &pending).unwrap();
@@ -233,6 +259,10 @@ mod tests {
         let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
         assert_eq!(mode & 0o077, 0);
         assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        // A file R1b made, with none of the newer keys, is read as it was.
+        std::fs::write(&path, r#"{"version":1,"head":"h","body":"","next":0,"comments":[],"replies":[]}"#).unwrap();
+        let old = load(&path).unwrap().unwrap();
+        assert!(old.base.is_empty() && old.viewed.is_empty() && old.is_blank() && old.head == "h");
         let mut read = read;
         assert!(read.remove("c1") && !read.remove("c1") && read.remove("r2") && read.is_empty());
         std::fs::write(&path, "not json").unwrap();
