@@ -59,6 +59,8 @@ struct Entry {
     born: Option<String>,
     /// When it was asked to end.
     asked: Option<Instant>,
+    /// When it was tracked: a reading taken before then cannot show it yet.
+    added: Instant,
 }
 
 struct State {
@@ -93,6 +95,7 @@ pub fn track(tracked: Tracked) {
         tracked,
         born: None,
         asked: None,
+        added: Instant::now(),
     });
 }
 
@@ -293,7 +296,8 @@ fn sample_from(all: &[Reading], now: Instant) -> (Vec<Row>, Totals) {
     // One that has ended, or whose number is another's now, is no longer ours.
     state.tracked.retain_mut(|entry| {
         let Some(reading) = by_pid.get(&entry.tracked.pid) else {
-            return false;
+            // A reading may predate it (another thread read while it was spawned).
+            return entry.born.is_none() && entry.added.elapsed() < Duration::from_secs(5);
         };
         match &entry.born {
             Some(born) => *born == reading.started,

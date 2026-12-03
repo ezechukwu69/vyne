@@ -571,8 +571,17 @@ fn evil_switches_on_and_off_while_the_editor_runs() {
 
     // A macro that plays itself is stopped.
     client.show(&d.file("loop", "ab"));
-    client.run("q a @ a q @ a");
+    // It is stopped after 10,000 keys, each a trip through Scheme: about half a minute in
+    // a debug build, more on a slow runner.
+    client.press("q a @ a q @ a");
+    client.until_within(std::time::Duration::from_secs(180), |client| {
+        client
+            .said
+            .iter()
+            .any(|said| said.contains("Stopped replaying keys"))
+    });
     client.hear("Stopped replaying keys");
+    client.settle();
 
     // Text objects of the syntax come from the grammar.
     client.show(&d.file("one.rs", "fn a() {\n    1\n}\n"));

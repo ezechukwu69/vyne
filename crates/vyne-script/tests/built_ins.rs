@@ -139,6 +139,12 @@ fn the_documented_keys_are_the_bound_ones() {
 #[test]
 fn every_built_in_example_runs_its_command_without_complaint() {
     let commands: Vec<Command> = Server::new().editor.registry().iter().cloned().collect();
+    // VYNE_EXAMPLES=search runs the examples of one category only, for a quick check.
+    let only = std::env::var("VYNE_EXAMPLES").ok();
+    let commands: Vec<Command> = commands
+        .into_iter()
+        .filter(|command| only.as_ref().is_none_or(|only| command.category == *only))
+        .collect();
     // Each example starts its own engine, so they run on every core at once.
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(4, usize::from);
@@ -189,6 +195,25 @@ fn run_example(command: &Command) {
                 s.settle();
             }
         }
+        // Project search needs a project, and the known ones are read from the state
+        // directory, so a test of its own is given one rather than the machine's.
+        let project = (command.category == "search").then(|| {
+            let root = std::env::temp_dir().join(format!(
+                "vyne-built-ins-{}-{}",
+                std::process::id(),
+                command.name
+            ));
+            std::fs::create_dir_all(root.join("state")).unwrap();
+            std::fs::write(root.join("notes.txt"), "an example line\n").unwrap();
+            let (state, root) = (root.join("state"), root);
+            s.eval(&format!(
+                "(begin (set-setting! 'project-state-directory \"{}\") (remember-project! \"{}\"))",
+                state.display(),
+                root.display()
+            ))
+            .unwrap();
+            root
+        });
         // Opening it may be remarked on.
         s.heard();
         let keys = Key::sequence(&command.example).unwrap();
@@ -365,6 +390,9 @@ fn run_example(command: &Command) {
             .filter(|told| !done.iter().any(|start| told.starts_with(start)))
             .filter(|told| value != Some(told.as_str()))
             .collect();
+        if let Some(root) = project {
+            let _ = std::fs::remove_dir_all(root);
+        }
         assert!(complaints.is_empty(), "{}: {complaints:?}", command.name);
     }
 }

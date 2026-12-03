@@ -4,6 +4,7 @@
 #![cfg(feature = "board")]
 
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
@@ -24,10 +25,16 @@ struct Place {
 
 impl Place {
     fn new(name: &str) -> Self {
-        // Short, since socket paths of about 100 bytes are refused. The server makes the
-        // directory, private.
+        // Short, since socket paths of about 100 bytes are refused.
         let directory = std::env::temp_dir().join(format!("vm33-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
+        // Private, as the server insists, and made here since on Linux the first run of
+        // `vyne` writes launcher entries under HOME (this directory) before the server
+        // looks, which would make it with the umask's mode.
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
         Self { directory }
     }
 

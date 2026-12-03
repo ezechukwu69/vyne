@@ -151,7 +151,13 @@ impl TestClient {
     /// Takes messages until `done` says so.
     #[track_caller]
     pub fn until(&mut self, done: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + LIMIT;
+        self.until_within(LIMIT, done);
+    }
+
+    /// As `until`, with a limit of its own, for a step known to take long.
+    #[track_caller]
+    pub fn until_within(&mut self, limit: Duration, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + limit;
         while !done(self) {
             let patience = deadline.saturating_duration_since(Instant::now());
             assert!(
