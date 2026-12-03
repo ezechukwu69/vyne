@@ -49,6 +49,8 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
             "",
             "▾ Staged changes (1)",
             "  modified   b.txt",
+            "",
+            "▸ Recent commits (1)",
         ]
     );
     s.command(
@@ -311,10 +313,12 @@ fn the_keys_stage_unstage_and_discard_after_asking() {
 
     // k asks; no keeps the file as it is, and RET alone answers no.
     s.run("g");
+    s.run("p p p p p p p p");
     s.run("n n");
     s.run("k");
     s.run("RET");
-    assert!(s.heard().contains(&"Nothing discarded".to_owned()));
+    let heard = s.heard();
+    assert!(heard.contains(&"Nothing discarded".to_owned()), "{heard:?}");
     assert!(r.0.join("loose").exists());
     // An untracked file is asked about twice.
     s.run("p p");
@@ -459,4 +463,276 @@ fn k_on_a_region_asks_for_its_lines_and_discards_them() {
     assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n", "asked first");
     s.run("y e s RET");
     assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN3\nd\ne\nf\n");
+}
+
+// G4: commit.
+
+use vyne_core::{Effect, Event, ProcessEnd, ProcessJob};
+
+fn git_text(directory: &Directory, arguments: &[&str]) -> String {
+    String::from_utf8(out(directory, arguments)).unwrap()
+}
+
+/// A repository with one commit, an identity for the plain Git the commit runs, and a
+/// change to stage, with its status buffer open.
+fn committing(test: &str) -> (Directory, Server) {
+    let r = repository(test, &[("f.txt", b"one\n")]);
+    git(&r, &["config", "user.name", "t"]);
+    git(&r, &["config", "user.email", "t@t"]);
+    git(&r, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(r.0.join("f.txt"), "two\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    let mut s = server_in(&r, "f.txt");
+    s.run("C-x g");
+    s.heard();
+    (r, s)
+}
+
+/// Answers the request to read the file the command asked to open, with what it holds.
+fn open_asked(s: &mut Server) {
+    let (request, path) = s
+        .asked
+        .iter()
+        .rev()
+        .find_map(|effect| match effect {
+            Effect::ReadFile { request, path } => Some((*request, path.clone())),
+            _ => None,
+        })
+        .expect("a file is asked for");
+    s.asked.clear();
+    let text = std::fs::read_to_string(&path).unwrap();
+    s.send(loaded(request, &path.to_string_lossy(), &text, None));
+    s.settle();
+}
+
+fn started(s: &Server) -> bool {
+    s.asked.iter().any(|effect| matches!(effect, Effect::Process(_)))
+}
+
+/// Runs the program the editor asked for, as the server would, and tells how it ended.
+/// Returns the command it ran.
+fn run_process(s: &mut Server) -> Vec<String> {
+    let (buffer, process, command, directory) = s
+        .asked
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Process(ProcessJob::Start { buffer, process, command, directory, .. }) => {
+                Some((*buffer, *process, command.clone(), directory.clone()))
+            }
+            _ => None,
+        })
+        .expect("a process is asked for");
+    s.asked.clear();
+    let done = std::process::Command::new(&command[0])
+        .args(&command[1..])
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    let end = ProcessEnd::Exited(done.status.code().unwrap());
+    s.send(Event::ProcessEnded { buffer, process, end });
+    s.settle();
+    command
+}
+
+#[test]
+fn c_c_commits_what_is_typed_and_leaves_the_comment_lines_out() {
+    let (r, mut s) = committing("vc-commit");
+    s.asked.clear();
+    s.run("c c");
+    open_asked(&mut s);
+    // The message is first, empty; the comments follow, naming the branch and the files.
+    assert!(
+        s.text().starts_with("\n# On main.\n# 1 file staged. Lines starting with # are left out.\n"),
+        "{}",
+        s.text()
+    );
+    s.enter(A, "feat: two");
+    s.run("C-c C-c");
+    let command = run_process(&mut s);
+    assert!(command.contains(&"--cleanup=strip".to_owned()), "{command:?}");
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%B"]), "feat: two\n\n");
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "2\n");
+    // The message and the diff are closed, and the status reads again.
+    assert!(s.heard().contains(&"Committed".to_owned()));
+    assert!(s.text().contains("▸ Recent commits (2)"), "{}", s.text());
+    s.command("probe-gone", "C-c g", "(message! cx (to-string (list (buffer-id cx \"COMMIT_EDITMSG\") (buffer-id cx \"*vc-diff: staged*\"))))");
+    s.run("C-c g");
+    assert_eq!(s.heard().pop().unwrap(), "(#false #false)");
+}
+
+#[test]
+fn c_c_k_leaves_and_the_next_commit_starts_from_the_text() {
+    let (r, mut s) = committing("vc-cancel");
+    s.run("c c");
+    open_asked(&mut s);
+    s.enter(A, "half written");
+    s.run("C-c C-k");
+    assert!(s.text().starts_with("Head: main"), "{}", s.text());
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
+    s.run("c c");
+    s.asked.clear();
+    assert!(s.text().starts_with("half written\n# On main."), "{}", s.text());
+    // An empty message is not committed.
+}
+
+#[test]
+fn an_empty_message_is_not_committed_and_a_failure_keeps_the_message() {
+    let (r, mut s) = committing("vc-empty");
+    s.run("c c");
+    open_asked(&mut s);
+    s.run("C-c C-c");
+    assert!(s.heard().iter().any(|line| line.contains("message is empty")));
+    assert!(!started(&s));
+    // A hook that refuses fails the commit: the buffer stays and the output is shown.
+    let hook = r.0.join(".git/hooks/pre-commit");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    s.enter(A, "refused");
+    s.run("C-c C-c");
+    s.run("y RET");
+    run_process(&mut s);
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
+    assert!(s.heard().iter().any(|line| line.contains("The commit failed")));
+    assert!(s.text().contains("$ git -C"), "{}", s.text());
+}
+
+#[test]
+fn e_extends_and_w_rewords_head() {
+    let (r, mut s) = committing("vc-edit-head");
+    s.run("c e");
+    run_process(&mut s);
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "first\n");
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
+    assert_eq!(git_text(&r, &["show", "HEAD:f.txt"]), "two\n");
+
+    // w starts from HEAD's message and changes only that.
+    std::fs::write(r.0.join("g.txt"), "x").unwrap();
+    git(&r, &["add", "g.txt"]);
+    s.run("g");
+    s.run("c w");
+    open_asked(&mut s);
+    assert!(s.text().starts_with("first\n\n# On main."), "{}", s.text());
+    s.enter(A, "better ");
+    s.run("C-c C-c");
+    run_process(&mut s);
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "better first\n");
+    assert_eq!(git_text(&r, &["diff", "--cached", "--name-only"]), "g.txt\n");
+
+    // a amends with the staged change too.
+    s.run("g");
+    s.run("c a");
+    open_asked(&mut s);
+    s.run("C-c C-c");
+    run_process(&mut s);
+    assert_eq!(git_text(&r, &["show", "--name-only", "--format=", "HEAD"]), "f.txt\ng.txt\n");
+}
+
+#[test]
+fn f_makes_a_fixup_of_the_commit_chosen() {
+    let (r, mut s) = committing("vc-fixup");
+    s.run("c f");
+    let hash = git_text(&r, &["rev-parse", "--short", "HEAD"]);
+    s.run(&format!("{} RET", hash.trim().chars().map(String::from).collect::<Vec<_>>().join(" ")));
+    run_process(&mut s);
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "fixup! first\n");
+}
+
+fn hooked(test: &str) -> (Directory, Server, std::path::PathBuf) {
+    let (r, s) = committing(test);
+    let marker = r.0.join("hook-ran");
+    let hook = r.0.join(".git/hooks/pre-commit");
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    (r, s, marker)
+}
+
+#[test]
+fn hooks_are_asked_about_once_and_n_commits_without_them() {
+    let (r, mut s, marker) = hooked("vc-hooks-no");
+    s.run("c c");
+    open_asked(&mut s);
+    s.enter(A, "one");
+    s.run("C-c C-c");
+    // Asked, not committed.
+    assert!(!started(&s));
+    s.run("n RET");
+    let command = run_process(&mut s);
+    assert!(command.windows(2).any(|pair| pair == ["-c", "core.hooksPath=/dev/null"]), "{command:?}");
+    assert!(!marker.exists(), "the hook ran");
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "one\n");
+    // Remembered: the next commit is not asked about, and runs no hook.
+    std::fs::write(r.0.join("f.txt"), "three\n").unwrap();
+    git(&r, &["add", "f.txt"]);
+    s.run("g");
+    s.run("c c");
+    open_asked(&mut s);
+    s.enter(A, "two");
+    s.run("C-c C-c");
+    run_process(&mut s);
+    assert!(!marker.exists(), "the hook ran");
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "two\n");
+}
+
+#[test]
+fn y_runs_the_hooks_and_v_shows_them_first() {
+    let (r, mut s, marker) = hooked("vc-hooks-yes");
+    s.run("c c");
+    open_asked(&mut s);
+    s.enter(A, "one");
+    s.run("C-c C-c");
+    s.run("v RET");
+    assert!(s.text().contains("pre-commit"), "{}", s.text());
+    assert!(s.text().contains("touch"), "{}", s.text());
+    // It asks again.
+    s.run("y RET");
+    run_process(&mut s);
+    assert!(marker.exists(), "the hook did not run");
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "one\n");
+}
+
+#[test]
+fn n_in_the_menu_skips_the_hooks_for_one_commit() {
+    let (_r, mut s, marker) = hooked("vc-no-verify");
+    s.run("c - n c");
+    open_asked(&mut s);
+    s.enter(A, "one");
+    s.run("C-c C-c");
+    let command = run_process(&mut s);
+    assert!(command.contains(&"--no-verify".to_owned()), "{command:?}");
+    assert!(!marker.exists());
+}
+
+#[test]
+fn the_hooks_and_recent_commits_are_read_from_the_repository() {
+    let (r, mut s, _marker) = hooked("vc-read");
+    std::fs::write(r.0.join(".git/hooks/post-commit.sample"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(
+        r.0.join(".git/hooks/post-commit.sample"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::write(r.0.join(".git/hooks/commit-msg"), "#!/bin/sh\n").unwrap();
+    let root = r.0.display();
+    assert_eq!(
+        call(&mut s, &format!("(map vc-base-name (vc-git-hooks \"{root}\"))")),
+        "ok"
+    );
+    s.command("probe-hooks", "C-c h", &format!(
+        "(message! cx (to-string (map vc-base-name (vc-git-hooks \"{root}\"))))"));
+    s.run("C-c h");
+    // commit-msg is not executable, a .sample is not a hook.
+    assert_eq!(s.heard().pop().unwrap(), "(\"pre-commit\")");
+    // A hooks path of the repository's own configuration is followed.
+    std::fs::create_dir(r.0.join("mine")).unwrap();
+    std::fs::write(r.0.join("mine/pre-push"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(r.0.join("mine/pre-push"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    git(&r, &["config", "core.hooksPath", "mine"]);
+    s.run("C-c h");
+    assert_eq!(s.heard().pop().unwrap(), "(\"pre-push\")");
+    // The recent commits: newest first, with the message.
+    git(&r, &["commit", "-q", "-m", "second\n\nbody"]);
+    s.command("probe-recent", "C-c r", &format!(
+        "(message! cx (string-join (apply append (map (lambda (row) (list (cadr row) (caddr row))) (vc-git-recent \"{root}\" 5))) \"|\"))"));
+    s.run("C-c r");
+    assert_eq!(s.heard().pop().unwrap(), "second|second\n\nbody|first|first");
 }

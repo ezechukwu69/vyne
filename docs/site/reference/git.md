@@ -142,6 +142,48 @@ Example:
 (vc-git-file-hunks "/work/vyne" "README.md" #f)
 ```
 
+## `vc-git-hook-text`
+
+```scheme
+(vc-git-hook-text root path)
+```
+
+Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error.
+
+Example:
+
+```scheme
+(vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne")))
+```
+
+## `vc-git-hooks`
+
+```scheme
+(vc-git-hooks root)
+```
+
+Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named \*.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run.
+
+Example:
+
+```scheme
+(vc-git-hooks "/work/vyne")
+```
+
+## `vc-git-recent`
+
+```scheme
+(vc-git-recent root count)
+```
+
+Return the latest commits of the Git repository at a full path, newest first, as a list of lists of strings: the abbreviated hash, the subject and the whole message. The list is empty for a repository with no commits, or if Git fails.
+
+Example:
+
+```scheme
+(vc-git-recent "/work/vyne" 10)
+```
+
 ## `vc-git-stage-files`
 
 ```scheme
@@ -154,6 +196,20 @@ Example:
 
 ```scheme
 (vc-git-stage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-staged-diff`
+
+```scheme
+(vc-git-staged-diff root)
+```
+
+Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long.
+
+Example:
+
+```scheme
+(vc-git-staged-diff "/work/vyne")
 ```
 
 ## `vc-git-status`
@@ -182,6 +238,20 @@ Example:
 
 ```scheme
 (vc-git-unstage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-write-message`
+
+```scheme
+(vc-git-write-message root name text)
+```
+
+Write a commit message into the git directory of the repository at a full path and return the full path of the file. The name is "COMMIT\_EDITMSG", the file the message is edited in, or "VYNE\_COMMIT\_MSG", the one git commit -F reads. Any other name is an error.
+
+Example:
+
+```scheme
+(vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
 ```
 
 ## `vc-root`

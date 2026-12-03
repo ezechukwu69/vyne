@@ -1,7 +1,7 @@
 # Version control (M9)
 
 The `vc` package, [for users](../site/vc.md). The plan is in
-[m9-git-plan.md](../m9-git-plan.md); this is steps G1, the status buffer, and G2, staging, unstaging and discarding.
+[m9-git-plan.md](../m9-git-plan.md); this is steps G1, the status buffer, G2, staging, unstaging and discarding, and G4, commit.
 
 ## Where it is
 
@@ -63,3 +63,36 @@ The `vc` package, [for users](../site/vc.md). The plan is in
 - A file Git does not know is deleted only after two questions, as the codebase has no
   bin to move it to, and only if `git ls-files --others --exclude-standard` lists it.
 - After each action `vc-reload!` reads the status again, keeping folds and the file.
+
+## Commit (G4)
+
+- `c` in the status buffer is `vc-commit-menu` (`define-menu`): the switches `- a` `--all`,
+  `- s` `--signoff`, `- n` `--no-verify`, `- e` `--allow-empty`, then `c` commit, `e` extend
+  (`--amend --no-edit`), `a` amend, `w` reword (`--amend --only`), `f` fixup and `s` squash
+  (`--fixup=`/`--squash=` with `--no-edit`, the commit chosen from the recent commits with
+  a prompt).
+- The message is the file `COMMIT_EDITMSG` in the git directory, opened in `vc-commit-mode`
+  with `*vc-diff: staged*` (`vc-git-staged-diff`, `vc-diff-mode`, coloured by sign) beside it.
+  It starts empty, or with HEAD's message for amend and reword, then the `#` lines. `C-c C-k`
+  closes the diff and shows the status, and leaves the buffer: the next `c c` of the same kind
+  in the same repository shows it as it is. `M-p` replaces the message with an earlier one.
+  The summary's length is not counted, and the key hints are a message when it opens.
+- `C-c C-c` writes the text to `VYNE_COMMIT_MSG` in the git directory (`vc-git-write-message`)
+  and runs, with `start-process!` into `*vc-process*`, the user's own Git (not `repository::git()`):
+  `env -u GIT_DIR -u GIT_WORK_TREE ... GIT_EDITOR=true git -C root [-c core.hooksPath=/dev/null]
+  commit --cleanup=strip [-F file] flags`. `--cleanup=strip` is needed as `-F` keeps `#` lines.
+- Success is the exit code: the follow command `vc-commit-ended` is given `ended`, the buffer,
+  `exited` and the code. On 0 it closes the message and the diff and reads the status again; on
+  anything else it shows `*vc-process*` and keeps the message.
+- Hooks (decision 2): `vc-git-hooks` lists the executable files, not `*.sample`, of
+  `core.hooksPath` (read with `--local` and `--global`, as the hardened Git's command line
+  says `/dev/null`) or the common git directory's `hooks`. Before the first commit that would
+  run any, with no `--no-verify`, `y`, `n` or `v` is asked: `n` passes `-c core.hooksPath=/dev/null`,
+  `v` shows the hooks in `*vc-hooks*` (`vc-git-hook-text`) and asks again. The answer is kept
+  as an answer to a prompt, under the name `vc-hooks`, as `n <root>` or `y <root>`, so it
+  is kept between runs only if the setting `save-history` is on (`prompt-history-add!`).
+- The status buffer ends with `Recent commits (10)`, folded at first, from `vc-git-recent`
+  (`git log -10 -z --format=%h%x1f%s%x1f%B`, parsed by `parse_recent`). Its rows are not
+  changes: `s`, `u` and `k` say there is nothing to do.
+- Tests: `tests/vc.rs` runs the process the editor asked for itself and sends
+  `Event::ProcessEnded`, as the server's process runner does.

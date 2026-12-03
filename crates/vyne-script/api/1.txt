@@ -688,6 +688,15 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-commit-cancel
+command vc-commit-earlier
+command vc-commit-ended
+command vc-commit-finish
+command vc-commit-hooks
+command vc-commit-menu
+command vc-commit-mode
+command vc-commit-pick
+command vc-diff-mode
 command vc-discard
 command vc-next
 command vc-previous
@@ -1240,9 +1249,14 @@ function (vc-git-apply-lines root path staged index action expected lines)
 function (vc-git-delete-untracked root paths)
 function (vc-git-discard-files root paths staged)
 function (vc-git-file-hunks root path staged)
+function (vc-git-hook-text root path)
+function (vc-git-hooks root)
+function (vc-git-recent root count)
 function (vc-git-stage-files root paths)
+function (vc-git-staged-diff root)
 function (vc-git-status root)
 function (vc-git-unstage-files root paths)
+function (vc-git-write-message root name text)
 function (vc-root path)
 function (vyne-api-version)
 function (vyne-source file)
@@ -1334,6 +1348,8 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-commit-mode major
+mode vc-diff-mode major
 mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major

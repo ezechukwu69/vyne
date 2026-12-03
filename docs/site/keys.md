@@ -374,6 +374,15 @@ list that `C-x r l` shows.
 
 | Command | Keys | What it does |
 |---|---|---|
+| `vc-commit-cancel` | `C-c C-k` | Leave writing a commit, keeping the text for the next commit. |
+| `vc-commit-earlier` | `M-p` | Put the message of an earlier commit in place of the one written, going one commit further back each time. |
+| `vc-commit-ended` |  | Look at how a commit ended: if it did, the message is closed and the status read again, and if not, its output is shown and the message kept. |
+| `vc-commit-finish` | `C-c C-c` | Commit with the message of this buffer. Lines that start with # are left out. |
+| `vc-commit-hooks` |  | Take the answer to whether this repository's hooks run when it is committed to: y, n (and keep them off) or v to see them. |
+| `vc-commit-menu` | `c` | Make a commit from the status buffer. |
+| `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
+| `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-diff-mode` |  | Read what is staged, beside a commit message. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |

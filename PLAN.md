@@ -2979,7 +2979,16 @@ wanted before G4). A bundled package, `vc`; one commit each:
       a missing final newline among them, not seen in a window. Not yet: a line without a
       final break that would become context before kept lines is refused, so choose the
       lines after it too)
-- [ ] G4 Commit, with its transient menu and message buffer
+- [x] G4 Commit, with its transient menu and message buffer (done 2026-12-03, from the
+      canvas's screens as the owner chose: `c` opens the Commit menu (`-a -s -n -e`;
+      commit, extend; amend, reword, fixup, squash), the message is `COMMIT_EDITMSG` beside
+      the staged diff, `C-c C-c` runs real Git as a visible process with `#` lines
+      stripped, `C-c C-k` keeps the text, `M-p` the last message; the first commit in a
+      repository with hooks asks whether to run them (yes, without, or show them); a
+      "Recent commits" section in the status buffer; checked by tests against real
+      repositories, not seen in a window. Not yet: the answer about hooks is kept in the
+      prompt history, so it lasts across runs only while history is saved, and is asked
+      again otherwise; no 72-character count; key hints are a message, not a line)
 - [ ] G5 Diff views: unstaged, staged, commit, range, a file's history
 - [ ] G6 Log, with the commit graph
 - [ ] G7 Branches, checkout, worktrees

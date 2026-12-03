@@ -169,3 +169,34 @@
             "root paths"
             "Delete the files at these paths of the Git repository at a full path, each of which must be one Git lists as untracked and not ignored; it fails at the first that is not. The files are not kept anywhere, so this cannot be undone."
             "(vc-git-delete-untracked \"/work/vyne\" (list \"scratch.txt\"))")
+
+;; What the vc package reads and writes to make a commit: see vcs.rs.
+(%document! "vc-git-recent"
+            "git"
+            "root count"
+            "Return the latest commits of the Git repository at a full path, newest first, as a list of lists of strings: the abbreviated hash, the subject and the whole message. The list is empty for a repository with no commits, or if Git fails."
+            "(vc-git-recent \"/work/vyne\" 10)")
+
+(%document! "vc-git-hooks"
+            "git"
+            "root"
+            "Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named *.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run."
+            "(vc-git-hooks \"/work/vyne\")")
+
+(%document! "vc-git-hook-text"
+            "git"
+            "root path"
+            "Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error."
+            "(vc-git-hook-text \"/work/vyne\" (car (vc-git-hooks \"/work/vyne\")))")
+
+(%document! "vc-git-write-message"
+            "git"
+            "root name text"
+            "Write a commit message into the git directory of the repository at a full path and return the full path of the file. The name is \"COMMIT_EDITMSG\", the file the message is edited in, or \"VYNE_COMMIT_MSG\", the one git commit -F reads. Any other name is an error."
+            "(vc-git-write-message \"/work/vyne\" \"VYNE_COMMIT_MSG\" \"fix: a bug\\n\")")
+
+(%document! "vc-git-staged-diff"
+            "git"
+            "root"
+            "Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long."
+            "(vc-git-staged-diff \"/work/vyne\")")

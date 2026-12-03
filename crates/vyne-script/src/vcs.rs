@@ -538,6 +538,88 @@ fn delete_untracked(root: &Path, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The recent commits as rows of abbreviated hash, subject and whole message, from
+/// `log -z --format=%h%x1f%s%x1f%B`. A repository with no commits has none.
+fn parse_recent(bytes: &[u8]) -> Vec<Vec<String>> {
+    bytes
+        .split(|&byte| byte == 0)
+        .filter_map(|commit| {
+            let text = String::from_utf8_lossy(commit);
+            let mut parts = text.trim_start_matches('\n').splitn(3, '\x1f');
+            let (hash, subject, body) = (parts.next()?, parts.next()?, parts.next()?);
+            Some(vec![hash.to_owned(), subject.to_owned(), body.trim_end().to_owned()])
+        })
+        .collect()
+}
+
+fn git_recent(root: &Path, count: usize) -> Vec<Vec<String>> {
+    let said = repository::query(
+        root,
+        &["log", &format!("-{count}"), "-z", "--format=%h%x1f%s%x1f%B"],
+    );
+    said.map(|bytes| parse_recent(&bytes)).unwrap_or_default()
+}
+
+/// The hooks Git would run: executable files, not `.sample`, in `core.hooksPath` or the
+/// repository's `hooks`. The hardened Git is told `core.hooksPath=/dev/null` on its
+/// command line, so the configured one is the last one set in any other scope (system,
+/// global, local, worktree), with `~` expanded by `--path`.
+fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let text = |said: Vec<u8>| String::from_utf8_lossy(&said).trim().to_owned();
+    let all = ["config", "--show-scope", "--path", "--get-all", "core.hooksPath"];
+    // Git exits 1 when nothing is set.
+    let configured = repository::query(root, &all).ok().and_then(|said| {
+        text(said)
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .filter(|(scope, path)| *scope != "command" && !path.is_empty())
+            .map(|(_, path)| path.to_owned())
+            .last()
+    });
+    let directory = match configured {
+        Some(path) => root.join(path),
+        None => root
+            .join(text(repository::query(root, &["rev-parse", "--git-common-dir"])?))
+            .join("hooks"),
+    };
+    let mut found: Vec<String> = std::fs::read_dir(&directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let executable = entry.metadata().is_ok_and(|meta| {
+                meta.is_file() && meta.permissions().mode() & 0o111 != 0
+            });
+            executable && !name.to_string_lossy().ends_with(".sample")
+        })
+        .filter_map(|entry| entry.path().to_str().map(str::to_owned))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+/// Writes a message into the repository's own directory, where Git keeps its own, and
+/// returns the path. Only the two names the commit uses are written.
+fn write_message(root: &Path, name: &str, text: &str) -> Result<String, String> {
+    if !["COMMIT_EDITMSG", "VYNE_COMMIT_MSG"].contains(&name) {
+        return Err(format!("{name} is not a file of a commit"));
+    }
+    let directory = repository::query(root, &["rev-parse", "--absolute-git-dir"])?;
+    let path = Path::new(String::from_utf8_lossy(&directory).trim()).join(name);
+    std::fs::write(&path, text).map_err(|error| format!("cannot write {name}: {error}"))?;
+    path.to_str().map(str::to_owned).ok_or_else(|| "the path is not text".to_owned())
+}
+
+fn staged_diff(root: &Path) -> Result<String, String> {
+    let said = repository::query(
+        root,
+        &["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color"],
+    )?;
+    Ok(String::from_utf8_lossy(&said).into_owned())
+}
+
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-root", |path: String| {
         let found = find(full(&path)?);
@@ -593,6 +675,23 @@ pub(crate) fn register(engine: &mut Engine) {
             apply_hunk(full(&root)?, &path, staged, index, &action, &expected, Some(&lines))
         },
     );
+    // A row for each of the latest commits: hash, subject, whole message.
+    engine.register_fn("vc-git-recent", |root: String, count: usize| {
+        Ok::<_, String>(git_recent(full(&root)?, count))
+    });
+    engine.register_fn("vc-git-hooks", |root: String| git_hooks(full(&root)?));
+    engine.register_fn("vc-git-hook-text", |root: String, path: String| {
+        if !git_hooks(full(&root)?)?.contains(&path) {
+            return Err(format!("{path} is not a hook of the repository"));
+        }
+        std::fs::read(&path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|error| format!("cannot read {path}: {error}"))
+    });
+    engine.register_fn("vc-git-write-message", |root: String, name: String, text: String| {
+        write_message(full(&root)?, &name, &text)
+    });
+    engine.register_fn("vc-git-staged-diff", |root: String| staged_diff(full(&root)?));
     engine.register_fn("vc-git-stage-files", |root: String, paths: Vec<String>| {
         stage_files(full(&root)?, &paths)
     });
@@ -611,6 +710,19 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_commits_are_read_from_hash_subject_and_message() {
+        let said = "abc1234\x1ffirst\x1ffirst\n\nbody line\n\0def5678\x1fsecond\x1fsecond\n\0";
+        assert_eq!(
+            parse_recent(said.as_bytes()),
+            [
+                ["abc1234", "first", "first\n\nbody line"],
+                ["def5678", "second", "second"]
+            ]
+        );
+        assert!(parse_recent(b"").is_empty());
+    }
 
     #[test]
     fn status_reads_the_branch_and_each_kind_of_path() {

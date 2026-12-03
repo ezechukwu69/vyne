@@ -118,6 +118,15 @@
        (when open
          (for-each (lambda (entry) (vc-add-file! name (car section) entry add!)) found))))
    vc-sections)
+  (define recent (hash-ref view "recent"))
+  (unless (null? recent)
+    (add! "" (list "blank"))
+    (add! (string-append (if (vc-open? view "section:recent" #f) "▾ " "▸ ") "Recent commits ("
+                         (number->string (length recent)) ")")
+          (list "section" "recent"))
+    (when (vc-open? view "section:recent" #f)
+      (for-each (lambda (row) (add! (string-append "  " (car row) " " (cadr row)) (list "commit" (car row))))
+                recent)))
   (list (string-join (reverse lines) "\n") (reverse rows)))
 
 (define (vc-add-file! name section entry add!)
@@ -177,6 +186,9 @@
   (refresh-buffer-text-at! cx name (car laid)
                            (or found (min old-line (- (length rows) 1)))))
 
+;; The latest commits: none for a repository without any, or if Git fails.
+(define (vc-recent root) (with-handler (lambda (failure) (list)) (vc-git-recent root 10)))
+
 (define (vc-ask-status root)
   (with-handler (lambda (failure) (to-string failure)) (vc-git-status root)))
 
@@ -191,7 +203,7 @@
            (hash-insert vc-views name
                         (hash "root" root "kind" kind "status" status
                               "open" (if before (hash-ref before "open") (hash))
-                              "hunks" (hash) "rows" (list))))
+                              "hunks" (hash) "rows" (list) "recent" (vc-recent root))))
      ;; Modes are chosen by a buffer's name, which here has the repository's in it.
      (%declare-mode-files! name "vc-status-mode")
      (vc-draw! cx name #f 0)
@@ -221,7 +233,7 @@
     (cond
       [(equal? kind "section")
        (define key (string-append "section:" (list-ref row 1)))
-       (define open (vc-open? (vc-view name) key #t))
+       (define open (vc-open? (vc-view name) key (not (equal? (list-ref row 1) "recent"))))
        (vc-put! name "open"
                 (hash-insert (hash-ref (vc-view name) "open") key (if open "closed" "open")))
        (vc-draw! cx name row (vc-current-line cx))]
@@ -246,7 +258,7 @@
     (let loop ([at (+ (vc-current-line cx) step)])
       (cond
         [(or (< at 0) (>= at (length rows))) #f]
-        [(member (car (list-ref rows at)) (list "section" "file" "hunk")) at]
+        [(member (car (list-ref rows at)) (list "section" "file" "hunk" "commit")) at]
         [else (loop (+ at step))])))
   (cond
     [found (define at (line-start cx found))
@@ -278,6 +290,7 @@
     [else
      (define row (vc-row cx))
      (vc-put! name "status" status)
+     (vc-put! name "recent" (vc-recent (hash-ref (vc-view name) "root")))
      (vc-put! name "hunks" (hash))
      (vc-draw! cx name (and row (vc-locator row)) (vc-current-line cx))]))
 
@@ -315,6 +328,11 @@
       (vc-file-paths view (list-ref row 1) (list-ref row 2))))
 
 (define (vc-hunk-row? row) (member (car row) (list "hunk" "hunk-line")))
+
+;; Rows that are no changes: the recent commits.
+(define (vc-inert? row)
+  (or (equal? (car row) "commit")
+      (and (equal? (car row) "section") (equal? (list-ref row 1) "recent"))))
 
 (define (vc-count-word count)
   (if (= count 1) "1 file" (string-append (number->string count) " files")))
@@ -369,7 +387,7 @@
   (define region (and row (vc-region-lines cx name)))
   (cond
     [(not view) (message! cx "Not a status buffer")]
-    [(or (not row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
+    [(or (not row) (vc-inert? row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
      (message! cx (string-append "Nothing to " verb " here"))]
     [(equal? region "many") (message! cx "The region must lie in one hunk")]
     [(equal? (list-ref row 1) "unmerged") (message! cx "Resolve a conflict in the file itself")]
@@ -472,7 +490,7 @@
   (define region (and row (vc-region-lines cx name)))
   (cond
     [(not view) (message! cx "Not a status buffer")]
-    [(or (not row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
+    [(or (not row) (vc-inert? row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
      (message! cx "Nothing to discard here")]
     [(equal? region "many") (message! cx "The region must lie in one hunk")]
     [(and region (null? (cadddr region))) (message! cx "No changed lines in the region")]
@@ -555,6 +573,281 @@
                         (append (take data 4) (list "2")))]
       [else (vc-discard-run! cx (buffer-name cx) data)])))
 
+;;; Commit (G4)
+
+;; Commit runs the user's own Git, not the hardened one: it is a visible process whose
+;; output is *vc-process*, and it runs the repository's hooks if the user has said so.
+;; The message is a buffer, COMMIT_EDITMSG, a file in the git directory as Git's own is.
+(define-major-mode "vc-commit-mode" "Commit message"
+  "Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message."
+  (list "COMMIT_EDITMSG"))
+(define-major-mode "vc-diff-mode" "VC diff" "Read what is staged, beside a commit message."
+  (list "*vc-diff: staged*"))
+(display-rule! "vc-diff" (list "name" "*vc-diff: staged*") (list "other-window" "split-right") 45 #f)
+
+;; What is being written: its root, the status buffer it came from, what kind of commit,
+;; the menu's arguments, the arguments the kind adds, and how far back M-p has gone.
+(define vc-commit-state (hash))
+(define (vc-commit-get key) (hash-try-get vc-commit-state key))
+(define (vc-commit-set! pairs)
+  (set! vc-commit-state
+        (let loop ([left pairs] [now vc-commit-state])
+          (if (null? left) now (loop (cddr left) (hash-insert now (car left) (cadr left)))))))
+
+(define (vc-base-name path) (car (reverse (split-many path "/"))))
+
+;; Remembered by repository in a list kept as prompt answers are (and between runs if
+;; the setting save-history is on): the answer, a space and the root.
+(define (vc-hooks-answer root)
+  (define found
+    (filter (lambda (entry) (ends-with? entry (string-append " " root))) (prompt-history "vc-hooks")))
+  (and (pair? found) (substring (car found) 0 1)))
+
+(define (vc-comment-lines view)
+  (define status (hash-ref view "status"))
+  (define head (car status))
+  (define branch (list-ref head 0))
+  (define upstream (list-ref head 2))
+  (define ahead (list-ref head 3))
+  (string-append
+   "# On " (if (equal? branch "") "a detached head" branch)
+   (if (and (not (equal? upstream "")) (not (equal? ahead "0")))
+       (string-append ", " ahead " ahead of " upstream)
+       "")
+   ".\n# " (vc-count-word (length (vc-section-entries (cdr status) "staged")))
+   " staged. Lines starting with # are left out.\n"))
+
+(define (vc-staged-text root)
+  (define text (with-handler (lambda (failure) (to-string failure)) (vc-git-staged-diff root)))
+  (if (equal? text "") "Nothing is staged.\n" text))
+
+;; The message and the staged diff beside it: what was kept, if it was of this kind.
+(define (vc-commit-open! cx name kind args)
+  (define view (vc-view name))
+  (define root (hash-ref view "root"))
+  (define recent (hash-ref view "recent"))
+  (define existing (buffer-id cx "COMMIT_EDITMSG"))
+  (define kept
+    (and existing (equal? (vc-commit-get "kind") kind) (equal? (vc-commit-get "root") root)))
+  (cond
+    [(and (member kind (list "amend" "reword")) (null? recent))
+     (message! cx "Nothing to amend: there are no commits")]
+    [else
+     (when (and existing (not kept))
+       (discard-buffer! cx existing (buffer-version cx existing)))
+     (define message (if (equal? kind "create") "" (caddr (car recent))))
+     (define path
+       (if kept
+           (buffer-file cx existing)
+           (vc-git-write-message
+            root "COMMIT_EDITMSG"
+            (string-append (if (equal? message "") "\n" (string-append message "\n\n"))
+                           (vc-comment-lines view)))))
+     (vc-commit-set! (list "root" root "status" name "kind" kind "args" args "extra" (list) "back" -1))
+     (set-buffer-text! cx "*vc-diff: staged*" (vc-staged-text root))
+     (display-buffer cx "*vc-diff: staged*")
+     (open-file! cx path)
+     (message! cx "C-c C-c commit   C-c C-k cancel, keep the text   M-p earlier message")]))
+
+(define (vc-commit-ask-hooks! cx root hooks)
+  (prompt!
+   cx (string-append "Run this repository's hooks (" (string-join (map vc-base-name hooks) ", ") ")? ")
+   "vc-commit-hooks"
+   (list (list "y" "yes: run them as plain git would")
+         (list "n" "no: commit without hooks, and keep them off for this repository")
+         (list "v" "view the hooks first"))))
+
+(define (vc-commit-text cx)
+  (define id (buffer-id cx "COMMIT_EDITMSG"))
+  (and id (buffer-substring-of cx id 0 (buffer-size-of cx id))))
+
+;; Whether a message holds anything but blank and comment lines.
+(define (vc-message-empty? text)
+  (null? (filter (lambda (line) (not (or (starts-with? line "#") (equal? (trim line) ""))))
+                 (split-many text "\n"))))
+
+(define (vc-kind-flags kind)
+  (cond [(equal? kind "amend") (list "--amend")]
+        [(equal? kind "reword") (list "--amend" "--only")]
+        [(equal? kind "extend") (list "--amend" "--no-edit")]
+        [else (vc-commit-get "extra")]))
+
+;; Asks about hooks if they would run and nothing is known, and otherwise commits.
+(define (vc-commit-go! cx)
+  (define root (vc-commit-get "root"))
+  (define kind (and root (vc-commit-get "kind")))
+  (define args (if root (vc-commit-get "args") (list)))
+  (define writes (and kind (member kind (list "create" "amend" "reword"))))
+  (define text (and writes (vc-commit-text cx)))
+  (define hooks
+    (if (and root (not (member "--no-verify" args)))
+        (with-handler (lambda (failure) (list)) (vc-git-hooks root))
+        (list)))
+  (define known (and root (vc-hooks-answer root)))
+  (cond
+    [(not root) (message! cx "No commit is being written: c in the status buffer starts one")]
+    [(and writes (not text)) (message! cx "The message buffer is gone: c starts again")]
+    [(and writes (vc-message-empty? text)) (message! cx "Nothing to commit with: the message is empty")]
+    [(and (pair? hooks) (not known)) (vc-commit-ask-hooks! cx root hooks)]
+    [else
+     (define file (and writes (vc-git-write-message root "VYNE_COMMIT_MSG" text)))
+     (define command
+       (append
+        (list "/usr/bin/env" "-u" "GIT_DIR" "-u" "GIT_WORK_TREE" "-u" "GIT_INDEX_FILE"
+              "-u" "GIT_COMMON_DIR" "-u" "GIT_OBJECT_DIRECTORY" "-u" "GIT_NAMESPACE"
+              "GIT_EDITOR=true" "GIT_TERMINAL_PROMPT=0" "git" "-C" root)
+        (if (and (pair? hooks) (equal? known "n")) (list "-c" "core.hooksPath=/dev/null") (list))
+        (list "commit" "--cleanup=strip")
+        (if file (list "-F" file) (list))
+        (vc-kind-flags kind)
+        args))
+     (set-buffer-text! cx "*vc-process*" (string-append "$ " (string-join (drop command 15) " ") "\n\n"))
+     (start-process! cx "*vc-process*" command root "vc-commit-ended" #f)
+     (message! cx "Committing...")]))
+
+(define-command "vc-commit-finish" "vc"
+  "Commit with the message of this buffer. Lines that start with # are left out."
+  "C-c C-c"
+  (lambda (cx) (vc-commit-go! cx)))
+
+(define-command "vc-commit-hooks" "vc"
+  "Take the answer to whether this repository's hooks run when it is committed to: y, n (and keep them off) or v to see them."
+  "M-x v c - c o m m i t - h o o k s RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (vc-commit-get "root"))
+    (cond
+      [(not (and answer root)) (message! cx "No commit is waiting")]
+      [(equal? answer "v")
+       (define hooks (vc-git-hooks root))
+       (set-buffer-text!
+        cx "*vc-hooks*"
+        (string-join (map (lambda (path) (string-append "### " path "\n\n" (vc-git-hook-text root path)))
+                          hooks)
+                     "\n\n"))
+       (display-buffer cx "*vc-hooks*")
+       (vc-commit-ask-hooks! cx root hooks)]
+      [(member answer (list "y" "n"))
+       (prompt-history-add! cx "vc-hooks" (string-append answer " " root))
+       (vc-commit-go! cx)]
+      [else (message! cx "Answer y, n or v")])))
+
+(define (vc-commit-done! cx)
+  (define status (vc-commit-get "status"))
+  (for-each (lambda (name)
+              (define id (buffer-id cx name))
+              (when id (discard-buffer! cx id (buffer-version cx id))))
+            (list "COMMIT_EDITMSG" "*vc-diff: staged*"))
+  (set! vc-commit-state (hash))
+  (when (and status (vc-view status) (buffer-id cx status))
+    (vc-reload! cx status)
+    (display-buffer cx status))
+  (message! cx "Committed"))
+
+;; Run by Vyne as the commit ends, told whether it exited, and with what code.
+(define-command "vc-commit-ended" "vc"
+  "Look at how a commit ended: if it did, the message is closed and the status read again, and if not, its output is shown and the message kept."
+  "M-x v c - c o m m i t - e n d e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (when (and (pair? data) (equal? (car data) "ended"))
+      (if (and (equal? (list-ref data 2) "exited") (equal? (list-ref data 3) "0"))
+          (vc-commit-done! cx)
+          (begin
+            (display-buffer cx "*vc-process*")
+            (message! cx "The commit failed; the message is kept"))))))
+
+(define-command "vc-commit-cancel" "vc"
+  "Leave writing a commit, keeping the text for the next commit."
+  "C-c C-k"
+  (lambda (cx)
+    (define status (vc-commit-get "status"))
+    (define diff (buffer-id cx "*vc-diff: staged*"))
+    (when diff (kill-buffer! cx diff))
+    (when (and status (buffer-id cx status)) (display-buffer cx status))
+    (message! cx "Commit left; its text is kept for the next one")))
+
+(define-command "vc-commit-earlier" "vc"
+  "Put the message of an earlier commit in place of the one written, going one commit further back each time."
+  "M-p"
+  (lambda (cx)
+    (define root (vc-commit-get "root"))
+    (define id (buffer-id cx "COMMIT_EDITMSG"))
+    (define recent (if root (vc-recent root) (list)))
+    (define at (if root (+ (vc-commit-get "back") 1) 0))
+    (cond
+      [(not (and root id)) (message! cx "No commit is being written")]
+      [(>= at (length recent)) (message! cx "No earlier message")]
+      [else
+       (define comments (search-text cx id "# On " 0))
+       (replace! cx 0 (if comments (car comments) (buffer-size-of cx id))
+                 (string-append (caddr (list-ref recent at)) "\n\n"))
+       (vc-commit-set! (list "back" at))])))
+
+(define (vc-commit-staged-count view)
+  (length (vc-section-entries (cdr (hash-ref view "status")) "staged")))
+
+;; Starts a commit of a kind from the status buffer.
+(define (vc-commit-begin! cx kind args)
+  (define name (buffer-name cx))
+  (define view (vc-view name))
+  (cond
+    [(not view) (message! cx "Commit from a status buffer: C-x g")]
+    [(and (member kind (list "create" "fixup" "squash"))
+          (= (vc-commit-staged-count view) 0)
+          (not (member "--all" args)) (not (member "--allow-empty" args)))
+     (message! cx "Nothing is staged: s stages, and - a commits what changed")]
+    [(member kind (list "fixup" "squash"))
+     (define recent (hash-ref view "recent"))
+     (if (null? recent)
+         (message! cx "There is no commit to fix")
+         (prompt-with-data!
+          cx (if (equal? kind "fixup") "Fixup commit: " "Squash into commit: ") "vc-commit-pick"
+          (map (lambda (row) (list (car row) (cadr row))) recent)
+          (append (list kind (hash-ref view "root") name) args)))]
+    [(equal? kind "extend")
+     (vc-commit-set! (list "root" (hash-ref view "root") "status" name "kind" kind "args" args "extra" (list)))
+     (vc-commit-go! cx)]
+    [else (vc-commit-open! cx name kind args)]))
+
+(define-command "vc-commit-pick" "vc"
+  "Take the commit a fixup or squash is for."
+  "M-x v c - c o m m i t - p i c k RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not (and answer (pair? data))) (message! cx "Nothing committed")]
+      [(not (member answer (map car (vc-recent (cadr data))))) (message! cx "Not one of the recent commits")]
+      [else
+       (vc-commit-set! (list "root" (cadr data) "status" (caddr data) "kind" (car data)
+                             "args" (cdddr data)
+                             "extra" (list (string-append "--" (car data) "=" answer) "--no-edit")))
+       (vc-commit-go! cx)])))
+
+(define-menu 'vc-commit-menu "Commit" "Make a commit from the status buffer."
+  (list
+   (list "Arguments"
+         (menu-switch "- a" "stage all modified files" "--all")
+         (menu-switch "- s" "add Signed-off-by" "--signoff")
+         (menu-switch "- n" "skip hooks (--no-verify)" "--no-verify")
+         (menu-switch "- e" "allow an empty commit" "--allow-empty"))
+   (list "Create"
+         (menu-action "c" "commit" (lambda (cx arguments) (vc-commit-begin! cx "create" arguments)))
+         (menu-action "e" "extend (amend, keeping the message)"
+                      (lambda (cx arguments) (vc-commit-begin! cx "extend" arguments))))
+   (list "Edit HEAD"
+         (menu-action "a" "amend" (lambda (cx arguments) (vc-commit-begin! cx "amend" arguments)))
+         (menu-action "w" "reword (the message only)"
+                      (lambda (cx arguments) (vc-commit-begin! cx "reword" arguments)))
+         (menu-action "f" "fixup..." (lambda (cx arguments) (vc-commit-begin! cx "fixup" arguments)))
+         (menu-action "s" "squash..." (lambda (cx arguments) (vc-commit-begin! cx "squash" arguments))))))
+
+(bind-key-in "vc-commit-mode" "C-c C-c" "vc-commit-finish")
+(bind-key-in "vc-commit-mode" "C-c C-k" "vc-commit-cancel")
+(bind-key-in "vc-commit-mode" "M-p" "vc-commit-earlier")
+(bind-key-in "vc-status-mode" "c" "vc-commit-menu")
+
 (for-each
  (lambda (binding) (bind-key-in "vc-status-mode" (car binding) (cadr binding)))
  (list (list "TAB" "vc-toggle-fold")
@@ -578,3 +871,11 @@
 (vc-colour "vc-added" "^    \\+.*$" 'git-added)
 (vc-colour "vc-removed" "^    -.*$" 'git-removed)
 (vc-colour "vc-note" "^    \\(no text changes\\)$" 'muted)
+
+;; The staged diff beside a message: plain text, coloured by its signs.
+(define (vc-diff-colour name pattern face)
+  (font-lock! name (list "mode" "vc-diff-mode") pattern face))
+(vc-diff-colour "vc-diff-file" "^diff --git .*$" 'link)
+(vc-diff-colour "vc-diff-hunk" "^@@.*$" 'accent)
+(vc-diff-colour "vc-diff-added" "^\\+.*$" 'git-added)
+(vc-diff-colour "vc-diff-removed" "^-.*$" 'git-removed)
