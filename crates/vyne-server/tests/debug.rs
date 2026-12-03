@@ -137,7 +137,14 @@ pub fn adapter(stream: Box<dyn Duplex>) {
                     None => ok,
                 }
             }
-            "threads" => send(respond(json!({"threads": [{"id": 1, "name": "main"}]}))),
+            "threads" => send(respond(
+                json!({"threads": [{"id": 1, "name": "main"}, {"id": 2, "name": "worker"}]}),
+            )),
+            "next" => {
+                let thread = &message["arguments"]["threadId"];
+                send(said("stdout", format!("next on thread {thread}\n")))
+                    && send(respond(json!({})))
+            }
             "stackTrace" | "scopes" | "variables" | "evaluate" => {
                 // Numbers that name things must be whole, as adapters read them.
                 let arguments = &message["arguments"];
@@ -366,9 +373,22 @@ fn a_stop_shows_its_place_and_expressions_are_evaluated_there() {
     a.settle();
     a.run("C-c d : x RET");
     a.hear("x is 42");
+    // Another thread chosen, which a step then acts on.
+    a.run("C-c d t");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("w o r k e r RET");
+    a.hear("Thread worker (2)");
+    a.settle();
+    a.run("C-c d n");
     a.run("C-c d o");
     a.run("C-x o");
-    a.until(|client| client.text().contains("launched"));
+    a.until(|client| client.text().contains("next on thread 2"));
+    assert!(a.text().contains("launched"), "{}", a.text());
     assert!(!a.text().contains("not whole"), "{}", a.text());
 }
 

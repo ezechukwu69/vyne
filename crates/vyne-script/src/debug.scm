@@ -218,10 +218,14 @@
   (define id (%debug-current cx))
   (if id (proceed id) (message! cx "No debug session in this project")))
 
-;; The thread a session stopped in, or 1.
+;; By session: the thread chosen with debug-switch-thread, which counts until the
+;; session stops again.
+(define %debug-chosen-thread (hash))
+
+;; The thread chosen, else the one a session stopped in, or 1.
 (define (%debug-thread cx id)
   (define one (%debug-session cx id))
-  (or (and one (list-ref one 5)) 1))
+  (or (hash-ref-or %debug-chosen-thread id #f) (and one (list-ref one 5)) 1))
 
 ;;; Panel and what it shows.
 
@@ -432,6 +436,7 @@
   (cond
     [(equal? event "stopped")
      (define body (%dap-parse (caddr data)))
+     (set! %debug-chosen-thread (hash-insert %debug-chosen-thread id #f))
      (define thread (or (%dap-get body "threadId") (%debug-thread cx id)))
      (debug-request! cx id "stackTrace" (%json (hash 'threadId thread 'startFrame 0 'levels 50))
                      "debug--stack")
@@ -654,6 +659,45 @@
       [else (prompt! cx "Session: " "debug-switch-session"
                      (map (lambda (one) (list (cadr one) (list-ref one 4))) mine))])))
 
+;; The threads the last answer listed, as the prompt's text and the thread's id, and
+;; the session they are of.
+(define %debug-threads (list))
+(define %debug-threads-of #f)
+
+(define-command "debug-switch-thread" "debugging"
+  "Choose the thread of the session in focus whose stack is shown and which steps act on, until the session stops again."
+  "C-c d t"
+  (lambda (cx)
+    (%with-debug cx (lambda (id) (debug-request! cx id "threads" "" "debug--threads")))))
+
+(define-command "debug--threads" "debugging" "Ask which of the threads a session listed to choose."
+  "M-x d e b u g - - t h r e a d s RET"
+  (lambda (cx)
+    (define answer (%debug-answer cx))
+    (when (and answer (caddr answer)) (let ()
+      (define (row thread)
+        (list (string-append (or (%dap-get thread "name") "?") " ("
+                             (%number-text (%dap-get thread "id")) ")")
+              (%dap-get thread "id")))
+      (set! %debug-threads (map row (%dap-list (%dap-get (%fourth answer) "threads"))))
+      (set! %debug-threads-of (car answer))
+      (if (null? %debug-threads)
+          (message! cx "The session has no threads")
+          (prompt! cx "Thread: " "debug-thread-chosen"
+                   (map (lambda (one) (list (car one))) %debug-threads)))))))
+
+(define-command "debug-thread-chosen" "debugging" "Show the stack of the thread chosen, and step it."
+  "M-x d e b u g - t h r e a d - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define id %debug-threads-of)
+    (define found (filter (lambda (one) (equal? (car one) answer)) %debug-threads))
+    (when (and id (pair? found)) (let ([thread (cadr (car found))])
+      (set! %debug-chosen-thread (hash-insert %debug-chosen-thread id thread))
+      (debug-request! cx id "stackTrace" (%json (hash 'threadId thread 'startFrame 0 'levels 50))
+                      "debug--stack")
+      (message! cx (string-append "Thread " answer))))))
+
 (define-command "debug-focus-session" "debugging"
   "In the debugging panel, put in focus the session of the row chosen."
   "M-x d e b u g - f o c u s - s e s s i o n RET"
@@ -787,6 +831,7 @@
                 (list "C-c d u" "debug-step-out") (list "C-c d b" "debug-toggle-breakpoint")
                 (list "C-c d B" "debug-conditional-breakpoint") (list "C-c d l" "debug-log-point")
                 (list "C-c d e" "debug-exception-breakpoints") (list "C-c d s" "debug-switch-session")
+                (list "C-c d t" "debug-switch-thread")
                 (list "C-c d w" "debug-add-watch") (list "C-c d :" "debug-evaluate")
                 (list "C-c d p" "debug-panel") (list "C-c d o" "debug-output")
                 (list "C-c d r" "flutter-hot-reload") (list "C-c d S" "flutter-hot-restart")))

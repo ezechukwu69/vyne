@@ -95,6 +95,7 @@ command css-mode
 command dart-mode
 command debug--scopes
 command debug--stack
+command debug--threads
 command debug--variables
 command debug--watch
 command debug-add-watch
@@ -118,6 +119,8 @@ command debug-step-in
 command debug-step-out
 command debug-stop
 command debug-switch-session
+command debug-switch-thread
+command debug-thread-chosen
 command debug-toggle-breakpoint
 command delete-backward-char
 command delete-char

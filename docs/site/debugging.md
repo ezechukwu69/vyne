@@ -83,6 +83,7 @@ adapter so, declare it with `(list "tcp" host port)` as its command (below).
 | `C-c d l` | `debug-log-point` | One that prints a message, `{x}` filled in, and goes on |
 | `C-c d e` | `debug-exception-breakpoints` | The exceptions to stop at, as the adapter names them |
 | `C-c d s` | `debug-switch-session` | Choose the session in focus |
+| `C-c d t` | `debug-switch-thread` | Choose the thread whose stack is shown and which steps act on, until the session stops again |
 | `C-c d w` | `debug-add-watch` | Watch an expression |
 | `C-c d :` | `debug-evaluate` | Evaluate an expression where the program stopped |
 | `C-c d p` | `debug-panel` | Show the panel |

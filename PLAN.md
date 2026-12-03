@@ -3021,8 +3021,8 @@ follow edits, and launching a program runs code.
       [Debugging](docs/site/debugging.md))
 - [ ] Threads, call stack, variables, watches, debug console and program output (call
       stack, variables, watches, evaluating and output done 2026-12-01 in the
-      [panel](docs/site/debugging.md#stepping-and-breakpoints); a list of threads to
-      choose from and a console buffer to type into remain)
+      [panel](docs/site/debugging.md#stepping-and-breakpoints); a thread chosen from the
+      adapter's list with `C-c d t` done 2026-12-03; a console buffer to type into remains)
 - [x] Debug sessions live in the server and survive a client reconnecting (done
       2026-12-01: kept in the core by project; events go to another session once their
       own has left)
