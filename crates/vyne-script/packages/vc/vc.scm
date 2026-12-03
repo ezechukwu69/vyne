@@ -2040,6 +2040,9 @@
 (define-major-mode "vc-commit-mode" "Commit message"
   "Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message."
   (list "COMMIT_EDITMSG"))
+;; It takes COMMIT_EDITMSG from git-commit-mode, so it keeps that mode's grammar and comments.
+(set-setting-for! (list 'mode 'vc-commit-mode) 'grammar "gitcommit")
+(set-setting-for! (list 'mode 'vc-commit-mode) 'comment-string "# %s")
 (define-major-mode "vc-diff-mode" "Git diff" "Read what is staged, beside a commit message."
   (list "*vc-diff: staged*"))
 (display-rule! "vc-diff" (list "name" "*vc-diff: staged*") (list "other-window" "split-right") 45 #f)
