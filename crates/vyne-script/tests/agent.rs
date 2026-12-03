@@ -355,3 +355,17 @@ fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
             .is_err()
     );
 }
+
+#[test]
+fn choosing_an_agent_for_a_terminal_queues_it_in_the_project() {
+    let mut s = Server::new();
+    s.run("C-c a t");
+    s.run("C l a u d e SPC C o d e RET");
+    s.settle();
+    // The prompt's answer reached the command: the terminal was asked for, and started.
+    let heard = s.heard();
+    assert!(
+        heard.iter().any(|said| said.contains("Started Claude Code in *Claude Code")),
+        "{heard:?}"
+    );
+}

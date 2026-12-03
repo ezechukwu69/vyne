@@ -551,6 +551,12 @@
   (ui-every! cx %agent-panel %agent-seconds "tick")
   (ui-set-state! cx %agent-panel (%agent-refresh (%agent-fresh sid))))
 
+;; What the user chose at a prompt!, as a list of it (empty if nothing was): the answer
+;; comes through prompt-answer; command-data is only for prompt-with-data!.
+(define (%agent-answer cx)
+  (define answer (prompt-answer cx))
+  (if answer (list answer) (list)))
+
 (define (%agent-current)
   (define state (ui-state %agent-panel))
   (if state (hash-ref state 'sid) 0))
@@ -659,7 +665,7 @@
   "Do what the answer to the question of agent-stop was."
   "M-x a g e n t - s t o p p e d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define sid (%agent-current))
     (when (and (pair? data) (> sid 0))
       (with-handler
@@ -686,7 +692,7 @@
   "Set the model the user chose."
   "M-x a g e n t - m o d e l - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define state (ui-state %agent-panel))
     (when (and (pair? data) state)
       (define found
@@ -926,7 +932,7 @@
   "Ask which file or buffer to mention, after agent-mention asked what kind."
   "M-x a g e n t - m e n t i o n - k i n d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data)
       (if (equal? (car data) "File")
           (prompt-file! cx "Mention file: " "agent-mention-file" (with-handler (lambda (f) "/") (string-append (project-root cx) "/")))
@@ -947,7 +953,7 @@
   "Mention the open buffer the user chose."
   "M-x a g e n t - m e n t i o n - b u f f e r RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data) (%agent-add-mention! cx (list "buffer" (car data) (car data))))))
 
 (define-command "agent-pause" "agents"
@@ -1021,7 +1027,7 @@
   "Start the agent of the session the user chose again, and resume that session in it."
   "M-x a g e n t - r e s u m e - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define found (if (pair? data) (filter (lambda (s) (equal? (car s) (car data))) (%agent-saved)) (list)))
     (when (pair? found)
       (define saved (car found))
@@ -1096,7 +1102,7 @@
   "Start the agent the user chose in a terminal."
   "M-x a g e n t - t e r m i n a l - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define found (if (pair? data) (filter (lambda (a) (equal? (car a) (car data))) %agent-terminal-agents) (list)))
     (when (pair? found)
       (define agent (car found))
@@ -1104,7 +1110,7 @@
        (lambda (failure) (%agent-say cx failure))
        (begin
          (agent-terminal-launch! (car agent) (list-ref agent 1) (list-ref agent 2)
-                                 (with-handler (lambda (f) (default-directory cx)) (project-root cx)))
+                                 (or (current-project cx) (default-directory cx)))
          (define started (%agent-terminals-start! cx))
          (when (pair? started)
            (display-buffer cx (car (reverse started)))
@@ -1140,7 +1146,7 @@
   "Show the agent terminal the user chose."
   "M-x a g e n t - t e r m i n a l - j u m p e d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data) (%agent-jump! cx (car data)))))
 
 ;;; Keys.
