@@ -834,6 +834,23 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
+/// Whether a queued card nobody was given is open to any agent of its project: no rule took
+/// it, and the orchestrator, which would choose, is off.
+fn queue_is_open(read: &Reader<'_>) -> Result<bool> {
+    Ok(!orchestrator::settings(read)?.enabled)
+}
+
+/// Whether an agent of kind `agent` is offered `card`: assigned to its kind and not held, or
+/// queued for anyone when the queue is open.
+fn offered_to(agent: &str, card: &Card, open: bool) -> bool {
+    card.claim.is_none()
+        && match card.status {
+            Status::Assigned => card.assignee.as_deref() == Some(agent),
+            Status::Queued => open && card.assignee.is_none(),
+            _ => false,
+        }
+}
+
 /// A card as its agent is given it: with what the user attached, whose files and pictures
 /// are absolute paths the agent can open.
 fn card_with_attachments(read: &Reader<'_>, card: &Card) -> Result<Value> {
@@ -918,6 +935,15 @@ impl Context<'_> {
             ));
         }
         tx.heard_from(id, self.now)?;
+        let mut session = session;
+        if session.project.is_none()
+            && let Some(found) = self
+                .registry
+                .and_then(|registry| registry.project_for_path(Path::new(&session.cwd)))
+        {
+            tx.set_session_project(id, &found.id)?;
+            session.project = Some(found.id);
+        }
         Ok(session)
     }
 
@@ -1027,7 +1053,7 @@ impl Context<'_> {
                 None,
                 &json!({ "agent": AGENT, "cwd": cwd, "hook": event }),
             )?;
-            return Ok(json!({}));
+            return self.nudge(tx, event, cwd);
         }
         if event == "PostToolUse"
             && let Some((title, kind)) = step_of(payload)
@@ -1058,7 +1084,44 @@ impl Context<'_> {
                 )?;
             }
         }
-        Ok(json!({}))
+        self.nudge(tx, event, cwd)
+    }
+
+    /// The hook's answer: when Claude Code starts or is given a prompt in a project where
+    /// cards wait for it, it is told so, as context, so that it calls `next_work`. Claude
+    /// Code never asks the board by itself.
+    fn nudge(&self, tx: &Tx<'_>, event: &str, cwd: &str) -> Result<Value> {
+        const AGENT: &str = "claude-code";
+        if !matches!(event, "SessionStart" | "UserPromptSubmit") {
+            return Ok(json!({}));
+        }
+        let Some(project) = self
+            .registry
+            .and_then(|registry| registry.project_for_path(Path::new(cwd)))
+        else {
+            return Ok(json!({}));
+        };
+        let read = tx.read();
+        let open = queue_is_open(&read)?;
+        let waiting: Vec<String> = read
+            .cards(Some(&project.id))?
+            .iter()
+            .filter(|card| offered_to(AGENT, card, open))
+            .map(|card| format!("#{} {}", card.id.0, card.title))
+            .collect();
+        if waiting.is_empty() {
+            return Ok(json!({}));
+        }
+        let context = format!(
+            "Vyne Board: {} card(s) of {} wait for an agent: {}. Call the board's next_work \
+             tool, then claim the card you take, when you are free to work on it.",
+            waiting.len(),
+            project.name,
+            waiting.join("; ")
+        );
+        Ok(json!({
+            "hookSpecificOutput": { "hookEventName": event, "additionalContext": context }
+        }))
     }
 
     fn handle(&self, tx: &Tx<'_>, command: Command) -> Result<Value> {
@@ -1215,13 +1278,10 @@ impl Context<'_> {
                     }
                     None => Vec::new(),
                 };
+                let open = queue_is_open(&tx.read())?;
                 let offered: Vec<&Card> = cards
                     .iter()
-                    .filter(|card| {
-                        card.status == Status::Assigned
-                            && card.claim.is_none()
-                            && card.assignee.as_deref() == Some(session.agent.as_str())
-                    })
+                    .filter(|card| offered_to(&session.agent, card, open))
                     .collect();
                 let offered = offered
                     .into_iter()
@@ -1239,6 +1299,14 @@ impl Context<'_> {
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
+                // A queued card nobody will be given goes to whoever claims it.
+                if card.status == Status::Queued
+                    && card.assignee.is_none()
+                    && queue_is_open(&tx.read())?
+                {
+                    card.assign(&session.agent, self.now)?;
+                    self.save(tx, &card, "card.assigned", Some(session.id))?;
+                }
                 let worktree = self.worktree(&card)?;
                 let named = self.named(worktree.as_deref(), &named)?;
                 card.claim(

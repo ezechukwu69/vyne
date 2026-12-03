@@ -16,6 +16,12 @@ it: it is never assigned, offered or claimed. When it is ready, promote it: it j
 queue, and the rules give it an agent as they do any new card. A queued card that is not
 held can go back among the drafts; it loses its agent.
 
+A queued card no rule gives an agent waits for the orchestrator, when it is on. When it is
+off (as it is at first), any agent of the card's project may take it: `next_work` offers it,
+and the agent that claims it has it. Claude Code is told so when it starts and with each of
+your prompts in that project, as context, since it never asks the board by itself; that
+prompt hook comes with `vyne integrations install` (run it again after updating Vyne).
+
 - `n` (or **New draft** in the right-click menu) asks for a title and makes a draft in the
   lane of the card in focus, in the project shown. With **All projects** shown, a draft
   needs a card in focus to know its project.

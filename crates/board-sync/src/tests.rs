@@ -972,3 +972,99 @@ fn knowledge_exports_as_markdown_or_json() {
         .is_err()
     );
 }
+
+/// A registry whose one project, `/w`, is known only once it is added.
+struct Later(std::sync::Mutex<bool>);
+
+impl ProjectRegistry for Later {
+    fn projects(&self) -> Vec<board_core::ProjectInfo> {
+        let added = *self.0.lock().unwrap();
+        added
+            .then(|| board_core::ProjectInfo {
+                id: ProjectId("/w".into()),
+                name: "w".into(),
+                root: "/w".into(),
+            })
+            .into_iter()
+            .collect()
+    }
+    fn project_for_path(&self, path: &Path) -> Option<board_core::ProjectInfo> {
+        self.projects().pop().filter(|_| path.starts_with("/w"))
+    }
+    fn add_project(&self, _: &Path) -> std::result::Result<board_core::ProjectInfo, String> {
+        Err("no".into())
+    }
+    fn remove_project(&self, _: &ProjectId) -> std::result::Result<(), String> {
+        Err("no".into())
+    }
+}
+
+#[test]
+fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
+    let later = Arc::new(Later(std::sync::Mutex::new(false)));
+    let rig = Rig::with(Some(later.clone()));
+    // Claude Code started before its project was added: it belongs to none yet.
+    let started = rig.ok(
+        "sync_start",
+        json!({"agent": "claude-code", "cwd": "/w/src"}),
+    );
+    assert!(started["project"].is_null() || started.get("project").is_none());
+    let session = started["session_id"].as_i64().unwrap();
+    *later.0.lock().unwrap() = true;
+    let card = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Add a locale", "draft": true}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    let hook = |event: &str| {
+        rig.ok(
+            "board.hook",
+            json!({"event": event, "payload": {"cwd": "/w/src"}}),
+        )
+    };
+    // A draft waits for nobody.
+    assert_eq!(hook("UserPromptSubmit"), json!({}));
+    rig.ok(
+        "board.move_card",
+        json!({"card_id": card, "stage": "build", "draft": false}),
+    );
+    // No rule took it and the orchestrator is off: Claude Code is told it waits.
+    let told = hook("UserPromptSubmit");
+    let context = told["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        context.contains("#1 Add a locale") && context.contains("next_work"),
+        "{context}"
+    );
+    assert_eq!(hook("PostToolUse"), json!({}));
+    // The session has its project now, is offered the card, and claiming gives it to it.
+    let work = rig.ok("next_work", json!({"session_id": session}));
+    assert_eq!(work["cards"][0]["id"], card);
+    let claimed = rig.ok("claim", json!({"session_id": session, "card_id": card}));
+    assert_eq!(claimed["card"]["assignee"], "claude-code");
+    assert_eq!(claimed["card"]["status"], "claimed");
+    // With the orchestrator on, it chooses: a queued card is not offered or claimed.
+    let settings = board_core::OrchestratorSettings {
+        enabled: true,
+        ..Default::default()
+    };
+    rig.ok(
+        "board.set_orchestrator_settings",
+        json!({ "settings": settings }),
+    );
+    let other = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Later"}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    let work = rig.ok("next_work", json!({"session_id": session}));
+    assert_eq!(work["cards"], json!([]));
+    assert!(
+        rig.call("claim", json!({"session_id": session, "card_id": other}))
+            .is_err()
+    );
+    assert_eq!(hook("SessionStart"), json!({}));
+}

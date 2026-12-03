@@ -616,12 +616,11 @@ fn projects_see_and_touch_only_their_own_cards() {
             )
             .is_err()
     );
-    // A session of /p is offered nothing of /q and cannot claim it.
+    // A session of /p is offered its own queued card, nothing of /q, and cannot claim /q's.
     let p = rig.session("codex");
-    assert_eq!(
-        rig.ok("next_work", json!({ "session_id": p }))["cards"],
-        json!([])
-    );
+    let offered = rig.ok("next_work", json!({ "session_id": p }))["cards"].clone();
+    assert_eq!(offered.as_array().unwrap().len(), 1);
+    assert_eq!(offered[0]["project"], "/p");
     assert!(
         rig.engine
             .call("claim", json!({ "session_id": p, "card_id": other }))

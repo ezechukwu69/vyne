@@ -107,8 +107,9 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "next_work",
-            "Cards assigned to your kind of agent that nobody holds, the cards you hold, and \
-             the user's answers to your questions. Each card carries `attachments` the user \
+            "Cards assigned to your kind of agent that nobody holds (with the orchestrator off, \
+             also queued cards nobody was given: claiming one makes it yours), the cards you \
+             hold, and the user's answers to your questions. Each card carries `attachments` the user \
              gave it: images and files as absolute paths to open, texts, and links: read them \
              before you start.",
             json!({}),

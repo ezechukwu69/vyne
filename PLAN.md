@@ -2598,6 +2598,15 @@ Asked for by the owner on 2026-12-03, in build order:
       `draft`, and `board.move_card` moves a card among the drafts or out of them. Each
       project keeps its own import settings (`import:<project>`); a session of no project
       is offered and may claim no card; claims warn of shared files only within a project
+- [x] Queued cards are picked up (S; reported by the owner the same day: an agent did not
+      take a card moved to Queued). A queued card no rule gives an agent waited for the
+      orchestrator, which is off by default, so nobody ever had it. With the orchestrator
+      off it is now offered by `next_work` to any agent of its project, and claiming it
+      assigns it. A session that began before its project was added gets the project on
+      its next call (it was offered nothing). Claude Code, which never asks by itself, is
+      told of waiting cards as context by its `SessionStart` and new `UserPromptSubmit`
+      hooks (`vyne integrations install` again to get the latter). Not done: Vyne starting
+      an agent by itself for a waiting card
 - [x] Attachments on drafts and cards (M; asked for later the same day): a card or a draft
       carries pictures, files, texts and links (`board.attach`, `board.detach`; store
       migration 9, an `attachments` table with each row's project). A picture or file is

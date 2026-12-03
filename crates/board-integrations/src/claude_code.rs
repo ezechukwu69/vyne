@@ -63,7 +63,13 @@ use crate::{Adapter, Change, Detection, Document, Error, Scope, Status};
 pub const SERVER: &str = "vyne-board";
 
 /// The hook events that report to the board.
-pub const EVENTS: [&str; 4] = ["SessionStart", "PostToolUse", "Stop", "SessionEnd"];
+pub const EVENTS: [&str; 5] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "PostToolUse",
+    "Stop",
+    "SessionEnd",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

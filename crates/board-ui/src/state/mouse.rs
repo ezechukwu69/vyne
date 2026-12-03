@@ -32,7 +32,7 @@ impl State {
             return;
         };
         let done = match (draft, self.snapshot.card(card).map(|c| c.status)) {
-            (false, Some(Status::Draft)) => "promoted: the rules may give it an agent now",
+            (false, Some(Status::Draft)) => "promoted: in the queue for an agent",
             (true, Some(status)) if status != Status::Draft => "back among the drafts",
             _ => "moved",
         };

@@ -990,6 +990,15 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// A session that began before its project was added belongs to it once it is.
+    pub fn set_session_project(&self, session: SessionId, project: &ProjectId) -> Result<()> {
+        self.0.execute(
+            "UPDATE sessions SET project = ?2 WHERE id = ?1 AND project IS NULL",
+            params![session.0, project.0],
+        )?;
+        Ok(())
+    }
+
     pub fn end_session(&self, session: SessionId, now: u64) -> Result<()> {
         self.0.execute(
             "UPDATE sessions SET ended_ms = ?2 WHERE id = ?1 AND ended_ms IS NULL",
