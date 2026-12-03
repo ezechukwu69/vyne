@@ -50,7 +50,7 @@ Example:
 (define-theme name appearance faces)
 ```
 
-Define a theme for a "light" or "dark" appearance, or replace the one of its name. Each face is a list: its name, then "foreground" or "background" each followed by a colour written #rrggbb, and "weight" followed by a number from "100" to "900", and any of "bold", "italic", "underline" and "strikethrough". The settings theme-light and theme-dark choose the themes used.
+Define a theme for a "light" or "dark" appearance, or replace the one of its name. Each face is a list: its name, then "foreground" or "background" each followed by a colour written #rrggbb, and "weight" followed by a number from "100" to "900", and "scale" followed by a size relative to the editor's from "1.0" to "3.0" (a client that draws lines of different heights uses it), and any of "bold", "italic", "underline" and "strikethrough". The settings theme-light and theme-dark choose the themes used.
 
 Example:
 

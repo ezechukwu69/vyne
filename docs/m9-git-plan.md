@@ -120,6 +120,24 @@ and the merge editor; then JJ.
   credentials of its own, and an `Authorization` header is never logged. Plain `http://`
   only to the local machine. R1 reaches the forges' APIs through it; Board's orchestrator,
   which runs `curl` today (`board-orchestrator/src/direct.rs`), can move to it later.
+- **F1 Variable font sizes** (M14's item, asked for by the owner on 2026-12-03, "right
+  after H1"). A face may carry `scale` (1.0 to 3.0). Design:
+  - *The server owns line heights, in base rows.* A line's weight is the largest scale
+    among the `font_lock` and `highlights` faces on it, never below 1 (one function in
+    vyne-core). The server uses it to fit lines into `rows`, in `follow`, and to wrap a
+    line at `columns / weight` cells; the GUI draws a row `line_height * weight` high,
+    by the same formula, so the two cannot drift. `rows`, `Resize`, splits, tab lines and
+    floating windows stay in base lines; `offset` is in base-line units.
+  - *Only a client that says so is weighted.* A session has one client; `Capabilities`
+    gains `scaled_faces`, which the GUI sets and the terminal client does not, so a
+    terminal still gets every line that fits.
+  - *Signs, notes, stretches and popup rows ignore scale* in this step.
+  - Order: F1a, steps 1 and 2 with scaled wrapping (a scale alone shows nothing); F1b,
+    the spots still on the cell grid (end-of-line cursor, line breaks, indent guides,
+    whitespace marks); F1c, a family per face, which proportional advances make
+    incompatible with server-side wrapping, so it either has the client report widths
+    or stays "Not yet"; F1d, typing timed in a long file of mixed sizes. The vc status
+    headings (font-lock faces) are the first users, checked by capture.
 - **R1 Code review on the forge** (M21's review, brought forward by the owner on
   2026-12-03). The forge interface, GitHub first, in Rust: sign-in through the `gh` tool
   if it is signed in, else a token kept in the system keychain (never in settings,

@@ -25,6 +25,8 @@ pub struct Look {
     pub strikethrough: bool,
     /// From 100 to 900, instead of the usual weight or a bolder one.
     pub weight: Option<u16>,
+    /// The largest scale of the faces, in hundredths of the editor's size, if any.
+    pub scale: Option<u16>,
 }
 
 /// The shape of the cursor.
@@ -318,6 +320,7 @@ impl<'a> Palette<'a> {
             underline: false,
             strikethrough: false,
             weight: None,
+            scale: None,
         };
         // Whether the text's colour was chosen to show on the one behind it.
         let mut paired = false;
@@ -345,6 +348,7 @@ impl<'a> Palette<'a> {
             look.italic |= face.italic;
             look.underline |= face.underline;
             look.strikethrough |= face.strikethrough;
+            look.scale = look.scale.max(face.scale);
         }
         look
     }

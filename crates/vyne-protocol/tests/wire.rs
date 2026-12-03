@@ -19,6 +19,7 @@ fn requests() -> Vec<Request> {
                 style: true,
                 clipboard: true,
                 open_windows: true,
+                scaled_faces: true,
             },
             pid: Some(42),
         })
@@ -163,6 +164,7 @@ fn messages() -> Vec<ServerMessage> {
         bold: true,
         italic: true,
         weight: Some(300),
+        scale: Some(130),
         underline: true,
         strikethrough: true,
     };

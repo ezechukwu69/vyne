@@ -1020,6 +1020,14 @@ terminal client, and a bad configuration can leave the editor unusable.
       text in prose and headings; (5) checked by capture and with typing timed in a long
       file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
       visual line moves, Evil's columns) must read positions from the layout instead
+      **Half done:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
+      `scale` from 1.0 to 3.0, which the window of the app draws, each line as tall as its
+      largest face, with the cursor, selections, line numbers and mouse hits following
+      the real heights, and lines wrapped by their larger cells; the server fits lines to
+      the window by those heights for a client that says it draws so, and the terminal
+      does not. Not yet: steps 3 to 5, and the spots on the cell grid (the end-of-line
+      cursor, line breaks, indent guides, whitespace marks); scales on syntax faces and
+      Markdown headings, which the cursor-following does not count.
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -3049,7 +3057,11 @@ wanted before G4). A bundled package, `vc`; one commit each:
       on until its time limit; the monitor row can't be stopped; Board still uses `curl`)
 - [ ] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
       its five steps as [M14](#m14--fonts-and-ui-configuration) lists them; the vc
-      screens' headings use them, checked by capture
+      screens' headings use them, checked by capture.
+      F1a (steps 1 and 2 of M14's item) is built: a `scale` on faces, the server fitting
+      lines by their heights for the app's window, the window drawing them so, and the vc
+      status headings at 1.3, checked by capture with wrapping and a click on a wrapped
+      row; F1b to F1d remain
 - [ ] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,

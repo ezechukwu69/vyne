@@ -54,8 +54,9 @@ a character or a line, by which a client lays out all its windows.
 
 ## Faces
 
-A face is a foreground, a background, a weight, and bold, italic, underline and
-strike-through, each optional: what a face leaves out is that of the text beneath it.
+A face is a foreground, a background, a weight, a scale (hundredths of the editor's
+size, 100 to 300; see `vyne_core::line_weight` for how it makes a line taller), and
+bold, italic, underline and strike-through, each optional: what a face leaves out is that of the text beneath it.
 The names are the design's, with three Vyne adds: two for [searching](search.md) and one for
 [help](help.md)'s links, which the design has no colours for:
 

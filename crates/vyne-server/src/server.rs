@@ -1109,6 +1109,13 @@ impl Core {
                 tabs: draws.is_some_and(|found| found.capabilities.draws(TAB_LINE, 1)),
                 clipboard: draws.is_some_and(|found| found.capabilities.clipboard),
             });
+            self.handle(Event::Scaled {
+                session: SessionId(session),
+                scaled: self
+                    .connections
+                    .get(&id)
+                    .is_some_and(|found| found.capabilities.scaled_faces),
+            });
         }
         let Some(connection) = self.connections.get_mut(&id) else {
             return;

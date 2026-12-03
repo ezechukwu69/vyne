@@ -817,6 +817,7 @@ face terminal-white
 face terminal-yellow
 face text
 face type
+face vc-section
 face warning
 function (accept-any-input! cx)
 function (accept-candidate! cx)

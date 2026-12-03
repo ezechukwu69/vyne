@@ -1122,6 +1122,9 @@
 (vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
 (vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
 (vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
+;; Over the colour, the headings are a little larger and bold.
+(define-face 'vc-section 'bold 'scale "1.3")
+(vc-colour "vc-section-size" "^[▾▸] [A-Z].*$" 'vc-section)
 (vc-colour "vc-kind" "^[▾▸ ] +(modified|new file|new|added|deleted|renamed|copied|typechange|changed|unmerged) " 'muted 1)
 (vc-colour "vc-counts" "  \\+[0-9]+ −[0-9]+$" 'subtle)
 (vc-colour "vc-hunk" "^  @@.*$" 'diff-heading)
