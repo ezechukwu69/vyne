@@ -343,6 +343,58 @@ fn build_patch(path: &str, hunk: &Hunk) -> String {
     patch
 }
 
+/// The hunk cut down to the changed lines at these offsets in its `lines`, the rest left
+/// as Git's `add -p` leaves them. Applied forward (to the old side), an unchosen `+` is
+/// dropped and an unchosen `-` is kept as context; applied with `--reverse` (to the new
+/// side) it is the other way about, so that undoing the patch undoes just the chosen
+/// lines. A note follows its line: dropped with it, kept with it as context.
+fn line_hunk(hunk: &Hunk, chosen: &[usize], reverse: bool) -> Result<Hunk, String> {
+    let picked = |at: usize, line: &DiffLine| matches!(line.kind, '+' | '-') && chosen.contains(&at);
+    if !hunk.lines.iter().enumerate().any(|(at, line)| picked(at, line)) {
+        return Err("No changed lines in the region".to_owned());
+    }
+    let (mut lines, mut dropped, mut old, mut new) = (Vec::new(), false, 0, 0);
+    // The line before was made context, and with its note it ends the file.
+    let (mut turned, mut ends) = (false, false);
+    for (at, line) in hunk.lines.iter().enumerate() {
+        let kind = match line.kind {
+            '\\' if dropped => continue,
+            '\\' => {
+                ends |= turned;
+                '\\'
+            }
+            '+' | '-' if picked(at, line) => line.kind,
+            '+' if reverse => ' ',
+            '-' if !reverse => ' ',
+            '+' | '-' => {
+                dropped = true;
+                continue;
+            }
+            kind => kind,
+        };
+        if kind != '\\' {
+            if ends {
+                return Err("The last line has no break: choose the lines after it with it".to_owned());
+            }
+            turned = line.kind != kind;
+        }
+        dropped = false;
+        old += usize::from(kind != '+' && kind != '\\');
+        new += usize::from(kind != '-' && kind != '\\');
+        lines.push(DiffLine { kind, text: line.text.clone() });
+    }
+    // A side with no lines left starts at the line before, as Git writes it.
+    let start = |(from, count): (usize, usize), now: usize| if now == 0 && count > 0 { from.saturating_sub(1) } else { from };
+    let (old_at, new_at) = (start(hunk.old, old), start(hunk.new, new));
+    let rest = hunk.header.get(2..).and_then(|text| text.find("@@")).map_or("", |at| &hunk.header[at + 4..]);
+    Ok(Hunk {
+        header: format!("@@ -{old_at},{old} +{new_at},{new} @@{rest}"),
+        old: (old_at, old),
+        new: (new_at, new),
+        lines,
+    })
+}
+
 /// A path inside the repository, as Git names it.
 fn inside(path: &str) -> Result<&str, String> {
     let bad = path.is_empty()
@@ -398,6 +450,7 @@ fn apply_hunk(
     index: usize,
     action: &str,
     expected: &[String],
+    lines: Option<&[usize]>,
 ) -> Result<(), String> {
     inside(path)?;
     let (from_index, flags): (bool, &[&str]) = match (action, staged) {
@@ -422,7 +475,13 @@ fn apply_hunk(
     let Some(hunk) = file.hunks.get(index).filter(|hunk| hunk_row(hunk) == expected) else {
         return Err(format!("{path} changed since its diff was read: read again"));
     };
-    apply_patch(root, &build_patch(path, hunk), flags)
+    match lines {
+        None => apply_patch(root, &build_patch(path, hunk), flags),
+        Some(chosen) => {
+            let cut = line_hunk(hunk, chosen, flags.contains(&"--reverse"))?;
+            apply_patch(root, &build_patch(path, &cut), flags)
+        }
+    }
 }
 
 fn paths_inside(paths: &[String]) -> Result<Vec<&str>, String> {
@@ -523,7 +582,15 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn(
         "vc-git-apply-hunk",
         |root: String, path: String, staged: bool, index: usize, action: String, expected: Vec<String>| {
-            apply_hunk(full(&root)?, &path, staged, index, &action, &expected)
+            apply_hunk(full(&root)?, &path, staged, index, &action, &expected, None)
+        },
+    );
+    // As vc-git-apply-hunk, for only the changed lines at these places in the hunk's
+    // lines (0 is the first line after the five numbers of its row).
+    engine.register_fn(
+        "vc-git-apply-lines",
+        |root: String, path: String, staged: bool, index: usize, action: String, expected: Vec<String>, lines: Vec<usize>| {
+            apply_hunk(full(&root)?, &path, staged, index, &action, &expected, Some(&lines))
         },
     );
     engine.register_fn("vc-git-stage-files", |root: String, paths: Vec<String>| {
@@ -662,6 +729,48 @@ mod tests {
         assert!(first.ends_with("@@ -1,2 +1,2 @@\n-a\n+A\n b\n") && !first.contains("+D"));
         assert!(last.ends_with("@@ -3,2 +3,2 @@\n c\n-d\n+D\n") && !last.contains("+A"));
         assert_eq!(hunk_row(&hunks[1])[1..5], ["3", "2", "3", "2"]);
+    }
+
+    /// The body of the patch for the lines chosen of the only hunk of a diff.
+    fn cut(text: &str, chosen: &[usize], reverse: bool) -> Result<String, String> {
+        let hunk = hunks_of(text).remove(0);
+        let patch = build_patch("f", &line_hunk(&hunk, chosen, reverse)?);
+        Ok(patch.split_once("+++ b/f\n").unwrap().1.to_owned())
+    }
+
+    const MIX: &str = "diff --git f f\n--- f\n+++ f\n@@ -1,4 +1,5 @@ fn x\n a\n-b\n+B\n+C\n c\n d\n";
+
+    #[test]
+    fn a_line_patch_keeps_the_chosen_lines_forward() {
+        // Lines: 0 a, 1 -b, 2 +B, 3 +C, 4 c, 5 d.
+        assert_eq!(cut(MIX, &[2], false).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n b\n+B\n c\n d\n");
+        assert_eq!(cut(MIX, &[1], false).unwrap(), "@@ -1,4 +1,3 @@ fn x\n a\n-b\n c\n d\n");
+        assert_eq!(cut(MIX, &[1, 3], false).unwrap(), "@@ -1,4 +1,4 @@ fn x\n a\n-b\n+C\n c\n d\n");
+        assert_eq!(cut(MIX, &[3], false).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n b\n+C\n c\n d\n");
+    }
+
+    #[test]
+    fn a_line_patch_keeps_the_chosen_lines_in_reverse() {
+        // Reversed, an unchosen + stays as context and an unchosen - goes.
+        assert_eq!(cut(MIX, &[3], true).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n B\n+C\n c\n d\n");
+        assert_eq!(cut(MIX, &[1], true).unwrap(), "@@ -1,6 +1,5 @@ fn x\n a\n-b\n B\n C\n c\n d\n");
+    }
+
+    #[test]
+    fn a_line_patch_refuses_no_changed_line_and_keeps_crlf() {
+        assert_eq!(cut(MIX, &[0, 4, 9], false).unwrap_err(), "No changed lines in the region");
+        let crlf = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+B\r\n";
+        assert_eq!(cut(crlf, &[2], false).unwrap(), "@@ -1,2 +1,3 @@\n a\r\n b\r\n+B\r\n");
+    }
+
+    #[test]
+    fn a_note_follows_its_line() {
+        let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n";
+        // Only the + chosen: the - would be context that ends the file and has a line after it.
+        assert!(cut(text, &[3], false).unwrap_err().contains("has no break"));
+        assert_eq!(cut(text, &[1, 3], false).unwrap(), cut(text, &[1, 2, 3, 4], false).unwrap());
+        // Only the - chosen: the dropped + takes its note with it.
+        assert_eq!(cut(text, &[1], false).unwrap(), "@@ -1,2 +1,1 @@\n a\n-b\n\\ No newline at end of file\n");
     }
 
     #[test]

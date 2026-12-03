@@ -86,6 +86,20 @@ Example:
 (vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
 ```
 
+## `vc-git-apply-lines`
+
+```scheme
+(vc-git-apply-lines root path staged index action expected lines)
+```
+
+As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen ("No changed lines in the region"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk.
+
+Example:
+
+```scheme
+(vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6))
+```
+
 ## `vc-git-delete-untracked`
 
 ```scheme

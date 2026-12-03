@@ -2973,7 +2973,12 @@ wanted before G4). A bundled package, `vc`; one commit each:
       newline staged byte for byte as `git add` would, not seen in a window. Not yet: new
       and deleted files are staged whole, not by hunk; there is no system bin, so an
       untracked file is removed after two questions; `k` refuses a staged section)
-- [ ] G3 Stage and unstage by line
+- [x] G3 Stage and unstage by line (done 2026-12-03: with the region in one hunk, `s`,
+      `u` and `k` act on the changed lines it touches; the hunk is rebuilt and recounted
+      in Rust and checked as in G2; checked by tests against a real repository, CRLF and
+      a missing final newline among them, not seen in a window. Not yet: a line without a
+      final break that would become context before kept lines is refused, so choose the
+      lines after it too)
 - [ ] G4 Commit, with its transient menu and message buffer
 - [ ] G5 Diff views: unstaged, staged, commit, range, a file's history
 - [ ] G6 Log, with the commit graph

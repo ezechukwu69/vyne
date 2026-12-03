@@ -326,3 +326,137 @@ fn the_keys_stage_unstage_and_discard_after_asking() {
     assert!(!r.0.join("loose").exists());
     assert!(!s.text().contains("loose"), "{}", s.text());
 }
+
+fn lines_call(root: &Directory, file: &str, staged: bool, action: &str, lines: &str) -> String {
+    let (root, flag) = (root.0.display(), if staged { "#t" } else { "#f" });
+    format!(
+        "(vc-git-apply-lines \"{root}\" \"{file}\" {flag} 0 \"{action}\" \
+         (car (vc-git-file-hunks \"{root}\" \"{file}\" {flag})) (list {lines}))"
+    )
+}
+
+/// A file of six lines with three more after "c": N1, N2 and N3, at 3, 4 and 5 in the hunk.
+fn three_added(name: &str) -> (Directory, Server) {
+    let r = repository(name, &[("f.txt", b"a\nb\nc\nd\ne\nf\n")]);
+    std::fs::write(r.0.join("f.txt"), "a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n").unwrap();
+    let s = server_in(&r, "f.txt");
+    (r, s)
+}
+
+#[test]
+fn one_added_line_is_staged_unstaged_and_discarded() {
+    let (r, mut s) = three_added("vc-line-stage");
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "4")), "ok");
+    let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
+    assert!(cached.contains("+N2\n") && !cached.contains("N1") && !cached.contains("N3"), "{cached}");
+    // The other two are still unstaged.
+    let loose = String::from_utf8(out(&r, &["diff"])).unwrap();
+    assert!(loose.contains("+N1\n") && loose.contains("+N3\n") && !loose.contains("+N2"), "{loose}");
+
+    // Staged, N2 is the middle of a hunk of one line: unstage it again.
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "3")), "ok");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n");
+
+    // One line of three of a staged hunk goes back to the worktree.
+    git(&r, &["add", "f.txt"]);
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")), "ok");
+    let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
+    assert!(cached.contains("+N1\n") && cached.contains("+N3\n") && !cached.contains("+N2"), "{cached}");
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n");
+}
+
+#[test]
+fn one_line_of_a_hunk_is_discarded_in_the_worktree() {
+    let (r, mut s) = three_added("vc-line-discard");
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "discard", "4")), "ok");
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN3\nd\ne\nf\n");
+    // A removed line and an added one, only the removal discarded: it comes back.
+    std::fs::write(r.0.join("f.txt"), "a\nB\nc\nd\ne\nf\n").unwrap();
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "discard", "1")), "ok");
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nB\nc\nd\ne\nf\n");
+    // Nothing chosen changes nothing and says so.
+    let none = call(&mut s, &lines_call(&r, "f.txt", false, "discard", "0 1"));
+    assert!(none.contains("No changed lines in the region"), "{none}");
+}
+
+#[test]
+fn lines_by_a_missing_final_newline_and_in_crlf() {
+    // The last line has no break: d is chosen, and e with its note is dropped.
+    let r = repository("vc-line-eof", &[("f.txt", b"a\nb\nc\n")]);
+    std::fs::write(r.0.join("f.txt"), "a\nb\nc\nd\ne").unwrap();
+    let mut s = server_in(&r, "f.txt");
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\n");
+    // Now e, which ends the file without a break, is the only one left.
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\ne");
+    // Unstaged again, it goes back as it was.
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")), "ok");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\n");
+
+    // A line that gains its break and is followed by an added one.
+    let r = repository("vc-line-eof2", &[("f.txt", b"a\nb\nc")]);
+    std::fs::write(r.0.join("f.txt"), "a\nb\nc\nd").unwrap();
+    let mut s = server_in(&r, "f.txt");
+    // Only d would leave c both with and without its break: refused, the index as it was.
+    let only_d = call(&mut s, &lines_call(&r, "f.txt", false, "stage", "5"));
+    assert!(only_d.contains("The last line has no break"), "{only_d}");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc");
+    // With the change of c that gives it one, it goes.
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "2 4 5")), "ok");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd");
+    let r = repository("vc-line-crlf", &[("f.txt", b"a\r\nb\r\nc\r\n")]);
+    std::fs::write(r.0.join("f.txt"), "a\r\nb\r\nX\r\nY\r\nc\r\n").unwrap();
+    let mut s = server_in(&r, "f.txt");
+    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(out(&r, &["show", ":f.txt"]), b"a\r\nb\r\nY\r\nc\r\n");
+}
+
+#[test]
+fn a_stale_hunk_is_refused_for_lines_too() {
+    let r = repository("vc-line-stale", &[("f.txt", &twenty(&[], "\n", true))]);
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO")], "\n", true)).unwrap();
+    let mut s = server_in(&r, "f.txt");
+    let root = r.0.display();
+    s.eval(&format!("(define old-hunks (vc-git-file-hunks \"{root}\" \"f.txt\" #f))")).unwrap();
+    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "OTHER")], "\n", true)).unwrap();
+    let stale = call(
+        &mut s,
+        &format!("(vc-git-apply-lines \"{root}\" \"f.txt\" #f 0 \"stage\" (car old-hunks) (list 2))"),
+    );
+    assert!(stale.contains("changed since its diff was read"), "{stale}");
+    assert!(out(&r, &["diff", "--cached"]).is_empty());
+}
+
+#[test]
+fn a_region_stages_unstages_and_discards_just_its_lines() {
+    let (r, mut s) = three_added("vc-region");
+    s.run("C-x g");
+    s.heard();
+    // The file's row is line 3: TAB shows its hunk, whose lines go from 5, N2 being 9.
+    s.run("n n TAB");
+    s.run("C-n C-n C-n C-n C-n C-n");
+    s.run("C-SPC");
+    s.run("C-n");
+    s.run("s");
+    assert_eq!(s.heard().pop().unwrap(), "Staged 1 line of f.txt");
+    let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
+    assert!(cached.contains("+N2\n") && !cached.contains("+N1") && !cached.contains("+N3"), "{cached}");
+
+    // A region reaching the file's row is not within one hunk.
+    s.run("C-p C-p C-p C-p C-p C-p C-SPC C-n C-n C-n C-n C-n C-n s");
+    assert_eq!(s.heard().pop().unwrap(), "The region must lie in one hunk");
+}
+
+#[test]
+fn k_on_a_region_asks_for_its_lines_and_discards_them() {
+    let (r, mut s) = three_added("vc-region-k");
+    s.run("C-x g");
+    s.heard();
+    // N1 and N2 are on lines 8 and 9; the region ends at the start of N3.
+    s.run("n n TAB C-n C-n C-n C-n C-n C-SPC C-n C-n k");
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n", "asked first");
+    s.run("y e s RET");
+    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN3\nd\ne\nf\n");
+}

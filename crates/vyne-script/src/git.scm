@@ -140,6 +140,12 @@
             "Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is \"stage\" (staged must be #f), \"unstage\" (staged must be #t) or \"discard\", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it."
             "(vc-git-apply-hunk \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)))")
 
+(%document! "vc-git-apply-lines"
+            "git"
+            "root path staged index action expected lines"
+            "As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen (\"No changed lines in the region\"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk."
+            "(vc-git-apply-lines \"/work/vyne\" \"README.md\" #f 0 \"stage\" (car (vc-git-file-hunks \"/work/vyne\" \"README.md\" #f)) (list 5 6))")
+
 (%document! "vc-git-stage-files"
             "git"
             "root paths"

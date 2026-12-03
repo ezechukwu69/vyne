@@ -43,6 +43,20 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   (stage), `--cached --reverse` (unstage), `--reverse` (discard in the working tree) or
   `--index --reverse` (discard a staged hunk). The runner gives Git no input, so the patch
   is a file of its own in the temporary directory (created new, removed after).
+- Lines (G3, `vc-git-apply-lines`, `line_hunk` in `vcs.rs`): the same hunk cut down to the
+  chosen changed lines (offsets in the hunk's lines), the header recounted from what is
+  kept (`,count` always written; a side left with no lines starts one line earlier). Applied
+  forward (stage; the patch meets the old side): a chosen `+`/`-` stays, an unchosen `+` is
+  dropped, an unchosen `-` becomes context. Applied with `--reverse` (unstage, discard; the
+  patch meets the new side): a chosen line stays, an unchosen `+` becomes context, an
+  unchosen `-` is dropped. A `\ No newline` note stays with its line and goes if the line
+  does; if a line turned context carries one and kept lines follow it, Git would join the
+  lines, so it is refused ("The last line has no break"). Nothing chosen: "No changed
+  lines in the region". CRLF bytes are kept; the stale check and `--check` are G2's.
+  In `vc.scm`, with the mark active and the region in one hunk's rows, `s`, `u` and `k`
+  act on the changed lines it touches (`k` asks first, naming how many); a region over
+  more than one hunk (or a hunk and another row) says "The region must lie in one hunk".
+  The mark is cleared afterwards.
 - Whole files: `git add`, `git restore --staged` (`git rm --cached` before the first
   commit), `git restore --worktree` (with `--staged` for staged changes). Paths may not
   leave the repository; a renamed file is acted on by both names.

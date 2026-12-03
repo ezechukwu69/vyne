@@ -22,5 +22,7 @@ is folded.
 
 A hunk is staged as a patch that Git checks before it applies it. If the file has changed since the buffer was read, or is binary, it says so and does nothing: press `g`, or act on the whole file.
 
+To act on only some lines of a hunk, set the mark (`C-SPC`) and move so that the region touches those lines, then press `s`, `u` or `k`: only the changed lines the region touches are staged, unstaged or discarded (`k` asks first, saying how many). The region must lie in one hunk. A line that ends the file without a line break cannot be staged apart from the lines after it.
+
 The package is `vc`; remove it from your [packages](packages.md) and the rest of Vyne is
 unchanged. The [keys](keys.md#version-control) lists the commands.

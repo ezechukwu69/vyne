@@ -324,19 +324,74 @@
   (vc-reload! cx name)
   (message! cx (or failure done)))
 
+;; With the mark active and the region on the lines of a hunk: the section, path and
+;; place of that hunk, and the places of its changed lines the region touches. "many" if
+;; the region reaches beyond one hunk, and #f if it is not on hunks at all.
+(define (vc-region-lines cx name)
+  (define view (vc-view name))
+  (define rows (hash-ref view "rows"))
+  (define region (and (mark-active? cx) (%region cx)))
+  (define from (and region (line-at cx (car (car region)))))
+  (define to
+    (and region (min (line-at cx (max (car (car region)) (- (cadr (car region)) 1)))
+                     (- (length rows) 1))))
+  (define picked
+    (if region
+        (let loop ([i from] [found (list)])
+          (if (> i to) (reverse found) (loop (+ i 1) (cons (cons i (list-ref rows i)) found))))
+        (list)))
+  (define hunky (filter (lambda (entry) (vc-hunk-row? (cdr entry))) picked))
+  (define (place entry) (list (list-ref (cdr entry) 1) (list-ref (cdr entry) 2) (list-ref (cdr entry) 4)))
+  (cond
+    [(null? hunky) #f]
+    [(or (not (= (length hunky) (length picked)))
+         (not (= (length (filter (lambda (entry) (equal? (place entry) (place (car hunky)))) hunky))
+                 (length hunky))))
+     "many"]
+    [else
+     (define top
+       (let loop ([i from])
+         (if (and (> i 0) (equal? (car (list-ref rows i)) "hunk-line")) (loop (- i 1)) i)))
+     (define hunk (list-ref (vc-hunks! name (car (place (car hunky))) (cadr (place (car hunky))))
+                            (caddr (place (car hunky)))))
+     (append (place (car hunky))
+             (list (filter (lambda (offset)
+                             (member (substring (list-ref hunk (+ 5 offset)) 0 1) (list "+" "-")))
+                           (map (lambda (entry) (- (car entry) top 1)) (filter (lambda (entry) (equal? (car (cdr entry)) "hunk-line")) hunky)))))]))
+
+(define (vc-lines-word count)
+  (if (= count 1) "1 line" (string-append (number->string count) " lines")))
+
 (define (vc-change! cx verb)
   (define name (buffer-name cx))
   (define view (vc-view name))
   (define row (and view (vc-row cx)))
+  (define region (and row (vc-region-lines cx name)))
   (cond
     [(not view) (message! cx "Not a status buffer")]
     [(or (not row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
      (message! cx (string-append "Nothing to " verb " here"))]
+    [(equal? region "many") (message! cx "The region must lie in one hunk")]
     [(equal? (list-ref row 1) "unmerged") (message! cx "Resolve a conflict in the file itself")]
     [(and (equal? verb "stage") (equal? (list-ref row 1) "staged"))
      (message! cx "Already staged: u unstages it")]
     [(and (equal? verb "unstage") (not (equal? (list-ref row 1) "staged")))
      (message! cx "Not staged: s stages it")]
+    [region
+     (define path (cadr region))
+     (define failure
+       (with-handler
+        (lambda (failure) (to-string failure))
+        (begin
+          (vc-git-apply-lines (hash-ref view "root") path (equal? (car region) "staged")
+                              (caddr region) verb
+                              (list-ref (vc-hunks! name (car region) path) (caddr region))
+                              (cadddr region))
+          #f)))
+     (set-mark-active! cx #f)
+     (vc-finish! cx name failure
+                 (string-append (if (equal? verb "stage") "Staged " "Unstaged ")
+                                (vc-lines-word (length (cadddr region))) " of " path))]
     [else
      (define root (hash-ref view "root"))
      (define section (list-ref row 1))
@@ -414,10 +469,21 @@
   (define name (buffer-name cx))
   (define view (vc-view name))
   (define row (and view (vc-row cx)))
+  (define region (and row (vc-region-lines cx name)))
   (cond
     [(not view) (message! cx "Not a status buffer")]
     [(or (not row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
      (message! cx "Nothing to discard here")]
+    [(equal? region "many") (message! cx "The region must lie in one hunk")]
+    [(and region (null? (cadddr region))) (message! cx "No changed lines in the region")]
+    [region
+     (define staged (equal? (car region) "staged"))
+     (vc-ask-discard!
+      cx
+      (string-append "Discard " (if staged "staged " "") (vc-lines-word (length (cadddr region)))
+                     " of " (cadr region) (if staged ", in the index and the file" "") "? ")
+      (list "lines" (car region) (cadr region) (number->string (caddr region)) "1"
+            (string-join (map number->string (cadddr region)) " ")))]
     [else
      (define section (list-ref row 1))
      (define scope (cond [(vc-hunk-row? row) "hunk"] [(equal? (car row) "section") "section"] [else "file"]))
@@ -464,9 +530,13 @@
        (cond
          [(equal? scope "hunk")
           (vc-git-apply-hunk root path staged at "discard" (list-ref (vc-hunks! name section path) at))]
+         [(equal? scope "lines")
+          (vc-git-apply-lines root path staged at "discard" (list-ref (vc-hunks! name section path) at)
+                              (map string->number (split-many (list-ref data 5) " ")))]
          [(equal? section "untracked") (vc-git-delete-untracked root paths)]
          [else (vc-git-discard-files root paths staged)])
        #f)))
+  (set-mark-active! cx #f)
   (vc-finish! cx name failure "Discarded"))
 
 (define-command "vc-discard" "vc"
@@ -477,7 +547,9 @@
     (define data (command-data cx))
     (cond
       [(not answer) (vc-discard-start! cx)]
-      [(or (not (equal? answer "yes")) (null? data)) (message! cx "Nothing discarded")]
+      [(or (not (equal? answer "yes")) (null? data))
+       (set-mark-active! cx #f)
+       (message! cx "Nothing discarded")]
       [(and (equal? (list-ref data 1) "untracked") (equal? (list-ref data 4) "1"))
        (vc-ask-discard! cx "It cannot be got back: there is no bin. Delete for good? "
                         (append (take data 4) (list "2")))]
