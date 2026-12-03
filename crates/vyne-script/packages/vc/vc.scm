@@ -878,10 +878,62 @@
 (define (vc-review-count-word count word)
   (string-append (number->string count) " " word))
 
+;; The comments of a thread as (author text time).
+(define (vc-review-thread-comments thread)
+  (let loop ([left (list-tail (cdr thread) 9)] [found (list)])
+    (if (< (length left) 3) (reverse found) (loop (list-tail left 3) (cons (take left 3) found)))))
+
+;; The suggestion a thread holds, as (path first last text author), or #f: the first block
+;; of the latest comment that has one. Only a thread on lines of the new text, not outdated,
+;; has one; the lines are as the forge says them (forge-suggestions).
+(define (vc-review-suggestion view thread)
+  (define line (vc-rf thread 3))
+  (if (or (equal? line "") (equal? (vc-rf thread 1) "") (equal? (vc-rf thread 5) "LEFT")
+          (equal? (vc-rf thread 6) "true"))
+      #f
+      (let loop ([comments (reverse (vc-review-thread-comments thread))])
+        (if (null? comments)
+            #f
+            (let ([blocks (forge-suggestions (hash-ref view "kind") line (vc-rf thread 4) (cadr (car comments)))])
+              (if (null? blocks)
+                  (loop (cdr comments))
+                  (let ([block (car blocks)])
+                    (list (vc-rf thread 1) (string->number (car block)) (string->number (cadr block))
+                          (caddr block) (car (car comments))))))))))
+
+;; The drawn lines of a file's changes: its "line" records.
+(define (vc-review-file-lines view path)
+  (let loop ([left (hash-ref view "records")] [in? #f] [found (list)])
+    (cond [(null? left) (reverse found)]
+          [(equal? (car (car left)) "file") (loop (cdr left) (equal? (vc-rf (car left) 0) path) found)]
+          [(and in? (equal? (car (car left)) "line")) (loop (cdr left) in? (cons (car left) found))]
+          [else (loop (cdr left) in? found)])))
+
+;; The text of the lines first to last of a file's new text, as the changes show them, a
+;; line break after each, or #f if one of them is not among the lines shown. A drawn line
+;; is four characters of gutter and then the text.
+(define (vc-review-new-lines view path first last)
+  (define lines (vc-review-file-lines view path))
+  (let loop ([n first] [out ""])
+    (if (> n last)
+        out
+        (let ([found (filter (lambda (line) (equal? (vc-rf line 3) (number->string n))) lines)])
+          (if (null? found)
+              #f
+              (let ([drawn (vc-rf (car found) 0)])
+                (loop (+ n 1) (string-append out (substring drawn 4 (string-length drawn)) "\n"))))))))
+
 ;; What a thread on a line shows above it, as (key text face) rows: a resolved one folded
 ;; to a line, an open one with each comment's author and first lines.
-(define (vc-review-thread-rows thread)
+(define (vc-review-thread-rows thread . suggestion)
   (define id (vc-rf thread 0))
+  (define suggested (and (pair? suggestion) (car suggestion)))
+  (define suggested-word
+    (if suggested
+        (string-append (if (= (cadr suggested) (caddr suggested))
+                           (string-append "line " (number->string (cadr suggested)))
+                           (string-append "lines " (number->string (cadr suggested)) "-" (number->string (caddr suggested)))))
+        ""))
   (define comments
     (let loop ([left (list-tail (cdr thread) 9)] [found (list)])
       (if (< (length left) 3) (reverse found) (loop (list-tail left 3) (cons (take left 3) found)))))
@@ -890,9 +942,12 @@
     [(equal? (vc-rf thread 7) "true")
      (list (list (string-append "t:" id ":0")
                  (string-append "  ✓ resolved · " (car (car comments)) ": "
-                                (vc-review-clip (cadr (car comments)) 80))
+                                (vc-review-clip (cadr (car comments)) 80)
+                                (if suggested (string-append " · suggestion, " suggested-word) ""))
                  'muted))]
     [else
+     (vc-review-marked
+      id suggested suggested-word
      (let loop ([left comments] [at 0] [found (list)])
        (if (null? left)
            (reverse found)
@@ -914,7 +969,15 @@
                                                                   (string-append "  ┃ " (vc-review-clip (car lines) 110))
                                                                   'text)
                                                             out))))))
-                           found)))))]))
+                           found))))))]))
+
+;; The rows of a thread, and after them, if it holds a suggestion, the row that says so.
+(define (vc-review-marked id suggested word rows)
+  (if suggested
+      (append rows (list (list (string-append "t:" id ":s")
+                               (string-append "  ┃ ⇢ suggestion · " word " · a applies it")
+                               'success)))
+      rows))
 
 ;; What a pending comment or reply shows: the user's own words, marked as not yet sent.
 (define (vc-review-pending-rows item reply?)
@@ -1100,7 +1163,7 @@
                     (define at-line (+ first (string->number at)))
                     (mark! at-line "thread" (vc-rf thread 0))
                     (for-each (lambda (row) (set! decorations (cons (cons at-line row) decorations)))
-                              (vc-review-thread-rows thread))
+                              (vc-review-thread-rows thread (vc-review-suggestion view thread)))
                     (for-each (lambda (reply)
                                 (mark! at-line "pending" (vc-rf reply 0))
                                 (for-each (lambda (row) (set! decorations (cons (cons at-line row) decorations)))
@@ -1421,8 +1484,16 @@
   (define id (buffer-id cx "REVIEW_EDITMSG"))
   (and id
        (trim (string-join
-              (filter (lambda (line) (not (starts-with? line "#")))
-                      (split-many (buffer-substring-of cx id 0 (buffer-size-of cx id)) "\n"))
+              ;; Lines that start with # are left out, but not in a fenced block: a
+              ;; suggestion is code, and code has such lines.
+              (let loop ([left (split-many (buffer-substring-of cx id 0 (buffer-size-of cx id)) "\n")]
+                         [inside #f] [kept (list)])
+                (cond
+                  [(null? left) (reverse kept)]
+                  [(and (not inside) (starts-with? (car left) "#")) (loop (cdr left) inside kept)]
+                  [else
+                   (define fence (let ([line (trim (car left))]) (or (starts-with? line "```") (starts-with? line "~~~"))))
+                   (loop (cdr left) (if fence (not inside) inside) (cons (car left) kept))]))
               "\n"))))
 
 (define (vc-review-compose-close! cx)
@@ -1431,6 +1502,17 @@
   (when id (discard-buffer! cx id (buffer-version cx id)))
   (set! vc-review-compose-state (hash))
   (when (and name (buffer-id cx name)) (display-buffer cx name)))
+
+;; The rows a key acts on: the first and last, from the line of the cursor, or from the
+;; region's first row to its last.
+(define (vc-review-span cx view)
+  (define rows (hash-ref view "rows"))
+  (define region (and (mark-active? cx) (%region cx)))
+  (define from (if region (line-at cx (car (car region))) (vc-current-line cx)))
+  (list from
+        (if region
+            (min (line-at cx (max (car (car region)) (- (cadr (car region)) 1))) (- (length rows) 1))
+            from)))
 
 ;; The rows a comment is on: from the line of the cursor, or of the region's first row, to
 ;; its last. They must be changes of one file.
@@ -1441,12 +1523,9 @@
     (define view (vc-review-ready cx))
     (when view
       (define rows (hash-ref view "rows"))
-      (define region (and (mark-active? cx) (%region cx)))
-      (define from (if region (line-at cx (car (car region))) (vc-current-line cx)))
-      (define to
-        (if region
-            (min (line-at cx (max (car (car region)) (- (cadr (car region)) 1))) (- (length rows) 1))
-            from))
+      (define span (vc-review-span cx view))
+      (define from (car span))
+      (define to (cadr span))
       (define first (list-ref rows from))
       (define last (list-ref rows to))
       (cond
@@ -1469,6 +1548,183 @@
                             (if (equal? (caddr anchor) "") "line " (string-append "lines " (caddr anchor) "-"))
                             (car anchor) (if (equal? (cadr anchor) "RIGHT") " of the new text" " of the old text"))
              "")])]))))
+
+;; A suggestion: a comment whose text begins with the proposed code in the forge's fence.
+;; GitHub's fence is suggestion; GitLab's names the lines as suggestion:-N+0, N lines above
+;; the line the comment is on (the last of the range); Forgejo and Gitea apply nothing, so
+;; they get GitHub's fence, which they show as code.
+(define (vc-review-fence-info view first last)
+  (if (vc-review-gitlab? view)
+      (string-append "suggestion:-" (number->string (- last first)) "+0")
+      "suggestion"))
+
+(define (vc-review-suggest-note view)
+  (cond
+    [(vc-review-gitlab? view) "GitLab shows it with an Apply suggestion button; -N+0 counts the lines above the one it is on."]
+    [(vc-review-forgejo? view) (string-append (vc-review-forge-name view) " cannot apply suggestions: this shows there as a block of code.")]
+    [else "GitHub shows it with an Apply suggestion button."]))
+
+(define-command "vc-review-suggest" "vc"
+  "Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on."
+  "S"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define rows (hash-ref view "rows"))
+      (define span (vc-review-span cx view))
+      (define chosen (take (drop rows (car span)) (+ 1 (- (cadr span) (car span)))))
+      (define top (car chosen))
+      (define bottom (list-ref chosen (- (length chosen) 1)))
+      (define path (and (equal? (car top) "diff") (list-ref top 2)))
+      (cond
+        [(not path) (message! cx "A suggestion goes on added or unchanged lines of a file's changes, not on a heading")]
+        [(pair? (filter (lambda (row)
+                          (not (and (equal? (car row) "diff") (equal? (list-ref row 2) path)
+                                    (not (equal? (list-ref row 4) "")))))
+                        chosen))
+         (message! cx "A suggestion goes on added or unchanged lines of one file: not on removed lines, headings or notes")]
+        [else
+         (define start (string->number (list-ref top 4)))
+         (define end (string->number (list-ref bottom 4)))
+         (define text (vc-review-new-lines view path start end))
+         (define anchor
+           (with-handler (lambda (failure) (to-string failure))
+                         (forge-anchor (list-ref top 3) (list-ref top 4) (list-ref bottom 3) (list-ref bottom 4))))
+         (cond
+           [(not text) (message! cx "Those lines are not among the lines the review shows")]
+           [(string? anchor) (message! cx anchor)]
+           [else
+            (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
+            (set-mark-active! cx #f)
+            (vc-review-compose!
+             cx "comment" (cons path anchor)
+             (string-append "# Suggestion for " path ", "
+                            (if (= start end) (string-append "line " (number->string start)) (string-append "lines " (number->string start) "-" (number->string end)))
+                            " of the new text. Edit the code in the fence into what you propose, and keep the fence.\n# "
+                            (vc-review-suggest-note view)
+                            " It goes into your pending review, as a comment: nothing is sent until you submit it (s).")
+             (string-append "```" (vc-review-fence-info view start end) "\n" text "```"))])]))))
+
+;; Applying suggestions: local only. The files of the working tree are edited by Rust (the
+;; checks are there: vc-apply-suggestions), staged, and G4's commit message is opened with a
+;; message made of who suggested what, for the user to commit as any commit. Nothing is
+;; pushed and nothing goes to the forge.
+(define (vc-review-suggestion-word suggestion)
+  (define first (cadr suggestion))
+  (define last (caddr suggestion))
+  (string-append (car suggestion) ", "
+                 (if (= first last)
+                     (string-append "line " (number->string first))
+                     (string-append "lines " (number->string first) "-" (number->string last)))))
+
+(define (vc-review-apply-message suggestions)
+  (string-append
+   "Apply suggestions from code review\n\nSuggested by:\n"
+   (string-join (map (lambda (suggestion)
+                       (string-append "- " (if (equal? (list-ref suggestion 4) "") "someone" (list-ref suggestion 4))
+                                      ": " (vc-review-suggestion-word suggestion)))
+                     suggestions)
+                "\n")
+   "\n# Applied from the review of the pull request, in your working tree and staged. Lines starting with # are left out.\n"))
+
+;; Opens G4's commit message with a text, as a commit made from the status buffer is opened.
+(define (vc-review-commit-open! cx name root text)
+  (define existing (buffer-id cx "COMMIT_EDITMSG"))
+  (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define path (vc-git-write-message root "COMMIT_EDITMSG" text))
+  (vc-commit-set! (list "root" root "status" name "kind" "create" "args" (list) "extra" (list) "back" -1))
+  (set-buffer-text! cx "*vc-diff: staged*" (vc-staged-text root))
+  (display-buffer cx "*vc-diff: staged*")
+  (open-file! cx path))
+
+;; The buffers that show a changed file are read again if they hold nothing unsaved; the
+;; names of those that do are returned.
+(define (vc-review-refresh-buffers! cx root paths)
+  (define full (map (lambda (path) (vc-join root path)) paths))
+  (let loop ([names (buffer-names cx)] [unsaved (list)])
+    (if (null? names)
+        (reverse unsaved)
+        (let* ([id (buffer-id cx (car names))]
+               [file (and id (buffer-file cx id))])
+          (cond
+            [(not (and file (member file full))) (loop (cdr names) unsaved)]
+            [(buffer-modified? cx id) (loop (cdr names) (cons (car names) unsaved))]
+            [else (revert-buffer-by-id! cx id) (loop (cdr names) unsaved)])))))
+
+(define (vc-review-apply! cx view threads none-message)
+  (define name (buffer-name cx))
+  (define root (hash-ref view "root"))
+  (define suggestions
+    (filter (lambda (suggestion) suggestion) (map (lambda (thread) (vc-review-suggestion view thread)) threads)))
+  (define items
+    (map (lambda (suggestion)
+           (list (car suggestion) (number->string (cadr suggestion)) (number->string (caddr suggestion))
+                 (cadddr suggestion)
+                 (vc-review-new-lines view (car suggestion) (cadr suggestion) (caddr suggestion))))
+         suggestions))
+  (define unshown (filter (lambda (item) (not (list-ref item 4))) items))
+  (define existing (buffer-id cx "COMMIT_EDITMSG"))
+  (cond
+    [(null? suggestions) (message! cx none-message)]
+    [(pair? unshown)
+     (message! cx (string-append (car (car unshown)) " lines " (cadr (car unshown)) "-" (caddr (car unshown))
+                                 " are not among the lines the review shows: nothing applied"))]
+    [(and existing (buffer-modified? cx existing))
+     (message! cx "A commit message is being written and not saved: finish it (C-c C-c) or give it up first. Nothing applied")]
+    [else
+     (define done
+       (with-handler (lambda (failure) (string-append "Not applied: " (vc-review-plain failure)))
+                     (vc-apply-suggestions root (vc-review-head name) items)))
+     (cond
+       [(string? done) (message! cx done)]
+       [else
+        (define staged
+          (with-handler (lambda (failure) (string-append "Applied, but not staged: " (vc-review-plain failure)))
+                        (begin (vc-git-stage-files root done) #f)))
+        (define unsaved (vc-review-refresh-buffers! cx root done))
+        (vc-review-commit-open! cx name root (vc-review-apply-message suggestions))
+        (message! cx (string-append
+                      "Applied " (number->string (length suggestions)) (if (= (length suggestions) 1) " suggestion" " suggestions")
+                      " to " (number->string (length done)) (if (= (length done) 1) " file" " files")
+                      (if staged (string-append ". " staged) " and staged them")
+                      ": C-c C-c commits, and nothing is sent or pushed"
+                      (if (null? unsaved) "" (string-append ". Unsaved text in " (string-join unsaved ", ") " is not changed"))))])]))
+
+(define-command "vc-review-apply" "vc"
+  "Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge."
+  "a"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (define id (and view (vc-review-at cx "thread")))
+    (define thread (and id (vc-review-thread-named view id)))
+    (cond
+      [(not view) (void)]
+      [(not thread) (message! cx "No thread here")]
+      [else
+       (vc-review-apply! cx view (list thread)
+                         "This thread has no suggestion to apply: it must be on lines of the new text, not outdated, with a suggestion block in a comment")])))
+
+(define-command "vc-review-apply-all" "vc"
+  "Apply every suggestion of the threads that are open and not outdated, or of those on the lines of the region, as vc-review-apply does, in one commit message."
+  "A"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define span (and (mark-active? cx) (vc-review-span cx view)))
+      (define inside
+        (if span
+            (map caddr (filter (lambda (mark) (and (equal? (cadr mark) "thread") (>= (car mark) (car span)) (<= (car mark) (cadr span))))
+                               (hash-ref view "marks")))
+            #f))
+      (define threads
+        (filter (lambda (record)
+                  (and (equal? (car record) "thread")
+                       (not (equal? (vc-rf record 7) "true"))
+                       (or (not inside) (member (vc-rf record 0) inside))))
+                (hash-ref view "records")))
+      (set-mark-active! cx #f)
+      (vc-review-apply! cx view threads
+                        (if span "No open suggestion in the region" "No open suggestion in this review")))))
 
 (define-command "vc-review-reply" "vc"
   "Reply to the thread at point, in a buffer: C-c C-c adds the reply to your pending review, which sends nothing."
@@ -1751,6 +2007,9 @@
        (list "r" "vc-review-reply")
        (list "x" "vc-review-resolve")
        (list "v" "vc-review-viewed")
+       (list "S" "vc-review-suggest")
+       (list "a" "vc-review-apply")
+       (list "A" "vc-review-apply-all")
        (list "s" "vc-review-submit")
        (list "C-c C-c" "vc-review-submit")
        (list "d" "vc-review-discard")
@@ -2188,8 +2447,8 @@
     [(equal? mode "vc-status-mode")
      (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-review-mode")
-     (list (list (list "c" "comment") (list "r" "reply") (list "x" "resolve") (list "v" "viewed")
-                 (list "d" "unpend") (list "n" "next") (list "p" "prev") (list "g" "refresh")
+     (list (list (list "c" "comment") (list "S" "suggest") (list "r" "reply") (list "x" "resolve") (list "v" "viewed")
+                 (list "a" "apply") (list "A" "apply all") (list "d" "unpend") (list "n" "next") (list "p" "prev") (list "g" "refresh")
                  (list "q" "close"))
            (list (list "s" "submit review") (list "?" "all actions")))]
     [(equal? mode "vc-review-compose-mode")

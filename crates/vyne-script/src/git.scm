@@ -244,6 +244,18 @@
             "Return where a comment goes in a pull request's diff, as the list (line side first-line first-side), from the rows of drawn lines it spans: each row's number in the old text and in the new, as texts, \"\" for none (see forge-review). A row with a number in the new text is on the \"RIGHT\" (the added lines and the context), else with one in the old text on the \"LEFT\" (the removed lines). For one row first-line and first-side are \"\". A row with neither, a hunk's @@ line, is an error. It asks nothing."
             "(forge-anchor \"\" \"5\" \"\" \"8\")")
 
+(%document! "forge-suggestions"
+            "git"
+            "kind line start body"
+            "Return the suggestion blocks of a review comment's text (kind is the forge's, as forge-of says it): a list of (first-line last-line text) for each, the lines of the new text it replaces, and the text it proposes with a line break after each of its lines (empty if it deletes). Blocks are fences of ``` or ~~~ that begin suggestion (GitHub, Forgejo, Gitea) or suggestion:-A+B (GitLab: A lines above the thread's line and B below). line is the thread's line and start its first line if it spans several, as texts (\"\" for none). On GitLab the block says the lines; elsewhere the thread does. A block never closed, and fences of other kinds with what they hold, are not suggestions. It asks nothing."
+            "(forge-suggestions \"github\" \"7\" \"5\" \"Try:\\n```suggestion\\nlet x = 1;\\n```\")")
+
+(%document! "vc-apply-suggestions"
+            "git"
+            "root head suggestions"
+            "Apply suggestions to the working tree of the repository at a full path, and return the sorted paths changed. Each suggestion is the list (path first-line last-line text expected), the lines first to last of the file (from 1) being replaced by text, with a line break after each of its lines, once they read as expected does (the lines the review shows there). Nothing is written unless every check passes: the repository's HEAD is head (the pull request's head commit), each path is a plain file inside the repository that Git keeps, not a link and not under .git, has no changes staged or not, still holds the expected lines, and the suggestions on one file do not overlap. They are applied from the bottom of a file up, and a file is written whole beside itself and renamed over, with its mode and line breaks kept. It stages nothing and sends nothing: see vc-git-stage-files. An error says what was refused."
+            "(vc-apply-suggestions \"/work/vyne\" \"0123abc\" (list (list \"src/lib.rs\" \"2\" \"3\" \"let x = 1;\\n\" \"let x = 0;\\nlet y = 0;\\n\")))")
+
 (%document! "forge-pending"
             "git"
             "root owner repo number op fields"

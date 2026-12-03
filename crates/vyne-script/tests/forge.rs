@@ -39,7 +39,13 @@ enum Mode {
     ForgeUnauthorized,
     /// A Forgejo that reads as normal and refuses a review as Gitea does (422).
     ForgeRefusing,
+    /// A GitHub as normal, whose pull request has the head commit `HEADS` names for the
+    /// server's port, and threads that hold suggestions (R4).
+    Suggest,
 }
+
+/// The head commit of the pull request of each `Mode::Suggest` server, by its port.
+static HEADS: Mutex<Vec<(u16, String)>> = Mutex::new(Vec::new());
 
 const PATCH: &str = "@@ -1,3 +1,5 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n+// \u{1b}[31mred\u{1b}[0m\n fn d() {}";
 
@@ -110,6 +116,21 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16,
             "pageInfo": {"hasNextPage": false, "endCursor": null},
             "nodes": [{"path": "src/lib.rs", "viewerViewedState": "VIEWED"}, {"path": "img.png", "viewerViewedState": "UNVIEWED"}]}}}}}),
         ("POST", "/graphql") if body.contains("mutation") => json!({"data": {"ok": {}}}),
+        ("POST", "/graphql") if mode == Mode::Suggest => {
+            let thread = |id: &str, resolved: bool, outdated: bool, line: Option<u64>, start: Option<u64>, side: &str, author: &str, text: &str| {
+                json!({"id": id, "isResolved": resolved, "isOutdated": outdated, "path": "src/lib.rs", "line": line,
+                       "startLine": start, "diffSide": side, "comments": {"nodes": [
+                         {"databaseId": 1, "body": text, "createdAt": "2026-12-01T10:00:00Z", "author": {"login": author}}]}})
+            };
+            json!({"data": {"repository": {"pullRequest": {"reviewThreads": {
+                "pageInfo": {"hasNextPage": false, "endCursor": null},
+                "nodes": [
+                  thread("T1", false, false, Some(2), None, "RIGHT", "bob", "Use two:\n```suggestion\nfn b() { 2 }\n```"),
+                  thread("T2", false, false, Some(2), None, "LEFT", "dave", "```suggestion\nignored\n```"),
+                  thread("T3", false, true, None, None, "RIGHT", "erin", "```suggestion\nold\n```"),
+                  thread("T4", false, false, Some(5), Some(4), "RIGHT", "carol", "~~~suggestion\r\n// green\r\nfn d() { }\r\n~~~"),
+                  thread("T5", true, false, Some(3), None, "RIGHT", "dave", "```suggestion\nfn c() { 3 }\n```")]}}}}})
+        }
         ("POST", "/graphql") => json!({"data": {"repository": {"pullRequest": {"reviewThreads": {
             "pageInfo": {"hasNextPage": false, "endCursor": null},
             "nodes": [
@@ -349,7 +370,11 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
         }
     }
     let mut first = head.lines().next().unwrap_or("").split(' ');
-    let (method, path) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
+    let (method, mut path) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
+    let head_of = HEADS.lock().unwrap().iter().find(|(port, _)| Some(*port) == stream.local_addr().ok().map(|a| a.port())).map(|(_, sha)| sha.clone());
+    if let (Mode::Suggest, Some(sha)) = (mode, &head_of) {
+        path = path.replace(sha.as_str(), "c3");
+    }
     let authorization = head
         .lines()
         .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
@@ -359,7 +384,10 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
     asked.lock().unwrap().push(format!("{method} {path} [{authorization}] accepts={accept}"));
     let sent = String::from_utf8_lossy(&said[end..]).into_owned();
     bodies.lock().unwrap().push((method.clone(), path.clone(), sent.clone()));
-    let (status, headers, body) = answer(&method, &path, mode, &authorization, &sent);
+    let (status, headers, mut body) = answer(&method, &path, mode, &authorization, &sent);
+    if let (Mode::Suggest, Some(sha)) = (mode, &head_of) {
+        body = body.replace("\"sha\":\"c3\"", &format!("\"sha\":\"{sha}\""));
+    }
     let mut reply = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n");
     for (name, value) in headers {
         reply.push_str(&format!("{name}: {value}\r\n"));
@@ -1377,4 +1405,203 @@ fn a_forgejo_host_named_in_the_setting_is_reviewed_too() {
     s.run("R");
     let text = review(&mut s, FG_NAME);
     assert!(text.starts_with("Review:   acme/widgets#7  Fix the bug"), "{text}");
+}
+
+// R4: suggestions.
+
+const LIB: &str = "fn a() {}\nfn b() { 1 }\nfn c() {}\n// red\nfn d() {}\n";
+
+/// A repository of the pull request of `Mode::Suggest`: its branch is checked out, with
+/// the file the pull request changes, and the server is told the commit that is its head.
+fn suggest_repository(test: &str) -> (Directory, Server, Arc<Mutex<Vec<Sent>>>) {
+    let (url, _, bodies) = serve_with_bodies(Mode::Suggest);
+    let r = repository(test);
+    std::fs::create_dir_all(r.0.join("src")).unwrap();
+    std::fs::write(r.0.join("src/lib.rs"), LIB).unwrap();
+    git(&r, &["add", "."]);
+    git(&r, &["commit", "-q", "-m", "the pull request"]);
+    let head = head_of(&r);
+    let port: u16 = url.rsplit(':').next().unwrap().parse().unwrap();
+    HEADS.lock().unwrap().push((port, head));
+    let s = server_for(&r, &url);
+    (r, s, bodies)
+}
+
+fn head_of(r: &Directory) -> String {
+    let said = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&r.0).output().unwrap();
+    String::from_utf8_lossy(&said.stdout).trim().to_owned()
+}
+
+fn git_said(r: &Directory, arguments: &[&str]) -> String {
+    let said = Command::new("git").args(arguments).current_dir(&r.0).output().unwrap();
+    String::from_utf8_lossy(&said.stdout).into_owned()
+}
+
+fn lib_of(r: &Directory) -> String {
+    std::fs::read_to_string(r.0.join("src/lib.rs")).unwrap()
+}
+
+fn decorations_of(s: &Server, name: &str) -> Vec<String> {
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == name).unwrap().0;
+    s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect()
+}
+
+#[test]
+fn a_thread_with_a_suggestion_says_so_and_a_applies_it_to_the_file_and_opens_the_commit() {
+    let (r, mut s, bodies) = suggest_repository("forge-suggest-apply");
+    reviewing(&mut s);
+    let marks = decorations_of(&s, "*review: acme/widgets*");
+    // Marked: the open ones on the new text, the resolved one in its folded line; not the
+    // outdated one nor the one on the old text.
+    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion · line 2 · a applies it")).count(), 1, "{marks:?}");
+    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion · lines 4-5 · a applies it")).count(), 1, "{marks:?}");
+    assert!(marks.iter().any(|text| text.contains("resolved · dave") && text.contains("suggestion, line 3")), "{marks:?}");
+    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion") || text.contains("· suggestion,")).count(), 3, "{marks:?}");
+
+    // a on a line with no thread says so.
+    goto(&mut s, "  + fn c() {}");
+    s.run("a");
+    // (T5 is on this line, and resolved: a still applies a thread asked for by name.)
+    assert!(lib_of(&r).contains("fn c() { 3 }"), "{}", lib_of(&r));
+    open_asked(&mut s);
+    let message = s.text();
+    assert!(message.starts_with("Apply suggestions from code review\n\nSuggested by:\n- dave: src/lib.rs, line 3\n"), "{message}");
+    assert!(git_said(&r, &["diff", "--cached", "--name-only"]).contains("src/lib.rs"));
+    // Nothing went to the forge, and nothing was committed.
+    assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
+    assert_eq!(git_said(&r, &["rev-list", "--count", "HEAD"]).trim(), "2");
+}
+
+#[test]
+fn big_a_applies_every_open_suggestion_bottom_up_in_one_message_and_refuses_what_does_not_fit() {
+    let (r, mut s, bodies) = suggest_repository("forge-suggest-all");
+    reviewing(&mut s);
+    s.run("A");
+    open_asked(&mut s);
+    // T1 on line 2 and T4 on lines 4-5 (CRLF in the block, LF in the file); T5 is resolved,
+    // T3 outdated and T2 on the old text.
+    assert_eq!(lib_of(&r), "fn a() {}\nfn b() { 2 }\nfn c() {}\n// green\nfn d() { }\n");
+    let message = s.text();
+    assert!(message.contains("- bob: src/lib.rs, line 2\n- carol: src/lib.rs, lines 4-5\n"), "{message}");
+    assert_eq!(message.matches("src/lib.rs").count(), 2, "{message}");
+    assert!(writes(&bodies).is_empty());
+    // Leaving the message goes back to the review; a second A is refused: the file has
+    // staged changes now, and nothing more is written.
+    s.run("C-c C-k");
+    s.heard();
+    let before = lib_of(&r);
+    s.run("A");
+    let said = s.heard().join(" | ");
+    assert!(said.contains("changes of your own"), "{said}");
+    assert_eq!(lib_of(&r), before);
+}
+
+#[test]
+fn nothing_is_applied_when_head_is_not_the_pull_requests_or_the_file_has_your_changes() {
+    let (r, mut s, _) = suggest_repository("forge-suggest-refused");
+    reviewing(&mut s);
+    // Another commit on the branch: HEAD is not the head of the pull request.
+    std::fs::write(r.0.join("a.txt"), "b\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "later"]);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("a");
+    let said = s.heard().join(" | ");
+    assert!(said.contains("not at the pull request's head"), "{said}");
+    assert_eq!(lib_of(&r), LIB);
+    assert!(git_said(&r, &["diff", "--cached", "--name-only"]).is_empty());
+    git(&r, &["reset", "-q", "--hard", "HEAD~1"]);
+
+    // Your own unsaved-to-Git change to the file.
+    std::fs::write(r.0.join("src/lib.rs"), format!("{LIB}// mine\n")).unwrap();
+    s.run("a");
+    let said = s.heard().join(" | ");
+    assert!(said.contains("changes of your own"), "{said}");
+    assert_eq!(lib_of(&r), format!("{LIB}// mine\n"));
+    git(&r, &["checkout", "--", "src/lib.rs"]);
+
+    // The line is not what the review shows: the file was changed in a commit, yet HEAD
+    // is still the head the server names only when it is the same commit, so tamper with
+    // the diff's text by asking on a thread of the outdated kind.
+    goto(&mut s, "  [outdated] erin: ```suggestion");
+    s.run("a");
+    let said = s.heard().join(" | ");
+    assert!(said.contains("no suggestion to apply"), "{said}");
+    assert_eq!(lib_of(&r), LIB);
+}
+
+#[test]
+fn s_puts_the_lines_in_a_fence_to_edit_and_adding_it_sends_nothing() {
+    let (r, mut s, bodies) = suggest_repository("forge-suggest-write");
+    reviewing(&mut s);
+    // Not on a removed line nor a heading.
+    goto(&mut s, "  − fn b() {}");
+    s.run("S");
+    assert!(s.heard().iter().any(|said| said.contains("not on removed lines")));
+    goto(&mut s, "@@ -1,3 +1,5 @@");
+    s.run("S");
+    assert!(s.heard().iter().any(|said| said.contains("headings")));
+    // A range that holds a removed line is refused too.
+    goto(&mut s, "    fn a() {}");
+    s.run("C-SPC C-n C-n S");
+    assert!(s.heard().iter().any(|said| said.contains("not on removed lines")));
+    s.run("C-g");
+    assert!(!pending_file(&r).exists());
+
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("S");
+    open_asked(&mut s);
+    let composer = s.text();
+    assert!(composer.starts_with("```suggestion\nfn b() { 1 }\n```\n# Suggestion for src/lib.rs, line 2 of the new text."), "{composer}");
+    assert!(composer.contains("GitHub shows it with an Apply suggestion button"), "{composer}");
+    // A line that starts with # inside a fence is kept; one outside it is a comment.
+    s.enter(A, "```\n# kept\n```\n");
+    s.run("C-c C-c");
+    assert!(s.heard().iter().any(|said| said.contains("nothing is sent until you submit it")));
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"][0]["body"], "```\n# kept\n```\n```suggestion\nfn b() { 1 }\n```");
+    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("RIGHT")));
+    assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
+    assert_eq!(lib_of(&r), LIB);
+}
+
+#[test]
+fn on_gitlab_a_range_gets_the_fence_that_counts_lines_above_the_last() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Lab);
+    let r = gitlab_repository("forge-lab-suggest");
+    let mut s = server_for(&r, &url);
+    lab_reviewing(&mut s);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("C-SPC C-n C-n S");
+    open_asked(&mut s);
+    let composer = s.text();
+    assert!(composer.starts_with("```suggestion:-1+0\nfn b() { 1 }\nfn c() {}\n```\n# Suggestion for src/lib.rs, lines 2-3 of the new text."), "{composer}");
+    assert!(composer.contains("GitLab shows it with an Apply suggestion button"), "{composer}");
+    s.run("C-c C-c");
+    s.run("g");
+    // One line is -0+0.
+    goto(&mut s, "  + fn c() {}");
+    s.run("S");
+    open_asked(&mut s);
+    assert!(s.text().starts_with("```suggestion:-0+0\nfn c() {}\n```\n"), "{}", s.text());
+    s.run("C-c C-k");
+    s.heard();
+    let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
+    // Anchored on the range's last line, from its first.
+    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["start_line"].clone()), (json!(3), json!(2)));
+    assert!(kept["comments"][0]["body"].as_str().unwrap().starts_with("```suggestion:-1+0\n"));
+    assert!(lab_writes(&bodies).is_empty(), "{:?}", lab_writes(&bodies));
+}
+
+#[test]
+fn on_forgejo_the_composer_says_it_cannot_be_applied_there() {
+    let (url, _) = serve(Mode::Forge);
+    let r = forgejo_repository("forge-fg-suggest");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("S");
+    open_asked(&mut s);
+    let composer = s.text();
+    assert!(composer.starts_with("```suggestion\nfn b() { 1 }\n```\n"), "{composer}");
+    assert!(composer.contains("Forgejo cannot apply suggestions: this shows there as a block of code."), "{composer}");
 }

@@ -175,3 +175,41 @@ only if it is yours and nobody else can write it), else a token kept in the keyc
   with `(lines A to B)`.
 - Your comments, replies and summary go as one review, as comment, approval or request for
   changes; a reply to a review's own text is a comment on the pull request.
+
+### Suggestions
+
+`S` suggests a change. On an added or an unchanged line (or a region of them, in one file)
+it opens the comment buffer with those lines already in the forge's suggestion fence;
+edit the code in the fence into what you propose and keep the fence, then `C-c C-c` adds it
+to your pending review as an ordinary comment, which sends nothing until you submit. On
+a removed line, a heading or a region that holds one it says so and opens nothing. The
+buffer's first lines say what the forge makes of it. Lines that start with `#` are kept
+inside a fence, where code has them; outside one they are left out, as in any comment.
+
+| Forge | Fence | Applied from the page |
+|---|---|---|
+| GitHub | `suggestion` | yes, by its Apply button |
+| GitLab | `suggestion:-N+0`, N the lines above the last one (a single line is `-0+0`) | yes |
+| Forgejo, Gitea | `suggestion`, which they show as a block of code | no: they cannot apply suggestions |
+
+`a` on a thread with someone's suggestion applies it, and `A` applies every suggestion of
+the open threads that are not outdated (or those on the lines of the region). A thread
+that has one says so under its comments. Applying is done in your own working tree only:
+Vyne edits the files, stages them and opens the commit message with "Apply suggestions
+from code review" and a list of who suggested what; `C-c C-c` commits it like any commit,
+`C-c C-k` leaves it. Nothing is pushed and nothing is sent to the forge. It works on
+every forge, as it is local. Before any file is touched, all of these are checked, and
+the first that fails is said and nothing is applied:
+
+- the repository's HEAD is the pull request's head commit: you have its branch checked out
+  and up to date;
+- each file has no changes of yours, staged or not, so the edit is only the suggestion;
+- the file still has, in the lines a suggestion replaces, the lines the review shows
+  there, and those lines are among the changes shown;
+- the path is a plain file inside the repository that Git keeps: not under `.git`, not a
+  link, not reached through a link out of the tree;
+- suggestions on one file do not overlap (they are applied from the bottom up).
+
+A file's line breaks and mode are kept. An open buffer of an applied file is read again if
+it holds nothing unsaved. If a thread has several comments with suggestions, the latest
+one is used, and the first block of it.

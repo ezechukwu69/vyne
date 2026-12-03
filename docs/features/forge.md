@@ -1,4 +1,4 @@
-# Code review on the forge (M9 R1, R2, R3)
+# Code review on the forge (M9 R1 to R4)
 
 R1a read a pull request and R1b writes a review, R2 does the same on GitLab and R3 on Forgejo and Gitea, for users in
 [vc.md](../site/vc.md#reviewing-a-pull-request). The plan is in
@@ -13,6 +13,7 @@ R1a read a pull request and R1b writes a review, R2 does the same on GitLab and 
 | `vyne-script/src/forgejo.rs` | Forgejo's and Gitea's backend of the trait (R3): reads, the one review, the `.diff` split, comments grouped into threads, `tea`'s token |
 | `vyne-script/src/pending.rs` | The pending review's file (`forge-pending`) and where a comment on a row of the diff goes |
 | `vyne-script/src/vcs.rs` | `patch_lines`: a forge's patch drawn as G2 draws hunks |
+| `vyne-script/src/suggest.rs` | Suggestion blocks of comments (`forge-suggestions`) and applying them to the working tree with every check (`vc-apply-suggestions`) (R4) |
 | `vyne-script/packages/vc/vc.scm` | `vc-review` (`R` in the status buffer), `vc-review-number` (`@`) and the review buffer |
 | `vyne-script/tests/forge.rs` | A GitHub, a GitLab and a Forgejo that are small servers on this machine, with canned answers |
 
@@ -202,3 +203,46 @@ the submit composer says so. Errors: 401 says to sign in again; 403 or 404 that 
 such pull request or the token cannot see it; 429, or 403 with `x-ratelimit-remaining: 0` or
 `retry-after`, when to try again; others the API's `message` (and `errors`), cleaned and
 cut. A failed review keeps the pending file as it was.
+
+## Suggestions (R4)
+
+**Writing.** `S` (`vc-review-suggest`) is `c` with the lines of the new text in a fence as the
+composer's first lines, so the pending comment is an ordinary one (`forge-anchor`, RIGHT side
+only, anchored on the last line of a range). The rows must all be `diff` rows of one file
+with a number in the new text, so a removed line, a heading or a note is refused plainly. The
+fence is `suggestion` for GitHub, Forgejo and Gitea (Forgejo shows it as code; the composer's
+heading says it cannot be applied there) and `suggestion:-N+0` for GitLab, N being
+last line minus first line. The composer's text drops lines that start with `#`, except
+between fence lines (`vc-review-compose-text`), as code has them.
+
+**Reading.** `forge-suggestions kind line start body` gives `(first last text)` for each block
+of a comment. Fences of ``` or ~~~ (closed by the same mark, at least as long), CRLF read as
+LF, indentation tolerated; the info string must be exactly `suggestion` or `suggestion:-A+B`;
+any other fence is skipped whole with what it holds, and a block never closed is not one.
+The lines a block replaces: GitLab, from the line minus A to the line plus B; the others, the
+thread's `start_line` to `line`. A thread has a suggestion (`vc-review-suggestion`) if it is on
+the RIGHT side, has a line and is not outdated; it takes the first block of the latest comment
+that has one. The review's layout draws "suggestion · lines" after the thread's rows (or on the
+folded line of a resolved one).
+
+**Applying.** `a` (one thread, resolved or not) and `A` (the open ones, or those whose lines
+are in the region) call `vc-apply-suggestions root head ((path first last text expected) ...)`,
+where `expected` is what the review's own diff shows on those new lines. `suggest.rs` `plan`
+makes every check before `apply` writes: `rev-parse HEAD` equals the pull request's head;
+`vcs::inside` (no empty, absolute, `..` or `.git` part); the path is a plain file by
+`symlink_metadata` whose parent resolves inside the repository; `ls-files` keeps it;
+`status --porcelain=v2` of it is empty (nothing staged, unstaged or untracked); sorted by
+start, no two edits of a file overlap; the lines read equal `expected` and exist. Each file
+is edited in memory from the bottom up, keeping CRLF if it has any and the lack of a final
+line break, then written to a temporary file beside it with the file's mode and renamed
+over it. Vyne has no buffer write path for a package that updates open buffers, so Scheme
+then reads again, with `revert-buffer-by-id!`, the buffers visiting a changed file that hold
+nothing unsaved and names those that do. Scheme stages the files (`vc-git-stage-files`: G4
+commits what is staged) and opens `COMMIT_EDITMSG` through the same files and keys as a
+commit from the status buffer, with "Apply suggestions from code review" and
+`- author: path, line N`; a composer that holds unsaved text is not replaced, and applying
+is refused first. Nothing is pushed and no request is made.
+
+Tests: `suggest.rs` (fences, ranges, each refusal and the bottom-up edit on temporary
+repositories) and `tests/forge.rs` (a GitHub whose head is the repository's HEAD: marks, `a`,
+`A`, refusals, `S`, GitLab's fence for a range, Forgejo's heading).

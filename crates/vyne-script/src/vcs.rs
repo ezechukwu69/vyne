@@ -500,7 +500,7 @@ fn line_hunk(hunk: &Hunk, chosen: &[usize], reverse: bool) -> Result<Hunk, Strin
 }
 
 /// A path inside the repository, as Git names it.
-fn inside(path: &str) -> Result<&str, String> {
+pub(crate) fn inside(path: &str) -> Result<&str, String> {
     let bad = path.is_empty()
         || path.starts_with('/')
         || path.split('/').any(|part| part == ".." || part == ".git");

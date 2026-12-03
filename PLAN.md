@@ -3208,8 +3208,26 @@ wanted before G4). A bundled package, `vc`; one commit each:
       the order of a pull request's commits and tea's file are assumed from the API's
       description, and it is checked only against a fake server, never a real one; the
       screens still say "pull request" and no GUI capture was made
-- [ ] R4 Suggestions: write one by editing the proposed code in the composer, and apply
+- [x] R4 Suggestions: write one by editing the proposed code in the composer, and apply
       others' suggestions as commits, one or several at once (from M21)
+      Built 2026-12-03: `S` in the review buffer opens the comment composer with the line
+      or region (added or unchanged lines of one file) in the forge's fence: `suggestion`
+      for GitHub and, shown as code, Forgejo and Gitea (the heading says they cannot apply
+      it), `suggestion:-N+0` on GitLab, anchored on the last line; it joins the pending
+      review and sends nothing. `#` lines are kept inside a fence in composers. Threads
+      with a suggestion block (GitHub's, GitLab's `-A+B`, `~~~`, CRLF) say so; `a` applies
+      one and `A` all open ones (or those in the region): `suggest.rs` checks that HEAD is
+      the pull request's head, that each file is clean (nothing staged, unstaged or
+      untracked), is a plain file Git keeps inside the tree, still holds the lines the
+      diff shows, and that edits do not overlap, then edits bottom-up and renames temp
+      files over the originals; Scheme stages them and opens G4's commit message ("Apply
+      suggestions from code review", who suggested what). Nothing is pushed or sent. Not
+      yet: a thread's first block of its latest suggestion comment is the only one used;
+      GitLab suggestions are checked only against its documented fence, and GitHub's
+      "applied" state is not read (a used suggestion simply no longer fits); open buffers
+      are read again by `revert-buffer-by-id!`, not by a package write path, and a buffer
+      with unsaved text is only named; suggestions on a renamed file's old path and on a
+      file not in the shown changes are refused; no GUI capture
 - [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
       capture against them, for each forge of R1 to R4
 - [ ] G6 Log, with the commit graph
