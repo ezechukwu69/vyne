@@ -9,6 +9,7 @@ mod directories;
 mod documentation;
 mod helpers;
 mod host;
+mod http;
 mod loading;
 pub mod monitor;
 mod packages;

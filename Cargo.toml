@@ -28,6 +28,10 @@ opt-level = 2
 [profile.dev.package.vyne-script]
 opt-level = 1
 
+[workspace.dependencies]
+# HTTP for Scheme (docs/features/http.md): rustls with webpki's roots, no OpenSSL.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

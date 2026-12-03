@@ -1008,6 +1008,18 @@ terminal client, and a bad configuration can leave the editor unusable.
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
       saying which settings. A family and size for each face are left out on purpose: text
       of mixed sizes would break the grid of lines and columns the window is laid out in)
+- [ ] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
+      a face may have a size relative to the editor's, such as 1.4 for a heading, and
+      Markdown, Org and help headings, the start screen and plugin surfaces use it.
+      Proposed, in build order: (1) the wire's `Face` carries a scale and every client
+      reads it, the terminal client ignoring it; (2) the window lays each line out at the
+      height of its largest text, so lines differ in height, and scrolling, the cursor,
+      mouse hits and the line numbers' gutter follow the real heights; (3) within a line,
+      columns come from the shaped text's real advances, not a cell width, for cursor
+      movement by column, wrapping and selections; (4) a family per face, for proportional
+      text in prose and headings; (5) checked by capture and with typing timed in a long
+      file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
+      visual line moves, Evil's columns) must read positions from the layout instead
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -3025,13 +3037,19 @@ wanted before G4). A bundled package, `vc`; one commit each:
       plain text; the summary's count is not redrawn while typing; the hooks question is
       a prompt, not a panel; switches read `- a`, not `-a`; no `-w` or `-s` in the Diff
       menu; a long subject runs past the edge)
-- [ ] H1 An HTTP client for Scheme, so the editor and packages need no `curl` (asked for by
+- [x] H1 An HTTP client for Scheme, so the editor and packages need no `curl` (asked for by
       the owner on 2026-12-03): HTTPS with `ureq` and `rustls` in Rust, no OpenSSL;
       `http-request` with a method, headers, a body and a time limit, run on a task and
       handing its status, headers and body to a command, with limits on size and redirects,
       cancelled when no longer wanted, listed in the process monitor; no cookies or
       credentials kept by it, and tokens never written to logs. R1's forge API uses it. Board's
-      orchestrator, which runs `curl` today, can move to it later
+      orchestrator, which runs `curl` today, can move to it later. (Not yet: no
+      streaming or progress, a body is a string; roots are webpki's compiled-in list, so a
+      company root in the system store is not trusted; a cancelled request's thread runs
+      on until its time limit; the monitor row can't be stopped; Board still uses `curl`)
+- [ ] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
+      its five steps as [M14](#m14--fonts-and-ui-configuration) lists them; the vc
+      screens' headings use them, checked by capture
 - [ ] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
