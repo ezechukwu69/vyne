@@ -72,9 +72,13 @@ differs from macOS:
 - No title-bar button placement, and no Needs You notifications.
 - The default font is DejaVu Sans Mono, where macOS has Menlo.
 
-Tried in a `rust:bookworm` container on arm64: `vyne tui` and a terminal in it ran; the
-window opened under Xvfb with a window manager, took its title from the server and stayed
-up, but drew nothing, as did a bare GPUI window there (software Vulkan, no GPU). So it is
-still to be seen drawn on a real Linux desktop, from its menu entry.
+Tried in a `rust:bookworm` container on arm64 (software Vulkan, no GPU):
+
+- `vyne tui` and a terminal in it ran.
+- Under Wayland (headless Sway), Vyne installed with this script and started from
+  `vyne.desktop` by `gio launch`, as a menu starts it, drew its start screen, and
+  `vyne board` opened the Board window beside it.
+- Under X11 (Xvfb) the window opened and took its title but drew nothing, as a bare GPUI
+  window there did not either: not checked on a real X11 desktop.
 
 Windows is later (M49).

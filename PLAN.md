@@ -718,7 +718,7 @@ So far tested against a server in the same process, including a second client ed
 same file and a session taken up again. Drawn images were checked for editing, saving,
 prompts, search, selection, wide and long lines and a narrow window. A window opened on
 screen stayed up while a command-line client edited its file, and left when the server
-stopped. Linux builds and opens the window (M34); not yet seen drawn there.
+stopped. On Linux the window was seen drawn under Wayland (M34).
 
 ### M2 — Scheme, modes and keymaps
 
@@ -2375,7 +2375,11 @@ needs a different web view (M12).
       pages shown as their address, CI installs GPUI's libraries; in an arm64 container
       `vyne tui` and its terminal ran, and the window opened and ran under Xvfb but drew
       nothing, as a bare GPUI window there did not either (docs/packaging.md)
-- [ ] The Linux window seen drawn on a real desktop, opened from its menu entry (S)
+- [x] The Linux window seen drawn on a real desktop, opened from its menu entry (S): under
+      Wayland (Sway, headless, software drawing) in the arm64 container, installed with
+      `scripts/install-linux.sh` and started from `vyne.desktop` by `gio launch`, as a menu
+      does; the start screen drew, and `vyne board` opened the Board window beside it. Not on
+      X11: under Xvfb GPUI drew nothing, its own bare window included
 - [x] Linux install: the binary, `vyne.desktop` and an icon (S): `scripts/install-linux.sh`,
       tried only into a temporary prefix on macOS; the entry opens a build with no window
       until the Linux window item above is done
