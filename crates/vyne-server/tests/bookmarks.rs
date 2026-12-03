@@ -20,7 +20,7 @@ fn start(d: &Directory, more: &str) -> (Server, TestClient) {
         init: Some(init.into()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let client = TestClient::new(&server);
     (server, client)
 }

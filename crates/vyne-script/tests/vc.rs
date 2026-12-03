@@ -8,7 +8,14 @@ use common::*;
 
 fn git(directory: &Directory, arguments: &[&str]) {
     let done = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(arguments)
         .current_dir(&directory.0)
         .status()
@@ -29,8 +36,18 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
 
     let mut s = Server::new();
     s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
-    let name = repository.0.file_name().unwrap().to_str().unwrap().to_owned();
-    visit(&mut s, &format!("{}/a.txt", repository.0.display()), "a.txt");
+    let name = repository
+        .0
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    visit(
+        &mut s,
+        &format!("{}/a.txt", repository.0.display()),
+        "a.txt",
+    );
     s.settle();
     s.run("C-x g");
     s.heard();
@@ -87,7 +104,10 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
     std::fs::write(repository.0.join("second"), "x").unwrap();
     s.run("g");
     let text = s.text();
-    assert!(text.contains("▾ Untracked files (2)\n  new        loose file\n  new        second\n"), "{text}");
+    assert!(
+        text.contains("▾ Untracked files (2)\n  new        loose file\n  new        second\n"),
+        "{text}"
+    );
     assert!(text.contains("  + changed"), "{text}");
 
     // RET goes to the file.
@@ -168,21 +188,40 @@ fn twenty(change: &[(usize, &str)], ending: &str, last_newline: bool) -> Vec<u8>
 fn one_of_two_hunks_is_staged_unstaged_and_discarded() {
     let before = twenty(&[], "\n", true);
     let r = repository("vc-hunks", &[("f.txt", &before)]);
-    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    std::fs::write(
+        r.0.join("f.txt"),
+        twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true),
+    )
+    .unwrap();
     let mut s = server_in(&r, "f.txt");
 
-    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, 0, "stage")), "ok");
+    assert_eq!(
+        call(&mut s, &hunk_call(&r, "f.txt", false, 0, "stage")),
+        "ok"
+    );
     let staged = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
-    assert!(staged.contains("+TWO") && !staged.contains("EIGHTEEN"), "{staged}");
+    assert!(
+        staged.contains("+TWO") && !staged.contains("EIGHTEEN"),
+        "{staged}"
+    );
     // What is left unstaged is the other hunk, which is now the first.
     let rest = String::from_utf8(out(&r, &["diff"])).unwrap();
-    assert!(rest.contains("+EIGHTEEN") && !rest.contains("TWO"), "{rest}");
+    assert!(
+        rest.contains("+EIGHTEEN") && !rest.contains("TWO"),
+        "{rest}"
+    );
 
-    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")), "ok");
+    assert_eq!(
+        call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")),
+        "ok"
+    );
     assert!(out(&r, &["diff", "--cached"]).is_empty());
 
     // Discarding puts one hunk back in the working file and leaves the other.
-    assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, 0, "discard")), "ok");
+    assert_eq!(
+        call(&mut s, &hunk_call(&r, "f.txt", false, 0, "discard")),
+        "ok"
+    );
     assert_eq!(
         std::fs::read(r.0.join("f.txt")).unwrap(),
         twenty(&[(18, "EIGHTEEN")], "\n", true)
@@ -206,25 +245,40 @@ fn a_hunk_of_a_file_with_crlf_or_no_final_newline_stages_as_git_add_would() {
         std::fs::write(r.0.join("f.txt"), twenty(&changes, ending, last_newline)).unwrap();
         // What a plain `git add` of a file with only that hunk's change gives.
         let alone = repository(&format!("vc-{name}-alone"), &[("f.txt", &before)]);
-        std::fs::write(alone.0.join("f.txt"), twenty(&partial, ending, last_newline)).unwrap();
+        std::fs::write(
+            alone.0.join("f.txt"),
+            twenty(&partial, ending, last_newline),
+        )
+        .unwrap();
         git(&alone, &["add", "f.txt"]);
 
         let mut s = server_in(&r, "f.txt");
-        assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", false, hunk, "stage")), "ok", "{name}");
+        assert_eq!(
+            call(&mut s, &hunk_call(&r, "f.txt", false, hunk, "stage")),
+            "ok",
+            "{name}"
+        );
         assert_eq!(
             out(&r, &["diff", "--cached"]),
             out(&alone, &["diff", "--cached"]),
             "{name}"
         );
         // Unstaged again, the index is as it was.
-        assert_eq!(call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")), "ok", "{name}");
+        assert_eq!(
+            call(&mut s, &hunk_call(&r, "f.txt", true, 0, "unstage")),
+            "ok",
+            "{name}"
+        );
         assert!(out(&r, &["diff", "--cached"]).is_empty(), "{name}");
     }
 }
 
 #[test]
 fn whole_files_are_staged_unstaged_and_removed() {
-    let r = repository("vc-whole", &[("gone.txt", b"bye\n"), ("keep.txt", b"keep\n")]);
+    let r = repository(
+        "vc-whole",
+        &[("gone.txt", b"bye\n"), ("keep.txt", b"keep\n")],
+    );
     std::fs::remove_file(r.0.join("gone.txt")).unwrap();
     std::fs::write(r.0.join("new.txt"), "new\n").unwrap();
     std::fs::write(r.0.join("keep.txt"), "changed\n").unwrap();
@@ -233,7 +287,10 @@ fn whole_files_are_staged_unstaged_and_removed() {
 
     let both = format!("(vc-git-stage-files \"{root}\" (list \"gone.txt\" \"new.txt\"))");
     assert_eq!(call(&mut s, &both), "ok");
-    assert_eq!(out(&r, &["diff", "--cached", "--name-status"]), b"D\tgone.txt\nA\tnew.txt\n");
+    assert_eq!(
+        out(&r, &["diff", "--cached", "--name-status"]),
+        b"D\tgone.txt\nA\tnew.txt\n"
+    );
     let both = format!("(vc-git-unstage-files \"{root}\" (list \"gone.txt\" \"new.txt\"))");
     assert_eq!(call(&mut s, &both), "ok");
     assert!(out(&r, &["diff", "--cached"]).is_empty());
@@ -254,7 +311,10 @@ fn whole_files_are_staged_unstaged_and_removed() {
 
 #[test]
 fn a_stale_hunk_and_a_binary_file_are_refused_and_change_nothing() {
-    let r = repository("vc-stale", &[("f.txt", &twenty(&[], "\n", true)), ("pic", b"a\0b\0c")]);
+    let r = repository(
+        "vc-stale",
+        &[("f.txt", &twenty(&[], "\n", true)), ("pic", b"a\0b\0c")],
+    );
     std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO")], "\n", true)).unwrap();
     std::fs::write(r.0.join("pic"), b"a\0b\0d\0").unwrap();
     let mut s = server_in(&r, "f.txt");
@@ -284,14 +344,24 @@ fn a_stale_hunk_and_a_binary_file_are_refused_and_change_nothing() {
     assert!(binary.contains("binary"), "{binary}");
     assert!(out(&r, &["diff", "--cached"]).is_empty());
     // As a whole it can be staged.
-    assert_eq!(call(&mut s, &format!("(vc-git-stage-files \"{root}\" (list \"pic\"))")), "ok");
+    assert_eq!(
+        call(
+            &mut s,
+            &format!("(vc-git-stage-files \"{root}\" (list \"pic\"))")
+        ),
+        "ok"
+    );
     assert_eq!(out(&r, &["diff", "--cached", "--name-only"]), b"pic\n");
 }
 
 #[test]
 fn the_keys_stage_unstage_and_discard_after_asking() {
     let r = repository("vc-keys", &[("f.txt", &twenty(&[], "\n", true))]);
-    std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true)).unwrap();
+    std::fs::write(
+        r.0.join("f.txt"),
+        twenty(&[(2, "TWO"), (18, "EIGHTEEN")], "\n", true),
+    )
+    .unwrap();
     std::fs::write(r.0.join("loose"), "x").unwrap();
     let mut s = server_in(&r, "f.txt");
     s.run("C-x g");
@@ -303,12 +373,19 @@ fn the_keys_stage_unstage_and_discard_after_asking() {
     s.run("n");
     s.run("s");
     assert_eq!(s.heard().pop().unwrap(), "Staged a hunk of f.txt");
-    assert!(String::from_utf8(out(&r, &["diff", "--cached"])).unwrap().contains("+TWO"));
+    assert!(
+        String::from_utf8(out(&r, &["diff", "--cached"]))
+            .unwrap()
+            .contains("+TWO")
+    );
     assert!(s.text().contains("▾ Staged changes (1)"), "{}", s.text());
     s.run("U");
     assert!(out(&r, &["diff", "--cached"]).is_empty());
     s.run("S");
-    assert_eq!(out(&r, &["diff", "--cached", "--name-status"]), b"M\tf.txt\nA\tloose\n");
+    assert_eq!(
+        out(&r, &["diff", "--cached", "--name-status"]),
+        b"M\tf.txt\nA\tloose\n"
+    );
     s.run("U");
 
     // k asks; no keeps the file as it is, and RET alone answers no.
@@ -350,35 +427,71 @@ fn three_added(name: &str) -> (Directory, Server) {
 #[test]
 fn one_added_line_is_staged_unstaged_and_discarded() {
     let (r, mut s) = three_added("vc-line-stage");
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "4")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "stage", "4")),
+        "ok"
+    );
     let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
-    assert!(cached.contains("+N2\n") && !cached.contains("N1") && !cached.contains("N3"), "{cached}");
+    assert!(
+        cached.contains("+N2\n") && !cached.contains("N1") && !cached.contains("N3"),
+        "{cached}"
+    );
     // The other two are still unstaged.
     let loose = String::from_utf8(out(&r, &["diff"])).unwrap();
-    assert!(loose.contains("+N1\n") && loose.contains("+N3\n") && !loose.contains("+N2"), "{loose}");
+    assert!(
+        loose.contains("+N1\n") && loose.contains("+N3\n") && !loose.contains("+N2"),
+        "{loose}"
+    );
 
     // Staged, N2 is the middle of a hunk of one line: unstage it again.
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "3")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "3")),
+        "ok"
+    );
     assert!(out(&r, &["diff", "--cached"]).is_empty());
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n");
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n"
+    );
 
     // One line of three of a staged hunk goes back to the worktree.
     git(&r, &["add", "f.txt"]);
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")),
+        "ok"
+    );
     let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
-    assert!(cached.contains("+N1\n") && cached.contains("+N3\n") && !cached.contains("+N2"), "{cached}");
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n");
+    assert!(
+        cached.contains("+N1\n") && cached.contains("+N3\n") && !cached.contains("+N2"),
+        "{cached}"
+    );
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n"
+    );
 }
 
 #[test]
 fn one_line_of_a_hunk_is_discarded_in_the_worktree() {
     let (r, mut s) = three_added("vc-line-discard");
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "discard", "4")), "ok");
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN3\nd\ne\nf\n");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "discard", "4")),
+        "ok"
+    );
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nc\nN1\nN3\nd\ne\nf\n"
+    );
     // A removed line and an added one, only the removal discarded: it comes back.
     std::fs::write(r.0.join("f.txt"), "a\nB\nc\nd\ne\nf\n").unwrap();
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "discard", "1")), "ok");
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nB\nc\nd\ne\nf\n");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "discard", "1")),
+        "ok"
+    );
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nB\nc\nd\ne\nf\n"
+    );
     // Nothing chosen changes nothing and says so.
     let none = call(&mut s, &lines_call(&r, "f.txt", false, "discard", "0 1"));
     assert!(none.contains("No changed lines in the region"), "{none}");
@@ -390,13 +503,22 @@ fn lines_by_a_missing_final_newline_and_in_crlf() {
     let r = repository("vc-line-eof", &[("f.txt", b"a\nb\nc\n")]);
     std::fs::write(r.0.join("f.txt"), "a\nb\nc\nd\ne").unwrap();
     let mut s = server_in(&r, "f.txt");
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")),
+        "ok"
+    );
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\n");
     // Now e, which ends the file without a break, is the only one left.
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")),
+        "ok"
+    );
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\ne");
     // Unstaged again, it goes back as it was.
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", true, "unstage", "4")),
+        "ok"
+    );
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd\n");
 
     // A line that gains its break and is followed by an added one.
@@ -408,12 +530,18 @@ fn lines_by_a_missing_final_newline_and_in_crlf() {
     assert!(only_d.contains("The last line has no break"), "{only_d}");
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc");
     // With the change of c that gives it one, it goes.
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "2 4 5")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "stage", "2 4 5")),
+        "ok"
+    );
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\nb\nc\nd");
     let r = repository("vc-line-crlf", &[("f.txt", b"a\r\nb\r\nc\r\n")]);
     std::fs::write(r.0.join("f.txt"), "a\r\nb\r\nX\r\nY\r\nc\r\n").unwrap();
     let mut s = server_in(&r, "f.txt");
-    assert_eq!(call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")), "ok");
+    assert_eq!(
+        call(&mut s, &lines_call(&r, "f.txt", false, "stage", "3")),
+        "ok"
+    );
     assert_eq!(out(&r, &["show", ":f.txt"]), b"a\r\nb\r\nY\r\nc\r\n");
 }
 
@@ -423,11 +551,16 @@ fn a_stale_hunk_is_refused_for_lines_too() {
     std::fs::write(r.0.join("f.txt"), twenty(&[(2, "TWO")], "\n", true)).unwrap();
     let mut s = server_in(&r, "f.txt");
     let root = r.0.display();
-    s.eval(&format!("(define old-hunks (vc-git-file-hunks \"{root}\" \"f.txt\" #f))")).unwrap();
+    s.eval(&format!(
+        "(define old-hunks (vc-git-file-hunks \"{root}\" \"f.txt\" #f))"
+    ))
+    .unwrap();
     std::fs::write(r.0.join("f.txt"), twenty(&[(2, "OTHER")], "\n", true)).unwrap();
     let stale = call(
         &mut s,
-        &format!("(vc-git-apply-lines \"{root}\" \"f.txt\" #f 0 \"stage\" (car old-hunks) (list 2))"),
+        &format!(
+            "(vc-git-apply-lines \"{root}\" \"f.txt\" #f 0 \"stage\" (car old-hunks) (list 2))"
+        ),
     );
     assert!(stale.contains("changed since its diff was read"), "{stale}");
     assert!(out(&r, &["diff", "--cached"]).is_empty());
@@ -446,7 +579,10 @@ fn a_region_stages_unstages_and_discards_just_its_lines() {
     s.run("s");
     assert_eq!(s.heard().pop().unwrap(), "Staged 1 line of f.txt");
     let cached = String::from_utf8(out(&r, &["diff", "--cached"])).unwrap();
-    assert!(cached.contains("+N2\n") && !cached.contains("+N1") && !cached.contains("+N3"), "{cached}");
+    assert!(
+        cached.contains("+N2\n") && !cached.contains("+N1") && !cached.contains("+N3"),
+        "{cached}"
+    );
 
     // A region reaching the file's row is not within one hunk.
     s.run("C-p C-p C-p C-p C-p C-p C-SPC C-n C-n C-n C-n C-n C-n s");
@@ -460,9 +596,16 @@ fn k_on_a_region_asks_for_its_lines_and_discards_them() {
     s.heard();
     // N1 and N2 are on lines 8 and 9; the region ends at the start of N3.
     s.run("n n TAB C-n C-n C-n C-n C-n C-SPC C-n C-n k");
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n", "asked first");
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nc\nN1\nN2\nN3\nd\ne\nf\n",
+        "asked first"
+    );
     s.run("y e s RET");
-    assert_eq!(std::fs::read(r.0.join("f.txt")).unwrap(), b"a\nb\nc\nN3\nd\ne\nf\n");
+    assert_eq!(
+        std::fs::read(r.0.join("f.txt")).unwrap(),
+        b"a\nb\nc\nN3\nd\ne\nf\n"
+    );
 }
 
 // G4: commit.
@@ -506,7 +649,9 @@ fn open_asked(s: &mut Server) {
 }
 
 fn started(s: &Server) -> bool {
-    s.asked.iter().any(|effect| matches!(effect, Effect::Process(_)))
+    s.asked
+        .iter()
+        .any(|effect| matches!(effect, Effect::Process(_)))
 }
 
 /// Runs the program the editor asked for, as the server would, and tells how it ended.
@@ -516,9 +661,13 @@ fn run_process(s: &mut Server) -> Vec<String> {
         .asked
         .iter()
         .find_map(|effect| match effect {
-            Effect::Process(ProcessJob::Start { buffer, process, command, directory, .. }) => {
-                Some((*buffer, *process, command.clone(), directory.clone()))
-            }
+            Effect::Process(ProcessJob::Start {
+                buffer,
+                process,
+                command,
+                directory,
+                ..
+            }) => Some((*buffer, *process, command.clone(), directory.clone())),
             _ => None,
         })
         .expect("a process is asked for");
@@ -529,7 +678,11 @@ fn run_process(s: &mut Server) -> Vec<String> {
         .output()
         .unwrap();
     let end = ProcessEnd::Exited(done.status.code().unwrap());
-    s.send(Event::ProcessEnded { buffer, process, end });
+    s.send(Event::ProcessEnded {
+        buffer,
+        process,
+        end,
+    });
     s.settle();
     command
 }
@@ -542,14 +695,18 @@ fn c_c_commits_what_is_typed_and_leaves_the_comment_lines_out() {
     open_asked(&mut s);
     // The message is first, empty; the comments follow, naming the branch and the files.
     assert!(
-        s.text().starts_with("\n# On main.\n# 1 file staged. Lines starting with # are left out.\n"),
+        s.text()
+            .starts_with("\n# On main.\n# 1 file staged. Lines starting with # are left out.\n"),
         "{}",
         s.text()
     );
     s.enter(A, "feat: two");
     s.run("C-c C-c");
     let command = run_process(&mut s);
-    assert!(command.contains(&"--cleanup=strip".to_owned()), "{command:?}");
+    assert!(
+        command.contains(&"--cleanup=strip".to_owned()),
+        "{command:?}"
+    );
     assert_eq!(git_text(&r, &["log", "-1", "--format=%B"]), "feat: two\n\n");
     assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "2\n");
     // The message and the diff are closed, and the status reads again.
@@ -571,7 +728,11 @@ fn c_c_k_leaves_and_the_next_commit_starts_from_the_text() {
     assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
     s.run("c c");
     s.asked.clear();
-    assert!(s.text().starts_with("half written\n# On main."), "{}", s.text());
+    assert!(
+        s.text().starts_with("half written\n# On main."),
+        "{}",
+        s.text()
+    );
     // An empty message is not committed.
 }
 
@@ -581,7 +742,11 @@ fn an_empty_message_is_not_committed_and_a_failure_keeps_the_message() {
     s.run("c c");
     open_asked(&mut s);
     s.run("C-c C-c");
-    assert!(s.heard().iter().any(|line| line.contains("message is empty")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|line| line.contains("message is empty"))
+    );
     assert!(!started(&s));
     // A hook that refuses fails the commit: the buffer stays and the output is shown.
     let hook = r.0.join(".git/hooks/pre-commit");
@@ -592,7 +757,11 @@ fn an_empty_message_is_not_committed_and_a_failure_keeps_the_message() {
     s.run("y RET");
     run_process(&mut s);
     assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
-    assert!(s.heard().iter().any(|line| line.contains("The commit failed")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|line| line.contains("The commit failed"))
+    );
     assert!(s.text().contains("$ git -C"), "{}", s.text());
 }
 
@@ -615,8 +784,14 @@ fn e_extends_and_w_rewords_head() {
     s.enter(A, "better ");
     s.run("C-c C-c");
     run_process(&mut s);
-    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "better first\n");
-    assert_eq!(git_text(&r, &["diff", "--cached", "--name-only"]), "g.txt\n");
+    assert_eq!(
+        git_text(&r, &["log", "-1", "--format=%s"]),
+        "better first\n"
+    );
+    assert_eq!(
+        git_text(&r, &["diff", "--cached", "--name-only"]),
+        "g.txt\n"
+    );
 
     // a amends with the staged change too.
     s.run("g");
@@ -624,7 +799,10 @@ fn e_extends_and_w_rewords_head() {
     open_asked(&mut s);
     s.run("C-c C-c");
     run_process(&mut s);
-    assert_eq!(git_text(&r, &["show", "--name-only", "--format=", "HEAD"]), "f.txt\ng.txt\n");
+    assert_eq!(
+        git_text(&r, &["show", "--name-only", "--format=", "HEAD"]),
+        "f.txt\ng.txt\n"
+    );
 }
 
 #[test]
@@ -632,9 +810,19 @@ fn f_makes_a_fixup_of_the_commit_chosen() {
     let (r, mut s) = committing("vc-fixup");
     s.run("c f");
     let hash = git_text(&r, &["rev-parse", "--short", "HEAD"]);
-    s.run(&format!("{} RET", hash.trim().chars().map(String::from).collect::<Vec<_>>().join(" ")));
+    s.run(&format!(
+        "{} RET",
+        hash.trim()
+            .chars()
+            .map(String::from)
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
     run_process(&mut s);
-    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "fixup! first\n");
+    assert_eq!(
+        git_text(&r, &["log", "-1", "--format=%s"]),
+        "fixup! first\n"
+    );
 }
 
 fn hooked(test: &str) -> (Directory, Server, std::path::PathBuf) {
@@ -657,7 +845,12 @@ fn hooks_are_asked_about_once_and_n_commits_without_them() {
     assert!(!started(&s));
     s.run("n RET");
     let command = run_process(&mut s);
-    assert!(command.windows(2).any(|pair| pair == ["-c", "core.hooksPath=/dev/null"]), "{command:?}");
+    assert!(
+        command
+            .windows(2)
+            .any(|pair| pair == ["-c", "core.hooksPath=/dev/null"]),
+        "{command:?}"
+    );
     assert!(!marker.exists(), "the hook ran");
     assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]), "one\n");
     // Remembered: the next commit is not asked about, and runs no hook.
@@ -714,18 +907,28 @@ fn the_hooks_and_recent_commits_are_read_from_the_repository() {
     std::fs::write(r.0.join(".git/hooks/commit-msg"), "#!/bin/sh\n").unwrap();
     let root = r.0.display();
     assert_eq!(
-        call(&mut s, &format!("(map vc-base-name (vc-git-hooks \"{root}\"))")),
+        call(
+            &mut s,
+            &format!("(map vc-base-name (vc-git-hooks \"{root}\"))")
+        ),
         "ok"
     );
-    s.command("probe-hooks", "C-c h", &format!(
-        "(message! cx (to-string (map vc-base-name (vc-git-hooks \"{root}\"))))"));
+    s.command(
+        "probe-hooks",
+        "C-c h",
+        &format!("(message! cx (to-string (map vc-base-name (vc-git-hooks \"{root}\"))))"),
+    );
     s.run("C-c h");
     // commit-msg is not executable, a .sample is not a hook.
     assert_eq!(s.heard().pop().unwrap(), "(\"pre-commit\")");
     // A hooks path of the repository's own configuration is followed.
     std::fs::create_dir(r.0.join("mine")).unwrap();
     std::fs::write(r.0.join("mine/pre-push"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(r.0.join("mine/pre-push"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(
+        r.0.join("mine/pre-push"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
     git(&r, &["config", "core.hooksPath", "mine"]);
     s.run("C-c h");
     assert_eq!(s.heard().pop().unwrap(), "(\"pre-push\")");
@@ -734,7 +937,10 @@ fn the_hooks_and_recent_commits_are_read_from_the_repository() {
     s.command("probe-recent", "C-c r", &format!(
         "(message! cx (string-join (apply append (map (lambda (row) (list (cadr row) (caddr row))) (vc-git-recent \"{root}\" 5))) \"|\"))"));
     s.run("C-c r");
-    assert_eq!(s.heard().pop().unwrap(), "second|second\n\nbody|first|first");
+    assert_eq!(
+        s.heard().pop().unwrap(),
+        "second|second\n\nbody|first|first"
+    );
 }
 
 // G5: diff views.
@@ -748,12 +954,18 @@ fn diff_buffer(s: &Server, name: &str) -> Option<(String, Faces)> {
 
 /// The text and faces of a diff buffer once its task has filled it.
 fn shown(s: &mut Server, name: &str) -> (String, Faces) {
-    until(s, |s| diff_buffer(s, name).is_some_and(|(text, _)| !text.starts_with("Reading")));
+    until(s, |s| {
+        diff_buffer(s, name).is_some_and(|(text, _)| !text.starts_with("Reading"))
+    });
     diff_buffer(s, name).unwrap()
 }
 
 fn faced<'a>(text: &'a str, faces: &Faces, face: &str) -> Vec<&'a str> {
-    faces.iter().filter(|(_, f)| *f == face).map(|(r, _)| &text[r.clone()]).collect()
+    faces
+        .iter()
+        .filter(|(_, f)| *f == face)
+        .map(|(r, _)| &text[r.clone()])
+        .collect()
 }
 
 /// Leaves a diff buffer for the status buffer, if the cursor is in one.
@@ -769,7 +981,10 @@ fn to_status(s: &mut Server) {
 fn the_diff_menu_shows_unstaged_staged_and_a_commit_with_word_faces() {
     let r = repository(
         "vc-diff-views",
-        &[("a.txt", b"alpha one two\nsecond\n"), ("b.txt", b"b1\nb2\n")],
+        &[
+            ("a.txt", b"alpha one two\nsecond\n"),
+            ("b.txt", b"b1\nb2\n"),
+        ],
     );
     std::fs::write(r.0.join("a.txt"), "alpha one 2\nsecond\n").unwrap();
     std::fs::write(r.0.join("b.txt"), "b1\nstaged\n").unwrap();
@@ -780,8 +995,14 @@ fn the_diff_menu_shows_unstaged_staged_and_a_commit_with_word_faces() {
 
     s.run("d u");
     let (text, faces) = shown(&mut s, "*vc-diff: unstaged*");
-    assert!(text.contains("▾ a.txt") && !text.contains("b.txt"), "{text}");
-    assert!(text.contains("alpha one two") && text.contains("alpha one 2"), "{text}");
+    assert!(
+        text.contains("▾ a.txt") && !text.contains("b.txt"),
+        "{text}"
+    );
+    assert!(
+        text.contains("alpha one two") && text.contains("alpha one 2"),
+        "{text}"
+    );
     // diff.rs's word faces: only the word that differs.
     assert_eq!(faced(&text, &faces, "diff-added-word"), ["2"], "{text}");
     assert_eq!(faced(&text, &faces, "diff-removed-word"), ["two"], "{text}");
@@ -789,12 +1010,18 @@ fn the_diff_menu_shows_unstaged_staged_and_a_commit_with_word_faces() {
     to_status(&mut s);
     s.run("d s");
     let (text, _) = shown(&mut s, "*vc-diff: staged*");
-    assert!(text.contains("▾ b.txt") && !text.contains("a.txt") && text.contains("staged"), "{text}");
+    assert!(
+        text.contains("▾ b.txt") && !text.contains("a.txt") && text.contains("staged"),
+        "{text}"
+    );
 
     to_status(&mut s);
     s.run("d w");
     let (text, _) = shown(&mut s, "*vc-diff: worktree*");
-    assert!(text.contains("▾ a.txt") && text.contains("▾ b.txt"), "{text}");
+    assert!(
+        text.contains("▾ a.txt") && text.contains("▾ b.txt"),
+        "{text}"
+    );
 
     // A commit, typed: its header, then its files.
     git(&r, &["commit", "-q", "-m", "second change"]);
@@ -808,8 +1035,14 @@ fn the_diff_menu_shows_unstaged_staged_and_a_commit_with_word_faces() {
     s.run("RET");
     let (text, _) = shown(&mut s, "*vc-diff: HEAD*");
     assert!(text.starts_with("commit "), "{text}");
-    assert!(text.contains("Author: t <t@t>") && text.contains("    second change"), "{text}");
-    assert!(text.contains("▾ b.txt") && text.contains("staged") && !text.contains("▾ a.txt"), "{text}");
+    assert!(
+        text.contains("Author: t <t@t>") && text.contains("    second change"),
+        "{text}"
+    );
+    assert!(
+        text.contains("▾ b.txt") && text.contains("staged") && !text.contains("▾ a.txt"),
+        "{text}"
+    );
 
     // A range, as A..B.
     to_status(&mut s);
@@ -824,7 +1057,12 @@ fn added_deleted_renamed_and_binary_files_each_have_a_heading() {
     let lines: String = (0..20).map(|n| format!("line {n}\n")).collect();
     let r = repository(
         "vc-diff-kinds",
-        &[("keep.txt", b"k\n"), ("gone.txt", b"bye\n"), ("old.txt", lines.as_bytes()), ("bin.dat", b"\0\x01\x02")],
+        &[
+            ("keep.txt", b"k\n"),
+            ("gone.txt", b"bye\n"),
+            ("old.txt", lines.as_bytes()),
+            ("bin.dat", b"\0\x01\x02"),
+        ],
     );
     std::fs::write(r.0.join("new.txt"), "fresh\n").unwrap();
     std::fs::write(r.0.join("bin.dat"), b"\0\x03\x04\x05").unwrap();
@@ -838,7 +1076,10 @@ fn added_deleted_renamed_and_binary_files_each_have_a_heading() {
     assert!(text.contains("▾ new.txt  (added)"), "{text}");
     assert!(text.contains("▾ gone.txt  (deleted)"), "{text}");
     assert!(text.contains("▾ old.txt → renamed.txt"), "{text}");
-    assert!(text.contains("▾ bin.dat\n  Binary file differs\n"), "{text}");
+    assert!(
+        text.contains("▾ bin.dat\n  Binary file differs\n"),
+        "{text}"
+    );
     assert!(text.contains("fresh") && text.contains("bye"), "{text}");
 }
 
@@ -854,16 +1095,32 @@ fn files_past_the_cap_are_headings_only_with_a_count() {
     s.run("d s");
     let (text, _) = shown(&mut s, "*vc-diff: staged*");
     assert!(text.starts_with("3 more files left out"), "{text}");
-    assert_eq!(text.lines().filter(|line| line.starts_with("▾ f")).count(), 50, "{text}");
-    assert_eq!(text.lines().filter(|line| line.starts_with("▸ f")).count(), 3, "{text}");
-    assert!(text.contains("text 49") && !text.contains("text 50"), "{text}");
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with("▾ f")).count(),
+        50,
+        "{text}"
+    );
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with("▸ f")).count(),
+        3,
+        "{text}"
+    );
+    assert!(
+        text.contains("text 49") && !text.contains("text 50"),
+        "{text}"
+    );
 }
 
 #[test]
 fn keys_move_between_hunks_and_files_and_ret_visits_the_new_line() {
     let old: String = (1..=30).map(|n| format!("row {n}\n")).collect();
-    let new = old.replace("row 4\n", "row four\n").replace("row 25\n", "row twenty-five\n");
-    let r = repository("vc-diff-keys", &[("a.txt", old.as_bytes()), ("z.txt", b"z\n")]);
+    let new = old
+        .replace("row 4\n", "row four\n")
+        .replace("row 25\n", "row twenty-five\n");
+    let r = repository(
+        "vc-diff-keys",
+        &[("a.txt", old.as_bytes()), ("z.txt", b"z\n")],
+    );
     std::fs::write(r.0.join("a.txt"), &new).unwrap();
     std::fs::write(r.0.join("z.txt"), "zz\n").unwrap();
     let mut s = server_in(&r, "z.txt");
@@ -871,7 +1128,11 @@ fn keys_move_between_hunks_and_files_and_ret_visits_the_new_line() {
     s.run("d u");
     let (text, _) = shown(&mut s, "*vc-diff: unstaged*");
     let at = |s: &mut Server| {
-        s.command("probe-line", "C-c l", "(message! cx (number->string (line-at cx (car (cdr (list-ref (selections cx) 0))))))");
+        s.command(
+            "probe-line",
+            "C-c l",
+            "(message! cx (number->string (line-at cx (car (cdr (list-ref (selections cx) 0))))))",
+        );
         s.run("C-c l");
         s.heard()[0].parse::<usize>().unwrap()
     };
@@ -913,8 +1174,17 @@ fn the_history_of_a_file_lists_the_commits_that_changed_it() {
     to_status(&mut s);
     s.run("d f");
     let (text, _) = shown(&mut s, "*vc-diff: history a.txt*");
-    assert_eq!(text.lines().filter(|line| line.starts_with("commit ")).count(), 2, "{text}");
-    assert!(text.contains("make v2") && text.contains("first") && !text.contains("only b"), "{text}");
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with("commit "))
+            .count(),
+        2,
+        "{text}"
+    );
+    assert!(
+        text.contains("make v2") && text.contains("first") && !text.contains("only b"),
+        "{text}"
+    );
     assert!(!text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
 }
 
@@ -954,8 +1224,14 @@ fn the_key_bar_says_what_point_can_do() {
     };
     // On the head: only g; the menus are those that exist.
     let said = keys(&mut s);
-    assert!(said.contains("refresh") && !said.contains("stage"), "{said}");
-    assert!(said.contains("commit") && said.contains("diff") && said.contains("all actions"), "{said}");
+    assert!(
+        said.contains("refresh") && !said.contains("stage"),
+        "{said}"
+    );
+    assert!(
+        said.contains("commit") && said.contains("diff") && said.contains("all actions"),
+        "{said}"
+    );
     assert!(!said.contains("branch") && !said.contains("push"), "{said}");
     // On a file: stage, discard, fold, visit.
     s.run("n n");
@@ -967,9 +1243,16 @@ fn the_key_bar_says_what_point_can_do() {
     // In a hunk: the line it visits.
     s.run("TAB n");
     let said = keys(&mut s);
-    assert!(said.contains("stage hunk") && said.contains("visit line 1"), "{said}");
+    assert!(
+        said.contains("stage hunk") && said.contains("visit line 1"),
+        "{said}"
+    );
     // The panel is opened with the first vc buffer, and . draws it for point as it is now.
-    s.command("bar", "C-c j", "(message! cx (to-string (ui-state \"*vc-keys*\")))");
+    s.command(
+        "bar",
+        "C-c j",
+        "(message! cx (to-string (ui-state \"*vc-keys*\")))",
+    );
     s.run(".");
     s.run("C-c j");
     let said = s.heard().join(" ");

@@ -5,15 +5,20 @@ mod common;
 
 use common::*;
 
-/// A server that keeps its projects in this directory, two of them known.
-fn server(state: &Directory, roots: &[&str]) -> Server {
+/// A server that keeps its projects in this directory, with the directories of these
+/// names in it known as projects, since the screen leaves out a project that is gone.
+fn server(state: &Directory, names: &[&str]) -> Server {
     let mut s = Server::new();
+    let roots: Vec<String> = names.iter().map(|name| root(state, name)).collect();
+    for root in &roots {
+        std::fs::create_dir_all(root).unwrap();
+    }
     let state = state.0.display();
     s.eval(&format!(
         "(set-setting! 'project-state-directory \"{state}\")"
     ))
     .unwrap();
-    for root in roots {
+    for root in &roots {
         s.eval(&format!("(remember-project! \"{root}\")")).unwrap();
     }
     s.command(
@@ -24,10 +29,14 @@ fn server(state: &Directory, roots: &[&str]) -> Server {
     s
 }
 
+fn root(state: &Directory, name: &str) -> String {
+    state.0.join(name).display().to_string()
+}
+
 #[test]
 fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
     let state = Directory::with("start-state", &[]);
-    let mut s = server(&state, &["/work/alpha", "/work/beta"]);
+    let mut s = server(&state, &["alpha", "beta"]);
     s.run("C-c s");
     let surface = s.editor.surfaces().by_name("*start*").expect("it is open");
     assert_eq!(surface.tree.kind, "column");
@@ -47,7 +56,7 @@ fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
     s.run("C-c v");
     s.run("b 2");
     s.run("1");
-    assert_eq!(s.boards, vec![None, Some("/work/alpha".to_owned())]);
+    assert_eq!(s.boards, vec![None, Some(root(&state, "alpha"))]);
     s.run("b 9");
     assert!(
         s.heard()
@@ -59,7 +68,7 @@ fn the_screen_lists_known_projects_and_the_tile_and_keys_ask_for_the_board() {
 #[test]
 fn return_on_the_first_button_and_on_a_boards_button_ask_for_the_board() {
     let state = Directory::with("start-activate", &[]);
-    let mut s = server(&state, &["/work/alpha"]);
+    let mut s = server(&state, &["alpha"]);
     s.run("C-c s");
     // The first button, Open Board, has the keyboard.
     s.run("RET");
@@ -68,7 +77,7 @@ fn return_on_the_first_button_and_on_a_boards_button_ask_for_the_board() {
         s.run("TAB");
     }
     s.run("RET");
-    assert_eq!(s.boards, vec![None, Some("/work/alpha".to_owned())]);
+    assert_eq!(s.boards, vec![None, Some(root(&state, "alpha"))]);
     s.run("q");
     assert!(s.editor.surfaces().by_name("*start*").is_none());
 }
@@ -110,4 +119,18 @@ fn it_shows_at_start_unless_the_setting_is_off() {
     s.eval("(set-setting! 'start-screen #t)").unwrap();
     s.run("C-c 6");
     assert!(s.editor.surfaces().by_name("*start*").is_some());
+}
+
+#[test]
+fn a_long_path_is_cut_at_the_left_to_fit_the_card() {
+    let state = Directory::with("start-long", &[]);
+    let deep = "a-rather-long-directory/with/more/levels/than/the/card/has/room/for/proj";
+    let mut s = server(&state, &[deep]);
+    s.run("C-c s");
+    let surface = s.editor.surfaces().by_name("*start*").expect("it is open");
+    let text = format!("{:?}", surface.tree);
+    assert!(
+        text.contains("\"…/levels/than/the/card/has/room/for/proj\""),
+        "{text}"
+    );
 }

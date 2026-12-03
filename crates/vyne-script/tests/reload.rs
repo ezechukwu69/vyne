@@ -32,7 +32,8 @@ fn reload_view_runs_the_command_a_mode_registered() {
         .unwrap();
     s.command("make", "C-c 3", "(set-major-mode! cx \"reload-test-mode\")");
     s.define("test-reload", "(message! cx \"did reload\")");
-    s.eval("(define-reload! \"reload-test-mode\" \"test-reload\")").unwrap();
+    s.eval("(define-reload! \"reload-test-mode\" \"test-reload\")")
+        .unwrap();
     s.command("go", "C-c 1", "(run-command! cx \"reload-view\")");
     s.open(A, "/t/a.txt", "one");
     s.run("C-c 3");
@@ -43,14 +44,19 @@ fn reload_view_runs_the_command_a_mode_registered() {
 #[test]
 fn a_package_takes_its_registration_back() {
     let mut s = Server::new();
-    s.eval("(define-reload! \"reload-test-mode\" \"first\")").unwrap();
+    s.eval("(define-reload! \"reload-test-mode\" \"first\")")
+        .unwrap();
     s.eval(
         "(begin (%package-loading! \"p\") (define-reload! \"reload-test-mode\" \"second\") (%package-loading! #f))",
     )
     .unwrap();
     s.eval("(define-command \"probe\" \"test\" \"A probe.\" \"(probe cx)\" (lambda (cx) (message! cx (hash-try-get %reloads \"reload-test-mode\"))))")
         .unwrap();
-    s.command("probe-key", "C-c 2", "(message! cx (hash-ref %reloads \"reload-test-mode\"))");
+    s.command(
+        "probe-key",
+        "C-c 2",
+        "(message! cx (hash-ref %reloads \"reload-test-mode\"))",
+    );
     s.run("C-c 2");
     said(&mut s, "second");
     s.eval("(%package-take-back! \"p\")").unwrap();
@@ -87,11 +93,26 @@ fn reload_all_views_reads_what_changed_and_spares_what_is_edited() {
     answer_reads(&mut s, "uno");
     s.settle();
     let listing = {
-        let mut dired = s.editor.buffers().filter(|(_, b)| b.name().contains("vyne-"));
-        dired.next().expect("the listing is open").1.buffer().text().to_string()
+        let mut dired = s
+            .editor
+            .buffers()
+            .filter(|(_, b)| b.name().contains("vyne-"));
+        dired
+            .next()
+            .expect("the listing is open")
+            .1
+            .buffer()
+            .text()
+            .to_string()
     };
-    assert!(listing.lines().any(|line| line.ends_with(" b")), "{listing}");
+    assert!(
+        listing.lines().any(|line| line.ends_with(" b")),
+        "{listing}"
+    );
     assert_eq!(shown(&s), "clean.txt");
     assert_eq!(s.text(), "uno");
-    said(&mut s, "Reloaded 1 view and 1 file; 1 file has unsaved changes");
+    said(
+        &mut s,
+        "Reloaded 1 view and 1 file; 1 file has unsaved changes",
+    );
 }

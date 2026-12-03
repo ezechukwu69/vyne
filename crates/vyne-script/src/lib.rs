@@ -23,11 +23,11 @@ pub mod repository;
 mod runtime;
 mod sources;
 mod style;
+mod suggest;
 mod syntax;
 mod tasks;
 mod terminals;
 mod ui;
-mod suggest;
 mod vcs;
 
 pub use acp::{Listing as AcpListing, read_listing as acp_listing};

@@ -43,7 +43,14 @@ pub(crate) struct Forgejo {
 impl Forgejo {
     pub(crate) fn new(rest: String, token: String, repo: Repo, kind: &str) -> Forgejo {
         let name = if kind == "gitea" { "Gitea" } else { "Forgejo" };
-        Forgejo { rest, token, repo, name, login: OnceLock::new(), kept: Mutex::new(Kept::default()) }
+        Forgejo {
+            rest,
+            token,
+            repo,
+            name,
+            login: OnceLock::new(),
+            kept: Mutex::new(Kept::default()),
+        }
     }
 
     fn raw(&self, method: &str, path: &str, body: &str) -> Result<Response, String> {
@@ -52,18 +59,29 @@ impl Forgejo {
             ("accept".to_owned(), "application/json".to_owned()),
             ("content-type".to_owned(), "application/json".to_owned()),
         ];
-        http::request(method, &format!("{}{path}", self.rest), &headers, body.as_bytes(), REQUEST)
-            .map_err(|error| error.replace(&self.token, "[redacted]"))
+        http::request(
+            method,
+            &format!("{}{path}", self.rest),
+            &headers,
+            body.as_bytes(),
+            REQUEST,
+        )
+        .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
     /// The answer as JSON. A server may say what it was sent, so what it says is cleaned of
     /// the token too.
     fn value(&self, response: Response) -> Result<Value, String> {
-        answer(self.name, &self.repo.host, response).map_err(|error| error.replace(&self.token, "[redacted]"))
+        answer(self.name, &self.repo.host, response)
+            .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
     fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-        let body = if body.is_null() { String::new() } else { body.to_string() };
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
         self.value(self.raw(method, path, &body)?)
     }
 
@@ -73,7 +91,11 @@ impl Forgejo {
 
     /// `/repos/OWNER/NAME`, each name one path segment.
     fn prefix(&self) -> String {
-        format!("/repos/{}/{}", percent(&self.repo.owner), percent(&self.repo.name))
+        format!(
+            "/repos/{}/{}",
+            percent(&self.repo.owner),
+            percent(&self.repo.name)
+        )
     }
 
     /// The items of a list, up to `most`, and whether more were left. A server's page size
@@ -106,16 +128,29 @@ impl Forgejo {
     }
 
     fn reviews(&self, number: u64) -> Result<(Vec<Value>, bool), String> {
-        if let Some(read) = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).reviews.clone() {
+        if let Some(read) = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reviews
+            .clone()
+        {
             return Ok(read);
         }
         let read = self.list(&format!("{}/pulls/{number}/reviews", self.prefix()), 1000)?;
-        self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).reviews = Some(read.clone());
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reviews = Some(read.clone());
         Ok(read)
     }
 
     fn checks(&self, sha: &str) -> Result<Vec<Check>, String> {
-        let got = self.get(&format!("{}/commits/{}/status?limit=50", self.prefix(), percent(sha)))?;
+        let got = self.get(&format!(
+            "{}/commits/{}/status?limit=50",
+            self.prefix(),
+            percent(sha)
+        ))?;
         Ok(got["statuses"]
             .as_array()
             .map(Vec::as_slice)
@@ -126,7 +161,14 @@ impl Forgejo {
                     state if state.is_empty() => text(&status["state"]),
                     state => state,
                 };
-                Check { name: text(&status["context"]), state: if state == "error" { "failure".to_owned() } else { state } }
+                Check {
+                    name: text(&status["context"]),
+                    state: if state == "error" {
+                        "failure".to_owned()
+                    } else {
+                        state
+                    },
+                }
             })
             .collect())
     }
@@ -138,7 +180,11 @@ impl Forgejo {
         Ok(reviews
             .iter()
             .rfind(|review| {
-                text(&review["user"]["login"]) == me && !matches!(text(&review["state"]).as_str(), "PENDING" | "REQUEST_REVIEW")
+                text(&review["user"]["login"]) == me
+                    && !matches!(
+                        text(&review["state"]).as_str(),
+                        "PENDING" | "REQUEST_REVIEW"
+                    )
             })
             .map(|review| text(&review["commit_id"]))
             .filter(|sha| !sha.is_empty()))
@@ -148,7 +194,10 @@ impl Forgejo {
     fn patches(&self, number: u64) -> Result<Vec<(String, String)>, String> {
         let response = self.raw("GET", &format!("{}/pulls/{number}.diff", self.prefix()), "")?;
         if !(200..300).contains(&response.status) {
-            return Err(self.value(response).err().unwrap_or_else(|| format!("{} answered no diff", self.name)));
+            return Err(self
+                .value(response)
+                .err()
+                .unwrap_or_else(|| format!("{} answered no diff", self.name)));
         }
         Ok(split_diff(&clean(&String::from_utf8_lossy(&response.body))))
     }
@@ -157,8 +206,15 @@ impl Forgejo {
 /// Whether the server has more after `have` items: by its count of them (`x-total-count`),
 /// else by its links, else not known.
 fn more_after(headers: &[(String, String)], have: usize) -> Option<bool> {
-    let header = |name: &str| headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str());
-    if let Some(total) = header("x-total-count").and_then(|total| total.trim().parse::<usize>().ok()) {
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    };
+    if let Some(total) =
+        header("x-total-count").and_then(|total| total.trim().parse::<usize>().ok())
+    {
         return Some(have < total);
     }
     header("link").map(|link| link.contains("rel=\"next\""))
@@ -168,7 +224,13 @@ fn more_after(headers: &[(String, String)], have: usize) -> Option<bool> {
 /// on one line.
 fn said(value: &Value) -> String {
     let mut said = text(&value["message"]);
-    for error in value["errors"].as_array().map(Vec::as_slice).unwrap_or_default().iter().take(5) {
+    for error in value["errors"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .take(5)
+    {
         let detail = match error {
             Value::String(detail) => clean(detail),
             other => text(&other["message"]),
@@ -183,30 +245,59 @@ fn said(value: &Value) -> String {
 
 /// The answer as JSON, or why there is none. Never holds the token.
 fn answer(name: &str, host: &str, response: Response) -> Result<Value, String> {
-    let header = |key: &str| response.headers.iter().find(|(found, _)| found == key).map(|(_, value)| value.as_str());
+    let header = |key: &str| {
+        response
+            .headers
+            .iter()
+            .find(|(found, _)| found == key)
+            .map(|(_, value)| value.as_str())
+    };
     match response.status {
         200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(Value::Null),
-        200..=299 => serde_json::from_slice(&response.body).map_err(|_| format!("{name}'s answer could not be read")),
+        200..=299 => serde_json::from_slice(&response.body)
+            .map_err(|_| format!("{name}'s answer could not be read")),
         401 => Err(format!(
             "{name} did not accept the token: sign in again (tea login add, or keep a new token in the keychain: \
              service vyne-forge, account {host})"
         )),
         status @ (403 | 429)
-            if status == 429 || header("x-ratelimit-remaining") == Some("0") || header("retry-after").is_some() =>
+            if status == 429
+                || header("x-ratelimit-remaining") == Some("0")
+                || header("retry-after").is_some() =>
         {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
             let seconds = header("retry-after")
                 .and_then(|text| text.trim().parse::<u64>().ok())
-                .or_else(|| Some(header("x-ratelimit-reset")?.trim().parse::<u64>().ok()?.saturating_sub(now)));
+                .or_else(|| {
+                    Some(
+                        header("x-ratelimit-reset")?
+                            .trim()
+                            .parse::<u64>()
+                            .ok()?
+                            .saturating_sub(now),
+                    )
+                });
             Err(match seconds {
-                Some(seconds) => format!("{name}'s rate limit is reached: try again in {}", wait_words(seconds)),
+                Some(seconds) => format!(
+                    "{name}'s rate limit is reached: try again in {}",
+                    wait_words(seconds)
+                ),
                 None => format!("{name}'s rate limit is reached: try again later"),
             })
         }
-        403 | 404 => Err(format!("{name} has no such pull request, or the token cannot see it")),
+        403 | 404 => Err(format!(
+            "{name} has no such pull request, or the token cannot see it"
+        )),
         status => {
-            let said = said(&serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null));
-            Err(if said.is_empty() { format!("{name} answered {status}") } else { format!("{name} answered {status}: {said}") })
+            let said =
+                said(&serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null));
+            Err(if said.is_empty() {
+                format!("{name} answered {status}")
+            } else {
+                format!("{name} answered {status}: {said}")
+            })
         }
     }
 }
@@ -279,7 +370,10 @@ impl Raw {
     // assumed from Gitea's `PullReviewComment` (`position` is `LineNum`, `original_position`
     // `OldLineNum`), not checked against a running server.
     fn read(comment: &Value) -> Raw {
-        let (new, old) = (comment["position"].as_u64().unwrap_or(0), comment["original_position"].as_u64().unwrap_or(0));
+        let (new, old) = (
+            comment["position"].as_u64().unwrap_or(0),
+            comment["original_position"].as_u64().unwrap_or(0),
+        );
         Raw {
             id: comment["id"].as_u64().unwrap_or(0),
             path: text(&comment["path"]),
@@ -310,7 +404,12 @@ fn group(mut raws: Vec<Raw>) -> Vec<Thread> {
             Some((side, line)) => format!("{side}:{line}:{}", raw.path),
             None => format!("outdated:{}:{}", raw.commit, raw.path),
         };
-        let comment = Comment { author: raw.author, body: raw.body, created: raw.created, number: raw.id };
+        let comment = Comment {
+            author: raw.author,
+            body: raw.body,
+            created: raw.created,
+            number: raw.id,
+        };
         match threads.iter_mut().find(|thread| thread.id == id) {
             Some(thread) => {
                 thread.resolved |= raw.resolved;
@@ -334,7 +433,11 @@ fn group(mut raws: Vec<Raw>) -> Vec<Thread> {
 /// Where a reply goes: a line of a path, or the pull request's general conversation.
 #[derive(Debug, PartialEq, Eq)]
 enum Target<'a> {
-    Line { path: &'a str, side: &'a str, line: u64 },
+    Line {
+        path: &'a str,
+        side: &'a str,
+        line: u64,
+    },
     General,
 }
 
@@ -348,8 +451,14 @@ fn target_of<'a>(name: &str, id: &'a str) -> Result<Target<'a>, String> {
         ));
     }
     let mut parts = id.splitn(3, ':');
-    match (parts.next(), parts.next().and_then(|line| line.parse().ok()), parts.next()) {
-        (Some(side @ ("RIGHT" | "LEFT")), Some(line), Some(path)) => Ok(Target::Line { path, side, line }),
+    match (
+        parts.next(),
+        parts.next().and_then(|line| line.parse().ok()),
+        parts.next(),
+    ) {
+        (Some(side @ ("RIGHT" | "LEFT")), Some(line), Some(path)) => {
+            Ok(Target::Line { path, side, line })
+        }
         _ => Err(format!("{id:?} is not a thread of {name}")),
     }
 }
@@ -362,7 +471,11 @@ fn review_comment(path: &str, side: &str, line: u64, first: Option<u64>, body: &
         Some(first) if first != line => format!("(lines {first} to {line})\n{body}"),
         _ => body.to_owned(),
     };
-    let key = if side == "LEFT" { "old_position" } else { "new_position" };
+    let key = if side == "LEFT" {
+        "old_position"
+    } else {
+        "new_position"
+    };
     json!({"path": path, "body": body, key: line})
 }
 
@@ -381,7 +494,10 @@ impl Forge for Forgejo {
         let mine = format!("{}/{}", self.repo.owner, self.repo.name).to_lowercase();
         Ok(pulls
             .iter()
-            .find(|pull| text(&pull["head"]["ref"]) == branch && text(&pull["head"]["repo"]["full_name"]).to_lowercase() == mine)
+            .find(|pull| {
+                text(&pull["head"]["ref"]) == branch
+                    && text(&pull["head"]["repo"]["full_name"]).to_lowercase() == mine
+            })
             .and_then(|pull| pull["number"].as_u64()))
     }
 
@@ -392,9 +508,15 @@ impl Forge for Forgejo {
             number,
             body: text(&got["body"]),
             author: text(&got["user"]["login"]),
-            state: if got["merged"].as_bool() == Some(true) { "merged".to_owned() } else { text(&got["state"]) },
+            state: if got["merged"].as_bool() == Some(true) {
+                "merged".to_owned()
+            } else {
+                text(&got["state"])
+            },
             draft: got["draft"].as_bool() == Some(true)
-                || ["wip:", "[wip]"].iter().any(|mark| title.to_lowercase().starts_with(mark)),
+                || ["wip:", "[wip]"]
+                    .iter()
+                    .any(|mark| title.to_lowercase().starts_with(mark)),
             base_ref: text(&got["base"]["ref"]),
             base_sha: text(&got["base"]["sha"]),
             start_sha: text(&got["merge_base"]),
@@ -406,14 +528,23 @@ impl Forge for Forgejo {
         };
         match self.checks(&pull.head_sha) {
             Ok(checks) => pull.checks = checks,
-            Err(error) => pull.notes.push(format!("The checks could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("The checks could not be read: {error}")),
         }
-        let (commits, cut) = self.list(&format!("{}/pulls/{number}/commits", self.prefix()), MOST_COMMITS)?;
+        let (commits, cut) = self.list(
+            &format!("{}/pulls/{number}/commits", self.prefix()),
+            MOST_COMMITS,
+        )?;
         pull.commits = commits
             .iter()
             .map(|commit| CommitInfo {
                 sha: text(&commit["sha"]),
-                subject: text(&commit["commit"]["message"]).lines().next().unwrap_or_default().to_owned(),
+                subject: text(&commit["commit"]["message"])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
                 author: match text(&commit["author"]["login"]) {
                     login if login.is_empty() => text(&commit["commit"]["author"]["name"]),
                     login => login,
@@ -422,22 +553,34 @@ impl Forge for Forgejo {
             .collect();
         // The screen counts from the oldest; the API's order is not documented, so the head
         // commit says which end it is.
-        if pull.commits.first().is_some_and(|first| first.sha == pull.head_sha) {
+        if pull
+            .commits
+            .first()
+            .is_some_and(|first| first.sha == pull.head_sha)
+        {
             pull.commits.reverse();
         }
         if cut {
-            pull.notes.push(format!("Only the first {MOST_COMMITS} commits are read."));
+            pull.notes
+                .push(format!("Only the first {MOST_COMMITS} commits are read."));
         }
         match self.reviewed(number) {
             Ok(sha) => pull.reviewed_sha = sha,
-            Err(error) => pull.notes.push(format!("Your last review could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("Your last review could not be read: {error}")),
         }
         Ok(pull)
     }
 
     fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String> {
-        let (files, cut) = self.list(&format!("{}/pulls/{number}/files", self.prefix()), MOST_FILES)?;
-        let patches = self.patches(number).map_err(|error| format!("The changes could not be read: {error}"))?;
+        let (files, cut) = self.list(
+            &format!("{}/pulls/{number}/files", self.prefix()),
+            MOST_FILES,
+        )?;
+        let patches = self
+            .patches(number)
+            .map_err(|error| format!("The changes could not be read: {error}"))?;
         let items = files
             .iter()
             .map(|file| {
@@ -450,7 +593,10 @@ impl Forge for Forgejo {
                     },
                     additions: file["additions"].as_u64().unwrap_or(0),
                     deletions: file["deletions"].as_u64().unwrap_or(0),
-                    patch: patches.iter().find(|(name, patch)| *name == path && !patch.is_empty()).map(|(_, patch)| patch.clone()),
+                    patch: patches
+                        .iter()
+                        .find(|(name, patch)| *name == path && !patch.is_empty())
+                        .map(|(_, patch)| patch.clone()),
                     path,
                 }
             })
@@ -488,8 +634,17 @@ impl Forge for Forgejo {
             if review["comments_count"].as_u64() == Some(0) {
                 continue;
             }
-            let got = self.get(&format!("{}/pulls/{number}/reviews/{id}/comments", self.prefix()))?;
-            raws.extend(got.as_array().map(Vec::as_slice).unwrap_or_default().iter().map(Raw::read));
+            let got = self.get(&format!(
+                "{}/pulls/{number}/reviews/{id}/comments",
+                self.prefix()
+            ))?;
+            raws.extend(
+                got.as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(Raw::read),
+            );
         }
         let mut items = general;
         items.extend(group(raws));
@@ -499,7 +654,10 @@ impl Forge for Forgejo {
     }
 
     fn viewed(&self, _number: u64) -> Result<Vec<String>, String> {
-        Err(format!("{} keeps no viewed files: Vyne keeps them with your pending review", self.name))
+        Err(format!(
+            "{} keeps no viewed files: Vyne keeps them with your pending review",
+            self.name
+        ))
     }
 
     fn submit_review(
@@ -517,7 +675,9 @@ impl Forge for Forgejo {
         let mut general = Vec::new();
         for reply in replies {
             match target_of(self.name, &reply.thread)? {
-                Target::Line { path, side, line } => lines.push(review_comment(path, side, line, None, &reply.body)),
+                Target::Line { path, side, line } => {
+                    lines.push(review_comment(path, side, line, None, &reply.body))
+                }
                 Target::General => general.push(reply),
             }
         }
@@ -525,8 +685,12 @@ impl Forge for Forgejo {
         let prefix = self.prefix();
         // A reply to a review's own text goes to the pull request's conversation, at once.
         for reply in general {
-            self.send("POST", &format!("{prefix}/issues/{number}/comments"), &json!({"body": reply.body}))
-                .map_err(|error| format!("A reply was not sent: {error}"))?;
+            self.send(
+                "POST",
+                &format!("{prefix}/issues/{number}/comments"),
+                &json!({"body": reply.body}),
+            )
+            .map_err(|error| format!("A reply was not sent: {error}"))?;
             sent(&reply.id);
             done += 1;
         }
@@ -534,7 +698,13 @@ impl Forge for Forgejo {
             return Ok(());
         }
         lines.extend(comments.iter().map(|comment| {
-            review_comment(&comment.path, &comment.side, comment.line, comment.start_line, &comment.body)
+            review_comment(
+                &comment.path,
+                &comment.side,
+                comment.line,
+                comment.start_line,
+                &comment.body,
+            )
         }));
         let event = match event {
             Event::Comment => "COMMENT",
@@ -545,10 +715,15 @@ impl Forge for Forgejo {
         if !body.is_empty() {
             review["body"] = json!(body);
         }
-        self.send("POST", &format!("{prefix}/pulls/{number}/reviews"), &review).map_err(|error| {
-            let already = if done > 0 { format!(" ({done} replies were already sent)") } else { String::new() };
-            format!("The review was not sent: {error}{already}")
-        })?;
+        self.send("POST", &format!("{prefix}/pulls/{number}/reviews"), &review)
+            .map_err(|error| {
+                let already = if done > 0 {
+                    format!(" ({done} replies were already sent)")
+                } else {
+                    String::new()
+                };
+                format!("The review was not sent: {error}{already}")
+            })?;
         Ok(())
     }
 
@@ -560,7 +735,10 @@ impl Forge for Forgejo {
     }
 
     fn mark_viewed(&self, _number: u64, _path: &str, _viewed: bool) -> Result<(), String> {
-        Err(format!("{} keeps no viewed files: Vyne keeps them with your pending review", self.name))
+        Err(format!(
+            "{} keeps no viewed files: Vyne keeps them with your pending review",
+            self.name
+        ))
     }
 }
 
@@ -585,7 +763,11 @@ fn private_text(path: &Path, uid: u32) -> Option<String> {
 fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split('/').next().unwrap_or_default();
-    authority.rsplit('@').next().unwrap_or_default().to_ascii_lowercase()
+    authority
+        .rsplit('@')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
 /// The token of the login for `host` in the text of tea's `config.yml`.
@@ -626,14 +808,21 @@ fn tea_token(config: &str, host: &str) -> Option<String> {
     flush(&mut entries, &mut url, &mut token);
     entries
         .into_iter()
-        .find(|(url, token)| host_of(url) == host && !token.is_empty() && token.chars().all(|c| c.is_ascii_graphic()))
+        .find(|(url, token)| {
+            host_of(url) == host && !token.is_empty() && token.chars().all(|c| c.is_ascii_graphic())
+        })
         .map(|(_, token)| token)
 }
 
 fn tea_files() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute());
     let mut files = Vec::new();
-    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+    {
         files.push(config.join("tea/config.yml"));
     }
     if let Some(home) = home {
@@ -649,7 +838,9 @@ fn tea_files() -> Vec<PathBuf> {
 /// prints one), if the file is yours and no one else's to write.
 pub(crate) fn token_from_tea(host: &str) -> Option<String> {
     let uid = rustix::process::geteuid().as_raw();
-    tea_files().iter().find_map(|file| tea_token(&private_text(file, uid)?, host))
+    tea_files()
+        .iter()
+        .find_map(|file| tea_token(&private_text(file, uid)?, host))
 }
 
 #[cfg(test)]
@@ -667,7 +858,10 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
     fn a_diff_is_split_by_file_and_hunk() {
         let parts = split_diff(DIFF);
         let names: Vec<&str> = parts.iter().map(|(path, _)| path.as_str()).collect();
-        assert_eq!(names, ["src/lib.rs", "img.png", "new name.rs", "gone.rs", "mode.sh"]);
+        assert_eq!(
+            names,
+            ["src/lib.rs", "img.png", "new name.rs", "gone.rs", "mode.sh"]
+        );
         assert_eq!(parts[0].1, "@@ -1,2 +1,2 @@\n a\n-b\n+c");
         // No hunk: no patch (a binary file, a mode change).
         assert_eq!((parts[1].1.as_str(), parts[4].1.as_str()), ("", ""));
@@ -680,12 +874,24 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
     #[test]
     fn a_header_alone_names_the_file() {
         assert_eq!(header_path("diff --git a/x b/x"), Some("x".to_owned()));
-        assert_eq!(header_path("diff --git a/a b/b b/a b/b"), Some("a b/b".to_owned()));
-        assert_eq!(header_path("diff --git a/o.rs b/n.rs"), Some("n.rs".to_owned()));
+        assert_eq!(
+            header_path("diff --git a/a b/b b/a b/b"),
+            Some("a b/b".to_owned())
+        );
+        assert_eq!(
+            header_path("diff --git a/o.rs b/n.rs"),
+            Some("n.rs".to_owned())
+        );
         assert_eq!(header_path("diff --git x"), None);
     }
 
-    fn raw(id: u64, path: &str, place: Option<(&'static str, u64)>, commit: &str, resolved: bool) -> Raw {
+    fn raw(
+        id: u64,
+        path: &str,
+        place: Option<(&'static str, u64)>,
+        commit: &str,
+        resolved: bool,
+    ) -> Raw {
         Raw {
             id,
             path: path.to_owned(),
@@ -709,8 +915,10 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
             raw(6, "a.rs", None, "old", false),
             raw(7, "a.rs", None, "older", false),
         ]);
-        let shape: Vec<(&str, usize, bool, bool)> =
-            threads.iter().map(|t| (t.id.as_str(), t.comments.len(), t.resolved, t.outdated)).collect();
+        let shape: Vec<(&str, usize, bool, bool)> = threads
+            .iter()
+            .map(|t| (t.id.as_str(), t.comments.len(), t.resolved, t.outdated))
+            .collect();
         assert_eq!(
             shape,
             [
@@ -722,15 +930,28 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
             ]
         );
         // Oldest first within a thread, and the line and side kept.
-        assert_eq!(threads[0].comments.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!((threads[0].line, threads[0].side.as_str()), (Some(2), "RIGHT"));
+        assert_eq!(
+            threads[0]
+                .comments
+                .iter()
+                .map(|c| c.number)
+                .collect::<Vec<_>>(),
+            [1, 3]
+        );
+        assert_eq!(
+            (threads[0].line, threads[0].side.as_str()),
+            (Some(2), "RIGHT")
+        );
         assert_eq!((threads[3].line, threads[3].side.as_str()), (None, ""));
     }
 
     #[test]
     fn a_comment_is_on_the_new_side_unless_only_the_old_has_a_line() {
         let place = |position: u64, original: u64| {
-            Raw::read(&json!({"id": 1, "path": "p", "position": position, "original_position": original})).place
+            Raw::read(
+                &json!({"id": 1, "path": "p", "position": position, "original_position": original}),
+            )
+            .place
         };
         assert_eq!(place(4, 0), Some(("RIGHT", 4)));
         assert_eq!(place(0, 3), Some(("LEFT", 3)));
@@ -741,25 +962,60 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
 
     #[test]
     fn a_reply_names_where_it_goes() {
-        assert_eq!(target_of("Gitea", "RIGHT:12:src/a:b.rs"), Ok(Target::Line { path: "src/a:b.rs", side: "RIGHT", line: 12 }));
+        assert_eq!(
+            target_of("Gitea", "RIGHT:12:src/a:b.rs"),
+            Ok(Target::Line {
+                path: "src/a:b.rs",
+                side: "RIGHT",
+                line: 12
+            })
+        );
         assert_eq!(target_of("Gitea", "review:9"), Ok(Target::General));
-        assert!(target_of("Gitea", "outdated:c:a.rs").unwrap_err().contains("has no reply"));
+        assert!(
+            target_of("Gitea", "outdated:c:a.rs")
+                .unwrap_err()
+                .contains("has no reply")
+        );
         assert!(target_of("Gitea", "UP:1:a").is_err() && target_of("Gitea", "RIGHT:x:a").is_err());
         let one = review_comment("a.rs", "LEFT", 5, None, "hi");
-        assert_eq!(one, json!({"path": "a.rs", "body": "hi", "old_position": 5}));
+        assert_eq!(
+            one,
+            json!({"path": "a.rs", "body": "hi", "old_position": 5})
+        );
         let range = review_comment("a.rs", "RIGHT", 5, Some(3), "hi");
-        assert_eq!(range, json!({"path": "a.rs", "body": "(lines 3 to 5)\nhi", "new_position": 5}));
+        assert_eq!(
+            range,
+            json!({"path": "a.rs", "body": "(lines 3 to 5)\nhi", "new_position": 5})
+        );
     }
 
     #[test]
     fn a_list_ends_by_its_count_or_its_links() {
         let headers = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
-            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
         };
-        assert_eq!(more_after(&headers(&[("x-total-count", "103")]), 50), Some(true));
-        assert_eq!(more_after(&headers(&[("x-total-count", "103")]), 103), Some(false));
-        assert_eq!(more_after(&headers(&[("link", "<u>; rel=\"next\", <u>; rel=\"last\"")]), 50), Some(true));
-        assert_eq!(more_after(&headers(&[("link", "<u>; rel=\"prev\"")]), 100), Some(false));
+        assert_eq!(
+            more_after(&headers(&[("x-total-count", "103")]), 50),
+            Some(true)
+        );
+        assert_eq!(
+            more_after(&headers(&[("x-total-count", "103")]), 103),
+            Some(false)
+        );
+        assert_eq!(
+            more_after(
+                &headers(&[("link", "<u>; rel=\"next\", <u>; rel=\"last\"")]),
+                50
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            more_after(&headers(&[("link", "<u>; rel=\"prev\"")]), 100),
+            Some(false)
+        );
         assert_eq!(more_after(&headers(&[]), 50), None);
     }
 
@@ -771,7 +1027,10 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
                 "git.example",
                 Response {
                     status,
-                    headers: headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                    headers: headers
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect(),
                     body: body.as_bytes().to_vec(),
                 },
             )
@@ -781,11 +1040,19 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
         assert!(said(429, &[("retry-after", "600")], "{}").contains("10 minutes"));
         assert!(said(403, &[("x-ratelimit-remaining", "0")], "{}").contains("try again later"));
         assert!(said(404, &[], "{}").contains("no such pull request"));
-        assert_eq!(said(422, &[], r#"{"message":"bad \u001b[1mline","errors":["x is wrong"]}"#), "Gitea answered 422: bad line; x is wrong");
+        assert_eq!(
+            said(
+                422,
+                &[],
+                r#"{"message":"bad \u001b[1mline","errors":["x is wrong"]}"#
+            ),
+            "Gitea answered 422: bad line; x is wrong"
+        );
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("vyne-tea-test-{}-{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("vyne-tea-test-{}-{name}", std::process::id()));
         std::fs::write(&path, "logins:\n").unwrap();
         path
     }
@@ -795,7 +1062,10 @@ diff --git a/mode.sh b/mode.sh\nold mode 100644\nnew mode 100755\n";
     #[test]
     fn tea_config_gives_the_token_of_the_login_for_a_host() {
         assert_eq!(tea_token(TEA, "codeberg.org"), Some("abc123".to_owned()));
-        assert_eq!(tea_token(TEA, "git.example.com:3000"), Some("def456".to_owned()));
+        assert_eq!(
+            tea_token(TEA, "git.example.com:3000"),
+            Some("def456".to_owned())
+        );
         // Not a host that is only a prefix, one with an empty token, or keys outside `logins`.
         assert_eq!(tea_token(TEA, "codeberg"), None);
         assert_eq!(tea_token(TEA, "nokey.example"), None);

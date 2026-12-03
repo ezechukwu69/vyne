@@ -99,8 +99,14 @@ fn ask(s: &mut Server, request: &str) -> String {
         ),
     );
     let mut heard = s.heard();
-    while !heard.iter().any(|said: &String| said.contains("\"ok\"") || said.contains("\"error\"")) {
-        let report = s.reports.recv_timeout(LIMIT).unwrap_or_else(|_| panic!("the task never ends: {request} {heard:?}"));
+    while !heard
+        .iter()
+        .any(|said: &String| said.contains("\"ok\"") || said.contains("\"error\""))
+    {
+        let report = s
+            .reports
+            .recv_timeout(LIMIT)
+            .unwrap_or_else(|_| panic!("the task never ends: {request} {heard:?}"));
         s.send(report);
         s.settle();
         heard.extend(s.heard());
@@ -121,7 +127,10 @@ fn ask(s: &mut Server, request: &str) -> String {
 fn get_gives_the_status_headers_and_body() {
     let url = serve();
     let mut s = server();
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/hello" (list (list "x-a" "b")) "" (hash))"#));
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "GET" "{url}/hello" (list (list "x-a" "b")) "" (hash))"#),
+    );
     assert!(said.contains("\"ok\" \"200\" \"hi\""), "{said}");
     assert!(said.contains("x-test"), "{said}");
 }
@@ -130,7 +139,10 @@ fn get_gives_the_status_headers_and_body() {
 fn post_sends_its_body_and_headers_back() {
     let url = serve();
     let mut s = server();
-    let said = ask(&mut s, &format!(r#"(http-request "POST" "{url}/echo" (list) "some body" (hash))"#));
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "POST" "{url}/echo" (list) "some body" (hash))"#),
+    );
     assert!(said.contains("\"ok\" \"200\" \"some body\""), "{said}");
 }
 
@@ -138,9 +150,18 @@ fn post_sends_its_body_and_headers_back() {
 fn a_body_over_the_limit_is_refused_not_cut() {
     let url = serve();
     let mut s = server();
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/big" (list) "" (hash "max-bytes" 1000))"#));
-    assert!(said.contains("\"error\"") && said.contains("over 1000 bytes"), "{said}");
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/big" (list) "" (hash))"#));
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "GET" "{url}/big" (list) "" (hash "max-bytes" 1000))"#),
+    );
+    assert!(
+        said.contains("\"error\"") && said.contains("over 1000 bytes"),
+        "{said}"
+    );
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "GET" "{url}/big" (list) "" (hash))"#),
+    );
     assert!(said.contains("\"ok\" \"200\""), "{said}");
 }
 
@@ -149,7 +170,10 @@ fn a_server_that_never_answers_hits_the_time_limit() {
     let url = serve();
     let mut s = server();
     let began = std::time::Instant::now();
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/slow" (list) "" (hash "timeout" 1))"#));
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "GET" "{url}/slow" (list) "" (hash "timeout" 1))"#),
+    );
     assert!(said.contains("\"error\""), "{said}");
     assert!(began.elapsed() < Duration::from_secs(6), "{said}");
 }
@@ -158,8 +182,16 @@ fn a_server_that_never_answers_hits_the_time_limit() {
 fn a_redirect_to_plain_http_elsewhere_is_refused_unasked() {
     let url = serve();
     let mut s = server();
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/redirect" (list (list "authorization" "Bearer sekrit")) "" (hash))"#));
-    assert!(said.contains("plain http is only for this machine"), "{said}");
+    let said = ask(
+        &mut s,
+        &format!(
+            r#"(http-request "GET" "{url}/redirect" (list (list "authorization" "Bearer sekrit")) "" (hash))"#
+        ),
+    );
+    assert!(
+        said.contains("plain http is only for this machine"),
+        "{said}"
+    );
     assert!(!said.contains("sekrit"), "{said}");
 }
 
@@ -169,8 +201,14 @@ fn a_redirect_to_another_host_carries_no_key() {
     let port = url.rsplit(':').next().unwrap();
     let mut s = server();
     let headers = r#"(list (list "accept" "text/plain") (list "private-token" "sekrit") (list "authorization" "Bearer sekrit"))"#;
-    let said = ask(&mut s, &format!(r#"(http-request "GET" "{url}/away/{port}" {headers} "" (hash))"#));
-    assert!(said.contains("\"ok\" \"200\"") && said.contains("accept: text/plain"), "{said}");
+    let said = ask(
+        &mut s,
+        &format!(r#"(http-request "GET" "{url}/away/{port}" {headers} "" (hash))"#),
+    );
+    assert!(
+        said.contains("\"ok\" \"200\"") && said.contains("accept: text/plain"),
+        "{said}"
+    );
     assert!(!said.contains("sekrit"), "{said}");
 }
 
@@ -192,7 +230,9 @@ fn a_command_may_not_wait_for_the_network() {
     let mut s = server();
     let url = serve();
     let said = s
-        .eval(&format!(r#"(http-request "GET" "{url}/hello" (list) "" (hash))"#))
+        .eval(&format!(
+            r#"(http-request "GET" "{url}/hello" (list) "" (hash))"#
+        ))
         .unwrap_err();
     assert!(said.contains("call it in a task"), "{said}");
 }
@@ -208,7 +248,10 @@ fn http_request_bang_runs_its_command_with_the_reply() {
     );
     let mut heard = s.heard();
     while !heard.iter().any(|said: &String| said.contains("\"ok\"")) {
-        let report = s.reports.recv_timeout(LIMIT).unwrap_or_else(|_| panic!("the task never ends: {heard:?}"));
+        let report = s
+            .reports
+            .recv_timeout(LIMIT)
+            .unwrap_or_else(|_| panic!("the task never ends: {heard:?}"));
         s.send(report);
         s.settle();
         heard.extend(s.heard());

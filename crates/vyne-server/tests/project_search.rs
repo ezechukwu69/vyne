@@ -49,7 +49,7 @@ fn scheme(directory: &str) -> String {
 }
 
 fn start(directory: &str) -> Server {
-    Server::start(Options {
+    common::isolated(Options {
         scheme: Some(scheme(directory)),
         ..Options::default()
     })

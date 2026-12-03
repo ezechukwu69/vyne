@@ -65,7 +65,11 @@ fn check_url(url: &str) -> Result<(String, String), String> {
         "https" => {}
         "http" if LOCAL.contains(&host) => {}
         "http" => return Err(format!("plain http is only for this machine, not {host}")),
-        other => return Err(format!("the scheme {other:?} is refused: only https is allowed")),
+        other => {
+            return Err(format!(
+                "the scheme {other:?} is refused: only https is allowed"
+            ));
+        }
     }
     Ok((scheme.to_owned(), authority.as_str().to_owned()))
 }
@@ -122,7 +126,10 @@ fn fetch(
 ) -> Result<Response, String> {
     let mut method = method.to_ascii_uppercase();
     if !METHODS.contains(&method.as_str()) {
-        return Err(format!("{method} is not a method: use one of {}", METHODS.join(", ")));
+        return Err(format!(
+            "{method} is not a method: use one of {}",
+            METHODS.join(", ")
+        ));
     }
     let deadline = Instant::now() + options.timeout;
     let mut url = url.to_owned();
@@ -311,9 +318,11 @@ pub(crate) fn register(engine: &mut Engine) {
          body: String,
          options: HashMap<String, SteelVal>| {
             if !crate::tasks::on_task() {
-                return Err("http-request waits for the network: call it in a task (see \
+                return Err(
+                    "http-request waits for the network: call it in a task (see \
                             start-task! and http-request!), never in a command"
-                    .to_owned());
+                        .to_owned(),
+                );
             }
             let pairs: Result<Vec<_>, _> = headers
                 .into_iter()
@@ -390,7 +399,14 @@ mod tests {
     fn only_the_listed_methods_are_asked() {
         let cancelled = AtomicBool::new(false);
         for method in ["TRACE", "CONNECT", "FETCH", ""] {
-            let said = fetch(method, "https://example.com/", &[], b"", Options::default(), &cancelled);
+            let said = fetch(
+                method,
+                "https://example.com/",
+                &[],
+                b"",
+                Options::default(),
+                &cancelled,
+            );
             assert!(said.unwrap_err().contains("not a method"), "{method}");
         }
     }
@@ -403,7 +419,13 @@ mod tests {
         assert!(!said.contains("hunter2") && !said.contains("token=1") && !said.contains(" ab "));
         assert!(said.contains("https://example.com"));
         // A refused URL's error is built before any header is looked at.
-        let refused = request("GET", "http://example.com/", &headers, b"", Options::default());
+        let refused = request(
+            "GET",
+            "http://example.com/",
+            &headers,
+            b"",
+            Options::default(),
+        );
         assert!(!refused.unwrap_err().contains("hunter2"));
     }
 
@@ -411,7 +433,10 @@ mod tests {
     fn a_body_over_the_limit_is_refused_and_one_within_it_kept() {
         use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+        let url = format!(
+            "http://127.0.0.1:{}/",
+            listener.local_addr().unwrap().port()
+        );
         thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut sink = [0; 1024];
@@ -419,7 +444,10 @@ mod tests {
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 20\r\nconnection: close\r\n\r\n01234567890123456789");
             }
         });
-        let options = |max_bytes| Options { max_bytes, ..Options::default() };
+        let options = |max_bytes| Options {
+            max_bytes,
+            ..Options::default()
+        };
         let said = request("GET", &url, &[], b"", options(10)).unwrap_err();
         assert!(said.contains("over 10 bytes"), "{said}");
         let kept = request("GET", &url, &[], b"", options(20)).unwrap();
@@ -428,9 +456,18 @@ mod tests {
 
     #[test]
     fn a_redirect_is_resolved_against_its_url() {
-        assert_eq!(resolve("http://localhost:1/a/b", "/c").unwrap(), "http://localhost:1/c");
-        assert_eq!(resolve("http://localhost:1/a/b", "c").unwrap(), "http://localhost:1/a/c");
-        assert_eq!(resolve("http://localhost:1/a", "https://x.org/").unwrap(), "https://x.org/");
+        assert_eq!(
+            resolve("http://localhost:1/a/b", "/c").unwrap(),
+            "http://localhost:1/c"
+        );
+        assert_eq!(
+            resolve("http://localhost:1/a/b", "c").unwrap(),
+            "http://localhost:1/a/c"
+        );
+        assert_eq!(
+            resolve("http://localhost:1/a", "https://x.org/").unwrap(),
+            "https://x.org/"
+        );
     }
 
     #[test]

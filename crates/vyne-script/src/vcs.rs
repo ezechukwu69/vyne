@@ -137,7 +137,10 @@ fn diff_name(text: &str) -> Option<String> {
     if text == "/dev/null" {
         return None;
     }
-    let Some(quoted) = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) else {
+    let Some(quoted) = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
         return Some(text.to_owned());
     };
     let mut name = String::new();
@@ -200,10 +203,9 @@ fn parse_diff(text: &str) -> Vec<FileDiff> {
             file.binary = true;
         } else if let Some(rest) = line.strip_prefix("@@ ") {
             let mut parts = rest.splitn(3, ' ');
-            let (Some(old), Some(new)) = (
-                parts.next().and_then(range),
-                parts.next().and_then(range),
-            ) else {
+            let (Some(old), Some(new)) =
+                (parts.next().and_then(range), parts.next().and_then(range))
+            else {
                 continue;
             };
             let mut hunk = Hunk {
@@ -243,7 +245,11 @@ fn find(path: &Path) -> Option<(String, &'static str)> {
     let root = path
         .ancestors()
         .find(|one| one.join(".jj").exists() || one.join(".git").exists())?;
-    let kind = if root.join(".jj").exists() { "jj" } else { "git" };
+    let kind = if root.join(".jj").exists() {
+        "jj"
+    } else {
+        "git"
+    };
     Some((root.to_str()?.to_owned(), kind))
 }
 
@@ -288,7 +294,8 @@ fn git_diff(root: &Path, path: &str, staged: bool) -> Result<Vec<FileDiff>, Stri
     }
     arguments.extend(["--", path]);
     let said = repository::query(root, &arguments)?;
-    let text = String::from_utf8(said).map_err(|_| format!("{path} is not UTF-8 text: stage it whole"))?;
+    let text =
+        String::from_utf8(said).map_err(|_| format!("{path} is not UTF-8 text: stage it whole"))?;
     Ok(parse_diff(&text))
 }
 
@@ -305,7 +312,11 @@ fn hunk_row(hunk: &Hunk) -> Vec<String> {
     for number in [hunk.old.0, hunk.old.1, hunk.new.0, hunk.new.1] {
         row.push(number.to_string());
     }
-    row.extend(hunk.lines.iter().map(|line| format!("{}{}", line.kind, line.text)));
+    row.extend(
+        hunk.lines
+            .iter()
+            .map(|line| format!("{}{}", line.kind, line.text)),
+    );
     row
 }
 
@@ -320,11 +331,21 @@ fn git_numstat(root: &Path) -> Result<Vec<Vec<String>>, String> {
             arguments.push("--cached");
         }
         let said = repository::query(root, &arguments)?;
-        for record in said.split(|&byte| byte == 0).filter(|record| !record.is_empty()) {
+        for record in said
+            .split(|&byte| byte == 0)
+            .filter(|record| !record.is_empty())
+        {
             let text = String::from_utf8_lossy(record);
             let mut parts = text.splitn(3, '\t');
-            if let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) {
-                rows.push(vec![side.to_owned(), path.to_owned(), added.to_owned(), removed.to_owned()]);
+            if let (Some(added), Some(removed), Some(path)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                rows.push(vec![
+                    side.to_owned(),
+                    path.to_owned(),
+                    added.to_owned(),
+                    removed.to_owned(),
+                ]);
             }
         }
     }
@@ -337,7 +358,9 @@ fn interned(name: &str) -> &'static str {
     use std::collections::HashSet;
     use std::sync::{LazyLock, Mutex};
     static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
-    let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut names = NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(&kept) = names.get(name) {
         return kept;
     }
@@ -352,7 +375,10 @@ fn hunk_draw(path: &str, lines: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for (text, faces) in diff::hunk_lines(lines, grammar_of(path)) {
         out.push(text);
-        let spec: Vec<String> = faces.iter().map(|(r, face)| format!("{} {} {face}", r.start, r.end)).collect();
+        let spec: Vec<String> = faces
+            .iter()
+            .map(|(r, face)| format!("{} {} {face}", r.start, r.end))
+            .collect();
         out.push(spec.join(" "));
     }
     out
@@ -366,11 +392,27 @@ pub(crate) fn patch_lines(path: &str, patch: &str) -> Vec<[String; 4]> {
     let mut out = Vec::new();
     let text = format!("diff --git a/x b/x\n{patch}");
     for hunk in parse_diff(&text).into_iter().flat_map(|file| file.hunks) {
-        out.push([hunk.header.clone(), String::new(), String::new(), String::new()]);
-        let lines: Vec<String> = hunk.lines.iter().map(|l| format!("{}{}", l.kind, l.text)).collect();
+        out.push([
+            hunk.header.clone(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ]);
+        let lines: Vec<String> = hunk
+            .lines
+            .iter()
+            .map(|l| format!("{}{}", l.kind, l.text))
+            .collect();
         let (mut old, mut new) = (hunk.old.0, hunk.new.0);
-        for (line, (drawn, faces)) in hunk.lines.iter().zip(diff::hunk_lines(&lines, grammar_of(path))) {
-            let spec: Vec<String> = faces.iter().map(|(r, face)| format!("{} {} {face}", r.start, r.end)).collect();
+        for (line, (drawn, faces)) in hunk
+            .lines
+            .iter()
+            .zip(diff::hunk_lines(&lines, grammar_of(path)))
+        {
+            let spec: Vec<String> = faces
+                .iter()
+                .map(|(r, face)| format!("{} {} {face}", r.start, r.end))
+                .collect();
             let take = |n: &mut usize| {
                 *n += 1;
                 (*n - 1).to_string()
@@ -389,18 +431,30 @@ pub(crate) fn patch_lines(path: &str, patch: &str) -> Vec<[String; 4]> {
 
 /// Faces in the form of `hunk_draw`, over the lines of a text: `specs` is a line number and
 /// a spec in turn.
-pub(crate) fn faces_of_specs(text: &str, specs: &[String]) -> Result<vyne_core::markdown::Faces, String> {
+pub(crate) fn faces_of_specs(
+    text: &str,
+    specs: &[String],
+) -> Result<vyne_core::markdown::Faces, String> {
     let mut starts = vec![0];
     starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
     let mut faces = Vec::new();
     for pair in specs.chunks(2) {
-        let [line, spec] = pair else { return Err("specs are a line and its faces, in turn".to_owned()) };
-        let line: usize = line.parse().map_err(|_| "a line number is a number".to_owned())?;
+        let [line, spec] = pair else {
+            return Err("specs are a line and its faces, in turn".to_owned());
+        };
+        let line: usize = line
+            .parse()
+            .map_err(|_| "a line number is a number".to_owned())?;
         let start = *starts.get(line).ok_or("no such line")?;
         let words: Vec<&str> = spec.split(' ').filter(|word| !word.is_empty()).collect();
         for triple in words.chunks(3) {
-            let [from, to, face] = triple else { return Err("faces come as start, end and name".to_owned()) };
-            let (from, to): (usize, usize) = (from.parse().map_err(|_| "bad start")?, to.parse().map_err(|_| "bad end")?);
+            let [from, to, face] = triple else {
+                return Err("faces come as start, end and name".to_owned());
+            };
+            let (from, to): (usize, usize) = (
+                from.parse().map_err(|_| "bad start")?,
+                to.parse().map_err(|_| "bad end")?,
+            );
             if start + to > text.len() {
                 return Err("a face reaches past the text".to_owned());
             }
@@ -413,7 +467,10 @@ pub(crate) fn faces_of_specs(text: &str, specs: &[String]) -> Result<vyne_core::
 /// A name as a patch writes it, led by `a/` or `b/`: Git quotes those with a quote, a
 /// backslash or a control character.
 fn patch_name(side: &str, name: &str) -> String {
-    if !name.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
+    if !name
+        .chars()
+        .any(|c| c == '"' || c == '\\' || c.is_control())
+    {
         return format!("{side}/{name}");
     }
     let mut quoted = format!("\"{side}/");
@@ -453,8 +510,14 @@ fn build_patch(path: &str, hunk: &Hunk) -> String {
 /// side) it is the other way about, so that undoing the patch undoes just the chosen
 /// lines. A note follows its line: dropped with it, kept with it as context.
 fn line_hunk(hunk: &Hunk, chosen: &[usize], reverse: bool) -> Result<Hunk, String> {
-    let picked = |at: usize, line: &DiffLine| matches!(line.kind, '+' | '-') && chosen.contains(&at);
-    if !hunk.lines.iter().enumerate().any(|(at, line)| picked(at, line)) {
+    let picked =
+        |at: usize, line: &DiffLine| matches!(line.kind, '+' | '-') && chosen.contains(&at);
+    if !hunk
+        .lines
+        .iter()
+        .enumerate()
+        .any(|(at, line)| picked(at, line))
+    {
         return Err("No changed lines in the region".to_owned());
     }
     let (mut lines, mut dropped, mut old, mut new) = (Vec::new(), false, 0, 0);
@@ -478,19 +541,34 @@ fn line_hunk(hunk: &Hunk, chosen: &[usize], reverse: bool) -> Result<Hunk, Strin
         };
         if kind != '\\' {
             if ends {
-                return Err("The last line has no break: choose the lines after it with it".to_owned());
+                return Err(
+                    "The last line has no break: choose the lines after it with it".to_owned(),
+                );
             }
             turned = line.kind != kind;
         }
         dropped = false;
         old += usize::from(kind != '+' && kind != '\\');
         new += usize::from(kind != '-' && kind != '\\');
-        lines.push(DiffLine { kind, text: line.text.clone() });
+        lines.push(DiffLine {
+            kind,
+            text: line.text.clone(),
+        });
     }
     // A side with no lines left starts at the line before, as Git writes it.
-    let start = |(from, count): (usize, usize), now: usize| if now == 0 && count > 0 { from.saturating_sub(1) } else { from };
+    let start = |(from, count): (usize, usize), now: usize| {
+        if now == 0 && count > 0 {
+            from.saturating_sub(1)
+        } else {
+            from
+        }
+    };
     let (old_at, new_at) = (start(hunk.old, old), start(hunk.new, new));
-    let rest = hunk.header.get(2..).and_then(|text| text.find("@@")).map_or("", |at| &hunk.header[at + 4..]);
+    let rest = hunk
+        .header
+        .get(2..)
+        .and_then(|text| text.find("@@"))
+        .map_or("", |at| &hunk.header[at + 4..]);
     Ok(Hunk {
         header: format!("@@ -{old_at},{old} +{new_at},{new} @@{rest}"),
         old: (old_at, old),
@@ -568,7 +646,9 @@ fn apply_hunk(
     };
     let files = git_diff(root, path, from_index)?;
     let [file] = files.as_slice() else {
-        return Err(format!("{path} has no changes of that kind now: read again"));
+        return Err(format!(
+            "{path} has no changes of that kind now: read again"
+        ));
     };
     if file.binary {
         return Err(format!("{path} is binary: act on the whole file"));
@@ -576,8 +656,14 @@ fn apply_hunk(
     if file.old.is_none() || file.new.is_none() {
         return Err(format!("{path} is new or deleted: act on the whole file"));
     }
-    let Some(hunk) = file.hunks.get(index).filter(|hunk| hunk_row(hunk) == expected) else {
-        return Err(format!("{path} changed since its diff was read: read again"));
+    let Some(hunk) = file
+        .hunks
+        .get(index)
+        .filter(|hunk| hunk_row(hunk) == expected)
+    else {
+        return Err(format!(
+            "{path} changed since its diff was read: read again"
+        ));
     };
     match lines {
         None => apply_patch(root, &build_patch(path, hunk), flags),
@@ -631,7 +717,14 @@ fn delete_untracked(root: &Path, paths: &[String]) -> Result<(), String> {
     for path in paths_inside(paths)? {
         let listed = repository::query(
             root,
-            &["ls-files", "--others", "--exclude-standard", "-z", "--", path],
+            &[
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                path,
+            ],
         )?;
         if listed.split(|&byte| byte == 0).next() != Some(path.as_bytes()) {
             return Err(format!("{path} is not an untracked file"));
@@ -651,7 +744,11 @@ fn parse_recent(bytes: &[u8]) -> Vec<Vec<String>> {
             let text = String::from_utf8_lossy(commit);
             let mut parts = text.trim_start_matches('\n').splitn(3, '\x1f');
             let (hash, subject, body) = (parts.next()?, parts.next()?, parts.next()?);
-            Some(vec![hash.to_owned(), subject.to_owned(), body.trim_end().to_owned()])
+            Some(vec![
+                hash.to_owned(),
+                subject.to_owned(),
+                body.trim_end().to_owned(),
+            ])
         })
         .collect()
 }
@@ -671,7 +768,13 @@ fn git_recent(root: &Path, count: usize) -> Vec<Vec<String>> {
 fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
     use std::os::unix::fs::PermissionsExt;
     let text = |said: Vec<u8>| String::from_utf8_lossy(&said).trim().to_owned();
-    let all = ["config", "--show-scope", "--path", "--get-all", "core.hooksPath"];
+    let all = [
+        "config",
+        "--show-scope",
+        "--path",
+        "--get-all",
+        "core.hooksPath",
+    ];
     // Git exits 1 when nothing is set.
     let configured = repository::query(root, &all).ok().and_then(|said| {
         text(said)
@@ -684,7 +787,10 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
     let directory = match configured {
         Some(path) => root.join(path),
         None => root
-            .join(text(repository::query(root, &["rev-parse", "--git-common-dir"])?))
+            .join(text(repository::query(
+                root,
+                &["rev-parse", "--git-common-dir"],
+            )?))
             .join("hooks"),
     };
     let mut found: Vec<String> = std::fs::read_dir(&directory)
@@ -693,9 +799,9 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
         .flatten()
         .filter(|entry| {
             let name = entry.file_name();
-            let executable = entry.metadata().is_ok_and(|meta| {
-                meta.is_file() && meta.permissions().mode() & 0o111 != 0
-            });
+            let executable = entry
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
             executable && !name.to_string_lossy().ends_with(".sample")
         })
         .filter_map(|entry| entry.path().to_str().map(str::to_owned))
@@ -713,13 +819,23 @@ fn write_message(root: &Path, name: &str, text: &str) -> Result<String, String> 
     let directory = repository::query(root, &["rev-parse", "--absolute-git-dir"])?;
     let path = Path::new(String::from_utf8_lossy(&directory).trim()).join(name);
     std::fs::write(&path, text).map_err(|error| format!("cannot write {name}: {error}"))?;
-    path.to_str().map(str::to_owned).ok_or_else(|| "the path is not text".to_owned())
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "the path is not text".to_owned())
 }
 
 fn staged_diff(root: &Path) -> Result<String, String> {
     let said = repository::query(
         root,
-        &["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color"],
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+        ],
     )?;
     Ok(String::from_utf8_lossy(&said).into_owned())
 }
@@ -772,7 +888,9 @@ fn side_text(root: &Path, side: &Side, path: &str) -> Result<Vec<u8>, String> {
     match side {
         Side::Worktree => {
             let full = root.join(inside(path)?);
-            let size = std::fs::metadata(&full).map_err(|error| error.to_string())?.len();
+            let size = std::fs::metadata(&full)
+                .map_err(|error| error.to_string())?
+                .len();
             if usize::try_from(size).is_ok_and(|size| size > COMPARED_BYTES) {
                 return Err("Git printed too much".to_owned());
             }
@@ -791,7 +909,13 @@ fn changed_files(
     paths: &[String],
 ) -> Result<Vec<(char, String, String)>, String> {
     let mut arguments: Vec<&str> = vec![
-        "-c", "core.quotePath=false", "diff", "--name-status", "-z", "-M", "--no-ext-diff",
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--name-status",
+        "-z",
+        "-M",
+        "--no-ext-diff",
         "--no-color",
     ];
     match (old, new) {
@@ -804,12 +928,18 @@ fn changed_files(
     arguments.push("--");
     arguments.extend(paths.iter().map(String::as_str));
     let said = repository::query(root, &arguments)?;
-    let mut fields = said.split(|&byte| byte == 0).map(|field| String::from_utf8_lossy(field).into_owned());
+    let mut fields = said
+        .split(|&byte| byte == 0)
+        .map(|field| String::from_utf8_lossy(field).into_owned());
     let mut found = Vec::new();
     while let Some(status) = fields.next().filter(|status| !status.is_empty()) {
         let letter = status.chars().next().unwrap_or('M');
         let first = fields.next().unwrap_or_default();
-        let second = if matches!(letter, 'R' | 'C') { fields.next().unwrap_or_default() } else { first.clone() };
+        let second = if matches!(letter, 'R' | 'C') {
+            fields.next().unwrap_or_default()
+        } else {
+            first.clone()
+        };
         found.push((letter, first, second));
     }
     Ok(found)
@@ -822,7 +952,14 @@ struct Budget {
 }
 
 fn row(status: char, from: &str, to: &str, kind: &str, old: String, new: String) -> [String; 6] {
-    [status.to_string(), from.to_owned(), to.to_owned(), kind.to_owned(), old, new]
+    [
+        status.to_string(),
+        from.to_owned(),
+        to.to_owned(),
+        kind.to_owned(),
+        old,
+        new,
+    ]
 }
 
 /// A row of six strings for each file that differs: its status letter, old path, new
@@ -841,8 +978,16 @@ fn file_rows(
             row(status, &from, &to, "left-out", String::new(), String::new())
         } else {
             budget.files -= 1;
-            let before = if status == 'A' { Ok(Vec::new()) } else { side_text(root, old, &from) };
-            let after = if status == 'D' { Ok(Vec::new()) } else { side_text(root, new, &to) };
+            let before = if status == 'A' {
+                Ok(Vec::new())
+            } else {
+                side_text(root, old, &from)
+            };
+            let after = if status == 'D' {
+                Ok(Vec::new())
+            } else {
+                side_text(root, new, &to)
+            };
             let note = |text: &str| row(status, &from, &to, "note", text.to_owned(), String::new());
             match (before, after) {
                 (Err(error), _) | (_, Err(error)) if error.contains("too much") => {
@@ -852,7 +997,9 @@ fn file_rows(
                 (Ok(before), Ok(after)) => {
                     budget.bytes = budget.bytes.saturating_sub(before.len() + after.len());
                     match (String::from_utf8(before), String::from_utf8(after)) {
-                        (Ok(before), Ok(after)) if !before.contains('\0') && !after.contains('\0') => {
+                        (Ok(before), Ok(after))
+                            if !before.contains('\0') && !after.contains('\0') =>
+                        {
                             row(status, &from, &to, "text", before, after)
                         }
                         _ => note("Binary file differs"),
@@ -870,8 +1017,12 @@ fn commit_rows(root: &Path, hash: &str) -> Result<Vec<String>, String> {
     let said = repository::query(
         root,
         &[
-            "show", "-s", "--no-color", "--date=iso",
-            "--format=commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%w(0,4,4)%B", hash,
+            "show",
+            "-s",
+            "--no-color",
+            "--date=iso",
+            "--format=commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%w(0,4,4)%B",
+            hash,
         ],
     )?;
     Ok(row(' ', "", "", "commit", text_of(said), String::new()).into())
@@ -880,22 +1031,49 @@ fn commit_rows(root: &Path, hash: &str) -> Result<Vec<String>, String> {
 /// The rows of a view of changes: "unstaged", "staged", "worktree" (against HEAD),
 /// "commit" and "range" (named by `spec`), and "history", the last commits that
 /// changed the file `spec`. Only the paths given, if any.
-fn git_diff_rows(root: &Path, kind: &str, spec: &str, paths: &[String]) -> Result<Vec<String>, String> {
-    let mut budget = Budget { files: SHOWN_FILES, bytes: SHOWN_BYTES };
-    let mut rows = Vec::new();
-    let of_commit = |hash: &str, paths: &[String], budget: &mut Budget| -> Result<Vec<String>, String> {
-        let before = resolve(root, &format!("{hash}^1")).or_else(|_| empty_tree(root))?;
-        let mut rows = commit_rows(root, hash)?;
-        rows.extend(file_rows(root, &Side::Rev(before), &Side::Rev(hash.to_owned()), paths, budget)?);
-        Ok(rows)
+fn git_diff_rows(
+    root: &Path,
+    kind: &str,
+    spec: &str,
+    paths: &[String],
+) -> Result<Vec<String>, String> {
+    let mut budget = Budget {
+        files: SHOWN_FILES,
+        bytes: SHOWN_BYTES,
     };
+    let mut rows = Vec::new();
+    let of_commit =
+        |hash: &str, paths: &[String], budget: &mut Budget| -> Result<Vec<String>, String> {
+            let before = resolve(root, &format!("{hash}^1")).or_else(|_| empty_tree(root))?;
+            let mut rows = commit_rows(root, hash)?;
+            rows.extend(file_rows(
+                root,
+                &Side::Rev(before),
+                &Side::Rev(hash.to_owned()),
+                paths,
+                budget,
+            )?);
+            Ok(rows)
+        };
     match kind {
         "unstaged" => rows = file_rows(root, &Side::Index, &Side::Worktree, paths, &mut budget)?,
         "staged" => {
-            rows = file_rows(root, &Side::Rev(head_or_empty(root)?), &Side::Index, paths, &mut budget)?;
+            rows = file_rows(
+                root,
+                &Side::Rev(head_or_empty(root)?),
+                &Side::Index,
+                paths,
+                &mut budget,
+            )?;
         }
         "worktree" => {
-            rows = file_rows(root, &Side::Rev(head_or_empty(root)?), &Side::Worktree, paths, &mut budget)?;
+            rows = file_rows(
+                root,
+                &Side::Rev(head_or_empty(root)?),
+                &Side::Worktree,
+                paths,
+                &mut budget,
+            )?;
         }
         "commit" => rows = of_commit(&resolve(root, spec)?, paths, &mut budget)?,
         "range" => {
@@ -917,10 +1095,8 @@ fn git_diff_rows(root: &Path, kind: &str, spec: &str, paths: &[String]) -> Resul
         "history" => {
             // shortcut: the plain log of the path, not `--follow`, whose renames would need
             // each commit's own name for the file; add it if history across renames is wanted.
-            let hashes = repository::query(
-                root,
-                &["log", "-20", "--format=%H", "--", inside(spec)?],
-            )?;
+            let hashes =
+                repository::query(root, &["log", "-20", "--format=%H", "--", inside(spec)?])?;
             for hash in text_of(hashes).lines() {
                 if !rows.is_empty() {
                     rows.extend(row(' ', "", "", "gap", String::new(), String::new()));
@@ -960,13 +1136,22 @@ fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
 /// writes it, one after another, a note under the heading of one that cannot be shown,
 /// and one line for each file left out, which a line at the top counts.
 pub(crate) fn render_rows(rows: &[String]) -> Rendered {
-    let mut out = Rendered { text: String::new(), faces: Vec::new() };
+    let mut out = Rendered {
+        text: String::new(),
+        faces: Vec::new(),
+    };
     let add = |out: &mut Rendered, text: &str, faces: &[&'static str]| {
         let range = out.text.len()..out.text.len() + text.len();
-        out.faces.extend(faces.iter().map(|&face| (range.clone(), face)));
+        out.faces
+            .extend(faces.iter().map(|&face| (range.clone(), face)));
         out.text.push_str(text);
     };
-    let left = rows.as_chunks::<6>().0.iter().filter(|row| row[3] == "left-out").count();
+    let left = rows
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .filter(|row| row[3] == "left-out")
+        .count();
     if left > 0 {
         let said = format!(
             "{left} more file{} left out, shown as headings only: past {SHOWN_FILES} files or {} MB of text\n\n",
@@ -987,9 +1172,15 @@ pub(crate) fn render_rows(rows: &[String]) -> Rendered {
         };
         match row[3].as_str() {
             "text" => {
-                let shown = diff::between(&label, &row[4], &row[5], diff::CONTEXT, grammar_of(&row[2]));
+                let shown =
+                    diff::between(&label, &row[4], &row[5], diff::CONTEXT, grammar_of(&row[2]));
                 let at = out.text.len();
-                out.faces.extend(shown.faces.into_iter().map(|(r, face)| (r.start + at..r.end + at, face)));
+                out.faces.extend(
+                    shown
+                        .faces
+                        .into_iter()
+                        .map(|(r, face)| (r.start + at..r.end + at, face)),
+                );
                 out.text.push_str(&shown.text);
             }
             "note" => {
@@ -1039,21 +1230,29 @@ pub(crate) fn register(engine: &mut Engine) {
     });
     // A row for each hunk: its `@@` line, the old start and count, the new start and
     // count, and then its lines, each led by its sign.
-    engine.register_fn("vc-git-file-hunks", |root: String, path: String, staged: bool| {
-        let hunks = git_hunks(full(&root)?, &path, staged)?;
-        Ok::<_, String>(
-            hunks
-                .into_iter()
-                .map(|hunk| hunk_row(&hunk))
-                .collect::<Vec<_>>(),
-        )
-    });
+    engine.register_fn(
+        "vc-git-file-hunks",
+        |root: String, path: String, staged: bool| {
+            let hunks = git_hunks(full(&root)?, &path, staged)?;
+            Ok::<_, String>(
+                hunks
+                    .into_iter()
+                    .map(|hunk| hunk_row(&hunk))
+                    .collect::<Vec<_>>(),
+            )
+        },
+    );
     // The functions below change the repository. A hunk is named by its place in the
     // file's diff and the hunk as it was read (a row of vc-git-file-hunks); each path is
     // as the repository names it.
     engine.register_fn(
         "vc-git-apply-hunk",
-        |root: String, path: String, staged: bool, index: usize, action: String, expected: Vec<String>| {
+        |root: String,
+         path: String,
+         staged: bool,
+         index: usize,
+         action: String,
+         expected: Vec<String>| {
             apply_hunk(full(&root)?, &path, staged, index, &action, &expected, None)
         },
     );
@@ -1061,8 +1260,22 @@ pub(crate) fn register(engine: &mut Engine) {
     // lines (0 is the first line after the five numbers of its row).
     engine.register_fn(
         "vc-git-apply-lines",
-        |root: String, path: String, staged: bool, index: usize, action: String, expected: Vec<String>, lines: Vec<usize>| {
-            apply_hunk(full(&root)?, &path, staged, index, &action, &expected, Some(&lines))
+        |root: String,
+         path: String,
+         staged: bool,
+         index: usize,
+         action: String,
+         expected: Vec<String>,
+         lines: Vec<usize>| {
+            apply_hunk(
+                full(&root)?,
+                &path,
+                staged,
+                index,
+                &action,
+                &expected,
+                Some(&lines),
+            )
         },
     );
     // A row for each of the latest commits: hash, subject, whole message.
@@ -1072,7 +1285,9 @@ pub(crate) fn register(engine: &mut Engine) {
     // Rows of side, path, added and removed lines: see `git_numstat`.
     engine.register_fn("vc-git-numstat", |root: String| git_numstat(full(&root)?));
     // Text and faces of a hunk's lines (rows of vc-git-file-hunks, from the sixth): see `hunk_draw`.
-    engine.register_fn("vc-hunk-draw", |path: String, lines: Vec<String>| hunk_draw(&path, &lines));
+    engine.register_fn("vc-hunk-draw", |path: String, lines: Vec<String>| {
+        hunk_draw(&path, &lines)
+    });
     engine.register_fn("vc-git-hooks", |root: String| git_hooks(full(&root)?));
     engine.register_fn("vc-git-hook-text", |root: String, path: String| {
         if !git_hooks(full(&root)?)?.contains(&path) {
@@ -1082,28 +1297,38 @@ pub(crate) fn register(engine: &mut Engine) {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .map_err(|error| format!("cannot read {path}: {error}"))
     });
-    engine.register_fn("vc-git-write-message", |root: String, name: String, text: String| {
-        write_message(full(&root)?, &name, &text)
-    });
+    engine.register_fn(
+        "vc-git-write-message",
+        |root: String, name: String, text: String| write_message(full(&root)?, &name, &text),
+    );
     // The rows of a view of changes (see `git_diff_rows`), six strings for each, flat.
     // It asks Git for many things: call it in a task.
-    engine.register_fn("vc-git-diff", |root: String, kind: String, spec: String, paths: Vec<String>| {
-        git_diff_rows(full(&root)?, &kind, &spec, &paths)
+    engine.register_fn(
+        "vc-git-diff",
+        |root: String, kind: String, spec: String, paths: Vec<String>| {
+            git_diff_rows(full(&root)?, &kind, &spec, &paths)
+        },
+    );
+    engine.register_fn("vc-git-staged-diff", |root: String| {
+        staged_diff(full(&root)?)
     });
-    engine.register_fn("vc-git-staged-diff", |root: String| staged_diff(full(&root)?));
     engine.register_fn("vc-git-stage-files", |root: String, paths: Vec<String>| {
         stage_files(full(&root)?, &paths)
     });
-    engine.register_fn("vc-git-unstage-files", |root: String, paths: Vec<String>| {
-        unstage_files(full(&root)?, &paths)
-    });
+    engine.register_fn(
+        "vc-git-unstage-files",
+        |root: String, paths: Vec<String>| unstage_files(full(&root)?, &paths),
+    );
     engine.register_fn(
         "vc-git-discard-files",
-        |root: String, paths: Vec<String>, staged: bool| discard_files(full(&root)?, &paths, staged),
+        |root: String, paths: Vec<String>, staged: bool| {
+            discard_files(full(&root)?, &paths, staged)
+        },
     );
-    engine.register_fn("vc-git-delete-untracked", |root: String, paths: Vec<String>| {
-        delete_untracked(full(&root)?, &paths)
-    });
+    engine.register_fn(
+        "vc-git-delete-untracked",
+        |root: String, paths: Vec<String>| delete_untracked(full(&root)?, &paths),
+    );
 }
 
 #[cfg(test)]
@@ -1141,7 +1366,15 @@ mod tests {
         let shown: Vec<_> = status
             .entries
             .iter()
-            .map(|e| (e.kind, e.index, e.worktree, e.path.as_str(), e.from.as_deref()))
+            .map(|e| {
+                (
+                    e.kind,
+                    e.index,
+                    e.worktree,
+                    e.path.as_str(),
+                    e.from.as_deref(),
+                )
+            })
             .collect();
         assert_eq!(
             shown,
@@ -1201,9 +1434,15 @@ mod tests {
                     diff --git sp\\ ace sp\\ ace\n--- my file\t\n+++ my file\t\n";
         let files = parse_diff(text);
         assert_eq!(files.len(), 6);
-        assert_eq!((files[0].old.clone(), files[0].new.as_deref()), (None, Some("n")));
+        assert_eq!(
+            (files[0].old.clone(), files[0].new.as_deref()),
+            (None, Some("n"))
+        );
         assert_eq!(files[0].hunks[0].lines.len(), 2);
-        assert_eq!((files[1].old.as_deref(), files[1].new.clone()), (Some("d"), None));
+        assert_eq!(
+            (files[1].old.as_deref(), files[1].new.clone()),
+            (Some("d"), None)
+        );
         assert_eq!(files[2].old.as_deref(), Some("old"));
         assert_eq!(files[2].new.as_deref(), Some("new"));
         assert_eq!(files[3].new.as_deref(), Some("q\"uote"));
@@ -1249,29 +1488,54 @@ mod tests {
         Ok(patch.split_once("+++ b/f\n").unwrap().1.to_owned())
     }
 
-    const MIX: &str = "diff --git f f\n--- f\n+++ f\n@@ -1,4 +1,5 @@ fn x\n a\n-b\n+B\n+C\n c\n d\n";
+    const MIX: &str =
+        "diff --git f f\n--- f\n+++ f\n@@ -1,4 +1,5 @@ fn x\n a\n-b\n+B\n+C\n c\n d\n";
 
     #[test]
     fn a_line_patch_keeps_the_chosen_lines_forward() {
         // Lines: 0 a, 1 -b, 2 +B, 3 +C, 4 c, 5 d.
-        assert_eq!(cut(MIX, &[2], false).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n b\n+B\n c\n d\n");
-        assert_eq!(cut(MIX, &[1], false).unwrap(), "@@ -1,4 +1,3 @@ fn x\n a\n-b\n c\n d\n");
-        assert_eq!(cut(MIX, &[1, 3], false).unwrap(), "@@ -1,4 +1,4 @@ fn x\n a\n-b\n+C\n c\n d\n");
-        assert_eq!(cut(MIX, &[3], false).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n b\n+C\n c\n d\n");
+        assert_eq!(
+            cut(MIX, &[2], false).unwrap(),
+            "@@ -1,4 +1,5 @@ fn x\n a\n b\n+B\n c\n d\n"
+        );
+        assert_eq!(
+            cut(MIX, &[1], false).unwrap(),
+            "@@ -1,4 +1,3 @@ fn x\n a\n-b\n c\n d\n"
+        );
+        assert_eq!(
+            cut(MIX, &[1, 3], false).unwrap(),
+            "@@ -1,4 +1,4 @@ fn x\n a\n-b\n+C\n c\n d\n"
+        );
+        assert_eq!(
+            cut(MIX, &[3], false).unwrap(),
+            "@@ -1,4 +1,5 @@ fn x\n a\n b\n+C\n c\n d\n"
+        );
     }
 
     #[test]
     fn a_line_patch_keeps_the_chosen_lines_in_reverse() {
         // Reversed, an unchosen + stays as context and an unchosen - goes.
-        assert_eq!(cut(MIX, &[3], true).unwrap(), "@@ -1,4 +1,5 @@ fn x\n a\n B\n+C\n c\n d\n");
-        assert_eq!(cut(MIX, &[1], true).unwrap(), "@@ -1,6 +1,5 @@ fn x\n a\n-b\n B\n C\n c\n d\n");
+        assert_eq!(
+            cut(MIX, &[3], true).unwrap(),
+            "@@ -1,4 +1,5 @@ fn x\n a\n B\n+C\n c\n d\n"
+        );
+        assert_eq!(
+            cut(MIX, &[1], true).unwrap(),
+            "@@ -1,6 +1,5 @@ fn x\n a\n-b\n B\n C\n c\n d\n"
+        );
     }
 
     #[test]
     fn a_line_patch_refuses_no_changed_line_and_keeps_crlf() {
-        assert_eq!(cut(MIX, &[0, 4, 9], false).unwrap_err(), "No changed lines in the region");
+        assert_eq!(
+            cut(MIX, &[0, 4, 9], false).unwrap_err(),
+            "No changed lines in the region"
+        );
         let crlf = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+B\r\n";
-        assert_eq!(cut(crlf, &[2], false).unwrap(), "@@ -1,2 +1,3 @@\n a\r\n b\r\n+B\r\n");
+        assert_eq!(
+            cut(crlf, &[2], false).unwrap(),
+            "@@ -1,2 +1,3 @@\n a\r\n b\r\n+B\r\n"
+        );
     }
 
     #[test]
@@ -1279,9 +1543,15 @@ mod tests {
         let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n";
         // Only the + chosen: the - would be context that ends the file and has a line after it.
         assert!(cut(text, &[3], false).unwrap_err().contains("has no break"));
-        assert_eq!(cut(text, &[1, 3], false).unwrap(), cut(text, &[1, 2, 3, 4], false).unwrap());
+        assert_eq!(
+            cut(text, &[1, 3], false).unwrap(),
+            cut(text, &[1, 2, 3, 4], false).unwrap()
+        );
         // Only the - chosen: the dropped + takes its note with it.
-        assert_eq!(cut(text, &[1], false).unwrap(), "@@ -1,2 +1,1 @@\n a\n-b\n\\ No newline at end of file\n");
+        assert_eq!(
+            cut(text, &[1], false).unwrap(),
+            "@@ -1,2 +1,1 @@\n a\n-b\n\\ No newline at end of file\n"
+        );
     }
 
     #[test]
@@ -1306,10 +1576,17 @@ mod tests {
         ]
         .concat();
         let drawn = render_rows(&rows);
-        assert!(drawn.text.starts_with("1 more file left out"), "{}", drawn.text);
+        assert!(
+            drawn.text.starts_with("1 more file left out"),
+            "{}",
+            drawn.text
+        );
         let after = drawn.text.split("commit abc\n\n").nth(1).unwrap();
         assert!(after.starts_with("▾ a.rs  ▎1  ┆1\n▾ line 1\n"), "{after}");
-        assert!(after.ends_with("▾ x → y\n  Binary file differs\n▸ n  (added)\n"), "{after}");
+        assert!(
+            after.ends_with("▾ x → y\n  Binary file differs\n▸ n  (added)\n"),
+            "{after}"
+        );
         // diff.rs's word face is on the one word that differs, past the commit header.
         let words: Vec<&str> = drawn
             .faces
@@ -1323,10 +1600,15 @@ mod tests {
 
     #[test]
     fn a_hunk_is_drawn_a_line_for_a_line_with_its_faces() {
-        let lines: Vec<String> = ["-let a = 1;", "+let a = 2;", " done", "\\ No newline at end of file"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let lines: Vec<String> = [
+            "-let a = 1;",
+            "+let a = 2;",
+            " done",
+            "\\ No newline at end of file",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
         let drawn = hunk_draw("x.rs", &lines);
         assert_eq!(drawn.len(), 8);
         assert_eq!(drawn[0], "  − let a = 1;");
@@ -1334,9 +1616,18 @@ mod tests {
         assert_eq!(drawn[4], "    done");
         assert_eq!(drawn[6], "  \\ No newline at end of file");
         // The word that differs has its face, over the line's.
-        assert!(drawn[3].contains("diff-added-word") && drawn[3].contains("diff-added"), "{}", drawn[3]);
+        assert!(
+            drawn[3].contains("diff-added-word") && drawn[3].contains("diff-added"),
+            "{}",
+            drawn[3]
+        );
         // Specs of lines become faces over the text, from each line's start.
-        let text = drawn.iter().step_by(2).cloned().collect::<Vec<_>>().join("\n");
+        let text = drawn
+            .iter()
+            .step_by(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
         let faces = faces_of_specs(&text, &["1".to_owned(), "0 3 diff-added".to_owned()]).unwrap();
         let start = drawn[0].len() + 1;
         assert_eq!(faces, [(start..start + 3, "diff-added")]);

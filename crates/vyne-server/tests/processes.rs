@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use common::{Directory, LIMIT, TestClient};
 use rustix::process::{Pid, test_kill_process};
 use vyne_protocol::Request;
-use vyne_server::{Options, Server};
+use vyne_server::Options;
 
 #[test]
 fn a_flood_of_output_leaves_the_editor_answering_and_dies_with_its_children() {
@@ -28,7 +28,7 @@ fn a_flood_of_output_leaves_the_editor_answering_and_dies_with_its_children() {
            (lambda (cx) (run-compilation! cx \"sh flood.sh\" \"{directory}\")))
          (bind-key \"C-c z f\" \"flood\")"
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some(scheme),
         ..Options::default()
     })
@@ -124,7 +124,7 @@ fn errors_are_found_in_the_directories_make_went_into() {
            (lambda (cx) (run-compilation! cx \"sh make.sh\" \"{directory}\")))
          (bind-key \"C-c z b\" \"build\")"
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some(scheme),
         ..Options::default()
     })
@@ -156,7 +156,7 @@ fn a_second_compilation_runs_beside_the_first_and_one_can_be_typed_to() {
            (lambda (cx) (run-compilation! cx \"echo second\" \"{directory}\")))
          (bind-key \"C-c z s\" \"second\")"
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some(scheme),
         ..Options::default()
     })
@@ -205,7 +205,7 @@ fn a_script_hears_of_output_as_it_comes_and_can_signal_the_process() {
           (lambda (cx) (signal-process! cx "*stream*" "INT")))
         (bind-key "C-c z s" "stream")
         (bind-key "C-c z i" "interrupt")"#;
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some(scheme.to_owned()),
         ..Options::default()
     })

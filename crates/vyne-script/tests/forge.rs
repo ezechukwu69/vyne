@@ -60,37 +60,84 @@ fn files(page: u64) -> Value {
                         "patch": "@@ -0,0 +1 @@\n+x"}),
         })
         .collect();
-    Value::Array(all.into_iter().skip(100 * (page as usize - 1)).take(100).collect())
+    Value::Array(
+        all.into_iter()
+            .skip(100 * (page as usize - 1))
+            .take(100)
+            .collect(),
+    )
 }
 
-fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16, Vec<(String, String)>, String) {
+fn answer(
+    method: &str,
+    path: &str,
+    mode: Mode,
+    sent: &str,
+    body: &str,
+) -> (u16, Vec<(String, String)>, String) {
     let none = Vec::new();
     match mode {
         Mode::Forge => return forgejo(method, path),
-        Mode::ForgeUnauthorized => return (401, none, json!({"message": "token is required"}).to_string()),
+        Mode::ForgeUnauthorized => {
+            return (
+                401,
+                none,
+                json!({"message": "token is required"}).to_string(),
+            );
+        }
         Mode::ForgeRefusing if method == "POST" && path.ends_with("/reviews") => {
             let said = json!({"message": "Unprocessable \u{1b}[31mEntity", "errors": ["line is not in the diff"]});
             return (422, none, said.to_string());
         }
         Mode::ForgeRefusing => return forgejo(method, path),
         Mode::Lab => return gitlab(method, path),
-        Mode::LabUnauthorized => return (401, none, json!({"message": "401 Unauthorized"}).to_string()),
-        Mode::LabLimited => {
-            return (429, vec![("retry-after".to_owned(), "90".to_owned())], json!({"message": "Retry later"}).to_string());
+        Mode::LabUnauthorized => {
+            return (
+                401,
+                none,
+                json!({"message": "401 Unauthorized"}).to_string(),
+            );
         }
-        Mode::LabEcho => return (500, none, json!({"message": format!("bad request {sent}")}).to_string()),
+        Mode::LabLimited => {
+            return (
+                429,
+                vec![("retry-after".to_owned(), "90".to_owned())],
+                json!({"message": "Retry later"}).to_string(),
+            );
+        }
+        Mode::LabEcho => {
+            return (
+                500,
+                none,
+                json!({"message": format!("bad request {sent}")}).to_string(),
+            );
+        }
         Mode::Limited => {
-            let headers = vec![("x-ratelimit-remaining".to_owned(), "0".to_owned()), ("retry-after".to_owned(), "90".to_owned())];
+            let headers = vec![
+                ("x-ratelimit-remaining".to_owned(), "0".to_owned()),
+                ("retry-after".to_owned(), "90".to_owned()),
+            ];
             return (403, headers, json!({"message": "rate limit"}).to_string());
         }
-        Mode::Echo => return (500, none, json!({"message": format!("bad request {sent}")}).to_string()),
+        Mode::Echo => {
+            return (
+                500,
+                none,
+                json!({"message": format!("bad request {sent}")}).to_string(),
+            );
+        }
         Mode::Refusing if method == "POST" && path.ends_with("/reviews") => {
             let said = json!({"message": "Unprocessable \u{1b}[31mEntity", "errors": ["Pull request review thread line must be part of the diff", {"message": "second reason"}]});
             return (422, none, said.to_string());
         }
         _ => {}
     }
-    let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
+    let page = path
+        .split("&page=")
+        .nth(1)
+        .and_then(|n| n.split('&').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
     let body = match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/user") => json!({"login": "me"}),
         ("GET", "/repos/acme/widgets/pulls") => json!([{"number": 7}]),
@@ -112,12 +159,21 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16,
         ("GET", "/repos/acme/widgets/pulls/7/files") => files(page),
         ("POST", "/repos/acme/widgets/pulls/7/reviews") => json!({"id": 1}),
         ("POST", "/repos/acme/widgets/pulls/7/comments/101/replies") => json!({"id": 2}),
-        ("POST", "/graphql") if body.contains("viewerViewedState") => json!({"data": {"repository": {"pullRequest": {"files": {
+        ("POST", "/graphql") if body.contains("viewerViewedState") => {
+            json!({"data": {"repository": {"pullRequest": {"files": {
             "pageInfo": {"hasNextPage": false, "endCursor": null},
-            "nodes": [{"path": "src/lib.rs", "viewerViewedState": "VIEWED"}, {"path": "img.png", "viewerViewedState": "UNVIEWED"}]}}}}}),
+            "nodes": [{"path": "src/lib.rs", "viewerViewedState": "VIEWED"}, {"path": "img.png", "viewerViewedState": "UNVIEWED"}]}}}}})
+        }
         ("POST", "/graphql") if body.contains("mutation") => json!({"data": {"ok": {}}}),
         ("POST", "/graphql") if mode == Mode::Suggest => {
-            let thread = |id: &str, resolved: bool, outdated: bool, line: Option<u64>, start: Option<u64>, side: &str, author: &str, text: &str| {
+            let thread = |id: &str,
+                          resolved: bool,
+                          outdated: bool,
+                          line: Option<u64>,
+                          start: Option<u64>,
+                          side: &str,
+                          author: &str,
+                          text: &str| {
                 json!({"id": id, "isResolved": resolved, "isOutdated": outdated, "path": "src/lib.rs", "line": line,
                        "startLine": start, "diffSide": side, "comments": {"nodes": [
                          {"databaseId": 1, "body": text, "createdAt": "2026-12-01T10:00:00Z", "author": {"login": author}}]}})
@@ -166,7 +222,12 @@ fn gitlab_diffs(page: u64) -> Value {
                         "renamed_file": false, "deleted_file": false, "diff": "@@ -0,0 +1 @@\n+x\n"}),
         })
         .collect();
-    Value::Array(all.into_iter().skip(100 * (page as usize - 1)).take(100).collect())
+    Value::Array(
+        all.into_iter()
+            .skip(100 * (page as usize - 1))
+            .take(100)
+            .collect(),
+    )
 }
 
 fn position(new: Option<u64>, old: Option<u64>, head: &str, range: Option<(u64, u64)>) -> Value {
@@ -183,9 +244,26 @@ fn gitlab(method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
     if path == "/user" {
         return (200, Vec::new(), json!({"username": "me"}).to_string());
     }
-    let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
-    let route = path.split('?').next().unwrap_or("").strip_prefix(LAB).unwrap_or("").to_owned();
-    let note = |id: u64, who: &str, body: &str, at: &str, position: Value, resolvable: bool, resolved: bool| {
+    let page = path
+        .split("&page=")
+        .nth(1)
+        .and_then(|n| n.split('&').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
+    let route = path
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .strip_prefix(LAB)
+        .unwrap_or("")
+        .to_owned();
+    let note = |id: u64,
+                who: &str,
+                body: &str,
+                at: &str,
+                position: Value,
+                resolvable: bool,
+                resolved: bool| {
         json!({"id": id, "author": {"username": who}, "body": body, "created_at": at, "system": false,
                "position": position, "resolvable": resolvable, "resolved": resolved})
     };
@@ -228,8 +306,16 @@ fn gitlab(method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
         ("POST", "/merge_requests/7/notes") => json!({"id": 9}),
         ("POST", "/merge_requests/7/approve") => json!({}),
         // Not approved by you.
-        ("POST", "/merge_requests/7/unapprove") => return (404, Vec::new(), json!({"message": "404 Not Found"}).to_string()),
-        ("POST", r) if r.starts_with("/merge_requests/7/discussions/") && r.ends_with("/notes") => json!({"id": 11}),
+        ("POST", "/merge_requests/7/unapprove") => {
+            return (
+                404,
+                Vec::new(),
+                json!({"message": "404 Not Found"}).to_string(),
+            );
+        }
+        ("POST", r) if r.starts_with("/merge_requests/7/discussions/") && r.ends_with("/notes") => {
+            json!({"id": 11})
+        }
         ("PUT", r) if r.starts_with("/merge_requests/7/discussions/") => json!({}),
         _ => return (404, Vec::new(), "{}".to_owned()),
     };
@@ -248,12 +334,19 @@ fn forgejo_files(page: u64) -> Value {
             _ => json!({"filename": format!("f{i}.txt"), "status": "added", "additions": 1, "deletions": 0}),
         })
         .collect();
-    Value::Array(all.into_iter().skip(50 * (page as usize - 1)).take(50).collect())
+    Value::Array(
+        all.into_iter()
+            .skip(50 * (page as usize - 1))
+            .take(50)
+            .collect(),
+    )
 }
 
 /// The `.diff` of the pull request, as git writes it.
 fn forgejo_diff() -> String {
-    let mut diff = format!("diff --git a/src/lib.rs b/src/lib.rs\nindex 1..2 100644\n--- a/src/lib.rs\n+++ b/src/lib.rs\n{PATCH}\n");
+    let mut diff = format!(
+        "diff --git a/src/lib.rs b/src/lib.rs\nindex 1..2 100644\n--- a/src/lib.rs\n+++ b/src/lib.rs\n{PATCH}\n"
+    );
     diff.push_str("diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/img.png differ\n");
     diff.push_str("diff --git a/old.rs b/new.rs\nsimilarity index 50%\nrename from old.rs\nrename to new.rs\n--- a/old.rs\n+++ b/new.rs\n@@ -1 +1 @@\n-a\n+b\n");
     for i in 3..103 {
@@ -263,9 +356,27 @@ fn forgejo_diff() -> String {
 }
 
 fn forgejo(method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
-    let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
-    let route = path.split('?').next().unwrap_or("").strip_prefix(FORGE).unwrap_or(path).to_owned();
-    let comment = |id: u64, who: &str, body: &str, at: &str, new: u64, old: u64, commit: &str, resolver: Value| {
+    let page = path
+        .split("&page=")
+        .nth(1)
+        .and_then(|n| n.split('&').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
+    let route = path
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .strip_prefix(FORGE)
+        .unwrap_or(path)
+        .to_owned();
+    let comment = |id: u64,
+                   who: &str,
+                   body: &str,
+                   at: &str,
+                   new: u64,
+                   old: u64,
+                   commit: &str,
+                   resolver: Value| {
         json!({"id": id, "user": {"login": who}, "body": body, "created_at": at, "path": "src/lib.rs",
                "position": new, "original_position": old, "commit_id": commit, "resolver": resolver})
     };
@@ -299,11 +410,47 @@ fn forgejo(method: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
             {"id": 14, "user": {"login": "me"}, "state": "PENDING", "commit_id": "c3cccccccc", "comments_count": 0, "body": ""}]),
         ("GET", "/pulls/7/reviews") => json!([]),
         ("GET", "/pulls/7/reviews/11/comments") => json!([
-            comment(101, "bob", "Please \u{1b}[1mnote\u{1b}[0m this\nsecond line", "2026-12-01T10:00:00Z", 2, 0, "c3cccccccc", Value::Null),
-            comment(103, "carol", "ok", "2026-12-02T10:00:00Z", 2, 0, "c3cccccccc", Value::Null),
-            comment(104, "dave", "done", "2026-12-01T11:00:00Z", 0, 2, "c3cccccccc", json!({"login": "bob"}))]),
-        ("GET", "/pulls/7/reviews/13/comments") => json!([
-            comment(105, "erin", "old remark", "2026-11-01T10:00:00Z", 0, 0, "c1aaaaaaaa", Value::Null)]),
+            comment(
+                101,
+                "bob",
+                "Please \u{1b}[1mnote\u{1b}[0m this\nsecond line",
+                "2026-12-01T10:00:00Z",
+                2,
+                0,
+                "c3cccccccc",
+                Value::Null
+            ),
+            comment(
+                103,
+                "carol",
+                "ok",
+                "2026-12-02T10:00:00Z",
+                2,
+                0,
+                "c3cccccccc",
+                Value::Null
+            ),
+            comment(
+                104,
+                "dave",
+                "done",
+                "2026-12-01T11:00:00Z",
+                0,
+                2,
+                "c3cccccccc",
+                json!({"login": "bob"})
+            )
+        ]),
+        ("GET", "/pulls/7/reviews/13/comments") => json!([comment(
+            105,
+            "erin",
+            "old remark",
+            "2026-11-01T10:00:00Z",
+            0,
+            0,
+            "c1aaaaaaaa",
+            Value::Null
+        )]),
         ("GET", "/pulls/7/files") => {
             headers.push(("x-total-count".to_owned(), "103".to_owned()));
             forgejo_files(page)
@@ -345,7 +492,12 @@ fn serve_with_bodies(mode: Mode) -> Served {
     (url, asked, bodies)
 }
 
-fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies: &Mutex<Vec<Sent>>) {
+fn handle(
+    mut stream: TcpStream,
+    mode: Mode,
+    asked: &Mutex<Vec<String>>,
+    bodies: &Mutex<Vec<Sent>>,
+) {
     let mut said = Vec::new();
     let mut chunk = [0; 4096];
     let end = loop {
@@ -360,7 +512,11 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
     let head = String::from_utf8_lossy(&said[..end]).into_owned();
     let length = head
         .lines()
-        .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_owned))
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("content-length: ")
+                .map(str::to_owned)
+        })
         .and_then(|n| n.trim().parse::<usize>().ok())
         .unwrap_or(0);
     while said.len() < end + length {
@@ -370,8 +526,16 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
         }
     }
     let mut first = head.lines().next().unwrap_or("").split(' ');
-    let (method, mut path) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
-    let head_of = HEADS.lock().unwrap().iter().find(|(port, _)| Some(*port) == stream.local_addr().ok().map(|a| a.port())).map(|(_, sha)| sha.clone());
+    let (method, mut path) = (
+        first.next().unwrap_or("").to_owned(),
+        first.next().unwrap_or("").to_owned(),
+    );
+    let head_of = HEADS
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(port, _)| Some(*port) == stream.local_addr().ok().map(|a| a.port()))
+        .map(|(_, sha)| sha.clone());
     if let (Mode::Suggest, Some(sha)) = (mode, &head_of) {
         path = path.replace(sha.as_str(), "c3");
     }
@@ -380,10 +544,18 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
         .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
         .unwrap_or("")
         .to_owned();
-    let accept = head.lines().filter(|line| line.to_ascii_lowercase().starts_with("accept:")).count();
-    asked.lock().unwrap().push(format!("{method} {path} [{authorization}] accepts={accept}"));
+    let accept = head
+        .lines()
+        .filter(|line| line.to_ascii_lowercase().starts_with("accept:"))
+        .count();
+    asked.lock().unwrap().push(format!(
+        "{method} {path} [{authorization}] accepts={accept}"
+    ));
     let sent = String::from_utf8_lossy(&said[end..]).into_owned();
-    bodies.lock().unwrap().push((method.clone(), path.clone(), sent.clone()));
+    bodies
+        .lock()
+        .unwrap()
+        .push((method.clone(), path.clone(), sent.clone()));
     let (status, headers, mut body) = answer(&method, &path, mode, &authorization, &sent);
     if let (Mode::Suggest, Some(sha)) = (mode, &head_of) {
         body = body.replace("\"sha\":\"c3\"", &format!("\"sha\":\"{sha}\""));
@@ -392,14 +564,24 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies:
     for (name, value) in headers {
         reply.push_str(&format!("{name}: {value}\r\n"));
     }
-    reply.push_str(&format!("content-length: {}\r\nconnection: close\r\n\r\n", body.len()));
+    reply.push_str(&format!(
+        "content-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    ));
     let _ = stream.write_all(reply.as_bytes());
     let _ = stream.write_all(body.as_bytes());
 }
 
 fn git(directory: &Directory, arguments: &[&str]) {
     let done = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(arguments)
         .current_dir(&directory.0)
         .status()
@@ -430,14 +612,20 @@ fn repository_of(test: &str, remote: &str) -> Directory {
     git(&directory, &["commit", "-q", "-m", "first"]);
     git(&directory, &["remote", "add", "origin", remote]);
     git(&directory, &["config", "branch.feature.remote", "origin"]);
-    git(&directory, &["config", "branch.feature.merge", "refs/heads/feature"]);
+    git(
+        &directory,
+        &["config", "branch.feature.merge", "refs/heads/feature"],
+    );
     directory
 }
 
 fn server_for(r: &Directory, url: &str) -> Server {
     let mut s = Server::new();
     s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
-    s.eval(&format!("(set! vc-forge-base \"{url}\") (%forge-test-token! \"{TOKEN}\")")).unwrap();
+    s.eval(&format!(
+        "(set! vc-forge-base \"{url}\") (%forge-test-token! \"{TOKEN}\")"
+    ))
+    .unwrap();
     visit(&mut s, &format!("{}/a.txt", r.0.display()), "a\n");
     s.settle();
     s
@@ -450,7 +638,10 @@ fn buffer_text(s: &Server, name: &str) -> Option<String> {
 }
 
 fn review(s: &mut Server, name: &str) -> String {
-    until(s, |s| buffer_text(s, name).is_some_and(|text| !text.starts_with("Reading") && !text.starts_with("Looking")));
+    until(s, |s| {
+        buffer_text(s, name)
+            .is_some_and(|text| !text.starts_with("Reading") && !text.starts_with("Looking"))
+    });
     buffer_text(s, name).unwrap()
 }
 
@@ -480,19 +671,48 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
     assert_eq!(lines[0], "Review:   acme/widgets#7  Fix the bug", "{text}");
     assert_eq!(lines[1], "Author:   alice   open", "{text}");
     assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
-    assert!(text.contains("Checks:   1 passed, 1 failed, 1 pending"), "{text}");
-    assert!(text.contains("  ✓ build\n") && text.contains("  ✗ lint  (failure)\n") && text.contains("  … deploy  (in_progress)\n"), "{text}");
+    assert!(
+        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  ✓ build\n")
+            && text.contains("  ✗ lint  (failure)\n")
+            && text.contains("  … deploy  (in_progress)\n"),
+        "{text}"
+    );
     // The user's last review was of the first commit: two commits since.
-    assert!(text.contains("Commits (3)  2 since your last review"), "{text}");
-    assert!(text.contains("  c1aaaaa first commit  · alice") && text.contains("  c2bbbbb second  · B"), "{text}");
-    assert!(text.contains("Description\n  Line one\n  line two"), "{text}");
-    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+    assert!(
+        text.contains("Commits (3)  2 since your last review"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  c1aaaaa first commit  · alice") && text.contains("  c2bbbbb second  · B"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Description\n  Line one\n  line two"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
 
     // Files, over both pages of the list, and a patch drawn as hunks are.
-    assert!(text.contains("▾ modified  src/lib.rs  +3 −1  viewed\n"), "{text}");
+    assert!(
+        text.contains("▾ modified  src/lib.rs  +3 −1  viewed\n"),
+        "{text}"
+    );
     assert!(text.contains("▾ added     img.png  +0 −0\n"), "{text}");
-    assert!(text.contains("▾ renamed   old.rs -> new.rs  +0 −0"), "{text}");
-    assert!(text.contains("(no text changes to show: a binary file, or one too large)"), "{text}");
+    assert!(
+        text.contains("▾ renamed   old.rs -> new.rs  +0 −0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(no text changes to show: a binary file, or one too large)"),
+        "{text}"
+    );
     assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
     assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
     // The outdated thread is listed under its file.
@@ -500,23 +720,65 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
 
     // Threads sit above the lines they are on: the open one on the new line 2, the
     // resolved one, folded, on the old line 2.
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*review: acme/widgets*")
+        .unwrap()
+        .0;
     let decorations = s.editor.decorations(buffer).to_vec();
     let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
     let new_two = line_of("  + fn b() { 1 }");
     let old_two = line_of("  − fn b() {}");
-    let on = |line: usize| -> Vec<String> { decorations.iter().filter(|d| d.line == line).map(|d| d.text.clone()).collect() };
-    assert_eq!(on(new_two), ["  ┃ bob · 2026-12-01", "  ┃ Please note this", "  ┃ second line", "  ┃ carol · 2026-12-02", "  ┃ ok"]);
+    let on = |line: usize| -> Vec<String> {
+        decorations
+            .iter()
+            .filter(|d| d.line == line)
+            .map(|d| d.text.clone())
+            .collect()
+    };
+    assert_eq!(
+        on(new_two),
+        [
+            "  ┃ bob · 2026-12-01",
+            "  ┃ Please note this",
+            "  ┃ second line",
+            "  ┃ carol · 2026-12-02",
+            "  ┃ ok"
+        ]
+    );
     assert_eq!(on(old_two), ["  ✓ resolved · dave: done"]);
     assert_eq!(decorations.len(), 6);
-    assert!(decorations.iter().all(|d| !d.text.chars().any(char::is_control)));
+    assert!(
+        decorations
+            .iter()
+            .all(|d| !d.text.chars().any(char::is_control))
+    );
 
     // Only reads were asked, with the token and one Accept header.
     let asked = asked.lock().unwrap();
-    assert!(asked.iter().all(|line| line.starts_with("GET ") || line.starts_with("POST /graphql ")), "{asked:?}");
-    assert!(asked.iter().all(|line| line.contains(&format!("Bearer {TOKEN}")) && line.ends_with("accepts=1")), "{asked:?}");
-    assert!(asked.iter().any(|line| line.contains("page=2")), "{asked:?}");
-    assert!(asked.iter().any(|line| line.contains("head=acme%3Afeature")), "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|line| line.starts_with("GET ") || line.starts_with("POST /graphql ")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .all(|line| line.contains(&format!("Bearer {TOKEN}")) && line.ends_with("accepts=1")),
+        "{asked:?}"
+    );
+    assert!(
+        asked.iter().any(|line| line.contains("page=2")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|line| line.contains("head=acme%3Afeature")),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -531,14 +793,22 @@ fn n_and_p_go_between_files_and_g_reads_again() {
     s.run("n");
     s.run("C-c l");
     let heard = s.heard();
-    assert!(heard.last().unwrap().starts_with("▾ modified  src/lib.rs"), "{heard:?}");
+    assert!(
+        heard.last().unwrap().starts_with("▾ modified  src/lib.rs"),
+        "{heard:?}"
+    );
     s.run("n");
     s.run("C-c l");
     assert!(s.heard().last().unwrap().starts_with("▾ added     img.png"));
     s.run("p p");
     s.run("C-c l");
     // Going back from the first file goes round to the last.
-    assert!(s.heard().last().unwrap().starts_with("▾ added     f102.txt"));
+    assert!(
+        s.heard()
+            .last()
+            .unwrap()
+            .starts_with("▾ added     f102.txt")
+    );
     let before = asked.lock().unwrap().len();
     s.run("g");
     s.heard();
@@ -556,7 +826,10 @@ fn at_asks_for_a_number_and_names_the_buffer_by_it() {
     s.run("@");
     s.run("7 RET");
     let text = review(&mut s, "*review: acme/widgets#7*");
-    assert!(text.starts_with("Review:   acme/widgets#7  Fix the bug"), "{text}");
+    assert!(
+        text.starts_with("Review:   acme/widgets#7  Fix the bug"),
+        "{text}"
+    );
     // The review is in front, so that its keys work at once.
     assert!(s.text().starts_with("Review:"), "{}", s.text());
 }
@@ -570,7 +843,10 @@ fn a_rate_limit_says_when_to_try_again() {
     s.heard();
     s.run("R");
     let said = review(&mut s, "*review: acme/widgets*");
-    assert!(said.contains("GitHub's rate limit is reached: try again in 90 seconds"), "{said}");
+    assert!(
+        said.contains("GitHub's rate limit is reached: try again in 90 seconds"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -582,7 +858,10 @@ fn an_error_never_holds_the_token_even_when_the_server_says_it() {
     s.heard();
     s.run("R");
     let said = review(&mut s, "*review: acme/widgets*");
-    assert!(said.contains("GitHub answered 500") && !said.contains(TOKEN) && !said.contains("sekrit"), "{said}");
+    assert!(
+        said.contains("GitHub answered 500") && !said.contains(TOKEN) && !said.contains("sekrit"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -592,21 +871,33 @@ fn without_a_token_the_error_says_how_to_sign_in_and_nothing_is_asked() {
     let mut s = Server::new();
     s.eval(include_str!("../packages/vc/vc.scm")).unwrap();
     // A base that is not this machine is refused whatever the token.
-    s.eval("(set! vc-forge-base \"https://example.com\")").unwrap();
+    s.eval("(set! vc-forge-base \"https://example.com\")")
+        .unwrap();
     visit(&mut s, &format!("{}/a.txt", r.0.display()), "a\n");
     s.settle();
     s.run("C-x g");
     s.heard();
     s.run("R");
     let said = review(&mut s, "*review: acme/widgets*");
-    assert!(said.contains("vc-forge-base is for a server on this machine"), "{said}");
+    assert!(
+        said.contains("vc-forge-base is for a server on this machine"),
+        "{said}"
+    );
     assert!(asked.lock().unwrap().is_empty() && url.starts_with("http://127.0.0.1"));
 }
 
 #[test]
 fn a_remote_that_is_not_a_known_forge_is_refused_plainly() {
     let r = repository("forge-unknown");
-    git(&r, &["remote", "set-url", "origin", "https://git.example.org/acme/widgets.git"]);
+    git(
+        &r,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/acme/widgets.git",
+        ],
+    );
     let mut s = server_for(&r, "http://127.0.0.1:9");
     s.run("C-x g");
     s.heard();
@@ -614,10 +905,14 @@ fn a_remote_that_is_not_a_known_forge_is_refused_plainly() {
     let said = heard_until(&mut s, "no forge");
     assert!(said.contains("no forge for git.example.org"), "{said}");
     // A setting says what a self-hosted host is; a word that is no forge is refused.
-    s.eval("(set-setting! 'forge-hosts \"git.example.org=svn\")").unwrap();
+    s.eval("(set-setting! 'forge-hosts \"git.example.org=svn\")")
+        .unwrap();
     s.run("R");
     let said = heard_until(&mut s, "svn");
-    assert!(said.contains("use github, gitlab, forgejo or gitea"), "{said}");
+    assert!(
+        said.contains("use github, gitlab, forgejo or gitea"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -630,7 +925,10 @@ fn the_network_may_not_be_waited_for_in_a_command() {
         "(forge-resolve \"/tmp\" \"\" \"\" \"T\" \"true\")",
         "(forge-viewed \"/tmp\" \"\" \"\" 1 \"a\" \"true\")",
     ] {
-        assert!(s.eval(call).unwrap_err().contains("call it in a task"), "{call}");
+        assert!(
+            s.eval(call).unwrap_err().contains("call it in a task"),
+            "{call}"
+        );
     }
 }
 
@@ -638,8 +936,15 @@ fn the_network_may_not_be_waited_for_in_a_command() {
 
 fn goto(s: &mut Server, line: &str) {
     let text = s.text();
-    let at = text.lines().position(|l| l == line).unwrap_or_else(|| panic!("no line {line:?} in {text}"));
-    s.command("probe-to", "C-c t", &format!("(let ([at (line-start cx {at})]) (select! cx (list (list at at)) 0))"));
+    let at = text
+        .lines()
+        .position(|l| l == line)
+        .unwrap_or_else(|| panic!("no line {line:?} in {text}"));
+    s.command(
+        "probe-to",
+        "C-c t",
+        &format!("(let ([at (line-start cx {at})]) (select! cx (list (list at at)) 0))"),
+    );
     s.run("C-c t");
 }
 
@@ -666,7 +971,9 @@ fn writes(bodies: &Mutex<Vec<Sent>>) -> Vec<Sent> {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(method, path, body)| method == "POST" && (path != "/graphql" || body.contains("mutation")))
+        .filter(|(method, path, body)| {
+            method == "POST" && (path != "/graphql" || body.contains("mutation"))
+        })
         .cloned()
         .collect()
 }
@@ -701,7 +1008,11 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     goto(&mut s, "  + fn b() { 1 }");
     s.run("c");
     write(&mut s, "Use a constant");
-    assert!(s.heard().iter().any(|said| said.contains("nothing is sent until you submit it")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("nothing is sent until you submit it"))
+    );
     goto(&mut s, "  + fn b() { 1 }");
     s.run("C-SPC C-n C-n c");
     write(&mut s, "These two belong together");
@@ -710,10 +1021,29 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     write(&mut s, "Agreed");
 
     // They are drawn above their lines, marked as pending, with the thread's own rows.
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
-    let texts: Vec<String> = s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect();
-    for wanted in ["  ┃ you · pending", "  ┃ Use a constant", "  ┃ you · pending · lines 2-3", "  ↳ you · pending reply", "  ┃ Agreed"] {
-        assert!(texts.iter().any(|text| text == wanted), "{wanted}: {texts:?}");
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*review: acme/widgets*")
+        .unwrap()
+        .0;
+    let texts: Vec<String> = s
+        .editor
+        .decorations(buffer)
+        .iter()
+        .map(|d| d.text.clone())
+        .collect();
+    for wanted in [
+        "  ┃ you · pending",
+        "  ┃ Use a constant",
+        "  ┃ you · pending · lines 2-3",
+        "  ↳ you · pending reply",
+        "  ┃ Agreed",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == wanted),
+            "{wanted}: {texts:?}"
+        );
     }
     // Nothing has gone to the forge, and the file in the git directory holds them.
     assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
@@ -721,20 +1051,56 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["head"], "c3");
     assert_eq!(kept["comments"][0]["path"], "src/lib.rs");
-    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("RIGHT")));
+    assert_eq!(
+        (
+            kept["comments"][0]["line"].clone(),
+            kept["comments"][0]["side"].clone()
+        ),
+        (json!(2), json!("RIGHT"))
+    );
     assert_eq!(kept["comments"][1]["start_line"], 2);
-    assert_eq!((kept["comments"][1]["line"].clone(), kept["comments"][1]["start_side"].clone()), (json!(3), json!("RIGHT")));
-    assert_eq!((kept["replies"][0]["thread"].clone(), kept["replies"][0]["to"].clone()), (json!("T1"), json!(101)));
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o077, 0);
+    assert_eq!(
+        (
+            kept["comments"][1]["line"].clone(),
+            kept["comments"][1]["start_side"].clone()
+        ),
+        (json!(3), json!("RIGHT"))
+    );
+    assert_eq!(
+        (
+            kept["replies"][0]["thread"].clone(),
+            kept["replies"][0]["to"].clone()
+        ),
+        (json!("T1"), json!(101))
+    );
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions())
+            & 0o077,
+        0
+    );
     assert!(!std::fs::read_to_string(&file).unwrap().contains(TOKEN));
     drop(s);
 
     // A new Vyne reads the file back and shows them again; it still sends nothing.
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
-    let texts: Vec<String> = s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect();
-    assert!(texts.iter().any(|text| text == "  ┃ Use a constant") && texts.iter().any(|text| text == "  ┃ Agreed"), "{texts:?}");
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*review: acme/widgets*")
+        .unwrap()
+        .0;
+    let texts: Vec<String> = s
+        .editor
+        .decorations(buffer)
+        .iter()
+        .map(|d| d.text.clone())
+        .collect();
+    assert!(
+        texts.iter().any(|text| text == "  ┃ Use a constant")
+            && texts.iter().any(|text| text == "  ┃ Agreed"),
+        "{texts:?}"
+    );
     assert!(writes(&bodies).is_empty());
 
     // Submitting as an approval sends the reply, then one review of the stored commit.
@@ -745,8 +1111,14 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     assert!(said.contains("Submitted: 2 comments, 1 reply"), "{said}");
     let sent = writes(&bodies);
     assert_eq!(sent.len(), 2, "{sent:?}");
-    assert_eq!(sent[0].1, "/repos/acme/widgets/pulls/7/comments/101/replies");
-    assert_eq!(serde_json::from_str::<Value>(&sent[0].2).unwrap(), json!({"body": "Agreed"}));
+    assert_eq!(
+        sent[0].1,
+        "/repos/acme/widgets/pulls/7/comments/101/replies"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&sent[0].2).unwrap(),
+        json!({"body": "Agreed"})
+    );
     assert_eq!(sent[1].1, "/repos/acme/widgets/pulls/7/reviews");
     let review_body: Value = serde_json::from_str(&sent[1].2).unwrap();
     assert_eq!(review_body["commit_id"], "c3");
@@ -761,11 +1133,30 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     // The file is gone and the buffer shows what the forge has, without pending rows.
     assert!(!file.exists());
     let text = review(&mut s, "*review: acme/widgets*");
-    assert!(text.contains("Note: Submitted: 2 comments, 1 reply"), "{text}");
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
-    until(&mut s, |s| s.editor.decorations(buffer).iter().all(|d| !d.text.contains("pending")));
+    assert!(
+        text.contains("Note: Submitted: 2 comments, 1 reply"),
+        "{text}"
+    );
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*review: acme/widgets*")
+        .unwrap()
+        .0;
+    until(&mut s, |s| {
+        s.editor
+            .decorations(buffer)
+            .iter()
+            .all(|d| !d.text.contains("pending"))
+    });
     // The token went only in the Authorization header.
-    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN))
+    );
 }
 
 #[test]
@@ -779,7 +1170,9 @@ fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
     write(&mut s, "Odd");
     let file = pending_file(&r);
     // The pull request has moved since the review began: the stored commit is used.
-    let moved = std::fs::read_to_string(&file).unwrap().replace("\"head\":\"c3\"", "\"head\":\"deadbeefcafe\"");
+    let moved = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("\"head\":\"c3\"", "\"head\":\"deadbeefcafe\"");
     std::fs::write(&file, &moved).unwrap();
     s.run("s");
     s.run("c");
@@ -792,16 +1185,35 @@ fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
     assert!(!said.contains(TOKEN) && !said.contains('\u{1b}'), "{said}");
     let sent = writes(&bodies);
     assert_eq!(sent.len(), 1);
-    assert_eq!(serde_json::from_str::<Value>(&sent[0].2).unwrap()["commit_id"], "deadbeefcafe");
+    assert_eq!(
+        serde_json::from_str::<Value>(&sent[0].2).unwrap()["commit_id"],
+        "deadbeefcafe"
+    );
     // The file is as it was but for the summary, which was written as part of submitting.
     let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let before: Value = serde_json::from_str(&moved).unwrap();
-    assert_eq!((&after["comments"], &after["head"]), (&before["comments"], &before["head"]));
+    assert_eq!(
+        (&after["comments"], &after["head"]),
+        (&before["comments"], &before["head"])
+    );
     // The buffer says it, and still shows the comment as pending.
     let text = s.text();
-    assert!(text.contains("Note: Not done: The review was not sent: GitHub answered 422"), "{text}");
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
-    assert!(s.editor.decorations(buffer).iter().any(|d| d.text == "  ┃ Odd"));
+    assert!(
+        text.contains("Note: Not done: The review was not sent: GitHub answered 422"),
+        "{text}"
+    );
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == "*review: acme/widgets*")
+        .unwrap()
+        .0;
+    assert!(
+        s.editor
+            .decorations(buffer)
+            .iter()
+            .any(|d| d.text == "  ┃ Odd")
+    );
 }
 
 #[test]
@@ -820,7 +1232,13 @@ fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
     let sent = writes(&bodies);
     assert_eq!(sent.len(), 1, "{sent:?}");
     let body: Value = serde_json::from_str(&sent[0].2).unwrap();
-    assert!(body["query"].as_str().unwrap().contains("resolveReviewThread") && !body["query"].as_str().unwrap().contains("T1"));
+    assert!(
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("resolveReviewThread")
+            && !body["query"].as_str().unwrap().contains("T1")
+    );
     assert_eq!(body["variables"], json!({"id": "T1"}));
     // A resolved thread is reopened.
     review(&mut s, "*review: acme/widgets*");
@@ -829,7 +1247,12 @@ fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
     s.run("y e s RET");
     heard_until(&mut s, "Thread reopened");
     let body: Value = serde_json::from_str(&writes(&bodies)[1].2).unwrap();
-    assert!(body["query"].as_str().unwrap().contains("unresolveReviewThread"));
+    assert!(
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("unresolveReviewThread")
+    );
     assert_eq!(body["variables"], json!({"id": "T2"}));
 
     // A file is marked viewed, or not; the pull request's own id is the variable.
@@ -839,15 +1262,32 @@ fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
     heard_until(&mut s, "img.png is marked viewed");
     let body: Value = serde_json::from_str(&writes(&bodies)[2].2).unwrap();
     assert!(body["query"].as_str().unwrap().contains("markFileAsViewed"));
-    assert_eq!(body["variables"], json!({"pr": "PR_node", "path": "img.png"}));
+    assert_eq!(
+        body["variables"],
+        json!({"pr": "PR_node", "path": "img.png"})
+    );
     review(&mut s, "*review: acme/widgets*");
     goto(&mut s, "▾ modified  src/lib.rs  +3 −1  viewed");
     s.run("v");
     heard_until(&mut s, "no longer marked viewed");
     let body: Value = serde_json::from_str(&writes(&bodies)[3].2).unwrap();
-    assert!(body["query"].as_str().unwrap().contains("unmarkFileAsViewed"));
-    assert_eq!(body["variables"], json!({"pr": "PR_node", "path": "src/lib.rs"}));
-    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+    assert!(
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("unmarkFileAsViewed")
+    );
+    assert_eq!(
+        body["variables"],
+        json!({"pr": "PR_node", "path": "src/lib.rs"})
+    );
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN))
+    );
 }
 
 #[test]
@@ -859,10 +1299,18 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     // A heading is no place for a comment.
     goto(&mut s, "@@ -1,3 +1,5 @@");
     s.run("c");
-    assert!(s.heard().iter().any(|said| said.contains("not on a heading")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("not on a heading"))
+    );
     goto(&mut s, "Commits (3)  2 since your last review");
     s.run("c");
-    assert!(s.heard().iter().any(|said| said.contains("goes on a line of one file's changes")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("goes on a line of one file's changes"))
+    );
     // Giving up an empty composer asks nothing; one with text asks, and no keeps it.
     goto(&mut s, "  − fn b() {}");
     s.run("c");
@@ -884,17 +1332,33 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     s.run("c");
     open_asked(&mut s);
     s.run("C-c C-c");
-    assert!(s.heard().iter().any(|said| said.contains("The text is empty")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("The text is empty"))
+    );
     s.enter(A, "Why remove?");
     s.run("C-c C-c");
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
-    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("LEFT")));
+    assert_eq!(
+        (
+            kept["comments"][0]["line"].clone(),
+            kept["comments"][0]["side"].clone()
+        ),
+        (json!(2), json!("LEFT"))
+    );
     assert!(kept["comments"][0]["start_line"].is_null());
     // d removes it, after asking.
     goto(&mut s, "  − fn b() {}");
     s.run("d");
     s.run("n o RET");
-    assert_eq!(std::fs::read_to_string(pending_file(&r)).unwrap().matches("Why remove?").count(), 1);
+    assert_eq!(
+        std::fs::read_to_string(pending_file(&r))
+            .unwrap()
+            .matches("Why remove?")
+            .count(),
+        1
+    );
     s.run("d");
     s.run("y e s RET");
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
@@ -927,12 +1391,27 @@ fn lab_reviewing(s: &mut Server) -> String {
 
 /// What was sent that is no read.
 fn lab_writes(bodies: &Mutex<Vec<Sent>>) -> Vec<Sent> {
-    bodies.lock().unwrap().iter().filter(|(method, _, _)| method != "GET").cloned().collect()
+    bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(method, _, _)| method != "GET")
+        .cloned()
+        .collect()
 }
 
 fn lab_decorations(s: &Server) -> Vec<(usize, String)> {
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == LAB_NAME).unwrap().0;
-    s.editor.decorations(buffer).iter().map(|d| (d.line, d.text.clone())).collect()
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == LAB_NAME)
+        .unwrap()
+        .0;
+    s.editor
+        .decorations(buffer)
+        .iter()
+        .map(|d| (d.line, d.text.clone()))
+        .collect()
 }
 
 fn json_of(sent: &Sent) -> Value {
@@ -947,24 +1426,52 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     let text = lab_reviewing(&mut s);
     let lines: Vec<&str> = text.lines().collect();
 
-    assert_eq!(lines[0], "Review:   acme/team/widgets#7  Fix the bug", "{text}");
+    assert_eq!(
+        lines[0], "Review:   acme/team/widgets#7  Fix the bug",
+        "{text}"
+    );
     assert_eq!(lines[1], "Author:   alice   open", "{text}");
     assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
     // Checks are the jobs of the pipeline: failed is a failure, running is pending.
-    assert!(text.contains("Checks:   1 passed, 1 failed, 1 pending"), "{text}");
-    assert!(text.contains("  ✓ build\n") && text.contains("  ✗ lint  (failure)\n") && text.contains("  … deploy  (running)\n"), "{text}");
+    assert!(
+        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  ✓ build\n")
+            && text.contains("  ✗ lint  (failure)\n")
+            && text.contains("  … deploy  (running)\n"),
+        "{text}"
+    );
     // Commits are oldest first, though GitLab lists the newest first; the version that was
     // current at your last note ends at the second commit, so one is since.
-    assert!(text.contains("Commits (3)  1 since your last review"), "{text}");
-    let first = text.find("  c1aaaaa first commit  · A").unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        text.contains("Commits (3)  1 since your last review"),
+        "{text}"
+    );
+    let first = text
+        .find("  c1aaaaa first commit  · A")
+        .unwrap_or_else(|| panic!("{text}"));
     assert!(first < text.find("  c3ccccc third  · A").unwrap(), "{text}");
-    assert!(text.contains("Description\n  Line one\n  line two"), "{text}");
-    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+    assert!(
+        text.contains("Description\n  Line one\n  line two"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
 
     // Files over both pages of /diffs; counts from the diff; the patch drawn as hunks are.
     assert!(text.contains("▾ modified  src/lib.rs  +3 −1\n"), "{text}");
-    assert!(text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"), "{text}");
-    assert!(text.contains("▾ renamed   old.rs -> new.rs  +1 −1"), "{text}");
+    assert!(
+        text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"),
+        "{text}"
+    );
+    assert!(
+        text.contains("▾ renamed   old.rs -> new.rs  +1 −1"),
+        "{text}"
+    );
     assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
     assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
     // An outdated thread is listed under its file; a general discussion under the header,
@@ -979,18 +1486,53 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     // A line thread, a thread on a range (at its last line) and a resolved one on the old text.
     let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
     let decorations = lab_decorations(&s);
-    let on = |line: usize| -> Vec<String> { decorations.iter().filter(|(at, _)| *at == line).map(|(_, text)| text.clone()).collect() };
-    assert_eq!(on(line_of("  + fn b() { 1 }")), ["  ┃ bob · 2026-12-01", "  ┃ Please note this", "  ┃ second line", "  ┃ carol · 2026-12-02", "  ┃ ok"]);
-    assert_eq!(on(line_of("  + fn c() {}")), ["  ┃ bob · 2026-12-01", "  ┃ Why this range"]);
+    let on = |line: usize| -> Vec<String> {
+        decorations
+            .iter()
+            .filter(|(at, _)| *at == line)
+            .map(|(_, text)| text.clone())
+            .collect()
+    };
+    assert_eq!(
+        on(line_of("  + fn b() { 1 }")),
+        [
+            "  ┃ bob · 2026-12-01",
+            "  ┃ Please note this",
+            "  ┃ second line",
+            "  ┃ carol · 2026-12-02",
+            "  ┃ ok"
+        ]
+    );
+    assert_eq!(
+        on(line_of("  + fn c() {}")),
+        ["  ┃ bob · 2026-12-01", "  ┃ Why this range"]
+    );
     assert_eq!(on(line_of("  − fn b() {}")), ["  ✓ resolved · dave: done"]);
     assert_eq!(decorations.len(), 8, "{decorations:?}");
 
     // Only reads, with the token as a bearer, in a project named by its encoded path.
     let asked = asked.lock().unwrap();
-    assert!(asked.iter().all(|line| line.starts_with("GET ") && line.contains(&format!("[authorization: Bearer {TOKEN}]"))), "{asked:?}");
-    assert!(asked.iter().any(|line| line.contains("page=2")), "{asked:?}");
-    assert!(asked.iter().any(|line| line.contains("/projects/acme%2Fteam%2Fwidgets/merge_requests?state=opened&source_branch=feature")), "{asked:?}");
-    assert!(asked.iter().any(|line| line.contains(&format!("GET {LAB_BASE}/discussions?"))), "{asked:?}");
+    assert!(
+        asked.iter().all(|line| line.starts_with("GET ")
+            && line.contains(&format!("[authorization: Bearer {TOKEN}]"))),
+        "{asked:?}"
+    );
+    assert!(
+        asked.iter().any(|line| line.contains("page=2")),
+        "{asked:?}"
+    );
+    assert!(
+        asked.iter().any(|line| line.contains(
+            "/projects/acme%2Fteam%2Fwidgets/merge_requests?state=opened&source_branch=feature"
+        )),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|line| line.contains(&format!("GET {LAB_BASE}/discussions?"))),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -1016,12 +1558,19 @@ fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
     // The file holds the commits the review began on, for the positions.
     let file = lab_pending(&r);
     let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_eq!((&kept["head"], &kept["base"], &kept["start"]), (&json!("c3"), &json!("b1"), &json!("s1")));
+    assert_eq!(
+        (&kept["head"], &kept["base"], &kept["start"]),
+        (&json!("c3"), &json!("b1"), &json!("s1"))
+    );
     drop(s);
 
     let mut s = server_for(&r, &url);
     lab_reviewing(&mut s);
-    assert!(lab_decorations(&s).iter().any(|(_, text)| text == "  ┃ Use a constant"));
+    assert!(
+        lab_decorations(&s)
+            .iter()
+            .any(|(_, text)| text == "  ┃ Use a constant")
+    );
     s.run("s");
     s.run("a");
     write(&mut s, "Ship it");
@@ -1030,7 +1579,10 @@ fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
     let sent = lab_writes(&bodies);
     assert_eq!(sent.len(), 6, "{sent:?}");
     // Replies first, to their discussions.
-    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("POST", format!("{LAB_BASE}/discussions/d1/notes").as_str()));
+    assert_eq!(
+        (sent[0].0.as_str(), sent[0].1.as_str()),
+        ("POST", format!("{LAB_BASE}/discussions/d1/notes").as_str())
+    );
     assert_eq!(json_of(&sent[0]), json!({"body": "Agreed"}));
     assert_eq!(sent[1].1, format!("{LAB_BASE}/discussions/d4/notes"));
     assert_eq!(json_of(&sent[1]), json!({"body": "Noted"}));
@@ -1043,17 +1595,47 @@ fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
             "old_path": "src/lib.rs", "new_path": "src/lib.rs", "new_line": 2}})
     );
     let range = json_of(&sent[3])["position"].clone();
-    assert_eq!((range["new_line"].clone(), range.get("old_line").cloned()), (json!(3), None));
+    assert_eq!(
+        (range["new_line"].clone(), range.get("old_line").cloned()),
+        (json!(3), None)
+    );
     let (start, end) = (&range["line_range"]["start"], &range["line_range"]["end"]);
-    assert_eq!((start["type"].clone(), start["new_line"].clone(), end["new_line"].clone()), (json!("new"), json!(2), json!(3)));
+    assert_eq!(
+        (
+            start["type"].clone(),
+            start["new_line"].clone(),
+            end["new_line"].clone()
+        ),
+        (json!("new"), json!(2), json!(3))
+    );
     let code = start["line_code"].as_str().unwrap();
-    assert!(code.ends_with("_3_2") && code.len() == 40 + 4 && code[..40].chars().all(|c| c.is_ascii_hexdigit()), "{code}");
+    assert!(
+        code.ends_with("_3_2")
+            && code.len() == 40 + 4
+            && code[..40].chars().all(|c| c.is_ascii_hexdigit()),
+        "{code}"
+    );
     assert!(end["line_code"].as_str().unwrap().ends_with("_3_3"));
     // Then the summary as a note, and the approval of the stored commit.
-    assert_eq!((sent[4].1.as_str(), json_of(&sent[4])), (format!("{LAB_BASE}/notes").as_str(), json!({"body": "Ship it"})));
-    assert_eq!((sent[5].1.as_str(), json_of(&sent[5])), (format!("{LAB_BASE}/approve").as_str(), json!({"sha": "c3"})));
+    assert_eq!(
+        (sent[4].1.as_str(), json_of(&sent[4])),
+        (
+            format!("{LAB_BASE}/notes").as_str(),
+            json!({"body": "Ship it"})
+        )
+    );
+    assert_eq!(
+        (sent[5].1.as_str(), json_of(&sent[5])),
+        (format!("{LAB_BASE}/approve").as_str(), json!({"sha": "c3"}))
+    );
     assert!(!file.exists());
-    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN))
+    );
 }
 
 #[test]
@@ -1070,7 +1652,11 @@ fn on_gitlab_request_changes_is_a_note_and_an_unapproval_and_needs_a_summary() {
     s.run("r");
     open_asked(&mut s);
     s.run("C-c C-c");
-    assert!(s.heard().iter().any(|said| said.contains("GitLab has no request-changes state")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("GitLab has no request-changes state"))
+    );
     assert!(lab_writes(&bodies).is_empty());
     s.enter(A, "Please fix");
     s.run("C-c C-c");
@@ -1079,7 +1665,14 @@ fn on_gitlab_request_changes_is_a_note_and_an_unapproval_and_needs_a_summary() {
     // The 404 of the unapproval, as you had not approved, is no failure.
     let sent = lab_writes(&bodies);
     let paths: Vec<&str> = sent.iter().map(|one| one.1.as_str()).collect();
-    assert_eq!(paths, [format!("{LAB_BASE}/discussions"), format!("{LAB_BASE}/notes"), format!("{LAB_BASE}/unapprove")]);
+    assert_eq!(
+        paths,
+        [
+            format!("{LAB_BASE}/discussions"),
+            format!("{LAB_BASE}/notes"),
+            format!("{LAB_BASE}/unapprove")
+        ]
+    );
     assert_eq!(json_of(&sent[1]), json!({"body": "Please fix"}));
     assert!(!lab_pending(&r).exists());
 
@@ -1105,7 +1698,10 @@ fn on_gitlab_a_thread_is_resolved_with_a_put() {
     s.run("y e s RET");
     heard_until(&mut s, "Thread resolved");
     let sent = lab_writes(&bodies);
-    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("PUT", format!("{LAB_BASE}/discussions/d1").as_str()));
+    assert_eq!(
+        (sent[0].0.as_str(), sent[0].1.as_str()),
+        ("PUT", format!("{LAB_BASE}/discussions/d1").as_str())
+    );
     assert_eq!(json_of(&sent[0]), json!({"resolved": true}));
     review(&mut s, LAB_NAME);
     goto(&mut s, "  − fn b() {}");
@@ -1127,16 +1723,25 @@ fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     s.run("v");
     let said = heard_until(&mut s, "img.png is marked viewed");
     assert!(said.contains("GitLab keeps no viewed files"), "{said}");
-    until(&mut s, |s| buffer_text(s, LAB_NAME).is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n")));
+    until(&mut s, |s| {
+        buffer_text(s, LAB_NAME)
+            .is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n"))
+    });
     assert!(lab_writes(&bodies).is_empty());
     let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
-    assert_eq!((kept["viewed"].clone(), kept["comments"].clone()), (json!(["img.png"]), json!([])));
+    assert_eq!(
+        (kept["viewed"].clone(), kept["comments"].clone()),
+        (json!(["img.png"]), json!([]))
+    );
     drop(s);
 
     // It is remembered by a new Vyne, and survives submitting a review.
     let mut s = server_for(&r, &url);
     let text = lab_reviewing(&mut s);
-    assert!(text.contains("▾ added     img.png  +0 −0  viewed\n"), "{text}");
+    assert!(
+        text.contains("▾ added     img.png  +0 −0  viewed\n"),
+        "{text}"
+    );
     goto(&mut s, "  + fn c() {}");
     s.run("c");
     write(&mut s, "Odd");
@@ -1145,22 +1750,38 @@ fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     write(&mut s, "Summary");
     heard_until(&mut s, "Submitted: 1 comment");
     let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
-    assert_eq!((kept["viewed"].clone(), kept["comments"].clone()), (json!(["img.png"]), json!([])));
+    assert_eq!(
+        (kept["viewed"].clone(), kept["comments"].clone()),
+        (json!(["img.png"]), json!([]))
+    );
     // Marking it not viewed takes it out, and with nothing else the file goes.
     review(&mut s, LAB_NAME);
     goto(&mut s, "▾ added     img.png  +0 −0  viewed");
     s.run("v");
     heard_until(&mut s, "no longer marked viewed");
     assert!(!lab_pending(&r).exists());
-    assert!(lab_writes(&bodies).iter().all(|(_, path, _)| !path.contains("viewed")));
+    assert!(
+        lab_writes(&bodies)
+            .iter()
+            .all(|(_, path, _)| !path.contains("viewed"))
+    );
 }
 
 #[test]
 fn gitlab_errors_are_plain_and_hold_no_token() {
     for (mode, wanted) in [
-        (Mode::LabUnauthorized, "GitLab did not accept the token: sign in again (glab auth login --hostname gitlab.com)"),
-        (Mode::LabLimited, "GitLab's rate limit is reached: try again in 90 seconds"),
-        (Mode::LabEcho, "GitLab answered 500: bad request authorization: Bearer [redacted]"),
+        (
+            Mode::LabUnauthorized,
+            "GitLab did not accept the token: sign in again (glab auth login --hostname gitlab.com)",
+        ),
+        (
+            Mode::LabLimited,
+            "GitLab's rate limit is reached: try again in 90 seconds",
+        ),
+        (
+            Mode::LabEcho,
+            "GitLab answered 500: bad request authorization: Bearer [redacted]",
+        ),
     ] {
         let (url, _) = serve(mode);
         let r = gitlab_repository("forge-lab-errors");
@@ -1176,8 +1797,17 @@ fn gitlab_errors_are_plain_and_hold_no_token() {
 const FG_NAME: &str = "*review: acme/widgets*";
 
 fn fg_decorations(s: &Server) -> Vec<(usize, String)> {
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == FG_NAME).unwrap().0;
-    s.editor.decorations(buffer).iter().map(|d| (d.line, d.text.clone())).collect()
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == FG_NAME)
+        .unwrap()
+        .0;
+    s.editor
+        .decorations(buffer)
+        .iter()
+        .map(|d| (d.line, d.text.clone()))
+        .collect()
 }
 
 #[test]
@@ -1192,38 +1822,91 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     assert_eq!(lines[1], "Author:   alice   open", "{text}");
     assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
     // The commit statuses are the checks.
-    assert!(text.contains("Checks:   1 passed, 1 failed, 1 pending"), "{text}");
-    assert!(text.contains("  ✓ build\n") && text.contains("  ✗ lint  (failure)\n") && text.contains("  … deploy  (pending)\n"), "{text}");
+    assert!(
+        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  ✓ build\n")
+            && text.contains("  ✗ lint  (failure)\n")
+            && text.contains("  … deploy  (pending)\n"),
+        "{text}"
+    );
     // Newest first in the API, oldest first on the screen; your review was of the second.
-    assert!(text.contains("Commits (3)  1 since your last review"), "{text}");
-    let first = text.find("  c1aaaaa first commit  · alice").unwrap_or_else(|| panic!("{text}"));
-    assert!(first < text.find("  c3ccccc third  · alice").unwrap(), "{text}");
-    assert!(text.contains("Description\n  Line one\n  line two"), "{text}");
-    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+    assert!(
+        text.contains("Commits (3)  1 since your last review"),
+        "{text}"
+    );
+    let first = text
+        .find("  c1aaaaa first commit  · alice")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        first < text.find("  c3ccccc third  · alice").unwrap(),
+        "{text}"
+    );
+    assert!(
+        text.contains("Description\n  Line one\n  line two"),
+        "{text}"
+    );
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
 
     // Files over three pages of fifty; the patches come from the one `.diff`.
     assert!(text.contains("▾ modified  src/lib.rs  +3 −1\n"), "{text}");
-    assert!(text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"), "{text}");
-    assert!(text.contains("▾ renamed   old.rs -> new.rs  +1 −1"), "{text}");
+    assert!(
+        text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"),
+        "{text}"
+    );
+    assert!(
+        text.contains("▾ renamed   old.rs -> new.rs  +1 −1"),
+        "{text}"
+    );
     assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
     assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
     assert!(text.contains("@@ -1 +1 @@\n  − a\n  + b\n"), "{text}");
     // An outdated comment is listed under its file; a review's own text is a discussion.
     assert!(text.contains("  [outdated] erin: old remark\n"), "{text}");
-    assert!(text.contains("Discussion\n  ┃ bob · 2026-12-02\n  ┃ Overall looks fine\n  ┃ second\n"), "{text}");
+    assert!(
+        text.contains("Discussion\n  ┃ bob · 2026-12-02\n  ┃ Overall looks fine\n  ┃ second\n"),
+        "{text}"
+    );
 
     // Two comments on a line are a thread; one with a resolver is resolved, on the old text.
     let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
     let decorations = fg_decorations(&s);
-    let on = |line: usize| -> Vec<String> { decorations.iter().filter(|(at, _)| *at == line).map(|(_, text)| text.clone()).collect() };
-    assert_eq!(on(line_of("  + fn b() { 1 }")), ["  ┃ bob · 2026-12-01", "  ┃ Please note this", "  ┃ second line", "  ┃ carol · 2026-12-02", "  ┃ ok"]);
+    let on = |line: usize| -> Vec<String> {
+        decorations
+            .iter()
+            .filter(|(at, _)| *at == line)
+            .map(|(_, text)| text.clone())
+            .collect()
+    };
+    assert_eq!(
+        on(line_of("  + fn b() { 1 }")),
+        [
+            "  ┃ bob · 2026-12-01",
+            "  ┃ Please note this",
+            "  ┃ second line",
+            "  ┃ carol · 2026-12-02",
+            "  ┃ ok"
+        ]
+    );
     assert_eq!(on(line_of("  − fn b() {}")), ["  ✓ resolved · dave: done"]);
     assert_eq!(decorations.len(), 6, "{decorations:?}");
 
     // Only reads, with the token as `token`; the fork's pull request was not taken.
     let asked = asked.lock().unwrap();
-    assert!(asked.iter().all(|line| line.starts_with("GET ") && line.contains(&format!("[authorization: token {TOKEN}]"))), "{asked:?}");
-    assert!(asked.iter().all(|line| line.ends_with("accepts=1")), "{asked:?}");
+    assert!(
+        asked.iter().all(|line| line.starts_with("GET ")
+            && line.contains(&format!("[authorization: token {TOKEN}]"))),
+        "{asked:?}"
+    );
+    assert!(
+        asked.iter().all(|line| line.ends_with("accepts=1")),
+        "{asked:?}"
+    );
     for wanted in [
         "GET /repos/acme/widgets/pulls?state=open&limit=50&page=2 ",
         "/pulls/7/files?limit=50&page=3 ",
@@ -1231,11 +1914,24 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
         "/pulls/7/reviews/11/comments ",
         "/pulls/7/reviews/13/comments ",
     ] {
-        assert!(asked.iter().any(|line| line.contains(wanted)), "{wanted}: {asked:?}");
+        assert!(
+            asked.iter().any(|line| line.contains(wanted)),
+            "{wanted}: {asked:?}"
+        );
     }
     // A review with no comments is not asked for them, and the files stop at the count.
-    assert!(!asked.iter().any(|line| line.contains("/reviews/12/") || line.contains("/reviews/14/")), "{asked:?}");
-    assert!(!asked.iter().any(|line| line.contains("/pulls/7/files?limit=50&page=4")), "{asked:?}");
+    assert!(
+        !asked
+            .iter()
+            .any(|line| line.contains("/reviews/12/") || line.contains("/reviews/14/")),
+        "{asked:?}"
+    );
+    assert!(
+        !asked
+            .iter()
+            .any(|line| line.contains("/pulls/7/files?limit=50&page=4")),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -1276,7 +1972,10 @@ fn a_forgejo_review_waits_in_a_file_then_goes_as_one_review_of_the_stored_commit
     let sent = lab_writes(&bodies);
     assert_eq!(sent.len(), 2, "{sent:?}");
     // A reply to a review's text goes to the conversation; the rest is one review.
-    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("POST", format!("{FORGE}/issues/7/comments").as_str()));
+    assert_eq!(
+        (sent[0].0.as_str(), sent[0].1.as_str()),
+        ("POST", format!("{FORGE}/issues/7/comments").as_str())
+    );
     assert_eq!(json_of(&sent[0]), json!({"body": "Noted"}));
     assert_eq!(sent[1].1, format!("{FORGE}/pulls/7/reviews"));
     // A reply is a comment on the thread's line; a range goes on its last line, said first;
@@ -1290,7 +1989,13 @@ fn a_forgejo_review_waits_in_a_file_then_goes_as_one_review_of_the_stored_commit
             {"path": "src/lib.rs", "body": "Why removed", "old_position": 2}]})
     );
     assert!(!file.exists());
-    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+    assert!(
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN))
+    );
 }
 
 #[test]
@@ -1318,7 +2023,10 @@ fn on_forgejo_request_changes_and_comment_are_events_of_the_review() {
         json!({"commit_id": "c3cccccccc", "event": "REQUEST_CHANGES", "body": "Please fix",
                "comments": [{"path": "src/lib.rs", "body": "Odd", "new_position": 3}]})
     );
-    assert_eq!(json_of(&sent[1]), json!({"commit_id": "c3cccccccc", "event": "COMMENT", "body": "Just a note", "comments": []}));
+    assert_eq!(
+        json_of(&sent[1]),
+        json!({"commit_id": "c3cccccccc", "event": "COMMENT", "body": "Just a note", "comments": []})
+    );
 }
 
 #[test]
@@ -1330,7 +2038,10 @@ fn on_forgejo_resolving_is_refused_plainly_and_nothing_is_sent() {
     goto(&mut s, "  + fn b() { 1 }");
     s.run("x");
     let said = heard_until(&mut s, "no way to resolve");
-    assert!(said.contains("Forgejo's API has no way to resolve a conversation"), "{said}");
+    assert!(
+        said.contains("Forgejo's API has no way to resolve a conversation"),
+        "{said}"
+    );
     assert!(lab_writes(&bodies).is_empty());
 }
 
@@ -1344,7 +2055,10 @@ fn on_forgejo_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     s.run("v");
     let said = heard_until(&mut s, "img.png is marked viewed");
     assert!(said.contains("Forgejo keeps no viewed files"), "{said}");
-    until(&mut s, |s| buffer_text(s, FG_NAME).is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n")));
+    until(&mut s, |s| {
+        buffer_text(s, FG_NAME)
+            .is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n"))
+    });
     assert!(lab_writes(&bodies).is_empty());
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
     assert_eq!(kept["viewed"], json!(["img.png"]));
@@ -1352,7 +2066,10 @@ fn on_forgejo_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     // A new Vyne remembers it.
     let mut s = server_for(&r, &url);
     let text = reviewing(&mut s);
-    assert!(text.contains("▾ added     img.png  +0 −0  viewed\n"), "{text}");
+    assert!(
+        text.contains("▾ added     img.png  +0 −0  viewed\n"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1362,8 +2079,14 @@ fn forgejo_errors_are_plain_and_hold_no_token() {
             Mode::ForgeUnauthorized,
             "Forgejo did not accept the token: sign in again (tea login add, or keep a new token in the keychain: service vyne-forge, account codeberg.org)",
         ),
-        (Mode::Limited, "Forgejo's rate limit is reached: try again in 90 seconds"),
-        (Mode::Echo, "Forgejo answered 500: bad request authorization: token [redacted]"),
+        (
+            Mode::Limited,
+            "Forgejo's rate limit is reached: try again in 90 seconds",
+        ),
+        (
+            Mode::Echo,
+            "Forgejo answered 500: bad request authorization: token [redacted]",
+        ),
     ] {
         let (url, _) = serve(mode);
         let r = forgejo_repository("forge-fg-errors");
@@ -1397,14 +2120,21 @@ fn a_refused_forgejo_review_keeps_the_file_and_says_what_the_forge_said() {
 #[test]
 fn a_forgejo_host_named_in_the_setting_is_reviewed_too() {
     let (url, _) = serve(Mode::Forge);
-    let r = repository_of("forge-fg-setting", "https://git.example.org/acme/widgets.git");
+    let r = repository_of(
+        "forge-fg-setting",
+        "https://git.example.org/acme/widgets.git",
+    );
     let mut s = server_for(&r, &url);
-    s.eval("(set-setting! 'forge-hosts \"git.example.org=gitea\")").unwrap();
+    s.eval("(set-setting! 'forge-hosts \"git.example.org=gitea\")")
+        .unwrap();
     s.run("C-x g");
     s.heard();
     s.run("R");
     let text = review(&mut s, FG_NAME);
-    assert!(text.starts_with("Review:   acme/widgets#7  Fix the bug"), "{text}");
+    assert!(
+        text.starts_with("Review:   acme/widgets#7  Fix the bug"),
+        "{text}"
+    );
 }
 
 // R4: suggestions.
@@ -1428,12 +2158,20 @@ fn suggest_repository(test: &str) -> (Directory, Server, Arc<Mutex<Vec<Sent>>>) 
 }
 
 fn head_of(r: &Directory) -> String {
-    let said = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&r.0).output().unwrap();
+    let said = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&r.0)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&said.stdout).trim().to_owned()
 }
 
 fn git_said(r: &Directory, arguments: &[&str]) -> String {
-    let said = Command::new("git").args(arguments).current_dir(&r.0).output().unwrap();
+    let said = Command::new("git")
+        .args(arguments)
+        .current_dir(&r.0)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&said.stdout).into_owned()
 }
 
@@ -1442,8 +2180,17 @@ fn lib_of(r: &Directory) -> String {
 }
 
 fn decorations_of(s: &Server, name: &str) -> Vec<String> {
-    let buffer = s.editor.buffers().find(|(_, open)| open.name() == name).unwrap().0;
-    s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect()
+    let buffer = s
+        .editor
+        .buffers()
+        .find(|(_, open)| open.name() == name)
+        .unwrap()
+        .0;
+    s.editor
+        .decorations(buffer)
+        .iter()
+        .map(|d| d.text.clone())
+        .collect()
 }
 
 #[test]
@@ -1453,10 +2200,36 @@ fn a_thread_with_a_suggestion_says_so_and_a_applies_it_to_the_file_and_opens_the
     let marks = decorations_of(&s, "*review: acme/widgets*");
     // Marked: the open ones on the new text, the resolved one in its folded line; not the
     // outdated one nor the one on the old text.
-    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion · line 2 · a applies it")).count(), 1, "{marks:?}");
-    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion · lines 4-5 · a applies it")).count(), 1, "{marks:?}");
-    assert!(marks.iter().any(|text| text.contains("resolved · dave") && text.contains("suggestion, line 3")), "{marks:?}");
-    assert_eq!(marks.iter().filter(|text| text.contains("⇢ suggestion") || text.contains("· suggestion,")).count(), 3, "{marks:?}");
+    assert_eq!(
+        marks
+            .iter()
+            .filter(|text| text.contains("⇢ suggestion · line 2 · a applies it"))
+            .count(),
+        1,
+        "{marks:?}"
+    );
+    assert_eq!(
+        marks
+            .iter()
+            .filter(|text| text.contains("⇢ suggestion · lines 4-5 · a applies it"))
+            .count(),
+        1,
+        "{marks:?}"
+    );
+    assert!(
+        marks
+            .iter()
+            .any(|text| text.contains("resolved · dave") && text.contains("suggestion, line 3")),
+        "{marks:?}"
+    );
+    assert_eq!(
+        marks
+            .iter()
+            .filter(|text| text.contains("⇢ suggestion") || text.contains("· suggestion,"))
+            .count(),
+        3,
+        "{marks:?}"
+    );
 
     // a on a line with no thread says so.
     goto(&mut s, "  + fn c() {}");
@@ -1465,7 +2238,12 @@ fn a_thread_with_a_suggestion_says_so_and_a_applies_it_to_the_file_and_opens_the
     assert!(lib_of(&r).contains("fn c() { 3 }"), "{}", lib_of(&r));
     open_asked(&mut s);
     let message = s.text();
-    assert!(message.starts_with("Apply suggestions from code review\n\nSuggested by:\n- dave: src/lib.rs, line 3\n"), "{message}");
+    assert!(
+        message.starts_with(
+            "Apply suggestions from code review\n\nSuggested by:\n- dave: src/lib.rs, line 3\n"
+        ),
+        "{message}"
+    );
     assert!(git_said(&r, &["diff", "--cached", "--name-only"]).contains("src/lib.rs"));
     // Nothing went to the forge, and nothing was committed.
     assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
@@ -1480,9 +2258,15 @@ fn big_a_applies_every_open_suggestion_bottom_up_in_one_message_and_refuses_what
     open_asked(&mut s);
     // T1 on line 2 and T4 on lines 4-5 (CRLF in the block, LF in the file); T5 is resolved,
     // T3 outdated and T2 on the old text.
-    assert_eq!(lib_of(&r), "fn a() {}\nfn b() { 2 }\nfn c() {}\n// green\nfn d() { }\n");
+    assert_eq!(
+        lib_of(&r),
+        "fn a() {}\nfn b() { 2 }\nfn c() {}\n// green\nfn d() { }\n"
+    );
     let message = s.text();
-    assert!(message.contains("- bob: src/lib.rs, line 2\n- carol: src/lib.rs, lines 4-5\n"), "{message}");
+    assert!(
+        message.contains("- bob: src/lib.rs, line 2\n- carol: src/lib.rs, lines 4-5\n"),
+        "{message}"
+    );
     assert_eq!(message.matches("src/lib.rs").count(), 2, "{message}");
     assert!(writes(&bodies).is_empty());
     // Leaving the message goes back to the review; a second A is refused: the file has
@@ -1536,14 +2320,22 @@ fn s_puts_the_lines_in_a_fence_to_edit_and_adding_it_sends_nothing() {
     // Not on a removed line nor a heading.
     goto(&mut s, "  − fn b() {}");
     s.run("S");
-    assert!(s.heard().iter().any(|said| said.contains("not on removed lines")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("not on removed lines"))
+    );
     goto(&mut s, "@@ -1,3 +1,5 @@");
     s.run("S");
     assert!(s.heard().iter().any(|said| said.contains("headings")));
     // A range that holds a removed line is refused too.
     goto(&mut s, "    fn a() {}");
     s.run("C-SPC C-n C-n S");
-    assert!(s.heard().iter().any(|said| said.contains("not on removed lines")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("not on removed lines"))
+    );
     s.run("C-g");
     assert!(!pending_file(&r).exists());
 
@@ -1551,15 +2343,36 @@ fn s_puts_the_lines_in_a_fence_to_edit_and_adding_it_sends_nothing() {
     s.run("S");
     open_asked(&mut s);
     let composer = s.text();
-    assert!(composer.starts_with("```suggestion\nfn b() { 1 }\n```\n# Suggestion for src/lib.rs, line 2 of the new text."), "{composer}");
-    assert!(composer.contains("GitHub shows it with an Apply suggestion button"), "{composer}");
+    assert!(
+        composer.starts_with(
+            "```suggestion\nfn b() { 1 }\n```\n# Suggestion for src/lib.rs, line 2 of the new text."
+        ),
+        "{composer}"
+    );
+    assert!(
+        composer.contains("GitHub shows it with an Apply suggestion button"),
+        "{composer}"
+    );
     // A line that starts with # inside a fence is kept; one outside it is a comment.
     s.enter(A, "```\n# kept\n```\n");
     s.run("C-c C-c");
-    assert!(s.heard().iter().any(|said| said.contains("nothing is sent until you submit it")));
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("nothing is sent until you submit it"))
+    );
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
-    assert_eq!(kept["comments"][0]["body"], "```\n# kept\n```\n```suggestion\nfn b() { 1 }\n```");
-    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("RIGHT")));
+    assert_eq!(
+        kept["comments"][0]["body"],
+        "```\n# kept\n```\n```suggestion\nfn b() { 1 }\n```"
+    );
+    assert_eq!(
+        (
+            kept["comments"][0]["line"].clone(),
+            kept["comments"][0]["side"].clone()
+        ),
+        (json!(2), json!("RIGHT"))
+    );
     assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
     assert_eq!(lib_of(&r), LIB);
 }
@@ -1575,20 +2388,38 @@ fn on_gitlab_a_range_gets_the_fence_that_counts_lines_above_the_last() {
     open_asked(&mut s);
     let composer = s.text();
     assert!(composer.starts_with("```suggestion:-1+0\nfn b() { 1 }\nfn c() {}\n```\n# Suggestion for src/lib.rs, lines 2-3 of the new text."), "{composer}");
-    assert!(composer.contains("GitLab shows it with an Apply suggestion button"), "{composer}");
+    assert!(
+        composer.contains("GitLab shows it with an Apply suggestion button"),
+        "{composer}"
+    );
     s.run("C-c C-c");
     s.run("g");
     // One line is -0+0.
     goto(&mut s, "  + fn c() {}");
     s.run("S");
     open_asked(&mut s);
-    assert!(s.text().starts_with("```suggestion:-0+0\nfn c() {}\n```\n"), "{}", s.text());
+    assert!(
+        s.text().starts_with("```suggestion:-0+0\nfn c() {}\n```\n"),
+        "{}",
+        s.text()
+    );
     s.run("C-c C-k");
     s.heard();
     let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
     // Anchored on the range's last line, from its first.
-    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["start_line"].clone()), (json!(3), json!(2)));
-    assert!(kept["comments"][0]["body"].as_str().unwrap().starts_with("```suggestion:-1+0\n"));
+    assert_eq!(
+        (
+            kept["comments"][0]["line"].clone(),
+            kept["comments"][0]["start_line"].clone()
+        ),
+        (json!(3), json!(2))
+    );
+    assert!(
+        kept["comments"][0]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("```suggestion:-1+0\n")
+    );
     assert!(lab_writes(&bodies).is_empty(), "{:?}", lab_writes(&bodies));
 }
 
@@ -1602,6 +2433,12 @@ fn on_forgejo_the_composer_says_it_cannot_be_applied_there() {
     s.run("S");
     open_asked(&mut s);
     let composer = s.text();
-    assert!(composer.starts_with("```suggestion\nfn b() { 1 }\n```\n"), "{composer}");
-    assert!(composer.contains("Forgejo cannot apply suggestions: this shows there as a block of code."), "{composer}");
+    assert!(
+        composer.starts_with("```suggestion\nfn b() { 1 }\n```\n"),
+        "{composer}"
+    );
+    assert!(
+        composer.contains("Forgejo cannot apply suggestions: this shows there as a block of code."),
+        "{composer}"
+    );
 }

@@ -7,7 +7,7 @@ use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use common::*;
-use vyne_server::{Options, Recovery, Server};
+use vyne_server::{Options, Recovery};
 
 /// Writes the window's buffer to what the prompt's input is replaced with.
 fn write_to(client: &mut TestClient, path: &str) {
@@ -91,7 +91,7 @@ fn the_recovery_copy_follows_the_buffer() {
         }),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut a = TestClient::new(&server);
     a.show(&old);
     a.run("a");

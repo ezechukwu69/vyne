@@ -301,8 +301,12 @@ pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<
             at += 1;
             continue;
         }
-        let removed = (at..lines.len()).take_while(|&n| sign(n) == Some('-')).count();
-        let added = (at + removed..lines.len()).take_while(|&n| sign(n) == Some('+')).count();
+        let removed = (at..lines.len())
+            .take_while(|&n| sign(n) == Some('-'))
+            .count();
+        let added = (at + removed..lines.len())
+            .take_while(|&n| sign(n) == Some('+'))
+            .count();
         if removed == added {
             for n in at..at + removed {
                 let (a, b) = (&lines[n][1..], &lines[n + removed][1..]);
@@ -324,7 +328,11 @@ pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<
             _ => " ",
         };
         // A note keeps its backslash in the place of the gutter, right against its words.
-        let mut text = if sign == '\\' { "  \\".to_owned() } else { format!("  {mark} ") };
+        let mut text = if sign == '\\' {
+            "  \\".to_owned()
+        } else {
+            format!("  {mark} ")
+        };
         let code = text.len();
         text.push_str(said);
         let mut faces = Faces::new();
@@ -340,7 +348,11 @@ pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<
         if sign == '\\' {
             faces.push((code..text.len(), "muted"));
         }
-        let (painted, number) = if sign == '-' { (&old_painted, numbers[n][0]) } else { (&new_painted, numbers[n][1]) };
+        let (painted, number) = if sign == '-' {
+            (&old_painted, numbers[n][0])
+        } else {
+            (&new_painted, numbers[n][1])
+        };
         if let Some((painted, number)) = painted.as_ref().zip(number) {
             painted.line(number, code, &mut faces);
         }

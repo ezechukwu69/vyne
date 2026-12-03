@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 use crate::forge::{
     At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS, MOST_FILES,
-    MOST_THREADS, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, paged, percent, text, wait_words,
+    MOST_THREADS, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, paged, percent, text,
+    wait_words,
 };
 use crate::http::{self, Response};
 
@@ -36,7 +37,13 @@ struct Kept {
 
 impl GitLab {
     pub(crate) fn new(rest: String, token: String, repo: Repo) -> GitLab {
-        GitLab { rest, token, repo, login: OnceLock::new(), kept: Mutex::new(Kept::default()) }
+        GitLab {
+            rest,
+            token,
+            repo,
+            login: OnceLock::new(),
+            kept: Mutex::new(Kept::default()),
+        }
     }
 
     fn raw(&self, method: &str, path: &str, body: &str) -> Result<Response, String> {
@@ -44,15 +51,26 @@ impl GitLab {
             ("authorization".to_owned(), format!("Bearer {}", self.token)),
             ("content-type".to_owned(), "application/json".to_owned()),
         ];
-        http::request(method, &format!("{}{path}", self.rest), &headers, body.as_bytes(), REQUEST)
-            .map_err(|error| error.replace(&self.token, "[redacted]"))
+        http::request(
+            method,
+            &format!("{}{path}", self.rest),
+            &headers,
+            body.as_bytes(),
+            REQUEST,
+        )
+        .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
     /// GitLab's answer as JSON. A server may say what it was sent, so what it says is
     /// cleaned of the token too.
     fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-        let body = if body.is_null() { String::new() } else { body.to_string() };
-        answer(&self.repo.host, self.raw(method, path, &body)?).map_err(|error| error.replace(&self.token, "[redacted]"))
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        answer(&self.repo.host, self.raw(method, path, &body)?)
+            .map_err(|error| error.replace(&self.token, "[redacted]"))
     }
 
     fn get(&self, path: &str) -> Result<Value, String> {
@@ -73,17 +91,36 @@ impl GitLab {
     }
 
     fn discussions(&self, number: u64) -> Result<(Vec<Value>, bool), String> {
-        if let Some(read) = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).discussions.clone() {
+        if let Some(read) = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .discussions
+            .clone()
+        {
             return Ok(read);
         }
-        let read = self.pages(&format!("{}/discussions", self.mr(number)), 100, MOST_THREADS)?;
-        self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).discussions = Some(read.clone());
+        let read = self.pages(
+            &format!("{}/discussions", self.mr(number)),
+            100,
+            MOST_THREADS,
+        )?;
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .discussions = Some(read.clone());
         Ok(read)
     }
 
     /// The head of the merge request's current diff.
     fn head(&self, number: u64) -> Result<String, String> {
-        if let Some(head) = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).head.clone() {
+        if let Some(head) = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .head
+            .clone()
+        {
             return Ok(head);
         }
         let got = self.get(&self.mr(number))?;
@@ -95,14 +132,25 @@ impl GitLab {
             Some(id) => Some(id),
             None => {
                 let list = self.get(&format!("{}/pipelines", self.mr(number)))?;
-                list.as_array().and_then(|list| list.first()).and_then(|first| first["id"].as_u64())
+                list.as_array()
+                    .and_then(|list| list.first())
+                    .and_then(|first| first["id"].as_u64())
             }
         };
-        let Some(pipeline) = pipeline else { return Ok(Vec::new()) };
-        let (jobs, _) = self.pages(&format!("/projects/{}/pipelines/{pipeline}/jobs", self.project()), 100, 200)?;
+        let Some(pipeline) = pipeline else {
+            return Ok(Vec::new());
+        };
+        let (jobs, _) = self.pages(
+            &format!("/projects/{}/pipelines/{pipeline}/jobs", self.project()),
+            100,
+            200,
+        )?;
         Ok(jobs
             .iter()
-            .map(|job| Check { name: text(&job["name"]), state: job_state(&text(&job["status"])) })
+            .map(|job| Check {
+                name: text(&job["name"]),
+                state: job_state(&text(&job["status"])),
+            })
             .collect())
     }
 
@@ -113,10 +161,16 @@ impl GitLab {
         let (discussions, _) = self.discussions(number)?;
         let last = discussions
             .iter()
-            .flat_map(|discussion| discussion["notes"].as_array().map(Vec::as_slice).unwrap_or_default())
+            .flat_map(|discussion| {
+                discussion["notes"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            })
             .filter(|note| {
                 text(&note["author"]["username"]) == me
-                    && (note["system"].as_bool() != Some(true) || text(&note["body"]).starts_with("approved this merge request"))
+                    && (note["system"].as_bool() != Some(true)
+                        || text(&note["body"]).starts_with("approved this merge request"))
             })
             .map(|note| text(&note["created_at"]))
             .max();
@@ -140,11 +194,20 @@ impl GitLab {
         }
         let got = self.get(&self.mr(number))?;
         let (_, base, start) = refs(&got);
-        Ok(At { head: at.head.clone(), base, start })
+        Ok(At {
+            head: at.head.clone(),
+            base,
+            start,
+        })
     }
 
     fn note(&self, number: u64, body: &str) -> Result<(), String> {
-        self.send("POST", &format!("{}/notes", self.mr(number)), &json!({"body": body})).map(drop)
+        self.send(
+            "POST",
+            &format!("{}/notes", self.mr(number)),
+            &json!({"body": body}),
+        )
+        .map(drop)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -161,8 +224,12 @@ impl GitLab {
     ) -> Result<(), String> {
         let prefix = self.mr(number);
         for reply in replies {
-            let path = format!("{prefix}/discussions/{}/notes", percent(split_id(&reply.thread)?.1));
-            self.send("POST", &path, &json!({"body": reply.body})).map_err(|error| format!("A reply was not sent: {error}"))?;
+            let path = format!(
+                "{prefix}/discussions/{}/notes",
+                percent(split_id(&reply.thread)?.1)
+            );
+            self.send("POST", &path, &json!({"body": reply.body}))
+                .map_err(|error| format!("A reply was not sent: {error}"))?;
             sent(&reply.id);
             *done += 1;
         }
@@ -172,8 +239,12 @@ impl GitLab {
             for comment in comments {
                 let file = files.iter().find(|file| file.path == comment.path);
                 let position = position(&at, file, comment);
-                self.send("POST", &format!("{prefix}/discussions"), &json!({"body": comment.body, "position": position}))
-                    .map_err(|error| format!("A comment was not sent: {error}"))?;
+                self.send(
+                    "POST",
+                    &format!("{prefix}/discussions"),
+                    &json!({"body": comment.body, "position": position}),
+                )
+                .map_err(|error| format!("A comment was not sent: {error}"))?;
                 sent(&comment.id);
                 *done += 1;
             }
@@ -188,14 +259,19 @@ impl GitLab {
                 if !body.is_empty() {
                     self.note(number, body)?;
                 }
-                self.send("POST", &format!("{prefix}/approve"), &json!({"sha": at.head}))?;
+                self.send(
+                    "POST",
+                    &format!("{prefix}/approve"),
+                    &json!({"sha": at.head}),
+                )?;
             }
             Event::RequestChanges => {
                 self.note(number, body)?;
                 // Not approved by you is no failure: GitLab says 404 (or 401) then.
                 let response = self.raw("POST", &format!("{prefix}/unapprove"), "")?;
                 if !matches!(response.status, 401 | 404) {
-                    answer(&self.repo.host, response).map_err(|error| error.replace(&self.token, "[redacted]"))?;
+                    answer(&self.repo.host, response)
+                        .map_err(|error| error.replace(&self.token, "[redacted]"))?;
                 }
             }
         }
@@ -209,7 +285,11 @@ fn refs(got: &Value) -> (String, String, String) {
         head if head.is_empty() => text(&got["sha"]),
         head => head,
     };
-    (head, text(&got["diff_refs"]["base_sha"]), text(&got["diff_refs"]["start_sha"]))
+    (
+        head,
+        text(&got["diff_refs"]["base_sha"]),
+        text(&got["diff_refs"]["start_sha"]),
+    )
 }
 
 /// A thread's id is the merge request's number and GitLab's id of the discussion (hex),
@@ -253,25 +333,56 @@ fn said(value: &Value) -> String {
 
 /// GitLab's answer as JSON, or why there is none. Never holds the token.
 fn answer(host: &str, response: Response) -> Result<Value, String> {
-    let header = |name: &str| response.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+    let header = |name: &str| {
+        response
+            .headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    };
     match response.status {
         200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(Value::Null),
-        200..=299 => serde_json::from_slice(&response.body).map_err(|_| "GitLab's answer could not be read".to_owned()),
-        401 => Err(format!("GitLab did not accept the token: sign in again (glab auth login --hostname {host})")),
-        status @ (403 | 429) if status == 429 || header("ratelimit-remaining") == Some("0") || header("retry-after").is_some() => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        200..=299 => serde_json::from_slice(&response.body)
+            .map_err(|_| "GitLab's answer could not be read".to_owned()),
+        401 => Err(format!(
+            "GitLab did not accept the token: sign in again (glab auth login --hostname {host})"
+        )),
+        status @ (403 | 429)
+            if status == 429
+                || header("ratelimit-remaining") == Some("0")
+                || header("retry-after").is_some() =>
+        {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
             let seconds = header("retry-after")
                 .and_then(|text| text.trim().parse::<u64>().ok())
-                .or_else(|| Some(header("ratelimit-reset")?.trim().parse::<u64>().ok()?.saturating_sub(now)));
+                .or_else(|| {
+                    Some(
+                        header("ratelimit-reset")?
+                            .trim()
+                            .parse::<u64>()
+                            .ok()?
+                            .saturating_sub(now),
+                    )
+                });
             Err(match seconds {
-                Some(seconds) => format!("GitLab's rate limit is reached: try again in {}", wait_words(seconds)),
+                Some(seconds) => format!(
+                    "GitLab's rate limit is reached: try again in {}",
+                    wait_words(seconds)
+                ),
                 None => "GitLab's rate limit is reached: try again later".to_owned(),
             })
         }
         403 | 404 => Err("GitLab has no such merge request, or the token cannot see it".to_owned()),
         status => {
-            let said = said(&serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null));
-            Err(if said.is_empty() { format!("GitLab answered {status}") } else { format!("GitLab answered {status}: {said}") })
+            let said =
+                said(&serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null));
+            Err(if said.is_empty() {
+                format!("GitLab answered {status}")
+            } else {
+                format!("GitLab answered {status}: {said}")
+            })
         }
     }
 }
@@ -303,7 +414,12 @@ pub(crate) fn walk(patch: &str) -> Vec<Row> {
     let mut inside = false;
     for line in patch.lines() {
         if let Some(rest) = line.strip_prefix("@@ -") {
-            let number = |text: &str| text.split([',', ' ']).next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+            let number = |text: &str| {
+                text.split([',', ' '])
+                    .next()
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .unwrap_or(0)
+            };
             old = number(rest);
             new = number(rest.split_once(" +").map_or("", |(_, after)| after));
             inside = true;
@@ -328,12 +444,24 @@ pub(crate) fn walk(patch: &str) -> Vec<Row> {
 
 /// The row a comment names: a line of the new text (RIGHT) or the old (LEFT).
 fn row_at(rows: &[Row], side: &str, line: u64) -> Option<Row> {
-    rows.iter().copied().find(|row| if side == "LEFT" { row.old_line() == Some(line) } else { row.new_line() == Some(line) })
+    rows.iter().copied().find(|row| {
+        if side == "LEFT" {
+            row.old_line() == Some(line)
+        } else {
+            row.new_line() == Some(line)
+        }
+    })
 }
 
 /// SHA-1 as hex, which GitLab's line codes use (`sha1(path)_old_new`).
 fn sha1_hex(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
     let mut message = data.to_vec();
     message.push(0x80);
     while message.len() % 64 != 56 {
@@ -356,7 +484,12 @@ fn sha1_hex(data: &[u8]) -> String {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
                 _ => (b ^ c ^ d, 0xCA62_C1D6),
             };
-            let next = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*word);
+            let next = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*word);
             (e, d, c, b, a) = (d, c, b.rotate_left(30), a, next);
         }
         for (slot, value) in h.iter_mut().zip([a, b, c, d, e]) {
@@ -372,8 +505,14 @@ fn sha1_hex(data: &[u8]) -> String {
 /// `file` is the one the comment is on, if it is still among the changes: it gives the
 /// old path of a renamed file and the other number of an unchanged line.
 pub(crate) fn position(at: &At, file: Option<&ChangedFile>, comment: &NewComment) -> Value {
-    let rows = file.and_then(|file| file.patch.as_deref()).map(walk).unwrap_or_default();
-    let old_path = file.map(|file| file.previous.as_str()).filter(|previous| !previous.is_empty()).unwrap_or(&comment.path);
+    let rows = file
+        .and_then(|file| file.patch.as_deref())
+        .map(walk)
+        .unwrap_or_default();
+    let old_path = file
+        .map(|file| file.previous.as_str())
+        .filter(|previous| !previous.is_empty())
+        .unwrap_or(&comment.path);
     let end = row_at(&rows, &comment.side, comment.line);
     let mut position = json!({
         "position_type": "text", "base_sha": at.base, "start_sha": at.start, "head_sha": at.head,
@@ -398,7 +537,11 @@ pub(crate) fn position(at: &At, file: Option<&ChangedFile>, comment: &NewComment
             old: start,
             new: start,
         });
-        let end = end.unwrap_or(Row { kind: if comment.side == "LEFT" { '-' } else { '+' }, old: comment.line, new: comment.line });
+        let end = end.unwrap_or(Row {
+            kind: if comment.side == "LEFT" { '-' } else { '+' },
+            old: comment.line,
+            new: comment.line,
+        });
         let code = |row: Row| {
             let mut one = json!({
                 "type": if row.kind == '-' { "old" } else { "new" },
@@ -433,15 +576,25 @@ impl Forge for GitLab {
     }
 
     fn pull_for_branch(&self, branch: &str) -> Result<Option<u64>, String> {
-        let path = format!("/projects/{}/merge_requests?state=opened&source_branch={}&per_page=5", self.project(), percent(branch));
+        let path = format!(
+            "/projects/{}/merge_requests?state=opened&source_branch={}&per_page=5",
+            self.project(),
+            percent(branch)
+        );
         let got = self.get(&path)?;
-        Ok(got.as_array().and_then(|list| list.first()).and_then(|pull| pull["iid"].as_u64()))
+        Ok(got
+            .as_array()
+            .and_then(|list| list.first())
+            .and_then(|pull| pull["iid"].as_u64()))
     }
 
     fn pull(&self, number: u64) -> Result<Pull, String> {
         let got = self.get(&self.mr(number))?;
         let (head, base, start) = refs(&got);
-        self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).head = Some(head.clone());
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .head = Some(head.clone());
         let mut pull = Pull {
             number,
             title: text(&got["title"]),
@@ -451,7 +604,8 @@ impl Forge for GitLab {
                 "opened" | "locked" => "open".to_owned(),
                 other => other.to_owned(),
             },
-            draft: got["draft"].as_bool() == Some(true) || got["work_in_progress"].as_bool() == Some(true),
+            draft: got["draft"].as_bool() == Some(true)
+                || got["work_in_progress"].as_bool() == Some(true),
             base_ref: text(&got["target_branch"]),
             base_sha: base,
             start_sha: start,
@@ -462,9 +616,12 @@ impl Forge for GitLab {
         };
         match self.checks(number, &got) {
             Ok(checks) => pull.checks = checks,
-            Err(error) => pull.notes.push(format!("The checks could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("The checks could not be read: {error}")),
         }
-        let (commits, cut) = self.pages(&format!("{}/commits", self.mr(number)), 100, MOST_COMMITS)?;
+        let (commits, cut) =
+            self.pages(&format!("{}/commits", self.mr(number)), 100, MOST_COMMITS)?;
         // GitLab lists the newest first; the screen counts from the oldest.
         pull.commits = commits
             .iter()
@@ -476,11 +633,14 @@ impl Forge for GitLab {
             })
             .collect();
         if cut {
-            pull.notes.push(format!("Only the first {MOST_COMMITS} commits are read."));
+            pull.notes
+                .push(format!("Only the first {MOST_COMMITS} commits are read."));
         }
         match self.reviewed(number) {
             Ok(sha) => pull.reviewed_sha = sha,
-            Err(error) => pull.notes.push(format!("Your last review could not be read: {error}")),
+            Err(error) => pull
+                .notes
+                .push(format!("Your last review could not be read: {error}")),
         }
         Ok(pull)
     }
@@ -506,7 +666,11 @@ impl Forge for GitLab {
                         "modified"
                     }
                     .to_owned(),
-                    previous: if renamed && old != new { old } else { String::new() },
+                    previous: if renamed && old != new {
+                        old
+                    } else {
+                        String::new()
+                    },
                     path: new,
                     additions,
                     deletions,
@@ -540,7 +704,10 @@ impl Forge for GitLab {
                     number: note["id"].as_u64().unwrap_or(0),
                 })
                 .collect();
-            let resolvable: Vec<&&Value> = notes.iter().filter(|note| note["resolvable"].as_bool() == Some(true)).collect();
+            let resolvable: Vec<&&Value> = notes
+                .iter()
+                .filter(|note| note["resolvable"].as_bool() == Some(true))
+                .collect();
             let mut thread = Thread {
                 id: format!("{number}:{}", text(&discussion["id"])),
                 path: String::new(),
@@ -548,7 +715,10 @@ impl Forge for GitLab {
                 start_line: None,
                 side: String::new(),
                 outdated: false,
-                resolved: !resolvable.is_empty() && resolvable.iter().all(|note| note["resolved"].as_bool() == Some(true)),
+                resolved: !resolvable.is_empty()
+                    && resolvable
+                        .iter()
+                        .all(|note| note["resolved"].as_bool() == Some(true)),
                 comments,
             };
             let at = &first["position"];
@@ -556,19 +726,31 @@ impl Forge for GitLab {
             if text(&at["position_type"]) == "text" {
                 let (new, old) = (at["new_line"].as_u64(), at["old_line"].as_u64());
                 thread.path = match text(&at["new_path"]) {
-                    path if path.is_empty() || (new.is_none() && !text(&at["old_path"]).is_empty()) => text(&at["old_path"]),
+                    path if path.is_empty()
+                        || (new.is_none() && !text(&at["old_path"]).is_empty()) =>
+                    {
+                        text(&at["old_path"])
+                    }
                     path => path,
                 };
                 thread.side = if new.is_some() { "RIGHT" } else { "LEFT" }.to_owned();
                 thread.line = new.or(old);
                 let start = &at["line_range"]["start"];
-                let first_line = if text(&start["type"]) == "old" { start["old_line"].as_u64() } else { start["new_line"].as_u64() };
+                let first_line = if text(&start["type"]) == "old" {
+                    start["old_line"].as_u64()
+                } else {
+                    start["new_line"].as_u64()
+                };
                 thread.start_line = first_line.filter(|first| Some(*first) != thread.line);
-                thread.outdated = !text(&at["head_sha"]).is_empty() && text(&at["head_sha"]) != head;
+                thread.outdated =
+                    !text(&at["head_sha"]).is_empty() && text(&at["head_sha"]) != head;
             }
             threads.push(thread);
         }
-        Ok(Listed { items: threads, cut })
+        Ok(Listed {
+            items: threads,
+            cut,
+        })
     }
 
     fn viewed(&self, _number: u64) -> Result<Vec<String>, String> {
@@ -592,16 +774,22 @@ impl Forge for GitLab {
             );
         }
         let mut done = 0;
-        self.send_review(number, at, event, body, comments, replies, sent, &mut done).map_err(|error| {
-            let already = if done > 0 { format!(" ({done} comments and replies were already sent)") } else { String::new() };
-            format!("The review was not sent: {error}{already}")
-        })
+        self.send_review(number, at, event, body, comments, replies, sent, &mut done)
+            .map_err(|error| {
+                let already = if done > 0 {
+                    format!(" ({done} comments and replies were already sent)")
+                } else {
+                    String::new()
+                };
+                format!("The review was not sent: {error}{already}")
+            })
     }
 
     fn resolve(&self, thread: &str, resolved: bool) -> Result<(), String> {
         let (number, thread) = split_id(thread)?;
         let path = format!("{}/discussions/{}", self.mr(number), percent(thread));
-        self.send("PUT", &path, &json!({"resolved": resolved})).map(drop)
+        self.send("PUT", &path, &json!({"resolved": resolved}))
+            .map(drop)
     }
 
     fn mark_viewed(&self, _number: u64, _path: &str, _viewed: bool) -> Result<(), String> {
@@ -616,7 +804,11 @@ mod tests {
     const DIFF: &str = "@@ -1,3 +1,5 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n fn d() {}\n\\ No newline at end of file\n@@ -20,2 +22,2 @@\n x\n-y\n+z";
 
     fn at() -> At {
-        At { head: "h".to_owned(), base: "b".to_owned(), start: "s".to_owned() }
+        At {
+            head: "h".to_owned(),
+            base: "b".to_owned(),
+            start: "s".to_owned(),
+        }
     }
 
     fn comment(side: &str, line: u64, start: Option<(u64, &str)>) -> NewComment {
@@ -647,14 +839,56 @@ mod tests {
         let rows = walk(DIFF);
         let kinds: String = rows.iter().map(|row| row.kind).collect();
         assert_eq!(kinds, " -++  -+");
-        assert_eq!(rows[0], Row { kind: ' ', old: 1, new: 1 });
+        assert_eq!(
+            rows[0],
+            Row {
+                kind: ' ',
+                old: 1,
+                new: 1
+            }
+        );
         // A removed line holds the new counter, an added line the old one.
-        assert_eq!(rows[1], Row { kind: '-', old: 2, new: 2 });
-        assert_eq!(rows[2], Row { kind: '+', old: 3, new: 2 });
-        assert_eq!(rows[3], Row { kind: '+', old: 3, new: 3 });
-        assert_eq!(rows[4], Row { kind: ' ', old: 3, new: 4 });
+        assert_eq!(
+            rows[1],
+            Row {
+                kind: '-',
+                old: 2,
+                new: 2
+            }
+        );
+        assert_eq!(
+            rows[2],
+            Row {
+                kind: '+',
+                old: 3,
+                new: 2
+            }
+        );
+        assert_eq!(
+            rows[3],
+            Row {
+                kind: '+',
+                old: 3,
+                new: 3
+            }
+        );
+        assert_eq!(
+            rows[4],
+            Row {
+                kind: ' ',
+                old: 3,
+                new: 4
+            }
+        );
         // The second hunk restarts at its own numbers; the "no newline" marker is no row.
-        assert_eq!(rows[5], Row { kind: ' ', old: 20, new: 22 });
+        assert_eq!(
+            rows[5],
+            Row {
+                kind: ' ',
+                old: 20,
+                new: 22
+            }
+        );
         assert_eq!(count(DIFF), (3, 2));
         assert_eq!(count("@@ -0,0 +1 @@\n+x"), (1, 0));
     }
@@ -680,19 +914,38 @@ mod tests {
         );
         // An unchanged line has both, which GitLab asks for; a removed line only the old.
         let context = position(&at(), Some(&file("")), &comment("RIGHT", 4, None));
-        assert_eq!((context["old_line"].clone(), context["new_line"].clone()), (json!(3), json!(4)));
+        assert_eq!(
+            (context["old_line"].clone(), context["new_line"].clone()),
+            (json!(3), json!(4))
+        );
         let removed = position(&at(), Some(&file("")), &comment("LEFT", 2, None));
-        assert_eq!((removed["old_line"].clone(), removed.get("new_line").cloned()), (json!(2), None));
+        assert_eq!(
+            (
+                removed["old_line"].clone(),
+                removed.get("new_line").cloned()
+            ),
+            (json!(2), None)
+        );
         // A renamed file's comment has its old path; a file no longer among the changes, the
         // line as given.
-        assert_eq!(position(&at(), Some(&file("old.rs")), &comment("RIGHT", 3, None))["old_path"], "old.rs");
+        assert_eq!(
+            position(&at(), Some(&file("old.rs")), &comment("RIGHT", 3, None))["old_path"],
+            "old.rs"
+        );
         let gone = position(&at(), None, &comment("RIGHT", 9, None));
-        assert_eq!((gone["new_line"].clone(), gone.get("old_line").cloned()), (json!(9), None));
+        assert_eq!(
+            (gone["new_line"].clone(), gone.get("old_line").cloned()),
+            (json!(9), None)
+        );
     }
 
     #[test]
     fn a_range_has_a_start_and_an_end_with_their_line_codes() {
-        let range = position(&at(), Some(&file("")), &comment("RIGHT", 3, Some((2, "RIGHT"))));
+        let range = position(
+            &at(),
+            Some(&file("")),
+            &comment("RIGHT", 3, Some((2, "RIGHT"))),
+        );
         let code = |old, new| format!("{}_{old}_{new}", sha1_hex(b"src/lib.rs"));
         assert_eq!(range["new_line"], 3);
         assert_eq!(
@@ -701,8 +954,15 @@ mod tests {
                    "end": {"type": "new", "new_line": 3, "line_code": code(3, 3)}})
         );
         // It may start on a removed line.
-        let mixed = position(&at(), Some(&file("")), &comment("RIGHT", 3, Some((2, "LEFT"))));
-        assert_eq!(mixed["line_range"]["start"], json!({"type": "old", "old_line": 2, "line_code": code(2, 2)}));
+        let mixed = position(
+            &at(),
+            Some(&file("")),
+            &comment("RIGHT", 3, Some((2, "LEFT"))),
+        );
+        assert_eq!(
+            mixed["line_range"]["start"],
+            json!({"type": "old", "old_line": 2, "line_code": code(2, 2)})
+        );
     }
 
     #[test]
@@ -712,7 +972,10 @@ mod tests {
                 "gl.example",
                 Response {
                     status,
-                    headers: headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                    headers: headers
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                        .collect(),
                     body: body.as_bytes().to_vec(),
                 },
             )
@@ -723,8 +986,17 @@ mod tests {
         assert!(said(403, &[("ratelimit-remaining", "0")], "{}").contains("try again later"));
         assert!(said(404, &[], "{}").contains("no such merge request"));
         assert!(said(403, &[], "{}").contains("no such merge request"));
-        assert_eq!(said(422, &[], r#"{"message":"Validation \u001b[1mfailed"}"#), "GitLab answered 422: Validation failed");
-        assert_eq!(said(400, &[], r#"{"message":{"base":["is bad"]}}"#), r#"GitLab answered 400: base ["is bad"]"#);
-        assert_eq!(said(400, &[], r#"{"error":"sha is required"}"#), "GitLab answered 400: sha is required");
+        assert_eq!(
+            said(422, &[], r#"{"message":"Validation \u001b[1mfailed"}"#),
+            "GitLab answered 422: Validation failed"
+        );
+        assert_eq!(
+            said(400, &[], r#"{"message":{"base":["is bad"]}}"#),
+            r#"GitLab answered 400: base ["is bad"]"#
+        );
+        assert_eq!(
+            said(400, &[], r#"{"error":"sha is required"}"#),
+            "GitLab answered 400: sha is required"
+        );
     }
 }

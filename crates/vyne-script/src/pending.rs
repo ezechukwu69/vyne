@@ -108,7 +108,12 @@ impl Pending {
             .as_array()?
             .iter()
             .map(|r| {
-                Some(Reply { id: text(&r["id"])?, thread: text(&r["thread"])?, to: r["to"].as_u64()?, body: text(&r["body"])? })
+                Some(Reply {
+                    id: text(&r["id"])?,
+                    thread: text(&r["thread"])?,
+                    to: r["to"].as_u64()?,
+                    body: text(&r["body"])?,
+                })
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Pending {
@@ -129,13 +134,21 @@ impl Pending {
 }
 
 /// Where the pending review of a pull request is kept.
-pub(crate) fn file_of(root: &Path, owner: &str, repo: &str, number: u64) -> Result<PathBuf, String> {
+pub(crate) fn file_of(
+    root: &Path,
+    owner: &str,
+    repo: &str,
+    number: u64,
+) -> Result<PathBuf, String> {
     if !owner.split('/').all(name_ok) || !name_ok(repo) {
         return Err("not the name of a repository".to_owned());
     }
     let directory = repository::query(root, &["rev-parse", "--absolute-git-dir"])?;
     let directory = Path::new(String::from_utf8_lossy(&directory).trim()).join("vyne");
-    Ok(directory.join(format!("review-{}-{repo}-{number}.json", owner.replace('/', "_"))))
+    Ok(directory.join(format!(
+        "review-{}-{repo}-{number}.json",
+        owner.replace('/', "_")
+    )))
 }
 
 /// The pending review in a file, or none if there is none.
@@ -149,7 +162,12 @@ pub(crate) fn load(path: &Path) -> Result<Option<Pending>, String> {
         .ok()
         .and_then(|value| Pending::from_json(&value))
         .map(Some)
-        .ok_or_else(|| format!("{} is not a pending review Vyne wrote: move it away to begin another", path.display()))
+        .ok_or_else(|| {
+            format!(
+                "{} is not a pending review Vyne wrote: move it away to begin another",
+                path.display()
+            )
+        })
 }
 
 /// Writes it whole, by a new temporary file that replaces the old, so that a crash leaves
@@ -164,7 +182,10 @@ pub(crate) fn save(path: &Path, pending: &Pending) -> Result<(), String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    let name = path.file_name().and_then(|name| name.to_str()).ok_or("no name")?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("no name")?;
     let temporary = directory.join(format!("{name}.{}.{stamp}.tmp", std::process::id()));
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -215,9 +236,19 @@ pub(crate) fn anchor(first: (&str, &str), last: (&str, &str)) -> Result<Anchor, 
     let (line, side) = place(last.0, last.1)?;
     let (start, start_side) = place(first.0, first.1)?;
     if (start, start_side) == (line, side) {
-        return Ok(Anchor { line, side, start_line: None, start_side: None });
+        return Ok(Anchor {
+            line,
+            side,
+            start_line: None,
+            start_side: None,
+        });
     }
-    Ok(Anchor { line, side, start_line: Some(start), start_side: Some(start_side) })
+    Ok(Anchor {
+        line,
+        side,
+        start_line: Some(start),
+        start_side: Some(start_side),
+    })
 }
 
 #[cfg(test)]
@@ -251,16 +282,33 @@ mod tests {
             ..Pending::default()
         };
         assert_eq!(pending.add_comment(comment("src/a.rs", 5)), "c1");
-        assert_eq!(pending.add_reply(Reply { id: String::new(), thread: "T1".to_owned(), to: 101, body: "yes".to_owned() }), "r2");
+        assert_eq!(
+            pending.add_reply(Reply {
+                id: String::new(),
+                thread: "T1".to_owned(),
+                to: 101,
+                body: "yes".to_owned()
+            }),
+            "r2"
+        );
         save(&path, &pending).unwrap();
         let read = load(&path).unwrap().unwrap();
         assert_eq!(read, pending);
         // Nothing but the file is left beside it, and only its owner may read it.
-        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&path).unwrap().permissions(),
+        );
         assert_eq!(mode & 0o077, 0);
-        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
         // A file R1b made, with none of the newer keys, is read as it was.
-        std::fs::write(&path, r#"{"version":1,"head":"h","body":"","next":0,"comments":[],"replies":[]}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"version":1,"head":"h","body":"","next":0,"comments":[],"replies":[]}"#,
+        )
+        .unwrap();
         let old = load(&path).unwrap().unwrap();
         assert!(old.base.is_empty() && old.viewed.is_empty() && old.is_blank() && old.head == "h");
         let mut read = read;
@@ -273,18 +321,41 @@ mod tests {
     #[test]
     fn a_row_is_placed_on_its_side() {
         // A context line has both numbers, an added line only the new, a removed one only the old.
-        let right = Anchor { line: 4, side: "RIGHT", start_line: None, start_side: None };
+        let right = Anchor {
+            line: 4,
+            side: "RIGHT",
+            start_line: None,
+            start_side: None,
+        };
         assert_eq!(anchor(("3", "4"), ("3", "4")), Ok(right));
         assert_eq!(anchor(("", "5"), ("", "5")).unwrap().side, "RIGHT");
-        assert_eq!(anchor(("2", ""), ("2", "")), Ok(Anchor { line: 2, side: "LEFT", start_line: None, start_side: None }));
+        assert_eq!(
+            anchor(("2", ""), ("2", "")),
+            Ok(Anchor {
+                line: 2,
+                side: "LEFT",
+                start_line: None,
+                start_side: None
+            })
+        );
         // A range runs from the first row to the last, and may start on the other side.
         assert_eq!(
             anchor(("", "5"), ("", "8")),
-            Ok(Anchor { line: 8, side: "RIGHT", start_line: Some(5), start_side: Some("RIGHT") })
+            Ok(Anchor {
+                line: 8,
+                side: "RIGHT",
+                start_line: Some(5),
+                start_side: Some("RIGHT")
+            })
         );
         assert_eq!(
             anchor(("2", ""), ("4", "6")),
-            Ok(Anchor { line: 6, side: "RIGHT", start_line: Some(2), start_side: Some("LEFT") })
+            Ok(Anchor {
+                line: 6,
+                side: "RIGHT",
+                start_line: Some(2),
+                start_side: Some("LEFT")
+            })
         );
         // A hunk's heading has no numbers.
         assert!(anchor(("", ""), ("", "5")).is_err() && anchor(("", "5"), ("", "")).is_err());

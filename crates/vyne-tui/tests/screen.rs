@@ -75,6 +75,12 @@ fn start(width: usize, height: usize, depth: Depth) -> Terminal {
 }
 
 fn start_with(options: Options, mode: Mode, width: usize, height: usize, depth: Depth) -> Terminal {
+    // Kept from the user's own state, such as the projects a file opened is in.
+    static STATE: std::sync::Once = std::sync::Once::new();
+    STATE.call_once(|| {
+        let state = std::env::temp_dir().join(format!("vyne-state-{}", std::process::id()));
+        vyne_core::keep_state_in(state);
+    });
     let server = Server::start(options).unwrap();
     let (ours, theirs) = UnixStream::pair().unwrap();
     server.connect(theirs).unwrap();

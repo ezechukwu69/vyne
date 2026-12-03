@@ -19,7 +19,7 @@ const SCHEME: &str = r#"
 (bind-key "C-c z t" "term")"#;
 
 fn client() -> (Server, TestClient) {
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         scheme: Some(SCHEME.to_owned()),
         ..Options::default()
     })

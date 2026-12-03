@@ -328,7 +328,13 @@ impl Editor {
                 return 0..0;
             }
             let from = text.line_of(covered.start.max(span.start)).max(first);
-            let to = text.line_of(covered.end.saturating_sub(1).max(covered.start).min(span.end));
+            let to = text.line_of(
+                covered
+                    .end
+                    .saturating_sub(1)
+                    .max(covered.start)
+                    .min(span.end),
+            );
             from..(to + 1).min(end)
         };
         for (covered, face) in open.faces() {
@@ -340,7 +346,8 @@ impl Editor {
         if let Some(tree) = open.tree() {
             let floor = |at: usize| text.floor_char_boundary(at);
             let read = |range: Range<usize>| {
-                text.slice(floor(range.start)..floor(range.end)).unwrap_or_default()
+                text.slice(floor(range.start)..floor(range.end))
+                    .unwrap_or_default()
             };
             for found in tree.highlights(span.clone(), read) {
                 if found.range.start < found.range.end {

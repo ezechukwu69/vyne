@@ -9,7 +9,7 @@ use common::*;
 use vyne_protocol::{
     Attach, BELOW, Capabilities, DIVIDE, Element, FLOAT, Node, RIGHT, Request, SPLIT, Value,
 };
-use vyne_server::{Options, Server};
+use vyne_server::Options;
 
 /// What a text holds, the keys pressed with the cursor at its start, and what it
 /// holds then, with `|` where the cursor is.
@@ -335,7 +335,7 @@ const TOGGLE: &str = "M-x e v i l - m o d e RET";
 #[test]
 fn the_script_of_edits_leaves_what_vim_would() {
     let d = Directory::new();
-    let server = Server::start(Default::default()).unwrap();
+    let server = common::isolated(Default::default()).unwrap();
     let mut client = TestClient::new(&server);
     client.run(TOGGLE);
     client.hear("Evil on");
@@ -374,7 +374,7 @@ fn the_script_of_edits_leaves_what_vim_would() {
 #[test]
 fn lines_go_through_commands_and_the_argument_list_opens_files() {
     let d = Directory::new();
-    let server = Server::start(Default::default()).unwrap();
+    let server = common::isolated(Default::default()).unwrap();
     let mut client = TestClient::new(&server);
     client.run(TOGGLE);
     client.hear("Evil on");
@@ -412,7 +412,7 @@ fn lines_go_through_commands_and_the_argument_list_opens_files() {
 #[test]
 fn writing_and_quitting_waits_for_the_file() {
     let d = Directory::new();
-    let server = Server::start(Default::default()).unwrap();
+    let server = common::isolated(Default::default()).unwrap();
     let mut client = TestClient::new(&server);
     client.run(TOGGLE);
     client.hear("Evil on");
@@ -435,7 +435,7 @@ fn writing_and_quitting_waits_for_the_file() {
 #[test]
 fn the_command_line_completes_what_a_command_names() {
     let d = Directory::new();
-    let server = Server::start(Default::default()).unwrap();
+    let server = common::isolated(Default::default()).unwrap();
     let mut client = TestClient::new(&server);
     client.run(TOGGLE);
     client.hear("Evil on");
@@ -467,7 +467,7 @@ fn the_leader_keys_begin_what_the_user_binds() {
 (evil-local-leader-bind \"fundamental-mode\" \"x\" \"evil-delete-char\")
 ",
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         ..Options::default()
     })
@@ -502,7 +502,7 @@ fn the_default_leader_keys_move_to_the_leader_you_name() {
 (evil-leader-bind \"d l\" \"evil-delete-lines\")
 ",
     );
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         ..Options::default()
     })
@@ -526,7 +526,7 @@ fn the_default_leader_keys_move_to_the_leader_you_name() {
 fn evil_set_in_the_init_file_is_on_from_the_start() {
     let d = Directory::new();
     let init = d.file("init.scm", "(set-setting! 'evil #t)\n");
-    let server = Server::start(Options {
+    let server = common::isolated(Options {
         init: Some(init.into()),
         ..Options::default()
     })
@@ -542,7 +542,7 @@ fn evil_set_in_the_init_file_is_on_from_the_start() {
 #[test]
 fn evil_switches_on_and_off_while_the_editor_runs() {
     let d = Directory::new();
-    let server = Server::start(Default::default()).unwrap();
+    let server = common::isolated(Default::default()).unwrap();
     let mut client = TestClient::new(&server);
     let first = d.file("first", "abc");
     client.show(&first);
@@ -651,7 +651,7 @@ fn capital_marks_and_bookmarks_are_kept_between_runs() {
             init: Some(init.clone().into()),
             ..Options::default()
         };
-        let server = Server::start(options).unwrap();
+        let server = common::isolated(options).unwrap();
         let mut client = TestClient::new(&server);
         client.until(|client| in_state(client, "Normal"));
         (server, client)
@@ -717,7 +717,7 @@ fn a_search_counts_its_matches_as_it_is_typed() {
         init: Some(init.into()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let mut client = TestClient::new(&server);
     client.show(&d.file("text", "ab\nab Ab\nab (\n"));
     client.until(|client| in_state(client, "Normal"));
@@ -758,7 +758,7 @@ fn control_w_pops_a_window_out_moves_it_and_docks_it() {
         init: Some(init.into()),
         ..Options::default()
     };
-    let server = Server::start(options).unwrap();
+    let server = common::isolated(options).unwrap();
     let capabilities = Capabilities {
         elements: vec![SPLIT.to_owned(), FLOAT.to_owned()],
         ..Capabilities::default()
