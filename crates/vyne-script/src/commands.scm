@@ -1801,6 +1801,10 @@
 ;; buffers of their files, and set-setting-for! can too.
 (define-setting 'insert-final-newline #f)
 (define-setting 'trim-trailing-whitespace #f)
+(document-setting! 'insert-final-newline
+  "When true, saving a buffer ends its text with a line break if it has none. A file's .editorconfig sets it with insert_final_newline.")
+(document-setting! 'trim-trailing-whitespace
+  "When true, saving a buffer takes spaces and tabs off the ends of its lines. A file's .editorconfig sets it with trim_trailing_whitespace.")
 
 (add-hook! "before-save-hook" "save-tidying"
   (lambda (cx)
