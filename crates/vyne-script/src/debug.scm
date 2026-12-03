@@ -186,9 +186,11 @@
             "(lambda (cx) (debug-start! cx \"app\" \"lldb\" \"launch\" \"{\\\"program\\\": \\\"/tmp/app\\\"}\"))")
 
 (define (debug-start! cx name adapter request arguments)
+  (%debug-start-in! cx name adapter request arguments (project-directory cx) (buffer-path cx)))
+
+;; Starts a session in a project, for a file of it or #f.
+(define (%debug-start-in! cx name adapter request arguments root file)
   (define found (hash-try-get %debug-adapters adapter))
-  (define root (project-directory cx))
-  (define file (buffer-path cx))
   (define expanded (%debug-expand arguments root file))
   (cond
     [(not found) (error (string-append "No debug adapter is called " adapter))]
@@ -198,11 +200,21 @@
     [else (%debug-launch! cx name adapter (car found) root request expanded)]))
 
 ;; Starts a configuration, a list as %debug-configurations-of makes them.
+;; A configuration with "vyneBuild" runs that command line in the project first, as a
+;; compilation, and starts only if it succeeds.
 (define (%debug-run! cx configuration)
-  (set! %debug-last (hash-insert %debug-last (project-directory cx) configuration))
-  (debug-start! cx (cadr configuration) (caddr configuration) (%fourth configuration)
-                (list-ref configuration 4))
-  (message! cx (string-append "Starting " (cadr configuration))))
+  (define root (project-directory cx))
+  (define file (buffer-path cx))
+  (define build (%dap-get (%dap-parse (list-ref configuration 4)) "vyneBuild"))
+  ;; Where it was asked from, as the compilation may end with another buffer current.
+  (define (start cx)
+    (%debug-start-in! cx (cadr configuration) (caddr configuration) (%fourth configuration)
+                      (list-ref configuration 4) root file)
+    (message! cx (string-append "Starting " (cadr configuration))))
+  (set! %debug-last (hash-insert %debug-last root configuration))
+  (if (and (string? build) (not (equal? (trim build) "")))
+      (run-compilation-then! cx build root start)
+      (start cx)))
 
 ;; The session a command acts on: the one in focus in its project, or #f.
 (define (%debug-current cx)

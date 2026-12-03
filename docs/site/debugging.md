@@ -31,7 +31,8 @@ allowed, as VS Code allows them:
 {
   "configurations": [
     // "type" names an adapter; the rest is given to it.
-    {"name": "server", "type": "lldb", "request": "launch",
+    // "vyneBuild" is run first, as a compilation; only its success starts the session.
+    {"name": "server", "type": "lldb", "request": "launch", "vyneBuild": "cargo build",
      "program": "${workspaceFolder}/target/debug/server", "args": ["--port", "8080"]},
     {"name": "app", "type": "flutter", "request": "launch", "program": "lib/main.dart"}
   ]

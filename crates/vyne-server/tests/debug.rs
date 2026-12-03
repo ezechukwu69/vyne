@@ -423,3 +423,36 @@ fn a_session_outlives_the_client_that_started_it() {
     b.run("C-c z s");
     b.hear("event ended");
 }
+
+#[test]
+fn a_configuration_builds_first_and_starts_only_if_that_succeeds() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "[package]\nname = \"app\"\n");
+    d.file(
+        ".vyne-launch.json",
+        r#"{"configurations": [
+            {"name": "fails", "type": "lldb", "request": "launch", "vyneBuild": "exit 3"},
+            {"name": "builds", "type": "lldb", "request": "launch", "vyneBuild": "echo built"}]}"#,
+    );
+    let file = d.file("main.rs", "fn main() {}\n");
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-c d d");
+    a.run("f a i l s RET");
+    a.hear("Compilation exited with code 3");
+    assert!(
+        !a.said.iter().any(|said| said.contains("Starting")),
+        "{:?}",
+        a.said
+    );
+    a.run("C-x b m a i n . r s RET");
+    a.run("C-c d d");
+    a.run("b u i l d s RET");
+    a.hear("Compilation finished");
+    a.hear("Starting builds");
+    a.run("C-c d o");
+    a.run("C-x o");
+    a.until(|client| client.text().contains("launched"));
+}

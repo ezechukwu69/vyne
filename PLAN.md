@@ -3010,9 +3010,10 @@ follow edits, and launching a program runs code.
 - [x] Adapters connected to major modes, with the optional link by a file name regular
       expression that grammars have (M4) (asked for by the owner on 2026-11-29) (done
       2026-12-01: [Debugging](docs/site/debugging.md))
-- [ ] Launch, attach, restart and stop, optionally building first through
+- [x] Launch, attach, restart and stop, optionally building first through
       compilation mode (launch, attach, restart and stop done 2026-12-01; building first
-      is still by hand)
+      done 2026-12-03: a configuration's `vyneBuild` command line runs as a compilation,
+      whose success alone starts the session, through `run-compilation-then!`)
 - [x] Line, conditional, log and exception breakpoints that follow edits and are
       saved with the project (done 2026-12-01: kept per project with `project-data` of
       [the project API](docs/features/projects.md#the-project-api) (M19), sent again on save;

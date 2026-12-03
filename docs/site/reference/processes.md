@@ -142,6 +142,20 @@ Example:
 (run-compilation! cx "echo hello" "/tmp")
 ```
 
+## `run-compilation-then!`
+
+```scheme
+(run-compilation-then! cx command directory proceed)
+```
+
+Run a command line as run-compilation! does, and once it exits with 0, call proceed with a command's context. If it fails or is ended, proceed is not called.
+
+Example:
+
+```scheme
+(run-compilation-then! cx "true" "/tmp" (lambda (cx) (message! cx "built")))
+```
+
 ## `send-to-process!`
 
 ```scheme

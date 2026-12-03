@@ -83,6 +83,20 @@
 (define (run-compilation! cx command directory)
   (%compile! cx (%compile-free cx) (list command directory #f #f)))
 
+;; By compilation buffer: what to do once its command exits with 0, done once.
+(define %compile-then (hash))
+
+(%document! "run-compilation-then!"
+            "processes"
+            "cx command directory proceed"
+            "Run a command line as run-compilation! does, and once it exits with 0, call proceed with a command's context. If it fails or is ended, proceed is not called."
+            "(run-compilation-then! cx \"true\" \"/tmp\" (lambda (cx) (message! cx \"built\")))")
+
+(define (run-compilation-then! cx command directory proceed)
+  (define name (%compile-free cx))
+  (%compile! cx name (list command directory #f #f))
+  (set! %compile-then (hash-insert %compile-then name proceed)))
+
 ;; Runs a program given as its words, which no shell reads, showing a line for it.
 (define (%compile-program! cx program shown directory)
   (%compile! cx (%compile-free cx) (list shown directory program #f)))
@@ -123,12 +137,16 @@
   (define name (list-ref data 1))
   (define kind (list-ref data 2))
   (define detail (list-ref data 3))
+  (define then (hash-try-get %compile-then name))
+  (set! %compile-then (hash-insert %compile-then name #f))
   (define said
     (cond [(and (equal? kind "exited") (equal? detail "0")) "Compilation finished"]
           [(equal? kind "exited") (string-append "Compilation exited with code " detail)]
           [(equal? kind "signalled") (string-append "Compilation ended by signal " detail)]
           [else detail]))
-  (message! cx (if (equal? name %compile-buffer) said (string-append name ": " said))))
+  (message! cx (if (equal? name %compile-buffer) said (string-append name ": " said)))
+  (when (and then (equal? kind "exited") (equal? detail "0"))
+    (then cx)))
 
 (define-command "compile" "processes"
   "Ask for a command line and run it, in the project of this buffer or else its directory, showing its output in *compilation*, or in *2 compilation* and so on while one runs there; from a compilation's output, where it ran and in its place. With C-u, what is typed with i in the output is given it to read. Errors it names can be gone to with next-error."
