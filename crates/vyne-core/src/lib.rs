@@ -63,6 +63,7 @@ pub use editor::{
     Answered, CopyStep, OUTPUT_BYTES, ProcessEnd, ProcessJob, Program, SAVE_HISTORY_SETTING,
     SIGNALS, TERMINAL_ESCAPE, TERMINAL_SIZE, TerminalJob,
 };
+pub use editor::{SEMANTIC_SETTING, syntax_faces, token_face};
 pub use editor::{Breakpoint, DebugAction, DebugHeard, DebugJob, DebugSession, DebugView, Reach};
 pub use editor::{
     BufferId, BufferMatch, Context, Divide, Edge, Editor, Effect, Event, FIND_DIRECTORY, Layout,
@@ -130,7 +131,7 @@ pub use search::{
 pub use selection::{Selection, SelectionRange};
 pub use snippet::expand_snippet;
 pub use status::{SEGMENTS, STATUS_HOOK, Segment, SegmentChange, SegmentLine};
-pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme};
+pub use style::{DARK_THEME, Face, LIGHT_THEME, Setting, Style, StyleChange, Theme, line_weight};
 pub use syntax::{GRAMMAR_SETTING, PARSED_BYTES, ParseJob, fold_lines};
 pub use text::Text;
 pub use vim::{

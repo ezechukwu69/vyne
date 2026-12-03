@@ -1547,6 +1547,20 @@ Example:
 (%fore "text" "#ffffff" "bold")
 ```
 
+## `%forge-test-token!`
+
+```scheme
+(%forge-test-token! token)
+```
+
+Keep a token in memory for tests of the forge, which uses it only for a server on this machine (the base of forge-review) and never touches gh or the keychain then.
+
+Example:
+
+```scheme
+(%forge-test-token! "test")
+```
+
 ## `%forget-answers!`
 
 ```scheme

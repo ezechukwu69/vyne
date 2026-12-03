@@ -744,3 +744,5 @@
 (font-lock! "project-results-edit-header" (list "mode" "project-results-edit-mode") "^[^ ].*$" 'link)
 (font-lock! "project-results-edit-match" (list "mode" "project-results-edit-mode") "^ +[0-9]+: " 'accent)
 (font-lock! "project-results-edit-context" (list "mode" "project-results-edit-mode") "^ +[0-9]+  " 'muted)
+
+(define-reload! "project-results-mode" "project-results-refresh")

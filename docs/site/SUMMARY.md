@@ -13,6 +13,7 @@
 - [Syntax and comments](syntax.md)
 - [Diffs](diffs.md)
 - [Git](git.md)
+- [Version control](vc.md)
 - [Prompts](prompts.md)
 - [Windows](windows.md)
 - [Tabs](tabs.md)

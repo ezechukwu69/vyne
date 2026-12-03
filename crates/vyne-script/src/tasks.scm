@@ -67,6 +67,27 @@
   (%task-fill!)
   id)
 
+(%document! "http-request"
+            "tasks"
+            "method url headers body options"
+            "Ask for a URL and return the list (status headers body encoding): the status number; the headers, a list of (name value) lists with lowercased names; the body; and the body's encoding, \"text\", or \"base64\" when the bytes are not UTF-8 text. method is GET, HEAD, POST, PUT, PATCH or DELETE; headers is a list of (name value) lists; body is a string (\"\" for none); options is a hash that may hold \"timeout\" (seconds, default 30, at most 120, connect included) and \"max-bytes\" (the body's size, default 8 MB, at most 64 MB; a larger response is an error, never cut short). Only https URLs are asked, and http only to localhost, 127.0.0.1 and [::1]; a redirect to anything else, or from https to http, is refused, at most 5 are followed, and a redirect to another host carries only the Accept, Accept-Language and Content-Type headers. No cookies are kept, no proxy is used, and an error never holds a header's value. It waits for the network, so it is an error in a command: call it in a task, or use http-request!."
+            "(start-task! cx \"get\" \"say-reply\" (lambda () (list (caddr (http-request \"GET\" \"http://127.0.0.1:8080/\" (list (list \"accept\" \"text/plain\")) \"\" (hash))))))")
+
+(%document! "http-request!"
+            "tasks"
+            "cx method url headers body then"
+            "Start a task that asks as http-request does, with no options, and then run the command named then, which must be one written in Scheme, with command-data holding strings: \"ok\", the status, the body's encoding (\"text\" or \"base64\"), the body, then each header's name and value one after another; or \"error\" and the reason, which never holds a header's value. Return the task's number, which cancel-task! stops."
+            "(begin\n  (define-command 'say-reply 'user \"Say a reply's status.\" \"(say-reply cx)\"\n    (lambda (cx) (message! cx (string-join (take (command-data cx) 2) \" \"))))\n  (http-request! cx \"GET\" \"http://127.0.0.1:8080/\" (list) \"\" \"say-reply\"))")
+
+(define (http-request! cx method url headers body then)
+  (start-task! cx "http" then
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "error" (to-string failure)))
+                  (let ([reply (http-request method url headers body (hash))])
+                    (append (list "ok" (number->string (car reply)) (cadddr reply) (caddr reply))
+                            (apply append (cadr reply))))))))
+
 (%document! "cancel-task!"
             "tasks"
             "cx id"

@@ -1008,6 +1008,43 @@ terminal client, and a bad configuration can leave the editor unusable.
       the owner tried the window and reported on 2026-11-29 that it worked fine, without
       saying which settings. A family and size for each face are left out on purpose: text
       of mixed sizes would break the grid of lines and columns the window is laid out in)
+- [ ] Variable font sizes (asked for by the owner on 2026-12-03, reversing the line above):
+      a face may have a size relative to the editor's, such as 1.4 for a heading, and
+      Markdown, Org and help headings, the start screen and plugin surfaces use it.
+      Proposed, in build order: (1) the wire's `Face` carries a scale and every client
+      reads it, the terminal client ignoring it; (2) the window lays each line out at the
+      height of its largest text, so lines differ in height, and scrolling, the cursor,
+      mouse hits and the line numbers' gutter follow the real heights; (3) within a line,
+      columns come from the shaped text's real advances, not a cell width, for cursor
+      movement by column, wrapping and selections; (4) a family per face, for proportional
+      text in prose and headings; (5) checked by capture and with typing timed in a long
+      file of mixed sizes. Risk: everything that counts in cells (wrapping, rectangles,
+      visual line moves, Evil's columns) must read positions from the layout instead
+      **Half done:** steps 1 and 2 are built (on 2026-12-03, in F1a of M9): a face has a
+      `scale` from 1.0 to 3.0, which the window of the app draws, each line as tall as its
+      largest face, with the cursor, selections, line numbers and mouse hits following
+      the real heights, and lines wrapped by their larger cells; the server fits lines to
+      the window by those heights for a client that says it draws so, and the terminal
+      does not. F1b (2026-12-03) did the spots on the cell grid (the end-of-line cursor,
+      line breaks, indent guides, whitespace marks and an input method's text are drawn
+      by the size of the text at them), made the cursor-following count the faces of
+      syntax, language servers and decorations as the window's fitting does, and gave
+      `#` and `##` headings in Markdown files the scales 1.4 and 1.2 in the default
+      theme. Not yet: steps 3 to 5; visual line moves (`gj`, `gk`) and paging in a
+      wrapped scaled line, which count by the editor's size; a family per face (F1c), set
+      aside on 2026-12-03: proportional text's widths are not a scale of the cell, so the
+      server could no longer wrap or count columns by itself, and the app's window would
+      have to send each line's widths back; that belongs with step 3.
+      F1d (2026-12-03) timed typing in a 20,000-line Markdown file of headings and wrapped
+      lines, scrolling through them (`latency -- scaled`, recorded in
+      [decision 0009](docs/decisions/0009-features-in-scheme.md#latency)): with scaled
+      faces the median was 0.7 ms and the 99th percentile 4.5 ms (8.5 ms at worst), against
+      0.1 to 0.2 ms and 0.2 to 1.1 ms without, so within the 16 ms budget but 3 to 20
+      times slower, from weighing each line by a syntax query on every key. Weighing the
+      window's lines with one query (`Editor::line_weights`), and only the window's rows of
+      lines before the cursor, brought it to a median of 0.2 to 0.7 ms and a 99th
+      percentile of 0.4 to 1.3 ms, against 0.1 to 0.6 ms and 0.2 to 1.2 ms without.
+      Painting is not included, as the example has no GUI.
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -2193,6 +2230,18 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)
       (plugin marks already go through `decorate.rs`; language server signs and Git's changes stay
       in `view.rs` for speed, see the inventory)
+- [x] Reload every view (asked for by the owner on 2026-12-03): each mode names its reload
+      command with `define-reload!`; `reload-view` reloads the view at hand and
+      `reload-all-views` (`C-x x G`) every open one, files changed on disk among them,
+      skipping files with unsaved changes and saying how many (done 2026-12-03 for the
+      directory editor, explorer, bookmark list, project search results and file buffers,
+      and Evil's `evil-refresh`; a package's entry goes when it is unloaded; checked by
+      tests, not seen in a window. Not yet: a command runs only in the buffer the window
+      shows, so the window passes through each view and back, which changes the order of
+      buffers and runs their hooks; a core helper to run a command in a buffer without
+      showing it would end that; the summary is written before the files' own "Reverted"
+      lines; the browser, process monitor, debug panel and help have no reload; Git's
+      views register theirs with D1)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
@@ -2999,6 +3048,159 @@ screen before building it.
 Suggested order: Git status, diff, stage and commit; then the rest of Git and the
 merge editor; then JJ.
 
+Build order ([the plan](docs/m9-git-plan.md), agreed by the owner on 2026-12-03 with its
+five decisions: status, log and diff are text buffers, M20 for the graph, toolbar and
+tables; commands that change things run real Git, asking once per repository before its
+hooks run; Magit's keys, motion state under Evil; colocated repositories open as JJ, read
+with `--ignore-working-copy`, and get M27's change marks; the design's M9 screens are
+wanted before G4). A bundled package, `vc`; one commit each:
+
+- [x] G1 Status, read only: `vcs.rs` parses porcelain v2 status and unified diffs;
+      `vc-status` (`C-x g`) with foldable sections, hunks inline, visit, refresh (done
+      2026-12-03: [the status buffer](docs/site/vc.md), `vc-root`, `vc-git-status`,
+      `vc-git-file-hunks`; checked by parser tests and a test against a real repository,
+      not seen in a window. Not yet: Git is run in the command, within M27's time and size
+      limits, not on a task; hunks are coloured by sign only, without `diff.rs`'s syntax
+      and word colours (G5); a staged rename's hunks show as a new file; untracked and
+      unmerged files do not expand; a JJ repository without Git says so and stops (J1))
+- [x] G2 Stage and unstage by file and hunk; discard, after asking (done 2026-12-03: `s`,
+      `u`, `S`, `U` and `k` in [the status buffer](docs/site/vc.md); a hunk's patch is
+      built in Rust, checked with `git apply --check` and refused if the diff no longer
+      holds it; checked by tests against a real repository, CRLF and a missing final
+      newline staged byte for byte as `git add` would, not seen in a window. Not yet: new
+      and deleted files are staged whole, not by hunk; there is no system bin, so an
+      untracked file is removed after two questions; `k` refuses a staged section)
+- [x] G3 Stage and unstage by line (done 2026-12-03: with the region in one hunk, `s`,
+      `u` and `k` act on the changed lines it touches; the hunk is rebuilt and recounted
+      in Rust and checked as in G2; checked by tests against a real repository, CRLF and
+      a missing final newline among them, not seen in a window. Not yet: a line without a
+      final break that would become context before kept lines is refused, so choose the
+      lines after it too)
+- [x] G4 Commit, with its transient menu and message buffer (done 2026-12-03, from the
+      canvas's screens as the owner chose: `c` opens the Commit menu (`-a -s -n -e`;
+      commit, extend; amend, reword, fixup, squash), the message is `COMMIT_EDITMSG` beside
+      the staged diff, `C-c C-c` runs real Git as a visible process with `#` lines
+      stripped, `C-c C-k` keeps the text, `M-p` the last message; the first commit in a
+      repository with hooks asks whether to run them (yes, without, or show them); a
+      "Recent commits" section in the status buffer; checked by tests against real
+      repositories, not seen in a window. Not yet: the answer about hooks is kept in the
+      prompt history, so it lasts across runs only while history is saved, and is asked
+      again otherwise; no 72-character count; key hints are a message, not a line)
+- [x] G5 Diff views: unstaged, staged, commit, range, a file's history (done 2026-12-03: the
+      `d` menu and `*vc-diff: …*` buffers, each file drawn by `diff.rs` with syntax and
+      word colours, read on a task, 50 files or 2 MB shown and the rest listed folded;
+      checked by tests against a real repository, not seen in a window. Not yet: `-w`;
+      history does not follow renames; file history is `h`, the canvas has `f` (D1);
+      `d d` shows the whole file, not the hunk at point; the status buffer's inline hunks
+      still lack these colours (D1); files left out cannot be opened in place)
+- [x] D1 Design pass on the status and commit screens, checked by `--capture` against the
+      canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
+      `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff
+      colours of G5; one key bar for every vc buffer, an M20 bottom panel that follows
+      point; a vc status line item and the mode named "Git status"; the summary's count
+      out of 72; the hooks question checked against its panel. From here every step ends
+      with a capture checked against its canvas screen, and what still differs is listed
+      (done 2026-12-03 and seen in the window's own drawing on a clone of this repository:
+      head and upstream lines, counts and arrows on file rows, hunks with syntax and word
+      colours, the key bar of "Here" and "Menus", "Git status" and its status line item,
+      `-n` and `f` fixed; Git's views reload with `C-x x G`. Still differs: keys have no
+      box, as M20 spans have no background; the key bar shows a status line of its own;
+      it follows point on a one-second tick or `.`, since surfaces may not run beside
+      typing; the message and staged diff are stacked, not side by side, and that diff is
+      plain text; the summary's count is not redrawn while typing; the hooks question is
+      a prompt, not a panel; switches read `- a`, not `-a`; no `-w` or `-s` in the Diff
+      menu; a long subject runs past the edge)
+- [x] H1 An HTTP client for Scheme, so the editor and packages need no `curl` (asked for by
+      the owner on 2026-12-03): HTTPS with `ureq` and `rustls` in Rust, no OpenSSL;
+      `http-request` with a method, headers, a body and a time limit, run on a task and
+      handing its status, headers and body to a command, with limits on size and redirects,
+      cancelled when no longer wanted, listed in the process monitor; no cookies or
+      credentials kept by it, and tokens never written to logs. R1's forge API uses it. Board's
+      orchestrator, which runs `curl` today, can move to it later. (Not yet: no
+      streaming or progress, a body is a string; roots are webpki's compiled-in list, so a
+      company root in the system store is not trusted; a cancelled request's thread runs
+      on until its time limit; the monitor row can't be stopped; Board still uses `curl`)
+- [ ] F1 Variable font sizes, M14's item, built here at the owner's word (2026-12-03), with
+      its five steps as [M14](#m14--fonts-and-ui-configuration) lists them; the vc
+      screens' headings use them, checked by capture.
+      F1a (steps 1 and 2 of M14's item) is built: a `scale` on faces, the server fitting
+      lines by their heights for the app's window, the window drawing them so, and the vc
+      status headings at 1.3, checked by capture with wrapping and a click on a wrapped
+      row.
+      F1b is built too: the end-of-line cursor, line breaks, indent guides, whitespace
+      marks and composed text by the size of the text at them, the server's cursor-following
+      counting every face the window's fitting does, and Markdown's `#` and `##` headings
+      at 1.4 and 1.2 (diff and help headings stay unscaled). F1d timed typing: 99th
+      percentile 1.3 ms with scaled faces, 1.2 ms without, 20,000 lines, once the lines
+      were weighed with one syntax query for the window (painting not included). Left: `gj`/`gk` and paging in
+      a wrapped scaled line, which read no line weights (scripts and commands have none to
+      read); F1c, a family per face
+- [x] R1 Code review on the forge, brought forward from
+      [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
+      with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
+      a pull request's header (title, branches, checks, commits, changes since your last
+      review) and its diff and review threads in G5's diff view; comment on lines and
+      ranges, reply, resolve, mark files viewed, keep a pending review that survives
+      restarts and submit it as comment, approval or request for changes; nothing sent
+      without being asked, and forge text treated as untrusted. The rest of M21 (issues,
+      lists, notifications, suggestions, merging) stays there. The interface is one Rust
+      trait that each forge implements, chosen from the remote's host, with a setting
+      naming the kind of a self-hosted host
+      Built 2026-12-03, for GitHub, in two parts. R1a, the reading half: the `Forge` trait;
+      GitHub's backend (REST and GraphQL, paged, rate limits said plainly); the forge chosen
+      from the remote and the `forge-hosts` setting; the token from `gh` or the keychain,
+      kept in Rust; and `R` (or `@` for a number) in the status buffer, which opens
+      `*review: owner/repo*` with the header, checks, commits, changes since your last
+      review, each file's patch and the threads as `above` decorations. R1b, the writes:
+      `c` comments on the line at point or the lines of the region, `r` replies to the
+      thread at point, both into a pending review kept in the Git directory
+      (`vyne/review-OWNER-REPO-N.json`) that survives restarts and shows as pending above
+      the lines; `d` removes one; `x` resolves or reopens a thread and `v` marks a file
+      viewed, each asked or at once and sent in a task; `s` submits the review as comment,
+      approval or request for changes from a menu, after its summary. Nothing is sent but by
+      those keys; forge text is cleaned of escapes and control characters. Not yet: a
+      command to store a token (Vyne has no secret prompt); the diff is drawn by the review
+      buffer, as G2 draws hunks, and not by G5's diff view; with several threads on a
+      line, `r` and `x` take the first; the app's window draws no rows above a line, so
+      threads follow their line's text and several on one line run past the window's edge
+      (D2's design pass); the "Commits (3)" heading's underline stops at the bracket;
+      suggestions are R4; GitLab and Forgejo and Gitea are R2 and R3
+- [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
+      approvals through the same review screens; sign-in with the `glab` tool or a token.
+      GitLab has no "request changes" state, so that choice is a comment and an
+      unapproval, and viewed files are kept by Vyne, as GitLab's API does not keep them
+- [ ] R3 Forgejo and Gitea (Codeberg and self-hosted): one backend for both, as their APIs
+      are the same family; sign-in with the `tea` tool or a token. Bitbucket and others
+      are left to packages, over the same trait exposed to Scheme
+- [ ] R4 Suggestions: write one by editing the proposed code in the composer, and apply
+      others' suggestions as commits, one or several at once (from M21)
+- [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
+      capture against them, for each forge of R1 to R4
+- [ ] G6 Log, with the commit graph
+- [ ] G7 Branches, checkout, worktrees
+- [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
+      editable buffer, and a stash list with show, apply, pop and drop
+- [ ] R5 Pull requests: create from the current branch, check out, update, request
+      reviewers, merge and close (from M21)
+- [ ] R6 Lists, issues and notifications: pull requests and issues read into a local store
+      on a worker, readable offline, with filters; issues created, edited, commented,
+      labelled, assigned, closed and reopened; notifications; topics shown from the status
+      buffer (from M21)
+- [ ] R7 Agent review: an agent (M41) reviews a pull request and drafts comments into the
+      pending review, which the user edits and sends; nothing reaches the forge from the
+      agent itself
+- [ ] D3 Design pass on the pull request, issue, notification, agent review, rebase and
+      stash screens, checked by capture against the canvas
+- [ ] G9 Merge editor for text conflicts
+- [ ] G10 Merge editor for renamed, deleted and binary conflicts, and as `git mergetool`
+- [ ] G11 Blame: each line's commit, author and age beside the text, and moving to the
+      blame before a commit
+- [ ] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
+- [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
+- [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
+- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
+      hunks, files or Tree-sitter syntax items
+
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs
 load without blocking input.
@@ -3007,6 +3209,14 @@ load without blocking input.
 
 **Goal:** work with issues and pull requests and review code without leaving Vyne,
 covering what Magit Forge and Forge-based review tools do in Emacs.
+
+The forge interface with GitHub, sign-in, and the review of a pull request in the diff
+view (comments, threads, viewed files, pending reviews and submitting them) are built
+earlier, as step R1 of [M9](#m9--git-and-jj), moved there by the owner on 2026-12-03,
+with GitLab (R2) and Forgejo and Gitea (R3) after it. The rest followed the same day, when
+the owner's canvas drew it: suggestions (R4), pull requests (R5), lists, issues and
+notifications (R6). So M21's items below are built as M9's steps R1 to R6 and ticked as
+those land.
 
 **Risk:** each forge's API differs and changes, and a mistake here is public: a wrong
 comment, review or merge is seen by others at once.

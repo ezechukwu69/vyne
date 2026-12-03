@@ -88,3 +88,35 @@ A message gives the task's name and the error, and its command is not run.
 - Tasks end with the server. If you leave before a task ends, its command is not run.
 - Tasks are new, and the threads under them are the least proven part of Vyne's Scheme.
   Save your work.
+
+## Asking a web server
+
+`http-request!` is a task that asks for a URL, so that a script needs no `curl`. When the
+answer is in, the command you name runs with `"ok"`, the status, the body's encoding
+(`"text"`, or `"base64"` if the body is not UTF-8), the body, then each header's name and
+value; or with `"error"` and the reason.
+
+```scheme
+(define-command 'show-reply 'user "Say what the server answered."
+  "(http-request! cx \"GET\" url (list) \"\" \"show-reply\")"
+  (lambda (cx)
+    (message! cx (string-join (take (command-data cx) 2) " "))))
+
+(http-request! cx "GET" "http://127.0.0.1:8080/" (list) "" "show-reply")
+```
+
+What it refuses, and why:
+
+- Any address but `https://`, and `http://` to `localhost`, `127.0.0.1` and `[::1]`: so
+  nothing travels unprotected and nothing but a web address is opened (no `file:`).
+- A redirect to such an address, from `https` to `http`, or more than five of them.
+  A redirect to another host carries only the `Accept`, `Accept-Language` and
+  `Content-Type` headers, never a key.
+- A response over 8 MB, or a request that takes over 30 seconds. `http-request`, which
+  `http-request!` calls, takes `"timeout"` (most 120 seconds) and `"max-bytes"` (most
+  64 MB) in a hash.
+- Waiting in a command: `http-request` is an error outside a task.
+
+No cookies are kept and no proxy is used. An error never shows a header's value. While it
+runs, a request is listed in the [process monitor](process-monitor.md) by method and
+host.

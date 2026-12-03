@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -65,6 +66,8 @@ struct Entry {
 
 struct State {
     tracked: Vec<Entry>,
+    /// HTTP requests running: a number and "METHOD host".
+    requests: Vec<(u64, String)>,
     /// CPU seconds of each process at the last reading, and when.
     before: Option<(Instant, HashMap<u32, f64>)>,
     last: Totals,
@@ -72,6 +75,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     tracked: Vec::new(),
+    requests: Vec::new(),
     before: None,
     last: Totals {
         cpu_tenths: 0,
@@ -127,6 +131,24 @@ pub(crate) fn list_git(pid: u32, arguments: &[String]) -> Listed {
         }),
     });
     Listed(pid)
+}
+
+/// Lists an HTTP request that is running until the returned guard is dropped. It is a
+/// thread of the editor, not a process, so it has no number (0) and no figures; only the
+/// method and host are shown, never the path, query or headers.
+pub(crate) fn list_request(method: &str, host: &str) -> Requested {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let id = LAST.fetch_add(1, Ordering::Relaxed);
+    state().requests.push((id, format!("{method} {host}")));
+    Requested(id)
+}
+
+pub(crate) struct Requested(u64);
+
+impl Drop for Requested {
+    fn drop(&mut self) {
+        state().requests.retain(|(id, _)| *id != self.0);
+    }
 }
 
 /// Lists a program a grammar's build runs: its `git` or C compiler.
@@ -387,6 +409,20 @@ fn sample_from(all: &[Reading], now: Instant) -> (Vec<Row>, Totals) {
                 pending.push((*grandchild, depth + 1, child.name.as_str()));
             }
         }
+    }
+    for (_, what) in &state.requests {
+        rows.push(Row {
+            pid: 0,
+            depth: 0,
+            name: "http".to_owned(),
+            kind: "http request".to_owned(),
+            started_by: "a script's task".to_owned(),
+            why: what.clone(),
+            cpu_tenths: None,
+            rss_kib: None,
+            stoppable: false,
+            note: "it ends when its time limit passes, or when its task is cancelled".to_owned(),
+        });
     }
     state.before = Some((now, seen));
     state.last = totals;

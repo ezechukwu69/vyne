@@ -122,6 +122,27 @@
         (%command (%name name)))
       (error "define-command needs a procedure for" name)))
 
+(%document! "define-reload!"
+            "modes"
+            "mode command"
+            "Record that buffers of a major mode are read again by a command, which reload-view and reload-all-views then run in such a buffer, as the user would. Defining it again for a mode replaces the command; a package that defines one loses it when it is unloaded."
+            "(define-reload! \"dired-mode\" \"dired-revert\")")
+
+;; Major modes to the names of their reload commands.
+(define %reloads (hash))
+
+(define (define-reload! mode command)
+  (let* ([key (%name mode)]
+         [now (%name command)]
+         [before (hash-try-get %reloads key)])
+    (%package-note!
+     (lambda ()
+       ;; One defined again since is left as it is.
+       (when (equal? (hash-try-get %reloads key) now)
+         (set! %reloads
+               (if before (hash-insert %reloads key before) (hash-remove %reloads key))))))
+    (set! %reloads (hash-insert %reloads key now))))
+
 (%document! "define-documented"
             "commands"
             "(name . arguments) category description example body ..."

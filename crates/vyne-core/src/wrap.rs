@@ -172,6 +172,9 @@ pub struct Rows<'a> {
     pub hidden: &'a Hidden,
     /// How many columns apart tab stops are.
     pub tab: usize,
+    /// A line's weight in hundredths, for a window drawn with scaled faces: a line of
+    /// weight w takes rows of columns / w cells.
+    pub weight: Option<&'a dyn Fn(usize) -> u16>,
 }
 
 impl Rows<'_> {
@@ -181,7 +184,11 @@ impl Rows<'_> {
         let mut rows = vec![range.start];
         if range.len() <= WRAPPED_BYTES && self.columns < usize::MAX {
             let text = self.text.slice(range.clone()).expect("a line of the text");
-            let found = breaks(&text, self.columns, self.tab);
+            let columns = match self.weight {
+                Some(weight) => self.columns * 100 / usize::from(weight(line).max(100)),
+                None => self.columns,
+            };
+            let found = breaks(&text, columns, self.tab);
             rows.extend(found.into_iter().map(|byte| range.start + byte));
         }
         rows
@@ -292,6 +299,7 @@ mod tests {
             columns: usize::MAX,
             hidden: &hidden,
             tab: TAB_WIDTH,
+            weight: None,
         };
         assert_eq!(rows.forward(0, 9), (6, 1));
         assert_eq!(rows.back(6, 9), 0);
@@ -308,6 +316,7 @@ mod tests {
             columns: 3,
             hidden: &Hidden::default(),
             tab: TAB_WIDTH,
+            weight: None,
         };
         assert_eq!(rows.of(0), [0, 3, 6]);
         assert_eq!(rows.start(5), 3);

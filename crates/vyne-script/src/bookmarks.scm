@@ -368,3 +368,5 @@
        (list "r" "bookmark-list-rename")
        (list "g" "bookmark-list-refresh")
        (list "q" "quit-window")))
+
+(define-reload! "bookmark-list-mode" "bookmark-list-refresh")

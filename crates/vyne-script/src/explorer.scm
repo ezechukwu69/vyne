@@ -828,3 +828,5 @@
 (bind-key-in "explorer-mode" "P" "explorer-paste")
 (bind-key-in "explorer-mode" "g" "explorer-revert")
 (bind-key-in "explorer-mode" "q" "quit-window")
+
+(define-reload! "explorer-mode" "explorer-revert")

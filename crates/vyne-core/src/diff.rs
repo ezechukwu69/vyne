@@ -259,6 +259,99 @@ pub fn between(
     render(name, &Text::from(old), &edits, context, language)
 }
 
+/// The lines of one hunk of a unified diff, each as its own line of text, led by a gutter
+/// (`+`, `−` or a space), with the faces of a diff: the line's colour, its syntax and the
+/// words that differ in lines replaced one for one. Faces are counted from the line's
+/// start. A line is its sign, as the diff has it, then its text; `\` is a note.
+pub fn hunk_lines(lines: &[String], language: Option<&'static Language>) -> Vec<(String, Faces)> {
+    let (mut old, mut new) = (String::new(), String::new());
+    let (mut gone, mut come) = (0, 0);
+    // Each line's number in the old and the new text.
+    let mut numbers = Vec::new();
+    for line in lines {
+        let (sign, said) = line.split_at(line.chars().next().map_or(0, char::len_utf8));
+        let number = match sign {
+            "-" => [Some(gone), None],
+            "+" => [None, Some(come)],
+            "\\" => [None, None],
+            _ => [Some(gone), Some(come)],
+        };
+        if number[0].is_some() {
+            old.push_str(said);
+            old.push('\n');
+            gone += 1;
+        }
+        if number[1].is_some() {
+            new.push_str(said);
+            new.push('\n');
+            come += 1;
+        }
+        numbers.push(number);
+    }
+    let paint = |language: Option<&'static Language>, text: &str| {
+        language.and_then(|language| Painted::new(language, Text::from(text)))
+    };
+    let (old_painted, new_painted) = (paint(language, &old), paint(language, &new));
+    // The words of runs of removed lines, each followed by as many added ones.
+    let sign = |at: usize| lines.get(at).and_then(|line| line.chars().next());
+    let mut words: Vec<Option<Range<usize>>> = vec![None; lines.len()];
+    let mut at = 0;
+    while at < lines.len() {
+        if sign(at) != Some('-') {
+            at += 1;
+            continue;
+        }
+        let removed = (at..lines.len()).take_while(|&n| sign(n) == Some('-')).count();
+        let added = (at + removed..lines.len()).take_while(|&n| sign(n) == Some('+')).count();
+        if removed == added {
+            for n in at..at + removed {
+                let (a, b) = (&lines[n][1..], &lines[n + removed][1..]);
+                if let Some((x, y)) = changed(a, b) {
+                    words[n] = Some(x);
+                    words[n + removed] = Some(y);
+                }
+            }
+        }
+        at += removed + added;
+    }
+    let mut drawn = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let sign = sign(n).unwrap_or(' ');
+        let said = &line[sign.len_utf8()..];
+        let mark = match sign {
+            '+' => "+",
+            '-' => "−",
+            _ => " ",
+        };
+        // A note keeps its backslash in the place of the gutter, right against its words.
+        let mut text = if sign == '\\' { "  \\".to_owned() } else { format!("  {mark} ") };
+        let code = text.len();
+        text.push_str(said);
+        let mut faces = Faces::new();
+        let colours = match sign {
+            '-' => Some(["diff-removed", "error", "diff-removed-word"]),
+            '+' => Some(["diff-added", "success", "diff-added-word"]),
+            _ => None,
+        };
+        if let Some([row, gutter, _]) = colours {
+            faces.push((0..text.len(), row));
+            faces.push((2..2 + mark.len(), gutter));
+        }
+        if sign == '\\' {
+            faces.push((code..text.len(), "muted"));
+        }
+        let (painted, number) = if sign == '-' { (&old_painted, numbers[n][0]) } else { (&new_painted, numbers[n][1]) };
+        if let Some((painted, number)) = painted.as_ref().zip(number) {
+            painted.line(number, code, &mut faces);
+        }
+        if let Some(([_, _, word], part)) = colours.zip(words[n].clone()) {
+            faces.push((code + part.start..code + part.end, word));
+        }
+        drawn.push((text, faces));
+    }
+    drawn
+}
+
 /// The text of a range as the changes within it leave it.
 fn applied<'a>(
     text: &Text,

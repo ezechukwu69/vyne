@@ -19,6 +19,8 @@ pub struct Face {
     pub strikethrough: bool,
     /// From 100, the thinnest, to 900. Said, it counts instead of `bold`.
     pub weight: Option<u16>,
+    /// Size relative to the editor's, in hundredths from 100 to 300: 130 is 1.3 times.
+    pub scale: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +64,12 @@ pub enum StyleChange {
 pub const LIGHT_THEME: &str = "theme-light";
 /// The setting naming the theme for a dark appearance.
 pub const DARK_THEME: &str = "theme-dark";
+
+/// How tall a line is, in hundredths of a base line: the largest scale of the faces
+/// covering any of its text, never under 100. Signs, notes and popup rows ignore it.
+pub fn line_weight(scales: impl IntoIterator<Item = Option<u16>>) -> u16 {
+    scales.into_iter().flatten().fold(100, u16::max)
+}
 
 /// The themes there are and the settings in force.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -160,6 +168,13 @@ impl Style {
         named.into_iter().cloned().collect()
     }
 
+    /// The scale some theme, or all, give a face, in hundredths.
+    pub fn scale_of(&self, name: &str) -> Option<u16> {
+        let own = self.faces.get(name).or_else(|| self.defaults.get(name));
+        let themed = || self.themes.values().find_map(|theme| theme.faces.get(name));
+        own.or_else(themed).and_then(|face| face.scale)
+    }
+
     /// Whether any theme gives a face of this name a look.
     pub fn has_face(&self, name: &str) -> bool {
         let mut themes = self.themes.values();
@@ -174,5 +189,18 @@ impl Style {
         self.settings
             .iter()
             .map(|(name, value)| (name.as_str(), value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_weight;
+
+    #[test]
+    fn a_line_is_as_tall_as_its_largest_face_and_never_under_one() {
+        assert_eq!(line_weight([]), 100);
+        assert_eq!(line_weight([None, None]), 100);
+        assert_eq!(line_weight([Some(130), None, Some(200), Some(150)]), 200);
+        assert_eq!(line_weight([Some(100)]), 100);
     }
 }

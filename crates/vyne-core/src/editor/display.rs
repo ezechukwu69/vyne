@@ -3,6 +3,7 @@
 //! a script. See `docs/features/display-rules.md`.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
@@ -13,6 +14,27 @@ use super::{BufferId, Editor, Effect, OpenBuffer, SessionId};
 use crate::fontlock::Lock;
 use crate::selection::Selection;
 use crate::style::Setting;
+
+/// The setting that turns what language servers say of the parts off.
+pub const SEMANTIC_SETTING: &str = "semantic-highlighting";
+
+/// The faces a syntax capture is drawn in: the grammar's own, if it has one, and a
+/// `syntax.` face for each prefix of the capture's name that a theme has.
+pub fn syntax_faces(style: &crate::Style, capture: &str, own: Option<&str>) -> Vec<String> {
+    let mut faces: Vec<String> = own.into_iter().map(str::to_owned).collect();
+    let ends = capture.match_indices('.').map(|(at, _)| at);
+    let named = ends.chain([capture.len()]);
+    let named = named.map(|end| format!("syntax.{}", &capture[..end]));
+    faces.extend(named.filter(|face| style.has_face(face)));
+    faces
+}
+
+/// The face of Vyne's own that a semantic token is drawn in, if a theme has one.
+/// Comments keep the grammar's colours, which mark tags within them.
+pub fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
+    let first = kind.split('.').next()?;
+    (first != "comment" && themed(first)).then_some(first)
+}
 
 /// The most windows, panels and popups aside, that showing a buffer comes to.
 const LIMIT_SETTING: &str = "window-limit";
@@ -249,6 +271,108 @@ impl Editor {
     pub fn locks_of<'a>(&'a self, open: &'a OpenBuffer) -> impl Iterator<Item = &'a Lock> {
         let locks = self.locks.iter();
         locks.filter(|lock| lock.buffers.holds(open))
+    }
+
+    /// How tall a line of a buffer is drawn, in hundredths of a base line: see
+    /// [`line_weight`](crate::line_weight). Counts every face a view sends for the
+    /// line: rules of font lock (patterns and what procedures said), the faces the
+    /// editor wrote, syntax, semantic tokens and range decorations.
+    pub fn line_weight(&self, id: BufferId, line: usize) -> u16 {
+        self.line_weights(id, line..line + 1)[0]
+    }
+
+    /// The weights of a run of lines, as [`line_weight`](Self::line_weight) gives
+    /// each, with one question of syntax and of language servers for the whole run:
+    /// asking line by line made typing four to twenty times slower (F1d). A line past
+    /// the end of the buffer weighs 100.
+    pub fn line_weights(&self, id: BufferId, lines: Range<usize>) -> Vec<u16> {
+        let mut weights = vec![100; lines.len()];
+        let Some(open) = self.buffers.get(&id) else {
+            return weights;
+        };
+        let text = open.buffer.text();
+        let end = lines.end.min(text.line_count());
+        if lines.start >= end {
+            return weights;
+        }
+        let first = lines.start;
+        let span = text.line_range(first).start..text.line_range(end - 1).end;
+        let mut raise = |line: usize, scale: Option<u16>| {
+            if let (Some(weight), Some(scale)) = (weights.get_mut(line - first), scale) {
+                *weight = (*weight).max(scale);
+            }
+        };
+        let locks: Vec<_> = self
+            .locks_of(open)
+            .filter_map(|lock| Some((lock, self.style.scale_of(&lock.face)?)))
+            .collect();
+        if !locks.is_empty() {
+            for line in first..end {
+                let said = text.slice(text.line_range(line)).unwrap_or_default();
+                for (lock, scale) in &locks {
+                    let asked = lock.asks()
+                        && self
+                            .font_lock_said(&lock.name, &said)
+                            .is_some_and(|said| !said.is_empty());
+                    if asked || lock.found(&said).next().is_some() {
+                        raise(line, Some(*scale));
+                    }
+                }
+            }
+        }
+        // The lines a stretch of the text reaches, among those asked for, as a line's
+        // own range reaches it.
+        let reached = |covered: &Range<usize>| {
+            let before = covered.end <= span.start && covered.start < covered.end;
+            if before || covered.start > span.end {
+                return 0..0;
+            }
+            let from = text.line_of(covered.start.max(span.start)).max(first);
+            let to = text.line_of(covered.end.saturating_sub(1).max(covered.start).min(span.end));
+            from..(to + 1).min(end)
+        };
+        for (covered, face) in open.faces() {
+            let scale = self.style.scale_of(face);
+            if scale.is_some() {
+                reached(covered).for_each(|line| raise(line, scale));
+            }
+        }
+        if let Some(tree) = open.tree() {
+            let floor = |at: usize| text.floor_char_boundary(at);
+            let read = |range: Range<usize>| {
+                text.slice(floor(range.start)..floor(range.end)).unwrap_or_default()
+            };
+            for found in tree.highlights(span.clone(), read) {
+                if found.range.start < found.range.end {
+                    for face in syntax_faces(&self.style, found.capture, found.face) {
+                        let scale = self.style.scale_of(&face);
+                        if scale.is_some() {
+                            reached(&found.range).for_each(|line| raise(line, scale));
+                        }
+                    }
+                }
+            }
+        }
+        let coloring = self.style.setting(SEMANTIC_SETTING) != Some(&Setting::Bool(false));
+        let tokens = coloring.then(|| self.semantic_tokens(id, span.clone()));
+        for token in tokens.into_iter().flatten() {
+            let own = token_face(token.kind, |name| self.style.has_face(name));
+            for face in syntax_faces(&self.style, token.kind, own) {
+                let scale = self.style.scale_of(&face);
+                if scale.is_some() {
+                    reached(&token.range).for_each(|line| raise(line, scale));
+                }
+            }
+        }
+        for one in self.decorations(id) {
+            if let crate::decorate::Kind::Range { start, end } = one.kind {
+                let scale = self.style.scale_of(&one.face);
+                if scale.is_some() {
+                    reached(&(start..end)).for_each(|line| raise(line, scale));
+                }
+            }
+        }
+        weights
     }
 
     /// What the procedure of a rule of font lock has said of a line, in bytes of it,

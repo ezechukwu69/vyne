@@ -10,9 +10,9 @@ use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
-    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, SegmentLine, Session, SessionId,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, SearchStatus, SegmentLine, Session, SessionId,
     Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES, Window, columns,
-    percent_of,
+    percent_of, syntax_faces, token_face,
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyHint,
@@ -72,6 +72,7 @@ pub fn style(editor: &Editor) -> Style {
                         bold: face.bold,
                         italic: face.italic,
                         weight: face.weight,
+                        scale: face.scale,
                         underline: face.underline,
                         strikethrough: face.strikethrough,
                     };
@@ -151,6 +152,8 @@ struct Share {
     locked: usize,
     looked: usize,
     parsed: usize,
+    /// Whether the client draws lines at the height of their scaled faces.
+    scaled: bool,
 }
 
 impl Share {
@@ -163,6 +166,7 @@ impl Share {
             locked: LOCKED / session.windows().count(),
             looked: LOOKED / session.windows().count(),
             parsed: PARSED / session.windows().count(),
+            scaled: session.scaled(),
         }
     }
 }
@@ -219,25 +223,6 @@ fn tree(
     })
 }
 
-/// The faces a part of the syntax is drawn in, each over those before it: Vyne's
-/// own for names beginning as its does, then `syntax.` and each beginning of the
-/// name that a theme or the user gives a look, from the shortest.
-fn syntax_faces(style: &vyne_core::Style, capture: &str, own: Option<&str>) -> Vec<String> {
-    let mut faces: Vec<String> = own.into_iter().map(str::to_owned).collect();
-    let ends = capture.match_indices('.').map(|(at, _)| at);
-    let named = ends.chain([capture.len()]);
-    let named = named.map(|end| format!("syntax.{}", &capture[..end]));
-    faces.extend(named.filter(|face| style.has_face(face)));
-    faces
-}
-
-/// The face of Vyne's own that a semantic token is drawn in, if a theme has one.
-/// Comments keep the grammar's colours, which mark tags within them.
-fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
-    let first = kind.split('.').next()?;
-    (first != "comment" && themed(first)).then_some(first)
-}
-
 /// What one of a session's windows shows.
 fn text_window(
     editor: &Editor,
@@ -259,7 +244,17 @@ fn text_window(
 
     // A window that wraps its lines or folds some away is filled with rows instead.
     // Either way, `whole` is each line they are of, by number.
-    let (lines, whole) = match editor.wrapping(window) {
+    // Every line on show is among the window's rows and one more from the first.
+    let weights = if share.scaled {
+        editor.line_weights(window.buffer, first..first + window.rows + 2)
+    } else {
+        Vec::new()
+    };
+    let by_line = |line: usize| match line.checked_sub(first).and_then(|n| weights.get(n)) {
+        Some(&weight) => weight,
+        None => editor.line_weight(window.buffer, line),
+    };
+    let (mut lines, mut whole) = match editor.wrapping(window) {
         Some(columns) => {
             let hidden = editor.hidden(window);
             let rows = Rows {
@@ -267,6 +262,7 @@ fn text_window(
                 columns,
                 hidden: &hidden,
                 tab: editor.tab_width(window),
+                weight: if share.scaled { Some(&by_line) } else { None },
             };
             let top = rows.start(editor.top_of(window)?);
             let most = window.rows + usize::from(offset > 0);
@@ -310,7 +306,7 @@ fn text_window(
     let links = links
         .filter(|link| link.start <= *shown.end() && link.end >= *shown.start())
         .map(|link| (link.clone(), LINK_FACE));
-    let highlights = search
+    let highlights: Vec<Highlight> = search
         .iter()
         .flat_map(|search| matches(search, &shown))
         .chain(links)
@@ -433,9 +429,6 @@ fn text_window(
                 face: face.to_owned(),
             })
         });
-    let signs = signs(editor, window.buffer, text, first..first + lines.len());
-    let changes = changes(editor, window.buffer, text, first..first + lines.len());
-    let notes = notes(editor, session, window, &whole);
     let popup = focused
         .then(|| popup(editor, session, (window.rows, window.columns)))
         .flatten();
@@ -460,7 +453,7 @@ fn text_window(
             end: at(range.end),
             face: (*face).to_owned(),
         });
-    let font_lock = written
+    let font_lock: Vec<Highlight> = written
         .chain(parsed)
         .chain(tokens)
         .take(share.parsed)
@@ -485,6 +478,22 @@ fn text_window(
                 }),
         )
         .collect();
+
+    // A client that draws lines at their weights is sent the rows that fit.
+    if share.scaled {
+        let faced = highlights.iter().chain(&font_lock);
+        let weights = row_weights(first as u64, &lines, faced, |name| {
+            editor.style().scale_of(name)
+        });
+        let fitted = fitting(&weights, window.rows, offset);
+        lines.truncate(fitted);
+        let numbers = row_numbers(first as u64, &lines);
+        let end = numbers.last().map_or(first as u64, |&number| number + 1);
+        whole.retain(|(number, _)| (*number as u64) < end);
+    }
+    let signs = signs(editor, window.buffer, text, first..first + lines.len());
+    let changes = changes(editor, window.buffer, text, first..first + lines.len());
+    let notes = notes(editor, session, window, &whole);
 
     let segments = status(editor, open, SegmentLine::Status);
     let state = segments.iter().find(|segment| segment.name == "state");
@@ -694,9 +703,7 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
 
 /// The most diagnostics marked in a window.
 const DIAGNOSTICS: usize = 500;
-/// Whether text is coloured by what a language server says its parts are.
-const SEMANTIC_SETTING: &str = "semantic-highlighting";
-
+/// The face a diagnostic is drawn in.
 fn diagnostic_face(severity: Severity, unused: bool) -> &'static str {
     match severity {
         // An error or a warning matters more than that nothing uses it.
@@ -1354,6 +1361,92 @@ fn part(text: &Text, line: usize, head: usize, most: usize) -> Line {
     }
 }
 
+/// The number of the line each row is of.
+pub fn row_numbers(first_line: u64, lines: &[Line]) -> Vec<u64> {
+    let mut number = first_line;
+    let mut found = Vec::with_capacity(lines.len());
+    for (index, row) in lines.iter().enumerate() {
+        if index > 0 && !row.continues {
+            number += 1 + lines[index - 1].folded;
+        }
+        found.push(number);
+    }
+    found
+}
+
+/// How tall each row is, in hundredths of a base line: the weight of the line it is
+/// of, which is the largest scale of the faces covering any text of that line, never
+/// under 100. A client of `scaled_faces` draws by the same figures.
+pub fn row_weights<'a>(
+    first_line: u64,
+    lines: &[Line],
+    highlights: impl IntoIterator<Item = &'a Highlight>,
+    scale_of: impl Fn(&str) -> Option<u16>,
+) -> Vec<u16> {
+    let numbers = row_numbers(first_line, lines);
+    let mut scales: Vec<Vec<Option<u16>>> = vec![Vec::new(); lines.len()];
+    for found in highlights {
+        let Some(scale) = scale_of(&found.face) else {
+            continue;
+        };
+        let from = numbers.partition_point(|&number| number < found.start.line);
+        for (index, row) in lines.iter().enumerate().skip(from) {
+            let number = numbers[index];
+            if number > found.end.line {
+                break;
+            }
+            let (start, end) = (row.start, row.start + row.text.len() as u64);
+            let covered = match start == end {
+                true => found.start.line < number && number < found.end.line,
+                false => {
+                    (found.start.line, found.start.column) < (number, end)
+                        && (found.end.line, found.end.column) > (number, start)
+                }
+            };
+            if covered {
+                scales[index].push(Some(scale));
+            }
+        }
+    }
+    // Every row of a line is as tall as the line, since it wraps by that.
+    let mut weights: Vec<u16> = scales.into_iter().map(vyne_core::line_weight).collect();
+    let mut index = 0;
+    while index < weights.len() {
+        let end = numbers[index..]
+            .iter()
+            .take_while(|&&n| n == numbers[index])
+            .count()
+            + index;
+        let most = weights[index..end].iter().copied().max().unwrap_or(100);
+        weights[index..end].fill(most);
+        index = end;
+    }
+    weights
+}
+
+/// How many of rows of these weights a window of `rows` lines holds, scrolled
+/// `offset` 65,536ths of a line: whole rows, and with an offset one that runs off the
+/// bottom. Never none.
+fn fitting(weights: &[u16], rows: usize, offset: u16) -> usize {
+    let room = rows * 100 + usize::from(offset) * 100 / 65536;
+    let mut start = 0;
+    let mut held = 0;
+    for &weight in weights {
+        let end = start + usize::from(weight);
+        let fits = if offset == 0 {
+            end <= room
+        } else {
+            start < room
+        };
+        if !fits && held > 0 {
+            break;
+        }
+        held += 1;
+        start = end;
+    }
+    held.max(1.min(weights.len()))
+}
+
 /// The rows of a window that wraps or folds its lines, from the one at `top`, and
 /// the part of each line they are of, which is what rules of font lock are matched
 /// against, with the line's number.
@@ -1477,6 +1570,7 @@ mod tests {
             style: false,
             clipboard: false,
             open_windows: false,
+            scaled_faces: false,
         }
     }
 
@@ -1524,6 +1618,7 @@ mod tests {
             style: false,
             clipboard: false,
             open_windows: false,
+            scaled_faces: false,
         };
         assert!(can.draws("label", 1));
         assert!(!can.draws("label", 2));

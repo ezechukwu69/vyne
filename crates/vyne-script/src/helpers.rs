@@ -391,6 +391,9 @@ helpers! {
     Context::set_diff_text => "set-diff-text!", "buffers", "cx name file old new grammar context",
         "As set-buffer-text!, with how the text new differs from the text old: a heading that names file and counts the lines that come and go, then each changed part under a heading with the lines it shows, among as many unchanged lines on either side as context says. Each line has a mark in a gutter and its number in the old text and in the new, and is in the faces of diffs. grammar names the grammar both are coloured by, such as \"rust\", or is empty for none; a name that no grammar has is an error.",
         "(begin (set-diff-text! cx \"*diff*\" \"main.rs\" \"fn a() {}\" \"fn b() {}\" \"rust\" 3) (display-buffer cx \"*diff*\"))";
+    Context::set_diff_files => "set-diff-files!", "buffers", "cx name rows",
+        "As set-diff-text!, for many files at once: rows is the flat list of strings that vc-git-diff returns, six for each file or commit header, which are written one after another, each file as set-diff-text! writes it, by the grammar its name has. A file that cannot be shown has a note under its heading, and one past the limits only a heading.",
+        "(set-diff-files! cx \"*diff*\" (list))";
     Context::show_markdown_at_cursor => "show-markdown-at-cursor!", "help", "cx markdown",
         "After the command ends, show Markdown formatted in a box beside the cursor, in up to half the window's lines, until the next key or until the cursor or the text changes. C-g only puts it away. Where there is more than fits, the last line ends in an ellipsis.",
         "(show-markdown-at-cursor! cx \"Press **RET** to go on.\")";
@@ -484,6 +487,9 @@ helpers! {
     Context::refresh_text_at => "refresh-buffer-text-at!", "buffers", "cx name text line",
         "As set-buffer-text!, putting every cursor in the buffer at the start of a line, counted from zero, or of the last one if there are fewer.",
         "(refresh-buffer-text-at! cx \"*list*\" \"one\\ntwo\" 1)";
+    Context::refresh_text_faced_at => "refresh-buffer-text-faced-at!", "buffers", "cx name text line specs",
+        "As refresh-buffer-text-at!, with faces put over lines of the text: specs is a list of strings, a line number (from zero) and then its faces written as \"start end face\" triples, joined by spaces, with bytes counted from the line's start, and the face a name a theme has. Later faces are over earlier ones.",
+        "(refresh-buffer-text-faced-at! cx \"*list*\" \"one\\ntwo\" 1 (list \"0\" \"0 3 keyword\"))";
     Context::inhibit_read_only => "inhibit-read-only!", "buffers", "cx",
         "Let this command's edits change a buffer the user cannot type in, such as a directory listing. *messages* and prompts excepted.",
         "(inhibit-read-only! cx)";

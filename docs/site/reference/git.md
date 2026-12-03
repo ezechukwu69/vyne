@@ -2,6 +2,118 @@
 
 # Scheme functions: git
 
+## `forge-anchor`
+
+```scheme
+(forge-anchor first-old first-new last-old last-new)
+```
+
+Return where a comment goes in a pull request's diff, as the list (line side first-line first-side), from the rows of drawn lines it spans: each row's number in the old text and in the new, as texts, "" for none (see forge-review). A row with a number in the new text is on the "RIGHT" (the added lines and the context), else with one in the old text on the "LEFT" (the removed lines). For one row first-line and first-side are "". A row with neither, a hunk's @@ line, is an error. It asks nothing.
+
+Example:
+
+```scheme
+(forge-anchor "" "5" "" "8")
+```
+
+## `forge-of`
+
+```scheme
+(forge-of root hosts)
+```
+
+Return the forge of the repository at a full path as the list (kind host owner repo branch upstream): its kind ("github"), the host, owner and name of its remote (the one the current branch follows, else origin), the current branch ("" when detached) and the branch it follows on the remote, which is the one a pull request is opened from. hosts is the text of the forge-hosts setting, host=kind pairs separated by commas, which says what a self-hosted host is; github.com, gitlab.com and codeberg.org are known. An error says why there is no forge, and for a GitLab, Forgejo or Gitea that Vyne cannot review them yet. It asks Git only.
+
+Example:
+
+```scheme
+(forge-of "/work/vyne" "git.example.com=github")
+```
+
+## `forge-pending`
+
+```scheme
+(forge-pending root owner repo number op fields)
+```
+
+Read or change the pending review of a pull request: the comments and replies written and not yet submitted, kept in the file vyne/review-OWNER-REPO-NUMBER.json of the git directory of the repository at a full path, which survives a restart. It sends nothing to the forge. op is "load", which returns records as forge-review does: "pending" (the commit the review began on, the summary), "comment" (id, path, line, side, first line, first side, text) and "reply" (id, thread, number of the thread's first comment, text); "comment", whose fields are the commit, path, line, side, first line, first side and text, "reply" (commit, thread, number, text), "body" (commit, summary), each returning the new id; and "remove" (id). The commit is kept the first time and the comments are placed on it when the review is submitted.
+
+Example:
+
+```scheme
+(forge-pending "/work/vyne" "acme" "widgets" 7 "load" (list))
+```
+
+## `forge-pull-for-branch`
+
+```scheme
+(forge-pull-for-branch root hosts base)
+```
+
+Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or "" if there is none. It asks the forge for it with the token of the signed-in user, which \`gh auth token\` gives if gh is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only reads are sent. base is "" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "find" "found" (lambda () (forge-pull-for-branch "/work/vyne" "" "")))
+```
+
+## `forge-resolve`
+
+```scheme
+(forge-resolve root hosts base thread resolved)
+```
+
+Resolve a review thread on the forge, by the id forge-review gives it, when resolved is "true", and reopen it when it is "false". It sends at once. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "resolve" "done" (lambda () (forge-resolve "/work/vyne" "" "" "PRRT_x" "true")))
+```
+
+## `forge-review`
+
+```scheme
+(forge-review root hosts base number)
+```
+
+Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. "pull": number, title, author, state, draft ("true" or "false"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, "none" if you made no review, "unknown" if its commit is no longer among them) and your login. Then "check" (name, state), "commit" (hash, subject, author), "file" (path, previous path, status, lines added, lines removed, "patch", "left-out" or "none") each followed by its "line" records (text, faces as hunk\_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), "thread" (id, path, the index of its line among its file's "line" records or "", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or "", then author, text and time of each comment), and "note" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "review" "show-review" (lambda () (forge-review "/work/vyne" "" "" 12)))
+```
+
+## `forge-submit`
+
+```scheme
+(forge-submit root hosts base number event current)
+```
+
+Submit the pending review of a pull request (see forge-pending) to its forge, which is what sends its comments and replies: each reply at once, then the comments and the summary as one review of the commit it began on, as event says, "comment", "approve" or "request-changes". current is the head commit the screen shows, to say if the pull request has moved since. On success the pending file is removed and a sentence says what was sent; on failure it is kept, but for replies already sent, and the error says what the forge said. See forge-pull-for-branch for the sign-in. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "submit" "done" (lambda () (forge-submit "/work/vyne" "" "" 12 "approve" "abc123")))
+```
+
+## `forge-viewed`
+
+```scheme
+(forge-viewed root hosts base number path viewed)
+```
+
+Mark a file of a pull request viewed on the forge when viewed is "true", or not viewed when it is "false". It sends at once. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "viewed" "done" (lambda () (forge-viewed "/work/vyne" "" "" 12 "src/lib.rs" "true")))
+```
+
 ## `git-branch`
 
 ```scheme
@@ -70,4 +182,242 @@ Example:
 
 ```scheme
 (start-task! cx "git" "say" (lambda () (git-statuses "/")))
+```
+
+## `vc-git-apply-hunk`
+
+```scheme
+(vc-git-apply-hunk root path staged index action expected)
+```
+
+Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is "stage" (staged must be #f), "unstage" (staged must be #t) or "discard", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it.
+
+Example:
+
+```scheme
+(vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
+```
+
+## `vc-git-apply-lines`
+
+```scheme
+(vc-git-apply-lines root path staged index action expected lines)
+```
+
+As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen ("No changed lines in the region"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk.
+
+Example:
+
+```scheme
+(vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6))
+```
+
+## `vc-git-delete-untracked`
+
+```scheme
+(vc-git-delete-untracked root paths)
+```
+
+Delete the files at these paths of the Git repository at a full path, each of which must be one Git lists as untracked and not ignored; it fails at the first that is not. The files are not kept anywhere, so this cannot be undone.
+
+Example:
+
+```scheme
+(vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
+```
+
+## `vc-git-diff`
+
+```scheme
+(vc-git-diff root kind spec paths)
+```
+
+Return the changes of the Git repository at a full path as a flat list of strings, six for each file or commit header, for set-diff-files!: the status letter, the old and new paths, "text", "note" or "left-out" or "commit", and the old and new texts. kind is "unstaged" (the files against the index), "staged" (the index against HEAD), "worktree" (against HEAD), "commit" (spec names it; its header comes first), "range" (spec is A..B, or A...B from the merge base) or "history" (the last 20 commits that changed the file spec, by its name now). paths, if not empty, limit the files. Files past 50, or past 2 MB of text, are "left-out", and a file past 4 MB or that is not text is a "note". It runs Git many times: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(start-task! cx "diff" "show-rows" (lambda () (vc-git-diff "/work/vyne" "staged" "" (list))))
+```
+
+## `vc-git-discard-files`
+
+```scheme
+(vc-git-discard-files root paths staged)
+```
+
+Put the working files at these paths of the Git repository at a full path back as the index has them, or as the last commit has them too if staged is #t, which loses their staged changes as well. This cannot be undone. Files Git does not know are not for this: see vc-git-delete-untracked.
+
+Example:
+
+```scheme
+(vc-git-discard-files "/work/vyne" (list "README.md") #f)
+```
+
+## `vc-git-file-hunks`
+
+```scheme
+(vc-git-file-hunks root path staged)
+```
+
+Return the changes of one file of the Git repository at a full path, as a list of lists of strings, one for each hunk: its @@ line, the line its old text starts at and how many lines that is, the same for its new text, and then its lines, each led by a space, + or - (or a backslash for a note that a line ends the file without a break). The path is as the repository names it. Changes not yet staged if staged is #f, and those staged if it is #t. The list is empty for a file with no text changes, a binary file or one Git does not know. It fails with the reason if Git fails or takes too long. It runs Git: call it in a task (see start-task!) if the file is large.
+
+Example:
+
+```scheme
+(vc-git-file-hunks "/work/vyne" "README.md" #f)
+```
+
+## `vc-git-hook-text`
+
+```scheme
+(vc-git-hook-text root path)
+```
+
+Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error.
+
+Example:
+
+```scheme
+(vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne")))
+```
+
+## `vc-git-hooks`
+
+```scheme
+(vc-git-hooks root)
+```
+
+Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named \*.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run.
+
+Example:
+
+```scheme
+(vc-git-hooks "/work/vyne")
+```
+
+## `vc-git-numstat`
+
+```scheme
+(vc-git-numstat root)
+```
+
+Return how many lines each changed file has added and removed, from one \`git diff --numstat -z\` of the index and one of the working tree, as a list of lists of strings: "staged" or "unstaged", the path, the lines added and the lines removed ("-" for both of a file Git calls binary).
+
+Example:
+
+```scheme
+(vc-git-numstat "/work/vyne")
+```
+
+## `vc-git-recent`
+
+```scheme
+(vc-git-recent root count)
+```
+
+Return the latest commits of the Git repository at a full path, newest first, as a list of lists of strings: the abbreviated hash, the subject and the whole message. The list is empty for a repository with no commits, or if Git fails.
+
+Example:
+
+```scheme
+(vc-git-recent "/work/vyne" 10)
+```
+
+## `vc-git-stage-files`
+
+```scheme
+(vc-git-stage-files root paths)
+```
+
+Stage the files at these paths of the Git repository at a full path, whole: new, changed and deleted ones alike, as git add does. A path is as the repository names it, and may not leave it.
+
+Example:
+
+```scheme
+(vc-git-stage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-staged-diff`
+
+```scheme
+(vc-git-staged-diff root)
+```
+
+Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long.
+
+Example:
+
+```scheme
+(vc-git-staged-diff "/work/vyne")
+```
+
+## `vc-git-status`
+
+```scheme
+(vc-git-status root)
+```
+
+Return the status of the Git repository at a full path as a list of lists of strings. The first holds the branch ("" if the head is detached), the commit, the upstream ("" if none), and how many commits the branch is ahead of it and behind it. Each of the others is a path: its kind ("ordinary", "renamed", "copied", "unmerged" or "untracked"), its state in the index and in the working tree as one letter each ("." for none, "?" for an untracked file), its name, and the name it had before if it was renamed or copied, else "". It fails with the reason if Git fails or takes too long. Nothing a repository's configuration names is run. It runs Git: call it in a task (see start-task!) if the repository is large.
+
+Example:
+
+```scheme
+(vc-git-status "/work/vyne")
+```
+
+## `vc-git-unstage-files`
+
+```scheme
+(vc-git-unstage-files root paths)
+```
+
+Take the files at these paths of the Git repository at a full path out of the index, putting back what the last commit has there, or forgetting them if there is no commit yet. Their working files are not touched.
+
+Example:
+
+```scheme
+(vc-git-unstage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-write-message`
+
+```scheme
+(vc-git-write-message root name text)
+```
+
+Write a commit message into the git directory of the repository at a full path and return the full path of the file. The name is "COMMIT\_EDITMSG", the file the message is edited in, or "VYNE\_COMMIT\_MSG", the one git commit -F reads. Any other name is an error.
+
+Example:
+
+```scheme
+(vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
+```
+
+## `vc-hunk-draw`
+
+```scheme
+(vc-hunk-draw path lines)
+```
+
+Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Lines replaced one for one have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
+
+Example:
+
+```scheme
+(vc-hunk-draw "main.rs" (list "-let a = 1;" "+let a = 2;"))
+```
+
+## `vc-root`
+
+```scheme
+(vc-root path)
+```
+
+Return the root of the repository that holds the directory or file at a full path, and its kind, as a list of two strings: "git", or "jj" if the root has a .jj directory, even if it has a .git too. Return #f outside a repository.
+
+Example:
+
+```scheme
+(vc-root "/work/vyne")
 ```

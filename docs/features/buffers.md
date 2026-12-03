@@ -87,6 +87,21 @@ is left alone. Otherwise the difference between the two texts goes in as one cha
 that undo works and cursors outside it stay, and the buffer takes the file's stamp and
 line endings and counts as saved.
 
+### Reading every view again
+
+`define-reload!` (prelude.scm) records a major mode's reload command in `%reloads`; a
+package's record is taken back with its commands (`%package-note!`), restoring what
+the mode had. `reload-view` runs the current mode's command, or else reverts an
+unmodified file, and refuses a modified one. `reload-all-views` reverts the unmodified
+file buffers by id and skips the modified ones. A command runs only in the buffer the
+window shows, so the views are reloaded by a chain: each queued
+buffer is shown with `%show-buffer!` and given `run-command!` of `%reload-step`, which calls the
+mode's command procedure from `%commands` and shows the next, at last the buffer it began
+in, and says the counts. Limits: the core has no test of whether a file changed on
+disk, so every unmodified file is read again (an unchanged one makes no edit); the
+`Reverted` message of a read arrives after the counts and replaces them in the message
+area; a reload command that fails leaves the window on that view.
+
 ## Limits
 
 - The replacement cannot be chosen or changed from Scheme, and there are no hooks or

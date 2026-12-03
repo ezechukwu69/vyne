@@ -399,7 +399,7 @@ fn setting(name: &str, value: SteelVal) -> Result<Setting, String> {
 }
 
 /// A theme from faces written as lists: a name, then `"foreground"` or
-/// `"background"` each followed by a colour, `"weight"` followed by a number, and any
+/// `"background"` each followed by a colour, `"weight"` followed by a number, `"scale"` followed by a number from 1.0 to 3.0, and any
 /// of `"bold"`, `"italic"`, `"underline"` and `"strikethrough"`.
 fn theme(name: String, appearance: &str, faces: Vec<Vec<String>>) -> Result<Theme, String> {
     named("theme", &name)?;
@@ -443,6 +443,7 @@ fn face(name: &str, parts: Vec<String>) -> Result<Face, String> {
             "underline" => face.underline = true,
             "strikethrough" => face.strikethrough = true,
             "weight" => face.weight = Some(weight(name, parts.next())?),
+            "scale" => face.scale = Some(scale(name, parts.next())?),
             other => return Err(format!("face {name} cannot have \"{other}\"")),
         }
     }
@@ -456,6 +457,17 @@ fn weight(face: &str, written: Option<String>) -> Result<u16, String> {
     number
         .filter(|weight| (100..=900).contains(weight))
         .ok_or_else(|| format!("face {face} needs a weight from 100 to 900, not \"{written}\""))
+}
+
+/// A scale written as a number from 1.0 to 3.0, kept in hundredths.
+fn scale(face: &str, written: Option<String>) -> Result<u16, String> {
+    let written = written.unwrap_or_default();
+    written
+        .parse::<f32>()
+        .ok()
+        .filter(|scale| (1.0..=3.0).contains(scale))
+        .map(|scale| (scale * 100.0).round() as u16)
+        .ok_or_else(|| format!("face {face} needs a scale from 1.0 to 3.0, not \"{written}\""))
 }
 
 /// A colour written `#rrggbb`.

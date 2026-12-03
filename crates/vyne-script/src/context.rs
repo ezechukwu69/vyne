@@ -1323,6 +1323,25 @@ impl Context {
         })
     }
 
+    /// As `refresh_text_at`, with faces: `specs` is a line number and its faces in turn.
+    pub(crate) fn refresh_text_faced_at(
+        self,
+        name: String,
+        text: String,
+        line: usize,
+        specs: Vec<String>,
+    ) -> Result<(), String> {
+        let faces = crate::vcs::faces_of_specs(&text, &specs)?;
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines: true,
+            line: Some(line),
+        })
+    }
+
     pub(crate) fn inhibit_read_only(self) -> Result<(), String> {
         self.with(|run| {
             run.edit_read_only = true;
@@ -2052,6 +2071,22 @@ impl Context {
             named => Some(vyne_syntax::language(named).ok_or_else(unknown)?),
         };
         let Rendered { text, faces } = diff::between(&file, &old, &new, context, language);
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines: false,
+            line: None,
+        })
+    }
+
+    /// Fills a buffer with the diffs of the rows `vc-git-diff` gives, one file after another.
+    pub(crate) fn set_diff_files(self, name: String, rows: Vec<String>) -> Result<(), String> {
+        if !rows.len().is_multiple_of(6) {
+            return Err("the rows are six strings each".to_owned());
+        }
+        let Rendered { text, faces } = crate::vcs::render_rows(&rows);
         self.act(Action::SetText {
             name,
             text,

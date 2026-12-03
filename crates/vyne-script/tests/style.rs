@@ -125,9 +125,11 @@ fn the_themes_are_the_colours_of_the_design() {
         let mut theme = chosen(&server, setting);
         assert_eq!((theme.name.as_str(), theme.dark), (name, dark));
         // These give no colour: they are the weight and slant of what Markdown marks,
-        // and the line through what is deprecated.
+        // and the line through what is deprecated; and the sizes of headings.
         theme.faces.retain(|name, _| {
-            !name.starts_with("markdown-") && name != "terminal-bold" && name != "deprecated"
+            let sized = name.starts_with("syntax.") || name == "vc-section";
+            !(name.starts_with("markdown-") || sized || name == "terminal-bold")
+                && name != "deprecated"
         });
         let ours: BTreeMap<&str, u32> = theme
             .faces
@@ -285,6 +287,14 @@ fn a_script_can_define_themes_and_change_settings() {
         strikethrough: true,
         ..Face::default()
     };
+    let sized = |scale| Face {
+        scale: Some(scale),
+        ..Face::default()
+    };
+    let section = Face {
+        bold: true,
+        ..sized(130)
+    };
     assert_eq!(
         theme.faces,
         BTreeMap::from([
@@ -294,6 +304,9 @@ fn a_script_can_define_themes_and_change_settings() {
             ("markdown-emphasis".to_owned(), emphasis),
             ("markdown-heading".to_owned(), strong),
             ("markdown-strong".to_owned(), strong),
+            ("syntax.title.markup.h1".to_owned(), sized(140)),
+            ("syntax.title.markup.h2".to_owned(), sized(120)),
+            ("vc-section".to_owned(), section),
         ])
     );
     let setting = |s: &Server, name: &str| s.editor.style().setting(name).cloned();
@@ -313,7 +326,13 @@ fn a_script_can_define_themes_and_change_settings() {
     s.eval(r#"(define-theme "mine" "dark" (list))"#).unwrap();
     let theme = chosen(&s, LIGHT_THEME);
     let mut given = theme.faces.keys();
-    assert!(theme.dark && given.all(|name| name.starts_with("markdown-") || name == "deprecated"));
+    assert!(
+        theme.dark
+            && given.all(|name| {
+                let sized = name.starts_with("syntax.") || name == "vc-section";
+                name.starts_with("markdown-") || name == "deprecated" || sized
+            })
+    );
 }
 
 #[test]
@@ -555,6 +574,21 @@ fn a_face_can_have_a_weight() {
     }
     let error = s.eval(r#"(define-face "thin" "weight")"#).unwrap_err();
     assert!(error.contains("from 100 to 900"), "{error}");
+}
+
+#[test]
+fn a_face_can_have_a_scale_from_one_to_three() {
+    let mut s = Server::new();
+    s.eval(r#"(define-face "big" "scale" "1.3" "bold")"#)
+        .unwrap();
+    assert_eq!(chosen(&s, DARK_THEME).faces["big"].scale, Some(130));
+    for written in ["0.9", "3.1", "big", ""] {
+        let code = format!(r#"(define-face "big" "scale" "{written}")"#);
+        let error = s.eval(&code).expect_err(&code);
+        assert!(error.contains("scale from 1.0 to 3.0"), "{code}: {error}");
+    }
+    let error = s.eval(r#"(define-face "big" "scale")"#).unwrap_err();
+    assert!(error.contains("scale from 1.0 to 3.0"), "{error}");
 }
 
 #[test]

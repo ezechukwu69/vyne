@@ -1,0 +1,136 @@
+# Version control
+
+`C-x g` shows what has changed in the repository of the buffer you are in, in a buffer
+named `*vc: <repository>*`. `s`, `u` and `k` change it, by hunk, by file or by section.
+
+It begins with the head: `Head:` the branch and the subject of the last commit, then, if the branch has
+an upstream, `Upstream:` with how far ahead (`↑`) and behind (`↓`) it is. There are no line numbers. Then come the sections that are not empty: untracked files, unstaged
+changes, staged changes and unmerged files. `▾` marks a section that is open, `▸` one that
+is folded.
+
+| Key | Does |
+|---|---|
+| `TAB` | Fold or unfold a section; on a file, show or hide its changes beneath it |
+| `n`, `p` | Go to the next or previous section, file or hunk |
+| `RET` | Open the file, at the hunk's line if you are in one |
+| `s` | Stage the hunk, file or section at point (a new or deleted file too) |
+| `u` | Unstage the staged hunk, file or section at point; the files are left as they are |
+| `S`, `U` | Stage every unstaged and untracked change; unstage everything |
+| `k` | Discard the hunk, file or section at point, after asking. A file Git does not know is asked about twice, as it cannot be got back |
+| `g` | Ask Git again, keeping the folds and your place |
+| `?` | List every key of the buffer |
+| `.` | Draw the key bar again for what is at point now |
+| `c` | Open the Commit menu |
+| `d` | Open the Diff menu |
+| `q` | Close the window |
+
+## What a file row shows
+
+A file row reads `▸ modified   path  +3 −1`: `▾` or `▸` when its changes are shown or folded (not for
+untracked files), the kind of change in a muted face (`new` for a file Git does not know, `new file`
+once it is staged), the path, and the lines added and removed. TAB shows its hunks: each line led by its sign, with the
+syntax colours of the file's language, the line's colour and the words that differ marked. With the mark set, `s`,
+`u` and `k` act on the changed lines of the region, as before.
+
+## The key bar
+
+While a vc buffer is in front, a panel at the bottom shows the keys. The first row, "Here", is what the
+keys do at point (`s stage 2 lines` with a region in a hunk, `s stage`, `u unstage`, `k discard…`, `TAB fold`, `RET visit
+line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff` and `? all actions`. In the commit message it shows
+`C-c C-c`, `C-c C-k` and `M-p`. It opens with the first vc buffer, closes when the buffer in front is not one, and is
+drawn again once a second (or at once with `.`) while it is shown. A terminal shows it as text, a key in the key's colour.
+The status line of a vc buffer also shows the repository, the branch, `↑N` when ahead, and `N lines chosen` while a region
+lies in a hunk; in a commit message, the length of the summary line out of 72.
+
+## Diffs
+
+`d` opens the Diff menu: `d` the change at point (the file's, unstaged or staged as its section says),
+`u` unstaged, `s` staged, `w` the worktree against HEAD, `c` a commit (pick one of the recent ones or type
+any revision) and `r` a range written `A..B` (`A...B` starts from the merge base). `f` shows the last 20
+commits that changed the file at point, each as its own diff; it follows the file's name now, not across renames.
+
+The diff is in `*vc-diff: <what>*`, each file under a heading with the lines that come and go, its hunks in
+the syntax colours of its language with the words that differ marked. A commit or history has the hash,
+author, date and message above its files. A renamed file reads `old → new`, a binary file or one over 4 MB
+says so under its heading. The changes are read in the background, so typing never waits; the buffer says
+"Reading the changes..." until they are in.
+
+Past 50 files, or 2 MB of text, the rest are only headings beginning with `▸`, and a line at the top says how many.
+They are not read; open the file's own diff from the status buffer.
+
+| Key | Does |
+|---|---|
+| `n`, `p` | Next or previous hunk |
+| `N`, `P`, `M-n`, `M-p` | Next or previous file |
+| `TAB` | Fold or unfold the hunk or file at point |
+| `RET` | Open the file at the line of its new text |
+| `g` | Read the changes again |
+| `q` | Close the window |
+
+## Committing
+
+`c` opens the Commit menu. Its switches are `- a` (stage all modified files), `- s` (add
+Signed-off-by), `- n` (skip hooks) and `- e` (allow an empty commit). `c` makes a commit and
+`e` extends the last one with what is staged, keeping its message. `a` amends it and `w` rewords it, both
+starting from its message. `f` and `s` make a fixup or squash commit for one of the recent commits you
+choose.
+
+The message opens as `COMMIT_EDITMSG` with the staged changes beside it. Lines that start with
+`#` are left out. `C-c C-c` commits, `C-c C-k` leaves it and keeps the text for the next `c c`,
+and `M-p` puts in the message of an earlier commit. Git runs as a process whose output is in `*vc-process*`;
+if the commit fails, that is shown and the message is kept.
+
+The first time you commit in a repository that has hooks, Vyne asks whether to run them: `y` runs
+them as Git would, `n` commits without hooks and keeps them off for that repository, and `v` shows them
+first. The answer is kept as the answers to prompts are, so between runs only if the setting `save-history`
+is on. `- n` skips them for one commit.
+
+The status ends with the ten most recent commits, folded until you press `TAB` on them.
+
+A hunk is staged as a patch that Git checks before it applies it. If the file has changed since the buffer was read, or is binary, it says so and does nothing: press `g`, or act on the whole file.
+
+To act on only some lines of a hunk, set the mark (`C-SPC`) and move so that the region touches those lines, then press `s`, `u` or `k`: only the changed lines the region touches are staged, unstaged or discarded (`k` asks first, saying how many). The region must lie in one hunk. A line that ends the file without a line break cannot be staged apart from the lines after it.
+
+The package is `vc`; remove it from your [packages](packages.md) and the rest of Vyne is
+unchanged. The [keys](keys.md#version-control) lists the commands.
+
+## Reviewing a pull request
+
+`R` in the status buffer opens the pull request of the current branch from its forge, now
+GitHub (github.com, or a host named in the `forge-hosts` setting, as `host=github` pairs
+separated by commas); `@` asks for a number instead. The buffer, `*review: owner/repo*`,
+shows the title, author, state, the branches, the checks and the commits (and how many
+came after your last review), then each file with its changes, and the review threads
+above the lines they are on. A resolved thread is one line; an outdated one is listed
+under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
+
+Vyne signs in with the token of the `gh` tool if it is signed in (`gh auth login`), else
+one kept in the system keychain (service `vyne-forge`, account the host). The token is
+only sent, with its requests, to the forge's own address, and is never shown or saved by
+Vyne. The text of a pull request cannot run anything or fetch anything.
+
+### Writing a review
+
+Nothing is sent to the forge unless you press the key for it.
+
+| Key | What it does | Sent |
+|---|---|---|
+| `c` | Comment on the line at point (or the lines of the region): a buffer opens, `C-c C-c` adds the comment to your pending review, `C-c C-k` gives it up (asking first if it holds text) | nothing |
+| `r` | Reply to the thread at point, the same way | nothing |
+| `d` | Remove the pending comment or reply at point, after asking | nothing |
+| `x` | Resolve the thread at point, or reopen it, after asking | at once |
+| `v` | Mark the file at point viewed, or not viewed | at once |
+| `s`, `C-c C-c` | Submit: choose comment, approve or request changes, write the summary (it may be empty), `C-c C-c` | the replies, then the review |
+
+A comment is on a line of the new text (an added or an unchanged line) or of the old (a
+removed one); on a heading there is none. Your pending comments are drawn above their
+lines, marked "pending", and the submit menu says how many will go. They are
+kept in a file in the repository's Git directory, `vyne/review-OWNER-REPO-N.json`, only
+you can read it, and it holds no token: a restart finds them again. Submitting sends each
+reply at once and then your comments as one review of the commit you began on, so GitHub
+places them there even if the pull request has moved, which Vyne says. If GitHub refuses it
+(a line that is not in the diff, a request for changes without a summary), the pending
+review is kept as it was and the reason GitHub gave is shown in the buffer; when it goes,
+the file is removed and the pull request is read again. GitLab (R2) and Forgejo and Gitea
+(R3) come next.
+

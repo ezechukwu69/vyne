@@ -11,6 +11,11 @@
 //! session's command that never ends). Results are recorded in
 //! `docs/decisions/0009-features-in-scheme.md`.
 //!
+//! The scenarios `scaled` and `scaled-off` type in a Markdown file of 20,000 lines, a
+//! heading every 20 and wrapped paragraphs between, moving down through the headings:
+//! `scaled` for a client that draws scaled faces, so the server weighs each line, and
+//! `scaled-off` for one that does not.
+//!
 //! The scenario `commands` instead times Vyne's own heavier commands, run one after
 //! another, to show how long they take and how long the collector holds them up.
 
@@ -101,6 +106,9 @@ impl FileStore for Files {
                 thread::sleep(PACE);
             }
         }
+        if path.extension().is_some_and(|found| found == "md") {
+            return Ok((path.into(), Some(mixed().into_bytes())));
+        }
         let line = "A line of ordinary length, such as source code has.\n";
         Ok((path.into(), Some(line.repeat(10_000).into_bytes())))
     }
@@ -114,6 +122,23 @@ impl FileStore for Files {
     }
 }
 
+/// 20,000 lines: a `#` or `##` heading, then 19 paragraph lines too long for 80 columns.
+fn mixed() -> String {
+    let words = "the quick brown fox jumps over the lazy dog and keeps running on ";
+    let mut text = String::new();
+    for n in 0..20_000 {
+        match n % 20 {
+            0 => text.push_str(&format!("# Heading {n}\n")),
+            10 => text.push_str(&format!("## Section {n}\n")),
+            _ => {
+                text.push_str(&words.repeat(3));
+                text.push_str(&format!("{n}\n"));
+            }
+        }
+    }
+    text
+}
+
 struct Typist {
     client: Client,
     /// Messages received, which tell how often a hook ran.
@@ -122,9 +147,13 @@ struct Typist {
 
 impl Typist {
     fn new(server: &Server) -> Result<Self, Box<dyn Error>> {
+        Self::declaring(server, Capabilities::default())
+    }
+
+    fn declaring(server: &Server, capabilities: Capabilities) -> Result<Self, Box<dyn Error>> {
         let (ours, theirs) = UnixStream::pair()?;
         server.connect(theirs)?;
-        let client = Client::greet(ours, Attach::New, Capabilities::default())?;
+        let client = Client::greet(ours, Attach::New, capabilities)?;
         Ok(Self { client, said: 0 })
     }
 
@@ -199,19 +228,63 @@ fn commands(typist: &mut Typist, seconds: u64) -> Result<(), Box<dyn Error>> {
     std::process::exit(0);
 }
 
+/// Types letters, a line break, and moves down through the headings of a long Markdown
+/// file whose lines wrap at 80 columns, so that the window scrolls.
+fn scaled(server: &Server, scaled_faces: bool, seconds: u64) -> Result<(), Box<dyn Error>> {
+    let capabilities = Capabilities {
+        scaled_faces,
+        ..Capabilities::default()
+    };
+    let mut typist = Typist::declaring(server, capabilities)?;
+    typist.send(Request::Resize { rows: 50 }, |_| true)?;
+    let open = Request::Open {
+        path: "/long.md".into(),
+    };
+    let window = std::cell::Cell::new(0);
+    typist.send(open, |view| {
+        window.set(view.root.focused_window().map_or(0, |found| found.id));
+        view.opening.is_none()
+    })?;
+    let columns = Request::Columns {
+        window: window.get(),
+        columns: 80,
+        margin: 0,
+    };
+    typist.send(columns, |_| true)?;
+    let (mut letters, mut breaks, mut downs) = (Vec::new(), Vec::new(), Vec::new());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < end {
+        for _ in 0..10 {
+            letters.push(typist.press("h")?);
+            thread::sleep(PACE);
+        }
+        breaks.push(typist.press("RET")?);
+        thread::sleep(PACE);
+        for _ in 0..20 {
+            downs.push(typist.press("C-n")?);
+            thread::sleep(PACE);
+        }
+    }
+    let name = if scaled_faces { "scaled" } else { "scaled-off" };
+    report(name, "letter", letters);
+    report(name, "RET", breaks);
+    report(name, "C-n", downs);
+    std::process::exit(0);
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let scenario = args.next().ok_or("name a scenario")?;
     let seconds = args.next().map_or(Ok(30), |text| text.parse())?;
     let background = match scenario.as_str() {
-        "quiet" | "stalled" | "commands" => "",
+        "quiet" | "stalled" | "commands" | "scaled" | "scaled-off" => "",
         "cyclic" => CYCLIC,
         "acyclic" => ACYCLIC,
         "tasks" => TASKS,
         "hooks" => HOOKS,
         _ => {
             return Err(
-                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands".into(),
+                "scenarios: quiet, acyclic, cyclic, tasks, hooks, stalled, commands, scaled, scaled-off".into(),
             );
         }
     };
@@ -220,6 +293,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         scheme: Some(format!("{COMMANDS}{LIVE}{background}")),
         ..Options::default()
     })?;
+    if scenario.starts_with("scaled") {
+        return scaled(&server, scenario == "scaled", seconds);
+    }
     let mut typist = Typist::new(&server)?;
     typist.send(Request::Resize { rows: 50 }, |_| true)?;
     let open = Request::Open {

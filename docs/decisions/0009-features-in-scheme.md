@@ -246,3 +246,49 @@ average between 12 and 24 on 8 cores:
 The 99th percentile stayed within the budget. About 1 Scheme key in 450 did not, and the
 longest waited over half a second: longer than beside the second thread above. Why has not
 been tested.
+
+On 2026-12-03, at the server of commit `a87d9c5` (variable font sizes, F1a and F1b), the
+scenarios `scaled` and `scaled-off` were run once each for 20 s on the same laptop, at a
+load average between 7 and 9, in a release build. They type in a Markdown file of 20,000
+lines, a `#` or `##` heading every 10 lines (alternating) and the lines between them of
+about 200 characters, wrapped at 80 columns in a 50-row window. Each round types ten
+letters, a line break and twenty `C-n`, so that the window scrolls down through the
+headings. `scaled` is a client that declares `scaled_faces`, so the server weighs each
+line to wrap and fit it and to keep the cursor in sight; `scaled-off` is one that does
+not.
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| scaled-off | letter | 3,350 | 0.22 ms | 1.12 ms | 72.22 ms | 72.72 ms | 12 |
+| scaled-off | `RET` | 335 | 0.54 ms | 0.71 ms | 5.16 ms | 5.16 ms | 0 |
+| scaled-off | `C-n` | 6,700 | 0.13 ms | 0.20 ms | 70.85 ms | 76.10 ms | 21 |
+| scaled | letter | 2,200 | 0.76 ms | 4.50 ms | 72.30 ms | 74.88 ms | 9 |
+| scaled | `RET` | 220 | 1.69 ms | 8.45 ms | 69.28 ms | 69.28 ms | 1 |
+| scaled | `C-n` | 4,400 | 0.73 ms | 4.48 ms | 72.28 ms | 82.02 ms | 23 |
+
+With scaled faces a key costs about 0.6 ms more at the median and 3 to 20 times more at
+the 99th percentile, which stays within the 16 ms budget (8.5 ms at worst, on a line
+break). A profile showed the time in the line weights: each is a query of the syntax tree
+for the line (`Editor::line_weight`), made for every line the window shows and again for
+those between its top and the cursor, on every key, as the view's own faces are made
+once for the whole window. Weighing each line once in a view did not change the times.
+The cost was the number of queries, not the work of each: weighing the window's lines
+with one query of the syntax tree and of language servers (`Editor::line_weights`), and
+weighing only the window's rows of lines before the cursor (a line further back can't be
+on show with it), made scaling cost little. Run again the same way on the same day, at a
+load average near 9:
+
+| Scenario | Key | Keys | Median | 99% | 99.9% | Longest | Over 16 ms |
+|---|---|---|---|---|---|---|---|
+| scaled-off | letter | 3,900 | 0.23 ms | 1.19 ms | 73.83 ms | 78.24 ms | 11 |
+| scaled-off | `RET` | 390 | 0.56 ms | 0.99 ms | 73.83 ms | 73.83 ms | 2 |
+| scaled-off | `C-n` | 7,800 | 0.13 ms | 0.22 ms | 72.59 ms | 76.18 ms | 19 |
+| scaled | letter | 3,620 | 0.31 ms | 1.34 ms | 74.01 ms | 80.42 ms | 13 |
+| scaled | `RET` | 362 | 0.71 ms | 1.17 ms | 74.32 ms | 74.32 ms | 1 |
+| scaled | `C-n` | 7,240 | 0.20 ms | 0.43 ms | 73.31 ms | 77.57 ms | 18 |
+
+Weights are not kept between keys, which would need the changes of text, syntax, faces
+and font lock to invalidate them; it is not needed at these times. Keys over 16 ms, 70 to 80 ms
+long, came in both runs about as often (9 to 23 of them), so they are not from scaling;
+what they are has not been found. Painting is not included, and nothing was measured on
+Linux.

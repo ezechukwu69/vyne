@@ -13,10 +13,20 @@ rustix = { version = "1.1", features = ["fs", "process"] }
 steel-core = { version = "=0.8.3", features = ["sync"] }
 # To read users' definitions before they are evaluated.
 steel-parser = "=0.8.3"
+ureq = { workspace = true }
+serde_json = "1.0.150"
 board-core = { path = "../board-core" }
 vyne-acp = { path = "../vyne-acp" }
 vyne-core = { path = "../vyne-core" }
 vyne-syntax = { path = "../vyne-syntax" }
+
+# A forge's token may live in the OS keychain, as the orchestrator's key does (R1a).
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["linux-native"] }
 
 [dev-dependencies]
 # The soak counts collections from Steel's log.
