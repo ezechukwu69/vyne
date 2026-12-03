@@ -992,7 +992,8 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | `rex-session-shown` |  | Say whether the Rex app showed the session, or what it said. |
 | `rex-sessions` |  | List the sessions of an installed Rex and ask what to do with the one chosen: show it in the Rex app, or copy the screen of its focused pane into a buffer. |
 | `rex-sessions-listed` |  | Ask which of the Rex sessions rex-sessions listed to use. |
-| `terminal` |  | Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, and any other key after it is an editor key. |
+| `terminal` |  | Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, C-] C-y pastes the latest kill, and any other key after it is an editor key. |
+| `terminal-yank` |  | Give the program in this terminal the latest kill as a paste, taking first what the system's clipboard holds, as yank does. |
 | `terminal-open-link` |  | Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system. |
 | `terminal-port-embedded` |  | Open the port a program in a terminal listens on in Vyne's browser. |
 | `terminal-port-external` |  | Open the port a program in a terminal listens on in the browser of the system. |

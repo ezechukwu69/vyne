@@ -127,6 +127,33 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
         _ => None,
     });
     assert_eq!(copied.unwrap().lines().count(), 2);
+
+    // C-] C-y pastes the latest kill, after taking what the clipboard holds.
+    a.clipboard.clear();
+    a.press("C-] C-y");
+    a.until(|c| {
+        c.clipboard
+            .iter()
+            .any(|m| matches!(m, vyne_protocol::ServerMessage::ReadClipboard { .. }))
+    });
+    let id = a
+        .clipboard
+        .iter()
+        .find_map(|message| match message {
+            vyne_protocol::ServerMessage::ReadClipboard { id } => Some(*id),
+            _ => None,
+        })
+        .unwrap();
+    a.send(Request::Clipboard {
+        id,
+        text: Some("echo pasted-$((40+2))".to_owned()),
+    });
+    type_in(&mut a, "\n");
+    a.until(|c| {
+        c.rows()
+            .iter()
+            .any(|row| row.trim_start_matches('$').trim() == "pasted-42")
+    });
 }
 
 fn a_title_a_link_a_port_and_the_end_of_the_program() {

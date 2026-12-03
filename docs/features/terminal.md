@@ -19,6 +19,7 @@ The window and the terminal client both draw it; the window uses the editor's fo
 | `C-] [` | copy mode (below) |
 | `C-] 1`, `2`, `3` | answer the oldest question about a port: embedded browser, system browser, no |
 | `C-] k` | hang up the program |
+| `C-] C-y` | paste the latest kill into the program (taking the system's clipboard first, as `C-y` does) |
 | `q` | once it has ended, closes the buffer |
 | `r` | once it has ended, runs the same command again in the buffer |
 

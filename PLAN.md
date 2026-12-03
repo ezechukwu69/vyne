@@ -397,7 +397,7 @@ give each item. B tasks that already exist and need nothing more: projects (M19,
 
 | Task | Bucket | Size | Depends on | Touches | State |
 |---|---|---|---|---|---|
-| M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Not built (6dc89fd has `C-] C-]` and copy mode only) |
+| M22 `C-] C-y`: yank into a terminal | A | S | M22 | `vyne-core` `editor/processes.rs` | Done 2026-12-03: `terminal-yank`, which waits for the clipboard as `yank` does (tested in `vyne-server/tests/terminal.rs`) |
 | M22 Kitty keyboard protocol | A, flagged: also B, since Claude Code and other agents run in Vyne terminals (M46) | M | M22 | `vyne-core` `terminal.rs`, `vyne-server` `terminals.rs`, `ghostty.rs` | Not built |
 | M22 checks: live window and real terminal | A | S | M22 | — | 6dc89fd tested against a real `sh` through the server, not by hand |
 | M12 editor keys kept while a page has the keyboard | A, flagged: a page can hold keys the editor needs | M | M12 | `vyne-gui` `app/browser.rs` | Not built (e126f5b) |
@@ -414,9 +414,8 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
   of frame and widgets (M).
 - M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
   agree to).
-- M12: a page's `'script` seen in a window (S); Linux and Windows (L; Linux follows
-  M34, Windows M49). Pages' events and link clicks in pages were seen, and fixed, on
-  2026-12-03.
+- M12: Linux and Windows (L; Linux follows M34, Windows M49). Pages' events, link clicks
+  in pages and `'script` were seen, and the events fixed, on 2026-12-03.
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
   edits (M), Vyne's own packages on the framework (ongoing). The canvas was seen in a
   window on 2026-12-03.
@@ -1882,10 +1881,10 @@ must also keep the keys it needs while the web view has focus.
       `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
       handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); not yet:
       reserving editor keys while a page has the keyboard, Linux and Windows)
-- [ ] Two-way communication between the browser and Scheme (built 2026-12-02; seen
-      2026-12-03 in a live macOS window: `'url`, and the `on-message`, `on-navigated`,
-      `on-title` and `on-link` handlers, a message sent at load and on a click; not yet seen:
-      `'script` with `'serial`; `window.vyne.postMessage(text)` in the page): Scheme controls the browser
+- [x] Two-way communication between the browser and Scheme (built 2026-12-02; seen
+      2026-12-03 in a live macOS window: `'url`, `'script` run once for each `'serial`, and
+      the `on-message`, `on-navigated`, `on-title` and `on-link` handlers, a message sent at
+      load and on a click; `window.vyne.postMessage(text)` in the page): Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares

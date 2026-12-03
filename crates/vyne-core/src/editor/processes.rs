@@ -498,7 +498,7 @@ impl Editor {
     /// waiting for Scheme, unless it is the escape key or follows it. The escape key
     /// makes the next key an editor key, with a few of Vyne's own: the escape key again
     /// sends it on, `[` starts copy mode, `1` to `3` answer the question of a port,
-    /// `k` ends the program. Returns whether it was taken.
+    /// `k` ends the program, `C-y` pastes the latest kill. Returns whether it was taken.
     pub(super) fn terminal_key(
         &mut self,
         session: SessionId,
@@ -550,6 +550,8 @@ impl Editor {
                     effects.push(Effect::Message { session, text });
                 }
                 "k" => effects.push(Effect::Terminal(TerminalJob::Kill { buffer })),
+                // Scheme's, so that it waits for the clipboard as yank does.
+                "C-y" => self.run(session, "terminal-yank", Asked::Nothing, effects),
                 "1" | "2" | "3" => self.answer_port(session, buffer, &name, effects),
                 // Any other key is an editor key as usual.
                 _ => return false,

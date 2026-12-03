@@ -492,9 +492,21 @@
   (display-buffer cx name))
 
 (define-command "terminal" "processes"
-  "Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, and any other key after it is an editor key."
+  "Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, C-] C-y pastes the latest kill, and any other key after it is an editor key."
   "M-x t e r m i n a l RET"
   (lambda (cx) (%start-terminal! cx (default-directory cx))))
+
+(define-command "terminal-yank" "processes"
+  "Give the program in this terminal the latest kill as a paste, taking first what the system's clipboard holds, as yank does."
+  "M-x t e r m i n a l - y a n k RET"
+  (lambda (cx)
+    (define kill (kill-ring-ref cx 0))
+    ;; Elsewhere there is no program to give it to.
+    (when (and kill (process-running? cx (buffer-name cx)))
+      (send-to-process! cx (buffer-name cx) (car kill) #f))))
+
+;; C-] C-y in a terminal runs it (the core's terminal keys).
+(command-reads-clipboard! "terminal-yank")
 
 (define (%project-shell cx root)
   (%start-terminal! cx root))
