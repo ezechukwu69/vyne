@@ -3087,7 +3087,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
       were weighed with one syntax query for the window (painting not included). Left: `gj`/`gk` and paging in
       a wrapped scaled line, which read no line weights (scripts and commands have none to
       read); F1c, a family per face
-- [ ] R1 Code review on the forge, brought forward from
+- [x] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
       a pull request's header (title, branches, checks, commits, changes since your last
@@ -3098,17 +3098,25 @@ wanted before G4). A bundled package, `vc`; one commit each:
       lists, notifications, suggestions, merging) stays there. The interface is one Rust
       trait that each forge implements, chosen from the remote's host, with a setting
       naming the kind of a self-hosted host
-      R1a (2026-12-03) is built, the reading half, for GitHub: the `Forge` trait (login,
-      the pull request of a branch, its header, files and review threads); GitHub's
-      backend (REST and one GraphQL read, paged, rate limits said plainly); the forge
-      chosen from the remote and the `forge-hosts` setting; the token from `gh` or the
-      keychain, kept in Rust; and `R` (or `@` for a number) in the status buffer, which
-      opens `*review: owner/repo*` with the header, checks, commits, changes since your
-      last review, each file's patch and the threads as `above` decorations, outdated
-      ones listed under their file. Forge text is cleaned of escapes and control
-      characters. Left, R1b: comment on a line or range, reply, resolve, viewed files,
-      the pending review kept in the Git directory and submitting it; a command to store
-      a token (Vyne has no secret prompt yet); GitLab and Forgejo and Gitea are R2 and R3
+      Built 2026-12-03, for GitHub, in two parts. R1a, the reading half: the `Forge` trait;
+      GitHub's backend (REST and GraphQL, paged, rate limits said plainly); the forge chosen
+      from the remote and the `forge-hosts` setting; the token from `gh` or the keychain,
+      kept in Rust; and `R` (or `@` for a number) in the status buffer, which opens
+      `*review: owner/repo*` with the header, checks, commits, changes since your last
+      review, each file's patch and the threads as `above` decorations. R1b, the writes:
+      `c` comments on the line at point or the lines of the region, `r` replies to the
+      thread at point, both into a pending review kept in the Git directory
+      (`vyne/review-OWNER-REPO-N.json`) that survives restarts and shows as pending above
+      the lines; `d` removes one; `x` resolves or reopens a thread and `v` marks a file
+      viewed, each asked or at once and sent in a task; `s` submits the review as comment,
+      approval or request for changes from a menu, after its summary. Nothing is sent but by
+      those keys; forge text is cleaned of escapes and control characters. Not yet: a
+      command to store a token (Vyne has no secret prompt); the diff is drawn by the review
+      buffer, as G2 draws hunks, and not by G5's diff view; with several threads on a
+      line, `r` and `x` take the first; the app's window draws no rows above a line, so
+      threads follow their line's text and several on one line run past the window's edge
+      (D2's design pass); the "Commits (3)" heading's underline stops at the bracket;
+      suggestions are R4; GitLab and Forgejo and Gitea are R2 and R3
 - [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
       approvals through the same review screens; sign-in with the `glab` tool or a token.
       GitLab has no "request changes" state, so that choice is a comment and an

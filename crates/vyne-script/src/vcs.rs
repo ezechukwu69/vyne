@@ -705,9 +705,9 @@ fn git_hooks(root: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Writes a message into the repository's own directory, where Git keeps its own, and
-/// returns the path. Only the two names the commit uses are written.
+/// returns the path. Only the names a commit and a review's comments use are written.
 fn write_message(root: &Path, name: &str, text: &str) -> Result<String, String> {
-    if !["COMMIT_EDITMSG", "VYNE_COMMIT_MSG"].contains(&name) {
+    if !["COMMIT_EDITMSG", "VYNE_COMMIT_MSG", "REVIEW_EDITMSG"].contains(&name) {
         return Err(format!("{name} is not a file of a commit"));
     }
     let directory = repository::query(root, &["rev-parse", "--absolute-git-dir"])?;

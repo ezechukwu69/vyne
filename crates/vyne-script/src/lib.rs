@@ -14,6 +14,7 @@ mod http;
 mod loading;
 pub mod monitor;
 mod packages;
+mod pending;
 mod projects;
 mod redefine;
 pub mod repository;

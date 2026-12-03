@@ -1,14 +1,15 @@
-# Code review on the forge (M9 R1a)
+# Code review on the forge (M9 R1)
 
-The reading half of R1, for users in [vc.md](../site/vc.md#reviewing-a-pull-request). The plan
-is in [m9-git-plan.md](../m9-git-plan.md). R1b adds the writes: comments, replies,
-resolving, viewed files, the pending review and submitting it.
+R1a read a pull request and R1b writes a review, for users in
+[vc.md](../site/vc.md#reviewing-a-pull-request). The plan is in
+[m9-git-plan.md](../m9-git-plan.md).
 
 ## Where it is
 
 | File | Holds |
 |---|---|
-| `vyne-script/src/forge.rs` | The `Forge` trait, GitHub's backend, the choice of forge from the remote, the token, and `forge-of`, `forge-pull-for-branch` and `forge-review` |
+| `vyne-script/src/forge.rs` | The `Forge` trait, GitHub's backend, the choice of forge from the remote, the token, and `forge-of`, `forge-pull-for-branch`, `forge-review`, `forge-submit`, `forge-resolve`, `forge-viewed`, `forge-anchor` |
+| `vyne-script/src/pending.rs` | The pending review's file (`forge-pending`) and where a comment on a row of the diff goes |
 | `vyne-script/src/vcs.rs` | `patch_lines`: a forge's patch drawn as G2 draws hunks |
 | `vyne-script/packages/vc/vc.scm` | `vc-review` (`R` in the status buffer), `vc-review-number` (`@`) and the review buffer |
 | `vyne-script/tests/forge.rs` | A GitHub that is a small server on this machine, with canned answers |
@@ -19,7 +20,7 @@ resolving, viewed files, the pending review and submitting it.
 head branch; a pull request's header (title, body, author, state, draft, base and head,
 checks, commits, and the head of your latest review); its files (path, previous path,
 status, counts, patch); its review threads (path, line, start line, side, outdated,
-resolved, comments). R1b adds the writes to the same trait. GitLab (R2) and Forgejo and
+resolved, comments, the number of the first one, which a reply names); the files you viewed. The writes: `submit_review(number, sha, event, body, comments, replies, sent)`, `resolve(thread, bool)` and `mark_viewed(number, path, bool)`. GitLab (R2) and Forgejo and
 Gitea (R3) implement it, and the screens only use it. What a forge lacks is said, never
 faked.
 
@@ -48,9 +49,9 @@ setting) names that server and is refused unless it is on this machine.
 
 ## What is asked
 
-Only GETs and GitHub's one GraphQL query (a read): the pull request, `check-runs` of its
+Reading sends only GETs and GraphQL queries: the pull request, `check-runs` of its
 head, its commits (at most 250), its reviews, its files (at most 3000, a hundred a page)
-and `reviewThreads`. A 403 or 429 with `x-ratelimit-remaining: 0` or `retry-after` is an
+`reviewThreads` and the files' viewed state. A 403 or 429 with `x-ratelimit-remaining: 0` or `retry-after` is an
 error saying when to try again; nothing retries by itself. All of it runs in a task.
 
 ## Untrusted text
@@ -68,3 +69,35 @@ thread as `above` decorations on its line (RIGHT is a line of the new text, LEFT
 old), a resolved one folded to a line. Outdated threads, and those on no shown line, are
 listed under their file's heading. The buffer opens at once, in the window the key was
 pressed in, as a task's command cannot take the keyboard to a buffer.
+
+## Writing (R1b)
+
+Nothing is sent but by a key the user pressed for it, and only in a task.
+
+| Key | Sends |
+|---|---|
+| `c`, `r`, `d` | nothing: they change the pending review, a local file |
+| `x` | after y/n, GraphQL `resolveReviewThread` or `unresolveReviewThread` with `{id}` |
+| `v` | `GET pulls/N` for the pull request's node id, then `markFileAsViewed` or `unmarkFileAsViewed` with `{pr, path}` |
+| `s` then c, a or r | each pending reply at once, `POST pulls/N/comments/{first comment}/replies`; then `POST pulls/N/reviews` with `commit_id`, `event` (COMMENT, APPROVE, REQUEST_CHANGES), `body` and `comments` (`path`, `line`, `side`, and `start_line`, `start_side` for a range) |
+
+GraphQL values are always variables. A review with no comments, no summary and the event
+COMMENT is not sent; replies already sent when the review fails are not sent again.
+
+**The pending review** is the file `vyne/review-OWNER-REPO-N.json` in the repository's own Git
+directory (`rev-parse --absolute-git-dir`, so a linked worktree has its own), made 0600 in a
+0700 directory, written whole to a new temporary file and renamed. It is JSON: `version`,
+`head` (the commit the review began on, which submitting places the comments on, and which
+the screen says if the pull request has since moved), `body` (the summary, stored when the
+submit composer is closed, so that a refusal does not lose it), `next` (the counter of ids),
+`comments` (`id`, `path`, `line`, `side` RIGHT or LEFT, `start_line`, `start_side`, `body`)
+and `replies` (`id`, `thread`, `to`, `body`). It holds what the user wrote and nothing
+secret. A comment's row is mapped to a line by `forge-anchor`: a row with a number in the
+new text is RIGHT, else one with a number in the old text is LEFT, a heading is none; a
+range may start on the other side. A pending comment whose line is no longer shown is
+listed under its file.
+
+**Composers** are the files `REVIEW_EDITMSG` of the Git directory in
+`vc-review-compose-mode`, as the commit message's is: `#` lines are left out. A refusal
+by the forge is shown as a `Note:` in the review buffer with what the forge said, cleaned
+and with the token taken out; the pending file stays.

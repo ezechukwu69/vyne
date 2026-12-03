@@ -107,7 +107,30 @@ under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
 Vyne signs in with the token of the `gh` tool if it is signed in (`gh auth login`), else
 one kept in the system keychain (service `vyne-forge`, account the host). The token is
 only sent, with its requests, to the forge's own address, and is never shown or saved by
-Vyne. Only reads are sent: nothing is posted, and the text of a pull request cannot run
-anything or fetch anything. Commenting, replying, resolving, marking files viewed and
-submitting a review come next (R1b), then GitLab (R2) and Forgejo and Gitea (R3).
+Vyne. The text of a pull request cannot run anything or fetch anything.
+
+### Writing a review
+
+Nothing is sent to the forge unless you press the key for it.
+
+| Key | What it does | Sent |
+|---|---|---|
+| `c` | Comment on the line at point (or the lines of the region): a buffer opens, `C-c C-c` adds the comment to your pending review, `C-c C-k` gives it up (asking first if it holds text) | nothing |
+| `r` | Reply to the thread at point, the same way | nothing |
+| `d` | Remove the pending comment or reply at point, after asking | nothing |
+| `x` | Resolve the thread at point, or reopen it, after asking | at once |
+| `v` | Mark the file at point viewed, or not viewed | at once |
+| `s`, `C-c C-c` | Submit: choose comment, approve or request changes, write the summary (it may be empty), `C-c C-c` | the replies, then the review |
+
+A comment is on a line of the new text (an added or an unchanged line) or of the old (a
+removed one); on a heading there is none. Your pending comments are drawn above their
+lines, marked "pending", and the submit menu says how many will go. They are
+kept in a file in the repository's Git directory, `vyne/review-OWNER-REPO-N.json`, only
+you can read it, and it holds no token: a restart finds them again. Submitting sends each
+reply at once and then your comments as one review of the commit you began on, so GitHub
+places them there even if the pull request has moved, which Vyne says. If GitHub refuses it
+(a line that is not in the diff, a request for changes without a summary), the pending
+review is kept as it was and the reason GitHub gave is shown in the buffer; when it goes,
+the file is removed and the pull request is read again. GitLab (R2) and Forgejo and Gitea
+(R3) come next.
 

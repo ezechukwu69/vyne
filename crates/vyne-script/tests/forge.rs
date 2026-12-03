@@ -23,6 +23,8 @@ enum Mode {
     Limited,
     /// Every answer is an error that says what it was asked with.
     Echo,
+    /// Submitting a review is refused as GitHub does, with reasons; reads are as normal.
+    Refusing,
 }
 
 const PATCH: &str = "@@ -1,3 +1,5 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n+// \u{1b}[31mred\u{1b}[0m\n fn d() {}";
@@ -41,7 +43,7 @@ fn files(page: u64) -> Value {
     Value::Array(all.into_iter().skip(100 * (page as usize - 1)).take(100).collect())
 }
 
-fn answer(method: &str, path: &str, mode: Mode, sent: &str) -> (u16, Vec<(String, String)>, String) {
+fn answer(method: &str, path: &str, mode: Mode, sent: &str, body: &str) -> (u16, Vec<(String, String)>, String) {
     let none = Vec::new();
     match mode {
         Mode::Limited => {
@@ -49,7 +51,11 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str) -> (u16, Vec<(String
             return (403, headers, json!({"message": "rate limit"}).to_string());
         }
         Mode::Echo => return (500, none, json!({"message": format!("bad request {sent}")}).to_string()),
-        Mode::Normal => {}
+        Mode::Refusing if method == "POST" && path.ends_with("/reviews") => {
+            let said = json!({"message": "Unprocessable \u{1b}[31mEntity", "errors": ["Pull request review thread line must be part of the diff", {"message": "second reason"}]});
+            return (422, none, said.to_string());
+        }
+        Mode::Normal | Mode::Refusing => {}
     }
     let page = path.split("&page=").nth(1).and_then(|n| n.split('&').next()).and_then(|n| n.parse().ok()).unwrap_or(1);
     let body = match (method, path.split('?').next().unwrap_or("")) {
@@ -57,7 +63,7 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str) -> (u16, Vec<(String
         ("GET", "/repos/acme/widgets/pulls") => json!([{"number": 7}]),
         ("GET", "/repos/acme/widgets/pulls/7") => json!({
             "title": "Fix \u{1b}[31mthe\u{1b}[0m bug", "body": "Line one\nline two", "user": {"login": "alice"},
-            "state": "open", "merged": false, "draft": false, "html_url": "https://github.com/acme/widgets/pull/7",
+            "state": "open", "merged": false, "draft": false, "html_url": "https://github.com/acme/widgets/pull/7", "node_id": "PR_node",
             "base": {"ref": "main", "sha": "b1"}, "head": {"ref": "feature", "sha": "c3"}}),
         ("GET", "/repos/acme/widgets/commits/c3/check-runs") => json!({"check_runs": [
             {"name": "build", "status": "completed", "conclusion": "success"},
@@ -71,12 +77,18 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str) -> (u16, Vec<(String
             {"user": {"login": "me"}, "state": "COMMENTED", "commit_id": "c1aaaaaaaa"},
             {"user": {"login": "bob"}, "state": "APPROVED", "commit_id": "c3cccccccc"}]),
         ("GET", "/repos/acme/widgets/pulls/7/files") => files(page),
+        ("POST", "/repos/acme/widgets/pulls/7/reviews") => json!({"id": 1}),
+        ("POST", "/repos/acme/widgets/pulls/7/comments/101/replies") => json!({"id": 2}),
+        ("POST", "/graphql") if body.contains("viewerViewedState") => json!({"data": {"repository": {"pullRequest": {"files": {
+            "pageInfo": {"hasNextPage": false, "endCursor": null},
+            "nodes": [{"path": "src/lib.rs", "viewerViewedState": "VIEWED"}, {"path": "img.png", "viewerViewedState": "UNVIEWED"}]}}}}}),
+        ("POST", "/graphql") if body.contains("mutation") => json!({"data": {"ok": {}}}),
         ("POST", "/graphql") => json!({"data": {"repository": {"pullRequest": {"reviewThreads": {
             "pageInfo": {"hasNextPage": false, "endCursor": null},
             "nodes": [
               {"id": "T1", "isResolved": false, "isOutdated": false, "path": "src/lib.rs", "line": 2, "startLine": null,
                "diffSide": "RIGHT", "comments": {"nodes": [
-                 {"body": "Please \u{1b}[1mnote\u{1b}[0m this\nsecond line", "createdAt": "2026-12-01T10:00:00Z", "author": {"login": "bob"}},
+                 {"databaseId": 101, "body": "Please \u{1b}[1mnote\u{1b}[0m this\nsecond line", "createdAt": "2026-12-01T10:00:00Z", "author": {"login": "bob"}},
                  {"body": "ok", "createdAt": "2026-12-02T10:00:00Z", "author": {"login": "carol"}}]}},
               {"id": "T2", "isResolved": true, "isOutdated": false, "path": "src/lib.rs", "line": 2, "startLine": null,
                "diffSide": "LEFT", "comments": {"nodes": [
@@ -92,20 +104,33 @@ fn answer(method: &str, path: &str, mode: Mode, sent: &str) -> (u16, Vec<(String
 /// A server whose address is returned, and what it was asked, by request line and the
 /// headers' names and values.
 fn serve(mode: Mode) -> (String, Arc<Mutex<Vec<String>>>) {
+    let (url, asked, _) = serve_with_bodies(mode);
+    (url, asked)
+}
+
+/// A request as the server saw it.
+type Sent = (String, String, String);
+type Served = (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<Sent>>>);
+
+/// As `serve`, also telling every request's method, path and body.
+fn serve_with_bodies(mode: Mode) -> Served {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let asked = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&asked);
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let kept_bodies = Arc::clone(&bodies);
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let kept = Arc::clone(&kept);
-            thread::spawn(move || handle(stream, mode, &kept));
+            let kept_bodies = Arc::clone(&kept_bodies);
+            thread::spawn(move || handle(stream, mode, &kept, &kept_bodies));
         }
     });
-    (url, asked)
+    (url, asked, bodies)
 }
 
-fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>) {
+fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>, bodies: &Mutex<Vec<Sent>>) {
     let mut said = Vec::new();
     let mut chunk = [0; 4096];
     let end = loop {
@@ -138,7 +163,9 @@ fn handle(mut stream: TcpStream, mode: Mode, asked: &Mutex<Vec<String>>) {
         .to_owned();
     let accept = head.lines().filter(|line| line.to_ascii_lowercase().starts_with("accept:")).count();
     asked.lock().unwrap().push(format!("{method} {path} [{authorization}] accepts={accept}"));
-    let (status, headers, body) = answer(&method, &path, mode, &authorization);
+    let sent = String::from_utf8_lossy(&said[end..]).into_owned();
+    bodies.lock().unwrap().push((method.clone(), path.clone(), sent.clone()));
+    let (status, headers, body) = answer(&method, &path, mode, &authorization, &sent);
     let mut reply = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n");
     for (name, value) in headers {
         reply.push_str(&format!("{name}: {value}\r\n"));
@@ -226,7 +253,8 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
     assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
 
     // Files, over both pages of the list, and a patch drawn as hunks are.
-    assert!(text.contains("▾ modified  src/lib.rs  +3 −1"), "{text}");
+    assert!(text.contains("▾ modified  src/lib.rs  +3 −1  viewed\n"), "{text}");
+    assert!(text.contains("▾ added     img.png  +0 −0\n"), "{text}");
     assert!(text.contains("▾ renamed   old.rs -> new.rs  +0 −0"), "{text}");
     assert!(text.contains("(no text changes to show: a binary file, or one too large)"), "{text}");
     assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
@@ -361,4 +389,286 @@ fn the_network_may_not_be_waited_for_in_a_command() {
     let mut s = Server::new();
     let said = s.eval("(forge-review \"/tmp\" \"\" \"\" 1)").unwrap_err();
     assert!(said.contains("call it in a task"), "{said}");
+    for call in [
+        "(forge-submit \"/tmp\" \"\" \"\" 1 \"approve\" \"c\")",
+        "(forge-resolve \"/tmp\" \"\" \"\" \"T\" \"true\")",
+        "(forge-viewed \"/tmp\" \"\" \"\" 1 \"a\" \"true\")",
+    ] {
+        assert!(s.eval(call).unwrap_err().contains("call it in a task"), "{call}");
+    }
+}
+
+// R1b: writing a review.
+
+fn goto(s: &mut Server, line: &str) {
+    let text = s.text();
+    let at = text.lines().position(|l| l == line).unwrap_or_else(|| panic!("no line {line:?} in {text}"));
+    s.command("probe-to", "C-c t", &format!("(let ([at (line-start cx {at})]) (select! cx (list (list at at)) 0))"));
+    s.run("C-c t");
+}
+
+/// Answers the request to read the file the command asked to open, with what it holds.
+fn open_asked(s: &mut Server) {
+    let (request, path) = s
+        .asked
+        .iter()
+        .rev()
+        .find_map(|effect| match effect {
+            vyne_core::Effect::ReadFile { request, path } => Some((*request, path.clone())),
+            _ => None,
+        })
+        .expect("a file is asked for");
+    s.asked.clear();
+    let text = std::fs::read_to_string(&path).unwrap();
+    s.send(loaded(request, &path.to_string_lossy(), &text, None));
+    s.settle();
+}
+
+/// What was sent that changes something on the forge: every POST but GitHub's queries.
+fn writes(bodies: &Mutex<Vec<Sent>>) -> Vec<Sent> {
+    bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(method, path, body)| method == "POST" && (path != "/graphql" || body.contains("mutation")))
+        .cloned()
+        .collect()
+}
+
+fn pending_file(r: &Directory) -> std::path::PathBuf {
+    r.0.join(".git/vyne/review-acme-widgets-7.json")
+}
+
+/// Opens the review and waits for it.
+fn reviewing(s: &mut Server) -> String {
+    s.run("C-x g");
+    s.heard();
+    s.run("R");
+    review(s, "*review: acme/widgets*")
+}
+
+/// Writes a comment, a reply or a summary in the composer that a key has opened.
+fn write(s: &mut Server, text: &str) {
+    open_asked(s);
+    s.enter(A, text);
+    s.run("C-c C-c");
+}
+
+#[test]
+fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-pending");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+
+    // A comment on one line, a comment on two, a reply to the thread on the first.
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("c");
+    write(&mut s, "Use a constant");
+    assert!(s.heard().iter().any(|said| said.contains("nothing is sent until you submit it")));
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("C-SPC C-n C-n c");
+    write(&mut s, "These two belong together");
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("r");
+    write(&mut s, "Agreed");
+
+    // They are drawn above their lines, marked as pending, with the thread's own rows.
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
+    let texts: Vec<String> = s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect();
+    for wanted in ["  ┃ you · pending", "  ┃ Use a constant", "  ┃ you · pending · lines 2-3", "  ↳ you · pending reply", "  ┃ Agreed"] {
+        assert!(texts.iter().any(|text| text == wanted), "{wanted}: {texts:?}");
+    }
+    // Nothing has gone to the forge, and the file in the git directory holds them.
+    assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
+    let file = pending_file(&r);
+    let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["head"], "c3");
+    assert_eq!(kept["comments"][0]["path"], "src/lib.rs");
+    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("RIGHT")));
+    assert_eq!(kept["comments"][1]["start_line"], 2);
+    assert_eq!((kept["comments"][1]["line"].clone(), kept["comments"][1]["start_side"].clone()), (json!(3), json!("RIGHT")));
+    assert_eq!((kept["replies"][0]["thread"].clone(), kept["replies"][0]["to"].clone()), (json!("T1"), json!(101)));
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o077, 0);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains(TOKEN));
+    drop(s);
+
+    // A new Vyne reads the file back and shows them again; it still sends nothing.
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
+    let texts: Vec<String> = s.editor.decorations(buffer).iter().map(|d| d.text.clone()).collect();
+    assert!(texts.iter().any(|text| text == "  ┃ Use a constant") && texts.iter().any(|text| text == "  ┃ Agreed"), "{texts:?}");
+    assert!(writes(&bodies).is_empty());
+
+    // Submitting as an approval sends the reply, then one review of the stored commit.
+    s.run("s");
+    s.run("a");
+    write(&mut s, "Ship it");
+    let said = heard_until(&mut s, "Submitted");
+    assert!(said.contains("Submitted: 2 comments, 1 reply"), "{said}");
+    let sent = writes(&bodies);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0].1, "/repos/acme/widgets/pulls/7/comments/101/replies");
+    assert_eq!(serde_json::from_str::<Value>(&sent[0].2).unwrap(), json!({"body": "Agreed"}));
+    assert_eq!(sent[1].1, "/repos/acme/widgets/pulls/7/reviews");
+    let review_body: Value = serde_json::from_str(&sent[1].2).unwrap();
+    assert_eq!(review_body["commit_id"], "c3");
+    assert_eq!(review_body["event"], "APPROVE");
+    assert_eq!(review_body["body"], "Ship it");
+    assert_eq!(
+        review_body["comments"],
+        json!([{"path": "src/lib.rs", "line": 2, "side": "RIGHT", "body": "Use a constant"},
+               {"path": "src/lib.rs", "line": 3, "side": "RIGHT", "start_line": 2, "start_side": "RIGHT",
+                "body": "These two belong together"}])
+    );
+    // The file is gone and the buffer shows what the forge has, without pending rows.
+    assert!(!file.exists());
+    let text = review(&mut s, "*review: acme/widgets*");
+    assert!(text.contains("Note: Submitted: 2 comments, 1 reply"), "{text}");
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
+    until(&mut s, |s| s.editor.decorations(buffer).iter().all(|d| !d.text.contains("pending")));
+    // The token went only in the Authorization header.
+    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+}
+
+#[test]
+fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Refusing);
+    let r = repository("forge-refused");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    goto(&mut s, "  + fn c() {}");
+    s.run("c");
+    write(&mut s, "Odd");
+    let file = pending_file(&r);
+    // The pull request has moved since the review began: the stored commit is used.
+    let moved = std::fs::read_to_string(&file).unwrap().replace("\"head\":\"c3\"", "\"head\":\"deadbeefcafe\"");
+    std::fs::write(&file, &moved).unwrap();
+    s.run("s");
+    s.run("c");
+    write(&mut s, "");
+    let said = heard_until(&mut s, "Not done");
+    assert!(
+        said.contains("The review was not sent: GitHub answered 422: Unprocessable Entity; Pull request review thread line must be part of the diff; second reason"),
+        "{said}"
+    );
+    assert!(!said.contains(TOKEN) && !said.contains('\u{1b}'), "{said}");
+    let sent = writes(&bodies);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(serde_json::from_str::<Value>(&sent[0].2).unwrap()["commit_id"], "deadbeefcafe");
+    // The file is as it was but for the summary, which was written as part of submitting.
+    let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let before: Value = serde_json::from_str(&moved).unwrap();
+    assert_eq!((&after["comments"], &after["head"]), (&before["comments"], &before["head"]));
+    // The buffer says it, and still shows the comment as pending.
+    let text = s.text();
+    assert!(text.contains("Note: Not done: The review was not sent: GitHub answered 422"), "{text}");
+    let buffer = s.editor.buffers().find(|(_, open)| open.name() == "*review: acme/widgets*").unwrap().0;
+    assert!(s.editor.decorations(buffer).iter().any(|d| d.text == "  ┃ Odd"));
+}
+
+#[test]
+fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-actions");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    goto(&mut s, "  + fn b() { 1 }");
+    s.run("x");
+    s.run("n o RET");
+    assert!(writes(&bodies).is_empty());
+    s.run("x");
+    s.run("y e s RET");
+    heard_until(&mut s, "Thread resolved");
+    let sent = writes(&bodies);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let body: Value = serde_json::from_str(&sent[0].2).unwrap();
+    assert!(body["query"].as_str().unwrap().contains("resolveReviewThread") && !body["query"].as_str().unwrap().contains("T1"));
+    assert_eq!(body["variables"], json!({"id": "T1"}));
+    // A resolved thread is reopened.
+    review(&mut s, "*review: acme/widgets*");
+    goto(&mut s, "  − fn b() {}");
+    s.run("x");
+    s.run("y e s RET");
+    heard_until(&mut s, "Thread reopened");
+    let body: Value = serde_json::from_str(&writes(&bodies)[1].2).unwrap();
+    assert!(body["query"].as_str().unwrap().contains("unresolveReviewThread"));
+    assert_eq!(body["variables"], json!({"id": "T2"}));
+
+    // A file is marked viewed, or not; the pull request's own id is the variable.
+    review(&mut s, "*review: acme/widgets*");
+    goto(&mut s, "▾ added     img.png  +0 −0");
+    s.run("v");
+    heard_until(&mut s, "img.png is marked viewed");
+    let body: Value = serde_json::from_str(&writes(&bodies)[2].2).unwrap();
+    assert!(body["query"].as_str().unwrap().contains("markFileAsViewed"));
+    assert_eq!(body["variables"], json!({"pr": "PR_node", "path": "img.png"}));
+    review(&mut s, "*review: acme/widgets*");
+    goto(&mut s, "▾ modified  src/lib.rs  +3 −1  viewed");
+    s.run("v");
+    heard_until(&mut s, "no longer marked viewed");
+    let body: Value = serde_json::from_str(&writes(&bodies)[3].2).unwrap();
+    assert!(body["query"].as_str().unwrap().contains("unmarkFileAsViewed"));
+    assert_eq!(body["variables"], json!({"pr": "PR_node", "path": "src/lib.rs"}));
+    assert!(bodies.lock().unwrap().iter().all(|(_, path, body)| !path.contains(TOKEN) && !body.contains(TOKEN)));
+}
+
+#[test]
+fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_unasked() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-compose");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    // A heading is no place for a comment.
+    goto(&mut s, "@@ -1,3 +1,5 @@");
+    s.run("c");
+    assert!(s.heard().iter().any(|said| said.contains("not on a heading")));
+    goto(&mut s, "Commits (3)  2 since your last review");
+    s.run("c");
+    assert!(s.heard().iter().any(|said| said.contains("goes on a line of one file's changes")));
+    // Giving up an empty composer asks nothing; one with text asks, and no keeps it.
+    goto(&mut s, "  − fn b() {}");
+    s.run("c");
+    open_asked(&mut s);
+    s.run("C-c C-k");
+    assert!(s.text().starts_with("Review:"), "{}", s.text());
+    s.run("c");
+    open_asked(&mut s);
+    s.enter(A, "half");
+    s.run("C-c C-k");
+    s.run("n o RET");
+    assert!(s.text().starts_with("half"), "{}", s.text());
+    s.run("C-c C-k");
+    s.run("y e s RET");
+    assert!(s.text().starts_with("Review:"), "{}", s.text());
+    assert!(!pending_file(&r).exists());
+    // An empty comment is not kept; a comment on a removed line is on the old text.
+    goto(&mut s, "  − fn b() {}");
+    s.run("c");
+    open_asked(&mut s);
+    s.run("C-c C-c");
+    assert!(s.heard().iter().any(|said| said.contains("The text is empty")));
+    s.enter(A, "Why remove?");
+    s.run("C-c C-c");
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!((kept["comments"][0]["line"].clone(), kept["comments"][0]["side"].clone()), (json!(2), json!("LEFT")));
+    assert!(kept["comments"][0]["start_line"].is_null());
+    // d removes it, after asking.
+    goto(&mut s, "  − fn b() {}");
+    s.run("d");
+    s.run("n o RET");
+    assert_eq!(std::fs::read_to_string(pending_file(&r)).unwrap().matches("Why remove?").count(), 1);
+    s.run("d");
+    s.run("y e s RET");
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"], json!([]));
+    assert!(writes(&bodies).is_empty());
+    // Nothing to submit says so, and sends nothing.
+    s.run("s");
+    s.run("c");
+    write(&mut s, "");
+    let said = heard_until(&mut s, "nothing to submit");
+    assert!(said.contains("There is nothing to submit"), "{said}");
+    assert!(writes(&bodies).is_empty());
 }

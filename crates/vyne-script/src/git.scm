@@ -229,14 +229,44 @@
 (%document! "forge-pull-for-branch"
             "git"
             "root hosts base"
-            "Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or \"\" if there is none. It asks the forge for it with the token of the signed-in user, which `gh auth token` gives if gh is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only GET requests are sent. base is \"\" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task."
+            "Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or \"\" if there is none. It asks the forge for it with the token of the signed-in user, which `gh auth token` gives if gh is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only reads are sent. base is \"\" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task."
             "(start-task! cx \"find\" \"found\" (lambda () (forge-pull-for-branch \"/work/vyne\" \"\" \"\")))")
 
 (%document! "forge-review"
             "git"
             "root hosts base number"
-            "Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. \"pull\": number, title, author, state, draft (\"true\" or \"false\"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, \"none\" if you made no review, \"unknown\" if its commit is no longer among them) and your login. Then \"check\" (name, state), \"commit\" (hash, subject, author), \"file\" (path, previous path, status, lines added, lines removed, \"patch\", \"left-out\" or \"none\") each followed by its \"line\" records (text, faces as hunk_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), \"thread\" (id, path, the index of its line among its file's \"line\" records or \"\", line, first line, side, outdated, resolved, then author, text and time of each comment), and \"note\" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task."
+            "Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. \"pull\": number, title, author, state, draft (\"true\" or \"false\"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, \"none\" if you made no review, \"unknown\" if its commit is no longer among them) and your login. Then \"check\" (name, state), \"commit\" (hash, subject, author), \"file\" (path, previous path, status, lines added, lines removed, \"patch\", \"left-out\" or \"none\") each followed by its \"line\" records (text, faces as hunk_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), \"thread\" (id, path, the index of its line among its file's \"line\" records or \"\", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or \"\", then author, text and time of each comment), and \"note\" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task."
             "(start-task! cx \"review\" \"show-review\" (lambda () (forge-review \"/work/vyne\" \"\" \"\" 12)))")
+
+(%document! "forge-anchor"
+            "git"
+            "first-old first-new last-old last-new"
+            "Return where a comment goes in a pull request's diff, as the list (line side first-line first-side), from the rows of drawn lines it spans: each row's number in the old text and in the new, as texts, \"\" for none (see forge-review). A row with a number in the new text is on the \"RIGHT\" (the added lines and the context), else with one in the old text on the \"LEFT\" (the removed lines). For one row first-line and first-side are \"\". A row with neither, a hunk's @@ line, is an error. It asks nothing."
+            "(forge-anchor \"\" \"5\" \"\" \"8\")")
+
+(%document! "forge-pending"
+            "git"
+            "root owner repo number op fields"
+            "Read or change the pending review of a pull request: the comments and replies written and not yet submitted, kept in the file vyne/review-OWNER-REPO-NUMBER.json of the git directory of the repository at a full path, which survives a restart. It sends nothing to the forge. op is \"load\", which returns records as forge-review does: \"pending\" (the commit the review began on, the summary), \"comment\" (id, path, line, side, first line, first side, text) and \"reply\" (id, thread, number of the thread's first comment, text); \"comment\", whose fields are the commit, path, line, side, first line, first side and text, \"reply\" (commit, thread, number, text), \"body\" (commit, summary), each returning the new id; and \"remove\" (id). The commit is kept the first time and the comments are placed on it when the review is submitted."
+            "(forge-pending \"/work/vyne\" \"acme\" \"widgets\" 7 \"load\" (list))")
+
+(%document! "forge-submit"
+            "git"
+            "root hosts base number event current"
+            "Submit the pending review of a pull request (see forge-pending) to its forge, which is what sends its comments and replies: each reply at once, then the comments and the summary as one review of the commit it began on, as event says, \"comment\", \"approve\" or \"request-changes\". current is the head commit the screen shows, to say if the pull request has moved since. On success the pending file is removed and a sentence says what was sent; on failure it is kept, but for replies already sent, and the error says what the forge said. See forge-pull-for-branch for the sign-in. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"submit\" \"done\" (lambda () (forge-submit \"/work/vyne\" \"\" \"\" 12 \"approve\" \"abc123\")))")
+
+(%document! "forge-resolve"
+            "git"
+            "root hosts base thread resolved"
+            "Resolve a review thread on the forge, by the id forge-review gives it, when resolved is \"true\", and reopen it when it is \"false\". It sends at once. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"resolve\" \"done\" (lambda () (forge-resolve \"/work/vyne\" \"\" \"\" \"PRRT_x\" \"true\")))")
+
+(%document! "forge-viewed"
+            "git"
+            "root hosts base number path viewed"
+            "Mark a file of a pull request viewed on the forge when viewed is \"true\", or not viewed when it is \"false\". It sends at once. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"viewed\" \"done\" (lambda () (forge-viewed \"/work/vyne\" \"\" \"\" 12 \"src/lib.rs\" \"true\")))")
 
 (%document! "%forge-test-token!"
             "internal"

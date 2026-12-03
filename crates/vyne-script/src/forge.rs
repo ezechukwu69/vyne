@@ -4,8 +4,10 @@
 //!
 //! Everything a forge says is untrusted: every string is cleaned of escapes and control
 //! characters as it is read (see [`clean`]), nothing is evaluated, and nothing it names
-//! (an image, a link) is fetched. Only GET requests, and GitHub's one GraphQL query
-//! (a read), are sent.
+//! (an image, a link) is fetched. The reading half sends only GETs and GraphQL queries.
+//! The writes (R1b) are sent only by the calls the user's own key presses make: submitting
+//! a pending review (kept in a file, see `pending.rs`), resolving a thread, marking a file
+//! viewed.
 
 use std::path::Path;
 use std::process::Command;
@@ -17,6 +19,7 @@ use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
 use crate::http::{self, Options, Response};
+use crate::pending::{self, Pending};
 use crate::{repository, vcs};
 
 /// The most files and commits read, which a pull request past them is told of.
@@ -96,6 +99,8 @@ pub(crate) struct Comment {
     pub author: String,
     pub body: String,
     pub created: String,
+    /// The forge's number of the comment, which a reply names.
+    pub number: u64,
 }
 
 #[derive(Debug)]
@@ -112,6 +117,48 @@ pub(crate) struct Thread {
     pub comments: Vec<Comment>,
 }
 
+/// How a review is submitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    Comment,
+    Approve,
+    RequestChanges,
+}
+
+impl Event {
+    pub(crate) fn parse(text: &str) -> Result<Event, String> {
+        match text {
+            "comment" => Ok(Event::Comment),
+            "approve" => Ok(Event::Approve),
+            "request-changes" => Ok(Event::RequestChanges),
+            other => Err(format!("{other:?} is not a way to submit a review: comment, approve or request-changes")),
+        }
+    }
+}
+
+/// A comment on a line (or on the lines from `start_line` to `line`) of a file's diff,
+/// kept in a pending review until it is submitted. `side` is "RIGHT" for the new text and
+/// "LEFT" for the old.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewComment {
+    pub id: String,
+    pub path: String,
+    pub line: u64,
+    pub side: String,
+    pub start_line: Option<u64>,
+    pub start_side: Option<String>,
+    pub body: String,
+}
+
+/// A reply to a thread, named by the thread and the number of its first comment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Reply {
+    pub id: String,
+    pub thread: String,
+    pub to: u64,
+    pub body: String,
+}
+
 /// What was read, and whether there was more than it was willing to read.
 #[derive(Debug, Default)]
 pub(crate) struct Listed<T> {
@@ -119,10 +166,10 @@ pub(crate) struct Listed<T> {
     pub cut: bool,
 }
 
-/// What reviewing a pull request needs of a forge. R1b adds the writes (a comment on a
-/// line or a range, a reply, resolving, viewed files, a pending review and submitting
-/// it); GitLab (R2) and Forgejo and Gitea (R3) implement the same trait. Every method
-/// waits for the network, so it is called in a task. A forge says plainly what it lacks.
+/// What reviewing a pull request needs of a forge, the reads (R1a) and the writes (R1b):
+/// a review of comments and replies, resolving, viewed files. GitLab (R2) and Forgejo and
+/// Gitea (R3) implement the same trait. Every method waits for the network, so it is
+/// called in a task. A forge says plainly what it lacks.
 pub(crate) trait Forge {
     /// The login of whoever the token is for.
     fn login(&self) -> Result<String, String>;
@@ -133,6 +180,26 @@ pub(crate) trait Forge {
     fn pull(&self, number: u64) -> Result<Pull, String>;
     fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String>;
     fn threads(&self, number: u64) -> Result<Listed<Thread>, String>;
+    /// The paths of the files the signed-in user has marked viewed.
+    fn viewed(&self, number: u64) -> Result<Vec<String>, String>;
+    /// Sends the replies, each at once (a forge has no pending form for them; `sent` is
+    /// told the id of each as it goes), then the comments as one review of the commit
+    /// `sha`, in the way `event` says.
+    #[allow(clippy::too_many_arguments)]
+    fn submit_review(
+        &self,
+        number: u64,
+        sha: &str,
+        event: Event,
+        body: &str,
+        comments: &[NewComment],
+        replies: &[Reply],
+        sent: &mut dyn FnMut(&str),
+    ) -> Result<(), String>;
+    /// Resolves a thread, or reopens it.
+    fn resolve(&self, thread: &str, resolved: bool) -> Result<(), String>;
+    /// Marks a file of the pull request viewed, or not.
+    fn mark_viewed(&self, number: u64, path: &str, viewed: bool) -> Result<(), String>;
 }
 
 /// Text that may be shown: with its escape sequences and control characters taken out
@@ -175,7 +242,7 @@ pub(crate) fn clean(text: &str) -> String {
     out
 }
 
-fn name_ok(text: &str) -> bool {
+pub(crate) fn name_ok(text: &str) -> bool {
     !text.is_empty()
         && text != "."
         && text != ".."
@@ -411,10 +478,20 @@ fn answer(response: Response) -> Result<Value, String> {
         }
         404 => Err("GitHub has no such pull request, or the token cannot see it".to_owned()),
         status => {
-            let said = serde_json::from_slice::<Value>(&response.body)
-                .map(|value| text(&value["message"]))
-                .unwrap_or_default();
-            let said: String = said.chars().take(200).collect();
+            // What it says, with the reasons a refusal lists ("line must be part of the diff").
+            let value = serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null);
+            let mut said = text(&value["message"]);
+            for error in value["errors"].as_array().map(Vec::as_slice).unwrap_or_default().iter().take(5) {
+                let detail = match error {
+                    Value::String(detail) => clean(detail),
+                    other => text(&other["message"]),
+                };
+                if !detail.is_empty() {
+                    said.push_str("; ");
+                    said.push_str(&detail);
+                }
+            }
+            let said: String = said.replace('\n', " ").chars().take(300).collect();
             Err(if said.is_empty() {
                 format!("GitHub answered {status}")
             } else {
@@ -439,6 +516,21 @@ impl GitHub {
 
     fn get(&self, path: &str) -> Result<Value, String> {
         self.send("GET", &format!("{}{path}", self.rest), "")
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        self.send("POST", &format!("{}{path}", self.rest), &body.to_string())
+    }
+
+    /// A GraphQL query or mutation. Its values are variables, never part of its text.
+    fn graph(&self, query: &str, variables: &Value) -> Result<Value, String> {
+        let body = json!({"query": query, "variables": variables});
+        let got = self.send("POST", &self.graphql, &body.to_string())?;
+        if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
+            let said: String = text(&first["message"]).replace('\n', " ").chars().take(200).collect();
+            return Err(format!("GitHub's request failed: {said}"));
+        }
+        Ok(got)
     }
 
     fn prefix(&self) -> String {
@@ -571,17 +663,12 @@ impl Forge for GitHub {
             repository(owner:$owner,name:$name){pullRequest(number:$number){\
             reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}\
             nodes{id isResolved isOutdated path line startLine diffSide \
-            comments(first:50){nodes{body createdAt author{login}}}}}}}}";
+            comments(first:50){nodes{databaseId body createdAt author{login}}}}}}}}";
         let mut threads = Vec::new();
         let mut after = Value::Null;
         loop {
-            let body = json!({"query": QUERY, "variables": {
-                "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}});
-            let got = self.send("POST", &self.graphql, &body.to_string())?;
-            if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
-                let said: String = text(&first["message"]).chars().take(200).collect();
-                return Err(format!("GitHub's query failed: {said}"));
-            }
+            let got = self.graph(QUERY, &json!({
+                "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}))?;
             let page = &got["data"]["repository"]["pullRequest"]["reviewThreads"];
             let nodes = page["nodes"].as_array().ok_or("GitHub has no review threads for that pull request")?;
             for node in nodes {
@@ -602,6 +689,7 @@ impl Forge for GitHub {
                             author: text(&comment["author"]["login"]),
                             body: text(&comment["body"]),
                             created: text(&comment["createdAt"]),
+                            number: comment["databaseId"].as_u64().unwrap_or(0),
                         })
                         .collect(),
                 });
@@ -616,17 +704,112 @@ impl Forge for GitHub {
             after = page["pageInfo"]["endCursor"].clone();
         }
     }
+
+    fn viewed(&self, number: u64) -> Result<Vec<String>, String> {
+        const QUERY: &str = "query($owner:String!,$name:String!,$number:Int!,$after:String){\
+            repository(owner:$owner,name:$name){pullRequest(number:$number){\
+            files(first:100,after:$after){pageInfo{hasNextPage endCursor}\
+            nodes{path viewerViewedState}}}}}";
+        let mut viewed = Vec::new();
+        let (mut after, mut seen) = (Value::Null, 0);
+        loop {
+            let got = self.graph(QUERY, &json!({
+                "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}))?;
+            let page = &got["data"]["repository"]["pullRequest"]["files"];
+            let nodes = page["nodes"].as_array().ok_or("GitHub has no files for that pull request")?;
+            seen += nodes.len();
+            viewed.extend(
+                nodes.iter().filter(|node| node["viewerViewedState"] == "VIEWED").map(|node| text(&node["path"])),
+            );
+            if seen >= MOST_FILES || page["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
+                return Ok(viewed);
+            }
+            after = page["pageInfo"]["endCursor"].clone();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn submit_review(
+        &self,
+        number: u64,
+        sha: &str,
+        event: Event,
+        body: &str,
+        comments: &[NewComment],
+        replies: &[Reply],
+        sent: &mut dyn FnMut(&str),
+    ) -> Result<(), String> {
+        let mut done = 0;
+        for reply in replies {
+            let path = format!("{}/pulls/{number}/comments/{}/replies", self.prefix(), reply.to);
+            self.post(&path, &json!({"body": reply.body}))
+                .map_err(|error| format!("A reply was not sent: {error}"))?;
+            sent(&reply.id);
+            done += 1;
+        }
+        // GitHub refuses a review of comments that has nothing in it.
+        if event == Event::Comment && body.is_empty() && comments.is_empty() {
+            return Ok(());
+        }
+        let comments: Vec<Value> = comments
+            .iter()
+            .map(|comment| {
+                let mut one = json!({"path": comment.path, "line": comment.line, "side": comment.side, "body": comment.body});
+                if let (Some(start), Some(side)) = (comment.start_line, &comment.start_side) {
+                    one["start_line"] = json!(start);
+                    one["start_side"] = json!(side);
+                }
+                one
+            })
+            .collect();
+        let event = match event {
+            Event::Comment => "COMMENT",
+            Event::Approve => "APPROVE",
+            Event::RequestChanges => "REQUEST_CHANGES",
+        };
+        let mut review = json!({"commit_id": sha, "event": event, "comments": comments});
+        if !body.is_empty() {
+            review["body"] = json!(body);
+        }
+        self.post(&format!("{}/pulls/{number}/reviews", self.prefix()), &review).map_err(|error| {
+            let sent = if done > 0 { format!(" ({done} replies were already sent)") } else { String::new() };
+            format!("The review was not sent: {error}{sent}")
+        })?;
+        Ok(())
+    }
+
+    fn resolve(&self, thread: &str, resolved: bool) -> Result<(), String> {
+        let query = if resolved {
+            "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id}}}"
+        } else {
+            "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{id}}}"
+        };
+        self.graph(query, &json!({"id": thread})).map(drop)
+    }
+
+    fn mark_viewed(&self, number: u64, path: &str, viewed: bool) -> Result<(), String> {
+        let node = text(&self.get(&format!("{}/pulls/{number}", self.prefix()))?["node_id"]);
+        if node.is_empty() {
+            return Err("GitHub did not name the pull request".to_owned());
+        }
+        let query = if viewed {
+            "mutation($pr:ID!,$path:String!){markFileAsViewed(input:{pullRequestId:$pr,path:$path}){pullRequest{id}}}"
+        } else {
+            "mutation($pr:ID!,$path:String!){unmarkFileAsViewed(input:{pullRequestId:$pr,path:$path}){pullRequest{id}}}"
+        };
+        self.graph(query, &json!({"pr": node, "path": path})).map(drop)
+    }
 }
 
 /// Records for Scheme as flat strings, since a task may return only strings: a kind, the
 /// number of fields, then the fields.
-fn record(out: &mut Vec<String>, kind: &str, fields: &[String]) {
+pub(crate) fn record(out: &mut Vec<String>, kind: &str, fields: &[String]) {
     out.push(kind.to_owned());
     out.push(fields.len().to_string());
     out.extend_from_slice(fields);
 }
 
-fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Listed<Thread>) -> Vec<String> {
+fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Listed<Thread>, viewed: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let said = |text: &str| text.to_owned();
     // "none": no review of yours; "unknown": its head is no longer among the commits.
@@ -674,6 +857,7 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
         record(&mut out, "file", &[
             said(&file.path), said(&file.previous), said(&file.status),
             file.additions.to_string(), file.deletions.to_string(), shown.to_owned(),
+            if viewed.contains(&file.path) { "viewed".to_owned() } else { String::new() },
         ]);
         for line in &lines {
             record(&mut out, "line", line);
@@ -694,6 +878,7 @@ fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Liste
             thread.line.map_or_else(String::new, |line| line.to_string()),
             thread.start_line.map_or_else(String::new, |line| line.to_string()),
             said(&thread.side), thread.outdated.to_string(), thread.resolved.to_string(),
+            thread.comments.first().map_or_else(String::new, |first| first.number.to_string()),
         ];
         for comment in &thread.comments {
             fields.extend([said(&comment.author), said(&comment.body), said(&comment.created)]);
@@ -738,11 +923,142 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("forge-review", |root: String, hosts: String, base: String, number: usize| {
         in_task("forge-review")?;
         let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
-        let pull = forge.pull(number as u64)?;
+        let mut pull = forge.pull(number as u64)?;
         let files = forge.files(number as u64)?;
         let threads = forge.threads(number as u64)?;
-        Ok::<_, String>(encode(&forge.login().unwrap_or_default(), &pull, &files, &threads))
+        let viewed = forge.viewed(number as u64).unwrap_or_else(|error| {
+            pull.notes.push(format!("The files you viewed could not be read: {error}"));
+            Vec::new()
+        });
+        Ok::<_, String>(encode(&forge.login().unwrap_or_default(), &pull, &files, &threads, &viewed))
     });
+    // Where a comment on the rows from a first to a last goes: line, side, and for more
+    // than a row the first line and its side, as numbers in the old and new text.
+    engine.register_fn("forge-anchor", |first_old: String, first_new: String, last_old: String, last_new: String| {
+        let found = pending::anchor((&first_old, &first_new), (&last_old, &last_new))?;
+        Ok::<_, String>(vec![
+            found.line.to_string(),
+            found.side.to_owned(),
+            found.start_line.map_or_else(String::new, |line| line.to_string()),
+            found.start_side.unwrap_or_default().to_owned(),
+        ])
+    });
+    // The pending review's file, which is local: see pending.rs. `op` is "load", "comment"
+    // (fields: head, path, line, side, first line, first side, text), "reply" (head,
+    // thread, number of its first comment, text), "body" (head, text) or "remove" (id).
+    engine.register_fn(
+        "forge-pending",
+        |root: String, owner: String, repo: String, number: usize, op: String, fields: Vec<String>| {
+            let path = pending::file_of(root_of(&root)?, &owner, &repo, number as u64)?;
+            let mut pending = pending::load(&path)?;
+            if op == "load" {
+                let mut out = Vec::new();
+                if let Some(pending) = pending {
+                    record(&mut out, "pending", &[pending.head, clean(&pending.body)]);
+                    for c in pending.comments {
+                        let line = c.line.to_string();
+                        let start = c.start_line.map_or_else(String::new, |line| line.to_string());
+                        record(&mut out, "comment", &[
+                            c.id, c.path, line, c.side, start, c.start_side.unwrap_or_default(), clean(&c.body),
+                        ]);
+                    }
+                    for r in pending.replies {
+                        record(&mut out, "reply", &[r.id, r.thread, r.to.to_string(), clean(&r.body)]);
+                    }
+                }
+                return Ok::<_, String>(out);
+            }
+            let field = |at: usize| fields.get(at).cloned().ok_or_else(|| format!("{op} needs more fields"));
+            let number_of = |at: usize| field(at)?.parse::<u64>().map_err(|_| "not a number".to_owned());
+            if op == "remove" {
+                if let Some(pending) = pending.as_mut()
+                    && pending.remove(&field(0)?)
+                {
+                    pending::save(&path, pending)?;
+                }
+                return Ok(Vec::new());
+            }
+            let mut now = pending.unwrap_or_else(|| Pending { head: String::new(), ..Pending::default() });
+            if now.head.is_empty() {
+                now.head = field(0)?;
+            }
+            let made = match op.as_str() {
+                "comment" => {
+                    let start = field(4)?;
+                    now.add_comment(NewComment {
+                        id: String::new(),
+                        path: field(1)?,
+                        line: number_of(2)?,
+                        side: field(3)?,
+                        start_line: start.parse().ok(),
+                        start_side: if start.is_empty() { None } else { Some(field(5)?) },
+                        body: field(6)?,
+                    })
+                }
+                "reply" => now.add_reply(Reply { id: String::new(), thread: field(1)?, to: number_of(2)?, body: field(3)? }),
+                "body" => {
+                    now.body = field(1)?;
+                    String::new()
+                }
+                other => return Err(format!("{other:?} is not an operation on a pending review")),
+            };
+            pending::save(&path, &now)?;
+            Ok(vec![made])
+        },
+    );
+    // Submits the pending review of a pull request: its replies, each at once, then its
+    // comments and summary as one review of the commit it was begun against. `current` is
+    // the head the screen shows, to say if the pull request has moved. A failure leaves the
+    // file as it was, but for the replies already sent. Returns what to say.
+    engine.register_fn(
+        "forge-submit",
+        |root: String, hosts: String, base: String, number: usize, event: String, current: String| {
+            in_task("forge-submit")?;
+            let event = Event::parse(&event)?;
+            let root = root_of(&root)?;
+            let (located, forge) = connect(root, &hosts, &base)?;
+            let path = pending::file_of(root, &located.repo.owner, &located.repo.name, number as u64)?;
+            let mut review = pending::load(&path)?.unwrap_or_default();
+            let body = review.body.trim().to_owned();
+            if event == Event::Comment && body.is_empty() && review.is_empty() {
+                return Err("There is nothing to submit: write a comment, a reply or a summary first".to_owned());
+            }
+            let head = if review.head.is_empty() { current.clone() } else { review.head.clone() };
+            let (comments, replies) = (review.comments.len(), review.replies.len());
+            review.body = body.clone();
+            let (sending_comments, sending_replies) = (review.comments.clone(), review.replies.clone());
+            forge
+                .submit_review(number as u64, &head, event, &body, &sending_comments, &sending_replies, &mut |id| {
+                    // A reply that has gone must not go twice if the review is sent again.
+                    if review.remove(id) {
+                        let _ = pending::save(&path, &review);
+                    }
+                })?;
+            pending::clear(&path);
+            let words = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+            let mut said = format!("Submitted: {}, {}", words(comments, "comment"), words(replies, "reply"));
+            if !current.is_empty() && current != head {
+                let short: String = head.chars().take(7).collect();
+                said.push_str(&format!(". The pull request has moved on since this review began: its comments are placed on {short}"));
+            }
+            Ok::<_, String>(vec![said])
+        },
+    );
+    // Resolves (`resolved` "true") or reopens a thread, by the forge's name for it.
+    engine.register_fn("forge-resolve", |root: String, hosts: String, base: String, thread: String, resolved: String| {
+        in_task("forge-resolve")?;
+        let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+        forge.resolve(&thread, resolved == "true")
+    });
+    // Marks a file of a pull request viewed (`viewed` "true") or not.
+    engine.register_fn(
+        "forge-viewed",
+        |root: String, hosts: String, base: String, number: usize, path: String, viewed: String| {
+            in_task("forge-viewed")?;
+            let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+            forge.mark_viewed(number as u64, &path, viewed == "true")
+        },
+    );
     // Only a server on this machine is ever asked with it.
     engine.register_fn("%forge-test-token!", |token: String| {
         *TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token);
