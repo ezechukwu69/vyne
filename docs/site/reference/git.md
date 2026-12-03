@@ -2,6 +2,20 @@
 
 # Scheme functions: git
 
+## `forge-ago`
+
+```scheme
+(forge-ago created)
+```
+
+Return how long ago a time a forge gave (RFC 3339, as a review's comments have it) was, in a few words: "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", and its date (YYYY-MM-DD) from a month on, or for text that is not a time. It asks nothing.
+
+Example:
+
+```scheme
+(forge-ago "2026-12-01T10:00:00Z")
+```
+
 ## `forge-anchor`
 
 ```scheme

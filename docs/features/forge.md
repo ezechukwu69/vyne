@@ -78,11 +78,22 @@ a heading.
 ## The buffer
 
 `*review: owner/repo*` (by the branch) or `*review: owner/repo#N*` (by number), in
-`vc-review-mode`: a header, the files with their patches drawn as G2 draws hunks, and each
-thread as `above` decorations on its line (RIGHT is a line of the new text, LEFT of the
-old), a resolved one folded to a line. Outdated threads, and those on no shown line, are
-listed under their file's heading. The buffer opens at once, in the window the key was
-pressed in, as a task's command cannot take the keyboard to a buffer.
+`vc-review-mode` (D2a). Everything is text with a row for each line (`vc-review-layout`): the
+rows say what a line stands for, so that keys act on it. The header is three lines (`#N  title  state  Forge host/owner/repo`,
+`head → base  by author  K files · +a −d`, the checks counted), then `▸ details` (folded
+by default; description, commits, each check), then each file as `▾ path  ✓ viewed` or
+`○ not viewed · N threads`. Threads are lines under the changed line they are on (the last
+line of a range): `("thread" id)` rows for the comments and `("pending" id thread)` rows for
+your pending replies, `("pending" id "")` for a pending comment. RIGHT is a line of the new text,
+LEFT of the old. A resolved thread is folded to one line, and any thread can be folded:
+`RET` flips the thread's id in the view's `toggled` list, a file's path in `folded`, and
+`details`; `h` sets `hide`. Outdated threads, and those on no shown line, are listed under
+their file's heading. When a row is asked for its thread (`vc-review-at`), a thread's or pending
+reply's own lines answer for their thread, and on a changed line the first thread or pending
+comment right under it does; `c` and `S` need changed lines (threads between the ends of a
+region are skipped) and refuse on a thread. "When" is `forge-ago`. The buffer opens at once, in the window the key was
+pressed in, as a task's command cannot take the keyboard to a buffer. The mode line has the segments
+`vc-review-pending`, `vc-review-viewed` and `vc-review-threads`.
 
 ## Writing (R1b)
 
@@ -91,9 +102,9 @@ Nothing is sent but by a key the user pressed for it, and only in a task.
 | Key | Sends |
 |---|---|
 | `c`, `r`, `d` | nothing: they change the pending review, a local file |
-| `x` | after y/n, GraphQL `resolveReviewThread` or `unresolveReviewThread` with `{id}` |
+| `R`, `x` | after y/n, GraphQL `resolveReviewThread` or `unresolveReviewThread` with `{id}` |
 | `v` | `GET pulls/N` for the pull request's node id, then `markFileAsViewed` or `unmarkFileAsViewed` with `{pr, path}` |
-| `s` then c, a or r | each pending reply at once, `POST pulls/N/comments/{first comment}/replies`; then `POST pulls/N/reviews` with `commit_id`, `event` (COMMENT, APPROVE, REQUEST_CHANGES), `body` and `comments` (`path`, `line`, `side`, and `start_line`, `start_side` for a range) |
+| `C-c C-s`, then c, a or x | each pending reply at once, `POST pulls/N/comments/{first comment}/replies`; then `POST pulls/N/reviews` with `commit_id`, `event` (COMMENT, APPROVE, REQUEST_CHANGES), `body` and `comments` (`path`, `line`, `side`, and `start_line`, `start_side` for a range) |
 
 GraphQL values are always variables. A review with no comments, no summary and the event
 COMMENT is not sent; replies already sent when the review fails are not sent again.
@@ -112,9 +123,19 @@ range may start on the other side. A pending comment whose line is no longer sho
 listed under its file.
 
 **Composers** are the files `REVIEW_EDITMSG` of the Git directory in
-`vc-review-compose-mode`, as the commit message's is: `#` lines are left out. A refusal
-by the forge is shown as a `Note:` in the review buffer with what the forge said, cleaned
-and with the token taken out; the pending file stays.
+`vc-review-compose-mode`, as the commit message's is: `#` lines are left out. The heading
+says what it is (`New comment · file lines A–B · goes into your pending review on #N`,
+`Reply to author on file line N`, `Suggestion …`). `C-c C-k` closes it and keeps the text in
+`vc-review-kept`, with a key of the place; a composer opened for the same place begins with it.
+A refusal by the forge is shown as a `Note:` in the review buffer with what the forge said,
+cleaned and with the token taken out; the pending file stays.
+
+**The submit screen** (`*vc-review: #N*`, `!N` on GitLab; `vc-review-submit-mode`) is made by
+`vc-review-submit-layout` from the review's records and the pending review, and is drawn again
+whenever the review is. `c`, `a` and `x` (`u` on GitLab, which sends the event `request-changes`
+and needs a summary) close it and send what the pending file holds; its summary is the file's
+`body`, written by `e` in a composer of the kind `summary`. `k` removes a pending comment (asking
+first); `RET` moves the review's cursor to it; `C-g` and `q` close it and send nothing.
 
 ## GitLab (R2)
 
@@ -132,9 +153,9 @@ newer than your last note or approval note, or unknown.
 | Key | Sends |
 |---|---|
 | `c`, `r`, `d` | nothing |
-| `x` | after y/n, `PUT merge_requests/N/discussions/ID` with `{"resolved": bool}` |
+| `R`, `x` | after y/n, `PUT merge_requests/N/discussions/ID` with `{"resolved": bool}` |
 | `v` | nothing: the file is kept in the pending file's `viewed` list |
-| `s` then c, a or r | each reply `POST .../discussions/ID/notes`; each comment `POST .../discussions` with `body` and `position` (`position_type`, `base_sha`, `start_sha`, `head_sha`, `old_path`, `new_path`, `new_line` and/or `old_line`, and for a range `line_range` with `type`, `line_code` (`sha1(path)_old_new`), `old_line`, `new_line` of the start and end); then comment: the summary `POST .../notes` if any; approve: the summary note, then `POST .../approve` with `{"sha": head}`; request changes: the summary note (required), then `POST .../unapprove`, a 404 or 401 of which is ignored (not approved) |
+| `C-c C-s`, then c, a or u | each reply `POST .../discussions/ID/notes`; each comment `POST .../discussions` with `body` and `position` (`position_type`, `base_sha`, `start_sha`, `head_sha`, `old_path`, `new_path`, `new_line` and/or `old_line`, and for a range `line_range` with `type`, `line_code` (`sha1(path)_old_new`), `old_line`, `new_line` of the start and end); then comment: the summary `POST .../notes` if any; approve: the summary note, then `POST .../approve` with `{"sha": head}`; request changes: the summary note (required), then `POST .../unapprove`, a 404 or 401 of which is ignored (not approved) |
 
 An unchanged line needs both its numbers, and a renamed file its old path, so a submit reads
 the diff again and finds them from it. Each reply and comment is removed from the pending file

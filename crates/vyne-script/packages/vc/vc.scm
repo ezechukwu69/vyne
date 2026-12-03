@@ -923,83 +923,121 @@
               (let ([drawn (vc-rf (car found) 0)])
                 (loop (+ n 1) (string-append out (substring drawn 4 (string-length drawn)) "\n"))))))))
 
-;; What a thread on a line shows above it, as (key text face) rows: a resolved one folded
-;; to a line, an open one with each comment's author and first lines.
-(define (vc-review-thread-rows thread . suggestion)
+;; How the review is laid out (D2a). Threads are lines of the buffer, under the changed
+;; line they are on; each line has a row, which says what it stands for, so that keys act
+;; on it: ("head"), ("details"), ("file" index path), ("diff" index path old new),
+;; ("thread" id), ("pending" id thread) where thread is "" for a pending comment, and
+;; ("note") and ("blank").
+(define (vc-review-ref view number)
+  (string-append (if (vc-review-gitlab? view) "!" "#") number))
+
+(define (vc-review-initial author)
+  (if (equal? author "") "?" (string-upcase (substring author 0 1))))
+
+(define (vc-review-lines-word start line)
+  (if (or (equal? start "") (equal? start line))
+      (string-append "line " line)
+      (string-append "lines " start "–" line)))
+
+;; The parts that say something, joined as the review's lines join them.
+(define (vc-review-join parts)
+  (string-join (filter (lambda (part) (not (equal? part ""))) parts) " · "))
+
+(define (vc-review-ago when) (if (equal? when "") "" (forge-ago when)))
+
+(define (vc-review-plural count one many)
+  (string-append (number->string count) " " (if (= count 1) one many)))
+
+;; The first lines of a text, each led by the prefix.
+(define (vc-review-body-lines text prefix)
+  (define body (filter (lambda (line) (not (equal? line ""))) (split-many text "\n")))
+  (append (map (lambda (line) (string-append prefix (vc-review-clip line 110)))
+               (if (> (length body) 6) (take body 6) body))
+          (if (> (length body) 6) (list (string-append prefix "…")) (list))))
+
+;; Where a thread is, as its heading says it.
+(define (vc-review-thread-word thread)
+  (define line (vc-rf thread 3))
+  (define place
+    (if (or (equal? (vc-rf thread 1) "") (equal? line ""))
+        ""
+        (vc-review-lines-word (vc-rf thread 4) line)))
+  (cond
+    [(equal? (vc-rf thread 6) "true")
+     (string-append "on " (if (equal? place "") "" (string-append place " of ")) "an earlier push · outdated")]
+    [(equal? place "") ""]
+    [else (string-append "on " place)]))
+
+(define (vc-review-author-line prefix author meta)
+  (string-append prefix (vc-review-initial author) " " author (if (equal? meta "") "" (string-append "  " meta))))
+
+;; The lines a suggestion replaces: "line 2" or "lines 4–5".
+(define (vc-review-suggested-word suggested)
+  (vc-review-lines-word (if (= (cadr suggested) (caddr suggested)) "" (number->string (cadr suggested)))
+                        (number->string (caddr suggested))))
+
+;; The lines of a thread, each as (text row): the comments, with replies under the first,
+;; the suggestion it holds, and your pending replies.
+(define (vc-review-thread-block thread replies suggested unplaced)
   (define id (vc-rf thread 0))
-  (define suggested (and (pair? suggestion) (car suggestion)))
-  (define suggested-word
-    (if suggested
-        (string-append (if (= (cadr suggested) (caddr suggested))
-                           (string-append "line " (number->string (cadr suggested)))
-                           (string-append "lines " (number->string (cadr suggested)) "-" (number->string (caddr suggested)))))
-        ""))
-  (define comments
-    (let loop ([left (list-tail (cdr thread) 9)] [found (list)])
-      (if (< (length left) 3) (reverse found) (loop (list-tail left 3) (cons (take left 3) found)))))
+  (define row (list "thread" id))
+  (define out (list))
+  (define (put! text row) (set! out (cons (list text row) out)))
+  (let loop ([left (vc-review-thread-comments thread)] [at 0])
+    (unless (null? left)
+      (define comment (car left))
+      (define first? (= at 0))
+      (put! (vc-review-author-line (if first? "  ┃ " "  ┃   ↳ ") (car comment)
+                                   (vc-review-join
+                                    (if first?
+                                        (list (vc-review-thread-word thread)
+                                              (if unplaced "not on a line shown" "")
+                                              (vc-review-ago (caddr comment)))
+                                        (list (vc-review-ago (caddr comment))))))
+            row)
+      (for-each (lambda (line) (put! line row))
+                (vc-review-body-lines (cadr comment) (if first? "  ┃   " "  ┃       ")))
+      (loop (cdr left) (+ at 1))))
+  (when suggested
+    (put! (string-append "  ┃ ⇢ suggestion · " (vc-review-suggested-word suggested) " · a applies it") row))
+  (for-each (lambda (reply)
+              (define reply-row (list "pending" (vc-rf reply 0) id))
+              (put! "  ┃   ↳ Y you  pending" reply-row)
+              (for-each (lambda (line) (put! line reply-row))
+                        (vc-review-body-lines (vc-rf reply 3) "  ┃       ")))
+            replies)
+  (reverse out))
+
+;; A thread as it is drawn: a resolved one folded to a line until it is opened, an open one
+;; folded if it was closed.
+(define (vc-review-thread-lines view thread replies suggested unplaced)
+  (define id (vc-rf thread 0))
+  (define resolved (equal? (vc-rf thread 7) "true"))
+  (define flipped (member id (hash-ref view "toggled")))
+  (define folded (if resolved (not flipped) flipped))
+  (define comments (vc-review-thread-comments thread))
+  (define head
+    (list (string-append "  " (if folded "▸" "▾") " " (if resolved "✓ Resolved" "Open") " · "
+                         (if (null? comments) "" (car (car comments)))
+                         (let ([word (vc-review-thread-word thread)]) (if (equal? word "") "" (string-append " " word)))
+                         " · " (vc-review-plural (length comments) "comment" "comments")
+                         (if suggested (string-append " · suggestion, " (vc-review-suggested-word suggested)) "")
+                         (if folded "  RET opens" ""))
+          (list "thread" id)))
   (cond
     [(null? comments) (list)]
-    [(equal? (vc-rf thread 7) "true")
-     (list (list (string-append "t:" id ":0")
-                 (string-append "  ✓ resolved · " (car (car comments)) ": "
-                                (vc-review-clip (cadr (car comments)) 80)
-                                (if suggested (string-append " · suggestion, " suggested-word) ""))
-                 'muted))]
-    [else
-     (vc-review-marked
-      id suggested suggested-word
-     (let loop ([left comments] [at 0] [found (list)])
-       (if (null? left)
-           (reverse found)
-           (let* ([comment (car left)]
-                  [key (string-append "t:" id ":" (number->string at))]
-                  [body (filter (lambda (line) (not (equal? line "")))
-                                (split-many (cadr comment) "\n"))]
-                  [shown (if (> (length body) 3) (take body 3) body)]
-                  [head (list (string-append key ":h")
-                              (string-append "  ┃ " (car comment) " · " (vc-review-short (caddr comment) 10))
-                              'info)])
-             (loop (cdr left) (+ at 1)
-                   (append (reverse (cons head
-                                          (let rows ([lines shown] [k 0] [out (list)])
-                                            (if (null? lines)
-                                                (reverse out)
-                                                (rows (cdr lines) (+ k 1)
-                                                      (cons (list (string-append key ":" (number->string k))
-                                                                  (string-append "  ┃ " (vc-review-clip (car lines) 110))
-                                                                  'text)
-                                                            out))))))
-                           found))))))]))
+    [folded (list head)]
+    [resolved (cons head (vc-review-thread-block thread replies suggested unplaced))]
+    [else (vc-review-thread-block thread replies suggested unplaced)]))
 
-;; The rows of a thread, and after them, if it holds a suggestion, the row that says so.
-(define (vc-review-marked id suggested word rows)
-  (if suggested
-      (append rows (list (list (string-append "t:" id ":s")
-                               (string-append "  ┃ ⇢ suggestion · " word " · a applies it")
-                               'success)))
-      rows))
-
-;; What a pending comment or reply shows: the user's own words, marked as not yet sent.
-(define (vc-review-pending-rows item reply?)
-  (define id (vc-rf item 0))
-  (define body-text (if reply? (vc-rf item 3) (vc-rf item 6)))
-  (define range
-    (if (or reply? (equal? (vc-rf item 4) ""))
-        ""
-        (string-append " · lines " (vc-rf item 4) "-" (vc-rf item 2))))
-  (define body (filter (lambda (line) (not (equal? line ""))) (split-many body-text "\n")))
-  (define shown (if (> (length body) 3) (take body 3) body))
-  (cons (list (string-append "p:" id ":h")
-              (string-append (if reply? "  ↳ you · pending reply" "  ┃ you · pending") range)
-              'warning)
-        (let rows ([lines shown] [k 0] [out (list)])
-          (if (null? lines)
-              (reverse out)
-              (rows (cdr lines) (+ k 1)
-                    (cons (list (string-append "p:" id ":" (number->string k))
-                                (string-append "  ┃ " (vc-review-clip (car lines) 110))
-                                'text)
-                          out))))))
+;; What a pending comment shows: your own words, marked as not yet sent.
+(define (vc-review-pending-block comment unplaced)
+  (define row (list "pending" (vc-rf comment 0) ""))
+  (cons (list (string-append "  ┃ Y you  on " (vc-review-lines-word (vc-rf comment 4) (vc-rf comment 2))
+                             (if unplaced " · not on a line shown" "") " · pending")
+              row)
+        (map (lambda (line) (list line row))
+             (vc-review-body-lines (vc-rf comment 6) "  ┃   "))))
 
 ;; The position among a file's drawn lines of a line number on a side, or #f.
 (define (vc-review-find-line drawn side line)
@@ -1008,14 +1046,40 @@
           [(equal? (vc-rf (car left) (if (equal? side "LEFT") 2 3)) line) at]
           [else (loop (cdr left) (+ at 1))])))
 
-;; Text, rows (what each line stands for), face specs and decorations of a review.
+;; The counts of a review's threads: open, resolved and outdated (a resolved one counts as
+;; resolved, whatever its age).
+(define (vc-review-thread-counts view)
+  (define threads (filter (lambda (record) (equal? (car record) "thread")) (hash-ref view "records")))
+  (define resolved (length (filter (lambda (thread) (equal? (vc-rf thread 7) "true")) threads)))
+  (define outdated
+    (length (filter (lambda (thread) (and (not (equal? (vc-rf thread 7) "true")) (equal? (vc-rf thread 6) "true"))) threads)))
+  (list (- (length threads) resolved outdated) resolved outdated))
+
+(define (vc-review-checks-line checks)
+  (define (state-in states)
+    (filter (lambda (check) (member (vc-rf check 1) states)) checks))
+  (define failed (state-in (list "failure" "timed_out" "cancelled" "action_required" "startup_failure")))
+  (define passed (state-in (list "success" "neutral" "skipped" "stale")))
+  (define waiting (- (length checks) (length failed) (length passed)))
+  (string-join
+   (append
+    (if (null? passed) (list) (list (string-append "✓ " (number->string (length passed)))))
+    (if (null? failed)
+        (list)
+        (list (string-append "✗ " (number->string (length failed)) " "
+                             (string-join (map (lambda (check) (vc-rf check 0))
+                                               (if (> (length failed) 2) (take failed 2) failed))
+                                          ", "))))
+    (if (= waiting 0) (list) (list (string-append "● " (number->string waiting) " running"))))
+   "  "))
+
+;; Text, rows (what each line stands for) and face specs of a review.
 (define (vc-review-layout name)
   (define view (hash-ref vc-reviews name))
   (define records (hash-ref view "records"))
   (define lines (list))
   (define rows (list))
   (define specs (list))
-  (define decorations (list))
   (define (add! line row . faces)
     (unless (null? faces)
       (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
@@ -1026,44 +1090,42 @@
   (define since (vc-rf pull 10))
   (define checks (of-kind "check"))
   (define commits (of-kind "commit"))
-  (add! (string-append "Review:   " (hash-ref view "repo") "#" (vc-rf pull 0) "  " (vc-rf pull 1)) (list "head"))
-  (add! (string-append "Author:   " (vc-rf pull 2) "   " (vc-rf pull 3)
-                       (if (equal? (vc-rf pull 4) "true") " (draft)" ""))
+  (define file-records (of-kind "file"))
+  (define (sum-of at)
+    (foldl (lambda (record total) (+ total (string->number (vc-rf record at)))) 0 file-records))
+  (add! (string-append (vc-review-ref view (vc-rf pull 0)) "  " (vc-rf pull 1) "  " (vc-rf pull 3)
+                       (if (equal? (vc-rf pull 4) "true") " draft" "")
+                       "  " (vc-review-forge-name view) " " (hash-ref view "host") "/" (hash-ref view "repo"))
         (list "head"))
-  (add! (string-append "Branch:   " (vc-rf pull 5) " ← " (vc-rf pull 6)) (list "head"))
-  (add! (string-append "Link:     " (vc-rf pull 8)) (list "head"))
+  (add! (string-append (vc-rf pull 6) " → " (vc-rf pull 5) "  by " (vc-rf pull 2) "  "
+                       (vc-review-plural (length file-records) "file" "files")
+                       " · +" (number->string (sum-of 3)) " −" (number->string (sum-of 4)))
+        (list "head"))
   (unless (null? checks)
-    (define (state-in states)
-      (length (filter (lambda (check) (member (vc-rf check 1) states)) checks)))
-    (define failed (state-in (list "failure" "timed_out" "cancelled" "action_required" "startup_failure")))
-    (define passed (state-in (list "success" "neutral" "skipped" "stale")))
-    (add! (string-append "Checks:   " (vc-review-count-word passed "passed") ", "
-                         (vc-review-count-word failed "failed") ", "
-                         (vc-review-count-word (- (length checks) passed failed) "pending"))
-          (list "head"))
+    (add! (vc-review-checks-line checks) (list "head")))
+  (add! (string-append (if (hash-ref view "details") "▾" "▸") " details") (list "details"))
+  (when (hash-ref view "details")
+    (define body (filter (lambda (line) (not (equal? line ""))) (split-many (vc-rf pull 9) "\n")))
+    (unless (null? body)
+      (add! "  Description" (list "details"))
+      (for-each (lambda (line) (add! (string-append "    " (vc-review-clip line 110)) (list "details")))
+                (if (> (length body) 6) (take body 6) body))
+      (when (> (length body) 6) (add! "    …" (list "details"))))
+    (add! (string-append "  Commits (" (number->string (length commits)) ")"
+                         (cond
+                           [(equal? since "none") ""]
+                           [(equal? since "unknown") " · since your last review: unknown, its commit is not in the pull request"]
+                           [else (string-append " · " (vc-review-count-word (string->number since) "since your last review"))]))
+          (list "details"))
+    (for-each (lambda (commit)
+                (add! (string-append "    " (vc-review-short (vc-rf commit 0) 7) " " (vc-rf commit 1) "  · " (vc-rf commit 2))
+                      (list "details")))
+              commits)
     (for-each (lambda (check)
-                (add! (string-append "  " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
+                (add! (string-append "    " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
                                      (if (member (vc-rf check 1) (list "success" "neutral")) "" (string-append "  (" (vc-rf check 1) ")")))
-                      (list "check")))
+                      (list "details")))
               checks))
-  (add! "" (list "blank"))
-  (add! (string-append "Commits (" (number->string (length commits)) ")"
-                       (cond
-                         [(equal? since "none") ""]
-                         [(equal? since "unknown") "  since your last review: unknown, its commit is not in the pull request"]
-                         [else (string-append "  " (vc-review-count-word (string->number since) "since your last review"))]))
-        (list "head"))
-  (for-each (lambda (commit)
-              (add! (string-append "  " (vc-review-short (vc-rf commit 0) 7) " " (vc-rf commit 1) "  · " (vc-rf commit 2))
-                    (list "commit")))
-            commits)
-  (define body (filter (lambda (line) (not (equal? line ""))) (split-many (vc-rf pull 9) "\n")))
-  (unless (null? body)
-    (add! "" (list "blank"))
-    (add! "Description" (list "head"))
-    (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 110)) (list "body")))
-              (if (> (length body) 6) (take body 6) body))
-    (when (> (length body) 6) (add! "  …" (list "body"))))
   (for-each (lambda (note) (add! (string-append "Note: " (vc-rf note 0)) (list "note")))
             (of-kind "note"))
   (unless (equal? (hash-ref view "notice") "")
@@ -1080,103 +1142,80 @@
                 [else found]))
             (list)
             records)))
-  (define threads (of-kind "thread"))
+  (define threads (filter (lambda (thread) (not (and (hash-ref view "hide") (equal? (vc-rf thread 7) "true"))))
+                          (of-kind "thread")))
+  (define all-threads (of-kind "thread"))
   (define pending (hash-ref view "pending"))
   (define pending-comments (filter (lambda (record) (equal? (car record) "comment")) pending))
   (define pending-replies (filter (lambda (record) (equal? (car record) "reply")) pending))
-  (define marks (list))
-  (define (mark! line kind id) (set! marks (cons (list line kind id) marks)))
   (define (replies-to thread)
     (filter (lambda (reply) (equal? (vc-rf reply 1) (vc-rf thread 0))) pending-replies))
-  (define by-path
-    (foldl (lambda (thread found)
-             (hash-insert found (vc-rf thread 1)
-                          (append (or (hash-try-get found (vc-rf thread 1)) (list)) (list thread))))
-           (hash)
-           threads))
-  (define (unplaced-line thread)
-    (define comments (list-tail (cdr thread) 9))
-    (string-append "  " (if (equal? (vc-rf thread 6) "true") "[outdated] " "[not on a shown line] ")
-                   (if (equal? (vc-rf thread 7) "true") "resolved · " "")
-                   (if (null? comments) "" (string-append (car comments) ": " (vc-review-clip (cadr comments) 80)))))
+  (define (add-block! block)
+    (for-each (lambda (one) (add! (car one) (cadr one))) block))
+  (define (by-path path)
+    (filter (lambda (thread) (equal? (vc-rf thread 1) path)) threads))
   ;; What is said on the whole request and not on a line (GitLab's general discussions).
   (define general (filter (lambda (thread) (equal? (vc-rf thread 1) "")) threads))
   (unless (null? general)
     (add! "Discussion" (list "head"))
-    (for-each (lambda (thread)
-                (for-each (lambda (row) (add! (cadr row) (list "thread" (vc-rf thread 0))))
-                          (vc-review-thread-rows thread))
-                (for-each (lambda (reply)
-                            (for-each (lambda (row) (add! (cadr row) (list "pending" (vc-rf reply 0))))
-                                      (vc-review-pending-rows reply #t)))
-                          (replies-to thread)))
-              general)
+    (for-each (lambda (thread) (add-block! (vc-review-thread-lines view thread (replies-to thread) #f #f))) general)
     (add! "" (list "blank")))
   (let loop ([left files] [index 0])
     (unless (null? left)
       (define file (car (car left)))
       (define drawn (reverse (cadr (car left))))
       (define path (vc-rf file 0))
-      (add! (string-append "▾ " (vc-pad (vc-rf file 2) 10)
-                           (if (equal? (vc-rf file 1) "") "" (string-append (vc-rf file 1) " -> "))
-                           path "  +" (vc-rf file 3) " −" (vc-rf file 4)
-                           (if (equal? (vc-rf file 6) "viewed") "  viewed" ""))
+      (define count (length (filter (lambda (thread) (equal? (vc-rf thread 1) path)) all-threads)))
+      (define folded (member path (hash-ref view "folded")))
+      (add! (string-append (if folded "▸ " "▾ ")
+                           (if (equal? (vc-rf file 1) "") "" (string-append (vc-rf file 1) " → "))
+                           path "  " (if (equal? (vc-rf file 6) "viewed") "✓ viewed" "○ not viewed")
+                           (if (> count 0) (string-append " · " (vc-review-plural count "thread" "threads")) ""))
             (list "file" index path))
-      (define mine (or (hash-try-get by-path path) (list)))
-      ;; Pending comments of this file.
-      (define my-pending
-        (filter (lambda (comment) (equal? (vc-rf comment 1) path)) pending-comments))
-      (define (comment-at comment)
-        (vc-review-find-line (if (equal? (vc-rf file 5) "patch") drawn (list))
-                             (vc-rf comment 3) (vc-rf comment 2)))
-      (for-each (lambda (thread)
-                  (when (equal? (vc-rf thread 2) "")
-                    (add! (unplaced-line thread) (list "thread" (vc-rf thread 0)))
-                    (for-each (lambda (reply)
-                                (add! (string-append "    ↳ pending reply: " (vc-review-clip (vc-rf reply 3) 80))
-                                      (list "pending" (vc-rf reply 0))))
-                              (replies-to thread))))
-                mine)
-      ;; Pending comments on no line that is shown are listed under the file.
-      (for-each (lambda (comment)
-                  (unless (comment-at comment)
-                    (add! (string-append "  [pending, not on a shown line] line " (vc-rf comment 2) ": "
-                                         (vc-review-clip (vc-rf comment 6) 80))
-                          (list "pending" (vc-rf comment 0)))))
-                my-pending)
-      ;; Set, not defined: it must be read after the rows above are added.
-      (define first 0)
-      (set! first (length lines))
-      (cond
-        [(equal? (vc-rf file 5) "patch")
-         (for-each (lambda (line)
-                     (if (equal? (vc-rf line 1) "")
-                         (add! (vc-rf line 0) (list "diff" index path (vc-rf line 2) (vc-rf line 3)))
-                         (add! (vc-rf line 0) (list "diff" index path (vc-rf line 2) (vc-rf line 3)) (vc-rf line 1))))
-                   drawn)]
-        [(equal? (vc-rf file 5) "left-out")
-         (add! "  (left out: the review shows only so many lines of changes)" (list "note"))]
-        [else (add! "  (no text changes to show: a binary file, or one too large)" (list "note"))])
-      (for-each (lambda (thread)
-                  (define at (vc-rf thread 2))
-                  (unless (equal? at "")
-                    (define at-line (+ first (string->number at)))
-                    (mark! at-line "thread" (vc-rf thread 0))
-                    (for-each (lambda (row) (set! decorations (cons (cons at-line row) decorations)))
-                              (vc-review-thread-rows thread (vc-review-suggestion view thread)))
-                    (for-each (lambda (reply)
-                                (mark! at-line "pending" (vc-rf reply 0))
-                                (for-each (lambda (row) (set! decorations (cons (cons at-line row) decorations)))
-                                          (vc-review-pending-rows reply #t)))
-                              (replies-to thread))))
-                mine)
-      (for-each (lambda (comment)
-                  (define at (comment-at comment))
-                  (when at
-                    (mark! (+ first at) "pending" (vc-rf comment 0))
-                    (for-each (lambda (row) (set! decorations (cons (cons (+ first at) row) decorations)))
-                              (vc-review-pending-rows comment #f))))
-                my-pending)
+      (unless folded
+        (define mine (by-path path))
+        (define my-pending
+          (filter (lambda (comment) (equal? (vc-rf comment 1) path)) pending-comments))
+        (define (comment-at comment)
+          (vc-review-find-line (if (equal? (vc-rf file 5) "patch") drawn (list))
+                               (vc-rf comment 3) (vc-rf comment 2)))
+        ;; Outdated threads, and others on no line that is shown, are listed under the file.
+        (for-each (lambda (thread)
+                    (when (equal? (vc-rf thread 2) "")
+                      (add-block! (vc-review-thread-lines view thread (replies-to thread) #f
+                                                          (not (equal? (vc-rf thread 6) "true"))))))
+                  mine)
+        (for-each (lambda (comment)
+                    (unless (comment-at comment) (add-block! (vc-review-pending-block comment #t))))
+                  my-pending)
+        ;; The blocks that go under a drawn line: (position block).
+        (define placed
+          (append
+           (apply append
+                  (map (lambda (thread)
+                         (if (equal? (vc-rf thread 2) "")
+                             (list)
+                             (list (list (string->number (vc-rf thread 2))
+                                         (vc-review-thread-lines view thread (replies-to thread)
+                                                                 (vc-review-suggestion view thread) #f)))))
+                       mine))
+           (apply append
+                  (map (lambda (comment)
+                         (let ([at (comment-at comment)])
+                           (if at (list (list at (vc-review-pending-block comment #f))) (list))))
+                       my-pending))))
+        (cond
+          [(equal? (vc-rf file 5) "patch")
+           (let emit ([left drawn] [k 0])
+             (unless (null? left)
+               (define line (car left))
+               (define row (list "diff" index path (vc-rf line 2) (vc-rf line 3)))
+               (if (equal? (vc-rf line 1) "") (add! (vc-rf line 0) row) (add! (vc-rf line 0) row (vc-rf line 1)))
+               (for-each (lambda (one) (when (= (car one) k) (add-block! (cadr one)))) placed)
+               (emit (cdr left) (+ k 1))))]
+          [(equal? (vc-rf file 5) "left-out")
+           (add! "  (left out: the review shows only so many lines of changes)" (list "note"))]
+          [else (add! "  (no text changes to show: a binary file, or one too large)" (list "note"))]))
       (add! "" (list "blank"))
       (loop (cdr left) (+ index 1))))
   (define paths (map (lambda (file) (vc-rf (car file) 0)) files))
@@ -1184,17 +1223,14 @@
   (unless (null? lost)
     (add! (string-append "Threads on files not shown (" (number->string (length lost)) ")") (list "head"))
     (for-each (lambda (thread)
-                (add! (string-append "  " (vc-rf thread 1) (unplaced-line thread)) (list "thread" (vc-rf thread 0)))
-                (for-each (lambda (reply)
-                            (add! (string-append "    ↳ pending reply: " (vc-review-clip (vc-rf reply 3) 80))
-                                  (list "pending" (vc-rf reply 0))))
-                          (replies-to thread)))
+                (add! (string-append "  " (vc-rf thread 1)) (list "thread" (vc-rf thread 0)))
+                (add-block! (vc-review-thread-lines view thread (replies-to thread) #f #f)))
               lost))
   ;; What is pending for files and threads that are not there any more.
   (define stray-comments
     (filter (lambda (comment) (not (member (vc-rf comment 1) paths))) pending-comments))
   (define stray-replies
-    (filter (lambda (reply) (null? (filter (lambda (thread) (equal? (vc-rf thread 0) (vc-rf reply 1))) threads)))
+    (filter (lambda (reply) (null? (filter (lambda (thread) (equal? (vc-rf thread 0) (vc-rf reply 1))) all-threads)))
             pending-replies))
   (unless (and (null? stray-comments) (null? stray-replies))
     (add! (string-append "Pending, not on anything shown ("
@@ -1203,14 +1239,13 @@
     (for-each (lambda (comment)
                 (add! (string-append "  " (vc-rf comment 1) ":" (vc-rf comment 2) " "
                                      (vc-review-clip (vc-rf comment 6) 80))
-                      (list "pending" (vc-rf comment 0))))
+                      (list "pending" (vc-rf comment 0) "")))
               stray-comments)
     (for-each (lambda (reply)
                 (add! (string-append "  reply: " (vc-review-clip (vc-rf reply 3) 80))
-                      (list "pending" (vc-rf reply 0))))
+                      (list "pending" (vc-rf reply 0) "")))
               stray-replies))
-  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs) (reverse decorations)
-        (reverse marks)))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
 
 (define (vc-review-pending-op! name op fields)
   (define view (hash-ref vc-reviews name))
@@ -1227,14 +1262,11 @@
   (define laid (vc-review-layout name))
   (define rows (cadr laid))
   (vc-review-put! name "rows" rows)
-  (vc-review-put! name "marks" (list-ref laid 4))
   (undecorate! cx name)
   (refresh-buffer-text-faced-at! cx name (car laid)
                                  (min (hash-ref (hash-ref vc-reviews name) "line") (- (length rows) 1))
                                  (caddr laid))
-  (for-each (lambda (one)
-              (decorate-line! cx name (cadr one) (car one) 'above (caddr one) (cadddr one)))
-            (cadddr laid)))
+  (vc-review-submit-redraw! cx name))
 
 (define (vc-review-read! cx name)
   (define view (hash-ref vc-reviews name))
@@ -1277,8 +1309,9 @@
         (hash-insert vc-reviews name
                      (hash "root" root "number" number "repo" repo "records" (list)
                            "rows" (list) "line" 0 "owner" (list-ref found 2) "name" (list-ref found 3)
-                           "kind" (list-ref found 0)
-                           "pending" (list) "marks" (list) "notice" "")))
+                           "kind" (list-ref found 0) "host" (list-ref found 1)
+                           "toggled" (list) "folded" (list) "hide" #f "details" #f
+                           "pending" (list) "notice" "")))
   (%declare-mode-files! name "vc-review-mode")
   (undecorate! cx name)
   (set-buffer-text! cx name text)
@@ -1370,15 +1403,17 @@
             (vc-review-read! cx (buffer-name cx))]
       [else (message! cx "Not a review")])))
 
-;; The next or previous file's heading, going round at the ends.
-(define (vc-review-jump! cx forward)
+;; The next or previous line that starts something (a file, a thread), going round at the
+;; ends. A start is a row that satisfies the test and whose line above is not the same.
+(define (vc-review-jump! cx forward start? what)
   (define view (vc-review-view cx))
   (define rows (if view (hash-ref view "rows") (list)))
   (define heads
-    (let loop ([left rows] [at 0] [found (list)])
+    (let loop ([left rows] [at 0] [before #f] [found (list)])
       (cond [(null? left) (reverse found)]
-            [(equal? (car (car left)) "file") (loop (cdr left) (+ at 1) (cons at found))]
-            [else (loop (cdr left) (+ at 1) found)])))
+            [(and (start? (car left)) (not (equal? (car left) before)))
+             (loop (cdr left) (+ at 1) (car left) (cons at found))]
+            [else (loop (cdr left) (+ at 1) (car left) found)])))
   (define here (vc-current-line cx))
   (define later (filter (lambda (at) (if forward (> at here) (< at here))) heads))
   (define target
@@ -1388,12 +1423,74 @@
       [else (if (null? later) (car (reverse heads)) (car (reverse later)))]))
   (if target
       (let ([at (line-start cx target)]) (select! cx (list (list at at)) 0))
-      (message! cx "No files")))
+      (message! cx (string-append "No " what))))
 
-(define-command "vc-review-next-file" "vc" "Go to the next file's heading, going round at the end." "n"
-  (lambda (cx) (vc-review-jump! cx #t)))
-(define-command "vc-review-previous-file" "vc" "Go to the previous file's heading, going round at the start." "p"
-  (lambda (cx) (vc-review-jump! cx #f)))
+(define (vc-review-file-row? row) (equal? (car row) "file"))
+(define (vc-review-thread-row? row)
+  (or (equal? (car row) "thread") (and (equal? (car row) "pending") (equal? (caddr row) ""))))
+
+(define-command "vc-review-next-file" "vc" "Go to the next file's heading, going round at the end." "]"
+  (lambda (cx) (vc-review-jump! cx #t vc-review-file-row? "files")))
+(define-command "vc-review-previous-file" "vc" "Go to the previous file's heading, going round at the start." "["
+  (lambda (cx) (vc-review-jump! cx #f vc-review-file-row? "files")))
+(define-command "vc-review-next-thread" "vc" "Go to the next thread or pending comment, going round at the end." "n"
+  (lambda (cx) (vc-review-jump! cx #t vc-review-thread-row? "threads")))
+(define-command "vc-review-previous-thread" "vc" "Go to the previous thread or pending comment, going round at the start." "p"
+  (lambda (cx) (vc-review-jump! cx #f vc-review-thread-row? "threads")))
+
+;; Opens what is at point if it is shut, and shuts it if it is open: a file's changes, a
+;; thread (a resolved one is shut until it is opened), the details of the pull request.
+(define (vc-review-flip! cx key id)
+  (define name (buffer-name cx))
+  (define view (hash-ref vc-reviews name))
+  (define now (hash-ref view key))
+  (vc-review-put! name key (if (member id now) (filter (lambda (one) (not (equal? one id))) now) (cons id now)))
+  (vc-review-put! name "line" (vc-current-line cx))
+  (vc-review-draw! cx name))
+
+(define-command "vc-review-open" "vc"
+  "Open or shut what is at point: the changes of a file, a thread, or the details of the pull request."
+  "RET"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (define rows (and view (hash-ref view "rows")))
+    (define line (vc-current-line cx))
+    (define row (and view (< line (length rows)) (list-ref rows line)))
+    (cond
+      [(not view) (void)]
+      [(not row) (message! cx "Nothing here to open")]
+      [(equal? (car row) "file") (vc-review-flip! cx "folded" (list-ref row 2))]
+      [(equal? (car row) "details")
+       (vc-review-put! (buffer-name cx) "details" (not (hash-ref view "details")))
+       (vc-review-put! (buffer-name cx) "line" (min line (- (length rows) 1)))
+       (vc-review-draw! cx (buffer-name cx))]
+      [(vc-review-at cx "thread")
+       (if (equal? (car row) "diff")
+           (message! cx "RET opens a thread, a file or the details: this is a line of changes")
+           (vc-review-flip! cx "toggled" (vc-review-at cx "thread")))]
+      [else (message! cx "RET opens a thread, a file or the details")])))
+
+(define-command "vc-review-hide-resolved" "vc"
+  "Hide the threads that are resolved, or show them again."
+  "h"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define name (buffer-name cx))
+      (vc-review-put! name "hide" (not (hash-ref view "hide")))
+      (vc-review-put! name "line" (vc-current-line cx))
+      (vc-review-draw! cx name)
+      (message! cx (if (hash-ref view "hide") "Resolved threads are shown" "Resolved threads are hidden")))))
+
+(define-command "vc-review-browse" "vc"
+  "Open the pull request on its forge's page, in Vyne's browser or the system's, as you choose."
+  "o"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define pull (car (filter (lambda (record) (equal? (car record) "pull")) (hash-ref view "records"))))
+      (with-handler (lambda (failure) (message! cx "The forge gave no address to open"))
+                    (open-link! cx (vc-rf pull 8))))))
 
 ;;; Writing a review (R1b)
 
@@ -1402,7 +1499,7 @@
 ;; restart (pending.rs), and only submitting it, resolving a thread and marking a file
 ;; viewed send anything. Those run in a task, and the token stays in Rust.
 (define-major-mode "vc-review-compose-mode" "Review comment"
-  "Write a comment, a reply or a summary. C-c C-c keeps it, C-c C-k gives it up."
+  "Write a comment, a reply or a summary. C-c C-c adds it to your pending review, C-c C-k cancels and keeps the text."
   (list "REVIEW_EDITMSG"))
 
 ;; What is being written: the review buffer it is for, its kind (comment, reply or
@@ -1442,18 +1539,29 @@
     [(vc-review-gitlab? view) "request changes (GitLab: a note, and your approval removed)"]
     [else "request changes"]))
 
-;; The id of the first thing of a kind ("thread" or "pending") the cursor is on: the row
-;; itself, or a thread or a pending comment drawn above the line.
+;; The id of the thing of a kind ("thread" or "pending") the cursor is on: the row itself,
+;; or on a changed line the first one drawn right under it. A pending reply is on its thread
+;; as well. Rows that are not threads end the looking.
 (define (vc-review-at cx kind)
   (define view (vc-review-view cx))
   (define rows (hash-ref view "rows"))
   (define line (vc-current-line cx))
+  (define (id-of row)
+    (cond
+      [(equal? (car row) kind) (cadr row)]
+      [(and (equal? kind "thread") (equal? (car row) "pending") (not (equal? (caddr row) ""))) (caddr row)]
+      [else #f]))
   (define row (and (< line (length rows)) (list-ref rows line)))
-  (define on-line
-    (filter (lambda (mark) (and (equal? (car mark) line) (equal? (cadr mark) kind))) (hash-ref view "marks")))
   (cond
-    [(and row (equal? (car row) kind)) (cadr row)]
-    [(pair? on-line) (caddr (car on-line))]
+    [(not row) #f]
+    [(id-of row) (id-of row)]
+    [(equal? (car row) "diff")
+     (let loop ([left (if (< (+ line 1) (length rows)) (list-tail rows (+ line 1)) (list))])
+       (cond
+         [(null? left) #f]
+         [(not (member (car (car left)) (list "thread" "pending"))) #f]
+         [(id-of (car left)) (id-of (car left))]
+         [else (loop (cdr left))]))]
     [else #f]))
 
 (define (vc-review-thread-named view id)
@@ -1469,16 +1577,32 @@
     [(null? (hash-ref view "records")) (message! cx "Wait for the pull request to be read") #f]
     [else view]))
 
+;; The text of a composer that was cancelled, with the place it was for: it comes back when
+;; a composer is opened for the same place.
+(define vc-review-kept (hash))
+
 (define (vc-review-compose! cx kind data heading initial)
-  (define name (buffer-name cx))
+  (vc-review-compose-in! cx (buffer-name cx) kind data heading initial))
+
+(define (vc-review-compose-in! cx name kind data heading initial)
+  (define key (string-append kind " " (to-string data)))
   (define existing (buffer-id cx "REVIEW_EDITMSG"))
   (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define text
+    (if (equal? (hash-try-get vc-review-kept "key") key) (hash-ref vc-review-kept "text") initial))
   (define path
     (vc-git-write-message
      (hash-ref (hash-ref vc-reviews name) "root") "REVIEW_EDITMSG"
-     (string-append initial "\n" heading "\n# Lines starting with # are left out. C-c C-c keeps this, C-c C-k gives it up.\n")))
-  (set! vc-review-compose-state (hash "review" name "kind" kind "data" data))
+     (string-append text "\n" heading "\n# Lines starting with # are left out. C-c C-c adds this to your pending review, C-c C-k cancels and keeps the text.\n")))
+  (set! vc-review-compose-state (hash "review" name "kind" kind "data" data "key" key))
   (open-file! cx path))
+
+;; The pull request's number as the forge writes it: #7, or !7 on GitLab.
+(define (vc-review-number-word view)
+  (vc-review-ref view (number->string (hash-ref view "number"))))
+
+(define (vc-review-goes-into view)
+  (string-append " · goes into your pending review on " (vc-review-number-word view)))
 
 (define (vc-review-compose-text cx)
   (define id (buffer-id cx "REVIEW_EDITMSG"))
@@ -1514,6 +1638,15 @@
             (min (line-at cx (max (car (car region)) (- (cadr (car region)) 1))) (- (length rows) 1))
             from)))
 
+;; The changed lines among the rows from one to another, skipping the threads and pending
+;; comments between them, or #f if there is no changed line or a row of anything else.
+(define (vc-review-diff-rows rows from to)
+  (define chosen (take (drop rows from) (+ 1 (- to from))))
+  (define diffs (filter (lambda (row) (equal? (car row) "diff")) chosen))
+  (and (pair? diffs)
+       (null? (filter (lambda (row) (not (member (car row) (list "diff" "thread" "pending")))) chosen))
+       diffs))
+
 ;; The rows a comment is on: from the line of the cursor, or of the region's first row, to
 ;; its last. They must be changes of one file.
 (define-command "vc-review-comment" "vc"
@@ -1526,12 +1659,12 @@
       (define span (vc-review-span cx view))
       (define from (car span))
       (define to (cadr span))
-      (define first (list-ref rows from))
-      (define last (list-ref rows to))
+      (define diffs (vc-review-diff-rows rows from to))
+      (define first (and diffs (car diffs)))
+      (define last (and diffs (car (reverse diffs))))
       (cond
-        [(not (and (equal? (car first) "diff") (equal? (car last) "diff")
-                   (equal? (list-ref first 2) (list-ref last 2))))
-         (message! cx "A comment goes on a line of one file's changes")]
+        [(not (and diffs (equal? (list-ref first 2) (list-ref last 2))))
+         (message! cx "A comment goes on a line of one file's changes, not on a thread: r replies to one")]
         [else
          (define anchor
            (with-handler (lambda (failure) (to-string failure))
@@ -1544,9 +1677,9 @@
             (set-mark-active! cx #f)
             (vc-review-compose!
              cx "comment" (cons path anchor)
-             (string-append "# Comment on " path ", "
-                            (if (equal? (caddr anchor) "") "line " (string-append "lines " (caddr anchor) "-"))
-                            (car anchor) (if (equal? (cadr anchor) "RIGHT") " of the new text" " of the old text"))
+             (string-append "# New comment · " path " " (vc-review-lines-word (caddr anchor) (car anchor))
+                            (if (equal? (cadr anchor) "RIGHT") "" " of the old text")
+                            (vc-review-goes-into view))
              "")])]))))
 
 ;; A suggestion: a comment whose text begins with the proposed code in the forge's fence.
@@ -1572,14 +1705,14 @@
     (when view
       (define rows (hash-ref view "rows"))
       (define span (vc-review-span cx view))
-      (define chosen (take (drop rows (car span)) (+ 1 (- (cadr span) (car span)))))
-      (define top (car chosen))
-      (define bottom (list-ref chosen (- (length chosen) 1)))
-      (define path (and (equal? (car top) "diff") (list-ref top 2)))
+      (define chosen (vc-review-diff-rows rows (car span) (cadr span)))
+      (define top (and chosen (car chosen)))
+      (define bottom (and chosen (car (reverse chosen))))
+      (define path (and chosen (list-ref top 2)))
       (cond
-        [(not path) (message! cx "A suggestion goes on added or unchanged lines of a file's changes, not on a heading")]
+        [(not path) (message! cx "A suggestion goes on added or unchanged lines of a file's changes, not on a heading or a thread")]
         [(pair? (filter (lambda (row)
-                          (not (and (equal? (car row) "diff") (equal? (list-ref row 2) path)
+                          (not (and (equal? (list-ref row 2) path)
                                     (not (equal? (list-ref row 4) "")))))
                         chosen))
          (message! cx "A suggestion goes on added or unchanged lines of one file: not on removed lines, headings or notes")]
@@ -1598,11 +1731,12 @@
             (set-mark-active! cx #f)
             (vc-review-compose!
              cx "comment" (cons path anchor)
-             (string-append "# Suggestion for " path ", "
-                            (if (= start end) (string-append "line " (number->string start)) (string-append "lines " (number->string start) "-" (number->string end)))
-                            " of the new text. Edit the code in the fence into what you propose, and keep the fence.\n# "
+             (string-append "# Suggestion · " path " "
+                            (vc-review-lines-word (number->string start) (number->string end))
+                            (vc-review-goes-into view)
+                            "\n# Edit the code in the fence into what you propose, and keep the fence. "
                             (vc-review-suggest-note view)
-                            " It goes into your pending review, as a comment: nothing is sent until you submit it (s).")
+                            " Nothing is sent until you submit the review.")
              (string-append "```" (vc-review-fence-info view start end) "\n" text "```"))])]))))
 
 ;; Applying suggestions: local only. The files of the working tree are edited by Rust (the
@@ -1713,8 +1847,8 @@
       (define span (and (mark-active? cx) (vc-review-span cx view)))
       (define inside
         (if span
-            (map caddr (filter (lambda (mark) (and (equal? (cadr mark) "thread") (>= (car mark) (car span)) (<= (car mark) (cadr span))))
-                               (hash-ref view "marks")))
+            (map cadr (filter (lambda (row) (equal? (car row) "thread"))
+                              (take (drop (hash-ref view "rows") (car span)) (+ 1 (- (cadr span) (car span))))))
             #f))
       (define threads
         (filter (lambda (record)
@@ -1741,65 +1875,269 @@
        (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
        (vc-review-compose!
         cx "reply" (list id (vc-rf thread 8))
-        (string-append "# Reply to " (vc-rf thread 9) " on " (vc-rf thread 1) ": "
-                       (vc-review-clip (vc-rf thread 10) 60))
+        (string-append "# Reply to " (vc-rf thread 9) " on " (vc-rf thread 1)
+                       (if (equal? (vc-rf thread 3) "") "" (string-append " line " (vc-rf thread 3)))
+                       (vc-review-goes-into view) "\n# " (vc-review-clip (vc-rf thread 10) 60))
         "")])))
 
+;; "2 comments and 1 reply" of what is pending.
 (define (vc-review-counts view)
   (define pending (hash-ref view "pending"))
   (define comments (length (filter (lambda (record) (equal? (car record) "comment")) pending)))
   (define replies (length (filter (lambda (record) (equal? (car record) "reply")) pending)))
-  (string-append (number->string comments) (if (= comments 1) " comment" " comments") " and "
-                 (number->string replies) (if (= replies 1) " reply" " replies")))
+  (string-append (vc-review-plural comments "comment" "comments") " and "
+                 (vc-review-plural replies "reply" "replies")))
 
-(define (vc-review-submit-menu view)
-  (list (string-append "Submit " (vc-review-counts view))
-        (menu-action "c" (vc-review-event-words view "comment") (lambda (cx arguments) (vc-review-submit-begin! cx "comment")))
-        (menu-action "a" (vc-review-event-words view "approve") (lambda (cx arguments) (vc-review-submit-begin! cx "approve")))
-        (menu-action "r" (vc-review-event-words view "request-changes")
-                     (lambda (cx arguments) (vc-review-submit-begin! cx "request-changes")))))
+;; How many comments and replies are pending.
+(define (vc-review-pending-count view)
+  (length (filter (lambda (record) (member (car record) (list "comment" "reply"))) (hash-ref view "pending"))))
 
-(define (vc-review-submit-begin! cx event)
-  (define view (vc-review-ready cx))
-  (when view
-    (define pending (filter (lambda (record) (equal? (car record) "pending")) (hash-ref view "pending")))
-    (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
-    (vc-review-compose!
-     cx "submit" (list event)
-     (string-append "# Submitting as " (cond [(equal? event "comment") "a comment"]
-                                             [(equal? event "approve") "an approval"]
-                                             [else "a request for changes"])
-                    ", with " (vc-review-counts view) " from your pending review.\n"
-                    (if (vc-review-gitlab? view)
-                        (string-append "# On GitLab each comment and reply goes at once as a discussion. "
-                                       (cond [(equal? event "comment") "The summary is a note, if any.\n"]
-                                             [(equal? event "approve") "The summary is a note, if any, and then you approve.\n"]
-                                             [else "The summary is a note, which this choice needs, and your approval is removed.\n"]))
-                        (if (vc-review-forgejo? view)
-                            (string-append "# On " (vc-review-forge-name view) " a reply is a new comment on the same line, and a comment is on one line:\n"
-                                           "# a range goes on its last line, with its lines said first.\n")
-                            ""))
-                    "# Write the summary above; it may be empty"
-                    (if (and (vc-review-gitlab? view) (equal? event "request-changes")) " (not for this choice)." "."))
-     (if (null? pending) "" (vc-rf (car pending) 1)))))
+;; The summary written for the submission, kept in the pending review.
+(define (vc-review-summary view)
+  (define found (filter (lambda (record) (equal? (car record) "pending")) (hash-ref view "pending")))
+  (if (null? found) "" (vc-rf (car found) 1)))
 
-(define-menu 'vc-review-menu "Submit review" "Submit your pending review."
-  (list
-   (list "Submit"
-         (menu-action "c" "comment" (lambda (cx arguments) (vc-review-submit-begin! cx "comment")))
-         (menu-action "a" "approve" (lambda (cx arguments) (vc-review-submit-begin! cx "approve")))
-         (menu-action "r" "request changes"
-                      (lambda (cx arguments) (vc-review-submit-begin! cx "request-changes"))))))
+;;; Submitting (D2a)
+
+;; The screen that sends the review, a buffer of its own: what is going, and the keys that
+;; send it. Nothing is sent but by c, a, x or u in it.
+(define-major-mode "vc-review-submit-mode" "Submit review"
+  "Look over your pending review and send it: c as a comment, a as an approval, x as a request for changes (u on GitLab, which unapproves), e writes the summary, RET goes to a pending comment and k drops it. C-g keeps it all pending and closes this."
+  (list))
+
+;; Submit buffer name to the review buffer's.
+(define vc-review-submits (hash))
+
+(define (vc-review-submit-name view)
+  (string-append "*vc-review: " (vc-review-number-word view) "*"))
+
+(define (vc-review-brief-checks view)
+  (define checks (filter (lambda (record) (equal? (car record) "check")) (hash-ref view "records")))
+  (define label (if (vc-review-gitlab? view) "pipeline" "checks"))
+  (cond
+    [(null? checks) (string-append label ": none")]
+    [else
+     (define failed (filter (lambda (check) (member (vc-rf check 1) (list "failure" "timed_out" "cancelled" "action_required" "startup_failure"))) checks))
+     (define waiting (filter (lambda (check) (not (member (vc-rf check 1) (list "failure" "timed_out" "cancelled" "action_required" "startup_failure" "success" "neutral" "skipped" "stale")))) checks))
+     (string-append label ": "
+                    (cond
+                      [(pair? failed) (string-append "✗ " (number->string (length failed)) " failed")]
+                      [(pair? waiting) (string-append "● " (number->string (length waiting)) " running")]
+                      [else "✓ all passed"]))]))
+
+(define (vc-review-submit-layout view)
+  (define pull (car (filter (lambda (record) (equal? (car record) "pull")) (hash-ref view "records"))))
+  (define files (filter (lambda (record) (equal? (car record) "file")) (hash-ref view "records")))
+  (define viewed (filter (lambda (file) (equal? (vc-rf file 6) "viewed")) files))
+  (define counts (vc-review-thread-counts view))
+  (define comments (filter (lambda (record) (member (car record) (list "comment" "reply"))) (hash-ref view "pending")))
+  (define forge (vc-review-forge-name view))
+  (define lines (list))
+  (define rows (list))
+  (define (add! line row) (set! lines (cons line lines)) (set! rows (cons row rows)))
+  (define (pad label) (vc-pad label 15))
+  (add! (string-append (pad "Forge:") forge " " (hash-ref view "host") "/" (hash-ref view "repo")) (list "plain"))
+  (add! (string-append (pad (if (vc-review-gitlab? view) "Merge request:" "Pull request:"))
+                       (vc-review-number-word view) "  " (vc-rf pull 1))
+        (list "plain"))
+  (add! (string-append (pad "Branch:") (vc-rf pull 6) " → " (vc-rf pull 5)) (list "plain"))
+  (add! (string-append (pad "") (vc-review-short (vc-rf pull 7) 7) " · " (vc-review-brief-checks view)) (list "plain"))
+  (add! (string-append (pad "Pending:")
+                       (if (null? comments)
+                           "nothing yet"
+                           (string-append (vc-review-counts view) " in your "
+                                          (if (vc-review-gitlab? view) "draft" "pending")
+                                          " review, not yet seen by others")))
+        (list "plain"))
+  (add! (string-append (pad "Viewed:") (number->string (length viewed)) " of " (vc-review-plural (length files) "file" "files")) (list "plain"))
+  (add! (string-append (pad "Threads:") (number->string (car counts)) " open · " (number->string (cadr counts))
+                       " resolved · " (number->string (caddr counts)) " outdated")
+        (list "plain"))
+  (add! "" (list "blank"))
+  (add! (string-append "▾ Pending comments (" (number->string (length comments)) ")") (list "plain"))
+  (for-each
+   (lambda (record)
+     (define reply? (equal? (car record) "reply"))
+     (add! (string-append "  "
+                          (if reply?
+                              "reply"
+                              (string-append (vc-base-name (vc-rf record 1)) ":"
+                                             (if (equal? (vc-rf record 4) "") (vc-rf record 2)
+                                                 (string-append (vc-rf record 4) "–" (vc-rf record 2)))))
+                          "  " (vc-review-clip (if reply? (vc-rf record 3) (vc-rf record 6)) 70))
+           (list "pending" (vc-rf record 0))))
+   comments)
+  (add! "" (list "blank"))
+  (add! (string-append "▾ Files (" (number->string (length viewed)) "/" (number->string (length files)) " viewed)") (list "plain"))
+  (let loop ([left files] [shown 0])
+    (unless (null? left)
+      (if (>= shown 30)
+          (add! (string-append "  … and " (vc-review-plural (length left) "more file" "more files")) (list "plain"))
+          (begin
+            (add! (string-append "  " (if (equal? (vc-rf (car left) 6) "viewed") "✓ " "○ ") (vc-rf (car left) 0)) (list "plain"))
+            (loop (cdr left) (+ shown 1))))))
+  (add! "" (list "blank"))
+  (add! "▾ Summary message (e writes it)" (list "summary"))
+  (define summary (filter (lambda (line) (not (equal? line ""))) (split-many (vc-review-summary view) "\n")))
+  (if (null? summary)
+      (add! "  (none)" (list "summary"))
+      (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 110)) (list "summary")))
+                (if (> (length summary) 8) (take summary 8) summary)))
+  (add! "" (list "blank"))
+  (add! (if (vc-review-gitlab? view)
+            "Sent to GitLab only when you choose c, a or u. GitLab has no \"request changes\": unapprove and say why. A draft is kept if sending fails."
+            (string-append "Sent to " forge " only when you choose c, a or x. A draft is kept if sending fails."))
+        (list "plain"))
+  (list (string-join (reverse lines) "\n") (reverse rows)))
+
+;; Draws the submit screen of a review, in a buffer of its own, and shows it if asked.
+(define (vc-review-submit-draw! cx name show)
+  (define view (hash-ref vc-reviews name))
+  (define buffer (vc-review-submit-name view))
+  (define laid (vc-review-submit-layout view))
+  (set! vc-review-submits (hash-insert vc-review-submits buffer name))
+  (vc-review-put! name "submit-rows" (cadr laid))
+  (%declare-mode-files! buffer "vc-review-submit-mode")
+  (set-buffer-text! cx buffer (car laid))
+  (when show (display-buffer cx buffer)))
+
+;; After the review is drawn again, its submit screen is too, if it is there.
+(define (vc-review-submit-redraw! cx name)
+  (define view (hash-ref vc-reviews name))
+  (when (and (hash-try-get view "submit-rows") (buffer-id cx (vc-review-submit-name view)))
+    (vc-review-submit-draw! cx name #f)))
+
+(define (vc-review-submit-close! cx)
+  (define name (hash-try-get vc-review-submits (buffer-name cx)))
+  (define buffer (buffer-name cx))
+  (when (and name (hash-try-get vc-reviews name))
+    (vc-review-put! name "submit-rows" #f))
+  (kill-buffer! cx (buffer-id cx buffer))
+  (when (and name (buffer-id cx name)) (display-buffer cx name)))
 
 (define-command "vc-review-submit" "vc"
-  "Submit your pending review as a comment, an approval or a request for changes, after writing its summary. This is what sends the comments and replies to the forge."
-  "s"
+  "Open the screen that sends your pending review as a comment, an approval or a request for changes: what is going, and the keys that send it. Nothing is sent until you choose one there."
+  "M-x v c - r e v i e w - s u b m i t RET"
   (lambda (cx)
     (define view (vc-review-ready cx))
     (when view
-      (define-menu 'vc-review-menu "Submit review" (string-append "Sends " (vc-review-counts view) " to the forge.")
-        (list (vc-review-submit-menu view)))
-      (run-command! cx "vc-review-menu"))))
+      (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
+      (vc-review-submit-draw! cx (buffer-name cx) #t))))
+
+;; The review a submit screen is of, and its view, or #f after saying why not.
+(define (vc-review-submit-view cx)
+  (define name (hash-try-get vc-review-submits (buffer-name cx)))
+  (define view (and name (hash-try-get vc-reviews name)))
+  (if view view (begin (message! cx "Not a submit screen") #f)))
+
+(define (vc-review-send! cx event)
+  (define view (vc-review-submit-view cx))
+  (when view
+    (define name (hash-ref vc-review-submits (buffer-name cx)))
+    (cond
+      [(and (equal? event "request-changes") (vc-review-gitlab? view) (equal? (trim (vc-review-summary view)) ""))
+       (message! cx "GitLab has no request-changes state: this posts the summary as a note, so write one first (e)")]
+      [else
+       (vc-review-submit-close! cx)
+       (vc-review-submit-run! cx name event)])))
+
+(define-command "vc-review-send-comment" "vc"
+  "Send your pending review to the forge as a comment, with the summary if you wrote one."
+  "c"
+  (lambda (cx) (vc-review-send! cx "comment")))
+(define-command "vc-review-send-approve" "vc"
+  "Send your pending review to the forge with your approval, with the summary if you wrote one."
+  "a"
+  (lambda (cx) (vc-review-send! cx "approve")))
+(define-command "vc-review-send-request-changes" "vc"
+  "Send your pending review to the forge as a request for changes. GitLab has none: use u there."
+  "x"
+  (lambda (cx)
+    (define view (vc-review-submit-view cx))
+    (cond
+      [(not view) (void)]
+      [(vc-review-gitlab? view) (message! cx "GitLab has no request changes: u unapproves, and the summary says why")]
+      [else (vc-review-send! cx "request-changes")])))
+(define-command "vc-review-send-unapprove" "vc"
+  "On GitLab, send the summary as a note and remove your approval, which is as near to requesting changes as GitLab goes."
+  "u"
+  (lambda (cx)
+    (define view (vc-review-submit-view cx))
+    (cond
+      [(not view) (void)]
+      [(not (vc-review-gitlab? view)) (message! cx "Unapproving is GitLab's: x requests changes here")]
+      [else (vc-review-send! cx "request-changes")])))
+
+(define-command "vc-review-submit-close" "vc"
+  "Close the submit screen, keeping everything pending and sending nothing."
+  "C-g"
+  (lambda (cx)
+    (if (vc-review-submit-view cx)
+        (vc-review-submit-close! cx)
+        (void))))
+
+(define-command "vc-review-summary-edit" "vc"
+  "Write the summary of the review in a buffer: C-c C-c keeps it for the submission, which sends nothing."
+  "e"
+  (lambda (cx)
+    (define view (vc-review-submit-view cx))
+    (when view
+      (define name (hash-ref vc-review-submits (buffer-name cx)))
+      (vc-review-compose-in! cx name "summary" (list)
+                             (string-append "# Summary of your review of " (vc-review-number-word view)
+                                            " · sent with it when you choose c, a or x; it may be empty")
+                             (vc-review-summary view)))))
+
+(define (vc-review-submit-row cx)
+  (define view (vc-review-submit-view cx))
+  (define rows (and view (hash-ref view "submit-rows")))
+  (define line (vc-current-line cx))
+  (and rows (< line (length rows)) (list-ref rows line)))
+
+(define-command "vc-review-submit-open" "vc"
+  "Go to the pending comment at point, in the review; on the summary, write it."
+  "RET"
+  (lambda (cx)
+    (define view (vc-review-submit-view cx))
+    (define row (and view (vc-review-submit-row cx)))
+    (cond
+      [(not view) (void)]
+      [(and row (equal? (car row) "summary")) (run-command! cx "vc-review-summary-edit")]
+      [(and row (equal? (car row) "pending"))
+       (define name (hash-ref vc-review-submits (buffer-name cx)))
+       (define target
+         (let loop ([left (hash-ref (hash-ref vc-reviews name) "rows")] [at 0])
+           (cond [(null? left) #f]
+                 [(and (equal? (car (car left)) "pending") (equal? (cadr (car left)) (cadr row))) at]
+                 [else (loop (cdr left) (+ at 1))])))
+       (when target
+         (vc-review-put! name "line" target)
+         (vc-review-draw! cx name))
+       (vc-review-submit-close! cx)
+       (unless target (message! cx "That comment is not in the review shown: it may be on a folded file"))]
+      [else (message! cx "RET goes to the pending comment on this line")])))
+
+(define-command "vc-review-submit-drop" "vc"
+  "Take the pending comment on this line out of your pending review, after asking."
+  "k"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not answer)
+       (define view (vc-review-submit-view cx))
+       (define row (and view (vc-review-submit-row cx)))
+       (cond
+         [(not view) (void)]
+         [(not (and row (equal? (car row) "pending"))) (message! cx "No pending comment on this line")]
+         [else (vc-review-ask! cx "vc-review-submit-drop" "Remove this pending comment? "
+                               (list (hash-ref vc-review-submits (buffer-name cx)) (cadr row)))])]
+      [(or (not (equal? answer "yes")) (null? data)) (message! cx "Kept")]
+      [else
+       (vc-review-pending-op! (car data) "remove" (list (cadr data)))
+       (vc-review-draw! cx (car data))
+       (vc-review-submit-draw! cx (car data) #f)
+       (message! cx "Removed from your pending review")])))
 
 ;; What a write came to: the buffer, "ok" or "failed", and what to say.
 (define-command "vc-review-acted" "vc"
@@ -1846,10 +2184,7 @@
   (define text (and name (vc-review-compose-text cx)))
   (cond
     [(not (and name (hash-try-get vc-reviews name))) (message! cx "Nothing is being written")]
-    [(and (member kind (list "comment" "reply")) (equal? text "")) (message! cx "The text is empty: C-c C-k gives it up")]
-    [(and (equal? kind "submit") (equal? (car data) "request-changes") (equal? text "")
-          (vc-review-gitlab? (hash-ref vc-reviews name)))
-     (message! cx "GitLab has no request-changes state: this choice posts the summary as a note, so write one")]
+    [(and (member kind (list "comment" "reply")) (equal? text "")) (message! cx "The text is empty: C-c C-k cancels")]
     [else
      (define head (vc-review-head name))
      (define shas (vc-review-shas name))
@@ -1869,34 +2204,32 @@
      (cond
        [failure (message! cx failure)]
        [else
+        (when (equal? (hash-try-get vc-review-kept "key") (hash-try-get state "key"))
+          (set! vc-review-kept (hash)))
         (vc-review-compose-close! cx)
         (vc-review-put! name "notice" "")
+        (vc-review-draw! cx name)
         (cond
-          [(equal? kind "submit") (vc-review-submit-run! cx name (car data))]
-          [else (vc-review-draw! cx name)
-                (message! cx "Added to your pending review: nothing is sent until you submit it (s)")])])]))
+          [(equal? kind "summary")
+           (vc-review-submit-draw! cx name #t)
+           (message! cx "The summary is kept for the submission: nothing is sent until you choose c, a or x")]
+          [else (message! cx "Added to your pending review: nothing is sent until you submit it (C-c C-s)")])])]))
 
 (define-command "vc-review-compose-finish" "vc"
-  "Keep what was written in your pending review (a comment or a reply), or, for a summary, submit the review. Nothing else is sent."
+  "Add what was written to your pending review (a comment or a reply), or keep it as the summary of the review. Nothing is sent."
   "M-x v c - r e v i e w - c o m p o s e - f i n i s h RET"
   (lambda (cx) (vc-review-compose-done! cx)))
 
 (define-command "vc-review-compose-cancel" "vc"
-  "Give up what is being written, asking first if there is any text."
+  "Close what is being written without adding it. The text is kept, and comes back when you write at the same place again."
   "C-c C-k"
   (lambda (cx)
-    (define answer (prompt-answer cx))
     (define text (vc-review-compose-text cx))
-    (cond
-      [(equal? answer "yes") (vc-review-compose-close! cx) (message! cx "Given up")]
-      [answer (message! cx "Kept")]
-      [(or (not text) (equal? text "")) (vc-review-compose-close! cx)]
-      [else
-       (prompt-with-data!
-        cx "Give up this text? " "vc-review-compose-cancel"
-        (list (list "no" "keep writing" "" "" "Give up this text? ") (list "yes" "throw it away" "" "" "Give up this text? "))
-        (list))
-       (set-history-order! cx #f)])))
+    (define key (hash-try-get vc-review-compose-state "key"))
+    (when (and key text (not (equal? text "")))
+      (set! vc-review-kept (hash "key" key "text" text)))
+    (vc-review-compose-close! cx)
+    (message! cx (if (and text (not (equal? text ""))) "Cancelled: the text is kept for the next time you write here" "Cancelled"))))
 
 ;; Asks, and on yes does what the data say; one command for both, as vc-discard is.
 (define (vc-review-ask! cx command question data)
@@ -1992,43 +2325,134 @@
        (vc-review-draw! cx (car data))
        (message! cx "Removed from your pending review")])))
 
+;; ? lists everything a review does, and runs what is chosen.
+(define (vc-review-run key label command)
+  (menu-action key label (lambda (cx arguments) (run-command! cx command))))
+(define-menu 'vc-review-menu "Review" "Everything you can do in a review: write, move and send."
+  (list
+   (list "Write"
+         (vc-review-run "c" "comment on the line or region" "vc-review-comment")
+         (vc-review-run "r" "reply to the thread" "vc-review-reply")
+         (vc-review-run "R" "resolve or reopen the thread" "vc-review-resolve")
+         (vc-review-run "S" "suggest a change" "vc-review-suggest")
+         (vc-review-run "a" "apply the suggestion of the thread" "vc-review-apply")
+         (vc-review-run "A" "apply every open suggestion" "vc-review-apply-all")
+         (vc-review-run "d" "drop a pending comment" "vc-review-discard")
+         (vc-review-run "v" "mark the file viewed, or not" "vc-review-viewed"))
+   (list "Move"
+         (vc-review-run "n" "next thread" "vc-review-next-thread")
+         (vc-review-run "p" "previous thread" "vc-review-previous-thread")
+         (vc-review-run "f" "next file" "vc-review-next-file")
+         (vc-review-run "b" "previous file" "vc-review-previous-file")
+         (vc-review-run "t" "open or shut the thread, file or details" "vc-review-open")
+         (vc-review-run "h" "hide or show resolved threads" "vc-review-hide-resolved")
+         (vc-review-run "o" "open the pull request in a browser" "vc-review-browse")
+         (vc-review-run "g" "read the pull request again" "vc-review-refresh"))
+   (list "Send"
+         (vc-review-run "s" "submit the review..." "vc-review-submit"))))
+
 (bind-key-in "vc-review-compose-mode" "C-c C-c" "vc-review-compose-finish")
 (bind-key-in "vc-review-compose-mode" "C-c C-k" "vc-review-compose-cancel")
 (bind-key-in "vc-status-mode" "R" "vc-review")
 (bind-key-in "vc-status-mode" "@" "vc-review-number")
 (for-each
  (lambda (binding) (bind-key-in "vc-review-mode" (car binding) (cadr binding)))
- (list (list "n" "vc-review-next-file")
-       (list "p" "vc-review-previous-file")
-       (list "N" "vc-review-next-file")
-       (list "P" "vc-review-previous-file")
+ (list (list "n" "vc-review-next-thread")
+       (list "p" "vc-review-previous-thread")
+       (list "]" "vc-review-next-file")
+       (list "[" "vc-review-previous-file")
+       (list "RET" "vc-review-open")
+       (list "TAB" "vc-review-open")
+       (list "h" "vc-review-hide-resolved")
+       (list "o" "vc-review-browse")
        (list "g" "vc-review-refresh")
        (list "c" "vc-review-comment")
        (list "r" "vc-review-reply")
+       (list "R" "vc-review-resolve")
        (list "x" "vc-review-resolve")
        (list "v" "vc-review-viewed")
        (list "S" "vc-review-suggest")
        (list "a" "vc-review-apply")
        (list "A" "vc-review-apply-all")
-       (list "s" "vc-review-submit")
-       (list "C-c C-c" "vc-review-submit")
+       (list "C-c C-s" "vc-review-submit")
        (list "d" "vc-review-discard")
        (list "q" "quit-window")
+       (list "?" "vc-review-menu")))
+(for-each
+ (lambda (binding) (bind-key-in "vc-review-submit-mode" (car binding) (cadr binding)))
+ (list (list "c" "vc-review-send-comment")
+       (list "a" "vc-review-send-approve")
+       (list "x" "vc-review-send-request-changes")
+       (list "u" "vc-review-send-unapprove")
+       (list "e" "vc-review-summary-edit")
+       (list "RET" "vc-review-submit-open")
+       (list "k" "vc-review-submit-drop")
+       (list "C-g" "vc-review-submit-close")
+       (list "q" "vc-review-submit-close")
        (list "?" "describe-mode")))
 (set-setting-for! (list 'mode 'vc-review-mode) 'line-numbers 'off)
+(set-setting-for! (list 'mode 'vc-review-submit-mode) 'line-numbers 'off)
 
+;; The mode line of a review and its submit screen: what is pending, what is viewed, and
+;; how the threads stand.
+(define (vc-review-of cx)
+  (define name (buffer-name cx))
+  (define review (or (and (hash-try-get vc-reviews name) name) (hash-try-get vc-review-submits name)))
+  (define view (and review (hash-try-get vc-reviews review)))
+  (and view (pair? (hash-ref view "records")) view))
+
+(define (vc-review-pending-segment cx)
+  (define view (vc-review-of cx))
+  (and view (> (vc-review-pending-count view) 0)
+       (string-append (number->string (vc-review-pending-count view)) " pending")))
+(define (vc-review-viewed-segment cx)
+  (define view (vc-review-of cx))
+  (define files (and view (filter (lambda (record) (equal? (car record) "file")) (hash-ref view "records"))))
+  (and files (pair? files)
+       (string-append "viewed "
+                      (number->string (length (filter (lambda (file) (equal? (vc-rf file 6) "viewed")) files)))
+                      "/" (number->string (length files)))))
+(define (vc-review-threads-segment cx)
+  (define view (vc-review-of cx))
+  (define counts (and view (vc-review-thread-counts view)))
+  (and counts
+       (string-append (number->string (car counts)) " open · " (number->string (cadr counts))
+                      " resolved · " (number->string (caddr counts)) " outdated")))
+(define-status-segment! "vc-review-pending" 'right 3 vc-review-pending-segment)
+(define-status-segment! "vc-review-viewed" 'right 3 vc-review-viewed-segment)
+(define-status-segment! "vc-review-threads" 'right 3 vc-review-threads-segment)
+
+;; Faces by what a line says. A thread's lines begin with a bar, a changed line's with its
+;; gutter, so these do not meet.
 (define (vc-review-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-review-mode") pattern face group))
-(vc-review-colour "vcr-label" "^(Review:|Author:|Branch:|Link:|Checks:)" 'muted 1)
-(vc-review-colour "vcr-title" "^Review:\\s+\\S+\\s+(.*)$" 'link 1)
-(vc-review-colour "vcr-section" "^(Commits \\([0-9]+\\)|Description$|Threads on files)" 'link)
-(vc-review-colour "vcr-file" "^[▾▸] .*$" 'link)
-(vc-review-colour "vcr-ok" "^  ✓ .*$" 'success)
-(vc-review-colour "vcr-bad" "^  ✗ .*$" 'error)
-(vc-review-colour "vcr-wait" "^  … .*$" 'muted)
+(vc-review-colour "vcr-ref" "^([#!][0-9]+)" 'info 1)
+(vc-review-colour "vcr-branch" "^\\S+ → \\S+  by .*$" 'muted)
+(vc-review-colour "vcr-passed" "^(✓ [0-9]+)" 'success 1)
+(vc-review-colour "vcr-failed" "^(?:✓ [0-9]+  )?(✗ [^●]*[^● ])" 'error 1)
+(vc-review-colour "vcr-running" "^.*(● [0-9]+ running)$" 'warning 1)
+(vc-review-colour "vcr-details" "^([▾▸] details$|  Description$|  Commits \\([0-9]+\\).*$)" 'muted 1)
+(vc-review-colour "vcr-file" "^[▾▸] .*  (?:✓ viewed|○ not viewed).*$" 'info)
+(vc-review-colour "vcr-viewed" "^[▾▸] .*(✓ viewed)" 'success 1)
+(vc-review-colour "vcr-not-viewed" "^[▾▸] .*(○ not viewed.*)$" 'muted 1)
+(vc-review-colour "vcr-author" "^  ┃ (?:  ↳ )?(\\S \\S+)" 'info 1)
+(vc-review-colour "vcr-meta" "^  ┃ (?:  ↳ )?\\S \\S+  (.*)$" 'muted 1)
+(vc-review-colour "vcr-pending" "^  ┃ (?:  ↳ )?\\S \\S+ .*(pending)$" 'warning 1)
+(vc-review-colour "vcr-resolved" "^  [▾▸] ✓ .*$" 'success)
+(vc-review-colour "vcr-open-fold" "^  [▾▸] Open .*$" 'muted)
+(vc-review-colour "vcr-suggestion" "^  ┃ ⇢ .*$" 'success)
 (vc-review-colour "vcr-hunk" "^@@.*$" 'diff-heading)
 (vc-review-colour "vcr-note" "^Note: .*$" 'warning)
-(vc-review-colour "vcr-unplaced" "^  (\\[outdated\\]|\\[not on a shown line\\]).*$" 'muted)
+(vc-review-colour "vcr-section" "^(Discussion|Threads on files not shown.*|Pending, not on anything shown.*)$" 'info)
+
+(define (vc-submit-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-review-submit-mode") pattern face group))
+(vc-submit-colour "vcs-label" "^(\\S+( request)?:)  " 'muted 1)
+(vc-submit-colour "vcs-pending" "^Pending: +.*$" 'warning)
+(vc-submit-colour "vcs-section" "^▾ .*$" 'info)
+(vc-submit-colour "vcs-viewed" "^  ✓ .*$" 'success)
+(vc-submit-colour "vcs-unviewed" "^  ○ .*$" 'muted)
+(vc-submit-colour "vcs-note" "^Sent to .*$" 'muted)
 
 ;;; Commit (G4)
 
@@ -2447,12 +2871,23 @@
     [(equal? mode "vc-status-mode")
      (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-review-mode")
-     (list (list (list "c" "comment") (list "S" "suggest") (list "r" "reply") (list "x" "resolve") (list "v" "viewed")
-                 (list "a" "apply") (list "A" "apply all") (list "d" "unpend") (list "n" "next") (list "p" "prev") (list "g" "refresh")
-                 (list "q" "close"))
-           (list (list "s" "submit review") (list "?" "all actions")))]
+     (define view (hash-try-get vc-reviews (buffer-name cx)))
+     (list (list (list "c" "comment") (list "S" "suggest") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
+                 (list "n p" "threads") (list "] [" "files") (list "RET" "open thread") (list "g" "refresh")
+                 (list "h" "hide resolved")
+                 (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge"))))
+           (list (list "C-c C-s" "submit…") (list "?" "all actions")))]
+    [(equal? mode "vc-review-submit-mode")
+     (define view (let ([name (hash-try-get vc-review-submits (buffer-name cx))]) (and name (hash-try-get vc-reviews name))))
+     (list (list (list "c" "submit comment") (list "a" "approve")
+                 (if (and view (vc-review-gitlab? view)) (list "u" "unapprove…") (list "x" "request changes"))
+                 (list "e" "write summary") (list "RET" "go to comment") (list "k" "drop comment")
+                 (list "C-g" "keep pending"))
+           (list))]
     [(equal? mode "vc-review-compose-mode")
-     (list (list (list "C-c C-c" "keep it") (list "C-c C-k" "give it up")) (list))]
+     (list (list (list "C-c C-c" "add to your pending review") (list "C-c C-k" "cancel, the text is kept")
+                 (list "C-x o" "back to the diff"))
+           (list))]
     [(equal? mode "vc-commit-mode")
      (list (list (list "C-c C-c" "commit") (list "C-c C-k" "cancel, keep the text")
                  (list "M-p" "earlier message"))
@@ -2468,7 +2903,7 @@
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
   (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode" "vc-review-mode"
-                                  "vc-review-compose-mode")))
+                                  "vc-review-compose-mode" "vc-review-submit-mode")))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))

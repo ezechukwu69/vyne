@@ -723,6 +723,7 @@ command vc-review
 command vc-review-acted
 command vc-review-apply
 command vc-review-apply-all
+command vc-review-browse
 command vc-review-comment
 command vc-review-compose-cancel
 command vc-review-compose-finish
@@ -730,17 +731,30 @@ command vc-review-compose-mode
 command vc-review-discard
 command vc-review-done
 command vc-review-found
+command vc-review-hide-resolved
 command vc-review-menu
 command vc-review-mode
 command vc-review-next-file
+command vc-review-next-thread
 command vc-review-number
 command vc-review-number-go
+command vc-review-open
 command vc-review-previous-file
+command vc-review-previous-thread
 command vc-review-refresh
 command vc-review-reply
 command vc-review-resolve
+command vc-review-send-approve
+command vc-review-send-comment
+command vc-review-send-request-changes
+command vc-review-send-unapprove
 command vc-review-submit
+command vc-review-submit-close
+command vc-review-submit-drop
+command vc-review-submit-mode
+command vc-review-submit-open
 command vc-review-suggest
+command vc-review-summary-edit
 command vc-review-viewed
 command vc-stage
 command vc-stage-all
@@ -1015,6 +1029,7 @@ function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
 function (folds cx)
 function (font-lock! name where pattern face . group)
+function (forge-ago created)
 function (forge-anchor first-old first-new last-old last-new)
 function (forge-of root hosts)
 function (forge-pending root owner repo number op fields)
@@ -1415,6 +1430,7 @@ mode vc-commit-mode major
 mode vc-diff-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
+mode vc-review-submit-mode major
 mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major

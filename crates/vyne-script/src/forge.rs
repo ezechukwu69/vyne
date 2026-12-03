@@ -1198,7 +1198,66 @@ fn root_of(root: &str) -> Result<&Path, String> {
     }
 }
 
+/// Seconds since 1970 of an RFC 3339 time, or `None` if it is not one.
+fn unix_of(time: &str) -> Option<i64> {
+    let number = |from: usize, to: usize| -> Option<i64> { time.get(from..to)?.parse().ok() };
+    let bytes = time.as_bytes();
+    if bytes.len() < 19 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[13] != b':' {
+        return None;
+    }
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    let rest = time
+        .get(19..)?
+        .trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let offset = match rest.chars().next() {
+        Some(sign @ ('+' | '-')) => {
+            let zone = |from: usize, to: usize| -> Option<i64> { rest.get(from..to)?.parse().ok() };
+            let seconds = zone(1, 3)? * 3600 + zone(4, 6)? * 60;
+            if sign == '-' { -seconds } else { seconds }
+        }
+        _ => 0,
+    };
+    // Days from the civil date, by Howard Hinnant's algorithm.
+    let (year, month) = if month <= 2 {
+        (year - 1, month + 9)
+    } else {
+        (year, month - 3)
+    };
+    let era = year.div_euclid(400);
+    let in_era = year - era * 400;
+    let in_year = (153 * month + 2) / 5 + day - 1;
+    let days = era * 146_097 + in_era * 365 + in_era / 4 - in_era / 100 + in_year - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+}
+
+/// How long before `now` (seconds since 1970) a time was, in a few words; its date when it
+/// is a month or more ago, or when it is not a time.
+fn ago(created: &str, now: i64) -> String {
+    let date = || created.chars().take(10).collect::<String>();
+    let Some(then) = unix_of(created) else {
+        return date();
+    };
+    let seconds = now - then;
+    let (count, unit) = match seconds {
+        ..=59 => return "just now".to_owned(),
+        60..=3599 => (seconds / 60, "minute"),
+        3600..=86_399 => (seconds / 3600, "hour"),
+        86_400..=172_799 => return "yesterday".to_owned(),
+        172_800..=2_591_999 => (seconds / 86_400, "day"),
+        _ => return date(),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
 pub(crate) fn register(engine: &mut Engine) {
+    // How long ago a time the forge gave was ("2 hours ago"), for the review's threads.
+    engine.register_fn("forge-ago", |created: String| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(0));
+        ago(&created, now)
+    });
     engine.register_fn("forge-of", |root: String, hosts: String| {
         let found = locate(root_of(&root)?, &hosts)?;
         let Located {
@@ -1483,6 +1542,21 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_said_as_how_long_ago() {
+        // 2026-12-03T12:00:00Z.
+        let now = unix_of("2026-12-03T12:00:00Z").unwrap();
+        assert_eq!(now, 1_796_299_200);
+        assert_eq!(ago("2026-12-03T11:59:30Z", now), "just now");
+        assert_eq!(ago("2026-12-03T11:59:00Z", now), "1 minute ago");
+        assert_eq!(ago("2026-12-03T10:00:00.123Z", now), "2 hours ago");
+        assert_eq!(ago("2026-12-03T14:00:00+02:00", now), "just now");
+        assert_eq!(ago("2026-12-02T10:00:00Z", now), "yesterday");
+        assert_eq!(ago("2026-11-28T10:00:00Z", now), "5 days ago");
+        assert_eq!(ago("2026-10-01T10:00:00Z", now), "2026-10-01");
+        assert_eq!(ago("soon", now), "soon");
+    }
 
     fn repo(url: &str) -> Option<(String, String, String)> {
         parse_remote(url).map(|r| (r.host, r.owner, r.name))

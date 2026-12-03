@@ -100,11 +100,30 @@ unchanged. The [keys](keys.md#version-control) lists the commands.
 GitLab (a merge request there), or Forgejo and Gitea (Codeberg and others), at github.com,
 gitlab.com or codeberg.org, or at a host named in the `forge-hosts` setting, as
 `host=github`, `host=gitlab`, `host=forgejo` or `host=gitea` pairs separated by commas; `@` asks
-for a number instead. The buffer, `*review: owner/repo*`,
-shows the title, author, state, the branches, the checks and the commits (and how many
-came after your last review), then each file with its changes, and the review threads
-above the lines they are on. A resolved thread is one line; an outdated one is listed
-under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
+for a number instead. The buffer, `*review: owner/repo*`, begins with three lines: the number,
+title, state and forge (`#214  M9 G1: the vc package's status buffer  open  GitHub github.com/owner/vyne`;
+`!87` on GitLab), the branches, the author and the size of the change, and the checks in one
+line (`✓ 7  ✗ 1 clippy  ● 1 running`). Under them `▸ details` holds the description, the
+commits (and how many came after your last review) and each check; `RET` opens it. Then comes
+each file, `▾ path  ✓ viewed` or `▾ path  ○ not viewed · 2 threads`, with its changes, and the
+review threads as lines of the buffer right under the line they are on (the last of a range):
+the author and when (`A ada  on lines 41–42 · 2 hours ago`), the text, and the replies under
+it. Your pending comments and replies are in the same place, marked `pending`. A resolved thread
+is one line, `▸ ✓ Resolved · ada on line 43 · 2 comments  RET opens`; an outdated one is listed
+under its file's heading as `on line 12 of an earlier push · outdated`. The mode line says how
+many comments are pending, how many files you have viewed, and how many threads are open,
+resolved and outdated.
+
+| Key | What it does |
+|---|---|
+| `n`, `p` | The next and previous thread |
+| `]`, `[` | The next and previous file |
+| `RET`, `TAB` | Open or shut the thread, the file's changes or the details at point |
+| `h` | Hide the resolved threads, or show them again |
+| `o` | Open the pull request on its page (in Vyne's browser or the system's, asked) |
+| `g` | Read it again |
+| `?` | Everything a review does, as a menu |
+| `q` | Leave |
 
 Vyne signs in with the token of the `gh` tool (GitHub) or the `glab` tool (GitLab,
 `glab auth login --hostname HOST`) if it is signed in, else one kept in the system keychain
@@ -118,16 +137,35 @@ Nothing is sent to the forge unless you press the key for it.
 
 | Key | What it does | Sent |
 |---|---|---|
-| `c` | Comment on the line at point (or the lines of the region): a buffer opens, `C-c C-c` adds the comment to your pending review, `C-c C-k` gives it up (asking first if it holds text) | nothing |
-| `r` | Reply to the thread at point, the same way | nothing |
+| `c` | Comment on the line at point (or the lines of the region): a buffer opens, headed `New comment · file lines A–B · goes into your pending review on #N`; `C-c C-c` adds the comment to your pending review, `C-c C-k` cancels and keeps the text, which is there again when you comment at the same place | nothing |
+| `r` | Reply to the thread at point (any line of it), the same way | nothing |
 | `d` | Remove the pending comment or reply at point, after asking | nothing |
-| `x` | Resolve the thread at point, or reopen it, after asking | at once |
+| `R`, `x` | Resolve the thread at point (any line of it), or reopen it, after asking | at once |
 | `v` | Mark the file at point viewed, or not viewed | at once |
-| `s`, `C-c C-c` | Submit: choose comment, approve or request changes, write the summary (it may be empty), `C-c C-c` | the replies, then the review |
+| `C-c C-s` | Open the submit screen | nothing |
+
+`c` and `S` need a line of changes: on a thread's own lines they say so, and `r` replies there.
+
+**The submit screen**, `*vc-review: #214*` (`!87` on GitLab), says what is going: the forge,
+the pull request, the branch with its head and checks, how many comments and replies are
+pending ("not yet seen by others"), how many files you have viewed, and the threads. Under
+it are the pending comments (`RET` goes to one in the review, `k` drops it after asking), the
+files, and the summary message, which `e` (or `RET` on it) writes in a buffer.
+
+| Key | What it does | Sent |
+|---|---|---|
+| `c` | Submit as a comment | the replies, then the review |
+| `a` | Approve | the same, as an approval |
+| `x` | Request changes (on GitLab `u` unapproves and needs a summary: GitLab has no such state) | the same |
+| `e` | Write the summary | nothing |
+| `C-g`, `q` | Close, keeping everything pending | nothing |
+
+Nothing is sent until you choose `c`, `a` or `x`; if sending fails, the pending review is
+kept.
 
 A comment is on a line of the new text (an added or an unchanged line) or of the old (a
-removed one); on a heading there is none. Your pending comments are drawn above their
-lines, marked "pending", and the submit menu says how many will go. They are
+removed one); on a heading there is none. Your pending comments are drawn under their
+lines, marked "pending", and the submit screen says how many will go. They are
 kept in a file in the repository's Git directory, `vyne/review-OWNER-REPO-N.json`, only
 you can read it, and it holds no token: a restart finds them again. Submitting sends each
 reply at once and then your comments as one review of the commit you began on, so GitHub

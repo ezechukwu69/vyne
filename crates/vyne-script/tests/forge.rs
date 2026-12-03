@@ -645,6 +645,24 @@ fn review(s: &mut Server, name: &str) -> String {
     buffer_text(s, name).unwrap()
 }
 
+/// Opens the details of the review with RET, and returns its text then.
+fn with_details(s: &mut Server, name: &str) -> String {
+    goto(s, "▸ details");
+    s.run("RET");
+    buffer_text(s, name).unwrap()
+}
+
+/// Puts the cursor at one line of the review and the region's mark at another, as C-SPC and
+/// C-n do, whatever is between them.
+fn region(s: &mut Server, from: &str, to: &str) {
+    goto(s, from);
+    let text = s.text();
+    let at = |wanted: &str| text.lines().position(|l| l == wanted).unwrap();
+    let down = at(to) - at(from);
+    s.run("C-SPC");
+    s.run(&vec!["C-n"; down].join(" "));
+}
+
 /// What is said until it says something with the needle.
 fn heard_until(s: &mut Server, needle: &str) -> String {
     let mut heard = s.heard();
@@ -668,92 +686,64 @@ fn review_shows_the_header_the_files_and_the_threads_on_their_lines() {
     let lines: Vec<&str> = text.lines().collect();
 
     // The header: an escape in the title is gone, and so is every control character.
-    assert_eq!(lines[0], "Review:   acme/widgets#7  Fix the bug", "{text}");
-    assert_eq!(lines[1], "Author:   alice   open", "{text}");
-    assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
-    assert!(
-        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
+    assert_eq!(
+        lines[0], "#7  Fix the bug  open  GitHub github.com/acme/widgets",
         "{text}"
     );
-    assert!(
-        text.contains("  ✓ build\n")
-            && text.contains("  ✗ lint  (failure)\n")
-            && text.contains("  … deploy  (in_progress)\n"),
+    assert_eq!(
+        lines[1], "feature → main  by alice  103 files · +103 −1",
         "{text}"
     );
-    // The user's last review was of the first commit: two commits since.
-    assert!(
-        text.contains("Commits (3)  2 since your last review"),
-        "{text}"
-    );
-    assert!(
-        text.contains("  c1aaaaa first commit  · alice") && text.contains("  c2bbbbb second  · B"),
-        "{text}"
-    );
-    assert!(
-        text.contains("Description\n  Line one\n  line two"),
-        "{text}"
-    );
+    assert_eq!(lines[2], "✓ 1  ✗ 1 lint  ● 1 running", "{text}");
+    assert_eq!(lines[3], "▸ details", "{text}");
+    assert!(!text.contains("Line one"), "{text}");
     assert!(
         !text.chars().any(|c| c.is_control() && c != '\n'),
         "{text:?}"
     );
 
     // Files, over both pages of the list, and a patch drawn as hunks are.
-    assert!(
-        text.contains("▾ modified  src/lib.rs  +3 −1  viewed\n"),
-        "{text}"
-    );
-    assert!(text.contains("▾ added     img.png  +0 −0\n"), "{text}");
-    assert!(
-        text.contains("▾ renamed   old.rs -> new.rs  +0 −0"),
-        "{text}"
-    );
+    assert!(text.contains("▾ src/lib.rs  ✓ viewed · 3 threads\n"), "{text}");
+    assert!(text.contains("▾ img.png  ○ not viewed\n"), "{text}");
+    assert!(text.contains("▾ old.rs → new.rs  ○ not viewed\n"), "{text}");
     assert!(
         text.contains("(no text changes to show: a binary file, or one too large)"),
         "{text}"
     );
-    assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
-    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
-    // The outdated thread is listed under its file.
-    assert!(text.contains("  [outdated] erin: old remark\n"), "{text}");
+    assert!(text.contains("▾ f102.txt  ○ not viewed\n"), "{text}");
+    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"), "{text}");
+    // The outdated thread is listed under its file heading, in the thread format.
+    let heading = lines.iter().position(|l| l.starts_with("▾ src/lib.rs")).unwrap();
+    assert!(
+        lines[heading + 1].starts_with("  ┃ E erin  on an earlier push · outdated"),
+        "{text}"
+    );
+    assert_eq!(lines[heading + 2], "  ┃   old remark", "{text}");
 
-    // Threads sit above the lines they are on: the open one on the new line 2, the
-    // resolved one, folded, on the old line 2.
+    // Threads are lines of the buffer, under the line they are on: the open one under the
+    // new line 2, the resolved one, folded to a line, under the old line 2.
+    let at = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
+    let old_two = at("  − fn b() {}");
+    assert_eq!(
+        lines[old_two + 1],
+        "  ▸ ✓ Resolved · dave on line 2 · 1 comment  RET opens",
+        "{text}"
+    );
+    let new_two = at("  + fn b() { 1 }");
+    assert!(lines[new_two + 1].starts_with("  ┃ B bob  on line 2 · "), "{text}");
+    assert_eq!(lines[new_two + 2], "  ┃   Please note this");
+    assert_eq!(lines[new_two + 3], "  ┃   second line");
+    assert!(lines[new_two + 4].starts_with("  ┃   ↳ C carol  "), "{text}");
+    assert_eq!(lines[new_two + 5], "  ┃       ok");
+    assert_eq!(lines[new_two + 6], "  + fn c() {}");
+    // No decorations are left: everything is in the text.
     let buffer = s
         .editor
         .buffers()
         .find(|(_, open)| open.name() == "*review: acme/widgets*")
         .unwrap()
         .0;
-    let decorations = s.editor.decorations(buffer).to_vec();
-    let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
-    let new_two = line_of("  + fn b() { 1 }");
-    let old_two = line_of("  − fn b() {}");
-    let on = |line: usize| -> Vec<String> {
-        decorations
-            .iter()
-            .filter(|d| d.line == line)
-            .map(|d| d.text.clone())
-            .collect()
-    };
-    assert_eq!(
-        on(new_two),
-        [
-            "  ┃ bob · 2026-12-01",
-            "  ┃ Please note this",
-            "  ┃ second line",
-            "  ┃ carol · 2026-12-02",
-            "  ┃ ok"
-        ]
-    );
-    assert_eq!(on(old_two), ["  ✓ resolved · dave: done"]);
-    assert_eq!(decorations.len(), 6);
-    assert!(
-        decorations
-            .iter()
-            .all(|d| !d.text.chars().any(char::is_control))
-    );
+    assert!(s.editor.decorations(buffer).is_empty());
 
     // Only reads were asked, with the token and one Accept header.
     let asked = asked.lock().unwrap();
@@ -790,31 +780,26 @@ fn n_and_p_go_between_files_and_g_reads_again() {
     s.run("R");
     review(&mut s, "*review: acme/widgets*");
     s.command("probe-line", "C-c l", "(message! cx (buffer-substring cx (line-start cx (line-at cx (cadr (car (selections cx))))) (line-end cx (line-at cx (cadr (car (selections cx)))))))");
-    s.run("n");
+    s.run("]");
     s.run("C-c l");
     let heard = s.heard();
     assert!(
-        heard.last().unwrap().starts_with("▾ modified  src/lib.rs"),
+        heard.last().unwrap().starts_with("▾ src/lib.rs"),
         "{heard:?}"
     );
-    s.run("n");
+    s.run("]");
     s.run("C-c l");
-    assert!(s.heard().last().unwrap().starts_with("▾ added     img.png"));
-    s.run("p p");
+    assert!(s.heard().last().unwrap().starts_with("▾ img.png"));
+    s.run("[ [");
     s.run("C-c l");
     // Going back from the first file goes round to the last.
-    assert!(
-        s.heard()
-            .last()
-            .unwrap()
-            .starts_with("▾ added     f102.txt")
-    );
+    assert!(s.heard().last().unwrap().starts_with("▾ f102.txt"));
     let before = asked.lock().unwrap().len();
     s.run("g");
     s.heard();
     until(&mut s, |_| asked.lock().unwrap().len() > before + 5);
     let text = review(&mut s, "*review: acme/widgets*");
-    assert!(text.starts_with("Review:   acme/widgets#7"), "{text}");
+    assert!(text.starts_with("#7  Fix the bug"), "{text}");
 }
 
 #[test]
@@ -827,11 +812,11 @@ fn at_asks_for_a_number_and_names_the_buffer_by_it() {
     s.run("7 RET");
     let text = review(&mut s, "*review: acme/widgets#7*");
     assert!(
-        text.starts_with("Review:   acme/widgets#7  Fix the bug"),
+        text.starts_with("#7  Fix the bug"),
         "{text}"
     );
     // The review is in front, so that its keys work at once.
-    assert!(s.text().starts_with("Review:"), "{}", s.text());
+    assert!(s.text().starts_with("#7"), "{}", s.text());
 }
 
 #[test]
@@ -1014,37 +999,17 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
             .any(|said| said.contains("nothing is sent until you submit it"))
     );
     goto(&mut s, "  + fn b() { 1 }");
-    s.run("C-SPC C-n C-n c");
+    s.run("C-SPC C-n C-n C-n C-n C-n C-n C-n C-n C-n c");
     write(&mut s, "These two belong together");
     goto(&mut s, "  + fn b() { 1 }");
     s.run("r");
     write(&mut s, "Agreed");
 
-    // They are drawn above their lines, marked as pending, with the thread's own rows.
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == "*review: acme/widgets*")
-        .unwrap()
-        .0;
-    let texts: Vec<String> = s
-        .editor
-        .decorations(buffer)
-        .iter()
-        .map(|d| d.text.clone())
-        .collect();
-    for wanted in [
-        "  ┃ you · pending",
-        "  ┃ Use a constant",
-        "  ┃ you · pending · lines 2-3",
-        "  ↳ you · pending reply",
-        "  ┃ Agreed",
-    ] {
-        assert!(
-            texts.iter().any(|text| text == wanted),
-            "{wanted}: {texts:?}"
-        );
-    }
+    // They are lines of the review under their lines, marked as pending: the reply in the
+    // thread, the comment after it, the comment on two lines under the second.
+    let text = buffer_text(&s, "*review: acme/widgets*").unwrap();
+    let wanted = "  ┃   ↳ Y you  pending\n  ┃       Agreed\n  ┃ Y you  on line 2 · pending\n  ┃   Use a constant\n  + fn c() {}\n  ┃ Y you  on lines 2–3 · pending\n  ┃   These two belong together\n";
+    assert!(text.contains(wanted), "{wanted}: {text}");
     // Nothing has gone to the forge, and the file in the git directory holds them.
     assert!(writes(&bodies).is_empty(), "{:?}", writes(&bodies));
     let file = pending_file(&r);
@@ -1084,29 +1049,36 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
     // A new Vyne reads the file back and shows them again; it still sends nothing.
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == "*review: acme/widgets*")
-        .unwrap()
-        .0;
-    let texts: Vec<String> = s
-        .editor
-        .decorations(buffer)
-        .iter()
-        .map(|d| d.text.clone())
-        .collect();
+    let text = buffer_text(&s, "*review: acme/widgets*").unwrap();
     assert!(
-        texts.iter().any(|text| text == "  ┃ Use a constant")
-            && texts.iter().any(|text| text == "  ┃ Agreed"),
-        "{texts:?}"
+        text.contains("  ┃   Use a constant\n") && text.contains("  ┃       Agreed\n"),
+        "{text}"
     );
     assert!(writes(&bodies).is_empty());
 
-    // Submitting as an approval sends the reply, then one review of the stored commit.
-    s.run("s");
+    // The submit screen says what is going and sends nothing; the summary is written there.
+    s.run("C-c C-s");
+    let screen = buffer_text(&s, "*vc-review: #7*").unwrap();
+    assert!(
+        screen.contains("Pending:       2 comments and 1 reply in your pending review, not yet seen by others\n")
+            && screen.contains("▾ Pending comments (3)\n")
+            && screen.contains("  lib.rs:2  Use a constant\n")
+            && screen.contains("  lib.rs:2–3  These two belong together\n")
+            && screen.contains("  reply  Agreed\n")
+            && screen.contains("Sent to GitHub only when you choose c, a or x. A draft is kept if sending fails."),
+        "{screen}"
+    );
+    assert!(writes(&bodies).is_empty());
+    s.run("e");
+    open_asked(&mut s);
+    s.enter(A, "Ship it");
+    s.run("C-c C-c");
+    assert!(
+        buffer_text(&s, "*vc-review: #7*").unwrap().contains("▾ Summary message (e writes it)\n  Ship it\n")
+    );
+    assert!(writes(&bodies).is_empty());
+    // Approving sends the reply, then one review of the stored commit.
     s.run("a");
-    write(&mut s, "Ship it");
     let said = heard_until(&mut s, "Submitted");
     assert!(said.contains("Submitted: 2 comments, 1 reply"), "{said}");
     let sent = writes(&bodies);
@@ -1137,17 +1109,8 @@ fn comments_and_replies_wait_in_a_file_until_the_review_is_submitted() {
         text.contains("Note: Submitted: 2 comments, 1 reply"),
         "{text}"
     );
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == "*review: acme/widgets*")
-        .unwrap()
-        .0;
     until(&mut s, |s| {
-        s.editor
-            .decorations(buffer)
-            .iter()
-            .all(|d| !d.text.contains("pending"))
+        buffer_text(s, "*review: acme/widgets*").is_some_and(|text| !text.contains("pending"))
     });
     // The token went only in the Authorization header.
     assert!(
@@ -1174,9 +1137,8 @@ fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
         .unwrap()
         .replace("\"head\":\"c3\"", "\"head\":\"deadbeefcafe\"");
     std::fs::write(&file, &moved).unwrap();
-    s.run("s");
+    s.run("C-c C-s");
     s.run("c");
-    write(&mut s, "");
     let said = heard_until(&mut s, "Not done");
     assert!(
         said.contains("The review was not sent: GitHub answered 422: Unprocessable Entity; Pull request review thread line must be part of the diff; second reason"),
@@ -1189,7 +1151,7 @@ fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
         serde_json::from_str::<Value>(&sent[0].2).unwrap()["commit_id"],
         "deadbeefcafe"
     );
-    // The file is as it was but for the summary, which was written as part of submitting.
+    // The file is as it was.
     let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let before: Value = serde_json::from_str(&moved).unwrap();
     assert_eq!(
@@ -1202,18 +1164,9 @@ fn a_refused_review_keeps_the_pending_file_and_says_what_the_forge_said() {
         text.contains("Note: Not done: The review was not sent: GitHub answered 422"),
         "{text}"
     );
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == "*review: acme/widgets*")
-        .unwrap()
-        .0;
-    assert!(
-        s.editor
-            .decorations(buffer)
-            .iter()
-            .any(|d| d.text == "  ┃ Odd")
-    );
+    until(&mut s, |s| {
+        buffer_text(s, "*review: acme/widgets*").is_some_and(|text| text.contains("  ┃   Odd\n"))
+    });
 }
 
 #[test]
@@ -1257,7 +1210,7 @@ fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
 
     // A file is marked viewed, or not; the pull request's own id is the variable.
     review(&mut s, "*review: acme/widgets*");
-    goto(&mut s, "▾ added     img.png  +0 −0");
+    goto(&mut s, "▾ img.png  ○ not viewed");
     s.run("v");
     heard_until(&mut s, "img.png is marked viewed");
     let body: Value = serde_json::from_str(&writes(&bodies)[2].2).unwrap();
@@ -1267,7 +1220,7 @@ fn resolving_and_viewed_ask_first_and_send_graphql_with_variables() {
         json!({"pr": "PR_node", "path": "img.png"})
     );
     review(&mut s, "*review: acme/widgets*");
-    goto(&mut s, "▾ modified  src/lib.rs  +3 −1  viewed");
+    goto(&mut s, "▾ src/lib.rs  ✓ viewed · 3 threads");
     s.run("v");
     heard_until(&mut s, "no longer marked viewed");
     let body: Value = serde_json::from_str(&writes(&bodies)[3].2).unwrap();
@@ -1304,58 +1257,67 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
             .iter()
             .any(|said| said.contains("not on a heading"))
     );
-    goto(&mut s, "Commits (3)  2 since your last review");
+    goto(&mut s, "▸ details");
     s.run("c");
     assert!(
         s.heard()
             .iter()
             .any(|said| said.contains("goes on a line of one file's changes"))
     );
-    // Giving up an empty composer asks nothing; one with text asks, and no keeps it.
+    // A thread's own lines are no place for a comment either: r replies there.
+    goto(&mut s, "  ┃   Please note this");
+    s.run("c");
+    assert!(
+        s.heard()
+            .iter()
+            .any(|said| said.contains("not on a thread: r replies to one"))
+    );
+    // Cancelling asks nothing and adds nothing; what was written comes back at the same place.
     goto(&mut s, "  − fn b() {}");
     s.run("c");
     open_asked(&mut s);
     s.run("C-c C-k");
-    assert!(s.text().starts_with("Review:"), "{}", s.text());
+    assert!(s.text().starts_with("#7"), "{}", s.text());
     s.run("c");
     open_asked(&mut s);
     s.enter(A, "half");
     s.run("C-c C-k");
-    s.run("n o RET");
-    assert!(s.text().starts_with("half"), "{}", s.text());
-    s.run("C-c C-k");
-    s.run("y e s RET");
-    assert!(s.text().starts_with("Review:"), "{}", s.text());
+    assert!(s.text().starts_with("#7"), "{}", s.text());
     assert!(!pending_file(&r).exists());
-    // An empty comment is not kept; a comment on a removed line is on the old text.
-    goto(&mut s, "  − fn b() {}");
     s.run("c");
     open_asked(&mut s);
+    assert!(s.text().starts_with("half"), "{}", s.text());
+    s.run("C-c C-c");
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(
+        (
+            kept["comments"][0]["line"].clone(),
+            kept["comments"][0]["side"].clone(),
+            kept["comments"][0]["body"].clone()
+        ),
+        (json!(2), json!("LEFT"), json!("half"))
+    );
+    assert!(kept["comments"][0]["start_line"].is_null());
+    // An empty comment is not kept, and a comment cancelled elsewhere does not come back here.
+    goto(&mut s, "    fn a() {}");
+    s.run("c");
+    open_asked(&mut s);
+    assert!(!s.text().starts_with("half"), "{}", s.text());
     s.run("C-c C-c");
     assert!(
         s.heard()
             .iter()
             .any(|said| said.contains("The text is empty"))
     );
-    s.enter(A, "Why remove?");
-    s.run("C-c C-c");
-    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
-    assert_eq!(
-        (
-            kept["comments"][0]["line"].clone(),
-            kept["comments"][0]["side"].clone()
-        ),
-        (json!(2), json!("LEFT"))
-    );
-    assert!(kept["comments"][0]["start_line"].is_null());
-    // d removes it, after asking.
-    goto(&mut s, "  − fn b() {}");
+    s.run("C-c C-k");
+    // d removes a pending comment, after asking, from any line of it.
+    goto(&mut s, "  ┃   half");
     s.run("d");
     s.run("n o RET");
     assert_eq!(
         std::fs::read_to_string(pending_file(&r))
             .unwrap()
-            .matches("Why remove?")
+            .matches("half")
             .count(),
         1
     );
@@ -1365,9 +1327,8 @@ fn a_comment_needs_a_line_a_pending_one_can_be_removed_and_a_text_is_not_lost_un
     assert_eq!(kept["comments"], json!([]));
     assert!(writes(&bodies).is_empty());
     // Nothing to submit says so, and sends nothing.
-    s.run("s");
+    s.run("C-c C-s");
     s.run("c");
-    write(&mut s, "");
     let said = heard_until(&mut s, "nothing to submit");
     assert!(said.contains("There is nothing to submit"), "{said}");
     assert!(writes(&bodies).is_empty());
@@ -1400,20 +1361,6 @@ fn lab_writes(bodies: &Mutex<Vec<Sent>>) -> Vec<Sent> {
         .collect()
 }
 
-fn lab_decorations(s: &Server) -> Vec<(usize, String)> {
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == LAB_NAME)
-        .unwrap()
-        .0;
-    s.editor
-        .decorations(buffer)
-        .iter()
-        .map(|d| (d.line, d.text.clone()))
-        .collect()
-}
-
 fn json_of(sent: &Sent) -> Value {
     serde_json::from_str(&sent.2).unwrap()
 }
@@ -1427,88 +1374,79 @@ fn a_gitlab_merge_request_is_read_into_the_same_screen() {
     let lines: Vec<&str> = text.lines().collect();
 
     assert_eq!(
-        lines[0], "Review:   acme/team/widgets#7  Fix the bug",
+        lines[0], "!7  Fix the bug  open  GitLab gitlab.com/acme/team/widgets",
         "{text}"
     );
-    assert_eq!(lines[1], "Author:   alice   open", "{text}");
-    assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
+    assert_eq!(
+        lines[1], "feature → main  by alice  103 files · +104 −2",
+        "{text}"
+    );
     // Checks are the jobs of the pipeline: failed is a failure, running is pending.
+    assert_eq!(lines[2], "✓ 1  ✗ 1 lint  ● 1 running", "{text}");
+    assert_eq!(lines[3], "▸ details", "{text}");
+    let details = with_details(&mut s, LAB_NAME);
     assert!(
-        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
-        "{text}"
-    );
-    assert!(
-        text.contains("  ✓ build\n")
-            && text.contains("  ✗ lint  (failure)\n")
-            && text.contains("  … deploy  (running)\n"),
-        "{text}"
+        details.contains("    ✓ build\n")
+            && details.contains("    ✗ lint  (failure)\n")
+            && details.contains("    … deploy  (running)\n"),
+        "{details}"
     );
     // Commits are oldest first, though GitLab lists the newest first; the version that was
     // current at your last note ends at the second commit, so one is since.
     assert!(
-        text.contains("Commits (3)  1 since your last review"),
-        "{text}"
+        details.contains("  Commits (3) · 1 since your last review"),
+        "{details}"
     );
-    let first = text
-        .find("  c1aaaaa first commit  · A")
-        .unwrap_or_else(|| panic!("{text}"));
-    assert!(first < text.find("  c3ccccc third  · A").unwrap(), "{text}");
+    let first = details
+        .find("    c1aaaaa first commit  · A")
+        .unwrap_or_else(|| panic!("{details}"));
+    assert!(first < details.find("    c3ccccc third  · A").unwrap(), "{details}");
     assert!(
-        text.contains("Description\n  Line one\n  line two"),
-        "{text}"
+        details.contains("  Description\n    Line one\n    line two"),
+        "{details}"
     );
+    let text = details;
+    let lines: Vec<&str> = text.lines().collect();
     assert!(
         !text.chars().any(|c| c.is_control() && c != '\n'),
         "{text:?}"
     );
 
-    // Files over both pages of /diffs; counts from the diff; the patch drawn as hunks are.
-    assert!(text.contains("▾ modified  src/lib.rs  +3 −1\n"), "{text}");
+    // Files over both pages of /diffs; the patch drawn as hunks are.
+    assert!(text.contains("▾ src/lib.rs  ○ not viewed · 4 threads\n"), "{text}");
     assert!(
-        text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"),
+        text.contains("▾ img.png  ○ not viewed\n") && text.contains("(no text changes to show"),
         "{text}"
     );
-    assert!(
-        text.contains("▾ renamed   old.rs -> new.rs  +1 −1"),
-        "{text}"
-    );
-    assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
-    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
+    assert!(text.contains("▾ old.rs → new.rs  ○ not viewed"), "{text}");
+    assert!(text.contains("▾ f102.txt  ○ not viewed"), "{text}");
+    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"), "{text}");
     // An outdated thread is listed under its file; a general discussion under the header,
     // and a system note is not shown.
-    assert!(text.contains("  [outdated] erin: old remark\n"), "{text}");
     assert!(
-        text.contains("Discussion\n  ┃ dave · 2026-12-02\n  ┃ General remark\n  ┃ second\n  ┃ me · 2026-11-20\n  ┃ earlier\n"),
+        text.contains("  ┃ E erin  on line 1 of an earlier push · outdated"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Discussion\n  ┃ D dave  ") && text.contains("  ┃   General remark\n  ┃   second\n  ┃ M me  ")
+            && text.contains("  ┃   earlier\n"),
         "{text}"
     );
     assert!(!text.contains("added 1 commit"), "{text}");
 
-    // A line thread, a thread on a range (at its last line) and a resolved one on the old text.
+    // A line thread, a thread on a range (under its last line) and a resolved one on the old text.
     let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
-    let decorations = lab_decorations(&s);
-    let on = |line: usize| -> Vec<String> {
-        decorations
-            .iter()
-            .filter(|(at, _)| *at == line)
-            .map(|(_, text)| text.clone())
-            .collect()
-    };
+    let one = line_of("  + fn b() { 1 }");
+    assert!(lines[one + 1].starts_with("  ┃ B bob  on line 2 · "), "{text}");
+    assert_eq!(lines[one + 2], "  ┃   Please note this");
+    assert_eq!(lines[one + 5], "  ┃       ok");
+    let two = line_of("  + fn c() {}");
+    assert!(lines[two + 1].starts_with("  ┃ B bob  on lines 2–3 · "), "{text}");
+    assert_eq!(lines[two + 2], "  ┃   Why this range");
     assert_eq!(
-        on(line_of("  + fn b() { 1 }")),
-        [
-            "  ┃ bob · 2026-12-01",
-            "  ┃ Please note this",
-            "  ┃ second line",
-            "  ┃ carol · 2026-12-02",
-            "  ┃ ok"
-        ]
+        lines[line_of("  − fn b() {}") + 1],
+        "  ▸ ✓ Resolved · dave on line 2 · 1 comment  RET opens"
     );
-    assert_eq!(
-        on(line_of("  + fn c() {}")),
-        ["  ┃ bob · 2026-12-01", "  ┃ Why this range"]
-    );
-    assert_eq!(on(line_of("  − fn b() {}")), ["  ✓ resolved · dave: done"]);
-    assert_eq!(decorations.len(), 8, "{decorations:?}");
 
     // Only reads, with the token as a bearer, in a project named by its encoded path.
     let asked = asked.lock().unwrap();
@@ -1544,14 +1482,14 @@ fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
     goto(&mut s, "  + fn b() { 1 }");
     s.run("c");
     write(&mut s, "Use a constant");
-    goto(&mut s, "  + fn b() { 1 }");
-    s.run("C-SPC C-n C-n c");
+    region(&mut s, "  + fn b() { 1 }", "  + // red");
+    s.run("c");
     write(&mut s, "These two belong together");
     goto(&mut s, "  + fn b() { 1 }");
     s.run("r");
     write(&mut s, "Agreed");
-    // A general discussion is replied to too.
-    goto(&mut s, "  ┃ General remark");
+    // A general discussion is replied to too, from any line of it.
+    goto(&mut s, "  ┃   General remark");
     s.run("r");
     write(&mut s, "Noted");
     assert!(lab_writes(&bodies).is_empty());
@@ -1567,13 +1505,22 @@ fn a_gitlab_review_waits_in_a_file_then_goes_discussion_by_discussion() {
     let mut s = server_for(&r, &url);
     lab_reviewing(&mut s);
     assert!(
-        lab_decorations(&s)
-            .iter()
-            .any(|(_, text)| text == "  ┃ Use a constant")
+        buffer_text(&s, LAB_NAME)
+            .unwrap()
+            .contains("  ┃   Use a constant\n")
     );
-    s.run("s");
-    s.run("a");
+    // GitLab's screen says merge request, a draft review, and that there is no request changes.
+    s.run("C-c C-s");
+    let screen = buffer_text(&s, "*vc-review: !7*").unwrap();
+    assert!(
+        screen.contains("Merge request: !7  Fix the bug\n")
+            && screen.contains("in your draft review, not yet seen by others")
+            && screen.contains("only when you choose c, a or u. GitLab has no \"request changes\""),
+        "{screen}"
+    );
+    s.run("e");
     write(&mut s, "Ship it");
+    s.run("a");
     let said = heard_until(&mut s, "Submitted");
     assert!(said.contains("Submitted: 2 comments, 2 replies"), "{said}");
     let sent = lab_writes(&bodies);
@@ -1647,19 +1594,20 @@ fn on_gitlab_request_changes_is_a_note_and_an_unapproval_and_needs_a_summary() {
     goto(&mut s, "  + fn c() {}");
     s.run("c");
     write(&mut s, "Odd");
-    // Without a summary it is refused where it is written, and nothing is sent.
-    s.run("s");
-    s.run("r");
-    open_asked(&mut s);
-    s.run("C-c C-c");
+    // x is not GitLab's; u without a summary is refused, and nothing is sent.
+    s.run("C-c C-s");
+    s.run("x");
+    assert!(s.heard().iter().any(|said| said.contains("GitLab has no request changes")));
+    s.run("u");
     assert!(
         s.heard()
             .iter()
             .any(|said| said.contains("GitLab has no request-changes state"))
     );
     assert!(lab_writes(&bodies).is_empty());
-    s.enter(A, "Please fix");
-    s.run("C-c C-c");
+    s.run("e");
+    write(&mut s, "Please fix");
+    s.run("u");
     let said = heard_until(&mut s, "Submitted");
     assert!(said.contains("Submitted: 1 comment, 0 replies"), "{said}");
     // The 404 of the unapproval, as you had not approved, is no failure.
@@ -1678,9 +1626,10 @@ fn on_gitlab_request_changes_is_a_note_and_an_unapproval_and_needs_a_summary() {
 
     // A comment of only a summary is a note, and neither approves nor unapproves.
     review(&mut s, LAB_NAME);
-    s.run("s");
-    s.run("c");
+    s.run("C-c C-s");
+    s.run("e");
     write(&mut s, "Just a note");
+    s.run("c");
     heard_until(&mut s, "Submitted: 0 comments, 0 replies");
     let sent = lab_writes(&bodies);
     assert_eq!(sent.len(), 4, "{sent:?}");
@@ -1719,13 +1668,12 @@ fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     let r = gitlab_repository("forge-lab-viewed");
     let mut s = server_for(&r, &url);
     lab_reviewing(&mut s);
-    goto(&mut s, "▾ added     img.png  +0 −0");
+    goto(&mut s, "▾ img.png  ○ not viewed");
     s.run("v");
     let said = heard_until(&mut s, "img.png is marked viewed");
     assert!(said.contains("GitLab keeps no viewed files"), "{said}");
     until(&mut s, |s| {
-        buffer_text(s, LAB_NAME)
-            .is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n"))
+        buffer_text(s, LAB_NAME).is_some_and(|text| text.contains("▾ img.png  ✓ viewed\n"))
     });
     assert!(lab_writes(&bodies).is_empty());
     let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
@@ -1738,16 +1686,14 @@ fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     // It is remembered by a new Vyne, and survives submitting a review.
     let mut s = server_for(&r, &url);
     let text = lab_reviewing(&mut s);
-    assert!(
-        text.contains("▾ added     img.png  +0 −0  viewed\n"),
-        "{text}"
-    );
+    assert!(text.contains("▾ img.png  ✓ viewed\n"), "{text}");
     goto(&mut s, "  + fn c() {}");
     s.run("c");
     write(&mut s, "Odd");
-    s.run("s");
-    s.run("c");
+    s.run("C-c C-s");
+    s.run("e");
     write(&mut s, "Summary");
+    s.run("c");
     heard_until(&mut s, "Submitted: 1 comment");
     let kept: Value = serde_json::from_slice(&std::fs::read(lab_pending(&r)).unwrap()).unwrap();
     assert_eq!(
@@ -1756,7 +1702,7 @@ fn on_gitlab_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     );
     // Marking it not viewed takes it out, and with nothing else the file goes.
     review(&mut s, LAB_NAME);
-    goto(&mut s, "▾ added     img.png  +0 −0  viewed");
+    goto(&mut s, "▾ img.png  ✓ viewed");
     s.run("v");
     heard_until(&mut s, "no longer marked viewed");
     assert!(!lab_pending(&r).exists());
@@ -1796,20 +1742,6 @@ fn gitlab_errors_are_plain_and_hold_no_token() {
 
 const FG_NAME: &str = "*review: acme/widgets*";
 
-fn fg_decorations(s: &Server) -> Vec<(usize, String)> {
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == FG_NAME)
-        .unwrap()
-        .0;
-    s.editor
-        .decorations(buffer)
-        .iter()
-        .map(|d| (d.line, d.text.clone()))
-        .collect()
-}
-
 #[test]
 fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     let (url, asked) = serve(Mode::Forge);
@@ -1818,34 +1750,35 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     let text = reviewing(&mut s);
     let lines: Vec<&str> = text.lines().collect();
 
-    assert_eq!(lines[0], "Review:   acme/widgets#7  Fix the bug", "{text}");
-    assert_eq!(lines[1], "Author:   alice   open", "{text}");
-    assert_eq!(lines[2], "Branch:   main ← feature", "{text}");
-    // The commit statuses are the checks.
-    assert!(
-        text.contains("Checks:   1 passed, 1 failed, 1 pending"),
+    assert_eq!(
+        lines[0], "#7  Fix the bug  open  Forgejo codeberg.org/acme/widgets",
         "{text}"
     );
+    assert!(lines[1].starts_with("feature → main  by alice  "), "{text}");
+    // The commit statuses are the checks.
+    assert_eq!(lines[2], "✓ 1  ✗ 1 lint  ● 1 running", "{text}");
+    let text = with_details(&mut s, FG_NAME);
+    let lines: Vec<&str> = text.lines().collect();
     assert!(
-        text.contains("  ✓ build\n")
-            && text.contains("  ✗ lint  (failure)\n")
-            && text.contains("  … deploy  (pending)\n"),
+        text.contains("    ✓ build\n")
+            && text.contains("    ✗ lint  (failure)\n")
+            && text.contains("    … deploy  (pending)\n"),
         "{text}"
     );
     // Newest first in the API, oldest first on the screen; your review was of the second.
     assert!(
-        text.contains("Commits (3)  1 since your last review"),
+        text.contains("  Commits (3) · 1 since your last review"),
         "{text}"
     );
     let first = text
-        .find("  c1aaaaa first commit  · alice")
+        .find("    c1aaaaa first commit  · alice")
         .unwrap_or_else(|| panic!("{text}"));
     assert!(
-        first < text.find("  c3ccccc third  · alice").unwrap(),
+        first < text.find("    c3ccccc third  · alice").unwrap(),
         "{text}"
     );
     assert!(
-        text.contains("Description\n  Line one\n  line two"),
+        text.contains("  Description\n    Line one\n    line two"),
         "{text}"
     );
     assert!(
@@ -1854,47 +1787,34 @@ fn a_forgejo_pull_request_is_read_into_the_same_screen() {
     );
 
     // Files over three pages of fifty; the patches come from the one `.diff`.
-    assert!(text.contains("▾ modified  src/lib.rs  +3 −1\n"), "{text}");
+    assert!(text.contains("▾ src/lib.rs  ○ not viewed · 3 threads\n"), "{text}");
     assert!(
-        text.contains("▾ added     img.png  +0 −0\n") && text.contains("(no text changes to show"),
+        text.contains("▾ img.png  ○ not viewed\n") && text.contains("(no text changes to show"),
         "{text}"
     );
-    assert!(
-        text.contains("▾ renamed   old.rs -> new.rs  +1 −1"),
-        "{text}"
-    );
-    assert!(text.contains("▾ added     f102.txt  +1 −0"), "{text}");
-    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n  + fn b() { 1 }\n  + fn c() {}\n  + // red\n    fn d() {}\n"), "{text}");
+    assert!(text.contains("▾ old.rs → new.rs  ○ not viewed"), "{text}");
+    assert!(text.contains("▾ f102.txt  ○ not viewed"), "{text}");
+    assert!(text.contains("@@ -1,3 +1,5 @@\n    fn a() {}\n  − fn b() {}\n"), "{text}");
     assert!(text.contains("@@ -1 +1 @@\n  − a\n  + b\n"), "{text}");
     // An outdated comment is listed under its file; a review's own text is a discussion.
-    assert!(text.contains("  [outdated] erin: old remark\n"), "{text}");
     assert!(
-        text.contains("Discussion\n  ┃ bob · 2026-12-02\n  ┃ Overall looks fine\n  ┃ second\n"),
+        text.contains("  ┃ E erin  on an earlier push · outdated"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Discussion\n  ┃ B bob  ") && text.contains("  ┃   Overall looks fine\n  ┃   second\n"),
         "{text}"
     );
 
     // Two comments on a line are a thread; one with a resolver is resolved, on the old text.
     let line_of = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap();
-    let decorations = fg_decorations(&s);
-    let on = |line: usize| -> Vec<String> {
-        decorations
-            .iter()
-            .filter(|(at, _)| *at == line)
-            .map(|(_, text)| text.clone())
-            .collect()
-    };
+    let one = line_of("  + fn b() { 1 }");
+    assert!(lines[one + 1].starts_with("  ┃ B bob  on line 2 · "), "{text}");
+    assert_eq!(lines[one + 5], "  ┃       ok");
     assert_eq!(
-        on(line_of("  + fn b() { 1 }")),
-        [
-            "  ┃ bob · 2026-12-01",
-            "  ┃ Please note this",
-            "  ┃ second line",
-            "  ┃ carol · 2026-12-02",
-            "  ┃ ok"
-        ]
+        lines[line_of("  − fn b() {}") + 1],
+        "  ▸ ✓ Resolved · dave on line 2 · 1 comment  RET opens"
     );
-    assert_eq!(on(line_of("  − fn b() {}")), ["  ✓ resolved · dave: done"]);
-    assert_eq!(decorations.len(), 6, "{decorations:?}");
 
     // Only reads, with the token as `token`; the fork's pull request was not taken.
     let asked = asked.lock().unwrap();
@@ -1943,8 +1863,8 @@ fn a_forgejo_review_waits_in_a_file_then_goes_as_one_review_of_the_stored_commit
     goto(&mut s, "  + fn b() { 1 }");
     s.run("c");
     write(&mut s, "Use a constant");
-    goto(&mut s, "  + fn b() { 1 }");
-    s.run("C-SPC C-n C-n c");
+    region(&mut s, "  + fn b() { 1 }", "  + // red");
+    s.run("c");
     write(&mut s, "These two belong together");
     goto(&mut s, "  − fn b() {}");
     s.run("c");
@@ -1952,7 +1872,7 @@ fn a_forgejo_review_waits_in_a_file_then_goes_as_one_review_of_the_stored_commit
     goto(&mut s, "  + fn b() { 1 }");
     s.run("r");
     write(&mut s, "Agreed");
-    goto(&mut s, "  ┃ Overall looks fine");
+    goto(&mut s, "  ┃   Overall looks fine");
     s.run("r");
     write(&mut s, "Noted");
     // Nothing is sent while composing.
@@ -1964,9 +1884,10 @@ fn a_forgejo_review_waits_in_a_file_then_goes_as_one_review_of_the_stored_commit
 
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
-    s.run("s");
-    s.run("a");
+    s.run("C-c C-s");
+    s.run("e");
     write(&mut s, "Ship it");
+    s.run("a");
     let said = heard_until(&mut s, "Submitted");
     assert!(said.contains("Submitted: 3 comments, 2 replies"), "{said}");
     let sent = lab_writes(&bodies);
@@ -2007,14 +1928,16 @@ fn on_forgejo_request_changes_and_comment_are_events_of_the_review() {
     goto(&mut s, "  + fn c() {}");
     s.run("c");
     write(&mut s, "Odd");
-    s.run("s");
-    s.run("r");
+    s.run("C-c C-s");
+    s.run("e");
     write(&mut s, "Please fix");
+    s.run("x");
     heard_until(&mut s, "Submitted: 1 comment, 0 replies");
     review(&mut s, FG_NAME);
-    s.run("s");
-    s.run("c");
+    s.run("C-c C-s");
+    s.run("e");
     write(&mut s, "Just a note");
+    s.run("c");
     heard_until(&mut s, "Submitted: 0 comments, 0 replies");
     let sent = lab_writes(&bodies);
     assert_eq!(sent.len(), 2, "{sent:?}");
@@ -2051,13 +1974,12 @@ fn on_forgejo_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     let r = forgejo_repository("forge-fg-viewed");
     let mut s = server_for(&r, &url);
     reviewing(&mut s);
-    goto(&mut s, "▾ added     img.png  +0 −0");
+    goto(&mut s, "▾ img.png  ○ not viewed");
     s.run("v");
     let said = heard_until(&mut s, "img.png is marked viewed");
     assert!(said.contains("Forgejo keeps no viewed files"), "{said}");
     until(&mut s, |s| {
-        buffer_text(s, FG_NAME)
-            .is_some_and(|text| text.contains("▾ added     img.png  +0 −0  viewed\n"))
+        buffer_text(s, FG_NAME).is_some_and(|text| text.contains("▾ img.png  ✓ viewed\n"))
     });
     assert!(lab_writes(&bodies).is_empty());
     let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
@@ -2066,10 +1988,7 @@ fn on_forgejo_viewed_files_are_kept_by_vyne_and_nothing_is_sent() {
     // A new Vyne remembers it.
     let mut s = server_for(&r, &url);
     let text = reviewing(&mut s);
-    assert!(
-        text.contains("▾ added     img.png  +0 −0  viewed\n"),
-        "{text}"
-    );
+    assert!(text.contains("▾ img.png  ✓ viewed\n"), "{text}");
 }
 
 #[test]
@@ -2106,9 +2025,8 @@ fn a_refused_forgejo_review_keeps_the_file_and_says_what_the_forge_said() {
     goto(&mut s, "  + fn c() {}");
     s.run("c");
     write(&mut s, "Odd");
-    s.run("s");
+    s.run("C-c C-s");
     s.run("c");
-    write(&mut s, "");
     let said = heard_until(&mut s, "Not done");
     assert!(said.contains("The review was not sent: Forgejo answered 422: Unprocessable Entity; line is not in the diff"), "{said}");
     assert!(!said.contains(TOKEN) && !said.contains('\u{1b}'), "{said}");
@@ -2132,7 +2050,7 @@ fn a_forgejo_host_named_in_the_setting_is_reviewed_too() {
     s.run("R");
     let text = review(&mut s, FG_NAME);
     assert!(
-        text.starts_with("Review:   acme/widgets#7  Fix the bug"),
+        text.starts_with("#7  Fix the bug"),
         "{text}"
     );
 }
@@ -2179,57 +2097,20 @@ fn lib_of(r: &Directory) -> String {
     std::fs::read_to_string(r.0.join("src/lib.rs")).unwrap()
 }
 
-fn decorations_of(s: &Server, name: &str) -> Vec<String> {
-    let buffer = s
-        .editor
-        .buffers()
-        .find(|(_, open)| open.name() == name)
-        .unwrap()
-        .0;
-    s.editor
-        .decorations(buffer)
-        .iter()
-        .map(|d| d.text.clone())
-        .collect()
-}
-
 #[test]
 fn a_thread_with_a_suggestion_says_so_and_a_applies_it_to_the_file_and_opens_the_commit() {
     let (r, mut s, bodies) = suggest_repository("forge-suggest-apply");
     reviewing(&mut s);
-    let marks = decorations_of(&s, "*review: acme/widgets*");
+    let text = buffer_text(&s, "*review: acme/widgets*").unwrap();
     // Marked: the open ones on the new text, the resolved one in its folded line; not the
     // outdated one nor the one on the old text.
-    assert_eq!(
-        marks
-            .iter()
-            .filter(|text| text.contains("⇢ suggestion · line 2 · a applies it"))
-            .count(),
-        1,
-        "{marks:?}"
-    );
-    assert_eq!(
-        marks
-            .iter()
-            .filter(|text| text.contains("⇢ suggestion · lines 4-5 · a applies it"))
-            .count(),
-        1,
-        "{marks:?}"
-    );
+    assert_eq!(text.matches("  ┃ ⇢ suggestion · line 2 · a applies it\n").count(), 1, "{text}");
+    assert_eq!(text.matches("  ┃ ⇢ suggestion · lines 4–5 · a applies it\n").count(), 1, "{text}");
     assert!(
-        marks
-            .iter()
-            .any(|text| text.contains("resolved · dave") && text.contains("suggestion, line 3")),
-        "{marks:?}"
+        text.contains("  ▸ ✓ Resolved · dave on line 3 · 1 comment · suggestion, line 3  RET opens\n"),
+        "{text}"
     );
-    assert_eq!(
-        marks
-            .iter()
-            .filter(|text| text.contains("⇢ suggestion") || text.contains("· suggestion,"))
-            .count(),
-        3,
-        "{marks:?}"
-    );
+    assert_eq!(text.matches("suggestion ·").count() + text.matches("· suggestion,").count(), 3, "{text}");
 
     // a on a line with no thread says so.
     goto(&mut s, "  + fn c() {}");
@@ -2306,7 +2187,7 @@ fn nothing_is_applied_when_head_is_not_the_pull_requests_or_the_file_has_your_ch
     // The line is not what the review shows: the file was changed in a commit, yet HEAD
     // is still the head the server names only when it is the same commit, so tamper with
     // the diff's text by asking on a thread of the outdated kind.
-    goto(&mut s, "  [outdated] erin: ```suggestion");
+    goto(&mut s, "  ┃   ```suggestion");
     s.run("a");
     let said = s.heard().join(" | ");
     assert!(said.contains("no suggestion to apply"), "{said}");
@@ -2329,8 +2210,8 @@ fn s_puts_the_lines_in_a_fence_to_edit_and_adding_it_sends_nothing() {
     s.run("S");
     assert!(s.heard().iter().any(|said| said.contains("headings")));
     // A range that holds a removed line is refused too.
-    goto(&mut s, "    fn a() {}");
-    s.run("C-SPC C-n C-n S");
+    region(&mut s, "    fn a() {}", "  + fn b() { 1 }");
+    s.run("S");
     assert!(
         s.heard()
             .iter()
@@ -2345,7 +2226,7 @@ fn s_puts_the_lines_in_a_fence_to_edit_and_adding_it_sends_nothing() {
     let composer = s.text();
     assert!(
         composer.starts_with(
-            "```suggestion\nfn b() { 1 }\n```\n# Suggestion for src/lib.rs, line 2 of the new text."
+            "```suggestion\nfn b() { 1 }\n```\n# Suggestion · src/lib.rs line 2 · goes into your pending review on #7"
         ),
         "{composer}"
     );
@@ -2383,11 +2264,11 @@ fn on_gitlab_a_range_gets_the_fence_that_counts_lines_above_the_last() {
     let r = gitlab_repository("forge-lab-suggest");
     let mut s = server_for(&r, &url);
     lab_reviewing(&mut s);
-    goto(&mut s, "  + fn b() { 1 }");
-    s.run("C-SPC C-n C-n S");
+    region(&mut s, "  + fn b() { 1 }", "  + // red");
+    s.run("S");
     open_asked(&mut s);
     let composer = s.text();
-    assert!(composer.starts_with("```suggestion:-1+0\nfn b() { 1 }\nfn c() {}\n```\n# Suggestion for src/lib.rs, lines 2-3 of the new text."), "{composer}");
+    assert!(composer.starts_with("```suggestion:-1+0\nfn b() { 1 }\nfn c() {}\n```\n# Suggestion · src/lib.rs lines 2–3 · goes into your pending review on !7"), "{composer}");
     assert!(
         composer.contains("GitLab shows it with an Apply suggestion button"),
         "{composer}"
@@ -2441,4 +2322,191 @@ fn on_forgejo_the_composer_says_it_cannot_be_applied_there() {
         composer.contains("Forgejo cannot apply suggestions: this shows there as a block of code."),
         "{composer}"
     );
+}
+
+// D2a: the review as the canvas draws it.
+
+/// The line the cursor is on, said back.
+fn probe_line(s: &mut Server) -> String {
+    s.command("probe-line", "C-c l", "(message! cx (buffer-substring cx (line-start cx (line-at cx (cadr (car (selections cx))))) (line-end cx (line-at cx (cadr (car (selections cx)))))))");
+    s.heard();
+    s.run("C-c l");
+    s.heard().pop().unwrap_or_default()
+}
+
+#[test]
+fn ret_folds_and_opens_threads_and_files_and_h_hides_the_resolved_ones() {
+    let (url, _, _) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-fold");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    let name = "*review: acme/widgets*";
+    // A resolved thread is one line until it is opened; RET or TAB on any line of it shuts it.
+    let fold = "  ▸ ✓ Resolved · dave on line 2 · 1 comment  RET opens";
+    goto(&mut s, fold);
+    s.run("RET");
+    let text = buffer_text(&s, name).unwrap();
+    assert!(
+        text.contains("  ▾ ✓ Resolved · dave on line 2 · 1 comment\n  ┃ D dave  on line 2 · "),
+        "{text}"
+    );
+    assert!(text.contains("  ┃   done\n"), "{text}");
+    goto(&mut s, "  ┃   done");
+    s.run("TAB");
+    assert!(buffer_text(&s, name).unwrap().contains(&format!("{fold}\n")));
+    // An open thread folds too, and opens again.
+    goto(&mut s, "  ┃   Please note this");
+    s.run("RET");
+    let text = buffer_text(&s, name).unwrap();
+    assert!(
+        text.contains("  ▸ Open · bob on line 2 · 2 comments  RET opens\n")
+            && !text.contains("Please note this"),
+        "{text}"
+    );
+    goto(&mut s, "  ▸ Open · bob on line 2 · 2 comments  RET opens");
+    s.run("RET");
+    assert!(buffer_text(&s, name).unwrap().contains("Please note this"));
+    // RET on a line of changes says what it opens.
+    goto(&mut s, "  + fn c() {}");
+    s.run("RET");
+    assert!(s.heard().iter().any(|said| said.contains("RET opens a thread")));
+    // h hides the resolved threads, and shows them again.
+    s.run("h");
+    let text = buffer_text(&s, name).unwrap();
+    assert!(!text.contains("Resolved") && text.contains("Please note this"), "{text}");
+    s.run("h");
+    assert!(buffer_text(&s, name).unwrap().contains(fold));
+    // A file's heading folds its changes away, and the details open on RET.
+    goto(&mut s, "▾ src/lib.rs  ✓ viewed · 3 threads");
+    s.run("TAB");
+    let text = buffer_text(&s, name).unwrap();
+    assert!(
+        text.contains("▸ src/lib.rs  ✓ viewed · 3 threads\n\n") && !text.contains("fn a() {}"),
+        "{text}"
+    );
+    s.run("RET");
+    assert!(buffer_text(&s, name).unwrap().contains("fn a() {}"));
+    assert!(with_details(&mut s, name).contains("  Description\n    Line one\n"));
+}
+
+#[test]
+fn n_and_p_go_between_threads_and_r_and_big_r_work_on_any_line_of_one() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-threads");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    s.run("n");
+    assert!(probe_line(&mut s).starts_with("  ┃ E erin  on an earlier push"));
+    s.run("n");
+    assert_eq!(
+        probe_line(&mut s),
+        "  ▸ ✓ Resolved · dave on line 2 · 1 comment  RET opens"
+    );
+    s.run("n");
+    assert!(probe_line(&mut s).starts_with("  ┃ B bob  on line 2"));
+    s.run("n");
+    assert!(probe_line(&mut s).starts_with("  ┃ E erin"), "going round");
+    s.run("p");
+    assert!(probe_line(&mut s).starts_with("  ┃ B bob  on line 2"));
+    // R resolves from a reply's own line, as r replies from it.
+    goto(&mut s, "  ┃       ok");
+    s.run("R");
+    s.run("y e s RET");
+    heard_until(&mut s, "Thread resolved");
+    let sent = writes(&bodies);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&sent[0].2).unwrap()["variables"],
+        json!({"id": "T1"})
+    );
+    review(&mut s, "*review: acme/widgets*");
+    goto(&mut s, "  ┃   Please note this");
+    s.run("r");
+    open_asked(&mut s);
+    assert!(
+        s.text().contains("# Reply to bob on src/lib.rs line 2 · goes into your pending review on #7"),
+        "{}",
+        s.text()
+    );
+    s.run("C-c C-k");
+}
+
+#[test]
+fn the_mode_line_counts_what_is_pending_viewed_and_open() {
+    let (url, _, _) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-segments");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    s.command("probe-seg", "C-c s", "(message! cx (string-append (or (vc-review-pending-segment cx) \"-\") \" | \" (or (vc-review-viewed-segment cx) \"-\") \" | \" (or (vc-review-threads-segment cx) \"-\")))");
+    s.heard();
+    s.run("C-c s");
+    assert_eq!(
+        s.heard().pop().unwrap(),
+        "- | viewed 1/103 | 1 open · 1 resolved · 1 outdated"
+    );
+    goto(&mut s, "  + fn c() {}");
+    s.run("c");
+    write(&mut s, "Hm");
+    s.heard();
+    s.run("C-c s");
+    assert!(s.heard().pop().unwrap().starts_with("1 pending | viewed 1/103"));
+    // The submit screen says the same in the mode line.
+    s.run("C-c C-s");
+    s.heard();
+    s.run("C-c s");
+    assert!(s.heard().pop().unwrap().starts_with("1 pending | viewed 1/103"));
+}
+
+#[test]
+fn the_submit_screen_closes_on_c_g_with_everything_pending_and_drops_and_goes_to_comments() {
+    let (url, _, bodies) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-submit-screen");
+    let mut s = server_for(&r, &url);
+    reviewing(&mut s);
+    goto(&mut s, "  + fn c() {}");
+    s.run("c");
+    write(&mut s, "One");
+    goto(&mut s, "    fn d() {}");
+    s.run("c");
+    write(&mut s, "Two");
+    // C-g closes the screen, sends nothing and drops nothing.
+    s.run("C-c C-s");
+    assert!(s.text().starts_with("Forge:         GitHub github.com/acme/widgets\n"), "{}", s.text());
+    s.run("C-g");
+    assert!(s.text().starts_with("#7"), "{}", s.text());
+    assert!(writes(&bodies).is_empty());
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"].as_array().map(Vec::len), Some(2));
+    // RET on a comment goes to it in the review.
+    s.run("C-c C-s");
+    goto(&mut s, "  lib.rs:3  One");
+    s.run("RET");
+    assert_eq!(probe_line(&mut s), "  ┃ Y you  on line 3 · pending");
+    // k asks, and drops that comment and no other.
+    s.run("C-c C-s");
+    goto(&mut s, "  lib.rs:3  One");
+    s.run("k");
+    s.run("n o RET");
+    assert!(std::fs::read_to_string(pending_file(&r)).unwrap().contains("One"));
+    s.run("k");
+    s.run("y e s RET");
+    let kept: Value = serde_json::from_slice(&std::fs::read(pending_file(&r)).unwrap()).unwrap();
+    assert_eq!(kept["comments"].as_array().map(Vec::len), Some(1));
+    assert!(s.text().contains("▾ Pending comments (1)\n  lib.rs:5  Two\n"), "{}", s.text());
+    // Nothing was sent, and q closes it as C-g does.
+    s.run("q");
+    assert!(s.text().starts_with("#7"), "{}", s.text());
+    assert!(writes(&bodies).is_empty());
+}
+
+#[test]
+fn o_offers_the_pull_request_page_and_a_failing_check_is_named_in_the_header() {
+    let (url, _, _) = serve_with_bodies(Mode::Normal);
+    let r = repository("forge-browse");
+    let mut s = server_for(&r, &url);
+    let text = reviewing(&mut s);
+    assert!(text.lines().nth(2) == Some("✓ 1  ✗ 1 lint  ● 1 running"), "{text}");
+    s.heard();
+    s.run("o");
+    assert!(s.heard().iter().all(|said| !said.contains("Error")));
 }

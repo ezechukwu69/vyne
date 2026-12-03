@@ -244,6 +244,12 @@
             "Return where a comment goes in a pull request's diff, as the list (line side first-line first-side), from the rows of drawn lines it spans: each row's number in the old text and in the new, as texts, \"\" for none (see forge-review). A row with a number in the new text is on the \"RIGHT\" (the added lines and the context), else with one in the old text on the \"LEFT\" (the removed lines). For one row first-line and first-side are \"\". A row with neither, a hunk's @@ line, is an error. It asks nothing."
             "(forge-anchor \"\" \"5\" \"\" \"8\")")
 
+(%document! "forge-ago"
+            "git"
+            "created"
+            "Return how long ago a time a forge gave (RFC 3339, as a review's comments have it) was, in a few words: \"just now\", \"5 minutes ago\", \"2 hours ago\", \"yesterday\", \"3 days ago\", and its date (YYYY-MM-DD) from a month on, or for text that is not a time. It asks nothing."
+            "(forge-ago \"2026-12-01T10:00:00Z\")")
+
 (%document! "forge-suggestions"
             "git"
             "kind line start body"

@@ -403,24 +403,38 @@ list that `C-x r l` shows.
 | `vc-review-acted` |  | Say how a submission, a resolving or a viewed mark came out, and read the pull request again if it went through. |
 | `vc-review-apply` | `a` | Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge. |
 | `vc-review-apply-all` | `A` | Apply every suggestion of the threads that are open and not outdated, or of those on the lines of the region, as vc-review-apply does, in one commit message. |
+| `vc-review-browse` | `o` | Open the pull request on its forge's page, in Vyne's browser or the system's, as you choose. |
 | `vc-review-comment` | `c` | Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing. |
-| `vc-review-compose-cancel` | `C-c C-k` | Give up what is being written, asking first if there is any text. |
-| `vc-review-compose-finish` | `C-c C-c` | Keep what was written in your pending review (a comment or a reply), or, for a summary, submit the review. Nothing else is sent. |
-| `vc-review-compose-mode` |  | Write a comment, a reply or a summary. C-c C-c keeps it, C-c C-k gives it up. |
+| `vc-review-compose-cancel` | `C-c C-k` | Close what is being written without adding it. The text is kept, and comes back when you write at the same place again. |
+| `vc-review-compose-finish` | `C-c C-c` | Add what was written to your pending review (a comment or a reply), or keep it as the summary of the review. Nothing is sent. |
+| `vc-review-compose-mode` |  | Write a comment, a reply or a summary. C-c C-c adds it to your pending review, C-c C-k cancels and keeps the text. |
 | `vc-review-discard` | `d` | Take the pending comment or reply at point out of your pending review, after asking. |
 | `vc-review-done` |  | Show the pull request a task has read, in the review buffer that asked. |
 | `vc-review-found` |  | Read the pull request a task found for the branch, in the review buffer that asked. |
-| `vc-review-menu` |  | Submit your pending review. |
+| `vc-review-hide-resolved` | `h` | Hide the threads that are resolved, or show them again. |
+| `vc-review-menu` | `?` | Everything you can do in a review: write, move and send. |
 | `vc-review-mode` |  | Read a pull request: its header, then each file's changes with the review threads on their lines. |
-| `vc-review-next-file` | `N`, `n` | Go to the next file's heading, going round at the end. |
+| `vc-review-next-file` | `]` | Go to the next file's heading, going round at the end. |
+| `vc-review-next-thread` | `n` | Go to the next thread or pending comment, going round at the end. |
 | `vc-review-number` | `@` | Review the pull request of a number, asked for. |
 | `vc-review-number-go` |  | Open the review of the number that was asked for. |
-| `vc-review-previous-file` | `P`, `p` | Go to the previous file's heading, going round at the start. |
+| `vc-review-open` | `RET`, `TAB` | Open or shut what is at point: the changes of a file, a thread, or the details of the pull request. |
+| `vc-review-previous-file` | `[` | Go to the previous file's heading, going round at the start. |
+| `vc-review-previous-thread` | `p` | Go to the previous thread or pending comment, going round at the start. |
 | `vc-review-refresh` | `g` | Read the pull request again, in a task, and draw it, keeping the line the cursor is on. |
 | `vc-review-reply` | `r` | Reply to the thread at point, in a buffer: C-c C-c adds the reply to your pending review, which sends nothing. |
-| `vc-review-resolve` | `x` | Resolve the thread at point, or reopen it if it is resolved, after asking. It is sent at once, as the forge has no pending form of it. |
-| `vc-review-submit` | `C-c C-c`, `s` | Submit your pending review as a comment, an approval or a request for changes, after writing its summary. This is what sends the comments and replies to the forge. |
+| `vc-review-resolve` | `R`, `x` | Resolve the thread at point, or reopen it if it is resolved, after asking. It is sent at once, as the forge has no pending form of it. |
+| `vc-review-send-approve` | `a` | Send your pending review to the forge with your approval, with the summary if you wrote one. |
+| `vc-review-send-comment` | `c` | Send your pending review to the forge as a comment, with the summary if you wrote one. |
+| `vc-review-send-request-changes` | `x` | Send your pending review to the forge as a request for changes. GitLab has none: use u there. |
+| `vc-review-send-unapprove` | `u` | On GitLab, send the summary as a note and remove your approval, which is as near to requesting changes as GitLab goes. |
+| `vc-review-submit` | `C-c C-s` | Open the screen that sends your pending review as a comment, an approval or a request for changes: what is going, and the keys that send it. Nothing is sent until you choose one there. |
+| `vc-review-submit-close` | `C-g`, `q` | Close the submit screen, keeping everything pending and sending nothing. |
+| `vc-review-submit-drop` | `k` | Take the pending comment on this line out of your pending review, after asking. |
+| `vc-review-submit-mode` |  | Look over your pending review and send it: c as a comment, a as an approval, x as a request for changes (u on GitLab, which unapproves), e writes the summary, RET goes to a pending comment and k drops it. C-g keeps it all pending and closes this. |
+| `vc-review-submit-open` | `RET` | Go to the pending comment at point, in the review; on the summary, write it. |
 | `vc-review-suggest` | `S` | Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on. |
+| `vc-review-summary-edit` | `e` | Write the summary of the review in a buffer: C-c C-c keeps it for the submission, which sends nothing. |
 | `vc-review-viewed` | `v` | Mark the file at point viewed, or not viewed if it is, on the forge, at once. |
 | `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
 | `vc-stage-all` | `S` | Stage every unstaged and untracked change. |

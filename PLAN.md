@@ -3239,6 +3239,23 @@ wanted before G4). A bundled package, `vc`; one commit each:
       file not in the shown changes are refused; no GUI capture
 - [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
       capture against them, for each forge of R1 to R4
+      D2a (2026-12-03) the review buffer, the composer and the submit screen as the canvas
+      draws them: threads are real lines under the changed line they are on (author, when,
+      replies, pending marked, a resolved one folded to a line, an outdated one under its
+      file) and rows know them, so `r`, `R` and `d` work on any line of a thread and `c`
+      and `S` refuse there; a three-line header (number, title, state, forge; branches and
+      size; checks counted) over a folded `▸ details`; `▾ path  ✓ viewed` or
+      `○ not viewed · N threads` headings that fold; mode-line segments for pending, viewed
+      and thread counts; keys n and p (threads), ] and [ (files), RET and TAB (fold), h, o,
+      R (x kept), `C-c C-s`, `?` (a menu of everything); the composer says where the text
+      goes and `C-c C-k` keeps the text for the same place; `*vc-review: #N*` (`!N`) is the
+      submit screen, with c, a and x (u on GitLab), e for the summary, RET and k on
+      pending comments and `C-g` to keep it all pending (replaces the transient submit
+      menu); `forge-ago`. D2b remains: the checks screen with logs (PrChecks), commit by
+      commit (PrCommits), whole and since-my-review (PrSinceLast), the suggestion batch
+      (PrSuggest's B), the sign-in chooser (ReviewSignIn), reviewers, labels and
+      mergeability (PrHeader). The review buffer is still named `*review: owner/repo*`,
+      not `*vc-diff: #N*`, the composer's heading is under its text, not over it, and the key bar is cut off at the edge of a narrow window
 - [ ] G6 Log, with the commit graph
 - [ ] G7 Branches, checkout, worktrees
 - [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
