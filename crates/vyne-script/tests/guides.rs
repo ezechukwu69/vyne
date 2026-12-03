@@ -174,9 +174,14 @@ fn the_action_in_the_prompts_guide_shows_the_buffer_in_another_window() {
 fn the_commands_of_the_tasks_guide_work() {
     let mut s = Server::new();
     let blocks = blocks(include_str!("../../../docs/site/tasks.md"));
-    assert_eq!(blocks.len(), 3, "{blocks:?}");
+    assert_eq!(blocks.len(), 4, "{blocks:?}");
     for block in blocks {
-        s.eval(block).unwrap();
+        // The request of the last one asks a server that nothing here runs.
+        let code: Vec<&str> = block
+            .lines()
+            .filter(|line| !line.starts_with("(http-request!"))
+            .collect();
+        s.eval(&code.join("\n")).unwrap();
     }
     s.open(A, "/words", "one two\nthree\n");
     s.heard();

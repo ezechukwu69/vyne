@@ -649,9 +649,9 @@
   "M-x v c - d i f f - d o n e RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (car data))
+    (define name (if (pair? data) (car data) ""))
     (cond
-      [(not (hash-try-get vc-diff-views name)) (void)]
+      [(not (hash-try-get vc-diff-views name)) #f]
       [(equal? (cadr data) "failed")
        (set-buffer-text! cx name (string-append (caddr data) "\n"))]
       [else
@@ -1253,9 +1253,9 @@
   "M-x v c - r e v i e w - d o n e RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (car data))
+    (define name (if (pair? data) (car data) ""))
     (cond
-      [(not (hash-try-get vc-reviews name)) (void)]
+      [(not (hash-try-get vc-reviews name)) #f]
       [(equal? (cadr data) "failed")
        (vc-review-put! name "rows" (list))
        (undecorate! cx name)
@@ -1322,9 +1322,9 @@
   "M-x v c - r e v i e w - f o u n d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (car data))
+    (define name (if (pair? data) (car data) ""))
     (cond
-      [(not (hash-try-get vc-reviews name)) (void)]
+      [(not (hash-try-get vc-reviews name)) #f]
       [(equal? (cadr data) "failed")
        (set-buffer-text! cx name (string-append "Cannot find the pull request: " (caddr data) "\n"))]
       [(equal? (caddr data) "")
@@ -1807,7 +1807,7 @@
   "M-x v c - r e v i e w - a c t e d RET"
   (lambda (cx)
     (define data (command-data cx))
-    (define name (car data))
+    (define name (if (pair? data) (car data) ""))
     (when (hash-try-get vc-reviews name)
       (vc-review-notice! cx name (caddr data))
       (message! cx (caddr data))
@@ -1878,7 +1878,7 @@
 
 (define-command "vc-review-compose-finish" "vc"
   "Keep what was written in your pending review (a comment or a reply), or, for a summary, submit the review. Nothing else is sent."
-  "C-c C-c"
+  "M-x v c - r e v i e w - c o m p o s e - f i n i s h RET"
   (lambda (cx) (vc-review-compose-done! cx)))
 
 (define-command "vc-review-compose-cancel" "vc"
@@ -2164,7 +2164,7 @@
 
 (define-command "vc-commit-finish" "vc"
   "Commit with the message of this buffer. Lines that start with # are left out."
-  "C-c C-c"
+  "M-x v c - c o m m i t - f i n i s h RET"
   (lambda (cx) (vc-commit-go! cx)))
 
 (define-command "vc-commit-hooks" "vc"
@@ -2226,7 +2226,7 @@
 
 (define-command "vc-commit-earlier" "vc"
   "Put the message of an earlier commit in place of the one written, going one commit further back each time."
-  "M-p"
+  "M-x v c - c o m m i t - e a r l i e r RET"
   (lambda (cx)
     (define root (vc-commit-get "root"))
     (define id (buffer-id cx "COMMIT_EDITMSG"))
