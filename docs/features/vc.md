@@ -143,3 +143,5 @@ Checked by `--capture` on a scratch clone (staged, unstaged and untracked change
 - Status line: the `vc` segment (repository, branch, `↑N`, `N lines chosen`, `n / 72`); modes are named "Git status",
   "Git diff" and "Commit message"; line numbers are off in the status and diff buffers.
 - Reload: `reload-view` runs `vc-refresh` and `vc-diff-refresh` (`define-reload!`).
+
+Code review on the forge (R1a) is in [forge.md](forge.md).

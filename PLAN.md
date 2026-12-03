@@ -3098,6 +3098,17 @@ wanted before G4). A bundled package, `vc`; one commit each:
       lists, notifications, suggestions, merging) stays there. The interface is one Rust
       trait that each forge implements, chosen from the remote's host, with a setting
       naming the kind of a self-hosted host
+      R1a (2026-12-03) is built, the reading half, for GitHub: the `Forge` trait (login,
+      the pull request of a branch, its header, files and review threads); GitHub's
+      backend (REST and one GraphQL read, paged, rate limits said plainly); the forge
+      chosen from the remote and the `forge-hosts` setting; the token from `gh` or the
+      keychain, kept in Rust; and `R` (or `@` for a number) in the status buffer, which
+      opens `*review: owner/repo*` with the header, checks, commits, changes since your
+      last review, each file's patch and the threads as `above` decorations, outdated
+      ones listed under their file. Forge text is cleaned of escapes and control
+      characters. Left, R1b: comment on a line or range, reply, resolve, viewed files,
+      the pending review kept in the Git directory and submitting it; a command to store
+      a token (Vyne has no secret prompt yet); GitLab and Forgejo and Gitea are R2 and R3
 - [ ] R2 GitLab (gitlab.com and self-hosted): merge requests, their discussions and
       approvals through the same review screens; sign-in with the `glab` tool or a token.
       GitLab has no "request changes" state, so that choice is a comment and an

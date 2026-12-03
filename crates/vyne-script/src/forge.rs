@@ -1,0 +1,823 @@
+//! Code review on a forge (R1a, the reading half): the `Forge` trait, GitHub's backend,
+//! the choice of forge from a repository's remote, and where its token comes from.
+//! The review screens only use the trait. See `docs/features/forge.md`.
+//!
+//! Everything a forge says is untrusted: every string is cleaned of escapes and control
+//! characters as it is read (see [`clean`]), nothing is evaluated, and nothing it names
+//! (an image, a link) is fetched. Only GET requests, and GitHub's one GraphQL query
+//! (a read), are sent.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
+
+use crate::http::{self, Options, Response};
+use crate::{repository, vcs};
+
+/// The most files and commits read, which a pull request past them is told of.
+const MOST_FILES: usize = 3000;
+const MOST_COMMITS: usize = 250;
+const MOST_THREADS: usize = 1000;
+/// The most lines of patches drawn in all: a file past them is shown as a heading.
+const SHOWN_LINES: usize = 20_000;
+const SERVICE: &str = "vyne-forge";
+const REQUEST: Options = Options {
+    timeout: Duration::from_secs(30),
+    max_bytes: 32 << 20,
+};
+
+/// A repository on a forge, as its remote names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Repo {
+    pub host: String,
+    /// More than one name for a forge that nests groups.
+    pub owner: String,
+    pub name: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Check {
+    pub name: String,
+    /// The conclusion of a finished check ("success", "failure"...), else its status
+    /// ("queued", "in_progress").
+    pub state: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct CommitInfo {
+    pub sha: String,
+    pub subject: String,
+    pub author: String,
+}
+
+/// A pull request's header.
+#[derive(Debug, Default)]
+pub(crate) struct Pull {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub author: String,
+    /// "open", "closed" or "merged".
+    pub state: String,
+    pub draft: bool,
+    pub base_ref: String,
+    // R1b names the base when it places a comment.
+    #[allow(dead_code)]
+    pub base_sha: String,
+    pub head_ref: String,
+    pub head_sha: String,
+    pub url: String,
+    pub checks: Vec<Check>,
+    pub commits: Vec<CommitInfo>,
+    /// The head of the signed-in user's latest review, if they made one.
+    pub reviewed_sha: Option<String>,
+    /// What could not be read or was cut short, said to the reader.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct ChangedFile {
+    pub path: String,
+    pub previous: String,
+    pub status: String,
+    pub additions: u64,
+    pub deletions: u64,
+    /// The unified diff from its first `@@`; none for a binary file or a diff too large.
+    pub patch: Option<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Comment {
+    pub author: String,
+    pub body: String,
+    pub created: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Thread {
+    pub id: String,
+    pub path: String,
+    /// The line in the file as it is now ("RIGHT") or was ("LEFT"); none when the
+    /// thread is outdated.
+    pub line: Option<u64>,
+    pub start_line: Option<u64>,
+    pub side: String,
+    pub outdated: bool,
+    pub resolved: bool,
+    pub comments: Vec<Comment>,
+}
+
+/// What was read, and whether there was more than it was willing to read.
+#[derive(Debug, Default)]
+pub(crate) struct Listed<T> {
+    pub items: Vec<T>,
+    pub cut: bool,
+}
+
+/// What reviewing a pull request needs of a forge. R1b adds the writes (a comment on a
+/// line or a range, a reply, resolving, viewed files, a pending review and submitting
+/// it); GitLab (R2) and Forgejo and Gitea (R3) implement the same trait. Every method
+/// waits for the network, so it is called in a task. A forge says plainly what it lacks.
+pub(crate) trait Forge {
+    /// The login of whoever the token is for.
+    fn login(&self) -> Result<String, String>;
+    /// The number of the open pull request whose head is the branch, if any.
+    fn pull_for_branch(&self, branch: &str) -> Result<Option<u64>, String>;
+    /// A pull request's header, with its checks, commits and the head of the signed-in
+    /// user's latest review.
+    fn pull(&self, number: u64) -> Result<Pull, String>;
+    fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String>;
+    fn threads(&self, number: u64) -> Result<Listed<Thread>, String>;
+}
+
+/// Text that may be shown: with its escape sequences and control characters taken out
+/// (line breaks stay, a tab is a space), and the characters that reorder or hide text.
+pub(crate) fn clean(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                Some('[') => {
+                    for d in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&d) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | '_' | '^' | 'X') => {
+                    while let Some(d) = chars.next() {
+                        if d == '\u{7}' {
+                            break;
+                        }
+                        if d == '\u{1b}' {
+                            if chars.peek() == Some(&'\\') {
+                                chars.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\n' => out.push('\n'),
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn name_ok(text: &str) -> bool {
+    !text.is_empty()
+        && text != "."
+        && text != ".."
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The host, owner and name in a remote's URL: `https://host/o/r(.git)`,
+/// `ssh://git@host(:port)/o/r`, `git@host:o/r.git`. A user name or password is dropped,
+/// and a port is kept only for https.
+// shortcut: an https port stays in the host, so a setting names it with its port; a
+// bracketed IPv6 host is not read.
+pub(crate) fn parse_remote(url: &str) -> Option<Repo> {
+    let url = url.trim();
+    let (host, path) = if let Some(rest) = ["https://", "ssh://", "git://"]
+        .iter()
+        .find_map(|scheme| url.strip_prefix(scheme))
+    {
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit('@').next()?;
+        let host = if url.starts_with("https://") { host } else { host.split(':').next()? };
+        (host, path)
+    } else {
+        let (left, path) = url.split_once(':')?;
+        if left.contains('/') || path.starts_with("//") {
+            return None;
+        }
+        (left.rsplit('@').next()?, path)
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty()
+        || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        || host.starts_with(['-', '.'])
+    {
+        return None;
+    }
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() < 2 || !parts.iter().all(|part| name_ok(part)) {
+        return None;
+    }
+    let (name, owner) = parts.split_last()?;
+    Some(Repo { host, owner: owner.join("/"), name: (*name).to_owned() })
+}
+
+/// What kind of forge a host is: those Vyne knows, then those the `forge-hosts` setting
+/// names (`host=kind` separated by commas; the kinds are github, gitlab, forgejo and
+/// gitea).
+fn kind_of(host: &str, setting: &str) -> Result<&'static str, String> {
+    let named = setting
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case(host))
+        .map(|(_, kind)| kind.trim().to_ascii_lowercase());
+    let kind = match (named.as_deref(), host) {
+        (Some(kind), _) => kind.to_owned(),
+        (None, "github.com") => "github".to_owned(),
+        (None, "gitlab.com") => "gitlab".to_owned(),
+        (None, "codeberg.org") => "forgejo".to_owned(),
+        (None, _) => return Err(format!("no forge for {host}: the forge-hosts setting says what a host is")),
+    };
+    match kind.as_str() {
+        "github" => Ok("github"),
+        "gitlab" => Err(format!("{host} is a GitLab, which Vyne cannot review yet (R2)")),
+        "forgejo" | "gitea" => Err(format!("{host} is a Forgejo or Gitea, which Vyne cannot review yet (R3)")),
+        other => Err(format!("forge-hosts says {host} is {other:?}: use github, gitlab, forgejo or gitea")),
+    }
+}
+
+/// Where a repository's pull requests are: its remote, and the branch of it that the
+/// current branch follows.
+#[derive(Debug)]
+pub(crate) struct Located {
+    pub repo: Repo,
+    pub kind: &'static str,
+    /// The current branch, "" when the head is detached.
+    pub branch: String,
+    /// The branch on the remote it follows, else its own name.
+    pub upstream: String,
+}
+
+fn git_line(root: &Path, arguments: &[&str]) -> Option<String> {
+    let said = repository::query(root, arguments).ok()?;
+    let said = String::from_utf8_lossy(&said).trim().to_owned();
+    Some(said).filter(|said| !said.is_empty())
+}
+
+fn locate(root: &Path, hosts: &str) -> Result<Located, String> {
+    let branch = git_line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_default();
+    let config = |key: &str| {
+        (!branch.is_empty())
+            .then(|| git_line(root, &["config", "--get", &format!("branch.{branch}.{key}")]))
+            .flatten()
+    };
+    let remote = config("remote").filter(|remote| remote != "." && !remote.starts_with('-'));
+    let remote = remote.unwrap_or_else(|| "origin".to_owned());
+    let url = git_line(root, &["remote", "get-url", "--", &remote])
+        .ok_or_else(|| format!("the repository has no remote called {remote}"))?;
+    let repo = parse_remote(&url).ok_or_else(|| format!("the remote {remote} is not a URL of a forge"))?;
+    let kind = kind_of(&repo.host, hosts)?;
+    let upstream = config("merge")
+        .map(|merge| merge.strip_prefix("refs/heads/").unwrap_or(&merge).to_owned())
+        .unwrap_or_else(|| branch.clone());
+    Ok(Located { repo, kind, branch, upstream })
+}
+
+/// A token for tests, used only with a base on this machine, so that no test touches
+/// the keychain or `gh`, and the token cannot be sent anywhere else.
+static TEST_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+fn loopback(base: &str) -> bool {
+    ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().any(|start| {
+        base.strip_prefix(start)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
+    })
+}
+
+/// The token `gh` holds for a host, if `gh` is there and signed in. It has a few seconds,
+/// no input, and never asks anything.
+fn token_from_gh(host: &str) -> Option<String> {
+    if !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+        return None;
+    }
+    let mut ask = Command::new("gh");
+    ask.args(["auth", "token", "--hostname", host]).env("GH_PROMPT_DISABLED", "1");
+    let said = repository::run(ask, 4096, Duration::from_secs(5)).ok()?;
+    let token = String::from_utf8(said).ok()?.trim().to_owned();
+    (!token.is_empty() && token.chars().all(|c| c.is_ascii_graphic())).then_some(token)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn token_from_keychain(host: &str) -> Option<String> {
+    let token = keyring::Entry::new(SERVICE, host).ok()?.get_password().ok()?;
+    Some(token.trim().to_owned()).filter(|token| !token.is_empty())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn token_from_keychain(_: &str) -> Option<String> {
+    None
+}
+
+/// The token for a host: `gh`'s, else the keychain's (service `vyne-forge`, account the
+/// host). It never leaves Rust.
+fn token_for(host: &str, testing: bool) -> Result<String, String> {
+    if testing {
+        let kept = TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        return kept.clone().ok_or_else(|| "not signed in".to_owned());
+    }
+    token_from_gh(host).or_else(|| token_from_keychain(host)).ok_or_else(|| {
+        format!(
+            "not signed in to {host}: run gh auth login --hostname {host}, or keep a token in the \
+             keychain (service {SERVICE}, account {host})"
+        )
+    })
+}
+
+/// The forge of a repository's remote, with the token it is asked with.
+fn connect(root: &Path, hosts: &str, base: &str) -> Result<(Located, Box<dyn Forge>), String> {
+    let located = locate(root, hosts)?;
+    let testing = !base.is_empty();
+    if testing && !loopback(base) {
+        return Err("vc-forge-base is for a server on this machine: http://127.0.0.1 or http://localhost".to_owned());
+    }
+    let token = token_for(&located.repo.host, testing)?;
+    let (rest, graphql) = if testing {
+        let base = base.trim_end_matches('/');
+        (base.to_owned(), format!("{base}/graphql"))
+    } else if located.repo.host == "github.com" {
+        ("https://api.github.com".to_owned(), "https://api.github.com/graphql".to_owned())
+    } else {
+        let host = &located.repo.host;
+        (format!("https://{host}/api/v3"), format!("https://{host}/api/graphql"))
+    };
+    let github = GitHub { rest, graphql, token, repo: located.repo.clone(), login: OnceLock::new() };
+    Ok((located, Box::new(github)))
+}
+
+struct GitHub {
+    rest: String,
+    graphql: String,
+    token: String,
+    repo: Repo,
+    login: OnceLock<String>,
+}
+
+fn text(value: &Value) -> String {
+    clean(value.as_str().unwrap_or_default())
+}
+
+fn percent(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn wait_words(seconds: u64) -> String {
+    if seconds < 120 {
+        format!("{seconds} seconds")
+    } else {
+        format!("{} minutes", seconds.div_ceil(60))
+    }
+}
+
+/// GitHub's answer as JSON, or why there is none. Never holds the token.
+fn answer(response: Response) -> Result<Value, String> {
+    let header = |name: &str| {
+        response.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    };
+    match response.status {
+        200..=299 => serde_json::from_slice(&response.body)
+            .map_err(|_| "GitHub's answer could not be read".to_owned()),
+        401 => Err("GitHub did not accept the token: sign in again (gh auth login)".to_owned()),
+        403 | 429
+            if header("x-ratelimit-remaining") == Some("0") || header("retry-after").is_some() =>
+        {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let seconds = header("retry-after")
+                .and_then(|text| text.trim().parse::<u64>().ok())
+                .or_else(|| {
+                    let at = header("x-ratelimit-reset")?.trim().parse::<u64>().ok()?;
+                    Some(at.saturating_sub(now))
+                });
+            Err(match seconds {
+                Some(seconds) => format!("GitHub's rate limit is reached: try again in {}", wait_words(seconds)),
+                None => "GitHub's rate limit is reached: try again later".to_owned(),
+            })
+        }
+        404 => Err("GitHub has no such pull request, or the token cannot see it".to_owned()),
+        status => {
+            let said = serde_json::from_slice::<Value>(&response.body)
+                .map(|value| text(&value["message"]))
+                .unwrap_or_default();
+            let said: String = said.chars().take(200).collect();
+            Err(if said.is_empty() {
+                format!("GitHub answered {status}")
+            } else {
+                format!("GitHub answered {status}: {said}")
+            })
+        }
+    }
+}
+
+impl GitHub {
+    fn send(&self, method: &str, url: &str, body: &str) -> Result<Value, String> {
+        let headers = [
+            ("authorization".to_owned(), format!("Bearer {}", self.token)),
+            ("accept".to_owned(), "application/vnd.github+json".to_owned()),
+            ("x-github-api-version".to_owned(), "2022-11-28".to_owned()),
+            ("content-type".to_owned(), "application/json".to_owned()),
+        ];
+        // A server may say what it was sent, so what it says is cleaned of the token too.
+        answer(http::request(method, url, &headers, body.as_bytes(), REQUEST)?)
+            .map_err(|error| error.replace(&self.token, "[redacted]"))
+    }
+
+    fn get(&self, path: &str) -> Result<Value, String> {
+        self.send("GET", &format!("{}{path}", self.rest), "")
+    }
+
+    fn prefix(&self) -> String {
+        format!("/repos/{}/{}", self.repo.owner, self.repo.name)
+    }
+
+    /// The items of a list that comes in pages of `per`, up to `most`, and whether more
+    /// were left.
+    fn pages(&self, path: &str, per: usize, most: usize) -> Result<(Vec<Value>, bool), String> {
+        let mut all: Vec<Value> = Vec::new();
+        for page in 1.. {
+            let joined = if path.contains('?') { '&' } else { '?' };
+            let got = self.get(&format!("{path}{joined}per_page={per}&page={page}"))?;
+            let items = got.as_array().ok_or("GitHub's answer is not a list")?;
+            let full = items.len() >= per;
+            all.extend(items.iter().cloned());
+            if all.len() >= most {
+                let more = all.len() > most || full;
+                all.truncate(most);
+                return Ok((all, more));
+            }
+            if !full {
+                break;
+            }
+        }
+        Ok((all, false))
+    }
+
+    fn checks(&self, sha: &str) -> Result<Vec<Check>, String> {
+        let got = self.get(&format!("{}/commits/{}/check-runs?per_page=100", self.prefix(), percent(sha)))?;
+        Ok(got["check_runs"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|run| {
+                let status = text(&run["status"]);
+                let state = if status == "completed" { text(&run["conclusion"]) } else { status };
+                Check { name: text(&run["name"]), state }
+            })
+            .collect())
+    }
+
+    fn reviewed(&self, number: u64) -> Result<Option<String>, String> {
+        let me = self.login()?;
+        let (reviews, _) = self.pages(&format!("{}/pulls/{number}/reviews", self.prefix()), 100, 1000)?;
+        Ok(reviews
+            .iter()
+            .rfind(|review| text(&review["user"]["login"]) == me && text(&review["state"]) != "PENDING")
+            .map(|review| text(&review["commit_id"]))
+            .filter(|sha| !sha.is_empty()))
+    }
+}
+
+impl Forge for GitHub {
+    fn login(&self) -> Result<String, String> {
+        if let Some(login) = self.login.get() {
+            return Ok(login.clone());
+        }
+        let login = text(&self.get("/user")?["login"]);
+        Ok(self.login.get_or_init(|| login).clone())
+    }
+
+    fn pull_for_branch(&self, branch: &str) -> Result<Option<u64>, String> {
+        let head = percent(&format!("{}:{branch}", self.repo.owner));
+        let got = self.get(&format!("{}/pulls?state=open&head={head}&per_page=5", self.prefix()))?;
+        Ok(got.as_array().and_then(|list| list.first()).and_then(|pull| pull["number"].as_u64()))
+    }
+
+    fn pull(&self, number: u64) -> Result<Pull, String> {
+        let got = self.get(&format!("{}/pulls/{number}", self.prefix()))?;
+        let mut pull = Pull {
+            number,
+            title: text(&got["title"]),
+            body: text(&got["body"]),
+            author: text(&got["user"]["login"]),
+            state: if got["merged"].as_bool() == Some(true) { "merged".to_owned() } else { text(&got["state"]) },
+            draft: got["draft"].as_bool() == Some(true),
+            base_ref: text(&got["base"]["ref"]),
+            base_sha: text(&got["base"]["sha"]),
+            head_ref: text(&got["head"]["ref"]),
+            head_sha: text(&got["head"]["sha"]),
+            url: text(&got["html_url"]),
+            ..Pull::default()
+        };
+        match self.checks(&pull.head_sha) {
+            Ok(checks) => pull.checks = checks,
+            Err(error) => pull.notes.push(format!("The checks could not be read: {error}")),
+        }
+        let (commits, cut) = self.pages(&format!("{}/pulls/{number}/commits", self.prefix()), 100, MOST_COMMITS)?;
+        pull.commits = commits
+            .iter()
+            .map(|commit| CommitInfo {
+                sha: text(&commit["sha"]),
+                subject: text(&commit["commit"]["message"]).lines().next().unwrap_or_default().to_owned(),
+                author: match text(&commit["author"]["login"]) {
+                    login if login.is_empty() => text(&commit["commit"]["author"]["name"]),
+                    login => login,
+                },
+            })
+            .collect();
+        if cut {
+            pull.notes.push(format!("Only the first {MOST_COMMITS} commits are read."));
+        }
+        match self.reviewed(number) {
+            Ok(sha) => pull.reviewed_sha = sha,
+            Err(error) => pull.notes.push(format!("Your last review could not be read: {error}")),
+        }
+        Ok(pull)
+    }
+
+    fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String> {
+        let (files, cut) = self.pages(&format!("{}/pulls/{number}/files", self.prefix()), 100, MOST_FILES)?;
+        let items = files
+            .iter()
+            .map(|file| ChangedFile {
+                path: text(&file["filename"]),
+                previous: text(&file["previous_filename"]),
+                status: text(&file["status"]),
+                additions: file["additions"].as_u64().unwrap_or(0),
+                deletions: file["deletions"].as_u64().unwrap_or(0),
+                patch: file["patch"].as_str().map(clean),
+            })
+            .collect();
+        Ok(Listed { items, cut })
+    }
+
+    fn threads(&self, number: u64) -> Result<Listed<Thread>, String> {
+        const QUERY: &str = "query($owner:String!,$name:String!,$number:Int!,$after:String){\
+            repository(owner:$owner,name:$name){pullRequest(number:$number){\
+            reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}\
+            nodes{id isResolved isOutdated path line startLine diffSide \
+            comments(first:50){nodes{body createdAt author{login}}}}}}}}";
+        let mut threads = Vec::new();
+        let mut after = Value::Null;
+        loop {
+            let body = json!({"query": QUERY, "variables": {
+                "owner": self.repo.owner, "name": self.repo.name, "number": number, "after": after}});
+            let got = self.send("POST", &self.graphql, &body.to_string())?;
+            if let Some(first) = got["errors"].as_array().and_then(|errors| errors.first()) {
+                let said: String = text(&first["message"]).chars().take(200).collect();
+                return Err(format!("GitHub's query failed: {said}"));
+            }
+            let page = &got["data"]["repository"]["pullRequest"]["reviewThreads"];
+            let nodes = page["nodes"].as_array().ok_or("GitHub has no review threads for that pull request")?;
+            for node in nodes {
+                threads.push(Thread {
+                    id: text(&node["id"]),
+                    path: text(&node["path"]),
+                    line: node["line"].as_u64(),
+                    start_line: node["startLine"].as_u64(),
+                    side: text(&node["diffSide"]),
+                    outdated: node["isOutdated"].as_bool() == Some(true),
+                    resolved: node["isResolved"].as_bool() == Some(true),
+                    comments: node["comments"]["nodes"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|comment| Comment {
+                            author: text(&comment["author"]["login"]),
+                            body: text(&comment["body"]),
+                            created: text(&comment["createdAt"]),
+                        })
+                        .collect(),
+                });
+            }
+            if threads.len() >= MOST_THREADS {
+                threads.truncate(MOST_THREADS);
+                return Ok(Listed { items: threads, cut: true });
+            }
+            if page["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
+                return Ok(Listed { items: threads, cut: false });
+            }
+            after = page["pageInfo"]["endCursor"].clone();
+        }
+    }
+}
+
+/// Records for Scheme as flat strings, since a task may return only strings: a kind, the
+/// number of fields, then the fields.
+fn record(out: &mut Vec<String>, kind: &str, fields: &[String]) {
+    out.push(kind.to_owned());
+    out.push(fields.len().to_string());
+    out.extend_from_slice(fields);
+}
+
+fn encode(login: &str, pull: &Pull, files: &Listed<ChangedFile>, threads: &Listed<Thread>) -> Vec<String> {
+    let mut out = Vec::new();
+    let said = |text: &str| text.to_owned();
+    // "none": no review of yours; "unknown": its head is no longer among the commits.
+    let since = match &pull.reviewed_sha {
+        None => "none".to_owned(),
+        Some(sha) => match pull.commits.iter().position(|commit| &commit.sha == sha) {
+            Some(at) => (pull.commits.len() - at - 1).to_string(),
+            None => "unknown".to_owned(),
+        },
+    };
+    record(&mut out, "pull", &[
+        pull.number.to_string(), said(&pull.title), said(&pull.author), said(&pull.state),
+        pull.draft.to_string(), said(&pull.base_ref), said(&pull.head_ref), said(&pull.head_sha),
+        said(&pull.url), said(&pull.body), since, said(login),
+    ]);
+    for check in &pull.checks {
+        record(&mut out, "check", &[said(&check.name), said(&check.state)]);
+    }
+    for commit in &pull.commits {
+        record(&mut out, "commit", &[said(&commit.sha), said(&commit.subject), said(&commit.author)]);
+    }
+    let mut notes = pull.notes.clone();
+    if files.cut {
+        notes.push(format!("Only the first {MOST_FILES} files are read."));
+    }
+    if threads.cut {
+        notes.push(format!("Only the first {MOST_THREADS} review threads are read."));
+    }
+    // Each file's drawn lines, to put a thread on the line it is on.
+    let mut drawn: Vec<(&str, Vec<[String; 4]>)> = Vec::new();
+    let mut budget = SHOWN_LINES;
+    for file in &files.items {
+        let lines = match &file.patch {
+            Some(patch) if budget > 0 => vcs::patch_lines(&file.path, patch),
+            _ => Vec::new(),
+        };
+        let shown = if file.patch.is_none() {
+            "none"
+        } else if lines.is_empty() {
+            "left-out"
+        } else {
+            "patch"
+        };
+        budget = budget.saturating_sub(lines.len());
+        record(&mut out, "file", &[
+            said(&file.path), said(&file.previous), said(&file.status),
+            file.additions.to_string(), file.deletions.to_string(), shown.to_owned(),
+        ]);
+        for line in &lines {
+            record(&mut out, "line", line);
+        }
+        drawn.push((&file.path, lines));
+    }
+    for thread in &threads.items {
+        let side = if thread.side == "LEFT" { 2 } else { 3 };
+        let at = match (thread.line, thread.outdated) {
+            (Some(line), false) => drawn
+                .iter()
+                .find(|(path, _)| *path == thread.path)
+                .and_then(|(_, lines)| lines.iter().position(|row| row[side] == line.to_string())),
+            _ => None,
+        };
+        let mut fields = vec![
+            said(&thread.id), said(&thread.path), at.map_or_else(String::new, |at| at.to_string()),
+            thread.line.map_or_else(String::new, |line| line.to_string()),
+            thread.start_line.map_or_else(String::new, |line| line.to_string()),
+            said(&thread.side), thread.outdated.to_string(), thread.resolved.to_string(),
+        ];
+        for comment in &thread.comments {
+            fields.extend([said(&comment.author), said(&comment.body), said(&comment.created)]);
+        }
+        record(&mut out, "thread", &fields);
+    }
+    for note in notes {
+        record(&mut out, "note", &[note]);
+    }
+    out
+}
+
+/// A call that waits for the network may only be made in a task.
+fn in_task(name: &str) -> Result<(), String> {
+    if crate::tasks::on_task() {
+        Ok(())
+    } else {
+        Err(format!("{name} waits for the network: call it in a task (see start-task!), never in a command"))
+    }
+}
+
+fn root_of(root: &str) -> Result<&Path, String> {
+    let path = Path::new(root);
+    if path.is_absolute() { Ok(path) } else { Err("a root is a full path".to_owned()) }
+}
+
+pub(crate) fn register(engine: &mut Engine) {
+    engine.register_fn("forge-of", |root: String, hosts: String| {
+        let found = locate(root_of(&root)?, &hosts)?;
+        let Located { repo, kind, branch, upstream } = found;
+        Ok::<_, String>(vec![kind.to_owned(), repo.host, repo.owner, repo.name, branch, upstream])
+    });
+    engine.register_fn("forge-pull-for-branch", |root: String, hosts: String, base: String| {
+        in_task("forge-pull-for-branch")?;
+        let (located, forge) = connect(root_of(&root)?, &hosts, &base)?;
+        if located.upstream.is_empty() {
+            return Err("the head is detached: there is no branch whose pull request to find".to_owned());
+        }
+        let found = forge.pull_for_branch(&located.upstream)?;
+        Ok::<_, String>(found.map_or_else(String::new, |number| number.to_string()))
+    });
+    engine.register_fn("forge-review", |root: String, hosts: String, base: String, number: usize| {
+        in_task("forge-review")?;
+        let (_, forge) = connect(root_of(&root)?, &hosts, &base)?;
+        let pull = forge.pull(number as u64)?;
+        let files = forge.files(number as u64)?;
+        let threads = forge.threads(number as u64)?;
+        Ok::<_, String>(encode(&forge.login().unwrap_or_default(), &pull, &files, &threads))
+    });
+    // Only a server on this machine is ever asked with it.
+    engine.register_fn("%forge-test-token!", |token: String| {
+        *TEST_TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo(url: &str) -> Option<(String, String, String)> {
+        parse_remote(url).map(|r| (r.host, r.owner, r.name))
+    }
+
+    fn found(host: &str, owner: &str, name: &str) -> Option<(String, String, String)> {
+        Some((host.to_owned(), owner.to_owned(), name.to_owned()))
+    }
+
+    #[test]
+    fn remotes_are_read_in_every_form() {
+        for url in [
+            "https://github.com/o/r.git",
+            "https://github.com/o/r",
+            "https://github.com/o/r/",
+            "https://user:secret@github.com/o/r.git",
+            "git@github.com:o/r.git",
+            "github.com:o/r",
+            "ssh://git@github.com/o/r",
+            "ssh://git@github.com:2222/o/r.git",
+            "git://github.com/o/r.git",
+        ] {
+            assert_eq!(repo(url), found("github.com", "o", "r"), "{url}");
+        }
+        assert_eq!(repo("https://ghe.corp.example:8443/team/app.git"), found("ghe.corp.example:8443", "team", "app"));
+        assert_eq!(repo("https://gitlab.com/a/b/c.git"), found("gitlab.com", "a/b", "c"));
+        for url in ["", "/a/b", "./a:b/c", "https://github.com/o", "https://github.com/o/../r", "file:///a/b", "https://-x.com/o/r"] {
+            assert_eq!(repo(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_forge_is_chosen_from_the_host() {
+        assert_eq!(kind_of("github.com", ""), Ok("github"));
+        assert_eq!(kind_of("ghe.example.com", "ghe.example.com = GitHub, x.org=gitlab"), Ok("github"));
+        assert!(kind_of("gitlab.com", "").unwrap_err().contains("cannot review yet"));
+        assert!(kind_of("codeberg.org", "").unwrap_err().contains("cannot review yet"));
+        assert!(kind_of("x.org", "").unwrap_err().contains("no forge for x.org"));
+        assert!(kind_of("x.org", "x.org=svn").unwrap_err().contains("use github"));
+    }
+
+    #[test]
+    fn forge_text_loses_escapes_and_controls() {
+        assert_eq!(clean("a\u{1b}[31mred\u{1b}[0m b\u{7}c\r\nd\te"), "ared bc\nd e");
+        assert_eq!(clean("x\u{1b}]0;title\u{7}y\u{1b}]8;;http://e\u{1b}\\z"), "xyz");
+        assert_eq!(clean("a\u{202e}b\u{200b}c\u{9b}d"), "abcd");
+    }
+
+    #[test]
+    fn only_this_machine_is_a_test_base() {
+        assert!(loopback("http://127.0.0.1:9/x") && loopback("http://localhost") && loopback("http://[::1]:1"));
+        assert!(!loopback("http://127.0.0.1.evil.com/") && !loopback("https://127.0.0.1") && !loopback("http://example.com"));
+    }
+
+    #[test]
+    fn a_rate_limit_says_when_to_try_again_and_no_token() {
+        let said = |status, headers: &[(&str, &str)]| {
+            answer(Response {
+                status,
+                headers: headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                body: br#"{"message":"API rate limit exceeded"}"#.to_vec(),
+            })
+            .unwrap_err()
+        };
+        assert!(said(403, &[("x-ratelimit-remaining", "0"), ("retry-after", "30")]).contains("30 seconds"));
+        assert!(said(429, &[("retry-after", "600")]).contains("10 minutes"));
+        assert!(said(403, &[]).contains("GitHub answered 403: API rate limit exceeded"));
+    }
+}

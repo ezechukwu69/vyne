@@ -7780,8 +7780,10 @@ name = "vyne-script"
 version = "0.1.0"
 dependencies = [
  "board-core",
+ "keyring",
  "log",
  "rustix",
+ "serde_json",
  "steel-core",
  "steel-parser",
  "ureq",

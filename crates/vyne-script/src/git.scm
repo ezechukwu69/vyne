@@ -219,3 +219,27 @@
             "root"
             "Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long."
             "(vc-git-staged-diff \"/work/vyne\")")
+
+(%document! "forge-of"
+            "git"
+            "root hosts"
+            "Return the forge of the repository at a full path as the list (kind host owner repo branch upstream): its kind (\"github\"), the host, owner and name of its remote (the one the current branch follows, else origin), the current branch (\"\" when detached) and the branch it follows on the remote, which is the one a pull request is opened from. hosts is the text of the forge-hosts setting, host=kind pairs separated by commas, which says what a self-hosted host is; github.com, gitlab.com and codeberg.org are known. An error says why there is no forge, and for a GitLab, Forgejo or Gitea that Vyne cannot review them yet. It asks Git only."
+            "(forge-of \"/work/vyne\" \"git.example.com=github\")")
+
+(%document! "forge-pull-for-branch"
+            "git"
+            "root hosts base"
+            "Return the number, as text, of the open pull request whose head is the branch the repository at a full path follows, or \"\" if there is none. It asks the forge for it with the token of the signed-in user, which `gh auth token` gives if gh is signed in, else the system keychain (service vyne-forge, account the host), and which never reaches Scheme; only GET requests are sent. base is \"\" except for a test against a server on this machine. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"find\" \"found\" (lambda () (forge-pull-for-branch \"/work/vyne\" \"\" \"\")))")
+
+(%document! "forge-review"
+            "git"
+            "root hosts base number"
+            "Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. \"pull\": number, title, author, state, draft (\"true\" or \"false\"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, \"none\" if you made no review, \"unknown\" if its commit is no longer among them) and your login. Then \"check\" (name, state), \"commit\" (hash, subject, author), \"file\" (path, previous path, status, lines added, lines removed, \"patch\", \"left-out\" or \"none\") each followed by its \"line\" records (text, faces as hunk_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), \"thread\" (id, path, the index of its line among its file's \"line\" records or \"\", line, first line, side, outdated, resolved, then author, text and time of each comment), and \"note\" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task."
+            "(start-task! cx \"review\" \"show-review\" (lambda () (forge-review \"/work/vyne\" \"\" \"\" 12)))")
+
+(%document! "%forge-test-token!"
+            "internal"
+            "token"
+            "Keep a token in memory for tests of the forge, which uses it only for a server on this machine (the base of forge-review) and never touches gh or the keychain then."
+            "(%forge-test-token! \"test\")")

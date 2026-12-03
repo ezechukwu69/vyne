@@ -93,3 +93,21 @@ To act on only some lines of a hunk, set the mark (`C-SPC`) and move so that the
 
 The package is `vc`; remove it from your [packages](packages.md) and the rest of Vyne is
 unchanged. The [keys](keys.md#version-control) lists the commands.
+
+## Reviewing a pull request
+
+`R` in the status buffer opens the pull request of the current branch from its forge, now
+GitHub (github.com, or a host named in the `forge-hosts` setting, as `host=github` pairs
+separated by commas); `@` asks for a number instead. The buffer, `*review: owner/repo*`,
+shows the title, author, state, the branches, the checks and the commits (and how many
+came after your last review), then each file with its changes, and the review threads
+above the lines they are on. A resolved thread is one line; an outdated one is listed
+under its file. `n` and `p` go between files, `g` reads again, `q` leaves.
+
+Vyne signs in with the token of the `gh` tool if it is signed in (`gh auth login`), else
+one kept in the system keychain (service `vyne-forge`, account the host). The token is
+only sent, with its requests, to the forge's own address, and is never shown or saved by
+Vyne. Only reads are sent: nothing is posted, and the text of a pull request cannot run
+anything or fetch anything. Commenting, replying, resolving, marking files viewed and
+submitting a review come next (R1b), then GitLab (R2) and Forgejo and Gitea (R3).
+

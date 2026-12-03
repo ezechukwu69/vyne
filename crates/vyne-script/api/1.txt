@@ -712,6 +712,15 @@ command vc-keys-refresh
 command vc-next
 command vc-previous
 command vc-refresh
+command vc-review
+command vc-review-done
+command vc-review-found
+command vc-review-mode
+command vc-review-next-file
+command vc-review-number
+command vc-review-number-go
+command vc-review-previous-file
+command vc-review-refresh
 command vc-stage
 command vc-stage-all
 command vc-status
@@ -985,6 +994,9 @@ function (find-bookmark name . list)
 function (flutter-reload-on-save! on)
 function (folds cx)
 function (font-lock! name where pattern face . group)
+function (forge-of root hosts)
+function (forge-pull-for-branch root hosts base)
+function (forge-review root hosts base number)
 function (forget-project! root)
 function (format-with-server! cx)
 function (forward-server-requests! name notification partner command reply)
@@ -1372,6 +1384,7 @@ mode typescript-mode major
 mode universal-argument input
 mode vc-commit-mode major
 mode vc-diff-mode major
+mode vc-review-mode major
 mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major
@@ -1408,6 +1421,7 @@ setting font-features string
 setting font-size integer
 setting font-style string
 setting font-weight integer
+setting forge-hosts string
 setting format-on-type boolean
 setting git-indicators boolean
 setting grammar string

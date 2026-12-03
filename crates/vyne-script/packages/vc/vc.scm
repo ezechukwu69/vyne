@@ -824,6 +824,416 @@
        (list "g" "vc-diff-refresh")
        (list "q" "quit-window")))
 
+;;; Code review on the forge (R1a, the reading half)
+
+;; Rust asks the forge (forge.rs), in a task, with a token that never comes here; this
+;; draws what it read. Every string arrives without escape sequences or control
+;; characters, and is only ever shown: nothing a forge says is run or fetched.
+(define-setting 'forge-hosts "")
+;; A server on this machine to ask in the place of the forge, for tests: a variable and
+;; not a setting, which would be a promise of the interface. Rust honours only an
+;; http://127.0.0.1, http://localhost or http://[::1] URL.
+(define vc-forge-base "")
+
+(define-major-mode "vc-review-mode" "Code review"
+  "Read a pull request: its header, then each file's changes with the review threads on their lines."
+  (list))
+
+;; By buffer name: root, number, repo, the records Rust read, the buffer's rows (one for
+;; each line) and the line to return to.
+(define vc-reviews (hash))
+(define vc-review-pending (hash))
+
+(define (vc-review-put! name key value)
+  (set! vc-reviews
+        (hash-insert vc-reviews name (hash-insert (hash-ref vc-reviews name) key value))))
+
+;; Records of a kind, the number of their fields and the fields, flat: lists of the kind
+;; and its fields.
+(define (vc-review-records flat)
+  (let loop ([left flat] [found (list)])
+    (if (or (null? left) (null? (cdr left)))
+        (reverse found)
+        (let ([count (string->number (cadr left))])
+          (loop (list-tail left (+ 2 count))
+                (cons (cons (car left) (take (cddr left) count)) found))))))
+
+;; Field n of a record.
+(define (vc-rf record n) (list-ref record (+ n 1)))
+
+(define (vc-review-clip text size)
+  (define line (car (split-many (string-append text "\n") "\n")))
+  (if (> (string-length line) size) (string-append (substring line 0 size) "…") line))
+
+(define (vc-review-short text size)
+  (if (> (string-length text) size) (substring text 0 size) text))
+
+(define (vc-review-mark state)
+  (cond
+    [(member state (list "success" "neutral")) "✓"]
+    [(member state (list "skipped" "stale")) "-"]
+    [(member state (list "failure" "timed_out" "cancelled" "action_required" "startup_failure")) "✗"]
+    [else "…"]))
+
+(define (vc-review-count-word count word)
+  (string-append (number->string count) " " word))
+
+;; What a thread on a line shows above it, as (key text face) rows: a resolved one folded
+;; to a line, an open one with each comment's author and first lines.
+(define (vc-review-thread-rows thread)
+  (define id (vc-rf thread 0))
+  (define comments
+    (let loop ([left (list-tail (cdr thread) 8)] [found (list)])
+      (if (< (length left) 3) (reverse found) (loop (list-tail left 3) (cons (take left 3) found)))))
+  (cond
+    [(null? comments) (list)]
+    [(equal? (vc-rf thread 7) "true")
+     (list (list (string-append "t:" id ":0")
+                 (string-append "  ✓ resolved · " (car (car comments)) ": "
+                                (vc-review-clip (cadr (car comments)) 80))
+                 'muted))]
+    [else
+     (let loop ([left comments] [at 0] [found (list)])
+       (if (null? left)
+           (reverse found)
+           (let* ([comment (car left)]
+                  [key (string-append "t:" id ":" (number->string at))]
+                  [body (filter (lambda (line) (not (equal? line "")))
+                                (split-many (cadr comment) "\n"))]
+                  [shown (if (> (length body) 3) (take body 3) body)]
+                  [head (list (string-append key ":h")
+                              (string-append "  ┃ " (car comment) " · " (vc-review-short (caddr comment) 10))
+                              'info)])
+             (loop (cdr left) (+ at 1)
+                   (append (reverse (cons head
+                                          (let rows ([lines shown] [k 0] [out (list)])
+                                            (if (null? lines)
+                                                (reverse out)
+                                                (rows (cdr lines) (+ k 1)
+                                                      (cons (list (string-append key ":" (number->string k))
+                                                                  (string-append "  ┃ " (vc-review-clip (car lines) 110))
+                                                                  'text)
+                                                            out))))))
+                           found)))))]))
+
+;; Text, rows (what each line stands for), face specs and decorations of a review.
+(define (vc-review-layout name)
+  (define view (hash-ref vc-reviews name))
+  (define records (hash-ref view "records"))
+  (define lines (list))
+  (define rows (list))
+  (define specs (list))
+  (define decorations (list))
+  (define (add! line row . faces)
+    (unless (null? faces)
+      (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
+    (set! lines (cons line lines))
+    (set! rows (cons row rows)))
+  (define (of-kind kind) (filter (lambda (record) (equal? (car record) kind)) records))
+  (define pull (car (of-kind "pull")))
+  (define since (vc-rf pull 10))
+  (define checks (of-kind "check"))
+  (define commits (of-kind "commit"))
+  (add! (string-append "Review:   " (hash-ref view "repo") "#" (vc-rf pull 0) "  " (vc-rf pull 1)) (list "head"))
+  (add! (string-append "Author:   " (vc-rf pull 2) "   " (vc-rf pull 3)
+                       (if (equal? (vc-rf pull 4) "true") " (draft)" ""))
+        (list "head"))
+  (add! (string-append "Branch:   " (vc-rf pull 5) " ← " (vc-rf pull 6)) (list "head"))
+  (add! (string-append "Link:     " (vc-rf pull 8)) (list "head"))
+  (unless (null? checks)
+    (define (state-in states)
+      (length (filter (lambda (check) (member (vc-rf check 1) states)) checks)))
+    (define failed (state-in (list "failure" "timed_out" "cancelled" "action_required" "startup_failure")))
+    (define passed (state-in (list "success" "neutral" "skipped" "stale")))
+    (add! (string-append "Checks:   " (vc-review-count-word passed "passed") ", "
+                         (vc-review-count-word failed "failed") ", "
+                         (vc-review-count-word (- (length checks) passed failed) "pending"))
+          (list "head"))
+    (for-each (lambda (check)
+                (add! (string-append "  " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
+                                     (if (member (vc-rf check 1) (list "success" "neutral")) "" (string-append "  (" (vc-rf check 1) ")")))
+                      (list "check")))
+              checks))
+  (add! "" (list "blank"))
+  (add! (string-append "Commits (" (number->string (length commits)) ")"
+                       (cond
+                         [(equal? since "none") ""]
+                         [(equal? since "unknown") "  since your last review: unknown, its commit is not in the pull request"]
+                         [else (string-append "  " (vc-review-count-word (string->number since) "since your last review"))]))
+        (list "head"))
+  (for-each (lambda (commit)
+              (add! (string-append "  " (vc-review-short (vc-rf commit 0) 7) " " (vc-rf commit 1) "  · " (vc-rf commit 2))
+                    (list "commit")))
+            commits)
+  (define body (filter (lambda (line) (not (equal? line ""))) (split-many (vc-rf pull 9) "\n")))
+  (unless (null? body)
+    (add! "" (list "blank"))
+    (add! "Description" (list "head"))
+    (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 110)) (list "body")))
+              (if (> (length body) 6) (take body 6) body))
+    (when (> (length body) 6) (add! "  …" (list "body"))))
+  (for-each (lambda (note) (add! (string-append "Note: " (vc-rf note 0)) (list "note")))
+            (of-kind "note"))
+  (add! "" (list "blank"))
+  ;; The files, each with the "line" records after it.
+  (define files
+    (reverse
+     (foldl (lambda (record found)
+              (cond
+                [(equal? (car record) "file") (cons (list record (list)) found)]
+                [(and (equal? (car record) "line") (pair? found))
+                 (cons (list (car (car found)) (cons record (cadr (car found)))) (cdr found))]
+                [else found]))
+            (list)
+            records)))
+  (define threads (of-kind "thread"))
+  (define by-path
+    (foldl (lambda (thread found)
+             (hash-insert found (vc-rf thread 1)
+                          (append (or (hash-try-get found (vc-rf thread 1)) (list)) (list thread))))
+           (hash)
+           threads))
+  (define (unplaced-line thread)
+    (define comments (list-tail (cdr thread) 8))
+    (string-append "  " (if (equal? (vc-rf thread 6) "true") "[outdated] " "[not on a shown line] ")
+                   (if (equal? (vc-rf thread 7) "true") "resolved · " "")
+                   (if (null? comments) "" (string-append (car comments) ": " (vc-review-clip (cadr comments) 80)))))
+  (let loop ([left files] [index 0])
+    (unless (null? left)
+      (define file (car (car left)))
+      (define drawn (reverse (cadr (car left))))
+      (define path (vc-rf file 0))
+      (add! (string-append "▾ " (vc-pad (vc-rf file 2) 10)
+                           (if (equal? (vc-rf file 1) "") "" (string-append (vc-rf file 1) " -> "))
+                           path "  +" (vc-rf file 3) " −" (vc-rf file 4))
+            (list "file" index path))
+      (define mine (or (hash-try-get by-path path) (list)))
+      (for-each (lambda (thread)
+                  (when (equal? (vc-rf thread 2) "")
+                    (add! (unplaced-line thread) (list "thread" (vc-rf thread 0)))))
+                mine)
+      (define first (length lines))
+      (cond
+        [(equal? (vc-rf file 5) "patch")
+         (for-each (lambda (line)
+                     (if (equal? (vc-rf line 1) "")
+                         (add! (vc-rf line 0) (list "diff" index path))
+                         (add! (vc-rf line 0) (list "diff" index path) (vc-rf line 1))))
+                   drawn)]
+        [(equal? (vc-rf file 5) "left-out")
+         (add! "  (left out: the review shows only so many lines of changes)" (list "note"))]
+        [else (add! "  (no text changes to show: a binary file, or one too large)" (list "note"))])
+      (for-each (lambda (thread)
+                  (define at (vc-rf thread 2))
+                  (unless (equal? at "")
+                    (for-each (lambda (row) (set! decorations (cons (cons (+ first (string->number at)) row) decorations)))
+                              (vc-review-thread-rows thread))))
+                mine)
+      (add! "" (list "blank"))
+      (loop (cdr left) (+ index 1))))
+  (define paths (map (lambda (file) (vc-rf (car file) 0)) files))
+  (define lost (filter (lambda (thread) (not (member (vc-rf thread 1) paths))) threads))
+  (unless (null? lost)
+    (add! (string-append "Threads on files not shown (" (number->string (length lost)) ")") (list "head"))
+    (for-each (lambda (thread)
+                (add! (string-append "  " (vc-rf thread 1) (unplaced-line thread)) (list "thread" (vc-rf thread 0))))
+              lost))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs) (reverse decorations)))
+
+(define (vc-review-draw! cx name)
+  (define laid (vc-review-layout name))
+  (define rows (cadr laid))
+  (vc-review-put! name "rows" rows)
+  (undecorate! cx name)
+  (refresh-buffer-text-faced-at! cx name (car laid)
+                                 (min (hash-ref (hash-ref vc-reviews name) "line") (- (length rows) 1))
+                                 (caddr laid))
+  (for-each (lambda (one)
+              (decorate-line! cx name (cadr one) (car one) 'above (caddr one) (cadddr one)))
+            (cadddr laid)))
+
+(define (vc-review-read! cx name)
+  (define view (hash-ref vc-reviews name))
+  (define root (hash-ref view "root"))
+  (define number (hash-ref view "number"))
+  (define hosts (setting 'forge-hosts))
+  (define base vc-forge-base)
+  (start-task! cx "vc review" "vc-review-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name "failed" (to-string failure)))
+                  (cons name (cons "ok" (forge-review root hosts base number)))))))
+
+(define-command "vc-review-done" "vc"
+  "Show the pull request a task has read, in the review buffer that asked."
+  "M-x v c - r e v i e w - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (car data))
+    (cond
+      [(not (hash-try-get vc-reviews name)) (void)]
+      [(equal? (cadr data) "failed")
+       (vc-review-put! name "rows" (list))
+       (undecorate! cx name)
+       (set-buffer-text! cx name (string-append "Cannot read the pull request: " (caddr data) "\n"))]
+      [else
+       (vc-review-put! name "records" (vc-review-records (cddr data)))
+       (vc-review-draw! cx name)])))
+
+(define (vc-review-repo found) (string-append (list-ref found 2) "/" (list-ref found 3)))
+
+;; Shows a review's buffer at once, in the window the keys were pressed in: a task's
+;; command may show a buffer but never takes the keyboard to it. A pull request given
+;; by number has "#N" in its buffer's name; one looked for by the branch has not, as
+;; the number is not known until the forge has said.
+(define (vc-review-begin! cx root found number text)
+  (define repo (vc-review-repo found))
+  (define name (string-append "*review: " repo (if number (string-append "#" (number->string number)) "") "*"))
+  (set! vc-reviews
+        (hash-insert vc-reviews name
+                     (hash "root" root "number" number "repo" repo "records" (list)
+                           "rows" (list) "line" 0)))
+  (%declare-mode-files! name "vc-review-mode")
+  (undecorate! cx name)
+  (set-buffer-text! cx name text)
+  (display-buffer cx name)
+  name)
+
+;; The repository the cursor is in, and its forge, or #f after saying why not.
+(define (vc-review-forge cx)
+  (define view (vc-view (buffer-name cx)))
+  (define start (if view (hash-ref view "root") (default-directory cx)))
+  (define found (with-handler (lambda (failure) #f) (vc-root start)))
+  (cond
+    [(not found) (message! cx "Not in a repository") #f]
+    [else
+     (define forge (with-handler (lambda (failure) (to-string failure))
+                                 (forge-of (car found) (setting 'forge-hosts))))
+     (if (string? forge) (begin (message! cx forge) #f) (cons (car found) forge))]))
+
+(define-command "vc-review" "vc"
+  "Review the pull request of the current branch: its header, checks and commits, then each file's changes with the review threads on their lines. It asks the forge, with a token from gh or the keychain, in a task, and sends only reads. If there is no pull request, @ asks for a number."
+  "R"
+  (lambda (cx)
+    (define found (vc-review-forge cx))
+    (when found
+      (define root (car found))
+      (define hosts (setting 'forge-hosts))
+      (define base vc-forge-base)
+      (define name
+        (vc-review-begin! cx root (cdr found) #f
+                          (string-append "Looking for the pull request of "
+                                         (if (equal? (list-ref (cdr found) 4) "") "this branch" (list-ref (cdr found) 4))
+                                         "...\n")))
+      (start-task! cx "vc review find" "vc-review-found"
+                   (lambda ()
+                     (with-handler
+                      (lambda (failure) (list name "failed" (to-string failure)))
+                      (list name "ok" (forge-pull-for-branch root hosts base))))))))
+
+(define-command "vc-review-found" "vc"
+  "Read the pull request a task found for the branch, in the review buffer that asked."
+  "M-x v c - r e v i e w - f o u n d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (car data))
+    (cond
+      [(not (hash-try-get vc-reviews name)) (void)]
+      [(equal? (cadr data) "failed")
+       (set-buffer-text! cx name (string-append "Cannot find the pull request: " (caddr data) "\n"))]
+      [(equal? (caddr data) "")
+       (set-buffer-text! cx name "No open pull request for this branch: @ in the status buffer asks for a number\n")]
+      [else
+       (vc-review-put! name "number" (string->number (caddr data)))
+       (set-buffer-text! cx name "Reading the pull request...\n")
+       (vc-review-read! cx name)])))
+
+(define-command "vc-review-number" "vc"
+  "Review the pull request of a number, asked for."
+  "@"
+  (lambda (cx)
+    (define found (vc-review-forge cx))
+    (when found
+      (set! vc-review-pending (hash "root" (car found)))
+      (prompt-text! cx "Pull request number: " "vc-review-number-go" ""))))
+
+(define-command "vc-review-number-go" "vc"
+  "Open the review of the number that was asked for."
+  "M-x v c - r e v i e w - n u m b e r - g o RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define number (and answer (string->number answer)))
+    (define root (hash-try-get vc-review-pending "root"))
+    (cond
+      [(and root number (> number 0))
+       (define found (forge-of root (setting 'forge-hosts)))
+       (define name (vc-review-begin! cx root found number "Reading the pull request...\n"))
+       (vc-review-read! cx name)]
+      [else (message! cx "A pull request is given by its number")])))
+
+(define (vc-review-view cx) (hash-try-get vc-reviews (buffer-name cx)))
+
+(define-command "vc-review-refresh" "vc"
+  "Read the pull request again, in a task, and draw it, keeping the line the cursor is on."
+  "g"
+  (lambda (cx)
+    (define view (vc-review-view cx))
+    (cond
+      [view (vc-review-put! (buffer-name cx) "line" (vc-current-line cx))
+            (vc-review-read! cx (buffer-name cx))]
+      [else (message! cx "Not a review")])))
+
+;; The next or previous file's heading, going round at the ends.
+(define (vc-review-jump! cx forward)
+  (define view (vc-review-view cx))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define heads
+    (let loop ([left rows] [at 0] [found (list)])
+      (cond [(null? left) (reverse found)]
+            [(equal? (car (car left)) "file") (loop (cdr left) (+ at 1) (cons at found))]
+            [else (loop (cdr left) (+ at 1) found)])))
+  (define here (vc-current-line cx))
+  (define later (filter (lambda (at) (if forward (> at here) (< at here))) heads))
+  (define target
+    (cond
+      [(null? heads) #f]
+      [forward (if (null? later) (car heads) (car later))]
+      [else (if (null? later) (car (reverse heads)) (car (reverse later)))]))
+  (if target
+      (let ([at (line-start cx target)]) (select! cx (list (list at at)) 0))
+      (message! cx "No files")))
+
+(define-command "vc-review-next-file" "vc" "Go to the next file's heading, going round at the end." "n"
+  (lambda (cx) (vc-review-jump! cx #t)))
+(define-command "vc-review-previous-file" "vc" "Go to the previous file's heading, going round at the start." "p"
+  (lambda (cx) (vc-review-jump! cx #f)))
+
+(bind-key-in "vc-status-mode" "R" "vc-review")
+(bind-key-in "vc-status-mode" "@" "vc-review-number")
+(for-each
+ (lambda (binding) (bind-key-in "vc-review-mode" (car binding) (cadr binding)))
+ (list (list "n" "vc-review-next-file")
+       (list "p" "vc-review-previous-file")
+       (list "N" "vc-review-next-file")
+       (list "P" "vc-review-previous-file")
+       (list "g" "vc-review-refresh")
+       (list "q" "quit-window")
+       (list "?" "describe-mode")))
+(set-setting-for! (list 'mode 'vc-review-mode) 'line-numbers 'off)
+
+(define (vc-review-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-review-mode") pattern face group))
+(vc-review-colour "vcr-label" "^(Review:|Author:|Branch:|Link:|Checks:)" 'muted 1)
+(vc-review-colour "vcr-title" "^Review:\\s+\\S+\\s+(.*)$" 'link 1)
+(vc-review-colour "vcr-section" "^(Commits \\([0-9]+\\)|Description$|Threads on files)" 'link)
+(vc-review-colour "vcr-file" "^[▾▸] .*$" 'link)
+(vc-review-colour "vcr-ok" "^  ✓ .*$" 'success)
+(vc-review-colour "vcr-bad" "^  ✗ .*$" 'error)
+(vc-review-colour "vcr-wait" "^  … .*$" 'muted)
+(vc-review-colour "vcr-hunk" "^@@.*$" 'diff-heading)
+(vc-review-colour "vcr-note" "^Note: .*$" 'warning)
+(vc-review-colour "vcr-unplaced" "^  (\\[outdated\\]|\\[not on a shown line\\]).*$" 'muted)
+
 ;;; Commit (G4)
 
 ;; Commit runs the user's own Git, not the hardened one: it is a visible process whose
@@ -1239,7 +1649,11 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "R" "review") (list "?" "all actions")))]
+    [(equal? mode "vc-review-mode")
+     (list (list (list "n" "next file") (list "p" "previous file") (list "g" "refresh")
+                 (list "q" "close"))
+           (list (list "?" "all actions")))]
     [(equal? mode "vc-commit-mode")
      (list (list (list "C-c C-c" "commit") (list "C-c C-k" "cancel, keep the text")
                  (list "M-p" "earlier message"))
@@ -1254,7 +1668,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode")))
+  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode" "vc-review-mode")))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
@@ -1281,3 +1695,4 @@
 
 (define-reload! "vc-status-mode" "vc-refresh")
 (define-reload! "vc-diff-mode" "vc-diff-refresh")
+(define-reload! "vc-review-mode" "vc-review-refresh")

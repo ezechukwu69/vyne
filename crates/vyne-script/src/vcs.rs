@@ -358,6 +358,35 @@ fn hunk_draw(path: &str, lines: &[String]) -> Vec<String> {
     out
 }
 
+/// The lines of a forge's patch for a file (a pull request's `patch`, which starts at its
+/// first `@@`), drawn as the status buffer draws hunks: for each line its text, its faces
+/// as `hunk_draw` writes them, and its number in the old and in the new text ("" for
+/// none). A hunk's `@@` line has no numbers and no faces.
+pub(crate) fn patch_lines(path: &str, patch: &str) -> Vec<[String; 4]> {
+    let mut out = Vec::new();
+    let text = format!("diff --git a/x b/x\n{patch}");
+    for hunk in parse_diff(&text).into_iter().flat_map(|file| file.hunks) {
+        out.push([hunk.header.clone(), String::new(), String::new(), String::new()]);
+        let lines: Vec<String> = hunk.lines.iter().map(|l| format!("{}{}", l.kind, l.text)).collect();
+        let (mut old, mut new) = (hunk.old.0, hunk.new.0);
+        for (line, (drawn, faces)) in hunk.lines.iter().zip(diff::hunk_lines(&lines, grammar_of(path))) {
+            let spec: Vec<String> = faces.iter().map(|(r, face)| format!("{} {} {face}", r.start, r.end)).collect();
+            let take = |n: &mut usize| {
+                *n += 1;
+                (*n - 1).to_string()
+            };
+            let (o, n) = match line.kind {
+                '-' => (take(&mut old), String::new()),
+                '+' => (String::new(), take(&mut new)),
+                '\\' => (String::new(), String::new()),
+                _ => (take(&mut old), take(&mut new)),
+            };
+            out.push([drawn, spec.join(" "), o, n]);
+        }
+    }
+    out
+}
+
 /// Faces in the form of `hunk_draw`, over the lines of a text: `specs` is a line number and
 /// a spec in turn.
 pub(crate) fn faces_of_specs(text: &str, specs: &[String]) -> Result<vyne_core::markdown::Faces, String> {

@@ -7,6 +7,7 @@ mod acp;
 mod context;
 mod directories;
 mod documentation;
+mod forge;
 mod helpers;
 mod host;
 mod http;
