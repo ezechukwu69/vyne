@@ -1271,3 +1271,243 @@ fn the_menus_are_labelled_as_the_canvas_has_them() {
     assert!(source.contains("(menu-action \"f\" \"the history of the file at point\""));
     assert!(!source.contains("(menu-action \"h\""));
 }
+
+// G6: the log with its commit graph, and what is done from a commit.
+
+fn identity(r: &Directory) {
+    git(r, &["config", "user.name", "t"]);
+    git(r, &["config", "user.email", "t@t"]);
+    git(r, &["config", "commit.gpgsign", "false"]);
+}
+
+fn commit_file(r: &Directory, name: &str, contents: &str, message: &str) {
+    std::fs::write(r.0.join(name), contents).unwrap();
+    git(r, &["add", name]);
+    git(r, &["commit", "-q", "-m", message]);
+}
+
+/// The text of the log buffer once its task has filled it.
+fn log_text(s: &mut Server, wanted: &str) -> String {
+    until(s, |s| {
+        diff_buffer(s, "*vc-log: ")
+            .or_else(|| {
+                s.editor
+                    .buffers()
+                    .find(|(_, open)| open.name().starts_with("*vc-log: "))
+                    .map(|(_, open)| (open.buffer().text().to_string(), Vec::new()))
+            })
+            .is_some_and(|(text, _)| text.contains(wanted))
+    });
+    s.editor
+        .buffers()
+        .find(|(_, open)| open.name().starts_with("*vc-log: "))
+        .map(|(_, open)| open.buffer().text().to_string())
+        .unwrap()
+}
+
+#[test]
+fn l_opens_the_log_with_its_graph_and_filters_it() {
+    let r = repository("vc-log-graph", &[("a.txt", b"a\n")]);
+    identity(&r);
+    git(&r, &["checkout", "-q", "-b", "feature"]);
+    commit_file(&r, "f.txt", "f\n", "feature work");
+    git(&r, &["checkout", "-q", "main"]);
+    commit_file(&r, "m.txt", "m\n", "main work");
+    git(&r, &["merge", "-q", "--no-ff", "-m", "merge feature", "feature"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+
+    s.run("l l");
+    let text = log_text(&mut s, "merge feature");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("Log of main · 4 commits"), "{text}");
+    assert!(lines[2].contains("○─╮") && lines[2].contains("[main]") && lines[2].contains("merge feature"), "{text}");
+    assert!(text.contains('╯') && text.contains("feature work") && text.contains("first"), "{text}");
+    // The branch HEAD is on carries the name, and the author and the age follow.
+    assert!(lines[2].contains("  t  "), "{text}");
+
+    // The menu's switch and filter: only first parents, then by message.
+    s.run("l - f l");
+    let text = log_text(&mut s, "--first-parent");
+    assert!(!text.contains("feature work") && text.contains("main work"), "{text}");
+    s.run("l - g f e a t u r e RET l");
+    let text = log_text(&mut s, "--grep=feature");
+    assert!(text.contains("merge feature") && !text.contains("main work"), "{text}");
+
+    // A file's log, and a range; a name that is an option is refused.
+    s.run("l f f . t x t RET");
+    let text = log_text(&mut s, "· f.txt");
+    assert!(text.contains("feature work") && !text.contains("main work"), "{text}");
+    s.run("l r f e a t u r e . . m a i n RET");
+    let text = log_text(&mut s, "feature..main");
+    assert!(text.contains("main work") && !text.contains("feature work"), "{text}");
+    s.run("l o - - o u t p u t = x RET");
+    let text = log_text(&mut s, "is not");
+    assert!(!r.0.join("x").exists(), "{text}");
+}
+
+#[test]
+fn a_long_history_is_read_a_page_at_a_time() {
+    let r = repository("vc-log-pages", &[("a.txt", b"0\n")]);
+    identity(&r);
+    // 230 commits in one go, without 230 Git runs of this test's.
+    let mut stream = String::new();
+    for n in 1..=230 {
+        let from = if n == 1 { "from refs/heads/main^0\n" } else { "" };
+        stream.push_str(&format!(
+            "commit refs/heads/main\ncommitter t <t@t> {} +0000\ndata 3\nc{}\n{from}\n",
+            1_700_000_000 + n,
+            n % 10
+        ));
+    }
+    let mut importer = Command::new("git")
+        .args(["fast-import", "--quiet", "--force"])
+        .current_dir(&r.0)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        importer.stdin.take().unwrap().write_all(stream.as_bytes()).unwrap();
+    }
+    assert!(importer.wait().unwrap().success());
+    git(&r, &["reset", "-q", "--hard", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    let text = log_text(&mut s, "more commits");
+    assert!(text.lines().next().unwrap().contains("200 commits, more below"), "{text}");
+    // Going down to near the end reads the next page; the cursor stays on its commit.
+    for _ in 0..195 {
+        s.run("n");
+    }
+    let text = log_text(&mut s, "231 commits");
+    assert!(!text.contains("more commits"), "{text}");
+}
+
+#[test]
+fn a_commit_is_shown_and_checked_out_cherry_picked_reverted_and_reset_after_asking() {
+    let r = repository("vc-log-acts", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    commit_file(&r, "b.txt", "b\n", "third");
+    git(&r, &["checkout", "-q", "-b", "side", "HEAD~2"]);
+    commit_file(&r, "c.txt", "c\n", "side work");
+    git(&r, &["checkout", "-q", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "third");
+
+    // RET shows the commit in the diff buffer.
+    s.run("RET");
+    let short = git_text(&r, &["rev-parse", "--short=7", "HEAD"]).trim().to_owned();
+    let (text, _) = shown(&mut s, &format!("*vc-diff: {short}*"));
+    assert!(text.starts_with("commit ") && text.contains("third") && text.contains("▾ b.txt"), "{text}");
+    // From the commit's buffer: no stops everything.
+    s.run("V");
+    s.run("RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]).trim(), "3");
+    s.run("q");
+
+    // Revert, from the log: asks, then makes a new commit.
+    s.run("V");
+    s.run("y e s RET");
+    until(&mut s, |_| git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "4");
+    assert!(git_text(&r, &["log", "-1", "--format=%s"]).starts_with("Revert \"third\""));
+    assert!(!r.0.join("b.txt").exists());
+    log_text(&mut s, "Revert \"third\"");
+
+    // Checkout of the commit before the revert leaves a detached HEAD.
+    s.run("n");
+    s.run("o y e s RET");
+    until(&mut s, |_| git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim() == "HEAD");
+    assert!(r.0.join("b.txt").exists());
+    git(&r, &["checkout", "-q", "main"]);
+
+    // A cherry-pick of the side branch's one commit, from the log of that range.
+    s.run("l r m a i n . . s i d e RET");
+    log_text(&mut s, "main..side");
+    until(&mut s, |s| {
+        s.editor.buffers().any(|(_, o)| o.buffer().text().to_string().contains("side work"))
+    });
+    s.run("A y e s RET");
+    until(&mut s, |_| r.0.join("c.txt").exists());
+    assert_eq!(git_text(&r, &["log", "-1", "--format=%s"]).trim(), "side work");
+}
+
+#[test]
+fn a_hard_reset_says_it_discards_and_asks_twice_before_it_does() {
+    let r = repository("vc-log-reset", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    commit_file(&r, "a.txt", "three\n", "third");
+    std::fs::write(r.0.join("a.txt"), "dirty\n").unwrap();
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    s.heard();
+    s.run("l l");
+    log_text(&mut s, "third");
+    s.run("n");
+    // The kinds of reset are offered, with what each loses; hard asks plainly.
+    s.run("X");
+    s.run("h a r d RET");
+    s.run("RET");
+    assert!(s.heard().contains(&"Nothing done".to_owned()));
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "dirty\n");
+    s.run("X h a r d RET");
+    s.run("y e s RET");
+    until(&mut s, |_| git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "2");
+    assert_eq!(std::fs::read_to_string(r.0.join("a.txt")).unwrap(), "two\n");
+
+    // Soft keeps the change staged: reset back to the first commit.
+    s.run("l l");
+    log_text(&mut s, "first");
+    s.run("n X s o f t RET y e s RET");
+    until(&mut s, |_| git_text(&r, &["rev-list", "--count", "HEAD"]).trim() == "1");
+    assert_eq!(git_text(&r, &["diff", "--cached", "--name-only"]).trim(), "a.txt");
+}
+
+#[test]
+fn git_refusing_a_change_is_said_with_its_reason_and_a_repository_naming_a_filter_is_refused() {
+    let r = repository("vc-log-refuse", &[("a.txt", b"one\n")]);
+    identity(&r);
+    commit_file(&r, "a.txt", "two\n", "second");
+    git(&r, &["checkout", "-q", "-b", "side", "HEAD~1"]);
+    commit_file(&r, "a.txt", "side\n", "side change");
+    git(&r, &["checkout", "-q", "main"]);
+    let mut s = server_in(&r, "a.txt");
+    // Cherry-picking the side change onto main conflicts: Git's reason is the message.
+    let said = call(
+        &mut s,
+        &format!(
+            "(vc-git-act \"{}\" \"cherry-pick\" \"side\" \"\")",
+            r.0.display()
+        ),
+    );
+    assert!(said.contains("Git failed"), "{said}");
+    git(&r, &["cherry-pick", "--abort"]);
+    // Options are not names.
+    let said = call(
+        &mut s,
+        &format!("(vc-git-act \"{}\" \"checkout\" \"--orphan=x\" \"\")", r.0.display()),
+    );
+    assert!(said.contains("not a revision"), "{said}");
+    let said = call(
+        &mut s,
+        &format!("(vc-git-act \"{}\" \"reset\" \"HEAD\" \"--hard\")", r.0.display()),
+    );
+    assert!(said.contains("not soft, mixed or hard"), "{said}");
+    // A filter named by the repository would run on a checkout.
+    git(&r, &["config", "filter.x.smudge", "touch /tmp/vyne-ran-it"]);
+    let said = call(
+        &mut s,
+        &format!("(vc-git-act \"{}\" \"checkout\" \"HEAD~1\" \"\")", r.0.display()),
+    );
+    assert!(said.contains("filter or a merge driver"), "{said}");
+    assert_eq!(git_text(&r, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "main");
+}

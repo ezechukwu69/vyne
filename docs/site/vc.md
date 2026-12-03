@@ -22,6 +22,7 @@ is folded.
 | `.` | Draw the key bar again for what is at point now |
 | `c` | Open the Commit menu |
 | `d` | Open the Diff menu |
+| `l` | Open the Log menu |
 | `q` | Close the window |
 
 ## What a file row shows
@@ -36,7 +37,7 @@ syntax colours of the file's language, the line's colour and the words that diff
 
 While a vc buffer is in front, a panel at the bottom shows the keys. The first row, "Here", is what the
 keys do at point (`s stage 2 lines` with a region in a hunk, `s stage`, `u unstage`, `k discard…`, `TAB fold`, `RET visit
-line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff` and `? all actions`. In the commit message it shows
+line 43`, `g refresh`); the second, "Menus", is `c commit`, `d diff`, `l log`, `R review` and `? all actions`. In the commit message it shows
 `C-c C-c`, `C-c C-k` and `M-p`. It opens with the first vc buffer, closes when the buffer in front is not one, and is
 drawn again once a second (or at once with `.`) while it is shown. A terminal shows it as text, a key in the key's colour.
 The status line of a vc buffer also shows the repository, the branch, `↑N` when ahead, and `N lines chosen` while a region
@@ -66,6 +67,45 @@ They are not read; open the file's own diff from the status buffer.
 | `RET` | Open the file at the line of its new text |
 | `g` | Read the changes again |
 | `q` | Close the window |
+
+## The log
+
+`l` opens the Log menu. Its arguments are `- f` first parent only, `- m` leave out merges, `- a` author contains
+and `- g` message contains (the last two match the text you type as it is, in any case). Then: `l` the current
+branch, `o` another branch or ref (typed), `a` all branches (the stash is left out), `L` the local branches,
+`f` a file (the file at point in the status buffer, or one typed, a path in the repository) and `r` a range written
+`A..B` or `A...B`. A name or range that starts with `-` is refused, as is any other switch. `M-x vc-log-this-file` logs the file a buffer
+visits.
+
+The log is in `*vc-log: <repository>*`: a line of box characters for the graph, then the short hash, the refs in
+brackets (the branch HEAD is on first, remote branches, tags), the subject, the author and the age (`5m`, `3h`, `2d`,
+`3w`, `4mo`, `2y`). The graph has a lane for each line of history and a colour for each lane: `●` a commit, `○` a merge,
+`│` a lane, `─╮` and `─╭` a branch that begins, `╯` and `╰` lanes that meet, `┤` and `├` a merge into a lane that is there,
+`┼` a link that crosses a lane. It is drawn as text, so the window and the terminal client show it alike; it is not on
+an M20 canvas. Git is read 200 commits at a time on a task, so a large history opens at once; the next 200 are read
+when the cursor comes within 12 lines of the end, with `n`, `p`, the arrows or on the last line with RET.
+The status has no total count of commits (that would read the whole history).
+
+| Key | Does |
+|---|---|
+| `RET` | Show the commit in a diff buffer (`*vc-diff: <hash>*`) |
+| `n`, `p` | Next or previous commit; near the end more are read |
+| `o` | Check the commit out, detached |
+| `A` | Cherry-pick the commit onto the branch |
+| `V` | Revert the commit with a new commit |
+| `X` | Reset the branch to the commit: soft, mixed or hard |
+| `l` | Open the Log menu |
+| `g` | Read the log again from the top, keeping the commit you are on |
+| `q` | Close the window |
+
+`o`, `A`, `V` and `X` work in a commit's own diff buffer too, and RET on a line of the status buffer's recent
+commits shows that commit. Each asks first, with no first so that RET alone keeps things as they are. A hard reset
+asks which kind (soft keeps every change staged, mixed unstages, hard discards), then says plainly that it **discards
+every uncommitted change in your files and the index, and cannot be undone**. When Git refuses (a conflicting
+cherry-pick, a checkout over changes, a merge commit that needs a mainline) its reason is the message, and the repository is as Git left it, so a
+conflict is resolved from the status buffer. Hooks are not run, nothing is signed, and no editor is started; a
+repository whose own settings name a filter or a merge driver is refused for checkout, hard reset, cherry-pick and revert, as Git would
+run that program: do it in a terminal. The status buffer and the log are read again afterwards.
 
 ## Committing
 

@@ -253,7 +253,7 @@ fn find(path: &Path) -> Option<(String, &'static str)> {
     Some((root.to_str()?.to_owned(), kind))
 }
 
-fn full(path: &str) -> Result<&Path, String> {
+pub(crate) fn full(path: &str) -> Result<&Path, String> {
     let path = Path::new(path);
     if path.is_absolute() {
         Ok(path)
@@ -855,19 +855,19 @@ enum Side {
 }
 
 /// A revision is not an option: Git would take a name with a leading dash for one.
-fn revision(rev: &str) -> Result<&str, String> {
+pub(crate) fn revision(rev: &str) -> Result<&str, String> {
     if rev.is_empty() || rev.starts_with('-') || rev.contains(['\0', '\n']) {
         return Err(format!("{rev:?} is not a revision"));
     }
     Ok(rev)
 }
 
-fn text_of(bytes: Vec<u8>) -> String {
+pub(crate) fn text_of(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).trim().to_owned()
 }
 
 /// The commit a name stands for, as its full hash.
-fn resolve(root: &Path, rev: &str) -> Result<String, String> {
+pub(crate) fn resolve(root: &Path, rev: &str) -> Result<String, String> {
     let named = format!("{}^{{commit}}", revision(rev)?);
     repository::query(root, &["rev-parse", "--verify", "--quiet", &named])
         .map(text_of)

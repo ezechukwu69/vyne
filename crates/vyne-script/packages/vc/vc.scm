@@ -315,6 +315,8 @@
        (open-file! cx (vc-join (hash-ref view "root") (list-ref row 2)))
        (when (member (car row) (list "hunk" "hunk-line"))
          (show-at-line! cx (list-ref row 3)))]
+      [(and row (equal? (car row) "commit"))
+       (vc-diff-start! cx (hash-ref view "root") "commit" (list-ref row 1) (list) (list-ref row 1))]
       [else (message! cx "Not on a file")])))
 
 (define (vc-reload! cx name)
@@ -823,6 +825,450 @@
        (list "RET" "vc-diff-visit")
        (list "g" "vc-diff-refresh")
        (list "q" "quit-window")))
+
+;;; Log (G6)
+
+;; The history as a commit graph in box characters, so that the window and the terminal
+;; draw it alike. Rust reads a page of Git's log on a task and lays out its lanes
+;; (vclog.rs); this draws the page, reads the next when the cursor nears the end, and asks
+;; before it checks out, cherry-picks, reverts or resets to a commit.
+(define-major-mode "vc-log-mode" "Git log"
+  "Read the history of a repository as a commit graph. RET shows a commit, and o, A, V and X check it out, cherry-pick it, revert it or reset to it."
+  (list))
+
+;; By buffer name: the root, what is logged (kind, target, options and label), the rows
+;; read so far, the lanes the next page goes on from, whether the end is reached and
+;; whether a page is being read, and what each line of the buffer stands for ("meta").
+(define vc-log-views (hash))
+(define vc-log-pending (hash))
+(define vc-log-page 200)
+(define vc-log-fields 10)
+
+(define (vc-log-view name) (hash-try-get vc-log-views name))
+(define (vc-log-put! name key value)
+  (set! vc-log-views (hash-insert vc-log-views name (hash-insert (hash-ref vc-log-views name) key value))))
+
+(define (vc-log-name root) (string-append "*vc-log: " (vc-repo-name root) "*"))
+
+(define (vc-log-chunks flat size)
+  (let loop ([left flat] [found (list)])
+    (if (null? left)
+        (reverse found)
+        (loop (list-tail left size) (cons (take left size) found)))))
+
+;; What the line at point stands for: ("commit" hash short), ("more"), or a heading.
+(define (vc-log-row cx)
+  (define view (vc-log-view (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length meta)) (list-ref meta line)))
+
+(define (vc-log-title view)
+  (define rows (hash-ref view "rows"))
+  (string-append "Log of " (hash-ref view "label")
+                 (if (null? (hash-ref view "options"))
+                     ""
+                     (string-append " · " (string-join (hash-ref view "options") " ")))
+                 " · " (number->string (length rows))
+                 (if (hash-ref view "done") " commits" " commits, more below")))
+
+;; Draws the rows read, with the cursor on the line of a commit if there is one.
+(define (vc-log-draw! cx name keep)
+  (define view (vc-log-view name))
+  (define rows (hash-ref view "rows"))
+  (define done (hash-ref view "done"))
+  (define drawn (if (null? rows) (list (list "") (list)) (vc-log-lines rows 2)))
+  (define meta
+    (append (list (list "head") (list "blank"))
+            (if (null? rows)
+                (list (list "note"))
+                (map (lambda (row) (list "commit" (car row) (cadr row))) rows))
+            (if (or done (null? rows)) (list) (list (list "more")))))
+  (define text
+    (string-append (vc-log-title view) "\n\n"
+                   (if (null? rows) "No commits here." (car (car drawn)))
+                   (if (or done (null? rows)) "" "\n  … more commits are read as you go down")))
+  (vc-log-put! name "meta" meta)
+  (define found (and keep (vc-index-of meta (list "commit" keep (substring keep 0 7)))))
+  (refresh-buffer-text-faced-at! cx name text (or found 2) (cadr drawn)))
+
+;; Reads the next page on a task, so that a large history never holds up typing.
+(define (vc-log-fetch! cx name keep)
+  (define view (vc-log-view name))
+  (define root (hash-ref view "root"))
+  (define kind (hash-ref view "kind"))
+  (define target (hash-ref view "target"))
+  (define options (hash-ref view "options"))
+  (define skip (length (hash-ref view "rows")))
+  (define lanes (hash-ref view "lanes"))
+  (define generation (number->string (hash-ref view "generation")))
+  (vc-log-put! name "loading" #t)
+  (vc-log-put! name "keep" keep)
+  (start-task! cx "vc log" "vc-log-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name generation "failed" (to-string failure)))
+                  (let ([got (vc-git-log root kind target options skip vc-log-page lanes)])
+                    (append (list name generation "ok" (number->string (length (car got))))
+                            (car got)
+                            (apply append (cdr got))))))))
+
+(define-command "vc-log-done" "vc"
+  "Show the commits a task has read, in the log buffer that asked."
+  "M-x v c - l o g - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-log-view name))
+    (cond
+      [(or (not view) (not (equal? (cadr data) (number->string (hash-ref view "generation"))))) #f]
+      [(equal? (caddr data) "failed")
+       (vc-log-put! name "loading" #f)
+       (vc-log-put! name "done" #t)
+       (if (null? (hash-ref view "rows"))
+           (set-buffer-text! cx name (string-append (cadddr data) "\n"))
+           (message! cx (cadddr data)))]
+      [else
+       (define count (string->number (cadddr data)))
+       (define rest (list-tail data 4))
+       (define fresh (vc-log-chunks (list-tail rest count) vc-log-fields))
+       (vc-log-put! name "lanes" (take rest count))
+       (vc-log-put! name "rows" (append (hash-ref view "rows") fresh))
+       (vc-log-put! name "done" (< (length fresh) vc-log-page))
+       (vc-log-put! name "loading" #f)
+       (vc-log-draw! cx name (hash-ref view "keep"))])))
+
+;; Starts a log, or reads one again from its first commit; show? opens the buffer.
+(define (vc-log-begin! cx root kind target options label keep show?)
+  (define name (vc-log-name root))
+  (define before (vc-log-view name))
+  (set! vc-log-views
+        (hash-insert vc-log-views name
+                     (hash "root" root "kind" kind "target" target "options" options "label" label
+                           "rows" (list) "meta" (if before (hash-ref before "meta") (list)) "lanes" (list) "done" #f "loading" #f
+                           "keep" #f "generation" (if before (+ 1 (hash-ref before "generation")) 1))))
+  (when show?
+    (%declare-mode-files! name "vc-log-mode")
+    (set-buffer-text! cx name "Reading the log...\n")
+    (display-buffer cx name))
+  (vc-log-fetch! cx name keep))
+
+(define (vc-log-more! cx line)
+  (define name (buffer-name cx))
+  (define view (vc-log-view name))
+  (when (and view (not (hash-ref view "done")) (not (hash-ref view "loading"))
+             (>= line (- (length (hash-ref view "meta")) 12)))
+    (define row (vc-log-row cx))
+    (vc-log-fetch! cx name (and row (equal? (car row) "commit") (cadr row)))))
+
+(define (vc-log-move! cx step)
+  (define view (vc-log-view (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define found
+    (let loop ([at (+ (vc-current-line cx) step)])
+      (cond
+        [(or (< at 0) (>= at (length meta))) #f]
+        [(member (car (list-ref meta at)) (list "commit" "more")) at]
+        [else (loop (+ at step))])))
+  (cond
+    [found (define at (line-start cx found))
+           (select! cx (list (list at at)) 0)
+           (vc-log-more! cx found)]
+    [else (message! cx "No more commits here")]))
+
+(define-command "vc-log-next" "vc" "Move to the next commit, reading more of the log near its end." "n"
+  (lambda (cx) (vc-log-move! cx 1)))
+(define-command "vc-log-previous" "vc" "Move to the previous commit." "p"
+  (lambda (cx) (vc-log-move! cx -1)))
+
+(define-command "vc-log-refresh" "vc"
+  "Read the log again from its first commit, keeping the commit the cursor is on."
+  "g"
+  (lambda (cx)
+    (define view (vc-log-view (buffer-name cx)))
+    (define row (and view (vc-log-row cx)))
+    (if view
+        (vc-log-begin! cx (hash-ref view "root") (hash-ref view "kind") (hash-ref view "target")
+                       (hash-ref view "options") (hash-ref view "label")
+                       (and row (equal? (car row) "commit") (cadr row)) #f)
+        (message! cx "Not a log buffer"))))
+
+(define-command "vc-log-show" "vc"
+  "Show the commit on this line in a diff buffer, or read more of the log on the last line."
+  "RET"
+  (lambda (cx)
+    (define view (vc-log-view (buffer-name cx)))
+    (define row (and view (vc-log-row cx)))
+    (cond
+      [(not view) (message! cx "Not a log buffer")]
+      [(and row (equal? (car row) "commit"))
+       (vc-diff-start! cx (hash-ref view "root") "commit" (cadr row) (list) (caddr row))]
+      [(and row (equal? (car row) "more")) (vc-log-fetch! cx (buffer-name cx) #f)]
+      [else (message! cx "Not on a commit")])))
+
+;;; What is done from a commit
+
+;; The commit a log line or a commit's diff buffer is about: its root, hash and short name.
+(define (vc-commit-at cx)
+  (define log (vc-log-view (buffer-name cx)))
+  (define row (and log (vc-log-row cx)))
+  (define diff (vc-diff-view cx))
+  (cond
+    [(and row (equal? (car row) "commit")) (list (hash-ref log "root") (cadr row) (caddr row))]
+    [(and diff (equal? (hash-ref diff "kind") "commit"))
+     (list (hash-ref diff "root") (hash-ref diff "spec") (hash-ref diff "what"))]
+    [else #f]))
+
+(define (vc-log-ask! cx question data)
+  (prompt-with-data!
+   cx question "vc-log-confirm"
+   (list (list "no" "leave everything as it is" "" "" question)
+         (list "yes" "go on" "" "" question))
+   data)
+  (set-history-order! cx #f))
+
+(define (vc-log-branch root)
+  (define view (vc-view (string-append "*vc: " (vc-repo-name root) "*")))
+  (define head (and view (car (hash-ref view "status"))))
+  (if (and head (not (equal? (list-ref head 0) "")))
+      (list-ref head 0)
+      "HEAD"))
+
+(define (vc-log-act-start! cx action)
+  (define at (vc-commit-at cx))
+  (cond
+    [(not at) (message! cx "Not on a commit: RET on a line of the log shows one")]
+    [(equal? action "reset")
+     (define question (string-append "Reset " (vc-log-branch (car at)) " to " (caddr at) ", how? "))
+     (prompt-with-data!
+      cx question "vc-log-reset-mode"
+      (list (list "soft" "move the branch only; every change stays staged" "" "" question)
+            (list "mixed" "move the branch and unstage; the files keep their changes" "" "" question)
+            (list "hard" "move the branch and DISCARD every uncommitted change" "" "" question))
+      (list (car at) (cadr at) (caddr at)))
+     (set-history-order! cx #f)]
+    [else
+     (vc-log-ask!
+      cx
+      (cond
+        [(equal? action "checkout")
+         (string-append "Check out " (caddr at) ", leaving " (vc-log-branch (car at)) " (a detached HEAD)? ")]
+        [(equal? action "cherry-pick")
+         (string-append "Cherry-pick " (caddr at) " onto " (vc-log-branch (car at)) " as a new commit? ")]
+        [else (string-append "Revert " (caddr at) " with a new commit on " (vc-log-branch (car at)) "? ")])
+      (list action (car at) (cadr at) "" (caddr at)))]))
+
+(define-command "vc-log-reset-mode" "vc"
+  "Take the kind of reset chosen for a commit, and ask once more before doing it."
+  "M-x v c - l o g - r e s e t - m o d e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not (and answer (pair? data) (member answer (list "soft" "mixed" "hard"))))
+       (message! cx "Nothing reset")]
+      [else
+       (define root (car data))
+       (define short (caddr data))
+       (vc-log-ask!
+        cx
+        (cond
+          [(equal? answer "hard")
+           (string-append "HARD reset " (vc-log-branch root) " to " short
+                          ": this DISCARDS every uncommitted change in your files and the index, and cannot be undone. Reset? ")]
+          [(equal? answer "soft")
+           (string-append "Reset " (vc-log-branch root) " to " short ", keeping every change staged? ")]
+          [else
+           (string-append "Reset " (vc-log-branch root) " to " short ", unstaging but keeping the files? ")])
+        (list "reset" root (cadr data) answer short))])))
+
+(define-command "vc-log-confirm" "vc"
+  "Do what was asked of a commit, once the answer is yes."
+  "M-x v c - l o g - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not answer) (message! cx "Check out, cherry-pick, revert or reset from a commit: o, A, V and X")]
+      [(or (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
+      [else
+       (define action (list-ref data 0))
+       (define root (list-ref data 1))
+       (message! cx (string-append (if (equal? action "checkout") "Checking out" (if (equal? action "reset") "Resetting" (if (equal? action "revert") "Reverting" "Cherry-picking"))) " " (list-ref data 4) "..."))
+       (start-task! cx "vc act" "vc-log-acted"
+                    (lambda ()
+                      (with-handler
+                       (lambda (failure) (list "failed" root action (to-string failure)))
+                       (list "ok" root action
+                             (vc-git-act root action (list-ref data 2) (list-ref data 3))))))])))
+
+(define-command "vc-log-acted" "vc"
+  "Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again."
+  "M-x v c - l o g - a c t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (if (pair? data) (vc-log-acted! cx data) (message! cx "Nothing was done"))))
+
+(define (vc-log-acted! cx data)
+  (let ()
+    (define root (cadr data))
+    (define log (vc-log-name root))
+    (define status (string-append "*vc: " (vc-repo-name root) "*"))
+    (define view (vc-log-view log))
+    (when (vc-view status) (vc-reload! cx status))
+    (when view
+      (vc-log-begin! cx root (hash-ref view "kind") (hash-ref view "target") (hash-ref view "options")
+                     (hash-ref view "label") #f #f))
+    (message! cx
+              (if (equal? (car data) "ok")
+                  (string-append (cond [(equal? (caddr data) "checkout") "Checked out "]
+                                       [(equal? (caddr data) "cherry-pick") "Cherry-picked "]
+                                       [(equal? (caddr data) "revert") "Reverted "]
+                                       [else "Reset to "])
+                                 (cadddr data))
+                  (cadddr data)))))
+
+(define-command "vc-log-checkout" "vc" "Check out the commit at point, detached, after asking." "o"
+  (lambda (cx) (vc-log-act-start! cx "checkout")))
+(define-command "vc-log-cherry-pick" "vc" "Cherry-pick the commit at point onto the branch, after asking." "A"
+  (lambda (cx) (vc-log-act-start! cx "cherry-pick")))
+(define-command "vc-log-revert" "vc" "Revert the commit at point with a new commit, after asking." "V"
+  (lambda (cx) (vc-log-act-start! cx "revert")))
+(define-command "vc-log-reset" "vc" "Reset the branch to the commit at point, softly, mixed or hard, after asking." "X"
+  (lambda (cx) (vc-log-act-start! cx "reset")))
+
+;;; The l menu
+
+;; The repository of the buffer the menu was opened in.
+(define (vc-log-root cx)
+  (define name (buffer-name cx))
+  (define status (vc-view name))
+  (define log (vc-log-view name))
+  (cond
+    [status (hash-ref status "root")]
+    [log (hash-ref log "root")]
+    [else (message! cx "Log from a status buffer: C-x g") #f]))
+
+(define (vc-log-go! cx kind target args label)
+  (define root (hash-try-get vc-log-pending "root"))
+  (when root (vc-log-begin! cx root kind target args label #f #t)))
+
+(define (vc-log-prompt! cx root args question command initial)
+  (set! vc-log-pending (hash "root" root "args" args))
+  (prompt-text! cx question command initial))
+
+(define-command "vc-log-ref" "vc" "Log the branch or ref that was typed."
+  "M-x v c - l o g - r e f RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? answer "")))
+        (vc-log-go! cx "rev" answer (hash-ref vc-log-pending "args") answer)
+        (message! cx "No branch given"))))
+
+(define-command "vc-log-range" "vc" "Log the range that was typed, as A..B."
+  "M-x v c - l o g - r a n g e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? answer "")))
+        (vc-log-go! cx "range" answer (hash-ref vc-log-pending "args") answer)
+        (message! cx "No range given"))))
+
+(define-command "vc-log-file" "vc" "Log the file that was typed, a path in the repository."
+  "M-x v c - l o g - f i l e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (if (and answer (not (equal? answer "")))
+        (vc-log-go! cx "current" "" (append (hash-ref vc-log-pending "args") (list "--" answer))
+                    (string-append (vc-log-branch (hash-ref vc-log-pending "root")) " · " answer))
+        (message! cx "No file given"))))
+
+(define-command "vc-log-this-file" "vc"
+  "Show the log of the file this buffer visits."
+  "M-x v c - l o g - t h i s - f i l e RET"
+  (lambda (cx)
+    (define path (buffer-path cx))
+    (define found (and path (with-handler (lambda (failure) #f) (vc-root path))))
+    (cond
+      [(not found) (message! cx "Not a file of a repository")]
+      [else
+       (define root (car found))
+       (define rel (substring path (+ (string-length root) 1) (string-length path)))
+       (vc-log-prompt! cx root (list) "Log of file: " "vc-log-file" rel)])))
+
+;; The file the status buffer's cursor is on, or "".
+(define (vc-log-file-at cx)
+  (define row (and (vc-view (buffer-name cx)) (vc-row cx)))
+  (if (and row (member (car row) (list "file" "hunk" "hunk-line" "note"))) (list-ref row 2) ""))
+
+(define-menu 'vc-log-menu "Log" "Read the history of the repository with its commit graph."
+  (list
+   (list "Arguments"
+         (menu-switch "- f" "first parent only" "--first-parent")
+         (menu-switch "- m" "leave out merges" "--no-merges")
+         (menu-option "- a" "author contains" "--author=")
+         (menu-option "- g" "message contains" "--grep="))
+   (list "Log"
+         (menu-action "l" "current branch"
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root
+                          (set! vc-log-pending (hash "root" root "args" arguments))
+                          (vc-log-go! cx "current" "" arguments (vc-log-branch root)))))
+         (menu-action "o" "another branch or ref..."
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root (vc-log-prompt! cx root arguments "Log of branch or ref: " "vc-log-ref" ""))))
+         (menu-action "a" "all branches"
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root
+                          (set! vc-log-pending (hash "root" root "args" arguments))
+                          (vc-log-go! cx "all" "" arguments "all branches"))))
+         (menu-action "L" "local branches"
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root
+                          (set! vc-log-pending (hash "root" root "args" arguments))
+                          (vc-log-go! cx "branches" "" arguments "local branches"))))
+         (menu-action "f" "a file..."
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root (vc-log-prompt! cx root arguments "Log of file: " "vc-log-file" (vc-log-file-at cx)))))
+         (menu-action "r" "a range (A..B)..."
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root (vc-log-prompt! cx root arguments "Log of range (A..B): " "vc-log-range" "")))))))
+
+(bind-key-in "vc-status-mode" "l" "vc-log-menu")
+(for-each
+ (lambda (binding) (bind-key-in "vc-log-mode" (car binding) (cadr binding)))
+ (list (list "n" "vc-log-next")
+       (list "C-n" "vc-log-next")
+       (list "<down>" "vc-log-next")
+       (list "p" "vc-log-previous")
+       (list "C-p" "vc-log-previous")
+       (list "<up>" "vc-log-previous")
+       (list "RET" "vc-log-show")
+       (list "o" "vc-log-checkout")
+       (list "A" "vc-log-cherry-pick")
+       (list "V" "vc-log-revert")
+       (list "X" "vc-log-reset")
+       (list "l" "vc-log-menu")
+       (list "g" "vc-log-refresh")
+       (list "?" "describe-mode")
+       (list "q" "quit-window")))
+;; From a commit's own diff buffer too.
+(for-each
+ (lambda (binding) (bind-key-in "vc-diff-mode" (car binding) (cadr binding)))
+ (list (list "o" "vc-log-checkout")
+       (list "A" "vc-log-cherry-pick")
+       (list "V" "vc-log-revert")
+       (list "X" "vc-log-reset")))
+
+(font-lock! "vc-log-title" (list "mode" "vc-log-mode") "^Log of .*$" 'muted)
+(font-lock! "vc-log-more" (list "mode" "vc-log-mode") "^  … more commits.*$" 'subtle)
+(set-setting-for! (list 'mode 'vc-log-mode) 'line-numbers 'off)
+(define-reload! "vc-log-mode" "vc-log-refresh")
 
 ;;; Code review on the forge (R1a, the reading half)
 
@@ -3420,6 +3866,7 @@
   (define diff (hash-try-get vc-diff-views name))
   (cond
     [(vc-view name) (hash-ref (vc-view name) "root")]
+    [(vc-log-view name) (hash-ref (vc-log-view name) "root")]
     [diff (hash-ref diff "root")]
     [(member name (list "COMMIT_EDITMSG" "*vc-diff: staged*")) (vc-commit-get "root")]
     [else #f]))
@@ -3509,7 +3956,11 @@
   (define mode (major-mode cx))
   (cond
     [(equal? mode "vc-status-mode")
-     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "R" "review") (list "?" "all actions")))]
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "R" "review") (list "?" "all actions")))]
+    [(equal? mode "vc-log-mode")
+     (list (list (list "RET" "show commit") (list "o" "checkout") (list "A" "cherry-pick") (list "V" "revert")
+                 (list "X" "reset") (list "n p" "commits") (list "g" "refresh") (list "q" "leave"))
+           (list (list "l" "log menu") (list "?" "all actions")))]
     [(equal? mode "vc-review-mode")
      (define view (hash-try-get vc-reviews (buffer-name cx)))
      (define mode (if view (hash-ref view "mode") "whole"))
@@ -3546,8 +3997,13 @@
                  (list "M-p" "earlier message"))
            (list))]
     [else
-     (list (list (list "n" "next change") (list "TAB" "fold") (list "RET" "visit")
-                 (list "g" "refresh") (list "q" "close"))
+     (list (append
+            (list (list "n" "next change") (list "TAB" "fold") (list "RET" "visit")
+                  (list "g" "refresh") (list "q" "close"))
+            (let ([diff (and (equal? mode "vc-diff-mode") (vc-diff-view cx))])
+              (if (and diff (equal? (hash-ref diff "kind") "commit"))
+                  (list (list "o" "checkout") (list "A" "cherry-pick") (list "V" "revert") (list "X" "reset"))
+                  (list))))
            (list (list "?" "all actions")))]))
 
 ;; The panel opens with the first vc buffer a window shows (buffer-switched-hook), and
@@ -3555,7 +4011,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode" "vc-review-mode"
+  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode")))
 
 (define (vc-keys-state cx)

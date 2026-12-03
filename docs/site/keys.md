@@ -403,6 +403,24 @@ list that `C-x r l` shows.
 | `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
 | `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
 | `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
+| `vc-log-acted` |  | Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again. |
+| `vc-log-checkout` | `o` | Check out the commit at point, detached, after asking. |
+| `vc-log-cherry-pick` | `A` | Cherry-pick the commit at point onto the branch, after asking. |
+| `vc-log-confirm` |  | Do what was asked of a commit, once the answer is yes. |
+| `vc-log-done` |  | Show the commits a task has read, in the log buffer that asked. |
+| `vc-log-file` |  | Log the file that was typed, a path in the repository. |
+| `vc-log-menu` | `l` | Read the history of the repository with its commit graph. |
+| `vc-log-mode` |  | Read the history of a repository as a commit graph. RET shows a commit, and o, A, V and X check it out, cherry-pick it, revert it or reset to it. |
+| `vc-log-next` | `<down>`, `C-n`, `n` | Move to the next commit, reading more of the log near its end. |
+| `vc-log-previous` | `<up>`, `C-p`, `p` | Move to the previous commit. |
+| `vc-log-range` |  | Log the range that was typed, as A..B. |
+| `vc-log-ref` |  | Log the branch or ref that was typed. |
+| `vc-log-refresh` | `g` | Read the log again from its first commit, keeping the commit the cursor is on. |
+| `vc-log-reset` | `X` | Reset the branch to the commit at point, softly, mixed or hard, after asking. |
+| `vc-log-reset-mode` |  | Take the kind of reset chosen for a commit, and ask once more before doing it. |
+| `vc-log-revert` | `V` | Revert the commit at point with a new commit, after asking. |
+| `vc-log-show` | `RET` | Show the commit on this line in a diff buffer, or read more of the log on the last line. |
+| `vc-log-this-file` |  | Show the log of the file this buffer visits. |
 | `vc-next` | `n` | Move to the next section, file or hunk. |
 | `vc-previous` | `p` | Move to the previous section, file or hunk. |
 | `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |

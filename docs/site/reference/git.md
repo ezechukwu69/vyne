@@ -268,6 +268,20 @@ Example:
 (lambda () (vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n"))))
 ```
 
+## `vc-git-act`
+
+```scheme
+(vc-git-act root action rev mode)
+```
+
+Do one thing to the Git repository at a full path from a commit, which rev names: action is "checkout" (detached, at the commit), "cherry-pick" (onto HEAD), "revert" (with a new commit) or "reset" (the branch to the commit, mode being "soft", "mixed" or "hard"; mode is not read for the others). The commit is made a full hash first, so a name that is an option is refused. No hook, signing program or editor is run, and it is refused, saying so, if the repository's own settings name a filter or a merge driver that would be, for checkout, hard reset, cherry-pick and revert. Git's reason is the error if it refuses, as it does for changes it would overwrite or a conflict, and the repository is then as Git left it. Return the commit's short hash. The change is not stopped when a task is dropped; ask for a hard reset only after the user has agreed to it, as it loses uncommitted changes.
+
+Example:
+
+```scheme
+(lambda () (vc-git-act "/work/vyne" "reset" "HEAD~1" "soft"))
+```
+
 ## `vc-git-apply-hunk`
 
 ```scheme
@@ -380,6 +394,20 @@ Example:
 (lambda () (vc-git-hooks "/work/vyne"))
 ```
 
+## `vc-git-log`
+
+```scheme
+(vc-git-log root kind target options skip count lanes)
+```
+
+Read one page of the log of the Git repository at a full path, newest first, and lay out its graph. Kind is "current" (the branch checked out; no commits is an empty page), "all" (every ref but the stash), "branches" (the local branches), "rev" (the branch or commit target names) or "range" (target is A..B or A...B, each side a commit or empty). Options are switches, among --first-parent, --no-merges, --author=text and --grep=text (the last two match the text as it is, in any case), then, after "--", the paths in the repository that the log is limited to; any other is refused, as is a name that starts with a dash. Skip commits are passed over and at most count (up to 1000) are read, by Git run with a fixed format and the same limits as every other question. Lanes is what the page before gave, or an empty list for the first. Return a list of lists of strings: the first is the lanes for the next page, and each other is a commit's row: its hash, short hash, graph (box characters, one cell of two characters to a lane), the graph's faces as "start end face" triples, its refs (each a letter, H for the branch HEAD is on, D a detached HEAD, l a branch, r a remote branch or t a tag, then the name, joined by the character 31), subject, author, age (such as 5m, 2d or 3mo), time in seconds and parents. A page shorter than count is the last.
+
+Example:
+
+```scheme
+(lambda () (vc-git-log "/work/vyne" "current" "" (list "--first-parent") 0 200 (list)))
+```
+
 ## `vc-git-numstat`
 
 ```scheme
@@ -490,6 +518,20 @@ Example:
 
 ```scheme
 (vc-hunk-draw "main.rs" (list "-let a = 1;" "+let a = 2;"))
+```
+
+## `vc-log-lines`
+
+```scheme
+(vc-log-lines rows first)
+```
+
+Draw rows of vc-git-log (the commits' rows, not the lanes) as the lines of a log buffer: the graph, short hash, refs, subject, author and age, each in its face. Return a list of two lists: the first holds the text, with a line break between commits, and the second a line number and its faces in turn, in the form refresh-buffer-text-faced-at! takes, where first is the number of the line the first row is drawn on.
+
+Example:
+
+```scheme
+(vc-log-lines (list (list "0123456789abcdef" "0123456" "●" "0 3 success" "Hmain" "fix: a bug" "Ann" "2d" "0" "")) 2)
 ```
 
 ## `vc-root`

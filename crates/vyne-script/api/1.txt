@@ -723,6 +723,24 @@ command vc-diff-refresh
 command vc-diff-visit
 command vc-discard
 command vc-keys-refresh
+command vc-log-acted
+command vc-log-checkout
+command vc-log-cherry-pick
+command vc-log-confirm
+command vc-log-done
+command vc-log-file
+command vc-log-menu
+command vc-log-mode
+command vc-log-next
+command vc-log-previous
+command vc-log-range
+command vc-log-ref
+command vc-log-refresh
+command vc-log-reset
+command vc-log-reset-mode
+command vc-log-revert
+command vc-log-show
+command vc-log-this-file
 command vc-next
 command vc-previous
 command vc-refresh
@@ -1339,6 +1357,7 @@ function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
+function (vc-git-act root action rev mode)
 function (vc-git-apply-hunk root path staged index action expected)
 function (vc-git-apply-lines root path staged index action expected lines)
 function (vc-git-delete-untracked root paths)
@@ -1347,6 +1366,7 @@ function (vc-git-discard-files root paths staged)
 function (vc-git-file-hunks root path staged)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
+function (vc-git-log root kind target options skip count lanes)
 function (vc-git-numstat root)
 function (vc-git-recent root count)
 function (vc-git-stage-files root paths)
@@ -1355,6 +1375,7 @@ function (vc-git-status root)
 function (vc-git-unstage-files root paths)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
+function (vc-log-lines rows first)
 function (vc-root path)
 function (vyne-api-version)
 function (vyne-source file)
@@ -1449,6 +1470,7 @@ mode universal-argument input
 mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-diff-mode major
+mode vc-log-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
 mode vc-review-submit-mode major

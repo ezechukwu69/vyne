@@ -3260,7 +3260,18 @@ wanted before G4). A bundled package, `vc`; one commit each:
       PrHeader's C, E, L, V and U are display only; checks show no durations and have no re-run;
       commits go oldest first; Forgejo cannot compare commits or read a check's log; the sign-in
       has no forge chooser; "applied in sha" is not read; the batch has no capture; the key bar can keep the review's keys over the checks and sign-in screens, and the mode line keeps its thread counts in a commit view
-- [ ] G6 Log, with the commit graph
+- [x] G6 Log, with the commit graph (done 2026-12-03: the `l` menu (current, another branch,
+      all, local branches, a file, a range; `--first-parent`, `--no-merges`, author and message
+      filters) and `*vc-log: …*`; Rust (`vclog.rs`) reads 200 commits a page on a task with a fixed
+      NUL format, lays the graph out in lanes as box characters in the rows (there is no M20 canvas
+      beside buffer rows, so the window and the terminal draw it alike) with a colour for each lane,
+      and the next page is read near the end; RET shows the commit in G5's diff view; `o` checkout
+      (detached), `A` cherry-pick, `V` revert and `X` reset (soft, mixed, hard) each ask first, hard
+      says it discards, and Git's reason is the message. Left: no commit total or `-n`/graph/branch-name
+      switches; `h` HEAD is `l`; no `--follow`; lanes are laid out in Git's date order, so a
+      commit dated before its parent leaves a stray lane; one line of graph per commit (no extra
+      connector rows); no search in the log; a merge needs a mainline for cherry-pick and revert, so
+      Git refuses it; no mouse paging)
 - [ ] G7 Branches, checkout, worktrees
 - [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
