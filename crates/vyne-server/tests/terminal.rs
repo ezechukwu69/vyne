@@ -165,6 +165,12 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
     // The program ends, and the screen says so.
     type_in(&mut a, "exit 3\n");
     a.until(|c| c.terminal().is_some_and(|t| t.ended.is_some()));
+
+    // r runs it again in the same buffer.
+    a.press("r");
+    a.until(|c| c.terminal().is_some_and(|t| t.ended.is_none()));
+    type_in(&mut a, "echo again\n");
+    a.until(|c| c.rows().iter().any(|row| row == "again"));
 }
 
 fn main() {

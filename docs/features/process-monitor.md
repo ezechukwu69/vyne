@@ -36,8 +36,14 @@ M30 in `PLAN.md`.
 - **Handlers can reach the context.** A handler is given no `cx`, but filling the table
   needs one, so `ui-event-context` returns that of the `ui-event` command running it.
 
-## Not done
+## Clients and grammar builds
 
-Clients (window and terminal) are not listed: the server does not know their process
-numbers (the hello carries none). Grammars compiled and fetched by `vyne-grammar-loader`
-are not listed: it has no dependency on the core and nothing to call.
+A client says its process number in its hello (`Hello::pid`) and is listed while it is
+connected, as `client`, and never stopped from the view: it is closed from its own window
+or terminal. A client in the server's own process (the window with its server inside) is
+the server's line, and a control connection is not listed.
+
+The `git` and C compiler a grammar's build runs are listed as `grammar build` while they
+run: `vyne-grammar-loader` tells whatever `watch_builds` gave it, which `vyne-script`
+fills with the monitor's own functions before the first build. Stopping one leaves the
+grammar not installed.

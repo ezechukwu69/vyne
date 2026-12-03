@@ -108,6 +108,7 @@ impl Client {
             version: VERSION,
             attach,
             capabilities,
+            pid: Some(std::process::id()),
         }))?;
         match client.receive(GREETING)? {
             ServerMessage::Welcome { session, .. } => {

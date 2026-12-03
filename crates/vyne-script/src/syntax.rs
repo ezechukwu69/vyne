@@ -39,7 +39,10 @@ fn built(
         subdirectory,
     };
     let found = match build {
-        true => Some(vyne_syntax::install(&directory, name, source)?),
+        true => {
+            vyne_syntax::watch_builds(crate::monitor::grammar_build, crate::monitor::forget);
+            Some(vyne_syntax::install(&directory, name, source)?)
+        }
         false => vyne_syntax::installed(&directory, name, source),
     };
     let Some(found) = found else {

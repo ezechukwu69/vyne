@@ -10,7 +10,7 @@ use tree_sitter_language::LanguageFn;
 
 mod install;
 
-pub use install::{Installed, Source, install, installed};
+pub use install::{Installed, Source, install, installed, watch_builds};
 
 /// The function of a grammar's library that gives its parser.
 type Parser = unsafe extern "C" fn() -> *const ();

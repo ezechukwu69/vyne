@@ -215,6 +215,21 @@ impl Gate {
     }
 }
 
+/// Lists a connected client in the process monitor (M30).
+fn list_client(pid: u32) {
+    vyne_script::monitor::track(vyne_script::monitor::Tracked {
+        pid,
+        name: "vyne client".to_owned(),
+        kind: "client".to_owned(),
+        started_by: "the user".to_owned(),
+        why: "shows a session's windows and takes its keys".to_owned(),
+        group: false,
+        stop: vyne_script::monitor::Stop::Never(
+            "A client is closed from its own window or terminal, where nothing unsaved is lost".to_owned(),
+        ),
+    });
+}
+
 /// Makes connections to a running server.
 #[derive(Clone)]
 pub struct Connector {
@@ -305,6 +320,8 @@ struct Connection {
     shown: Option<View>,
     /// The surfaces the client has been sent.
     surfaces: crate::surfaces::Sent,
+    /// The client's process, listed by the process monitor while it is connected.
+    pid: Option<u32>,
 }
 
 impl Connection {
@@ -317,6 +334,7 @@ impl Connection {
             seen: 0,
             shown: None,
             surfaces: crate::surfaces::Sent::default(),
+            pid: None,
         }
     }
 
@@ -849,6 +867,13 @@ impl Core {
                 Request::Hello(hello) if hello.version == VERSION => {
                     connection.seen = seq;
                     connection.capabilities = hello.capabilities;
+                    // One in the server's own process is the server's line, and a
+                    // control connection is gone at once.
+                    let listed = hello.attach != Attach::Control;
+                    connection.pid = hello.pid.filter(|&pid| listed && pid != std::process::id());
+                    if let Some(pid) = connection.pid {
+                        list_client(pid);
+                    }
                     self.greet(id, hello.attach);
                 }
                 Request::Hello(hello) => {
@@ -979,6 +1004,22 @@ impl Core {
                 window: WindowId(window),
                 line,
                 column,
+            }),
+            Request::Mouse {
+                window,
+                line,
+                column,
+                action,
+            } => Ok(Event::TerminalMouse {
+                session,
+                window: WindowId(window),
+                line,
+                column,
+                action: match action {
+                    vyne_protocol::MouseAction::Drag => vyne_core::terminal::MouseMove::Drag,
+                    vyne_protocol::MouseAction::Release => vyne_core::terminal::MouseMove::Release,
+                    vyne_protocol::MouseAction::Motion => vyne_core::terminal::MouseMove::Motion,
+                },
             }),
             Request::Ui {
                 window,
@@ -1242,6 +1283,9 @@ impl Core {
             reason = Some(CloseReason::Stopping);
         }
         if let Some(connection) = self.connections.remove(&id) {
+            if let Some(pid) = connection.pid {
+                vyne_script::monitor::forget(pid);
+            }
             self.left |= connection.session.is_some_and(|session| session != 0);
             connection.gate.close();
             match reason {
@@ -2110,6 +2154,7 @@ mod tests {
             version: VERSION,
             attach: Attach::New,
             capabilities: capabilities.clone(),
+            pid: None,
         });
         core.take(Input::Request {
             connection: 1,

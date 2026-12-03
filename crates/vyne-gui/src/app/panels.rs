@@ -663,6 +663,7 @@ impl Painter<'_> {
                 .bg(rgb(self.drawing.palette.foreground("subtle")))
         });
         let (clicked, scrolled) = (self.editor.clone(), self.editor.clone());
+        let menu = self.editor.clone();
         let tabbed = pane.tabs.is_some();
         div()
             .flex_1()
@@ -672,6 +673,13 @@ impl Painter<'_> {
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 clicked.update(cx, |editor, cx| {
                     editor.happened(Event::Focus(id), cx);
+                });
+            })
+            // A right click (or Control-click on a Mac) opens the context menu at the cursor.
+            .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                menu.update(cx, |editor, cx| {
+                    editor.happened(Event::Focus(id), cx);
+                    editor.happened(Event::ContextMenu, cx);
                 });
             })
             .on_scroll(move |event, window, cx| {

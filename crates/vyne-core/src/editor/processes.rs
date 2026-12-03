@@ -77,6 +77,8 @@ pub enum TerminalJob {
     /// A click at a place in the terminal: sent to the program if it asked for the
     /// mouse, else it opens a link that is there.
     Click { buffer: BufferId, col: u16, row: u16 },
+    /// What the mouse did after a click, sent to the program if it asked for it.
+    Mouse { buffer: BufferId, col: u16, row: u16, action: crate::terminal::MouseMove },
 }
 
 /// What a key does in a terminal's copy mode.
@@ -153,6 +155,8 @@ pub(super) struct Running {
     /// The ports it was found listening on that the user has not answered for, the
     /// oldest first.
     pub(super) ports: std::collections::VecDeque<u16>,
+    /// What a terminal runs, kept so that `r` can run it again once it has ended.
+    rerun: Option<Program>,
 }
 
 /// A program a script asks to have run.
@@ -191,6 +195,7 @@ impl Editor {
         open.buffer.keep_little();
         self.next_process += 1;
         let process = self.next_process;
+        let rerun = program.terminal.then(|| program.clone());
         let running = Running {
             process,
             session,
@@ -202,6 +207,7 @@ impl Editor {
             terminal: program.terminal.then_some(TERMINAL_SIZE),
             copying: false,
             ports: std::collections::VecDeque::new(),
+            rerun,
         };
         self.processes.insert(buffer, running);
         if program.terminal {
@@ -467,12 +473,21 @@ impl Editor {
             return self.copy_key(session, buffer, &name, effects);
         }
         if running.ended {
-            // The line under the last screen says q closes it.
-            if name == "q" && state.pending.is_empty() {
-                self.run(session, "kill-buffer", Asked::Nothing, effects);
-                return true;
+            // The line under the last screen says q closes it and r runs it again.
+            if !state.pending.is_empty() {
+                return false;
             }
-            return false;
+            match name.as_str() {
+                "q" => self.run(session, "kill-buffer", Asked::Nothing, effects),
+                "r" => {
+                    let program = running.rerun.clone().expect("a terminal keeps its program");
+                    if let Err(text) = self.start_process(session, program, effects) {
+                        effects.push(Effect::Message { session, text });
+                    }
+                }
+                _ => return false,
+            }
+            return true;
         }
         let escape: crate::Key = TERMINAL_ESCAPE.parse().expect("the escape key is a key");
         let state = self.sessions.get_mut(&session).expect("it was there");
@@ -572,6 +587,25 @@ impl Editor {
         let (col, row) = (col.min(1000) as u16, row.min(1000) as u16);
         effects.push(Effect::Terminal(TerminalJob::Click { buffer, col, row }));
         true
+    }
+
+    /// What the mouse did in a terminal window of a session, after a click in it.
+    pub(super) fn terminal_mouse(
+        &mut self,
+        session: SessionId,
+        window: crate::WindowId,
+        (row, col): (u64, u64),
+        action: crate::terminal::MouseMove,
+        effects: &mut Vec<Effect>,
+    ) {
+        let shown = self.sessions.get(&session).filter(|state| state.window.id == window);
+        let Some(buffer) = shown.map(|state| state.window.buffer) else {
+            return;
+        };
+        if self.is_terminal(buffer) {
+            let (col, row) = (col.min(1000) as u16, row.min(1000) as u16);
+            effects.push(Effect::Terminal(TerminalJob::Mouse { buffer, col, row, action }));
+        }
     }
 
     /// The user answered the oldest question about a port a program listens on.

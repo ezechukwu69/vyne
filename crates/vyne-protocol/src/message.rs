@@ -128,6 +128,15 @@ pub enum Request {
     /// [`Position`] has them; both are held to the text. Ignored for a window no
     /// longer there, or while a prompt has the keyboard.
     Click { window: u64, line: u64, column: u64 },
+    /// What the mouse did over the cells of a terminal window after a [`Request::Click`]
+    /// in it: drags and the release of the button, and moves with no button held. The
+    /// program is told only of what it asked for; otherwise it is ignored.
+    Mouse {
+        window: u64,
+        line: u64,
+        column: u64,
+        action: MouseAction,
+    },
     /// Goes to the workspace of this [`Workspace::id`], as a click on its name does.
     /// A number no workspace has is ignored.
     SwitchWorkspace { workspace: u64 },
@@ -209,6 +218,9 @@ pub struct Hello {
     pub attach: Attach,
     #[serde(default)]
     pub capabilities: Capabilities,
+    /// The client's process number, for the process monitor to list it (M30).
+    #[serde(default)]
+    pub pid: Option<u32>,
 }
 
 /// Which session the connection is for.
@@ -583,6 +595,17 @@ pub enum Value {
     Integer(i64),
     Text(String),
     List(Vec<Value>),
+}
+
+/// What the mouse did, in a [`Request::Mouse`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MouseAction {
+    /// Moved with the left button held.
+    Drag,
+    /// The left button let go.
+    Release,
+    /// Moved with no button held.
+    Motion,
 }
 
 /// What an event of [`Request::Ui`] is about.

@@ -158,6 +158,9 @@ impl Ghostty {
                         fg: colour(style.fg_color),
                         bg: colour(style.bg_color),
                         attrs,
+                        // shortcut: Ghostty's OSC 8 links are not read yet; its text
+                        // addresses still are links.
+                        link: 0,
                     };
                 }
                 x += 1;

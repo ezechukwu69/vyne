@@ -414,18 +414,16 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
   of frame and widgets (M).
 - M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
   agree to).
-- M12: pages' events seen in a window (S); left click and Enter on links (S); Linux and
+- M12: pages' events seen in a window (S); left click and Enter on links in pages (S; in
+  read-only buffers done 2026-12-03); Linux and
   Windows (L; Linux follows M34, Windows M49).
-- M20: popups that hold a surface (finished by step 1), mouse clicks on status items and a
-  right-click menu (S), hover content, clicks above code and decorations that move with
+- M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
   edits (M), Vyne's own packages on the framework (ongoing), the canvas seen in a window
   (S).
 - M28: help links, transient menus, which-key, prompts and the command menu, popups and
   hover, the status, tab and workspace lines, compatibility (L).
-- M30: clients and grammar builds listed (S).
-- M22: OSC 8 links behind a safety rule (S), mouse drags, releases and motion (S), `r` to
-  rerun an ended terminal (S), copy mode as a real buffer (M), the Rex session listing
-  (S). The Linux check is done (M34); CI still builds without Ghostty.
+- M22: copy mode as a real buffer (M), the Rex session listing (S). OSC 8 links, mouse
+  drags, releases and motion, and `r` to rerun were done 2026-12-03. The Linux check is done (M34); CI still builds without Ghostty.
 - M23 (XL), M10 (L), M26 in its order M6, M15, M9, M21, M16's leftovers, M11 (XL), M31
   (M, each item waiting on something).
 - M1's other known limits (S each), and SCRATCH.md's ideas (unscheduled).
@@ -1888,8 +1886,10 @@ must also keep the keys it needs while the web view has focus.
 - [ ] Opening links (started 2026-12-02: `C-c RET` and the context menu entry, which a
       right click runs, ask which browser for the address under the cursor, else the line's
       first; Enter in a read-only buffer and Evil's `gx` do the same; `browse!` and
-      `open-external!` do it; seen in a live window; not yet: left click in read-only
-      buffers and pages, Enter on a link inside a page): a right click, a left click or Enter on any link, in a buffer or a
+      `open-external!` do it; seen in a live window; 2026-12-03: a left click on a link in
+      a read-only buffer asks too (`open-link-clicked`), in both clients, as the window now
+      puts the cursor where text is clicked, and the question names the address; not yet:
+      left click and Enter on a link inside a page): a right click, a left click or Enter on any link, in a buffer or a
       web page, asks whether to open it in the embedded or the external browser, and
       opens it there (asked for by the owner on 2026-12-01; they first said Ctrl-click,
       which a Mac hands to the window as a right click). Proposed: left click and Enter
@@ -2066,7 +2066,8 @@ that is too large is hard to keep stable and to reproduce in a terminal.
       versioned schema and a documented compatibility policy
 - [ ] Places: side and bottom panels, buffers made of elements, status and tab line
       items, popups anchored to text, context menu entries (built except popups that hold a
-      surface, and clicks with the mouse on status items and a right click for the menu)
+      surface; status items take clicks in both clients, and since 2026-12-03 a right click
+      opens the context menu, in the window and the terminal client)
 - [x] Elements: text with faces and icons, rows and columns, lists, trees and tables
       (virtualised for large data), buttons, toggles, text fields, selection lists,
       progress indicators
@@ -2209,14 +2210,15 @@ platforms: find out, macOS first, before building the view. Reading figures may 
 new dependency, which needs the owner's OK, and reading them often costs CPU itself. A
 process's number can be given to another by the time it is stopped.
 
-- [ ] One list of every process Vyne starts, saying what started it and what it is for:
+- [x] One list of every process Vyne starts, saying what started it and what it is for:
       language servers, compilations and other processes (M7), Git, package fetches (M8),
       and agents (M10) and terminals (M22) once they exist; the server and its clients
       are listed too, and what any of them starts is shown under it
       (built 2026-12-01: server, language servers, script processes, Git and package
-      fetches, and what each started; **not yet listed:** clients (the server has no
-      process number for them) and grammar builds (`vyne-grammar-loader` has no core
-      dependency); agents (M10) and terminals (M22) register through `monitor::track`)
+      fetches, and what each started; 2026-12-03: clients, by the process number their
+      hello now carries, the `git` and compiler of grammar builds, through
+      `vyne_grammar_loader::watch_builds`, and terminals; agents register through
+      `monitor::track`)
 - [x] Memory, CPU and GPU use of each, read while the view is open and not otherwise; a
       figure that cannot be read says so rather than showing none used
 - [x] The view, in the style of `btop`: totals with a short history, and a table that
@@ -2269,8 +2271,10 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       search and region commands are not in it)
 - [ ] Colours from theme faces, cursor shapes, links, mouse, and the keyboard protocols
       programs ask for (done: faces, shapes, text links by click, a click and the wheel
-      sent to a program that asked for the mouse; left: drags and motion, OSC 8 links, the
-      Kitty keyboard protocol)
+      sent to a program that asked for the mouse; 2026-12-03: the release, drags and motion
+      (the `Mouse` request), OSC 8 links to web addresses only, whose target the question
+      shows, and `r` reruns an ended terminal; left: the Kitty keyboard protocol, and OSC 8
+      under Ghostty's emulator)
 - [x] A program in the terminal cannot run editor commands or read the clipboard
       without permission (output only changes the screen and a cleaned title; no
       clipboard or command path exists; tested in `vyne-core::terminal`)

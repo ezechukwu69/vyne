@@ -973,6 +973,7 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | `follow-link` | `g x` | Ask where to open the web address under the cursor; with none on the line, follow the language server's document link. |
 | `newline-or-open-link` | `RET` | In a read-only buffer with a web address under the cursor, ask where to open it (open-link); otherwise break the line as newline-and-indent does. |
 | `open-link` | `C-c RET` | Ask whether to open the web address under the cursor, else the first on this line, in Vyne's browser or in the browser of the system, and open it there. |
+| `open-link-clicked` |  | Ask where to open the web address a click in a read-only buffer landed on, if it landed on one. The editor runs it after such a click. |
 | `open-link-run` |  | Open the link open-link asked about, where it was told. |
 
 ## Terminals and processes

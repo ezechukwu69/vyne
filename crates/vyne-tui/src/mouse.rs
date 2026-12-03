@@ -165,6 +165,8 @@ pub enum Pointer {
     Press,
     Drag,
     Release,
+    /// A press of the right button.
+    Menu,
     /// Up (true) or down (false) by a step.
     Wheel(bool),
 }
@@ -173,12 +175,40 @@ pub enum Pointer {
 #[derive(Default)]
 pub struct Mouse {
     dragging: Option<(u64, bool, usize, usize)>,
+    /// The terminal window pressed in, with where its cells start and its lift, whose
+    /// program hears of the drag and the release.
+    pressed: Option<(u64, usize, usize, usize)>,
+}
+
+impl Mouse {
+    /// What the mouse did over the terminal pressed in, at a place of the screen.
+    fn cells(&self, x: usize, y: usize, action: vyne_protocol::MouseAction) -> Vec<Event> {
+        let Some((window, left, top, lift)) = self.pressed else {
+            return Vec::new();
+        };
+        let (line, column) = ((y.saturating_sub(top) + lift) as u64, x.saturating_sub(left) as u64);
+        vec![Event::Mouse { window, line, column, action }]
+    }
 }
 
 impl Mouse {
     pub fn handle(&mut self, shared: &Shared, pointer: Pointer, x: usize, y: usize) -> Vec<Event> {
         let hits = shared.hits();
+        if pointer == Pointer::Press {
+            self.pressed = None;
+        }
         match pointer {
+            Pointer::Menu => {
+                // The cursor goes to a place in text first, so the menu is of what is there.
+                let mut told = match hits.action(x, y) {
+                    Some(Action::Place { .. }) => self.handle(shared, Pointer::Press, x, y),
+                    _ => hits.window(x, y).map(Event::Focus).into_iter().collect(),
+                };
+                if !told.is_empty() {
+                    told.push(Event::ContextMenu);
+                }
+                told
+            }
             Pointer::Wheel(up) => {
                 let window = hits.window(x, y);
                 let lines = if up { -WHEEL } else { WHEEL };
@@ -232,6 +262,7 @@ impl Mouse {
                     }
                 }
                 Some(&Action::Cells { window, x: left, y: top, lift }) => {
+                    self.pressed = Some((window, left, top, lift));
                     vec![Event::Click {
                         window,
                         line: (y - top + lift) as u64,
@@ -268,11 +299,13 @@ impl Mouse {
                     let share = (second * 10_000 / span.max(1)).clamp(100, 9_900) as u16;
                     vec![Event::Divide(window, share)]
                 }
-                None => Vec::new(),
+                None => self.cells(x, y, vyne_protocol::MouseAction::Drag),
             },
             Pointer::Release => {
                 self.dragging = None;
-                Vec::new()
+                let told = self.cells(x, y, vyne_protocol::MouseAction::Release);
+                self.pressed = None;
+                told
             }
         }
     }
@@ -355,6 +388,31 @@ mod tests {
         let far = mouse.handle(&shared, Pointer::Drag, 400, 3);
         assert!(matches!(far.as_slice(), [Event::Divide(2, 100)]));
         mouse.handle(&shared, Pointer::Release, 59, 3);
+        assert!(mouse.handle(&shared, Pointer::Drag, 20, 3).is_empty());
+    }
+
+    #[test]
+    fn a_right_click_opens_the_context_menu_of_the_window_under_it() {
+        let (shared, mut mouse) = (shared(), Mouse::default());
+        let told = mouse.handle(&shared, Pointer::Menu, 45, 3);
+        assert!(matches!(told.as_slice(), [Event::Focus(2), Event::ContextMenu]));
+        assert!(mouse.handle(&shared, Pointer::Menu, 70, 20).is_empty());
+    }
+
+    #[test]
+    fn a_drag_from_a_terminal_and_its_release_go_to_that_terminal() {
+        use vyne_protocol::MouseAction::{Drag, Release};
+        let shared = shared();
+        let mut hits = shared.hits();
+        hits.hits.push((rect(0, 14, 20, 5), Action::Cells { window: 7, x: 0, y: 14, lift: 2 }));
+        shared.set_hits(hits);
+        let mut mouse = Mouse::default();
+        let pressed = mouse.handle(&shared, Pointer::Press, 3, 15);
+        assert!(matches!(pressed.as_slice(), [Event::Click { window: 7, line: 3, column: 3 }]));
+        let dragged = mouse.handle(&shared, Pointer::Drag, 30, 16);
+        assert!(matches!(dragged.as_slice(), [Event::Mouse { window: 7, line: 4, column: 30, action: Drag }]));
+        let let_go = mouse.handle(&shared, Pointer::Release, 30, 16);
+        assert!(matches!(let_go.as_slice(), [Event::Mouse { action: Release, .. }]));
         assert!(mouse.handle(&shared, Pointer::Drag, 20, 3).is_empty());
     }
 

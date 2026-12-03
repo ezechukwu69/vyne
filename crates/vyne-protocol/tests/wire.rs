@@ -20,6 +20,7 @@ fn requests() -> Vec<Request> {
                 clipboard: true,
                 open_windows: true,
             },
+            pid: Some(42),
         })
     };
     vec![

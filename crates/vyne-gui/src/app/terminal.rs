@@ -4,11 +4,13 @@
 
 use gpui::{
     App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
-    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, SharedString,
+    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, SharedString,
     TextAlign, Window, fill, outline, point, px, relative, rgb, size,
 };
 
 use vyne_client::Event;
+use vyne_protocol::MouseAction;
 use vyne_client::look::{CursorShape, Look, Palette};
 use vyne_client::term;
 
@@ -42,6 +44,8 @@ pub(super) struct Prepared {
     cursor_colour: u32,
     focused: bool,
     active: bool,
+    /// What the program asked of the mouse: 0 none, 1 clicks, 2 drags, 3 all motion.
+    mouse: u8,
 }
 
 impl TerminalArea {
@@ -89,7 +93,7 @@ impl TerminalArea {
             shape(window, label.into(), &runs)
         });
         let ended = screen.ended.as_ref().map(|why| {
-            let line = format!("{why} — q closes");
+            let line = format!("{why} — q closes, r runs it again");
             let runs = [text_run(line.len(), &font, muted)];
             shape(window, line.into(), &runs)
         });
@@ -111,6 +115,7 @@ impl TerminalArea {
                 .unwrap_or_else(|| palette.background(vyne_client::layout::CURSOR)),
             focused,
             active: focused && editor.active(window),
+            mouse: screen.mouse,
         })
     }
 }
@@ -234,15 +239,42 @@ impl Element for TerminalArea {
                 let _ = ended.paint(point(bounds.left(), y), line, TextAlign::Left, None, window, cx);
             }
         });
-        let (editor, id, lift) = (self.0.clone(), self.1, prepared.lift);
+        let (editor, id, lift, mouse) = (self.0.clone(), self.1, prepared.lift, prepared.mouse);
+        let place = move |at: gpui::Point<Pixels>| {
+            let (x, y) = (at.x - bounds.left(), at.y - bounds.top());
+            ((x / cell).floor().max(0.) as u64, (y / line).floor().max(0.) as u64 + lift as u64)
+        };
+        let told = editor.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
             if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && bounds.contains(&event.position) {
-                let (x, y) = (event.position.x - bounds.left(), event.position.y - bounds.top());
-                let (col, row) = ((x / cell).floor().max(0.) as u64, (y / line).floor().max(0.) as u64 + lift as u64);
-                editor.update(cx, |editor, cx| {
+                let (col, row) = place(event.position);
+                told.update(cx, |editor, cx| {
                     editor.happened(Event::Click { window: id, line: row, column: col }, cx);
                 });
                 cx.stop_propagation();
+            }
+        });
+        // Drags, the release and moves go to a program that asked for the mouse.
+        if mouse == 0 {
+            return;
+        }
+        let told = editor.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && bounds.contains(&event.position) {
+                let (column, line) = place(event.position);
+                let action = MouseAction::Release;
+                told.update(cx, |editor, cx| editor.happened(Event::Mouse { window: id, line, column, action }, cx));
+            }
+        });
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            let action = match event.pressed_button {
+                Some(MouseButton::Left) if mouse >= 2 => MouseAction::Drag,
+                None if mouse == 3 => MouseAction::Motion,
+                _ => return,
+            };
+            if phase == DispatchPhase::Bubble && bounds.contains(&event.position) {
+                let (column, line) = place(event.position);
+                editor.update(cx, |editor, cx| editor.happened(Event::Mouse { window: id, line, column, action }, cx));
             }
         });
     }

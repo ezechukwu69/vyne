@@ -113,6 +113,21 @@ pub(crate) fn list_git(pid: u32, arguments: &[String]) -> Listed {
     Listed(pid)
 }
 
+/// Lists a program a grammar's build runs: its `git` or C compiler.
+pub(crate) fn grammar_build(pid: u32, line: &str) {
+    let name = line.split(' ').next().unwrap_or(line);
+    let name = std::path::Path::new(name).file_name().map_or(name.into(), |file| file.to_string_lossy());
+    track(Tracked {
+        pid,
+        name: name.into_owned(),
+        kind: "grammar build".to_owned(),
+        started_by: "the package manager, installing a grammar".to_owned(),
+        why: line.to_owned(),
+        group: false,
+        stop: Stop::Allowed("The grammar is not installed; its language is not highlighted until it is.".to_owned()),
+    });
+}
+
 /// A listed process, taken off the list when this ends.
 pub(crate) struct Listed(u32);
 
@@ -556,5 +571,19 @@ mod tests {
         });
         assert_eq!(stop(std::process::id(), false), Err("it is the editor itself".into()));
         forget(std::process::id());
+    }
+
+    #[test]
+    fn a_grammar_build_is_listed_by_its_program_and_dropped_when_it_ends() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        grammar_build(pid, "/usr/bin/cc -O2 -fPIC -shared parser.c");
+        let (rows, _) = sample().unwrap();
+        let row = rows.iter().find(|row| row.pid == pid).expect("it is listed");
+        assert_eq!((row.name.as_str(), row.kind.as_str()), ("cc", "grammar build"));
+        assert!(row.why.ends_with("parser.c") && row.stoppable);
+        forget(pid);
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

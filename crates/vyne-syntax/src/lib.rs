@@ -15,7 +15,7 @@ pub use indent::{Indent, Line};
 pub use languages::{Kind, Language, add_query, language, load, names};
 pub use symbols::Symbol;
 /// Fetching and compiling grammars to [`load`].
-pub use vyne_grammar_loader::{Installed, Source, install, installed};
+pub use vyne_grammar_loader::{Installed, Source, install, installed, watch_builds};
 
 /// The grammar of what is within comments.
 const COMMENTS: &str = "comment";

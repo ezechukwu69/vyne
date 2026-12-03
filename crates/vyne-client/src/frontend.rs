@@ -72,6 +72,14 @@ pub enum Event {
     /// A place in the text of this window was clicked: the cursor goes there. The
     /// line counts from zero, the column is in bytes of the buffer's line.
     Click { window: u64, line: u64, column: u64 },
+    /// What the mouse did over a terminal window after a click in it. The same thing
+    /// at the same cell twice running is sent once.
+    Mouse {
+        window: u64,
+        line: u64,
+        column: u64,
+        action: vyne_protocol::MouseAction,
+    },
     /// The prompt's candidate at this place among those that match was chosen, as
     /// with a click. The text is the candidate's.
     Choose { number: u64, text: String },
@@ -86,6 +94,8 @@ pub enum Event {
     /// A segment of the status line, a tab line or the bar of workspaces that can be
     /// clicked, of this name, was.
     Segment(String),
+    /// The right button was pressed: the context menu of the place with the focus opens.
+    ContextMenu,
     /// There is room for this many lines of text.
     Resize(u32),
     /// The window of this [`TextWindow::id`] has room for this many columns of text,
@@ -127,6 +137,8 @@ pub struct Frontend {
     /// Scrolling not yet amounting to a line, and the window it is over.
     wheel: f32,
     scrolled: Option<u64>,
+    /// The last mouse event sent for a terminal, not to send it again.
+    moused: Option<(u64, u64, u64, vyne_protocol::MouseAction)>,
     /// The keys of a sequence not yet complete, as last seen.
     prefix: String,
     /// Whether what can follow them is being shown.
@@ -154,6 +166,7 @@ impl Frontend {
             width: 0,
             wheel: 0.,
             scrolled: None,
+            moused: None,
             prefix: String::new(),
             hinting: false,
             deadline: None,
@@ -257,11 +270,30 @@ impl Frontend {
                 window,
                 line,
                 column,
-            } => self.send(Request::Click {
+            } => {
+                self.moused = None;
+                self.send(Request::Click {
+                    window,
+                    line,
+                    column,
+                });
+            }
+            Event::Mouse {
                 window,
                 line,
                 column,
-            }),
+                action,
+            } => {
+                let at = (window, line, column, action);
+                if self.moused.replace(at) != Some(at) {
+                    self.send(Request::Mouse {
+                        window,
+                        line,
+                        column,
+                        action,
+                    });
+                }
+            }
             Event::Choose { number, text } => self.send(Request::Choose { number, text }),
             Event::Tab {
                 window,
@@ -275,6 +307,9 @@ impl Frontend {
             Event::Workspace(workspace) => {
                 self.send(Request::SwitchWorkspace { workspace });
             }
+            Event::ContextMenu => self.send(Request::Command {
+                name: "context-menu".to_owned(),
+            }),
             Event::Segment(name) => self.send(Request::Ui {
                 window: 0,
                 target: vyne_protocol::UiTarget::Segment { name },

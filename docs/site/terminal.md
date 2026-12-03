@@ -51,8 +51,9 @@ tmux only if set up to pass it on), these pairs send the same bytes and Vyne see
 Clicks focus a window, choose a prompt candidate, switch tabs (the `×` closes) and workspaces, and
 run what is offered beside a line, a diff's heading or a place that compiling names. The wheel
 scrolls the window under it, and dragging the line between two windows moves it. Shift with
-the mouse is left to the terminal, for its own selection. A click in the text puts the cursor there (the `Click` request, which the window does not
-send yet).
+the mouse is left to the terminal, for its own selection. A click in the text puts the cursor there (the `Click` request), in the window too. In a
+read-only buffer, a click on a web address asks where to open it, as Enter there does. A
+right click opens the context menu (`context-menu`) at the place clicked.
 
 Paste is bracketed, so a paste is text and not keys.
 

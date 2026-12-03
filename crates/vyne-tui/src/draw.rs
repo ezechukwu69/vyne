@@ -700,7 +700,7 @@ impl Painter<'_> {
         if let Some(why) = &screen.ended {
             let y = room.y + room.height.saturating_sub(1);
             self.grid.fill(room.x, y, room.width, 1, plain);
-            let line = format!("{why} — q closes");
+            let line = format!("{why} — q closes, r runs it again");
             self.grid.put(room.x, y, &line, muted, 0, room.x + room.width);
         }
         if let Some(label) = vyne_client::term::state(screen) {

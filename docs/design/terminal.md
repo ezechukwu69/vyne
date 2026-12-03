@@ -84,7 +84,7 @@ never the only signal: inverse text keeps its swapped colours.
   copy) as other terminals do. The wheel scrolls the scrollback unless the program asked
   for the mouse or is on the alternate screen, where it is sent as arrow keys only if it
   asked.
-- Links: `http(s)://` and `file:` text, and OSC 8 links, are underlined on hover and open
+- Links: `http(s)://` and `file:` text, and OSC 8 links (to web addresses only), are underlined on hover and open
   with `Cmd`/`Ctrl`+click or `C-] RET` over them, in the embedded browser (M12) or the
   external one by the usual setting. A link opens only by that user action.
 

@@ -26,7 +26,7 @@ use rustix::process::{Pid, Signal, ioctl_tiocsctty, kill_process_group, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 use vyne_core::terminal::{
-    Emulator, Modes, MouseMode, PortWatcher, Screen, encode_key, encode_paste,
+    Emulator, Modes, MouseMode, MouseMove, PortWatcher, Screen, encode_key, encode_paste,
 };
 use vyne_core::{BufferId, CopyStep, Event, ProcessEnd, TerminalJob};
 
@@ -178,8 +178,8 @@ impl Terminals {
                 let shared = locked(&terminal.shared);
                 let modes = shared.screen.modes;
                 if modes.mouse != MouseMode::Off {
+                    // The release comes as a `Mouse` of its own.
                     terminal.send(mouse_report(&modes, 0, col, row, true));
-                    terminal.send(mouse_report(&modes, 0, col, row, false));
                     return None;
                 }
                 let url = links(&shared.screen)
@@ -187,6 +187,14 @@ impl Terminals {
                     .find(|link| link.row == row && (link.col..link.col + link.len).contains(&col))?
                     .url;
                 Some(Event::TerminalLink { buffer, url })
+            }
+            TerminalJob::Mouse { buffer, col, row, action } => {
+                let terminal = self.running.get(&buffer)?;
+                let modes = locked(&terminal.shared).screen.modes;
+                if let Some((button, press)) = mouse_move(modes.mouse, action) {
+                    terminal.send(mouse_report(&modes, button, col, row, press));
+                }
+                None
             }
             TerminalJob::Copy { buffer, step } => {
                 let terminal = self.running.get_mut(&buffer)?;
@@ -440,6 +448,18 @@ fn start(
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave))
         .spawn()?;
+    let pid = child.id();
+    vyne_script::monitor::track(vyne_script::monitor::Tracked {
+        pid,
+        name: program.clone(),
+        kind: "terminal".to_owned(),
+        started_by: "the user, opening a terminal".to_owned(),
+        why: command.join(" "),
+        group: true,
+        stop: vyne_script::monitor::Stop::Allowed(
+            "The program in the terminal ends, as C-] k ends it; the buffer stays.".to_owned(),
+        ),
+    });
     let group = Pid::from_child(&child);
     let shared = Arc::new(Mutex::new(Shared {
         screen: Screen::new(cols.into(), rows.into()),
@@ -480,6 +500,7 @@ fn start(
                 &for_replies,
             );
             let end = wait_for(&mut child);
+            vyne_script::monitor::forget(pid);
             over_by.store(true, Ordering::Release);
             notify(Event::ProcessEnded {
                 buffer,
@@ -736,8 +757,8 @@ pub(crate) struct Link {
     pub url: String,
 }
 
-/// The `http` and `https` addresses in the rows on view. Text only: a program cannot
-/// make a link of anything but what it prints.
+/// The `http` and `https` addresses in the rows on view: those printed, and the OSC 8
+/// links whose targets [`vyne_core::terminal::safe_link`] lets through.
 pub(crate) fn links(screen: &Screen) -> Vec<Link> {
     let mut found = Vec::new();
     for row in 0..screen.rows {
@@ -779,8 +800,34 @@ pub(crate) fn links(screen: &Screen) -> Vec<Link> {
             }
             from = at + end.max(1);
         }
+        // OSC 8 links, whose targets the emulator kept only if safe; a text address
+        // inside one gives way to it.
+        let mut col = 0;
+        while col < cells.len() {
+            let link = cells[col].link;
+            let stop = (col..cells.len()).find(|&n| cells[n].link != link).unwrap_or(cells.len());
+            if let Some(url) = screen.link(link) {
+                let (start, end) = (col as u16, stop as u16);
+                found.retain(|one: &Link| one.row != row as u16 || one.col + one.len <= start || one.col >= end);
+                found.push(Link { row: row as u16, col: start, len: end - start, url: url.to_owned() });
+            }
+            col = stop;
+        }
     }
     found
+}
+
+/// The button and press of the report for what the mouse did, if the program asked to
+/// be told of it: a drag is the left button (0) with 32 added, a move with no button
+/// held is 35.
+fn mouse_move(mode: MouseMode, action: MouseMove) -> Option<(u8, bool)> {
+    match (action, mode) {
+        (_, MouseMode::Off) => None,
+        (MouseMove::Release, _) => Some((0, false)),
+        (MouseMove::Drag, MouseMode::Drags | MouseMode::Motion) => Some((32, true)),
+        (MouseMove::Motion, MouseMode::Motion) => Some((35, true)),
+        _ => None,
+    }
 }
 
 /// What a mouse report for a button at a cell is, in the form the program asked for
@@ -808,6 +855,15 @@ mod tests {
         let mut emulator = Basic::new(80, 4);
         emulator.feed(text, &mut Vec::new());
         emulator.screen().clone()
+    }
+
+    #[test]
+    fn osc_8_links_are_links_only_to_web_addresses() {
+        let found = links(&screen(
+            b"\x1b]8;;https://a.example/x\x07here\x1b]8;;\x07 \x1b]8;id=1;javascript:alert(1)\x07no\x1b]8;;\x07 \x1b]8;;http://b.example\x07see http://c.example\x1b]8;;\x07",
+        ));
+        let urls: Vec<(&str, u16, u16)> = found.iter().map(|l| (l.url.as_str(), l.col, l.len)).collect();
+        assert_eq!(urls, [("https://a.example/x", 0, 4), ("http://b.example", 8, 20)]);
     }
 
     #[test]
@@ -846,5 +902,16 @@ mod tests {
             [0x1b, b'[', b'M', 32, 37, 35]
         );
         assert!(mouse_report(&old, 0, 400, 2, true).is_empty());
+    }
+
+    #[test]
+    fn drags_and_moves_go_only_to_a_program_that_asked_for_them() {
+        use MouseMove::{Drag, Motion, Release};
+        assert_eq!(mouse_move(MouseMode::Off, Release), None);
+        assert_eq!(mouse_move(MouseMode::Clicks, Release), Some((0, false)));
+        assert_eq!(mouse_move(MouseMode::Clicks, Drag), None);
+        assert_eq!(mouse_move(MouseMode::Drags, Drag), Some((32, true)));
+        assert_eq!(mouse_move(MouseMode::Drags, Motion), None);
+        assert_eq!(mouse_move(MouseMode::Motion, Motion), Some((35, true)));
     }
 }

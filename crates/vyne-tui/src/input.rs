@@ -80,6 +80,7 @@ fn pointer(mouse: &MouseEvent) -> Option<Pointer> {
         MouseEventKind::Down(MouseButton::Left) => Pointer::Press,
         MouseEventKind::Drag(MouseButton::Left) => Pointer::Drag,
         MouseEventKind::Up(MouseButton::Left) => Pointer::Release,
+        MouseEventKind::Down(MouseButton::Right) => Pointer::Menu,
         MouseEventKind::ScrollUp => Pointer::Wheel(true),
         MouseEventKind::ScrollDown => Pointer::Wheel(false),
         _ => return None,

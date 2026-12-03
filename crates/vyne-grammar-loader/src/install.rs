@@ -6,11 +6,33 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The most one command may take.
 const PATIENCE: Duration = Duration::from_secs(600);
+
+/// Told of each program a build runs, with its number and command line, and then
+/// that it ended: the process monitor lists them (M30).
+static WATCHER: OnceLock<(fn(u32, &str), fn(u32))> = OnceLock::new();
+
+/// Has the programs builds run told to these, for as long as the process lasts. Only
+/// the first call counts.
+pub fn watch_builds(started: fn(u32, &str), ended: fn(u32)) {
+    let _ = WATCHER.set((started, ended));
+}
+
+/// A running program a watcher was told of, told of its end when this is dropped.
+struct Watched(u32);
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        if let Some((_, ended)) = WATCHER.get() {
+            ended(self.0);
+        }
+    }
+}
 
 /// How the addresses of repositories begin; anything else is a directory.
 const ADDRESSES: [&str; 5] = ["https://", "http://", "ssh://", "git://", "file://"];
@@ -90,6 +112,12 @@ fn run(command: &mut Command, home: &Path) -> Result<(), String> {
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let _watched = WATCHER.get().map(|(started, _)| {
+        let arguments = command.get_args().map(|word| word.to_string_lossy());
+        let line = std::iter::once(program.as_str().into()).chain(arguments).collect::<Vec<_>>().join(" ");
+        started(child.id(), &line);
+        Watched(child.id())
+    });
     let began = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {

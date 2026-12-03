@@ -166,6 +166,8 @@ const HOOK_CHAIN: u8 = 16;
 const MINIBUFFER_ACCEPT: &str = "minibuffer-accept";
 /// The command a click on a code lens runs, told the line.
 const RUN_LENS: &str = "run-code-lens";
+/// The command run after a click in a read-only buffer, which opens a link it is on.
+const CLICK_LINK: &str = "open-link-clicked";
 
 /// Something that happened.
 #[derive(Clone, Debug)]
@@ -475,6 +477,14 @@ pub enum Event {
         window: WindowId,
         line: u64,
         column: u64,
+    },
+    /// What the mouse did over a terminal window after a click in it.
+    TerminalMouse {
+        session: SessionId,
+        window: WindowId,
+        line: u64,
+        column: u64,
+        action: crate::terminal::MouseMove,
     },
     /// The script engine was rebuilt after a failure: what it drew is gone.
     ScriptRestarted,
@@ -2416,6 +2426,13 @@ impl Editor {
                 line,
                 column,
             } => self.input(session, Input::Click(window, line, column), effects),
+            Event::TerminalMouse {
+                session,
+                window,
+                line,
+                column,
+                action,
+            } => self.terminal_mouse(session, window, (line, column), action, effects),
             Event::SurfaceTick => self.surface_tick(effects),
             Event::StatusItem { session, name } => {
                 if self.segment_action(&name).is_some() {
@@ -3081,6 +3098,11 @@ impl Editor {
                     return;
                 }
                 self.click_text(session, window, line, column);
+                let shown = self.sessions.get(&session).filter(|state| state.window.id == window);
+                let open = shown.and_then(|state| self.buffers.get(&state.window.buffer));
+                if open.is_some_and(|open| open.read_only) && self.registry.get(CLICK_LINK).is_some() {
+                    self.run(session, CLICK_LINK, Asked::Nothing, effects);
+                }
             }
             Input::Ui(window, surface, element, event, key) => {
                 self.focus_window(session, window);

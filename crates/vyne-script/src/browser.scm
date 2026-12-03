@@ -27,7 +27,8 @@
             "Return the web address (http or https) under the cursor, else the first on its line, or #f if there is none."
             "(link-at cx)")
 
-(define (link-at cx)
+;; The cursor's line and the word around the cursor on it.
+(define (%browser-line-and-word cx)
   (define position (car (cdr (list-ref (selections cx) (primary-selection cx)))))
   (define line (line-at cx position))
   (define start (line-start cx line))
@@ -37,9 +38,13 @@
   (define (blank? at) (member (string-ref text at) (list #\space #\tab)))
   (define (back at) (if (and (> at 0) (not (blank? (- at 1)))) (back (- at 1)) at))
   (define (forward at) (if (and (< at size) (not (blank? at))) (forward (+ at 1)) at))
-  (define under (%browser-trim (substring text (back column) (forward column))))
+  (list text (%browser-trim (substring text (back column) (forward column)))))
+
+(define (link-at cx)
+  (define both (%browser-line-and-word cx))
+  (define under (cadr both))
   (define found
-    (filter %browser-web-address? (map %browser-trim (split-whitespace text))))
+    (filter %browser-web-address? (map %browser-trim (split-whitespace (car both)))))
   (cond
     [(%browser-web-address? under) under]
     [(null? found) #f]
@@ -100,7 +105,7 @@
   (unless (%browser-web-address? address)
     (error "only http and https addresses are opened:" address))
   (set! %browser-pending address)
-  (prompt! cx "Open link in: " "open-link-run"
+  (prompt! cx (string-append "Open " address " in: ") "open-link-run"
            (list (list "Vyne's browser") (list "The system's browser"))))
 
 (define-command "open-link" "browser"
@@ -138,6 +143,16 @@
 
 (bind-key "RET" "newline-or-open-link")
 
+;; A click in a read-only buffer that lands on a link asks where to open it; the editor
+;; runs this after each such click.
+(define-command "open-link-clicked" "browser"
+  "Ask where to open the web address a click in a read-only buffer landed on, if it landed on one. The editor runs it after such a click."
+  "M-x o p e n - l i n k - c l i c k e d RET"
+  (lambda (cx)
+    (define under (cadr (%browser-line-and-word cx)))
+    (when (%browser-web-address? under)
+      (open-link! cx under))))
+
 ;; Evil's gx: a web address on the line, else the language server's document link.
 (define-command "follow-link" "browser"
   "Ask where to open the web address under the cursor; with none on the line, follow the language server's document link."
@@ -171,5 +186,6 @@
     (define data (command-data cx))
     (when (and (pair? data) (%browser-web-address? (car data)))
       (set! %browser-pending (car data))
-      (prompt! cx "Open link in: " "open-link-run"
+      ;; The target, not the text that was clicked, which a program can make say anything.
+      (prompt! cx (string-append "Open " (car data) " in: ") "open-link-run"
                (list (list "Vyne's browser") (list "The system's browser"))))))

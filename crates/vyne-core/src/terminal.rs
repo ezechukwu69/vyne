@@ -37,6 +37,8 @@ pub struct Cell {
     pub fg: Colour,
     pub bg: Colour,
     pub attrs: u8,
+    /// The OSC 8 link it is part of, as [`Screen::link`] numbers them; 0 for none.
+    pub link: u16,
 }
 
 impl Cell {
@@ -45,7 +47,22 @@ impl Cell {
         fg: Colour::Default,
         bg: Colour::Default,
         attrs: 0,
+        link: 0,
     };
+}
+
+/// The most OSC 8 links a screen keeps; later ones are plain text.
+const MOST_LINKS: usize = 256;
+
+/// Whether the target of an OSC 8 link may be one: a web address of at most 1000
+/// bytes, with no spaces or control characters. The printed text can say anything,
+/// so asking where to open it shows this target.
+#[must_use]
+pub fn safe_link(target: &str) -> bool {
+    let web = target.strip_prefix("https://").or_else(|| target.strip_prefix("http://"));
+    web.is_some_and(|rest| !rest.is_empty())
+        && target.len() <= 1000
+        && !target.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +71,14 @@ pub enum CursorShape {
     Block,
     Bar,
     Underline,
+}
+
+/// What the mouse did after a press in a terminal, for a program that asked to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseMove {
+    Drag,
+    Release,
+    Motion,
 }
 
 /// What mouse reports a program asked for.
@@ -109,6 +134,8 @@ pub struct Screen {
     history_rows: Option<usize>,
     /// How many rows back the view is scrolled; 0 is the live screen.
     offset: usize,
+    /// The targets of OSC 8 links, which cells name by place, from 1.
+    links: Vec<String>,
 }
 
 impl Screen {
@@ -131,7 +158,33 @@ impl Screen {
             saved_main: None,
             history_rows: None,
             offset: 0,
+            links: Vec::new(),
         }
+    }
+
+    /// The target of the OSC 8 link a cell names.
+    #[must_use]
+    pub fn link(&self, link: u16) -> Option<&str> {
+        let at = usize::from(link).checked_sub(1)?;
+        self.links.get(at).map(String::as_str)
+    }
+
+    /// The number cells give a link to this target, if it is safe and there is room.
+    fn number_link(&mut self, target: &str) -> u16 {
+        if !safe_link(target) {
+            return 0;
+        }
+        let at = match self.links.iter().position(|one| one == target) {
+            Some(at) => at,
+            // shortcut: a screen that has had MOST_LINKS links shows later ones as text
+            // until it is reset; a busy program would want them freed as rows go.
+            None if self.links.len() < MOST_LINKS => {
+                self.links.push(target.to_owned());
+                self.links.len() - 1
+            }
+            None => return 0,
+        };
+        at as u16 + 1
     }
 
     /// The row on view, counting from the top: of the scrollback where the view is
@@ -203,6 +256,7 @@ impl Screen {
             scrollback_limit: self.scrollback_limit,
             title: self.title.clone(),
             saved_main: None,
+            links: self.links.clone(),
             ..*self
         }
     }
@@ -508,7 +562,7 @@ impl Basic {
             let code = args[i].unwrap_or(0);
             let pen = &mut self.pen;
             match code {
-                0 => *pen = Cell::BLANK,
+                0 => *pen = Cell { link: pen.link, ..Cell::BLANK },
                 1 => pen.attrs |= attr::BOLD,
                 2 => pen.attrs |= attr::FAINT,
                 3 => pen.attrs |= attr::ITALIC,
@@ -560,11 +614,19 @@ impl Basic {
 
     fn end_osc(&mut self) {
         let text = String::from_utf8_lossy(&std::mem::take(&mut self.osc)).into_owned();
-        // Only the title is read. 52 (the clipboard), 8 (links) and the rest are
+        // The title and links (8) are read. 52 (the clipboard) and the rest are
         // dropped: see the decision.
-        if let Some((kind, title)) = text.split_once(';') {
+        if let Some((kind, rest)) = text.split_once(';') {
             if matches!(kind, "0" | "2") {
-                self.screen.title = clean_title(title);
+                self.screen.title = clean_title(rest);
+            }
+            // `8;params;target`, and an empty target ends the link.
+            if kind == "8" {
+                let target = rest.split_once(';').map_or("", |(_, target)| target);
+                self.pen.link = match target {
+                    "" => 0,
+                    target => self.screen.number_link(target),
+                };
             }
         }
     }
