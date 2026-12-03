@@ -85,6 +85,7 @@ pub(super) fn question(card: i64) -> Detail {
     Detail {
         worktree: None,
         assignment: None,
+        attachments: vec![],
         steps: vec![],
         questions: vec![Question {
             id: QuestionId(1),
@@ -635,4 +636,53 @@ fn the_right_click_menu_presses_the_keys_of_its_items() {
     assert_eq!(s.list, 1);
     s.context_menu(None);
     assert!(matches!(&s.mode, Mode::Menu(m) if m.items.iter().any(|i| i == "Add a project")));
+}
+
+#[test]
+fn a_attaches_a_text_a_link_or_files_to_the_card_from_the_menu_or_a_drop() {
+    let mut s = moving();
+    // From the right-click menu of a draft: the panel opens, then the attach menu.
+    s.context_menu(Some(CardId(5)));
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("no menu");
+    };
+    let row = menu
+        .visible()
+        .iter()
+        .position(|i| menu.items[*i].starts_with("Attach"));
+    s.choose_row(row.unwrap());
+    assert_eq!(s.panel.as_ref().map(|p| p.card), Some(CardId(5)));
+    assert!(matches!(&s.mode, Mode::Menu(m) if m.then == Then::Attach(CardId(5))));
+    s.take_jobs();
+    s.choose_row(1);
+    type_text(&mut s, "use the old API");
+    press(&mut s, "enter");
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call { tool: "board.attach", args, .. }]
+            if args["card_id"] == 5 && args["text"] == "use the old API"
+    ));
+    // A, then the picture item, asks the window for its file picker.
+    press(&mut s, "A");
+    s.choose_row(0);
+    assert_eq!(s.take_jobs(), [Job::PickFiles(CardId(5))]);
+    press(&mut s, "A");
+    s.choose_row(2);
+    press(&mut s, "enter");
+    assert!(s.message.contains("no link"));
+    // Files dropped, or picked, are attached one by one.
+    s.attach_paths(CardId(4), &["/a/shot.png".into(), "/a/notes.md".into()]);
+    let paths: Vec<_> = s
+        .take_jobs()
+        .into_iter()
+        .filter_map(|job| match job {
+            Job::Call {
+                tool: "board.attach",
+                args,
+                ..
+            } => Some(args["path"].clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths, ["/a/shot.png", "/a/notes.md"]);
 }

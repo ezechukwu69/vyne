@@ -27,9 +27,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_core::{
-    Card, CardError, CardId, Knowledge, KnowledgeId, KnowledgeKind, Origin, ProjectId,
-    ProjectRegistry, Remote, Session, SessionId, Stage, Status, StepKind, StepStatus, follow_up,
-    inside, overlapping, valid_slug,
+    Attachment, AttachmentId, AttachmentKind, Card, CardError, CardId, Knowledge, KnowledgeId,
+    KnowledgeKind, Origin, ProjectId, ProjectRegistry, Remote, Session, SessionId, Stage, Status,
+    StepKind, StepStatus, follow_up, inside, overlapping, valid_slug,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -62,6 +62,11 @@ const FILES: usize = 200;
 const FILE: usize = 512;
 /// The most that one search or context returns.
 const MOST: usize = 50;
+/// The most attachments one card may have, and the longest link.
+const ATTACHMENTS: usize = 32;
+const URL: usize = 2048;
+/// The extensions of the pictures that agents and the panel show as pictures.
+const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The settings that may be changed, and no others.
 const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
 /// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
@@ -236,6 +241,22 @@ pub enum Command {
         draft: bool,
         before: Option<CardId>,
     },
+    /// The user attaches one thing to a card or a draft: a file or picture by its absolute
+    /// path (a copy is kept in the project), a piece of text, or a link.
+    #[serde(rename = "board.attach")]
+    Attach {
+        card_id: CardId,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+    },
+    #[serde(rename = "board.detach")]
+    Detach { attachment_id: AttachmentId },
     #[serde(rename = "board.assign")]
     Assign { card_id: CardId, agent: String },
     #[serde(rename = "board.answer")]
@@ -496,6 +517,8 @@ impl Command {
                 | Command::EndSession { .. }
                 | Command::AddCard { .. }
                 | Command::MoveCard { .. }
+                | Command::Attach { .. }
+                | Command::Detach { .. }
                 | Command::Assign { .. }
                 | Command::Answer { .. }
                 | Command::Retry { .. }
@@ -811,6 +834,35 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
+/// A card as its agent is given it: with what the user attached, whose files and pictures
+/// are absolute paths the agent can open.
+fn card_with_attachments(read: &Reader<'_>, card: &Card) -> Result<Value> {
+    let mut value = card_json(card);
+    value["attachments"] = json!(read.attachments(card)?);
+    Ok(value)
+}
+
+/// Checks a file named by its path: absolute, there, a file, and at most 20 MiB. Gives its
+/// extension, in lower case.
+fn checked_file(what: &str, path: &str) -> Result<Option<String>> {
+    text("path", path, FILE * 2)?;
+    let file = Path::new(path);
+    let meta = std::fs::metadata(file).map_err(|_| {
+        Error::refused(format!(
+            "{what} is not a file that exists: give its absolute path"
+        ))
+    })?;
+    if !file.is_absolute() || !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
+        return Err(Error::refused(format!(
+            "{what} must be an absolute path to a file of at most 20 MiB"
+        )));
+    }
+    Ok(file
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase))
+}
+
 impl Context<'_> {
     /// Takes back every card whose holder stopped sending heartbeats.
     fn expire_leases(&self, tx: &Tx<'_>) -> board_store::Result<()> {
@@ -909,6 +961,10 @@ impl Context<'_> {
                 }
             }
         }
+        let held = held
+            .iter()
+            .map(|card| card_with_attachments(&read, card))
+            .collect::<Result<Vec<_>>>()?;
         Ok(json!({
             "project": session.project,
             "knowledge": knowledge,
@@ -1155,6 +1211,10 @@ impl Context<'_> {
                             && card.assignee.as_deref() == Some(session.agent.as_str())
                     })
                     .collect();
+                let offered = offered
+                    .into_iter()
+                    .map(|card| card_with_attachments(&tx.read(), card))
+                    .collect::<Result<Vec<_>>>()?;
                 let context = self.context(tx, &session)?;
                 Ok(
                     json!({ "cards": offered, "holding": context["holding"], "answers": context["answers"] }),
@@ -1206,7 +1266,8 @@ impl Context<'_> {
                         overlaps.push(json!({ "card_id": other.id, "files": shared }));
                     }
                 }
-                Ok(json!({ "card": card_json(&card), "overlaps": overlaps, "worktree": worktree }))
+                let card = card_with_attachments(&tx.read(), &card)?;
+                Ok(json!({ "card": card, "overlaps": overlaps, "worktree": worktree }))
             }
             Command::Release {
                 session_id,
@@ -1511,6 +1572,14 @@ impl Context<'_> {
                 self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
+            Command::Attach {
+                card_id,
+                title,
+                path,
+                text,
+                url,
+            } => self.attach(tx, card_id, title, path, text, url),
+            Command::Detach { attachment_id } => self.detach(tx, attachment_id),
             Command::Assign { card_id, agent } => {
                 text("agent", &agent, 100)?;
                 let mut card = self.card(tx, card_id)?;
@@ -1592,6 +1661,7 @@ impl Context<'_> {
                     "card": card_json(&card),
                     "steps": read.steps(card.id)?,
                     "questions": read.questions(card.id)?,
+                    "attachments": read.attachments(&card)?,
                     "assignment": self.assignment_of(tx, card.id)?,
                     "worktree": changes,
                 }))
@@ -1803,21 +1873,9 @@ impl Context<'_> {
     /// Checks a screenshot and, where the project's root is known, keeps a copy of it in
     /// `<root>/.vyne/screenshots`, so it outlives the temporary file the agent took it to.
     fn screenshot(&self, card: &Card, path: &str) -> Result<String> {
-        text("path", path, FILE * 2)?;
         let file = Path::new(path);
-        let meta = std::fs::metadata(file).map_err(|_| {
-            Error::refused("the screenshot is not a file that exists: give its absolute path")
-        })?;
-        if !file.is_absolute() || !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
-            return Err(Error::refused(
-                "the screenshot must be an absolute path to a file of at most 20 MiB",
-            ));
-        }
-        let ext = file
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .filter(|e| ["png", "jpg", "jpeg", "gif", "webp"].contains(&e.as_str()))
+        let ext = checked_file("the screenshot", path)?
+            .filter(|e| IMAGES.contains(&e.as_str()))
             .ok_or_else(|| Error::refused("the screenshot must be a png, jpg, gif or webp"))?;
         let Some(root) = self.root(&card.project) else {
             return Ok(path.to_owned());
@@ -1827,6 +1885,124 @@ impl Context<'_> {
         let copy = std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(file, &kept));
         copy.map_err(|error| Error::refused(format!("could not keep the screenshot: {error}")))?;
         Ok(kept.to_string_lossy().into_owned())
+    }
+
+    /// Where a project keeps its attachments: `<root>/.vyne/attachments`, which git is told
+    /// to leave alone. None where Vyne knows no root for the project.
+    fn attachments_dir(&self, project: &ProjectId) -> Option<PathBuf> {
+        Some(self.root(project)?.join(".vyne").join("attachments"))
+    }
+
+    /// Keeps a copy of a file attached to `card` in its project, so the card's agent can
+    /// open it wherever the original goes. A picture is an image, anything else a file.
+    fn keep(&self, card: &Card, path: &str) -> Result<(AttachmentKind, String, String)> {
+        let ext = checked_file("the file", path)?;
+        let kind = match ext {
+            Some(ext) if IMAGES.contains(&ext.as_str()) => AttachmentKind::Image,
+            _ => AttachmentKind::File,
+        };
+        let dir = self.attachments_dir(&card.project).ok_or_else(|| {
+            Error::refused(
+                "Vyne knows no folder for this card's project, so the file has nowhere to be \
+                 kept: add the project first",
+            )
+        })?;
+        let name = Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".to_owned());
+        let made = std::fs::create_dir_all(&dir).and_then(|()| {
+            let ignore = dir.join(".gitignore");
+            if ignore.exists() {
+                Ok(())
+            } else {
+                std::fs::write(ignore, "*\n")
+            }
+        });
+        made.map_err(|error| Error::refused(format!("could not keep the file: {error}")))?;
+        let mut kept = dir.join(format!("card{}-{}-{name}", card.id.0, self.now));
+        let mut again = 1;
+        while kept.exists() {
+            kept = dir.join(format!("card{}-{}-{again}-{name}", card.id.0, self.now));
+            again += 1;
+        }
+        std::fs::copy(path, &kept)
+            .map_err(|error| Error::refused(format!("could not keep the file: {error}")))?;
+        Ok((kind, name, kept.to_string_lossy().into_owned()))
+    }
+
+    /// `board.attach`: exactly one of a path, a text or a link.
+    fn attach(
+        &self,
+        tx: &Tx<'_>,
+        card_id: CardId,
+        title: Option<String>,
+        path: Option<String>,
+        body: Option<String>,
+        url: Option<String>,
+    ) -> Result<Value> {
+        let card = self.card(tx, card_id)?;
+        if tx.read().attachments(&card)?.len() >= ATTACHMENTS {
+            return Err(Error::refused(format!(
+                "a card holds at most {ATTACHMENTS} attachments: remove one first"
+            )));
+        }
+        let (kind, named, body) = match (path, body, url) {
+            (Some(path), None, None) => self.keep(&card, &path)?,
+            (None, Some(body), None) => {
+                text("the text", &body, TEXT)?;
+                let first = body
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("text");
+                let named: String = first.trim().chars().take(60).collect();
+                (AttachmentKind::Text, named, body)
+            }
+            (None, None, Some(url)) => {
+                text("the link", &url, URL)?;
+                let lower = url.to_ascii_lowercase();
+                let web = lower.starts_with("https://") || lower.starts_with("http://");
+                if !web || url.chars().any(char::is_whitespace) {
+                    return Err(Error::refused("a link must be an http or https address"));
+                }
+                (AttachmentKind::Link, url.clone(), url)
+            }
+            _ => {
+                return Err(Error::refused(
+                    "attach one thing: a file's path, a text or a url",
+                ));
+            }
+        };
+        let title = title.unwrap_or(named);
+        text("the title", &title, TITLE)?;
+        let made = tx.add_attachment(&card, kind, &title, &body, self.now)?;
+        let data = json!({ "attachment": made.id, "kind": kind.as_str() });
+        tx.log(self.now, "card.attached", None, Some(card.id), &data)?;
+        Ok(json!({ "attachment": made }))
+    }
+
+    /// `board.detach`: the attachment goes, and so does the copy kept of its file.
+    fn detach(&self, tx: &Tx<'_>, id: AttachmentId) -> Result<Value> {
+        let gone: Attachment = tx
+            .read()
+            .attachment(id)?
+            .ok_or_else(|| Error::refused(format!("there is no attachment {}", id.0)))?;
+        let card = self.card(tx, gone.card)?;
+        if card.project != gone.project {
+            return Err(Error::refused(
+                "that attachment is not of its card's project",
+            ));
+        }
+        tx.remove_attachment(gone.id)?;
+        let data = json!({ "attachment": gone.id });
+        tx.log(self.now, "card.detached", None, Some(card.id), &data)?;
+        let kept = self.attachments_dir(&gone.project);
+        let file = matches!(gone.kind, AttachmentKind::Image | AttachmentKind::File);
+        // Only a copy this engine made is removed, never a file of the user's.
+        if file && kept.is_some_and(|dir| Path::new(&gone.body).starts_with(dir)) {
+            std::fs::remove_file(&gone.body).ok();
+        }
+        Ok(json!({}))
     }
 }
 

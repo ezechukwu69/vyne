@@ -47,7 +47,7 @@ the same move.
 
 | Where | Click | Double click | Right click |
 |---|---|---|---|
-| A card | Focus it | Open its panel | Its menu: open, promote or draft, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
+| A card | Focus it | Open its panel | Its menu: open, promote or draft, attach, move, answer, retry, give to an agent, terminal, cancel, turn into a rule |
 | A row of a list | Choose it | Press `RET` on it | The screen's menu |
 | A lane's title | Fold or unfold it | | |
 | A screen or project in the sidebar | Go to it (a click on the project shown shows all) | | |
@@ -60,6 +60,24 @@ the same move.
 Each menu lists what the keys do there and presses the key of the item you choose; a click
 outside a menu closes it. The wheel (or a trackpad) scrolls the lanes, both ways, and every
 list.
+
+## Attachments
+
+A card or a draft can carry what its agent needs to read: screenshots and other pictures,
+files, pieces of text and links. Its agent is given them with the card when it takes it,
+pictures and files as paths it can open; a draft's wait with it until it is promoted.
+
+- Drop files from the Finder on a card or on its open panel.
+- Or press `A` in the panel (or choose **Attach…** in the card's right-click menu): **A
+  picture or file…** opens the file picker, **A piece of text** and **A link** ask for one.
+  Links must start with `http://` or `https://`.
+- The panel lists them: pictures are shown, texts begin there, and a click opens a link
+  in the browser or a file with its app. `✕` removes one.
+
+A picture or file is copied into the project, in `.vyne/attachments`, so it stays when the
+original goes; that folder holds a `.gitignore` that keeps the copies out of git. A project
+Vyne has no folder for takes texts and links only. Attachments belong to their card's
+project: no other project's agent is given them.
 
 ## Its look
 

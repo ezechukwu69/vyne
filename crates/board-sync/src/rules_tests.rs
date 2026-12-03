@@ -562,6 +562,42 @@ fn moving_a_card_orders_its_stage_and_a_new_stage_routes_it_again() {
 }
 
 #[test]
+fn what_is_attached_to_a_draft_reaches_the_agent_once_it_is_promoted() {
+    let rig = Rig::new();
+    let session = rig.session("codex");
+    rig.rule("/p", build_to("codex"));
+    let card = rig.draft("/p", "build", "Later");
+    rig.ok(
+        "board.attach",
+        json!({ "card_id": card, "url": "https://example.com/a" }),
+    );
+    assert_eq!(
+        rig.ok("next_work", json!({ "session_id": session }))["cards"],
+        json!([])
+    );
+    // A file needs the project's folder to be kept in, which this project has not.
+    let here = std::env::current_exe().unwrap();
+    assert!(
+        rig.engine
+            .call(
+                "board.attach",
+                json!({ "card_id": card, "path": here.to_string_lossy() })
+            )
+            .is_err()
+    );
+    rig.ok(
+        "board.move_card",
+        json!({ "card_id": card, "stage": "build", "draft": false }),
+    );
+    let work = rig.ok("next_work", json!({ "session_id": session }));
+    assert_eq!(
+        work["cards"][0]["attachments"][0]["body"],
+        "https://example.com/a"
+    );
+    assert_eq!(work["cards"][0]["attachments"][0]["project"], "/p");
+}
+
+#[test]
 fn projects_see_and_touch_only_their_own_cards() {
     let rig = Rig::new();
     let a_card = rig.card("build", "in p");

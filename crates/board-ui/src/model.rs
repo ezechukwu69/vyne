@@ -172,6 +172,8 @@ pub struct Detail {
     pub worktree: Option<Changes>,
     /// Why the card has its agent: a user's pick, a rule, or the orchestrator.
     pub assignment: Option<board_core::Assignment>,
+    /// What the user attached to the card, for its agent.
+    pub attachments: Vec<board_core::Attachment>,
 }
 
 impl Detail {
@@ -184,6 +186,7 @@ impl Detail {
             worktree: serde_json::from_value(part("worktree"))
                 .map_err(|e| format!("worktree: {e}"))?,
             assignment: serde_json::from_value(part("assignment")).unwrap_or(None),
+            attachments: serde_json::from_value(part("attachments")).unwrap_or_default(),
         })
     }
 

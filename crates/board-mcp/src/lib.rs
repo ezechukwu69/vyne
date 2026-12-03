@@ -108,14 +108,17 @@ pub fn tools() -> Vec<Value> {
         tool(
             "next_work",
             "Cards assigned to your kind of agent that nobody holds, the cards you hold, and \
-             the user's answers to your questions.",
+             the user's answers to your questions. Each card carries `attachments` the user \
+             gave it: images and files as absolute paths to open, texts, and links: read them \
+             before you start.",
             json!({}),
             &[],
         ),
         tool(
             "claim",
             "Take a card before working on it. Fails if it is held or not assigned to your \
-             kind of agent. Says which other cards touch the same files.",
+             kind of agent. Says which other cards touch the same files, and gives the card \
+             with its `attachments` (images and files as absolute paths, texts, links).",
             json!({ "card_id": number("The card."), "files": files }),
             &["card_id"],
         ),

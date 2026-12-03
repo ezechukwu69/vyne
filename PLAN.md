@@ -2549,6 +2549,17 @@ Asked for by the owner on 2026-12-03, in build order:
       `draft`, and `board.move_card` moves a card among the drafts or out of them. Each
       project keeps its own import settings (`import:<project>`); a session of no project
       is offered and may claim no card; claims warn of shared files only within a project
+- [x] Attachments on drafts and cards (M; asked for later the same day): a card or a draft
+      carries pictures, files, texts and links (`board.attach`, `board.detach`; store
+      migration 9, an `attachments` table with each row's project). A picture or file is
+      copied into its project's `.vyne/attachments`, which a `.gitignore` there keeps out of
+      git; a project Vyne knows no folder for takes texts and links only. Links must be
+      http or https; at most 32 a card. The agent is given them with the card in
+      `next_work`, `claim` and `get_context` (pictures and files as absolute paths), so a
+      draft's reach its agent once it is promoted. In the panel: pictures shown, texts
+      previewed, a click opens a link or file, ✕ removes one (and the kept copy); `A` (or
+      the right-click menu) offers the file picker, a text or a link; files dropped from the
+      Finder on a card or the panel are attached
 - [x] Everything the keys do, the mouse does too (M): click to choose a card, lane, row,
       screen, project, tab or button; double-click to open; a right-click menu of what the
       keys do there; the wheel scrolls
@@ -2571,7 +2582,12 @@ message, the "⋯ Actions" menu opens and a click on its row runs it, a lane tit
 sidebar switches projects, and the wheel scrolls. `interface-font-size` and `theme-dark`
 changed on the server redrew the open window at once. Not seen: a right click (the tool
 would not send one; the menu it opens is the one "⋯ Actions" opens, tested in `state`), and
-the tint and line while a drag is held.
+the tint and line while a drag is held. Attachments, seen the same way: a picture, a text
+and a link attached over the board socket show in the panel (a `javascript:` link refused),
+the "A attach" button opens its menu, and ✕ removes a link and a picture, whose kept copy
+goes too. Not seen: a file dropped from the Finder, the file picker, or a text or link typed
+in the window (the tool can neither drag from the Finder nor type into the window); those
+paths are tested in `state`.
 
 Built on branch `claude/m39-board-ui` ([how it is wired](docs/board/wiring.md#board-ui-m39)).
 Seen: the window against a real engine with seeded cards, in a screenshot of the Workflow

@@ -287,6 +287,23 @@ been looked at on screen.
   design's text sizes and row heights by the interface size over 14 and the line height
   over 22; the root sets the font family and the editor's line-height ratio.
 
+### Attachments (2026-12-03)
+
+- `board_core::Attachment {id, card, project, kind, title, body, at_ms}`; `kind` is
+  `image | file | text | link`, and `body` is the kept path, the text, or the URL.
+- Store migration 9: the `attachments` table. `Reader::attachments(card)` reads only rows of
+  the card's own project; `Tx::add_attachment` writes the card's project.
+- `board.attach {card_id, title?, path? | text? | url?}` and `board.detach {attachment_id}`
+  are user commands (outside `is_agents`). A path is checked as screenshots are
+  (`checked_file`: absolute, a file, at most 20 MiB), then copied by `keep` to
+  `<root>/.vyne/attachments/card<id>-<ms>-<name>`, beside a `.gitignore` of `*`. No known
+  root: refused. Detach deletes the copy only when it is inside that folder.
+- Agents: `card_with_attachments` puts `attachments` into each card of `next_work`, `claim`
+  and `get_context`'s `holding`; `board.card` returns them for the panel.
+- UI: `Target::AttachText / AttachLink`, `Then::Attach`, and `Job::PickFiles`, which
+  `Board::after_change` takes for itself to show `cx.prompt_for_paths` on the main thread.
+  Cards and the panel take `ExternalPaths` drops (`State::attach_paths`).
+
 ## Remotes (M47)
 
 `board-core::Remote` is the config: name, host, port, user, auth (`Default`, meaning the

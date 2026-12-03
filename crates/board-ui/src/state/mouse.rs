@@ -9,7 +9,7 @@ use super::{Input, Key, Menu, Mode, State, Target, Then, WorkTab};
 use crate::model::{Column, LANES, Move, focused_column, moved};
 
 /// The keys of the detail panel, which act on the card it shows.
-const PANEL_KEYS: [&str; 7] = ["r", "a", "c", "t", "u", "y", "i"];
+const PANEL_KEYS: [&str; 8] = ["r", "a", "A", "c", "t", "u", "y", "i"];
 
 impl State {
     /// Moves a card by a key: up or down its column and on across lanes, or into or out of
@@ -111,7 +111,11 @@ impl State {
                 Status::Queued | Status::Assigned => all.push(("Back to the drafts", "H")),
                 _ => {}
             }
-            all.extend([("Move up", "K"), ("Move down", "J")]);
+            all.extend([
+                ("Attach a picture, file, text or link", "A"),
+                ("Move up", "K"),
+                ("Move down", "J"),
+            ]);
             if card.status == Status::NeedsYou {
                 all.push(("Answer", "i"));
                 all.push(("Approve the proposed agent", "y"));

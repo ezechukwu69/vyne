@@ -1,10 +1,13 @@
 //! The screens: Workflow with its detail panel, Projects, Agents, Knowledge and Settings.
 //! Drawing only: what a screen holds and what keys do is in `state`.
 
-use board_core::{Card, CardId, Knowledge, Origin, Section, Stage, Status, StepKind, StepStatus};
+use board_core::{
+    Attachment, AttachmentKind, Card, CardId, Knowledge, Origin, Section, Stage, Status, StepKind,
+    StepStatus,
+};
 use gpui::{
-    ClickEvent, Context, Div, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
-    Styled, Window, div, prelude::*, px, rgb,
+    ClickEvent, Context, Div, ExternalPaths, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Render, Styled, Window, div, prelude::*, px, rgb,
 };
 
 use crate::Palette;
@@ -303,6 +306,13 @@ impl Board {
                 cx.stop_propagation();
                 board.state.drop_card(dragged.card, lane, col, Some(id));
             }))
+            // Files from the Finder are attached to the card they are dropped on.
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(rgb(p.accent)))
+            .on_drop(self.act(move |board, paths: &ExternalPaths, cx| {
+                cx.stop_propagation();
+                board.state.click_card(id);
+                board.state.attach_paths(id, paths.paths());
+            }))
             .child(face)
     }
 
@@ -458,6 +468,7 @@ impl Board {
             .child(self.key_hint(p, "r", "retry"))
             .child(self.key_hint(p, "a", "reassign"))
             .child(self.key_hint(p, "u", "turn into rule"))
+            .child(self.key_hint(p, "A", "attach"))
             .when(
                 card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()),
                 |d| d.child(self.key_hint(p, "y", "approve the agent")),
@@ -489,10 +500,15 @@ impl Board {
                     cx,
                 ))
         });
+        let card_id = card.id;
         div()
             .id("panel")
             .w(px(PANEL))
             .flex_none()
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(rgb(p.raised)))
+            .on_drop(self.act(move |board, paths: &ExternalPaths, _| {
+                board.state.attach_paths(card_id, paths.paths());
+            }))
             .h_full()
             .flex()
             .flex_col()
@@ -614,6 +630,10 @@ impl Board {
                         )
                     })
             }))
+            .child(self.attachments_view(
+                p,
+                detail.map(|d| d.attachments.as_slice()).unwrap_or_default(),
+            ))
             .child(heading(p, "Steps"))
             .child(
                 div()
@@ -647,6 +667,97 @@ impl Board {
             })
             .children(jump)
             .child(actions)
+    }
+
+    /// What the user attached to the card, for its agent: pictures are shown, the rest are
+    /// rows. A click on one opens it (a link in the browser, a file with its app); ✕
+    /// removes it.
+    fn attachments_view(&self, p: Palette, all: &[Attachment]) -> Div {
+        let rows = all.iter().map(|found| {
+            let id = found.id;
+            let at = usize::try_from(id.0).unwrap_or(0);
+            let (mark, face) = match found.kind {
+                AttachmentKind::Image => ("▣", p.info),
+                AttachmentKind::File => ("▤", p.muted),
+                AttachmentKind::Text => ("¶", p.keyword),
+                AttachmentKind::Link => ("↗", p.accent),
+            };
+            let (kind, body) = (found.kind, found.body.clone());
+            let head = div()
+                .id(("attachment", at))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(p.t(12.))
+                .when(found.kind != AttachmentKind::Text, |d| d.cursor_pointer())
+                .on_click(self.act(move |_, _: &ClickEvent, cx| match kind {
+                    AttachmentKind::Link => cx.open_url(&body),
+                    AttachmentKind::Image | AttachmentKind::File => {
+                        cx.open_with_system(std::path::Path::new(&body));
+                    }
+                    AttachmentKind::Text => {}
+                }))
+                .child(div().text_color(rgb(face)).child(mark))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .child(found.title.clone()),
+                )
+                .child(
+                    div()
+                        .id(("detach", at))
+                        .cursor_pointer()
+                        .px(px(4.))
+                        .text_color(rgb(p.subtle))
+                        .child("✕")
+                        .on_click(self.act(move |board, _: &ClickEvent, cx| {
+                            cx.stop_propagation();
+                            board.state.detach(id);
+                        })),
+                );
+            let preview: Option<gpui::AnyElement> = match found.kind {
+                AttachmentKind::Image => Some(
+                    gpui::img(std::path::PathBuf::from(&found.body))
+                        .w(px(PANEL - 40.))
+                        .h(px(150.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgb(p.border))
+                        .into_any_element(),
+                ),
+                AttachmentKind::Text => Some(
+                    div()
+                        .text_size(p.t(12.))
+                        .text_color(rgb(p.muted))
+                        .pl(px(18.))
+                        .child(shown_text(&found.body))
+                        .into_any_element(),
+                ),
+                _ => None,
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(head)
+                .children(preview)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(heading(p, "Attachments"))
+            .children(rows)
+            .when(all.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(p.t(12.))
+                        .text_color(rgb(p.subtle))
+                        .child("none yet: press A, or drop files here"),
+                )
+            })
     }
 
     // ---- Projects ----
@@ -1170,6 +1281,22 @@ fn orch_label(field: &str) -> &'static str {
         "calls" => "Most calls a day (0: no calls)",
         _ => "Most cost a day, in millionths of the backend's currency",
     }
+}
+
+/// The start of an attached text, as the panel shows it: four lines at most.
+fn shown_text(text: &str) -> String {
+    let mut lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(5)
+        .collect();
+    let more = lines.len() > 4;
+    lines.truncate(4);
+    let mut shown: String = lines.join("\n").chars().take(400).collect();
+    if more || text.chars().count() > 400 {
+        shown.push_str(" …");
+    }
+    shown
 }
 
 fn shown(text: String) -> String {

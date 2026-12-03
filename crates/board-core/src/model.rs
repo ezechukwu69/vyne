@@ -23,7 +23,9 @@ id!(
     SessionId,
     StepId,
     QuestionId,
-    KnowledgeId
+    KnowledgeId,
+    /// Something the user attached to a card or a draft.
+    AttachmentId
 );
 
 /// Where a session runs, which the board shows on its cards.
@@ -108,6 +110,47 @@ pub struct Step {
     pub status: StepStatus,
     /// The path of a screenshot, on visual steps.
     pub screenshot: Option<String>,
+    pub at_ms: u64,
+}
+
+/// What an attachment is: a picture or a file kept in the project, a piece of text, or a
+/// link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentKind {
+    Image,
+    File,
+    Text,
+    Link,
+}
+
+impl AttachmentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AttachmentKind::Image => "image",
+            AttachmentKind::File => "file",
+            AttachmentKind::Text => "text",
+            AttachmentKind::Link => "link",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Image, Self::File, Self::Text, Self::Link]
+            .into_iter()
+            .find(|kind| kind.as_str() == text)
+    }
+}
+
+/// Context the user gave a card or a draft, which its agent reads with it. `body` is the
+/// absolute path of the kept copy for an image or a file, the text itself, or the URL.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: AttachmentId,
+    pub card: crate::CardId,
+    pub project: ProjectId,
+    pub kind: AttachmentKind,
+    pub title: String,
+    pub body: String,
     pub at_ms: u64,
 }
 

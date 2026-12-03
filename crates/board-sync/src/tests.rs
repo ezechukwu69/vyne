@@ -825,6 +825,66 @@ fn the_card_detail_shows_the_worktrees_diff_and_screenshots_are_kept() {
 }
 
 #[test]
+fn attachments_are_kept_in_the_project_given_to_the_agent_and_go_with_their_copy() {
+    let (rig, repo, session, card) = deliverable_rig("attach");
+    let picture = std::env::temp_dir().join(format!("board-sync-{}-ui.png", std::process::id()));
+    std::fs::write(&picture, b"png").unwrap();
+    let image = rig.ok(
+        "board.attach",
+        json!({"card_id": card, "path": picture.to_string_lossy()}),
+    )["attachment"]
+        .clone();
+    std::fs::remove_file(&picture).unwrap();
+    assert_eq!(image["kind"], "image");
+    assert_eq!(image["project"], repo.id());
+    let kept = image["body"].as_str().unwrap().to_owned();
+    let dir = repo.root.join(".vyne/attachments");
+    assert!(kept.starts_with(dir.to_str().unwrap()), "{kept}");
+    assert_eq!(std::fs::read(&kept).unwrap(), b"png");
+    // Git is told to leave the copies alone.
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+        "*\n"
+    );
+    rig.ok(
+        "board.attach",
+        json!({"card_id": card, "text": "\n  Use the old API\nnot the new"}),
+    );
+    rig.ok(
+        "board.attach",
+        json!({"card_id": card, "url": "https://example.com/spec"}),
+    );
+    for wrong in [
+        json!({"card_id": card, "url": "javascript:alert(1)"}),
+        json!({"card_id": card, "url": "file:///etc/passwd"}),
+        json!({"card_id": card, "path": "ui.png"}),
+        json!({"card_id": card, "text": "a", "url": "https://example.com"}),
+        json!({"card_id": card}),
+    ] {
+        assert!(rig.call("board.attach", wrong.clone()).is_err(), "{wrong}");
+    }
+    // The agent is given them with the card, the panel with its detail.
+    let claimed = rig.ok("claim", json!({"session_id": session, "card_id": card}));
+    let given = claimed["card"]["attachments"].as_array().unwrap().clone();
+    let kinds: Vec<&str> = given.iter().map(|a| a["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["image", "text", "link"]);
+    assert_eq!(given[1]["title"], "Use the old API");
+    let context = rig.ok("get_context", json!({"session_id": session}));
+    assert_eq!(
+        context["holding"][0]["attachments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    // Removing a picture removes the copy kept of it.
+    rig.ok("board.detach", json!({"attachment_id": image["id"]}));
+    assert!(!Path::new(&kept).exists());
+    let detail = rig.ok("board.card", json!({"card_id": card}));
+    assert_eq!(detail["attachments"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn an_overlap_is_a_warning_step_on_both_cards() {
     let rig = Rig::new();
     let (a, b) = (rig.session("claude"), rig.session("claude"));

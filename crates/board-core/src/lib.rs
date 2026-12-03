@@ -16,8 +16,9 @@ pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, Vy
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
 pub use deliverable::{Deliverable, DeliverableError, slug_of};
 pub use model::{
-    CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
-    ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
+    Attachment, AttachmentId, AttachmentKind, CardId, Knowledge, KnowledgeId, KnowledgeKind,
+    KnowledgeStatus, Origin, ProjectInfo, ProjectRegistry, Question, QuestionId, Session,
+    SessionId, Step, StepId, StepKind, StepStatus,
 };
 pub use orchestrator::*;
 pub use remote::{Auth, Remote};

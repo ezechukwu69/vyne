@@ -11,8 +11,9 @@
 use std::path::Path;
 
 use board_core::{
-    Card, CardId, Claim, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectId,
-    Question, QuestionId, Session, SessionId, Stage, Status, Step, StepId, StepKind, StepStatus,
+    Attachment, AttachmentId, AttachmentKind, Card, CardId, Claim, Knowledge, KnowledgeId,
+    KnowledgeKind, KnowledgeStatus, Origin, ProjectId, Question, QuestionId, Session, SessionId,
+    Stage, Status, Step, StepId, StepKind, StepStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
@@ -192,6 +193,20 @@ CREATE TABLE deliverables (
 ALTER TABLE cards ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
 UPDATE cards SET position = id;
 ",
+    // What the user attaches to a card or a draft: kept with its project, so that no other
+    // project's agents are given it.
+    "
+CREATE TABLE attachments (
+    id INTEGER PRIMARY KEY,
+    card INTEGER NOT NULL REFERENCES cards(id),
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX attachments_card ON attachments(card);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -358,6 +373,21 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         created_ms: number(row.get(11)?),
         updated_ms: number(row.get(12)?),
         deliverable: row.get(13)?,
+    })
+}
+
+const ATTACHMENT: &str = "SELECT id, card, project, kind, title, body, at_ms FROM attachments";
+
+fn attachment_row(row: &Row<'_>) -> rusqlite::Result<Attachment> {
+    let kind: String = row.get(3)?;
+    Ok(Attachment {
+        id: AttachmentId(row.get(0)?),
+        card: CardId(row.get(1)?),
+        project: ProjectId(row.get(2)?),
+        kind: AttachmentKind::parse(&kind).ok_or_else(|| corrupt("attachment kind", &kind))?,
+        title: row.get(4)?,
+        body: row.get(5)?,
+        at_ms: number(row.get(6)?),
     })
 }
 
@@ -540,6 +570,19 @@ impl Reader<'_> {
             })
         })?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A card's attachments, oldest first. Only those of the card's own project.
+    pub fn attachments(&self, card: &Card) -> Result<Vec<Attachment>> {
+        let sql = format!("{ATTACHMENT} WHERE card = ?1 AND project = ?2 ORDER BY id");
+        let mut statement = self.0.prepare(&sql)?;
+        let found = statement.query_map(params![card.id.0, card.project.0], attachment_row)?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn attachment(&self, id: AttachmentId) -> Result<Option<Attachment>> {
+        let sql = format!("{ATTACHMENT} WHERE id = ?1");
+        Ok(self.0.query_row(&sql, [id.0], attachment_row).optional()?)
     }
 
     fn questions_where(&self, filter: &str, argument: i64) -> Result<Vec<Question>> {
@@ -952,6 +995,39 @@ impl Tx<'_> {
             "UPDATE sessions SET ended_ms = ?2 WHERE id = ?1 AND ended_ms IS NULL",
             params![session.0, stored(now)],
         )?;
+        Ok(())
+    }
+
+    /// Attaches something to `card`, in the card's own project.
+    pub fn add_attachment(
+        &self,
+        card: &Card,
+        kind: AttachmentKind,
+        title: &str,
+        body: &str,
+        now: u64,
+    ) -> Result<Attachment> {
+        self.0.execute(
+            "INSERT INTO attachments (card, project, kind, title, body, at_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                card.id.0,
+                card.project.0,
+                kind.as_str(),
+                title,
+                body,
+                stored(now)
+            ],
+        )?;
+        let id = AttachmentId(self.0.last_insert_rowid());
+        self.read()
+            .attachment(id)?
+            .ok_or_else(|| Error::Corrupt("an attachment just made is gone".to_owned()))
+    }
+
+    pub fn remove_attachment(&self, id: AttachmentId) -> Result<()> {
+        self.0
+            .execute("DELETE FROM attachments WHERE id = ?1", [id.0])?;
         Ok(())
     }
 
@@ -1473,7 +1549,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 8);
+        assert_eq!(MIGRATIONS.len(), 9);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use board_core::{Section, Status};
+use board_core::{CardId, Section, Status};
 use gpui::{
     AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Render, ScrollHandle, Stateful,
@@ -301,6 +301,10 @@ impl Board {
     fn after_change(&mut self, cx: &mut Context<Self>) {
         self.keep_focused_card_in_view();
         for job in self.state.take_jobs() {
+            if let Job::PickFiles(card) = job {
+                self.pick_files(card, cx);
+                continue;
+            }
             let link = self.link.clone();
             let (project, working) = (self.state.project.clone(), working_dir(&self.state));
             let host = self.host.clone();
@@ -323,6 +327,27 @@ impl Board {
             .detach();
         }
         cx.notify();
+    }
+
+    /// The system's file picker: what is chosen is attached to `card`.
+    fn pick_files(&self, card: CardId, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            this.update(cx, |board, cx| {
+                board.state.attach_paths(card, &paths);
+                board.after_change(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn keep_focused_card_in_view(&self) {
@@ -460,6 +485,8 @@ fn execute(
         }
         Job::RuleDraft(card) => vec![Reply::Draft(engine::draft(link, card))],
         Job::Work { project } => vec![Reply::Work(engine::work(link, &project))],
+        // The window shows the picker itself, on its own thread: see `after_change`.
+        Job::PickFiles(_) => Vec::new(),
     }
 }
 
@@ -931,6 +958,8 @@ fn prompt(target: Target) -> &'static str {
         Target::Setting(_) => "setting:",
         Target::ApiKey => "API key (kept in the keychain, not shown):",
         Target::NewDraft(_) => "new draft, its title:",
+        Target::AttachText(_) => "text to attach (the agent reads it with the card):",
+        Target::AttachLink(_) => "link to attach (http or https):",
     }
 }
 

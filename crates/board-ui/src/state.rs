@@ -11,6 +11,7 @@ use crate::engine::{AgentRow, Polled, Work};
 use crate::model::{self, Detail, Layout, Move, Snapshot, find_project, focused_column, step};
 use crate::views::{Coverage, RuleView};
 
+mod attach;
 mod mouse;
 mod rules;
 mod work;
@@ -112,6 +113,9 @@ pub enum Target {
     ApiKey,
     /// The title of a new draft card of this stage, in the project being shown.
     NewDraft(board_core::Stage),
+    /// A piece of text, or a link, to attach to this card.
+    AttachText(CardId),
+    AttachLink(CardId),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -131,6 +135,8 @@ pub enum Then {
     /// A menu of what the keys do here: each item, by its label, is the key pressed, on
     /// the card if there is one (the right-click menu).
     Press(Option<CardId>, Vec<(String, String)>),
+    /// What to attach to this card.
+    Attach(CardId),
 }
 
 impl Menu {
@@ -232,6 +238,8 @@ pub enum Job {
     Work {
         project: String,
     },
+    /// The system's file picker, for files to attach to this card.
+    PickFiles(CardId),
 }
 
 /// What a job, or a poll, found.
@@ -799,6 +807,7 @@ impl State {
                 ),
                 None => self.message = "choose a project first (C-x p p)".to_owned(),
             },
+            Target::AttachText(_) | Target::AttachLink(_) => self.attach_typed(target, text),
             Target::AddProject => self.call(
                 "board.add_project",
                 json!({ "path": text }),
@@ -848,6 +857,7 @@ impl State {
                 let project = self.snapshot.projects.iter().find(|p| p.name == item);
                 self.pick_project(project.map(|p| p.id.clone()));
             }
+            Then::Attach(card) => self.attach_chosen(*card, item),
             Then::Press(card, keys) => {
                 if let Some((_, key)) = keys.iter().find(|(label, _)| label == item) {
                     let key = key.clone();
@@ -1068,6 +1078,8 @@ impl State {
             } else {
                 self.message = "only a failed card can be retried".to_owned();
             }
+        } else if key.is("A") {
+            self.attach_menu(card);
         } else if key.is("a") {
             let items = self.agent_names();
             self.mode = Mode::Menu(Menu {
