@@ -365,7 +365,9 @@ fn choosing_an_agent_for_a_terminal_queues_it_in_the_project() {
     // The prompt's answer reached the command: the terminal was asked for, and started.
     let heard = s.heard();
     assert!(
-        heard.iter().any(|said| said.contains("Started Claude Code in *Claude Code")),
+        heard
+            .iter()
+            .any(|said| said.contains("Started Claude Code in *Claude Code")),
         "{heard:?}"
     );
 }

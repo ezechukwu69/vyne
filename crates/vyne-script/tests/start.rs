@@ -140,7 +140,11 @@ fn starting_an_agent_offers_the_project_opened_last_when_there_is_no_other() {
     let state = Directory::with("start-agent", &[]);
     let mut s = server(&state, &["alpha", "beta"]);
     s.run("C-c a s");
-    let surface = s.editor.surfaces().by_name("*agent-start*").expect("it is open");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name("*agent-start*")
+        .expect("it is open");
     let text = format!("{:?}", surface.tree);
     // The last known project comes first; the picker is a card titled as the screen.
     assert!(text.contains(&root(&state, "beta")), "{text}");
