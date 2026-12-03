@@ -499,6 +499,9 @@
 (define-face 'markdown-heading 'bold)
 (define-face 'markdown-strong 'bold)
 (define-face 'markdown-emphasis 'italic)
+;; The levels of `#` headings in a Markdown file, larger in the app's window.
+(define-face 'syntax.title.markup.h1 'scale "1.4")
+(define-face 'syntax.title.markup.h2 'scale "1.2")
 ;; What a language server says is not to be used any more.
 (define-face 'deprecated 'strikethrough)
 

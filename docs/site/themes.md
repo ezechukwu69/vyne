@@ -301,10 +301,13 @@ The window draws text in such a face that much larger, and a line is as tall as 
 largest face, so lines differ in height; a line is also wrapped by its larger cells.
 Line numbers, signs and notes stay at the editor's size. Only the window of the app
 does this: the terminal ignores a scale. The status screen of `vc` uses it for its
-section headings. Not yet: the end-of-line cursor, line breaks, indent guides and
-whitespace marks are still drawn on the grid of the editor's own cell, faces from syntax
-(as against font lock) are not counted when the cursor is kept in sight, and visual line
-moves in a wrapped scaled line count by the editor's size.
+section headings, and the default theme makes the `#` and `##` headings of a Markdown file
+1.4 and 1.2 times larger, in the faces `syntax.title.markup.h1` and `.h2`. A cursor at the
+end of a line, line breaks, indent guides, whitespace marks and text being composed by an
+input method are drawn by the size of the text they are at. Faces from syntax, from
+language servers and from decorations count, as those of font lock do, when the cursor is
+kept in sight. Not yet: visual line moves and paging in a wrapped scaled line count by the
+editor's size.
 
 ## Line numbers
 

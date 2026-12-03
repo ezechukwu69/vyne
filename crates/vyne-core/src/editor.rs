@@ -103,7 +103,9 @@ pub use answers::{Answered, SAVE_HISTORY_SETTING};
 use completion::SNIPPET_KEYS;
 pub use completion::{COMPLETION_KEYS, Completions};
 pub(crate) use completion::{Chosen, CompletionOp, Snippet};
-pub use display::{BufferMatch, Placement, Rule, RuleChange, Rules, Size};
+pub use display::{
+    BufferMatch, Placement, Rule, RuleChange, Rules, SEMANTIC_SETTING, Size, syntax_faces, token_face,
+};
 use display::{Showing, Spot};
 pub use popups::PopupPlace;
 pub use windows::{
@@ -5083,7 +5085,7 @@ impl Editor {
             .primary()
             .head;
         let budget = window.rows * 100;
-        let weight = |line: usize| usize::from(self.line_weight(open, line));
+        let weight = |line: usize| usize::from(self.line_weight(window.buffer, line));
         let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
         let top = buffer
             .selection(window.anchor)
@@ -5091,7 +5093,7 @@ impl Editor {
             .primary()
             .head;
         let to = if let Some(columns) = columns {
-            let by_line = |line: usize| self.line_weight(open, line);
+            let by_line = |line: usize| self.line_weight(window.buffer, line);
             let wrapped = Rows {
                 text,
                 columns,

@@ -14,6 +14,27 @@ use crate::fontlock::Lock;
 use crate::selection::Selection;
 use crate::style::Setting;
 
+/// The setting that turns what language servers say of the parts off.
+pub const SEMANTIC_SETTING: &str = "semantic-highlighting";
+
+/// The faces a syntax capture is drawn in: the grammar's own, if it has one, and a
+/// `syntax.` face for each prefix of the capture's name that a theme has.
+pub fn syntax_faces(style: &crate::Style, capture: &str, own: Option<&str>) -> Vec<String> {
+    let mut faces: Vec<String> = own.into_iter().map(str::to_owned).collect();
+    let ends = capture.match_indices('.').map(|(at, _)| at);
+    let named = ends.chain([capture.len()]);
+    let named = named.map(|end| format!("syntax.{}", &capture[..end]));
+    faces.extend(named.filter(|face| style.has_face(face)));
+    faces
+}
+
+/// The face of Vyne's own that a semantic token is drawn in, if a theme has one.
+/// Comments keep the grammar's colours, which mark tags within them.
+pub fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
+    let first = kind.split('.').next()?;
+    (first != "comment" && themed(first)).then_some(first)
+}
+
 /// The most windows, panels and popups aside, that showing a buffer comes to.
 const LIMIT_SETTING: &str = "window-limit";
 
@@ -252,9 +273,13 @@ impl Editor {
     }
 
     /// How tall a line of a buffer is drawn, in hundredths of a base line: see
-    /// [`line_weight`](crate::line_weight). Known here from the rules of font lock
-    /// that are patterns and the faces the editor wrote; syntax and procedures are not.
-    pub fn line_weight(&self, open: &OpenBuffer, line: usize) -> u16 {
+    /// [`line_weight`](crate::line_weight). Counts every face a view sends for the
+    /// line: rules of font lock (patterns and what procedures said), the faces the
+    /// editor wrote, syntax, semantic tokens and range decorations.
+    pub fn line_weight(&self, id: BufferId, line: usize) -> u16 {
+        let Some(open) = self.buffers.get(&id) else {
+            return 100;
+        };
         let text = open.buffer.text();
         let range = text.line_range(line);
         let mut scales: Vec<Option<u16>> = Vec::new();
@@ -265,13 +290,48 @@ impl Editor {
         let mut said = None;
         for (lock, scale) in scaled {
             let said = said.get_or_insert_with(|| text.slice(range.clone()).unwrap_or_default());
-            if lock.found(said).next().is_some() {
+            let asked = lock.asks()
+                && self
+                    .font_lock_said(&lock.name, said)
+                    .is_some_and(|said| !said.is_empty());
+            if asked || lock.found(said).next().is_some() {
                 scales.push(Some(scale));
             }
         }
+        let reaches = |covered: &std::ops::Range<usize>| {
+            covered.start < range.end.max(range.start + 1) && covered.end > range.start
+        };
         for (covered, face) in open.faces() {
-            if covered.start < range.end.max(range.start + 1) && covered.end > range.start {
+            if reaches(covered) {
                 scales.push(self.style.scale_of(face));
+            }
+        }
+        if let Some(tree) = open.tree() {
+            let floor = |at: usize| text.floor_char_boundary(at);
+            let read = |range: std::ops::Range<usize>| {
+                text.slice(floor(range.start)..floor(range.end)).unwrap_or_default()
+            };
+            for found in tree.highlights(range.clone(), read) {
+                if found.range.start < found.range.end && reaches(&found.range) {
+                    for face in syntax_faces(&self.style, found.capture, found.face) {
+                        scales.push(self.style.scale_of(&face));
+                    }
+                }
+            }
+        }
+        let coloring = self.style.setting(SEMANTIC_SETTING) != Some(&Setting::Bool(false));
+        let tokens = coloring.then(|| self.semantic_tokens(id, range.clone()));
+        for token in tokens.into_iter().flatten() {
+            let own = token_face(token.kind, |name| self.style.has_face(name));
+            for face in syntax_faces(&self.style, token.kind, own) {
+                scales.push(self.style.scale_of(&face));
+            }
+        }
+        for one in self.decorations(id) {
+            if let crate::decorate::Kind::Range { start, end } = one.kind
+                && reaches(&(start..end))
+            {
+                scales.push(self.style.scale_of(&one.face));
             }
         }
         crate::line_weight(scales)

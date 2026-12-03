@@ -790,6 +790,8 @@ face subtle
 face success
 face surface
 face symbol-highlight
+face syntax.title.markup.h1
+face syntax.title.markup.h2
 face terminal-black
 face terminal-blue
 face terminal-bold

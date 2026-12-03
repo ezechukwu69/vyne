@@ -13,6 +13,13 @@
 (setext_heading
   (paragraph) @title.markup)
 
+; Over the above, so that a theme can give each level of `#` headings a look.
+(atx_heading
+  (atx_h1_marker)) @title.markup.h1
+
+(atx_heading
+  (atx_h2_marker)) @title.markup.h2
+
 [
   (list_marker_plus)
   (list_marker_minus)

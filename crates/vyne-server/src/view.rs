@@ -10,9 +10,9 @@ use vyne_core::decorate::Kind as DecorationKind;
 use vyne_core::markdown::{self, StyledLine};
 use vyne_core::{
     BufferId, DARK_THEME, Divide, Editor, FileFormat, LIGHT_THEME, LOCAL_NAMES, Layout, LineEnding,
-    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SearchStatus, SegmentLine, Session, SessionId,
+    MATCH_FACE, OpenBuffer, Rows, SEARCH_FACE, SEMANTIC_SETTING, SearchStatus, SegmentLine, Session, SessionId,
     Setting, Severity, TAB_WIDTH, TAB_WIDTH_SETTING, Text, WRAPPED_BYTES, Window, columns,
-    percent_of,
+    percent_of, syntax_faces, token_face,
 };
 use vyne_protocol::{
     BELOW, Candidate, Capabilities, DIVIDE, Element, FINE_SHARE, FLOAT, Face, Highlight, KeyHint,
@@ -223,25 +223,6 @@ fn tree(
     })
 }
 
-/// The faces a part of the syntax is drawn in, each over those before it: Vyne's
-/// own for names beginning as its does, then `syntax.` and each beginning of the
-/// name that a theme or the user gives a look, from the shortest.
-fn syntax_faces(style: &vyne_core::Style, capture: &str, own: Option<&str>) -> Vec<String> {
-    let mut faces: Vec<String> = own.into_iter().map(str::to_owned).collect();
-    let ends = capture.match_indices('.').map(|(at, _)| at);
-    let named = ends.chain([capture.len()]);
-    let named = named.map(|end| format!("syntax.{}", &capture[..end]));
-    faces.extend(named.filter(|face| style.has_face(face)));
-    faces
-}
-
-/// The face of Vyne's own that a semantic token is drawn in, if a theme has one.
-/// Comments keep the grammar's colours, which mark tags within them.
-fn token_face(kind: &str, themed: impl Fn(&str) -> bool) -> Option<&str> {
-    let first = kind.split('.').next()?;
-    (first != "comment" && themed(first)).then_some(first)
-}
-
 /// What one of a session's windows shows.
 fn text_window(
     editor: &Editor,
@@ -263,7 +244,7 @@ fn text_window(
 
     // A window that wraps its lines or folds some away is filled with rows instead.
     // Either way, `whole` is each line they are of, by number.
-    let by_line = |line: usize| editor.line_weight(open, line);
+    let by_line = |line: usize| editor.line_weight(window.buffer, line);
     let (mut lines, mut whole) = match editor.wrapping(window) {
         Some(columns) => {
             let hidden = editor.hidden(window);
@@ -713,9 +694,7 @@ fn menu_view(menu: &vyne_core::Menu) -> Menu {
 
 /// The most diagnostics marked in a window.
 const DIAGNOSTICS: usize = 500;
-/// Whether text is coloured by what a language server says its parts are.
-const SEMANTIC_SETTING: &str = "semantic-highlighting";
-
+/// The face a diagnostic is drawn in.
 fn diagnostic_face(severity: Severity, unused: bool) -> &'static str {
     match severity {
         // An error or a warning matters more than that nothing uses it.

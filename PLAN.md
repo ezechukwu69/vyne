@@ -1025,9 +1025,13 @@ terminal client, and a bad configuration can leave the editor unusable.
       largest face, with the cursor, selections, line numbers and mouse hits following
       the real heights, and lines wrapped by their larger cells; the server fits lines to
       the window by those heights for a client that says it draws so, and the terminal
-      does not. Not yet: steps 3 to 5, and the spots on the cell grid (the end-of-line
-      cursor, line breaks, indent guides, whitespace marks); scales on syntax faces and
-      Markdown headings, which the cursor-following does not count.
+      does not. F1b (2026-12-03) did the spots on the cell grid (the end-of-line cursor,
+      line breaks, indent guides, whitespace marks and an input method's text are drawn
+      by the size of the text at them), made the cursor-following count the faces of
+      syntax, language servers and decorations as the window's fitting does, and gave
+      `#` and `##` headings in Markdown files the scales 1.4 and 1.2 in the default
+      theme. Not yet: steps 3 to 5; visual line moves (`gj`, `gk`) and paging in a
+      wrapped scaled line, which count by the editor's size; a family per face (F1c).
 - [x] Themes: named faces and colours, light and dark, following the system
       appearance, themes shareable as packages (once M8 exists) (done: [named faces and
       two themes that follow the system's appearance](docs/site/themes.md), and on
@@ -3061,7 +3065,13 @@ wanted before G4). A bundled package, `vc`; one commit each:
       F1a (steps 1 and 2 of M14's item) is built: a `scale` on faces, the server fitting
       lines by their heights for the app's window, the window drawing them so, and the vc
       status headings at 1.3, checked by capture with wrapping and a click on a wrapped
-      row; F1b to F1d remain
+      row.
+      F1b is built too: the end-of-line cursor, line breaks, indent guides, whitespace
+      marks and composed text by the size of the text at them, the server's cursor-following
+      counting every face the window's fitting does, and Markdown's `#` and `##` headings
+      at 1.4 and 1.2 (diff and help headings stay unscaled). Left: `gj`/`gk` and paging in
+      a wrapped scaled line, which read no line weights (scripts and commands have none to
+      read); F1c, a family per face; F1d, typing timed in a long file of mixed sizes
 - [ ] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,

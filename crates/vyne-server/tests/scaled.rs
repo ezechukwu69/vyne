@@ -90,3 +90,37 @@ fn a_scaled_client_gets_the_lines_that_fit_by_weight_and_the_cursor_in_sight() {
     assert_eq!(plain.window().lines.len(), rows);
     server.stop().unwrap();
 }
+
+#[test]
+fn a_scaled_face_of_syntax_keeps_the_cursor_in_sight_as_one_of_font_lock_does() {
+    let d = Directory::new();
+    let path = d.path("h.md");
+    fs::write(&path, file()).unwrap();
+    // Markdown's headings are the grammar's, not a rule of font lock.
+    let server = Server::start(Options {
+        scheme: Some("(define-face 'syntax.title.markup.h1 'scale \"2.0\")".to_owned()),
+        ..Options::default()
+    })
+    .unwrap();
+    let mut scaled = client(&server, true);
+    scaled.send(Request::Resize { rows: 12 });
+    scaled.show(&path);
+    let heading = |client: &TestClient| {
+        let window = client.window();
+        let named = |found: &&Highlight| found.face == "syntax.title.markup.h1";
+        window.font_lock.iter().any(|found| named(&found))
+    };
+    scaled.until(heading);
+    scaled.run("M->");
+    scaled.until(|client| client.window().cursor.line == 30 && heading(client));
+    let window = scaled.window();
+    let faced = window.highlights.iter().chain(&window.font_lock);
+    let scale = |name: &str| (name == "syntax.title.markup.h1").then_some(200);
+    let weights = row_weights(window.first_line, &window.lines, faced, scale);
+    let last = window.first_line + window.lines.len() as u64;
+    assert_eq!(last, 31, "the last line is the last shown");
+    let sum: usize = weights.iter().map(|&w| usize::from(w)).sum();
+    assert!(sum <= 1200, "{sum}");
+    assert!(sum > 1000, "the heading counted for two: {sum}");
+    server.stop().unwrap();
+}

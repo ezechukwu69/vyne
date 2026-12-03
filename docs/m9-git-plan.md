@@ -138,6 +138,9 @@ and the merge editor; then JJ.
     incompatible with server-side wrapping, so it either has the client report widths
     or stays "Not yet"; F1d, typing timed in a long file of mixed sizes. The vc status
     headings (font-lock faces) are the first users, checked by capture.
+    F1b is built; `Editor::line_weight` counts the same faces as the view (font lock and
+    what procedures said, syntax, semantic tokens, decorations). `gj`/`gk` (script's
+    `wrapped-rows`) and paging still wrap by base columns: they have no line weights.
 - **R1 Code review on the forge** (M21's review, brought forward by the owner on
   2026-12-03). The forge interface, GitHub first, in Rust: sign-in through the `gh` tool
   if it is signed in, else a token kept in the system keychain (never in settings,

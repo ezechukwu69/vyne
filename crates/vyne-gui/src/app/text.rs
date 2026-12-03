@@ -75,6 +75,16 @@ impl Shaped {
         self.pieces.get(after.saturating_sub(1))
     }
 
+    /// The scale of the text at a byte, which at the end of a line is the last piece's.
+    fn scale_at(&self, at: usize) -> f32 {
+        self.holding(at).map_or(1., |piece| piece.scale)
+    }
+
+    /// A cell at a byte: the editor's, times that scale.
+    fn cell_at(&self, at: usize, cell: Pixels) -> Pixels {
+        cell * self.scale_at(at)
+    }
+
     fn x_for_index(&self, at: usize) -> Pixels {
         let Some(piece) = self.holding(at) else {
             return px(0.);
@@ -123,6 +133,7 @@ pub(super) struct Prepared {
     active: bool,
     /// What an input method is composing, to draw at the cursor.
     composing: Option<ShapedLine>,
+    composing_scale: f32,
     composing_behind: u32,
     /// The background of each face that marks something, in the rows' order.
     marks: Vec<Vec<Option<u32>>>,
@@ -270,11 +281,20 @@ impl TextArea {
         let reach = rows.iter().find_map(|drawn| {
             let cursor = drawn.row.cursors.iter().find(|cursor| cursor.primary)?;
             let start = drawn.text.x_for_index(cursor.range.start);
-            let width = (drawn.text.x_for_index(cursor.range.end) - start).max(cell);
+            let width = (drawn.text.x_for_index(cursor.range.end) - start)
+                .max(drawn.text.cell_at(cursor.range.end, cell));
             Some(start + width)
         });
         let width = (bounds.size.width - gutter).max(cell);
         let shift = reach.map_or(px(0.), |reach| (reach - width).max(px(0.)));
+        // What is composed is of the size of the text at the cursor.
+        let composing_scale = rows
+            .iter()
+            .find_map(|drawn| {
+                let cursor = drawn.row.cursors.iter().find(|cursor| cursor.primary)?;
+                Some(drawn.text.holding(cursor.range.start)?.scale)
+            })
+            .unwrap_or(1.);
         let composing = area.composing.map(|composing| {
             let look = Look {
                 underline: true,
@@ -282,7 +302,9 @@ impl TextArea {
             };
             let text: SharedString = composing.to_owned().into();
             let runs = [text_run(text.len(), &font, look)];
-            shape(window, text, &runs)
+            window
+                .text_system()
+                .shape_line(text, font_size * composing_scale, &runs, None)
         });
         let raised = px(metrics.line_height) * (f32::from(shown.offset) / 65_536.);
         let popup = shown
@@ -301,6 +323,7 @@ impl TextArea {
             current_line: palette.background("current-line"),
             cursor: palette.background(layout::CURSOR),
             composing,
+            composing_scale,
             composing_behind: palette.base(),
             unlit,
             subtle: palette.foreground("subtle"),
@@ -449,7 +472,10 @@ impl Element for TextArea {
                 };
                 for (mark, behind) in drawn.row.marks.iter().zip(marks) {
                     let Some(behind) = *behind else { continue };
-                    let broken = if mark.line_break { cell } else { px(0.) };
+                    let broken = match mark.line_break {
+                        true => drawn.text.cell_at(mark.range.end, cell),
+                        false => px(0.),
+                    };
                     let stretch = block(x(mark.range.start), x(mark.range.end) + broken);
                     window.paint_quad(fill(stretch, rgb(behind)));
                 }
@@ -471,7 +497,10 @@ impl Element for TextArea {
                 }
                 if prepared.metrics.whitespace {
                     for &(at, tab) in &drawn.row.blanks {
-                        let middle = top + height / 2.;
+                        // Of the cell and the middle of the text at the mark.
+                        let scale = drawn.text.scale_at(at);
+                        let cell = cell * scale;
+                        let middle = top + height - base * scale / 2.;
                         let mark = match tab {
                             // A line most of the way across the first column.
                             true => Bounds::new(
@@ -490,7 +519,7 @@ impl Element for TextArea {
                     let start = x(cursor.range.start);
                     // At the end of a line a cursor is a column wide.
                     let end = match cursor.range.is_empty() {
-                        true => start + cell,
+                        true => start + drawn.text.cell_at(cursor.range.start, cell),
                         false => x(cursor.range.end),
                     };
                     let colour = rgb(prepared.cursor);
@@ -578,9 +607,12 @@ impl Element for TextArea {
             });
         }
         if let (Some(composing), Some(at)) = (&prepared.composing, cursor_at) {
-            let behind = Bounds::new(at.origin, size(composing.width, base));
+            // On the baseline of the row, at the size of the text it is typed in.
+            let tall = base * prepared.composing_scale;
+            let low = point(at.origin.x, at.origin.y + at.size.height - tall);
+            let behind = Bounds::new(low, size(composing.width, tall));
             window.paint_quad(fill(behind, rgb(prepared.composing_behind)));
-            paint_line(composing, at.origin, base, window, cx);
+            paint_line(composing, low, tall, window, cx);
         }
         // An input method's own text is not to be covered.
         if let (Some(popup), Some(at), None) = (&prepared.popup, cursor_at, &prepared.composing) {
