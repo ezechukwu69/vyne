@@ -9,7 +9,7 @@
 ;; gave, the folds ("open" and "closed" by key), the hunks asked for and its rows.
 (define vc-views (hash))
 
-(define-major-mode "vc-status-mode" "VC status"
+(define-major-mode "vc-status-mode" "Git status"
   "Read what has changed in a repository, and open its files."
   (list))
 
@@ -46,7 +46,7 @@
 (define (vc-state-word letter)
   (cond
     [(equal? letter "M") "modified"]
-    [(equal? letter "A") "added"]
+    [(equal? letter "A") "new file"]
     [(equal? letter "D") "deleted"]
     [(equal? letter "R") "renamed"]
     [(equal? letter "C") "copied"]
@@ -63,18 +63,22 @@
   (define parts (filter (lambda (part) (not (equal? part ""))) (split-many root "/")))
   (if (null? parts) "/" (list-ref parts (- (length parts) 1))))
 
-(define (vc-head-line head)
+;; The head's rows: the branch and the subject of HEAD, then the upstream and how far
+;; ahead and behind it, if there is one.
+(define (vc-head-lines head recent)
   (define branch (list-ref head 0))
   (define oid (list-ref head 1))
   (define upstream (list-ref head 2))
-  (string-append
-   "Head: "
-   (if (equal? branch "")
-       (string-append "detached at " (substring oid 0 (min 7 (string-length oid))))
-       branch)
+  (append
+   (list (string-append
+          "Head:     "
+          (if (equal? branch "")
+              (string-append "detached at " (substring oid 0 (min 7 (string-length oid))))
+              branch)
+          (if (null? recent) "" (string-append "  " (cadr (car recent))))))
    (if (equal? upstream "")
-       ""
-       (string-append "  " upstream " ↑" (list-ref head 3) " ↓" (list-ref head 4)))))
+       (list)
+       (list (string-append "Upstream: " upstream "  ↑" (list-ref head 3) " ↓" (list-ref head 4))))))
 
 ;; Whether a fold is open, with what a fold nobody has touched is.
 (define (vc-open? view key default)
@@ -102,10 +106,15 @@
   (define status (hash-ref view "status"))
   (define lines (list))
   (define rows (list))
-  (define (add! line row)
+  (define specs (list))
+  ;; A line may bring the faces of its parts: see refresh-buffer-text-faced-at!.
+  (define (add! line row . faces)
+    (unless (null? faces)
+      (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
     (set! lines (cons line lines))
     (set! rows (cons row rows)))
-  (add! (vc-head-line (car status)) (list "head"))
+  (for-each (lambda (line) (add! line (list "head")))
+            (vc-head-lines (car status) (hash-ref view "recent")))
   (for-each
    (lambda (section)
      (define found (vc-section-entries (cdr status) (car section)))
@@ -127,21 +136,29 @@
     (when (vc-open? view "section:recent" #f)
       (for-each (lambda (row) (add! (string-append "  " (car row) " " (cadr row)) (list "commit" (car row))))
                 recent)))
-  (list (string-join (reverse lines) "\n") (reverse rows)))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
+
+(define (vc-foldable? section) (member section (list "unstaged" "staged")))
+
+;; "+N −M" for a file, from the counts Git gave: nothing for a binary file or none.
+(define (vc-count-text view section path)
+  (define found (hash-try-get (hash-ref view "numstat") (vc-file-key section path)))
+  (if found (string-append "  +" (car found) " −" (cadr found)) ""))
 
 (define (vc-add-file! name section entry add!)
   (define path (vc-entry-path entry))
   (define letter
     (if (equal? section "staged") (vc-entry-index entry) (vc-entry-worktree entry)))
   (define from (vc-entry-from entry))
+  (define open (and (vc-foldable? section) (vc-open? (vc-view name) (vc-file-key section path) #f)))
   (add! (string-append
-         "  "
-         (if (equal? section "untracked") "" (vc-pad (vc-state-word letter) 11))
+         (cond [(not (vc-foldable? section)) "  "] [open "▾ "] [else "▸ "])
+         (vc-pad (if (equal? section "untracked") "new" (vc-state-word letter)) 11)
          (if (equal? from "") "" (string-append from " -> "))
-         path)
+         path
+         (vc-count-text (vc-view name) section path))
         (list "file" section path))
-  (when (and (member section (list "unstaged" "staged"))
-             (vc-open? (vc-view name) (vc-file-key section path) #f))
+  (when open
     (define hunks (vc-hunks! name section path))
     (if (null? hunks)
         (add! "    (no text changes)" (list "note" section path))
@@ -149,10 +166,13 @@
           (unless (null? left)
             (define hunk (car left))
             (define start (max 1 (string->number (list-ref hunk 3))))
-            (add! (string-append "    " (car hunk)) (list "hunk" section path start at))
-            (for-each (lambda (line)
-                        (add! (string-append "    " line) (list "hunk-line" section path start at)))
-                      (drop hunk 5))
+            (add! (string-append "  " (car hunk)) (list "hunk" section path start at))
+            ;; One line of text for each line of the hunk, so that a row stands for a line
+            ;; as before; Rust draws them with the syntax and word faces.
+            (let draw ([drawn (vc-hunk-draw path (drop hunk 5))])
+              (unless (null? drawn)
+                (add! (car drawn) (list "hunk-line" section path start at) (cadr drawn))
+                (draw (cddr drawn))))
             (loop (cdr left) (+ at 1)))))))
 
 ;; The row that stands for the place: a file's hunk is the file's row.
@@ -183,8 +203,21 @@
   (define rows (cadr laid))
   (vc-put! name "rows" rows)
   (define found (and locator (vc-index-of rows locator)))
-  (refresh-buffer-text-at! cx name (car laid)
-                           (or found (min old-line (- (length rows) 1)))))
+  (refresh-buffer-text-faced-at! cx name (car laid)
+                                 (or found (min old-line (- (length rows) 1)))
+                                 (caddr laid)))
+
+;; The lines added and removed in each file, by file key, from one call for the whole
+;; status: none if Git fails, and none for a binary file.
+(define (vc-numstat root)
+  (define rows (with-handler (lambda (failure) (list)) (vc-git-numstat root)))
+  (foldl (lambda (row found)
+           (if (equal? (list-ref row 2) "-")
+               found
+               (hash-insert found (vc-file-key (car row) (cadr row))
+                            (list (list-ref row 2) (list-ref row 3)))))
+         (hash)
+         rows))
 
 ;; The latest commits: none for a repository without any, or if Git fails.
 (define (vc-recent root) (with-handler (lambda (failure) (list)) (vc-git-recent root 10)))
@@ -203,7 +236,8 @@
            (hash-insert vc-views name
                         (hash "root" root "kind" kind "status" status
                               "open" (if before (hash-ref before "open") (hash))
-                              "hunks" (hash) "rows" (list) "recent" (vc-recent root))))
+                              "hunks" (hash) "rows" (list) "recent" (vc-recent root)
+                              "numstat" (vc-numstat root))))
      ;; Modes are chosen by a buffer's name, which here has the repository's in it.
      (%declare-mode-files! name "vc-status-mode")
      (vc-draw! cx name #f 0)
@@ -291,6 +325,7 @@
      (define row (vc-row cx))
      (vc-put! name "status" status)
      (vc-put! name "recent" (vc-recent (hash-ref (vc-view name) "root")))
+     (vc-put! name "numstat" (vc-numstat (hash-ref (vc-view name) "root")))
      (vc-put! name "hunks" (hash))
      (vc-draw! cx name (and row (vc-locator row)) (vc-current-line cx))]))
 
@@ -772,7 +807,7 @@
                         (when root
                           (set! vc-diff-pending (hash "root" root))
                           (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
-         (menu-action "h" "the history of the file at point"
+         (menu-action "f" "the history of the file at point"
                       (lambda (cx arguments) (vc-diff-history! cx))))))
 
 (bind-key-in "vc-status-mode" "d" "vc-diff-menu")
@@ -797,7 +832,7 @@
 (define-major-mode "vc-commit-mode" "Commit message"
   "Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message."
   (list "COMMIT_EDITMSG"))
-(define-major-mode "vc-diff-mode" "VC diff" "Read what is staged, beside a commit message."
+(define-major-mode "vc-diff-mode" "Git diff" "Read what is staged, beside a commit message."
   (list "*vc-diff: staged*"))
 (display-rule! "vc-diff" (list "name" "*vc-diff: staged*") (list "other-window" "split-right") 45 #f)
 
@@ -862,16 +897,16 @@
      (vc-commit-set! (list "root" root "status" name "kind" kind "args" args "extra" (list) "back" -1))
      (set-buffer-text! cx "*vc-diff: staged*" (vc-staged-text root))
      (display-buffer cx "*vc-diff: staged*")
-     (open-file! cx path)
-     (message! cx "C-c C-c commit   C-c C-k cancel, keep the text   M-p earlier message")]))
+     (open-file! cx path)]))
 
 (define (vc-commit-ask-hooks! cx root hooks)
   (prompt!
-   cx (string-append "Run this repository's hooks (" (string-join (map vc-base-name hooks) ", ") ")? ")
+   cx (string-append "Run this repository's hooks? " (string-join (map vc-base-name hooks) ", ")
+                     " · asked once for " (vc-repo-name root) " ")
    "vc-commit-hooks"
-   (list (list "y" "yes: run them as plain git would")
-         (list "n" "no: commit without hooks, and keep them off for this repository")
-         (list "v" "view the hooks first"))))
+   (list (list "y" "Yes, run them: as plain git would")
+         (list "n" "Commit without hooks: hooks off for this repository")
+         (list "v" "Show the hooks: open them read-only first"))))
 
 (define (vc-commit-text cx)
   (define id (buffer-id cx "COMMIT_EDITMSG"))
@@ -1046,7 +1081,7 @@
    (list "Arguments"
          (menu-switch "- a" "stage all modified files" "--all")
          (menu-switch "- s" "add Signed-off-by" "--signoff")
-         (menu-switch "- n" "skip hooks (--no-verify)" "--no-verify")
+         (menu-switch "- n" "skip hooks" "--no-verify")
          (menu-switch "- e" "allow an empty commit" "--allow-empty"))
    (list "Create"
          (menu-action "c" "commit" (lambda (cx arguments) (vc-commit-begin! cx "create" arguments)))
@@ -1078,14 +1113,18 @@
        (list "k" "vc-discard")
        (list "q" "quit-window")))
 
-;; Hunks are drawn plainly, each line led by its sign, and coloured by it.
-(define (vc-colour name pattern face)
-  (font-lock! name (list "mode" "vc-status-mode") pattern face))
-(vc-colour "vc-head" "^Head:.*$" 'muted)
-(vc-colour "vc-section" "^[▾▸] .*$" 'link)
-(vc-colour "vc-hunk" "^    @@.*$" 'accent)
-(vc-colour "vc-added" "^    \\+.*$" 'git-added)
-(vc-colour "vc-removed" "^    -.*$" 'git-removed)
+;; The status buffer's colours; the lines of hunks have theirs from Rust.
+(define (vc-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-status-mode") pattern face group))
+(vc-colour "vc-head" "^(Head:|Upstream:)" 'muted 1)
+(vc-colour "vc-branch" "^Head:\\s+(\\S+)" 'success 1)
+(vc-colour "vc-upstream" "^Upstream:\\s+(\\S+)" 'info 1)
+(vc-colour "vc-ahead" "^Upstream:.*(↑[0-9]+)" 'success 1)
+(vc-colour "vc-behind" "^Upstream:.*(↓[0-9]+)" 'muted 1)
+(vc-colour "vc-section" "^[▾▸] [A-Z].*$" 'link)
+(vc-colour "vc-kind" "^[▾▸ ] +(modified|new file|new|added|deleted|renamed|copied|typechange|changed|unmerged) " 'muted 1)
+(vc-colour "vc-counts" "  \\+[0-9]+ −[0-9]+$" 'subtle)
+(vc-colour "vc-hunk" "^  @@.*$" 'diff-heading)
 (vc-colour "vc-note" "^    \\(no text changes\\)$" 'muted)
 
 ;; The staged diff beside a message: plain text, coloured by its signs.
@@ -1095,3 +1134,147 @@
 (vc-diff-colour "vc-diff-hunk" "^@@.*$" 'accent)
 (vc-diff-colour "vc-diff-added" "^\\+.*$" 'git-added)
 (vc-diff-colour "vc-diff-removed" "^-.*$" 'git-removed)
+
+;;; Look (D1)
+
+(set-setting-for! (list 'mode 'vc-status-mode) 'line-numbers 'off)
+(set-setting-for! (list 'mode 'vc-diff-mode) 'line-numbers 'off)
+(bind-key-in "vc-status-mode" "?" "describe-mode")
+(bind-key-in "vc-diff-mode" "?" "describe-mode")
+
+;; The repository of a vc buffer, or #f.
+(define (vc-root-of cx)
+  (define name (buffer-name cx))
+  (define diff (hash-try-get vc-diff-views name))
+  (cond
+    [(vc-view name) (hash-ref (vc-view name) "root")]
+    [diff (hash-ref diff "root")]
+    [(member name (list "COMMIT_EDITMSG" "*vc-diff: staged*")) (vc-commit-get "root")]
+    [else #f]))
+
+;; The status line's item: the repository, its branch and how far ahead, how many lines
+;; are chosen while the region is in a hunk, and in a message the summary's length.
+(define-status-segment! "vc" 'right 3
+  (lambda (cx)
+    (define root (vc-root-of cx))
+    (define name (buffer-name cx))
+    (define view (and root (vc-view (string-append "*vc: " (vc-repo-name root) "*"))))
+    (define head (and view (car (hash-ref view "status"))))
+    (define branch (and head (if (equal? (list-ref head 0) "") "detached" (list-ref head 0))))
+    (define ahead (and head (not (equal? (list-ref head 3) "0")) (list-ref head 3)))
+    (define region (and (vc-view name) (mark-active? cx) (vc-region-lines cx name)))
+    (and root
+         (string-join
+          (filter string?
+                  (list (vc-repo-name root)
+                        (and branch (string-append branch (if ahead (string-append " ↑" ahead) "")))
+                        (and (pair? region)
+                             (string-append (number->string (length (cadddr region))) " lines chosen"))
+                        (and (equal? name "COMMIT_EDITMSG")
+                             (string-append
+                              (number->string (string-length (buffer-substring cx (line-start cx 0) (line-end cx 0))))
+                              " / 72"))))
+          "  "))))
+
+;;; The key bar: one bottom panel for every vc buffer
+
+(define vc-keys-name "*vc-keys*")
+(define vc-keys-last #f)
+
+(define (vc-key-row title items)
+  (if (null? items)
+      (spacer 0)
+      (text (cons (list (string-append title "  ") "ui-muted")
+                  (apply append
+                         (map (lambda (item)
+                                (list (list (car item) "key")
+                                      (list (string-append " " (cadr item) "    ") "ui-muted")))
+                              items))))))
+
+(define-component "vc-keys"
+  (lambda (state)
+    (column (vc-key-row "Here " (hash-ref state 'here))
+            (vc-key-row "Menus" (hash-ref state 'menus))))
+  (lambda (state event)
+    (define cx (ui-event-context))
+    (cond
+      [(not (equal? (ui-event-name event) "tick")) state]
+      [(vc-buffer? cx) (vc-keys-state cx)]
+      [else state]))
+  (hash 'here (list) 'menus (list)))
+
+;; The actions of what is at point in a status buffer.
+(define (vc-status-keys cx)
+  (define name (buffer-name cx))
+  (define view (vc-view name))
+  (define row (vc-row cx))
+  (define kind (and row (car row)))
+  (define region (and row (vc-hunk-row? row) (mark-active? cx) (vc-region-lines cx name)))
+  (define section (and row (member kind (list "section" "file" "hunk" "hunk-line" "note")) (list-ref row 1)))
+  (define staged (equal? section "staged"))
+  (define (stage-key label) (if staged (list "u" (string-append "unstage" label)) (list "s" (string-append "stage" label))))
+  (append
+   (cond
+     [(and (pair? region) (pair? (cadddr region)))
+      (list (stage-key (string-append " " (vc-lines-word (length (cadddr region)))))
+            (list "k" "discard…"))]
+     [(and section (vc-hunk-row? row)) (list (stage-key " hunk") (list "k" "discard…"))]
+     [(and section (member section (list "unstaged" "staged" "untracked")))
+      (list (stage-key (if (equal? kind "section") " section" "")) (list "k" "discard…"))]
+     [else (list)])
+   (if (and section (vc-foldable? section) (not (equal? kind "section")))
+       (list (list "TAB" "fold"))
+       (if (equal? kind "section") (list (list "TAB" "fold")) (list)))
+   (cond
+     [(and row (vc-hunk-row? row)) (list (list "RET" (string-append "visit line " (number->string (list-ref row 3)))))]
+     [(and row (member kind (list "file" "note"))) (list (list "RET" "visit"))]
+     [else (list)])
+   (list (list "g" "refresh"))))
+
+;; What the key bar says for the buffer: the actions here and the menus.
+(define (vc-keys cx)
+  (define mode (major-mode cx))
+  (cond
+    [(equal? mode "vc-status-mode")
+     (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "?" "all actions")))]
+    [(equal? mode "vc-commit-mode")
+     (list (list (list "C-c C-c" "commit") (list "C-c C-k" "cancel, keep the text")
+                 (list "M-p" "earlier message"))
+           (list))]
+    [else
+     (list (list (list "n" "next change") (list "TAB" "fold") (list "RET" "visit")
+                 (list "g" "refresh") (list "q" "close"))
+           (list (list "?" "all actions")))]))
+
+;; The panel opens with the first vc buffer a window shows (buffer-switched-hook), and
+;; closes when the buffer in front is not one. Hooks that follow typing may not draw a
+;; surface, so it is kept up to date by the surface's own tick, once a second and only
+;; while it is shown, and at once by the commands that move or change what is at point.
+(define (vc-buffer? cx)
+  (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode")))
+
+(define (vc-keys-state cx)
+  (define keys (vc-keys cx))
+  (hash 'here (car keys) 'menus (cadr keys)))
+
+(define (vc-keys-update! cx)
+  (cond
+    [(equal? (buffer-name cx) vc-keys-name) (void)]
+    [(vc-buffer? cx)
+     (unless (ui-state vc-keys-name)
+       (ui-open! cx "vc-keys" vc-keys-name)
+       (ui-every! cx vc-keys-name 1 "tick"))
+     (ui-set-state! cx vc-keys-name (vc-keys-state cx))]
+    [(ui-state vc-keys-name) (ui-close! cx vc-keys-name)]))
+
+(display-rule! "vc-keys" (list "name" vc-keys-name) (list "panel-bottom") (list 'lines 3) #f)
+(add-hook! "buffer-switched-hook" "vc-keys" vc-keys-update!)
+
+(define-command "vc-keys-refresh" "vc"
+  "Draw the key bar again for what is at point now, without waiting for its tick."
+  "C-x g ."
+  (lambda (cx) (vc-keys-update! cx)))
+(bind-key-in "vc-status-mode" "." "vc-keys-refresh")
+
+(define-reload! "vc-status-mode" "vc-refresh")
+(define-reload! "vc-diff-mode" "vc-diff-refresh")

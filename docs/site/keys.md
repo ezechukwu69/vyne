@@ -216,6 +216,7 @@ are.
 | `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
 | `write-file` | `C-x C-w`, `SPC f w` | Write the buffer to another file, which it visits from then on. |
 | `revert-buffer` | `C-x x g` | Read the buffer's file again, in place of its text. With unsaved changes it asks first, unless given an argument. Undo brings back what there was. |
+| `reload-all-views` | `C-x x G` | Read every buffer again, as reload-view does, without asking: a file with unsaved changes is left as it is, and counted. The window shows each view in turn, then comes back. |
 
 [Writing to another file](write-file.md) explains `write-file`.
 

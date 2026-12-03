@@ -487,6 +487,9 @@ helpers! {
     Context::refresh_text_at => "refresh-buffer-text-at!", "buffers", "cx name text line",
         "As set-buffer-text!, putting every cursor in the buffer at the start of a line, counted from zero, or of the last one if there are fewer.",
         "(refresh-buffer-text-at! cx \"*list*\" \"one\\ntwo\" 1)";
+    Context::refresh_text_faced_at => "refresh-buffer-text-faced-at!", "buffers", "cx name text line specs",
+        "As refresh-buffer-text-at!, with faces put over lines of the text: specs is a list of strings, a line number (from zero) and then its faces written as \"start end face\" triples, joined by spaces, with bytes counted from the line's start, and the face a name a theme has. Later faces are over earlier ones.",
+        "(refresh-buffer-text-faced-at! cx \"*list*\" \"one\\ntwo\" 1 (list \"0\" \"0 3 keyword\"))";
     Context::inhibit_read_only => "inhibit-read-only!", "buffers", "cx",
         "Let this command's edits change a buffer the user cannot type in, such as a directory listing. *messages* and prompts excepted.",
         "(inhibit-read-only! cx)";

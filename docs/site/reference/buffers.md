@@ -422,6 +422,20 @@ Example:
 (refresh-buffer-text-at! cx "*list*" "one\ntwo" 1)
 ```
 
+## `refresh-buffer-text-faced-at!`
+
+```scheme
+(refresh-buffer-text-faced-at! cx name text line specs)
+```
+
+As refresh-buffer-text-at!, with faces put over lines of the text: specs is a list of strings, a line number (from zero) and then its faces written as "start end face" triples, joined by spaces, with bytes counted from the line's start, and the face a name a theme has. Later faces are over earlier ones.
+
+Example:
+
+```scheme
+(refresh-buffer-text-faced-at! cx "*list*" "one\ntwo" 1 (list "0" "0 3 keyword"))
+```
+
 ## `refresh-markdown-text!`
 
 ```scheme

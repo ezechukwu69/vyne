@@ -22,6 +22,15 @@ and saving then writes it over the file. A file that is gone leaves the buffer a
 as does a text that changes while the file is being read. Vyne does not notice by itself
 that a file has changed; it tells you when you [save](write-file.md) over one.
 
+`C-x x G` (`reload-all-views`) reads every buffer again at once: a listing such as
+dired's, the explorer, the bookmark list or search results is read by its own command,
+and any other file is read as `revert-buffer` does. It never asks: a file with unsaved
+changes is left alone and counted in the message, such as "Reloaded 4 views and 2 files;
+1 file has unsaved changes". The window shows each listing in turn, then comes back.
+`reload-view` does the same for the buffer you are in, and says "Nothing to reload here"
+when there is nothing to read again. A package teaches both about its own mode with
+`(define-reload! "my-mode" "my-refresh")`.
+
 ## Recovery
 
 While the server runs, it keeps a copy of each file's unsaved changes, made every five

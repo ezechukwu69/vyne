@@ -35,20 +35,19 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
     s.run("C-x g");
     s.heard();
     let text = s.text();
-    let first = text.lines().next().unwrap();
-    assert_eq!(first, "Head: main");
+    assert_eq!(text.lines().next().unwrap(), "Head:     main  first");
     assert_eq!(
         text.lines().skip(1).collect::<Vec<_>>(),
         [
             "",
             "▾ Untracked files (1)",
-            "  loose file",
+            "  new        loose file",
             "",
             "▾ Unstaged changes (1)",
-            "  modified   a.txt",
+            "▸ modified   a.txt  +1 −1",
             "",
             "▾ Staged changes (1)",
-            "  modified   b.txt",
+            "▸ modified   b.txt  +1 −1",
             "",
             "▸ Recent commits (1)",
         ]
@@ -69,11 +68,11 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
     assert_eq!(
         shown,
         [
-            "  modified   a.txt",
-            "    @@ -1 +1 @@",
-            "    -a.txt",
-            "    \\ No newline at end of file",
-            "    +changed",
+            "▾ modified   a.txt  +1 −1",
+            "  @@ -1 +1 @@",
+            "  − a.txt",
+            "  \\ No newline at end of file",
+            "  + changed",
             "",
             "▾ Staged changes (1)",
         ]
@@ -88,14 +87,15 @@ fn vc_status_lists_the_changes_and_folds_a_files_hunks() {
     std::fs::write(repository.0.join("second"), "x").unwrap();
     s.run("g");
     let text = s.text();
-    assert!(text.contains("▾ Untracked files (2)\n  loose file\n  second\n"), "{text}");
-    assert!(text.contains("    +changed"), "{text}");
+    assert!(text.contains("▾ Untracked files (2)\n  new        loose file\n  new        second\n"), "{text}");
+    assert!(text.contains("  + changed"), "{text}");
 
     // RET goes to the file.
     s.run("n n");
     s.run("RET");
     s.run("C-c p");
-    assert!(s.heard()[0].contains("a.txt"), "visited");
+    let heard = s.heard();
+    assert!(heard[0].contains("a.txt"), "visited {heard:?}");
 }
 
 // G2: staging, unstaging and discarding.
@@ -567,7 +567,7 @@ fn c_c_k_leaves_and_the_next_commit_starts_from_the_text() {
     open_asked(&mut s);
     s.enter(A, "half written");
     s.run("C-c C-k");
-    assert!(s.text().starts_with("Head: main"), "{}", s.text());
+    assert!(s.text().starts_with("Head:     main"), "{}", s.text());
     assert_eq!(git_text(&r, &["rev-list", "--count", "HEAD"]), "1\n");
     s.run("c c");
     s.asked.clear();
@@ -911,9 +911,80 @@ fn the_history_of_a_file_lists_the_commits_that_changed_it() {
     let (text, _) = shown(&mut s, "*vc-diff: unstaged a.txt*");
     assert!(text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
     to_status(&mut s);
-    s.run("d h");
+    s.run("d f");
     let (text, _) = shown(&mut s, "*vc-diff: history a.txt*");
     assert_eq!(text.lines().filter(|line| line.starts_with("commit ")).count(), 2, "{text}");
     assert!(text.contains("make v2") && text.contains("first") && !text.contains("only b"), "{text}");
     assert!(!text.contains("v3") && !text.contains("▾ b.txt"), "{text}");
+}
+
+// D1: the look of the status buffer and its key bar.
+
+#[test]
+fn the_head_and_upstream_lines_and_the_counts_on_file_rows() {
+    let r = repository("vc-look", &[("a.txt", b"1\n2\n3\n"), ("b.txt", b"b\n")]);
+    git(&r, &["branch", "other"]);
+    git(&r, &["branch", "--set-upstream-to=other", "main"]);
+    std::fs::write(r.0.join("b.txt"), "b\nc\n").unwrap();
+    git(&r, &["commit", "-q", "-am", "second one"]);
+    std::fs::write(r.0.join("a.txt"), "1\nx\ny\n3\n").unwrap();
+    let mut s = server_in(&r, "a.txt");
+    s.run("C-x g");
+    let text = s.text();
+    let lines: Vec<&str> = text.lines().take(7).collect();
+    assert_eq!(lines[0], "Head:     main  second one");
+    assert_eq!(lines[1], "Upstream: other  ↑1 ↓0");
+    assert_eq!(lines[4], "▸ modified   a.txt  +2 −1");
+    // No upstream: no line.
+    git(&r, &["branch", "--unset-upstream", "main"]);
+    s.run("g");
+    assert!(!s.text().contains("Upstream:"), "{}", s.text());
+}
+
+#[test]
+fn the_key_bar_says_what_point_can_do() {
+    let r = repository("vc-keybar", &[("a.txt", b"1\n2\n3\n")]);
+    std::fs::write(r.0.join("a.txt"), "1\nx\ny\n2\n3\n").unwrap();
+    let mut s = server_in(&r, "a.txt");
+    s.command("keys", "C-c k", "(message! cx (to-string (vc-keys cx)))");
+    s.run("C-x g");
+    let keys = |s: &mut Server| {
+        s.run("C-c k");
+        s.heard().join(" ")
+    };
+    // On the head: only g; the menus are those that exist.
+    let said = keys(&mut s);
+    assert!(said.contains("refresh") && !said.contains("stage"), "{said}");
+    assert!(said.contains("commit") && said.contains("diff") && said.contains("all actions"), "{said}");
+    assert!(!said.contains("branch") && !said.contains("push"), "{said}");
+    // On a file: stage, discard, fold, visit.
+    s.run("n n");
+    let said = keys(&mut s);
+    for wanted in ["stage", "discard", "fold", "visit"] {
+        assert!(said.contains(wanted), "{wanted} in {said}");
+    }
+    assert!(!said.contains("unstage"), "{said}");
+    // In a hunk: the line it visits.
+    s.run("TAB n");
+    let said = keys(&mut s);
+    assert!(said.contains("stage hunk") && said.contains("visit line 1"), "{said}");
+    // The panel is opened with the first vc buffer, and . draws it for point as it is now.
+    s.command("bar", "C-c j", "(message! cx (to-string (ui-state \"*vc-keys*\")))");
+    s.run(".");
+    s.run("C-c j");
+    let said = s.heard().join(" ");
+    assert!(said.contains("stage hunk"), "{said}");
+    // A region of two added lines in it.
+    s.run("C-n C-n C-SPC C-n C-n");
+    let said = keys(&mut s);
+    assert!(said.contains("stage 2 lines"), "{said}");
+}
+
+#[test]
+fn the_menus_are_labelled_as_the_canvas_has_them() {
+    let source = include_str!("../packages/vc/vc.scm");
+    // The no-verify switch names its flag once, as the menu adds the flag itself.
+    assert!(source.contains("(menu-switch \"- n\" \"skip hooks\" \"--no-verify\")"));
+    assert!(source.contains("(menu-action \"f\" \"the history of the file at point\""));
+    assert!(!source.contains("(menu-action \"h\""));
 }

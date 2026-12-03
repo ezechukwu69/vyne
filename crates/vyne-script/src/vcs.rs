@@ -309,6 +309,78 @@ fn hunk_row(hunk: &Hunk) -> Vec<String> {
     row
 }
 
+/// `+N -M` counts for every changed file, from one `git diff --numstat -z` for the index
+/// and one for the working tree: rows of side ("staged"/"unstaged"), path, added and
+/// removed ("-" for a file Git calls binary).
+fn git_numstat(root: &Path) -> Result<Vec<Vec<String>>, String> {
+    let mut rows = Vec::new();
+    for (side, staged) in [("unstaged", false), ("staged", true)] {
+        let mut arguments = vec!["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff"];
+        if staged {
+            arguments.push("--cached");
+        }
+        let said = repository::query(root, &arguments)?;
+        for record in said.split(|&byte| byte == 0).filter(|record| !record.is_empty()) {
+            let text = String::from_utf8_lossy(record);
+            let mut parts = text.splitn(3, '\t');
+            if let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) {
+                rows.push(vec![side.to_owned(), path.to_owned(), added.to_owned(), removed.to_owned()]);
+            }
+        }
+    }
+    Ok(rows)
+}
+
+/// A face name as a `&'static str`: the names are those of a theme's faces, a small set,
+/// so each is kept once.
+fn interned(name: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{LazyLock, Mutex};
+    static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(&kept) = names.get(name) {
+        return kept;
+    }
+    let kept: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.insert(kept);
+    kept
+}
+
+/// The lines of a hunk drawn for the status buffer: for each, its text and then its faces
+/// as `start end face` triples (bytes from the line's start) joined by spaces.
+fn hunk_draw(path: &str, lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (text, faces) in diff::hunk_lines(lines, grammar_of(path)) {
+        out.push(text);
+        let spec: Vec<String> = faces.iter().map(|(r, face)| format!("{} {} {face}", r.start, r.end)).collect();
+        out.push(spec.join(" "));
+    }
+    out
+}
+
+/// Faces in the form of `hunk_draw`, over the lines of a text: `specs` is a line number and
+/// a spec in turn.
+pub(crate) fn faces_of_specs(text: &str, specs: &[String]) -> Result<vyne_core::markdown::Faces, String> {
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
+    let mut faces = Vec::new();
+    for pair in specs.chunks(2) {
+        let [line, spec] = pair else { return Err("specs are a line and its faces, in turn".to_owned()) };
+        let line: usize = line.parse().map_err(|_| "a line number is a number".to_owned())?;
+        let start = *starts.get(line).ok_or("no such line")?;
+        let words: Vec<&str> = spec.split(' ').filter(|word| !word.is_empty()).collect();
+        for triple in words.chunks(3) {
+            let [from, to, face] = triple else { return Err("faces come as start, end and name".to_owned()) };
+            let (from, to): (usize, usize) = (from.parse().map_err(|_| "bad start")?, to.parse().map_err(|_| "bad end")?);
+            if start + to > text.len() {
+                return Err("a face reaches past the text".to_owned());
+            }
+            faces.push((start + from..start + to, interned(face)));
+        }
+    }
+    Ok(faces)
+}
+
 /// A name as a patch writes it, led by `a/` or `b/`: Git quotes those with a quote, a
 /// backslash or a control character.
 fn patch_name(side: &str, name: &str) -> String {
@@ -968,6 +1040,10 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-recent", |root: String, count: usize| {
         Ok::<_, String>(git_recent(full(&root)?, count))
     });
+    // Rows of side, path, added and removed lines: see `git_numstat`.
+    engine.register_fn("vc-git-numstat", |root: String| git_numstat(full(&root)?));
+    // Text and faces of a hunk's lines (rows of vc-git-file-hunks, from the sixth): see `hunk_draw`.
+    engine.register_fn("vc-hunk-draw", |path: String, lines: Vec<String>| hunk_draw(&path, &lines));
     engine.register_fn("vc-git-hooks", |root: String| git_hooks(full(&root)?));
     engine.register_fn("vc-git-hook-text", |root: String, path: String| {
         if !git_hooks(full(&root)?)?.contains(&path) {
@@ -1214,5 +1290,27 @@ mod tests {
             .collect();
         assert_eq!(words, ["b"]);
         assert_eq!(render_rows(&[]).text, "No differences\n");
+    }
+
+    #[test]
+    fn a_hunk_is_drawn_a_line_for_a_line_with_its_faces() {
+        let lines: Vec<String> = ["-let a = 1;", "+let a = 2;", " done", "\\ No newline at end of file"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let drawn = hunk_draw("x.rs", &lines);
+        assert_eq!(drawn.len(), 8);
+        assert_eq!(drawn[0], "  − let a = 1;");
+        assert_eq!(drawn[2], "  + let a = 2;");
+        assert_eq!(drawn[4], "    done");
+        assert_eq!(drawn[6], "  \\ No newline at end of file");
+        // The word that differs has its face, over the line's.
+        assert!(drawn[3].contains("diff-added-word") && drawn[3].contains("diff-added"), "{}", drawn[3]);
+        // Specs of lines become faces over the text, from each line's start.
+        let text = drawn.iter().step_by(2).cloned().collect::<Vec<_>>().join("\n");
+        let faces = faces_of_specs(&text, &["1".to_owned(), "0 3 diff-added".to_owned()]).unwrap();
+        let start = drawn[0].len() + 1;
+        assert_eq!(faces, [(start..start + 3, "diff-added")]);
+        assert!(faces_of_specs(&text, &["9".to_owned(), "0 1 x".to_owned()]).is_err());
     }
 }

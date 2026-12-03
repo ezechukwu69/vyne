@@ -184,6 +184,20 @@ Example:
 (vc-git-hooks "/work/vyne")
 ```
 
+## `vc-git-numstat`
+
+```scheme
+(vc-git-numstat root)
+```
+
+Return how many lines each changed file has added and removed, from one \`git diff --numstat -z\` of the index and one of the working tree, as a list of lists of strings: "staged" or "unstaged", the path, the lines added and the lines removed ("-" for both of a file Git calls binary).
+
+Example:
+
+```scheme
+(vc-git-numstat "/work/vyne")
+```
+
 ## `vc-git-recent`
 
 ```scheme
@@ -266,6 +280,20 @@ Example:
 
 ```scheme
 (vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
+```
+
+## `vc-hunk-draw`
+
+```scheme
+(vc-hunk-draw path lines)
+```
+
+Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Lines replaced one for one have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
+
+Example:
+
+```scheme
+(vc-hunk-draw "main.rs" (list "-let a = 1;" "+let a = 2;"))
 ```
 
 ## `vc-root`

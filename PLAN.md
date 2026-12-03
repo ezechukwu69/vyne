@@ -2193,6 +2193,18 @@ speed on large lists), and moving it can break users' keys, faces and scripts.
 - [x] Gutter marks and inline text, such as Git's change indicators (M27)
       (plugin marks already go through `decorate.rs`; language server signs and Git's changes stay
       in `view.rs` for speed, see the inventory)
+- [x] Reload every view (asked for by the owner on 2026-12-03): each mode names its reload
+      command with `define-reload!`; `reload-view` reloads the view at hand and
+      `reload-all-views` (`C-x x G`) every open one, files changed on disk among them,
+      skipping files with unsaved changes and saying how many (done 2026-12-03 for the
+      directory editor, explorer, bookmark list, project search results and file buffers,
+      and Evil's `evil-refresh`; a package's entry goes when it is unloaded; checked by
+      tests, not seen in a window. Not yet: a command runs only in the buffer the window
+      shows, so the window passes through each view and back, which changes the order of
+      buffers and runs their hooks; a core helper to run a command in a buffer without
+      showing it would end that; the summary is written before the files' own "Reverted"
+      lines; the browser, process monitor, debug panel and help have no reload; Git's
+      views register theirs with D1)
 - [ ] Features of milestones built meanwhile that fit are added to the list as they come
 - [ ] Commands, keys, Scheme names, settings and faces keep working, as version 1 of the
       interface [promises](docs/site/stability.md) (holds for the explorer so far: its commands are the same names; `n j p k` are the new
@@ -2996,13 +3008,23 @@ wanted before G4). A bundled package, `vc`; one commit each:
       history does not follow renames; file history is `h`, the canvas has `f` (D1);
       `d d` shows the whole file, not the hunk at point; the status buffer's inline hunks
       still lack these colours (D1); files left out cannot be opened in place)
-- [ ] D1 Design pass on the status and commit screens, checked by `--capture` against the
+- [x] D1 Design pass on the status and commit screens, checked by `--capture` against the
       canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
       `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff
       colours of G5; one key bar for every vc buffer, an M20 bottom panel that follows
       point; a vc status line item and the mode named "Git status"; the summary's count
       out of 72; the hooks question checked against its panel. From here every step ends
       with a capture checked against its canvas screen, and what still differs is listed
+      (done 2026-12-03 and seen in the window's own drawing on a clone of this repository:
+      head and upstream lines, counts and arrows on file rows, hunks with syntax and word
+      colours, the key bar of "Here" and "Menus", "Git status" and its status line item,
+      `-n` and `f` fixed; Git's views reload with `C-x x G`. Still differs: keys have no
+      box, as M20 spans have no background; the key bar shows a status line of its own;
+      it follows point on a one-second tick or `.`, since surfaces may not run beside
+      typing; the message and staged diff are stacked, not side by side, and that diff is
+      plain text; the summary's count is not redrawn while typing; the hooks question is
+      a prompt, not a panel; switches read `- a`, not `-a`; no `-w` or `-s` in the Diff
+      menu; a long subject runs past the edge)
 - [ ] H1 An HTTP client for Scheme, so the editor and packages need no `curl` (asked for by
       the owner on 2026-12-03): HTTPS with `ureq` and `rustls` in Rust, no OpenSSL;
       `http-request` with a method, headers, a body and a time limit, run on a task and

@@ -2052,11 +2052,10 @@
 (define-command "evil-refresh" "evil" "Read the listing the buffer shows again."
   "M-x e v i l - r e f r e s h RET"
   (lambda (cx)
-    (define major (major-mode cx))
-    (cond
-      [(equal? major "dired-mode") (run-command! cx "dired-revert")]
-      [(equal? major "bookmark-list-mode") (run-command! cx "bookmark-list-refresh")]
-      [else (message! cx "Nothing to read again here")])))
+    (define command (hash-try-get %reloads (or (major-mode cx) "")))
+    (if command
+        (run-command! cx command)
+        (message! cx "Nothing to read again here"))))
 
 ;; Gives every buffer the state it should have, or takes Vim's states from them all.
 (define (%evil-everywhere cx on)

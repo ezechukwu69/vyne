@@ -76,7 +76,7 @@ The `vc` package, [for users](../site/vc.md). The plan is in
   It starts empty, or with HEAD's message for amend and reword, then the `#` lines. `C-c C-k`
   closes the diff and shows the status, and leaves the buffer: the next `c c` of the same kind
   in the same repository shows it as it is. `M-p` replaces the message with an earlier one.
-  The summary's length is not counted, and the key hints are a message when it opens.
+  The summary's length is the status line's `41 / 72`; the key hints are the key bar's.
 - `C-c C-c` writes the text to `VYNE_COMMIT_MSG` in the git directory (`vc-git-write-message`)
   and runs, with `start-process!` into `*vc-process*`, the user's own Git (not `repository::git()`):
   `env -u GIT_DIR -u GIT_WORK_TREE ... GIT_EDITOR=true git -C root [-c core.hooksPath=/dev/null]
@@ -99,7 +99,7 @@ The `vc` package, [for users](../site/vc.md). The plan is in
 
 ## Diff views (G5)
 
-- `d` in the status buffer is `vc-diff-menu`: `d` change at point, `u`, `s`, `w`, `c`, `r`, `h`. `vc-diff-start!`
+- `d` in the status buffer is `vc-diff-menu`: `d` change at point, `u`, `s`, `w`, `c`, `r`, `f` (file history). `vc-diff-start!`
   opens `*vc-diff: <what>*` (mode `vc-diff-mode`, declared for the name) with "Reading the changes..." and
   starts a task (`start-task!`) that runs `vc-git-diff` and returns `name, "ok", rows...` (or `name, "failed",
   reason`); the command `vc-diff-done` fills the buffer with `set-diff-files!`. The task is why a large diff
@@ -119,6 +119,27 @@ The `vc` package, [for users](../site/vc.md). The plan is in
 - `RET` counts the file headings above the cursor to find the file in the view's `files`, and reads the new
   side's line from the gutter (the second number of a context line, the only one of an added line); a removed
   line or a heading goes to its part's first line.
-- Not done: `-w` (ignore whitespace; the texts are compared whole), `--follow` in history (plain log of the path),
-  a merge commit shows against its first parent, untracked files are not in `u`/`w`, and G1's inline hunks in
-  the status buffer are still the plain signs.
+- Not done: `-w` (ignore whitespace; the texts are compared whole, so a switch would need `diff.rs` to compare without it), `--follow` in history (plain log of the path),
+  a merge commit shows against its first parent, untracked files are not in `u`/`w`, and the canvas's `-s` switch.
+
+## Design pass (D1)
+
+Checked by `--capture` on a scratch clone (staged, unstaged and untracked changes) against the canvas's screens.
+
+- Layout (`vc-layout`): the head's rows (`Head:     branch  subject`, `Upstream: x  ↑N ↓M` if any), file rows
+  `▸ kind   path  +N −M`. Counts come from `vc-git-numstat` (`git diff --numstat -z`, once for the index and once
+  for the working tree, per refresh), kept by file key in the view's `numstat`.
+- Inline hunks: `diff::hunk_lines` (`vyne-core/src/diff.rs`) draws a hunk's lines, one buffer line for each hunk line
+  (`  + text`, `  − text`, `    text`), with the diff faces: line colour, gutter, syntax (old text for removed lines,
+  new for the rest; both parsed from the hunk's own lines) and the words of lines replaced one for one. `vc-hunk-draw`
+  (`hunk_draw`) returns text and `start end face` specs for each line; `vc-layout` collects them with the line's number
+  and `refresh-buffer-text-faced-at!` puts them on the text (`faces_of_specs`; face names are kept once each, `interned`).
+  A row still stands for each line (`hunk-line` with the hunk's place), so G2 and G3 find the hunk and the changed lines
+  from the rows and `vc-git-file-hunks`, not from the text drawn.
+- Key bar: the component `vc-keys` in the panel `*vc-keys*` (display rule `panel-bottom`, 3 lines, no focus). Hooks that follow
+  typing may not draw a surface, so it opens from `buffer-switched-hook`, and the surface's own `ui-every!` tick (1 s, only
+  while shown) draws it from `vc-keys`, which looks at the buffer in front; `.` (`vc-keys-refresh`) draws it at once. The
+  keys are `key`-faced spans; M20 spans have no background, so there is no box round a key.
+- Status line: the `vc` segment (repository, branch, `↑N`, `N lines chosen`, `n / 72`); modes are named "Git status",
+  "Git diff" and "Commit message"; line numbers are off in the status and diff buffers.
+- Reload: `reload-view` runs `vc-refresh` and `vc-diff-refresh` (`define-reload!`).
