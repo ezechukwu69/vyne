@@ -24,22 +24,26 @@ pub(super) struct Posted {
 }
 
 /// Lets the page post text to the script that shows it: `window.vyne.postMessage(text)`.
-/// Gives the page `window.vyne.postMessage`, and stops a click on a web link (Enter on a
-/// link is a click too) so that Vyne asks where to open it, as it does for links
-/// elsewhere. A link is told with [`LINK`] before it; a page could send that itself, which
-/// only asks the same question.
-const SCRIPT: &str = r#"window.vyne = { postMessage: (text) => window.ipc.postMessage(String(text)) };
+const SCRIPT: &str =
+    r#"window.vyne = { postMessage: (text) => window.ipc.postMessage(String(text)) };"#;
+
+/// Added to [`SCRIPT`] where the element names `on-link`: stops a click on a web link
+/// (Enter on a link is a click too) so that Vyne asks where to open it, as it does for
+/// links elsewhere. A link is told with [`LINK`] before it; a page could send that itself,
+/// which only asks the same question. Without `on-link` a link is followed in the page.
+const LINKS: &str = r#"
 document.addEventListener("click", (event) => {
   const link = event.target instanceof Element && event.target.closest("a[href]");
   if (!link || event.defaultPrevented || event.button !== 0) return;
   const href = link.href;
   if (!/^https?:\/\//.test(href)) return;
   event.preventDefault();
-  window.ipc.postMessage("\u0000link:" + href);
+  window.ipc.postMessage("\uE000link:" + href);
 }, true);"#;
 
-/// What starts a message from [`SCRIPT`] that a link was chosen.
-const LINK: &str = "\u{0}link:";
+/// What starts a message from [`LINKS`] that a link was chosen: a character of private
+/// use, as the channel cuts a message at a NUL.
+const LINK: &str = "\u{E000}link:";
 
 struct Page {
     view: NativeView,
@@ -111,22 +115,33 @@ impl Pages {
 
     /// The page of an element, to put in the window where the element is.
     pub(super) fn view(&self, surface: u64, element: u64) -> Option<NativeView> {
-        self.pages.get(&(surface, element)).map(|page| page.view.clone())
+        self.pages
+            .get(&(surface, element))
+            .map(|page| page.view.clone())
     }
 
     /// Makes the pages those the surfaces ask for: new ones made, those gone dropped, an
     /// address changed gone to once, and a script run once for each serial.
-    pub(super) fn sync(&mut self, surfaces: &BTreeMap<u64, Surface>, window: &mut Window, cx: &mut App) {
+    pub(super) fn sync(
+        &mut self,
+        surfaces: &BTreeMap<u64, Surface>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let mut wanted = Vec::new();
         for surface in surfaces.values() {
             find(&surface.root, surface.id, &mut wanted);
         }
-        self.pages
-            .retain(|key, _| wanted.iter().any(|(surface, element, _)| (*surface, *element) == *key));
+        self.pages.retain(|key, _| {
+            wanted
+                .iter()
+                .any(|(surface, element, _)| (*surface, *element) == *key)
+        });
         for (surface, element, node) in wanted {
             let address = text(&node, "url").unwrap_or("about:blank");
             if !self.pages.contains_key(&(surface, element)) {
-                match self.make(surface, element, address, window, cx) {
+                let links = text(&node, "on-link").is_some();
+                match self.make(surface, element, address, links, window, cx) {
                     Ok(page) => {
                         self.pages.insert((surface, element), page);
                     }
@@ -157,6 +172,7 @@ impl Pages {
         surface: u64,
         element: u64,
         address: &str,
+        stops_links: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Page, String> {
@@ -177,8 +193,16 @@ impl Pages {
         );
         let seen = at.clone();
         let web = WebViewBuilder::new()
-            .with_url(if browsable(address) { address } else { "about:blank" })
-            .with_initialization_script(SCRIPT)
+            .with_url(if browsable(address) {
+                address
+            } else {
+                "about:blank"
+            })
+            .with_initialization_script(&if stops_links {
+                format!("{SCRIPT}{LINKS}")
+            } else {
+                SCRIPT.to_owned()
+            })
             .with_ipc_handler(move |request| {
                 let body = request.into_body();
                 match body.strip_prefix(LINK) {

@@ -109,7 +109,12 @@ impl RuleEditor {
         let yes = |on: bool| if on { "on" } else { "off" }.to_owned();
         match field {
             NAME => r.name.clone(),
-            SCOPE => if self.global { "every project" } else { "this project" }.to_owned(),
+            SCOPE => if self.global {
+                "every project"
+            } else {
+                "this project"
+            }
+            .to_owned(),
             STAGE => r.stage.map_or("any", Stage::as_str).to_owned(),
             TAGS => r.tags.join(", "),
             FILES => r.files.join(", "),
@@ -160,7 +165,10 @@ impl RuleEditor {
                 r.max_concurrent = if text.is_empty() {
                     None
                 } else {
-                    Some(text.parse().map_err(|_| format!("{text:?} is not a number"))?)
+                    Some(
+                        text.parse()
+                            .map_err(|_| format!("{text:?} is not a number"))?,
+                    )
                 };
             }
             _ => {}
@@ -199,7 +207,9 @@ impl State {
     pub(super) fn fetch_rules(&mut self) {
         if let Some(project) = self.working_project() {
             if self.rules.pane == Pane::Coverage {
-                self.jobs.push(Job::Coverage { project: project.clone() });
+                self.jobs.push(Job::Coverage {
+                    project: project.clone(),
+                });
             }
             self.jobs.push(Job::Rules { project });
         }
@@ -251,7 +261,9 @@ impl State {
             self.message = "fill the form: j k move, RET edits, s saves, Esc leaves".to_owned();
         } else if key.is("p") {
             self.mode = Mode::Typing(Target::Preview, Input::default());
-            self.message = "describe a card: stage=build tags=ui,db files=src/a.rs kind=fix attempt=1".to_owned();
+            self.message =
+                "describe a card: stage=build tags=ui,db files=src/a.rs kind=fix attempt=1"
+                    .to_owned();
         } else if key.is("c") {
             if let Some(project) = self.working_project() {
                 self.rules.pane = Pane::Coverage;
@@ -309,7 +321,11 @@ impl State {
         self.call(
             "board.move_rule",
             json!({ "rule_id": rule.id, "by": by }),
-            format!("{} moved {}", rule.rule.name, if by < 0 { "up" } else { "down" }),
+            format!(
+                "{} moved {}",
+                rule.rule.name,
+                if by < 0 { "up" } else { "down" }
+            ),
         );
         self.list = if by < 0 { at - 1 } else { at + 1 };
     }

@@ -12,7 +12,7 @@ use vyne_core::{
     SessionId, TextEdit, Version, expand_snippet,
 };
 
-use super::{Client, Document, Out, SHUTDOWN, ask, lens, text};
+use super::{Client, Document, Out, SHUTDOWN, ask, glob, lens, text};
 use crate::files::canonical;
 
 /// How long after a command is run its server may ask for changes.
@@ -206,9 +206,44 @@ pub(super) fn announce(workspace: &mut Value) {
     workspace["fileOperations"] = told;
 }
 
+/// Whether a file is told of to a server, by the filters it registered for the
+/// operation: it is, if it is under no filters at all, or one takes it.
+fn filtered(filters: &Value, path: &Path) -> bool {
+    let Some(all) = filters.as_array().filter(|all| !all.is_empty()) else {
+        return true;
+    };
+    let name = path.to_string_lossy();
+    // Whether it is a file or a folder is known only of what is there.
+    let kind = match std::fs::metadata(path) {
+        Ok(found) if found.is_dir() => Some("folder"),
+        Ok(_) => Some("file"),
+        Err(_) => None,
+    };
+    all.iter().any(|filter| {
+        let pattern = &filter["pattern"];
+        let scheme = filter["scheme"]
+            .as_str()
+            .is_none_or(|scheme| scheme == "file");
+        let of_kind = match (pattern["matches"].as_str(), kind) {
+            (Some(wanted), Some(kind)) => wanted == kind,
+            _ => true,
+        };
+        let case = pattern["options"]["ignoreCase"] == true;
+        let glob = pattern["glob"].as_str();
+        scheme && of_kind && glob.is_some_and(|glob| glob::matches(glob, &name, case))
+    })
+}
+
 /// What is said of changes to files under a root: for each of making, renaming and
-/// deleting, as the protocol names it, the files it names.
-pub(super) fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Vec<Value>); 3] {
+/// deleting, as the protocol names it, the files it names, as far as the filters
+/// registered for `will` or `did` of it take them. None are named where it is not
+/// registered.
+pub(super) fn notices(
+    root: &Path,
+    changes: &[FileChange],
+    offered: &Value,
+    when: &str,
+) -> [(&'static str, Vec<Value>); 3] {
     let (mut made, mut renamed, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
     for (was, is) in changes {
         let mut either = [was, is].into_iter().flatten();
@@ -216,13 +251,22 @@ pub(super) fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Ve
             continue;
         }
         let uri = |path: &PathBuf| text::uri(path);
+        let wanted = |kind: &str, paths: &[&PathBuf]| {
+            let registered = &offered[format!("{when}{kind}")];
+            registered.is_object()
+                && paths
+                    .iter()
+                    .any(|path| filtered(&registered["filters"], path))
+        };
         match (was, is) {
-            (Some(was), Some(is)) => {
+            (Some(was), Some(is)) if wanted("Rename", &[was, is]) => {
                 renamed.push(json!({ "oldUri": uri(was), "newUri": uri(is) }));
             }
-            (None, Some(is)) => made.push(json!({ "uri": uri(is) })),
-            (Some(was), None) => deleted.push(json!({ "uri": uri(was) })),
-            (None, None) => {}
+            (None, Some(is)) if wanted("Create", &[is]) => made.push(json!({ "uri": uri(is) })),
+            (Some(was), None) if wanted("Delete", &[was]) => {
+                deleted.push(json!({ "uri": uri(was) }));
+            }
+            _ => {}
         }
     }
     [("Create", made), ("Rename", renamed), ("Delete", deleted)]
@@ -231,15 +275,13 @@ pub(super) fn notices(root: &Path, changes: &[FileChange]) -> [(&'static str, Ve
 impl Client {
     /// Tells the server what was done to files under its root, as far as it asks to
     /// hear of it.
-    // shortcut: the filters a server registers are not read, so it hears of every
-    // such file and drops those it has no use for; match them if one is troubled.
     pub(super) fn files_changed(&mut self, changes: &[FileChange]) {
         let (Some(link), Some(_)) = (&mut self.link, &self.abilities) else {
             return;
         };
-        for (kind, files) in notices(&self.root, changes) {
-            let offered = &self.offers["workspace"]["fileOperations"];
-            if offered[format!("did{kind}")].is_object() && !files.is_empty() {
+        let offered = &self.offers["workspace"]["fileOperations"];
+        for (kind, files) in notices(&self.root, changes, offered, "did") {
+            if !files.is_empty() {
                 let method = format!("workspace/did{kind}Files");
                 link.notify(&method, json!({ "files": files }));
             }
@@ -913,4 +955,65 @@ impl Client {
 fn place(said: &Value) -> Option<(usize, usize)> {
     let number = |name: &str| usize::try_from(said.get(name)?.as_u64()?).ok();
     Some((number("line")?, number("character")?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn told(offered: &Value, changes: &[FileChange]) -> Vec<(&'static str, usize)> {
+        let all = notices(Path::new("/p"), changes, offered, "will");
+        all.into_iter()
+            .map(|(kind, files)| (kind, files.len()))
+            .collect()
+    }
+
+    fn at(path: &str) -> Option<PathBuf> {
+        Some(PathBuf::from(path))
+    }
+
+    #[test]
+    fn a_mixed_listing_is_told_by_kind_and_only_where_registered() {
+        let offered = json!({ "willRename": { "filters": [] }, "willDelete": {} });
+        let changes = [
+            (at("/p/a.rs"), at("/p/b.rs")),
+            (at("/p/c.rs"), None),
+            (None, at("/p/d.rs")),
+            (at("/elsewhere/e.rs"), None),
+        ];
+        let all = told(&offered, &changes);
+        assert_eq!(all, [("Create", 0), ("Rename", 1), ("Delete", 1)]);
+    }
+
+    #[test]
+    fn filters_take_the_files_whose_paths_they_match() {
+        let filters = |one: Value| json!({ "willDelete": { "filters": [one] } });
+        let gone = [(at("/p/src/a.rs"), None), (at("/p/Cargo.toml"), None)];
+        let rs = filters(json!({ "pattern": { "glob": "**/*.rs" } }));
+        assert_eq!(told(&rs, &gone)[2], ("Delete", 1));
+        // Case counts unless it is told not to.
+        let big = filters(json!({ "pattern": { "glob": "**/*.RS" } }));
+        assert_eq!(told(&big, &gone)[2], ("Delete", 0));
+        let loose = json!({ "pattern": { "glob": "**/*.RS", "options": { "ignoreCase": true } } });
+        assert_eq!(told(&filters(loose), &gone)[2], ("Delete", 1));
+        // Another scheme is not of files.
+        let other = filters(json!({ "scheme": "ssh", "pattern": { "glob": "**" } }));
+        assert_eq!(told(&other, &gone)[2], ("Delete", 0));
+        let file = filters(json!({ "scheme": "file", "pattern": { "glob": "**" } }));
+        assert_eq!(told(&file, &gone)[2], ("Delete", 2));
+    }
+
+    #[test]
+    fn a_file_or_a_folder_is_asked_for_by_what_is_there() {
+        let folder = std::env::temp_dir();
+        let root = folder.parent().unwrap_or(&folder);
+        let (glob, here) = ("**", Some(folder.clone()));
+        let of = |kind: &str| {
+            let one = json!({ "pattern": { "glob": glob, "matches": kind } });
+            let offered = json!({ "willDelete": { "filters": [one] } });
+            let all = notices(root, &[(here.clone(), None)], &offered, "will");
+            all[2].1.len()
+        };
+        assert_eq!((of("folder"), of("file")), (1, 0));
+    }
 }

@@ -82,7 +82,7 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
 
     // The desktop engine.
     let socket = place.socket();
-    let _engine = place
+    let mut engine_process = place
         .vyne(&[
             "engine",
             "--background",
@@ -165,4 +165,6 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
         assert!(Instant::now() < deadline, "the session did not end");
         sleep(Duration::from_millis(50));
     }
+    let _ = engine_process.kill();
+    let _ = engine_process.wait();
 }

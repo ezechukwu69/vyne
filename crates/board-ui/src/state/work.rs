@@ -119,9 +119,15 @@ impl State {
     }
 
     pub(super) fn work_arrived(&mut self, work: Work) {
-        let live: BTreeSet<&str> = work.candidates.iter().map(|c| c.fingerprint.as_str()).collect();
+        let live: BTreeSet<&str> = work
+            .candidates
+            .iter()
+            .map(|c| c.fingerprint.as_str())
+            .collect();
         self.work.marked.retain(|f| live.contains(f.as_str()));
-        self.work.picked.retain(|(id, _)| work.plans.iter().any(|p| p.id == *id));
+        self.work
+            .picked
+            .retain(|(id, _)| work.plans.iter().any(|p| p.id == *id));
         self.work.data = work;
     }
 
@@ -211,7 +217,11 @@ impl State {
             return;
         }
         let done = format!("{} saved", editor.item.title);
-        self.project_call("board.set_deliverable", json!({ "deliverable": editor.item }), done);
+        self.project_call(
+            "board.set_deliverable",
+            json!({ "deliverable": editor.item }),
+            done,
+        );
         self.work.editor = None;
     }
 
@@ -294,7 +304,11 @@ impl State {
                 threshold.saturating_sub(5)
             };
             let done = format!("threshold {}%", settings.threshold);
-            return self.call("board.set_import_settings", json!({ "settings": settings }), done);
+            return self.call(
+                "board.set_import_settings",
+                json!({ "settings": settings }),
+                done,
+            );
         }
         if key.is("A") {
             let n = self
@@ -313,7 +327,8 @@ impl State {
                     format!("{n} accepted"),
                 );
             } else {
-                self.message = format!("press A again to accept the {n} candidates at {threshold}% or more");
+                self.message =
+                    format!("press A again to accept the {n} candidates at {threshold}% or more");
                 self.armed = Some(Armed::AcceptAbove);
             }
             return;
@@ -355,7 +370,9 @@ impl State {
             self.mode = Mode::Typing(Target::ImportTitle, Input(chosen.title));
         } else if key.is("m") {
             if named.len() < 2 {
-                self.message = "mark at least two candidates with SPC, then m folds them into the first".to_owned();
+                self.message =
+                    "mark at least two candidates with SPC, then m folds them into the first"
+                        .to_owned();
             } else {
                 self.call(
                     "board.import_merge",
@@ -410,16 +427,32 @@ impl State {
     // ---- Settings of the orchestrator and of importing ----
 
     /// A change of the orchestrator's settings: the whole object goes to the engine.
-    fn orchestrator_with(&mut self, change: impl FnOnce(&mut board_core::OrchestratorSettings), done: String) {
+    fn orchestrator_with(
+        &mut self,
+        change: impl FnOnce(&mut board_core::OrchestratorSettings),
+        done: String,
+    ) {
         let mut settings = self.snapshot.orchestrator.clone();
         change(&mut settings);
-        self.call("board.set_orchestrator_settings", json!({ "settings": settings }), done);
+        self.call(
+            "board.set_orchestrator_settings",
+            json!({ "settings": settings }),
+            done,
+        );
     }
 
-    fn import_with(&mut self, change: impl FnOnce(&mut crate::views::ImportSettings), done: String) {
+    fn import_with(
+        &mut self,
+        change: impl FnOnce(&mut crate::views::ImportSettings),
+        done: String,
+    ) {
         let mut settings = self.snapshot.import.clone();
         change(&mut settings);
-        self.call("board.set_import_settings", json!({ "settings": settings }), done);
+        self.call(
+            "board.set_import_settings",
+            json!({ "settings": settings }),
+            done,
+        );
     }
 
     /// The text a setting starts with when it is edited.
@@ -446,11 +479,18 @@ impl State {
         match row {
             SettingRow::OrchEnabled => {
                 let on = !self.snapshot.orchestrator.enabled;
-                self.orchestrator_with(|s| s.enabled = on, format!("orchestrator {}", if on { "on" } else { "off" }));
+                self.orchestrator_with(
+                    |s| s.enabled = on,
+                    format!("orchestrator {}", if on { "on" } else { "off" }),
+                );
             }
             SettingRow::OrchBackend => {
                 use board_core::BackendKind::{DirectApi, VyneAcp};
-                let next = if self.snapshot.orchestrator.backend == VyneAcp { DirectApi } else { VyneAcp };
+                let next = if self.snapshot.orchestrator.backend == VyneAcp {
+                    DirectApi
+                } else {
+                    VyneAcp
+                };
                 self.orchestrator_with(|s| s.backend = next, format!("backend: {next:?}"));
             }
             SettingRow::Orch(field) | SettingRow::ImportNumber(field) => {
@@ -463,11 +503,17 @@ impl State {
             }
             SettingRow::ImportAuto => {
                 let on = !self.snapshot.import.auto_accept;
-                self.import_with(|s| s.auto_accept = on, format!("auto-accept {}", if on { "on" } else { "off" }));
+                self.import_with(
+                    |s| s.auto_accept = on,
+                    format!("auto-accept {}", if on { "on" } else { "off" }),
+                );
             }
             SettingRow::ImportWriteBack => {
                 let on = !self.snapshot.import.write_back;
-                self.import_with(|s| s.write_back = on, format!("write-back {}", if on { "on" } else { "off" }));
+                self.import_with(
+                    |s| s.write_back = on,
+                    format!("write-back {}", if on { "on" } else { "off" }),
+                );
             }
             _ => return false,
         }
@@ -492,7 +538,9 @@ impl State {
         };
         let done = format!("{field}: {n}");
         match field {
-            "confidence" if n <= 100 => self.orchestrator_with(|s| s.confidence_threshold = n as u8, done),
+            "confidence" if n <= 100 => {
+                self.orchestrator_with(|s| s.confidence_threshold = n as u8, done)
+            }
             "timeout" if n > 0 => self.orchestrator_with(|s| s.timeout_secs = n, done),
             "calls" => self.orchestrator_with(|s| s.budget.max_calls_per_day = n as u32, done),
             "cost" => self.orchestrator_with(|s| s.budget.max_cost_micros_per_day = n, done),

@@ -186,8 +186,16 @@ impl Mouse {
         let Some((window, left, top, lift)) = self.pressed else {
             return Vec::new();
         };
-        let (line, column) = ((y.saturating_sub(top) + lift) as u64, x.saturating_sub(left) as u64);
-        vec![Event::Mouse { window, line, column, action }]
+        let (line, column) = (
+            (y.saturating_sub(top) + lift) as u64,
+            x.saturating_sub(left) as u64,
+        );
+        vec![Event::Mouse {
+            window,
+            line,
+            column,
+            action,
+        }]
     }
 }
 
@@ -261,7 +269,12 @@ impl Mouse {
                         None => vec![Event::Focus(*window)],
                     }
                 }
-                Some(&Action::Cells { window, x: left, y: top, lift }) => {
+                Some(&Action::Cells {
+                    window,
+                    x: left,
+                    y: top,
+                    lift,
+                }) => {
                     self.pressed = Some((window, left, top, lift));
                     vec![Event::Click {
                         window,
@@ -395,7 +408,10 @@ mod tests {
     fn a_right_click_opens_the_context_menu_of_the_window_under_it() {
         let (shared, mut mouse) = (shared(), Mouse::default());
         let told = mouse.handle(&shared, Pointer::Menu, 45, 3);
-        assert!(matches!(told.as_slice(), [Event::Focus(2), Event::ContextMenu]));
+        assert!(matches!(
+            told.as_slice(),
+            [Event::Focus(2), Event::ContextMenu]
+        ));
         assert!(mouse.handle(&shared, Pointer::Menu, 70, 20).is_empty());
     }
 
@@ -404,15 +420,44 @@ mod tests {
         use vyne_protocol::MouseAction::{Drag, Release};
         let shared = shared();
         let mut hits = shared.hits();
-        hits.hits.push((rect(0, 14, 20, 5), Action::Cells { window: 7, x: 0, y: 14, lift: 2 }));
+        hits.hits.push((
+            rect(0, 14, 20, 5),
+            Action::Cells {
+                window: 7,
+                x: 0,
+                y: 14,
+                lift: 2,
+            },
+        ));
         shared.set_hits(hits);
         let mut mouse = Mouse::default();
         let pressed = mouse.handle(&shared, Pointer::Press, 3, 15);
-        assert!(matches!(pressed.as_slice(), [Event::Click { window: 7, line: 3, column: 3 }]));
+        assert!(matches!(
+            pressed.as_slice(),
+            [Event::Click {
+                window: 7,
+                line: 3,
+                column: 3
+            }]
+        ));
         let dragged = mouse.handle(&shared, Pointer::Drag, 30, 16);
-        assert!(matches!(dragged.as_slice(), [Event::Mouse { window: 7, line: 4, column: 30, action: Drag }]));
+        assert!(matches!(
+            dragged.as_slice(),
+            [Event::Mouse {
+                window: 7,
+                line: 4,
+                column: 30,
+                action: Drag
+            }]
+        ));
         let let_go = mouse.handle(&shared, Pointer::Release, 30, 16);
-        assert!(matches!(let_go.as_slice(), [Event::Mouse { action: Release, .. }]));
+        assert!(matches!(
+            let_go.as_slice(),
+            [Event::Mouse {
+                action: Release,
+                ..
+            }]
+        ));
         assert!(mouse.handle(&shared, Pointer::Drag, 20, 3).is_empty());
     }
 

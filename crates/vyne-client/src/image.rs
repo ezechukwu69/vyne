@@ -29,7 +29,11 @@ pub const EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 pub fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(extension)))
+        .is_some_and(|extension| {
+            EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +71,13 @@ impl Info {
     /// One line that says what the picture is, for where it cannot be drawn.
     #[must_use]
     pub fn describe(&self) -> String {
-        format!("{} {}×{}, {}", self.format.name(), self.width, self.height, size(self.bytes))
+        format!(
+            "{} {}×{}, {}",
+            self.format.name(),
+            self.width,
+            self.height,
+            size(self.bytes)
+        )
     }
 }
 
@@ -82,7 +92,10 @@ pub fn size(bytes: u64) -> String {
 }
 
 fn be16(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?])))
+    Some(u32::from(u16::from_be_bytes([
+        *bytes.get(at)?,
+        *bytes.get(at + 1)?,
+    ])))
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
@@ -91,7 +104,11 @@ fn be32(bytes: &[u8], at: usize) -> Option<u32> {
 
 fn le(bytes: &[u8], at: usize, count: usize) -> Option<u32> {
     let part = bytes.get(at..at + count)?;
-    Some(part.iter().rev().fold(0, |sum, &byte| sum << 8 | u32::from(byte)))
+    Some(
+        part.iter()
+            .rev()
+            .fold(0, |sum, &byte| sum << 8 | u32::from(byte)),
+    )
 }
 
 fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -152,17 +169,30 @@ fn read_info(path: &Path) -> Result<Info, String> {
     let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
     let bytes = file.metadata().map_err(|why| why.to_string())?.len();
     if bytes > MAX_BYTES {
-        return Err(format!("{} is too big to show, over {}", size(bytes), size(MAX_BYTES)));
+        return Err(format!(
+            "{} is too big to show, over {}",
+            size(bytes),
+            size(MAX_BYTES)
+        ));
     }
     let mut start = Vec::new();
-    file.take(HEADER as u64).read_to_end(&mut start).map_err(|why| why.to_string())?;
+    file.take(HEADER as u64)
+        .read_to_end(&mut start)
+        .map_err(|why| why.to_string())?;
     let Some((format, width, height)) = header(&start) else {
         return Err("not a picture Vyne knows (PNG, JPEG, GIF, WebP or BMP)".to_owned());
     };
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(format!("{width}×{height} pixels is too many to show, over {MAX_PIXELS}"));
+        return Err(format!(
+            "{width}×{height} pixels is too many to show, over {MAX_PIXELS}"
+        ));
     }
-    Ok(Info { format, width, height, bytes })
+    Ok(Info {
+        format,
+        width,
+        height,
+        bytes,
+    })
 }
 
 type Stamp = (Option<SystemTime>, Option<u64>);
@@ -170,7 +200,10 @@ type Probed = (Stamp, Result<Info, String>);
 
 fn stamp(path: &Path) -> Stamp {
     let meta = std::fs::metadata(path).ok();
-    (meta.as_ref().and_then(|meta| meta.modified().ok()), meta.map(|meta| meta.len()))
+    (
+        meta.as_ref().and_then(|meta| meta.modified().ok()),
+        meta.map(|meta| meta.len()),
+    )
 }
 
 /// Which pictures were looked at, and what was found. Painting asks on every frame, and
@@ -183,7 +216,9 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Probed>> {
 /// What the file at `path` is, or why it cannot be shown.
 pub fn probe(path: &Path) -> Result<Info, String> {
     let now = stamp(path);
-    let mut known = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut known = cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((then, result)) = known.get(path)
         && *then == now
     {
@@ -209,7 +244,11 @@ pub fn png_for_terminal(path: &Path) -> Result<Arc<Vec<u8>>, String> {
         return Err(format!("{} is not drawn in a terminal", info.format.name()));
     }
     if info.bytes > MAX_TERMINAL_BYTES {
-        return Err(format!("{} is too big for a terminal, over {}", size(info.bytes), size(MAX_TERMINAL_BYTES)));
+        return Err(format!(
+            "{} is too big for a terminal, over {}",
+            size(info.bytes),
+            size(MAX_TERMINAL_BYTES)
+        ));
     }
     let now = stamp(path);
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

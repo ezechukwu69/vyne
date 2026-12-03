@@ -106,7 +106,7 @@ Example:
 (ask-servers-before-files! cx changes command data)
 ```
 
-After the command ends, ask a language server that asks to be asked what it would change before files are renamed or deleted, such as the lines that import them, and make that. Then, or at once where none does, and in two seconds at most where one does not answer, run the command. Its command-data is "asked", what to say of the server's changes, which is empty or a clause beginning with a semicolon, and then data. Changes are as for tell-servers-of-files!, and nothing is done to any file by this.
+After the command ends, ask each language server that asks to be asked, in turn and for each kind of change, what it would change before files are renamed, deleted or made, such as the lines that import them, and make that. Then, or at once where none does, and in two seconds at most where one does not answer, run the command. Its command-data is "asked", what to say of the server's changes, which is empty or a clause beginning with a semicolon, and then data. Changes are as for tell-servers-of-files!, and nothing is done to any file by this.
 
 Example:
 

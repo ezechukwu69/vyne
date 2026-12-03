@@ -698,10 +698,18 @@ impl Painter<'_> {
                     .when(edges.top && !tabbed, |text| text.pt(px(metrics.padding)))
                     // It asks the client for the text itself, once it knows its size.
                     .child(match window.surface.and_then(|id| self.surfaces.get(&id)) {
-                        _ if window.terminal.is_some() => TerminalArea(self.editor.clone(), id).into_any_element(),
+                        _ if window.terminal.is_some() => {
+                            TerminalArea(self.editor.clone(), id).into_any_element()
+                        }
                         Some(shown) => {
                             let columns = (width / self.drawing.cell.as_f32().max(1.)) as u32;
-                            super::surface::draw(&self.drawing, self.pages, shown, columns, window.rows)
+                            super::surface::draw(
+                                &self.drawing,
+                                self.pages,
+                                shown,
+                                columns,
+                                window.rows,
+                            )
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
                     })
@@ -723,7 +731,13 @@ impl Painter<'_> {
                                     .bg(rgb(self.drawing.palette.background("raised")))
                                     .border(px(self.drawing.metrics.border))
                                     .border_color(rgb(self.drawing.palette.foreground("border")))
-                                    .child(super::surface::draw(&self.drawing, self.pages, shown, columns, 10))
+                                    .child(super::surface::draw(
+                                        &self.drawing,
+                                        self.pages,
+                                        shown,
+                                        columns,
+                                        10,
+                                    ))
                             }),
                     )
                     .children(mark),
@@ -1193,12 +1207,7 @@ impl Drawing<'_> {
     }
 
     /// The segments of one end of a status line, a tab line or the workspace bar.
-    fn segments(
-        &self,
-        shown: &[status::Shown],
-        right: bool,
-        editor: &Entity<Editor>,
-    ) -> Vec<Div> {
+    fn segments(&self, shown: &[status::Shown], right: bool, editor: &Entity<Editor>) -> Vec<Div> {
         let Self {
             palette, metrics, ..
         } = *self;
@@ -1217,12 +1226,15 @@ impl Drawing<'_> {
                     .flex()
                     .gap(px(2. * metrics.spacing))
                     .when(one.action, |segment| {
-                        segment.cursor_pointer().on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                            cx.stop_propagation();
-                            editor.update(cx, |editor, cx| {
-                                editor.happened(Event::Segment(name.clone()), cx);
-                            });
-                        })
+                        segment.cursor_pointer().on_mouse_down(
+                            MouseButton::Left,
+                            move |_, _, cx| {
+                                cx.stop_propagation();
+                                editor.update(cx, |editor, cx| {
+                                    editor.happened(Event::Segment(name.clone()), cx);
+                                });
+                            },
+                        )
                     })
                     // The branch and the diagnostics are labels, as the design has
                     // them.

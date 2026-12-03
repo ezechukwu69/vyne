@@ -5,7 +5,14 @@ use board_core::{Origin, ProjectInfo, Question, QuestionId, Session, SessionId, 
 use super::*;
 
 fn card(id: i64, stage: Stage, status: Status) -> Card {
-    let mut card = Card::new(CardId(id), ProjectId("/p".into()), stage, &format!("card {id}"), "", 0);
+    let mut card = Card::new(
+        CardId(id),
+        ProjectId("/p".into()),
+        stage,
+        &format!("card {id}"),
+        "",
+        0,
+    );
     card.status = status;
     card
 }
@@ -153,7 +160,16 @@ fn only_a_failed_card_is_retried() {
     assert!(s.message.contains("only a failed card"));
     press(&mut s, "l j r");
     let jobs = s.take_jobs();
-    assert!(jobs.iter().any(|j| matches!(j, Job::Call { tool: "board.retry", .. })), "{jobs:?}");
+    assert!(
+        jobs.iter().any(|j| matches!(
+            j,
+            Job::Call {
+                tool: "board.retry",
+                ..
+            }
+        )),
+        "{jobs:?}"
+    );
 }
 
 #[test]
@@ -164,7 +180,13 @@ fn cancelling_takes_two_presses_and_any_other_key_keeps_the_card() {
     assert!(s.message.contains("again"));
     press(&mut s, "c");
     let jobs = s.take_jobs();
-    assert!(matches!(jobs.as_slice(), [Job::Call { tool: "board.cancel", .. }]));
+    assert!(matches!(
+        jobs.as_slice(),
+        [Job::Call {
+            tool: "board.cancel",
+            ..
+        }]
+    ));
     press(&mut s, "c j c");
     assert!(s.take_jobs().iter().all(|j| !matches!(j, Job::Call { .. })));
 }
@@ -174,7 +196,9 @@ fn reassigning_chooses_an_agent_in_the_menu() {
     let mut s = state();
     press(&mut s, "enter a");
     s.take_jobs();
-    let Mode::Menu(menu) = &s.mode else { panic!("{:?}", s.mode) };
+    let Mode::Menu(menu) = &s.mode else {
+        panic!("{:?}", s.mode)
+    };
     // Agents with a live session come first.
     assert_eq!(menu.items[0], "claude-code");
     type_text(&mut s, "codex");
@@ -196,7 +220,11 @@ fn the_filter_narrows_the_board_as_it_is_typed_and_escape_clears_it() {
     let mut s = state();
     press(&mut s, "/");
     type_text(&mut s, "card 3");
-    assert_eq!(s.focus, Some(CardId(3)), "focus follows onto a card that is still shown");
+    assert_eq!(
+        s.focus,
+        Some(CardId(3)),
+        "focus follows onto a card that is still shown"
+    );
     let layout = s.layout();
     assert!(layout[1].iter().all(Vec::is_empty));
     press(&mut s, "escape");
@@ -250,11 +278,23 @@ fn the_projects_screen_selects_adds_and_forgets() {
     press(&mut s, "1 a");
     type_text(&mut s, "/dev/new");
     press(&mut s, "enter");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Call { tool: "board.add_project", .. }]));
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call {
+            tool: "board.add_project",
+            ..
+        }]
+    ));
     press(&mut s, "j x");
     assert!(s.take_jobs().is_empty(), "the first x only asks");
     press(&mut s, "x");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Call { tool: "board.remove_project", .. }]));
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call {
+            tool: "board.remove_project",
+            ..
+        }]
+    ));
 }
 
 #[test]
@@ -269,28 +309,60 @@ fn an_agent_is_connected_by_its_diff_and_a_second_key() {
         installed: "not connected".into(),
     }]));
     press(&mut s, "c");
-    assert_eq!(s.take_jobs(), [Job::Diff { slug: "claude-code", install: true }]);
-    s.apply(Reply::Diff { slug: "claude-code", install: true, result: Ok("+ vyne-board".into()) });
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Diff {
+            slug: "claude-code",
+            install: true
+        }]
+    );
+    s.apply(Reply::Diff {
+        slug: "claude-code",
+        install: true,
+        result: Ok("+ vyne-board".into()),
+    });
     assert!(s.agents.diff.is_some());
     press(&mut s, "escape");
     assert!(s.agents.diff.is_none() && s.take_jobs().is_empty());
     press(&mut s, "d");
     s.take_jobs();
-    s.apply(Reply::Diff { slug: "claude-code", install: false, result: Ok("- vyne-board".into()) });
+    s.apply(Reply::Diff {
+        slug: "claude-code",
+        install: false,
+        result: Ok("- vyne-board".into()),
+    });
     press(&mut s, "enter");
-    assert_eq!(s.take_jobs(), [Job::Apply { slug: "claude-code", install: false }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Apply {
+            slug: "claude-code",
+            install: false
+        }]
+    );
 }
 
 #[test]
 fn knowledge_is_searched_as_the_query_is_typed() {
     let mut s = state();
     press(&mut s, "6");
-    assert_eq!(s.take_jobs(), [Job::Knowledge { project: "/dev/vyne".into(), query: String::new() }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Knowledge {
+            project: "/dev/vyne".into(),
+            query: String::new()
+        }]
+    );
     press(&mut s, "/");
     type_text(&mut s, "sql");
     let jobs = s.take_jobs();
     assert_eq!(jobs.len(), 3);
-    assert_eq!(jobs[2], Job::Knowledge { project: "/dev/vyne".into(), query: "sql".into() });
+    assert_eq!(
+        jobs[2],
+        Job::Knowledge {
+            project: "/dev/vyne".into(),
+            query: "sql".into()
+        }
+    );
     press(&mut s, "enter");
     assert_eq!(s.mode, Mode::Normal);
     assert_eq!(s.knowledge.query, "sql");
@@ -307,7 +379,9 @@ fn settings_toggle_edit_the_port_rotate_after_asking_and_keep_remotes() {
         auth: board_core::Auth::Default,
         jump: None,
     });
-    s.snapshot.settings.insert("http_port".into(), "7637".into());
+    s.snapshot
+        .settings
+        .insert("http_port".into(), "7637".into());
     press(&mut s, "7");
     s.take_jobs();
     press(&mut s, "enter");
@@ -332,15 +406,30 @@ fn settings_toggle_edit_the_port_rotate_after_asking_and_keep_remotes() {
     assert_eq!(s.take_jobs(), [Job::RotateToken]);
     // The remote is edited in place, and removed after asking.
     press(&mut s, "j enter");
-    assert_eq!(s.mode, Mode::Typing(Target::Remote, Input("box example.test port=2222".into())));
+    assert_eq!(
+        s.mode,
+        Mode::Typing(Target::Remote, Input("box example.test port=2222".into()))
+    );
     press(&mut s, "escape x");
     assert!(s.take_jobs().is_empty());
     press(&mut s, "x");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Call { tool: "board.remove_remote", .. }]));
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call {
+            tool: "board.remove_remote",
+            ..
+        }]
+    ));
     press(&mut s, "j enter");
     type_text(&mut s, "nas 10.0.0.2 user=me key=/k jump=j");
     press(&mut s, "enter");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Call { tool: "board.set_remote", .. }]));
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::Call {
+            tool: "board.set_remote",
+            ..
+        }]
+    ));
 }
 
 #[test]
@@ -348,7 +437,11 @@ fn a_remote_is_one_line_and_a_bad_one_says_what_is_wrong() {
     let remote = parse_remote("box example.test user=ada port=2222 key=/k jump=j@h").unwrap();
     assert_eq!(parse_remote(&format_remote(&remote)).unwrap(), remote);
     assert!(parse_remote("box").is_err());
-    assert!(parse_remote("box host port=x").unwrap_err().contains("not a port"));
+    assert!(
+        parse_remote("box host port=x")
+            .unwrap_err()
+            .contains("not a port")
+    );
     assert!(parse_remote("box host colour=red").is_err());
     assert!(parse_remote("box -oProxyCommand=x").is_err());
 }
@@ -403,10 +496,16 @@ fn t_jumps_to_the_terminal_of_a_session_started_in_one_and_says_no_otherwise() {
     press(&mut s, "2");
     s.take_jobs();
     press(&mut s, "t");
-    assert!(s.message.contains("not started in a Vyne terminal"), "{}", s.message);
+    assert!(
+        s.message.contains("not started in a Vyne terminal"),
+        "{}",
+        s.message
+    );
     assert!(s.take_jobs().is_empty());
     s.snapshot.sessions[0].origin = Origin::VyneTerminal;
     s.snapshot.sessions[0].tab = Some("*Claude*".into());
     press(&mut s, "t");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::Jump(x)] if x.tab.as_deref() == Some("*Claude*")));
+    assert!(
+        matches!(s.take_jobs().as_slice(), [Job::Jump(x)] if x.tab.as_deref() == Some("*Claude*"))
+    );
 }

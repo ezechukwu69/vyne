@@ -62,7 +62,10 @@ pub fn assign(card: &Value, catalogue: &Catalogue, threshold: u8) -> String {
         "files": card["files"],
     });
     // Escalation on retry (M48): a card that failed goes to a different, stronger agent.
-    let retry = match (card["attempt"].as_u64().unwrap_or(0), card["assignee"].as_str()) {
+    let retry = match (
+        card["attempt"].as_u64().unwrap_or(0),
+        card["assignee"].as_str(),
+    ) {
         (0, _) => String::new(),
         (n, previous) => format!(
             "This card failed {n} time(s){}. Escalate: pick a different or stronger agent than \

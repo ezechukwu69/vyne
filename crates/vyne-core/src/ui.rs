@@ -77,7 +77,9 @@ pub fn check_tree(root: &UiNode) -> Result<(), String> {
         ));
     }
     if text > MAX_TEXT {
-        return Err(format!("a surface has at most {MAX_TEXT} bytes of text, not {text}"));
+        return Err(format!(
+            "a surface has at most {MAX_TEXT} bytes of text, not {text}"
+        ));
     }
     Ok(())
 }
@@ -91,7 +93,10 @@ fn walk(node: &UiNode, depth: usize, elements: &mut usize, text: &mut usize) -> 
     // What can have the keyboard, or is a picture, must say what it is to someone who
     // cannot see it.
     if (CONTROLS.contains(&node.kind.as_str())
-        || matches!(node.kind.as_str(), "list" | "tree" | "table" | "canvas" | "image" | "browser"))
+        || matches!(
+            node.kind.as_str(),
+            "list" | "tree" | "table" | "canvas" | "image" | "browser"
+        ))
         && !matches!(node.attributes.get("label"), Some(UiData::Text(label)) if !label.trim().is_empty())
     {
         return Err(format!(
@@ -101,7 +106,10 @@ fn walk(node: &UiNode, depth: usize, elements: &mut usize, text: &mut usize) -> 
     }
     for (name, value) in &node.attributes {
         if value.has_map() {
-            return Err(format!("the attribute {name} of {} holds a table", node.kind));
+            return Err(format!(
+                "the attribute {name} of {} holds a table",
+                node.kind
+            ));
         }
         *text += name.len() + value.size();
     }
@@ -119,7 +127,9 @@ fn walk(node: &UiNode, depth: usize, elements: &mut usize, text: &mut usize) -> 
 pub fn check_state(state: &UiData) -> Result<(), String> {
     let size = state.size();
     if size > MAX_STATE {
-        return Err(format!("a surface's state is at most {MAX_STATE} bytes, not {size}"));
+        return Err(format!(
+            "a surface's state is at most {MAX_STATE} bytes, not {size}"
+        ));
     }
     Ok(())
 }
@@ -167,7 +177,9 @@ pub enum UiAction {
         label: String,
     },
     /// Take back everything of an owner that is not a surface.
-    ForgetOwner { owner: String },
+    ForgetOwner {
+        owner: String,
+    },
     /// Narrow the rows of a model to those with this text in a cell (any case).
     Filter {
         name: String,
@@ -175,7 +187,9 @@ pub enum UiAction {
         text: String,
     },
     /// Show a surface at the cursor, or with an empty name none.
-    Popup { name: String },
+    Popup {
+        name: String,
+    },
     /// Put a model's cursor on a key ("" leaves it) and replace which of its nodes are
     /// open with these keys.
     View {
@@ -271,7 +285,11 @@ impl Surfaces {
     pub fn cursor_keys(&self) -> Vec<(String, String, String)> {
         self.list
             .values()
-            .flat_map(|s| s.cursors.iter().map(|(m, k)| (s.name.clone(), m.clone(), k.clone())))
+            .flat_map(|s| {
+                s.cursors
+                    .iter()
+                    .map(|(m, k)| (s.name.clone(), m.clone(), k.clone()))
+            })
             .collect()
     }
 
@@ -294,7 +312,9 @@ impl Surfaces {
             None => {
                 let owned = self.list.values().filter(|surface| surface.owner == owner);
                 if owned.count() >= MAX_SURFACES {
-                    return Err(format!("{owner} has {MAX_SURFACES} surfaces, which is the most"));
+                    return Err(format!(
+                        "{owner} has {MAX_SURFACES} surfaces, which is the most"
+                    ));
                 }
                 self.next += 1;
                 self.next
@@ -363,7 +383,9 @@ impl Surfaces {
         };
         surface.failures = surface.failures.saturating_add(1);
         if surface.failures >= STOP_AFTER {
-            surface.stop(&format!("{name}: stopped after errors; the last was: {why}"));
+            surface.stop(&format!(
+                "{name}: stopped after errors; the last was: {why}"
+            ));
             return format!("{name} stopped after {STOP_AFTER} errors: {why}");
         }
         format!("{name}: {why}")
@@ -374,8 +396,15 @@ impl Surfaces {
     /// is loaded and opens them again. Returns their names.
     pub fn stop_foreign(&mut self) -> Vec<String> {
         let mut stopped = Vec::new();
-        for surface in self.list.values_mut().filter(|surface| surface.owner != "vyne") {
-            let why = format!("{}: stopped, the script runtime was restarted", surface.name);
+        for surface in self
+            .list
+            .values_mut()
+            .filter(|surface| surface.owner != "vyne")
+        {
+            let why = format!(
+                "{}: stopped, the script runtime was restarted",
+                surface.name
+            );
             surface.stop(&why);
             stopped.push(surface.name.clone());
         }
@@ -399,7 +428,8 @@ impl Surfaces {
 
     /// The number of the surface shown at the cursor, if it is still open.
     pub fn popup(&self) -> Option<u64> {
-        self.by_name(self.popup.as_deref()?).map(|surface| surface.id)
+        self.by_name(self.popup.as_deref()?)
+            .map(|surface| surface.id)
     }
 
     pub fn get(&self, id: u64) -> Option<&Surface> {
@@ -423,7 +453,11 @@ impl Surfaces {
         shown: impl Fn(BufferId) -> bool,
     ) -> Vec<(u64, String)> {
         let mut due = Vec::new();
-        for surface in self.list.values_mut().filter(|surface| shown(surface.buffer)) {
+        for surface in self
+            .list
+            .values_mut()
+            .filter(|surface| shown(surface.buffer))
+        {
             if let Some(every) = surface.every.as_mut()
                 && every.last + every.period <= now
             {
@@ -465,7 +499,6 @@ impl Surfaces {
         self.list.values()
     }
 }
-
 
 /// Gives every element an `id` attribute, counting from 1 in reading order, which is
 /// how a client and a keypress name one.
@@ -569,11 +602,22 @@ impl Surface {
     /// Replaces the tree with a box that says why, and takes the keyboard from it: it
     /// takes no events until it is opened again.
     pub fn stop(&mut self, why: &str) {
-        let mut text = UiNode { kind: "text".into(), ..UiNode::default() };
-        text.attributes.insert("text".into(), UiData::Text(why.to_owned()));
-        text.attributes.insert("face".into(), UiData::Text("ui-error".into()));
-        let mut frame = UiNode { kind: "box".into(), children: vec![text], ..UiNode::default() };
-        frame.attributes.insert("title".into(), UiData::Text(self.name.clone()));
+        let mut text = UiNode {
+            kind: "text".into(),
+            ..UiNode::default()
+        };
+        text.attributes
+            .insert("text".into(), UiData::Text(why.to_owned()));
+        text.attributes
+            .insert("face".into(), UiData::Text("ui-error".into()));
+        let mut frame = UiNode {
+            kind: "box".into(),
+            children: vec![text],
+            ..UiNode::default()
+        };
+        frame
+            .attributes
+            .insert("title".into(), UiData::Text(self.name.clone()));
         number(&mut frame);
         self.tree = frame;
         self.focus = None;
@@ -659,7 +703,9 @@ impl Surface {
 
     /// The model and kind of the focused element.
     fn focused(&self) -> Option<(u64, String, String)> {
-        self.focusable().into_iter().find(|(id, ..)| Some(*id) == self.focus)
+        self.focusable()
+            .into_iter()
+            .find(|(id, ..)| Some(*id) == self.focus)
     }
 
     /// The rows of a model as they are shown, in order.
@@ -682,7 +728,11 @@ impl Surface {
                 .collect();
             if let Some(&(column, descending)) = self.sorts.get(model) {
                 let cell = |row: &Row| -> String {
-                    if column == 0 { row.text.clone() } else { row.cells.get(column - 1).cloned().unwrap_or_default() }
+                    if column == 0 {
+                        row.text.clone()
+                    } else {
+                        row.cells.get(column - 1).cloned().unwrap_or_default()
+                    }
                 };
                 shown.sort_by(|a, b| {
                     let (a, b) = (cell(a), cell(b));
@@ -696,7 +746,11 @@ impl Surface {
             }
             return shown
                 .into_iter()
-                .map(|row| Shown { row, depth: 0, open: false })
+                .map(|row| Shown {
+                    row,
+                    depth: 0,
+                    open: false,
+                })
                 .collect();
         }
         let mut children: BTreeMap<Option<&str>, Vec<&Row>> = BTreeMap::new();
@@ -732,7 +786,10 @@ impl Surface {
     /// replacing the one there.
     pub fn set_rows(&mut self, model: &str, rows: Vec<Row>, add: bool) -> Result<(), String> {
         if rows.len() > MAX_BATCH {
-            return Err(format!("a batch of rows is at most {MAX_BATCH}, not {}", rows.len()));
+            return Err(format!(
+                "a batch of rows is at most {MAX_BATCH}, not {}",
+                rows.len()
+            ));
         }
         let held = self.models.entry(model.to_owned()).or_default();
         if !add {
@@ -761,7 +818,11 @@ impl Surface {
         loop {
             let before = gone.len();
             for row in held.iter() {
-                if row.parent.as_ref().is_some_and(|parent| gone.contains(parent)) {
+                if row
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| gone.contains(parent))
+                {
                     gone.insert(row.key.clone());
                 }
             }
@@ -790,7 +851,11 @@ impl Surface {
                 };
                 self.focus = Some(order[to].0);
                 self.revision += 1;
-                return Pressed { taken: true, changed: true, happened: None };
+                return Pressed {
+                    taken: true,
+                    changed: true,
+                    happened: None,
+                };
             }
             _ => {}
         }
@@ -808,14 +873,37 @@ impl Surface {
                 return Pressed::default();
             }
             let columns = self.columns_of(id);
-            let (column, descending) = self.sorts.get(&model).copied().unwrap_or((columns.saturating_sub(1), true));
-            let next = if column + 1 < columns { (column + 1, false) } else if descending { (0, false) } else { (0, true) };
+            let (column, descending) = self
+                .sorts
+                .get(&model)
+                .copied()
+                .unwrap_or((columns.saturating_sub(1), true));
+            let next = if column + 1 < columns {
+                (column + 1, false)
+            } else if descending {
+                (0, false)
+            } else {
+                (0, true)
+            };
             // The first press sorts by the first column.
-            let next = if self.sorts.contains_key(&model) { next } else { (0, false) };
+            let next = if self.sorts.contains_key(&model) {
+                next
+            } else {
+                (0, false)
+            };
             self.sorts.insert(model.clone(), next);
             self.revision += 1;
-            let happened = Happened { element: id, event: "sort".into(), key: next.0.to_string(), value: String::new() };
-            return Pressed { taken: true, changed: true, happened: Some(happened) };
+            let happened = Happened {
+                element: id,
+                event: "sort".into(),
+                key: next.0.to_string(),
+                value: String::new(),
+            };
+            return Pressed {
+                taken: true,
+                changed: true,
+                happened: Some(happened),
+            };
         }
         let (cursor, key, count, shown_open) = {
             let shown = self.shown(&kind, &model);
@@ -830,10 +918,22 @@ impl Surface {
         };
         let last = count.checked_sub(1);
         let (to, event): (Option<usize>, Option<&str>) = match movement {
-            Move::Next => (Some(cursor.map_or(0, |n| (n + 1).min(count.saturating_sub(1)))), Some("select")),
-            Move::Previous => (Some(cursor.map_or(0, |n| n.saturating_sub(1))), Some("select")),
-            Move::PageDown => (Some(cursor.map_or(0, |n| (n + PAGE_ROWS).min(count.saturating_sub(1)))), Some("select")),
-            Move::PageUp => (Some(cursor.map_or(0, |n| n.saturating_sub(PAGE_ROWS))), Some("select")),
+            Move::Next => (
+                Some(cursor.map_or(0, |n| (n + 1).min(count.saturating_sub(1)))),
+                Some("select"),
+            ),
+            Move::Previous => (
+                Some(cursor.map_or(0, |n| n.saturating_sub(1))),
+                Some("select"),
+            ),
+            Move::PageDown => (
+                Some(cursor.map_or(0, |n| (n + PAGE_ROWS).min(count.saturating_sub(1)))),
+                Some("select"),
+            ),
+            Move::PageUp => (
+                Some(cursor.map_or(0, |n| n.saturating_sub(PAGE_ROWS))),
+                Some("select"),
+            ),
             Move::First => (Some(0), Some("select")),
             Move::Last => (last, Some("select")),
             _ => (cursor, None),
@@ -857,10 +957,16 @@ impl Surface {
                     }),
                 };
             }
-            return Pressed { taken: true, ..Pressed::default() };
+            return Pressed {
+                taken: true,
+                ..Pressed::default()
+            };
         }
         let Some(key) = key else {
-            return Pressed { taken: true, ..Pressed::default() };
+            return Pressed {
+                taken: true,
+                ..Pressed::default()
+            };
         };
         let has_children = {
             let shown = self.shown(&kind, &model);
@@ -874,7 +980,11 @@ impl Surface {
         };
         let opening = (model.clone(), key.clone());
         match movement {
-            Move::Activate => Pressed { taken: true, changed: false, happened: Some(happened("activate")) },
+            Move::Activate => Pressed {
+                taken: true,
+                changed: false,
+                happened: Some(happened("activate")),
+            },
             Move::Toggle if kind == "tree" && has_children => {
                 let event = if shown_open { "collapse" } else { "expand" };
                 if shown_open {
@@ -883,20 +993,39 @@ impl Surface {
                     self.open.insert(opening);
                 }
                 self.revision += 1;
-                Pressed { taken: true, changed: true, happened: Some(happened(event)) }
+                Pressed {
+                    taken: true,
+                    changed: true,
+                    happened: Some(happened(event)),
+                }
             }
-            Move::Toggle => Pressed { taken: true, changed: false, happened: Some(happened("toggle")) },
+            Move::Toggle => Pressed {
+                taken: true,
+                changed: false,
+                happened: Some(happened("toggle")),
+            },
             Move::Expand if kind == "tree" && has_children && !shown_open => {
                 self.open.insert(opening);
                 self.revision += 1;
-                Pressed { taken: true, changed: true, happened: Some(happened("expand")) }
+                Pressed {
+                    taken: true,
+                    changed: true,
+                    happened: Some(happened("expand")),
+                }
             }
             Move::Collapse if kind == "tree" && shown_open => {
                 self.open.remove(&opening);
                 self.revision += 1;
-                Pressed { taken: true, changed: true, happened: Some(happened("collapse")) }
+                Pressed {
+                    taken: true,
+                    changed: true,
+                    happened: Some(happened("collapse")),
+                }
             }
-            _ => Pressed { taken: true, ..Pressed::default() },
+            _ => Pressed {
+                taken: true,
+                ..Pressed::default()
+            },
         }
     }
 
@@ -907,7 +1036,10 @@ impl Surface {
         else {
             return Pressed::default();
         };
-        let known = self.shown(&kind, &model).iter().any(|one| one.row.key == key);
+        let known = self
+            .shown(&kind, &model)
+            .iter()
+            .any(|one| one.row.key == key);
         if !known {
             return Pressed::default();
         }
@@ -920,7 +1052,11 @@ impl Surface {
             key: key.to_owned(),
             value: String::new(),
         });
-        Pressed { taken: true, changed: true, happened }
+        Pressed {
+            taken: true,
+            changed: true,
+            happened,
+        }
     }
 
     /// What a key does to a button, toggle, field or choice. A toggle, a choice and a
@@ -938,7 +1074,11 @@ impl Surface {
             key: key.clone(),
             value,
         };
-        let taken = |happened: Happened| Pressed { taken: true, changed: true, happened: Some(happened) };
+        let taken = |happened: Happened| Pressed {
+            taken: true,
+            changed: true,
+            happened: Some(happened),
+        };
         let text = |this: &Self, name: &str| match this.attr(id, name) {
             Some(UiData::Text(text)) => text.clone(),
             _ => String::new(),
@@ -946,7 +1086,9 @@ impl Surface {
         match (kind, movement) {
             ("button", Move::Activate | Move::Toggle) => taken(event("activate", String::new())),
             // The value is where the link leads.
-            ("link", Move::Activate | Move::Toggle) => taken(event("activate", text(self, "target"))),
+            ("link", Move::Activate | Move::Toggle) => {
+                taken(event("activate", text(self, "target")))
+            }
             ("toggle", Move::Activate | Move::Toggle) => {
                 let on = !matches!(self.attr(id, "checked"), Some(UiData::Bool(true)));
                 self.set_attr(id, "checked", UiData::Bool(on));
@@ -958,21 +1100,31 @@ impl Surface {
                     _ => 0,
                 };
                 if count == 0 {
-                    return Pressed { taken: true, ..Pressed::default() };
+                    return Pressed {
+                        taken: true,
+                        ..Pressed::default()
+                    };
                 }
                 let at = match self.attr(id, "selected") {
                     Some(UiData::Integer(n)) => usize::try_from(*n).unwrap_or(0).min(count - 1),
                     _ => 0,
                 };
                 let forward = matches!(movement, Move::Next | Move::Expand);
-                let to = if forward { (at + 1) % count } else { (at + count - 1) % count };
+                let to = if forward {
+                    (at + 1) % count
+                } else {
+                    (at + count - 1) % count
+                };
                 self.set_attr(id, "selected", UiData::Integer(to as i64));
                 taken(event("choose", to.to_string()))
             }
             ("field", Move::Type(c)) => {
                 let mut value = text(self, "value");
                 if value.len() + c.len_utf8() > MAX_FIELD {
-                    return Pressed { taken: true, ..Pressed::default() };
+                    return Pressed {
+                        taken: true,
+                        ..Pressed::default()
+                    };
                 }
                 value.push(c);
                 self.set_attr(id, "value", UiData::Text(value.clone()));
@@ -981,13 +1133,19 @@ impl Surface {
             ("field", Move::Backspace) => {
                 let mut value = text(self, "value");
                 if value.pop().is_none() {
-                    return Pressed { taken: true, ..Pressed::default() };
+                    return Pressed {
+                        taken: true,
+                        ..Pressed::default()
+                    };
                 }
                 self.set_attr(id, "value", UiData::Text(value.clone()));
                 taken(event("input", value))
             }
             ("field", Move::Activate) => taken(event("submit", text(self, "value"))),
-            _ => Pressed { taken: kind == "field", ..Pressed::default() },
+            _ => Pressed {
+                taken: kind == "field",
+                ..Pressed::default()
+            },
         }
     }
 
@@ -1004,6 +1162,11 @@ impl Surface {
     /// An attribute of the element of this `id`.
     pub fn attr(&self, id: u64, name: &str) -> Option<&UiData> {
         self.find(id)?.attributes.get(name)
+    }
+
+    /// The kind of an element, by its `id`.
+    pub fn kind_of(&self, id: u64) -> Option<&str> {
+        self.find(id).map(|node| node.kind.as_str())
     }
 
     fn set_attr(&mut self, id: u64, name: &str, value: UiData) {
@@ -1042,7 +1205,8 @@ impl Surface {
 
     pub fn set_view(&mut self, model: &str, cursor: &str, open: &[String]) {
         self.open.retain(|(m, _)| m != model);
-        self.open.extend(open.iter().map(|key| (model.to_owned(), key.clone())));
+        self.open
+            .extend(open.iter().map(|key| (model.to_owned(), key.clone())));
         if !cursor.is_empty() {
             self.cursors.insert(model.to_owned(), cursor.to_owned());
         }
@@ -1061,7 +1225,7 @@ impl Surface {
 
     /// The attribute of an element, by its `id`, that names what to run for an event.
     pub fn handler_of(&self, element: u64, event: &str) -> Option<String> {
-        fn find<'a>(node: &'a UiNode, id: u64) -> Option<&'a UiNode> {
+        fn find(node: &UiNode, id: u64) -> Option<&UiNode> {
             if node.attributes.get("id") == Some(&UiData::Integer(id as i64)) {
                 return Some(node);
             }
@@ -1084,7 +1248,8 @@ mod tests {
             kind: "text".into(),
             ..UiNode::default()
         };
-        node.attributes.insert("text".into(), UiData::Text(words.into()));
+        node.attributes
+            .insert("text".into(), UiData::Text(words.into()));
         node
     }
 
@@ -1128,8 +1293,10 @@ mod tests {
     #[test]
     fn a_table_cannot_be_an_attribute() {
         let mut node = text("x");
-        node.attributes
-            .insert("bad".into(), UiData::Map(vec![("a".into(), UiData::Bool(true))]));
+        node.attributes.insert(
+            "bad".into(),
+            UiData::Map(vec![("a".into(), UiData::Bool(true))]),
+        );
         assert!(check_tree(&node).is_err());
     }
 
@@ -1142,10 +1309,14 @@ mod tests {
         let id = open(&mut surfaces, "user", "one").unwrap();
         assert_eq!(open(&mut surfaces, "user", "one").unwrap(), id);
         assert_eq!(surfaces.get(id).unwrap().revision, 2);
-        surfaces.update("one", UiData::Bool(false), text("b")).unwrap();
+        surfaces
+            .update("one", UiData::Bool(false), text("b"))
+            .unwrap();
         assert_eq!(surfaces.get(id).unwrap().revision, 3);
         // The same tree is not a new revision.
-        surfaces.update("one", UiData::Bool(true), text("b")).unwrap();
+        surfaces
+            .update("one", UiData::Bool(true), text("b"))
+            .unwrap();
         assert_eq!(surfaces.get(id).unwrap().revision, 3);
         for n in 1..MAX_SURFACES {
             open(&mut surfaces, "user", &format!("s{n}")).unwrap();
@@ -1153,7 +1324,11 @@ mod tests {
         assert!(open(&mut surfaces, "user", "last").is_err());
         assert!(open(&mut surfaces, "other", "last").is_ok());
         assert_eq!(surfaces.close("one"), Some(id));
-        assert!(surfaces.update("one", UiData::Bool(true), text("c")).is_err());
+        assert!(
+            surfaces
+                .update("one", UiData::Bool(true), text("c"))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1168,11 +1343,20 @@ mod tests {
     }
 
     fn list_surface() -> Surfaces {
-        let mut tree = UiNode { kind: "column".into(), ..UiNode::default() };
-        let mut list = UiNode { kind: "tree".into(), ..UiNode::default() };
-        list.attributes.insert("model".into(), UiData::Text("files".into()));
-        list.attributes.insert("label".into(), UiData::Text("Files".into()));
-        list.attributes.insert("on-activate".into(), UiData::Text("open-it".into()));
+        let mut tree = UiNode {
+            kind: "column".into(),
+            ..UiNode::default()
+        };
+        let mut list = UiNode {
+            kind: "tree".into(),
+            ..UiNode::default()
+        };
+        list.attributes
+            .insert("model".into(), UiData::Text("files".into()));
+        list.attributes
+            .insert("label".into(), UiData::Text("Files".into()));
+        list.attributes
+            .insert("on-activate".into(), UiData::Text("open-it".into()));
         tree.children.push(list);
         let mut surfaces = Surfaces::default();
         surfaces
@@ -1190,7 +1374,11 @@ mod tests {
         let s = surfaces.by_name_mut("s").unwrap();
         s.set_rows(
             "files",
-            vec![row("a", None, true), row("a/b", Some("a"), false), row("c", None, false)],
+            vec![
+                row("a", None, true),
+                row("a/b", Some("a"), false),
+                row("c", None, false),
+            ],
             false,
         )
         .unwrap();
@@ -1209,7 +1397,12 @@ mod tests {
     fn keys_move_the_cursor_and_open_nodes() {
         let mut surfaces = list_surface();
         let s = surfaces.by_name_mut("s").unwrap();
-        let shown = |s: &Surface| s.shown("tree", "files").iter().map(|r| r.row.key.clone()).collect::<Vec<_>>();
+        let shown = |s: &Surface| {
+            s.shown("tree", "files")
+                .iter()
+                .map(|r| r.row.key.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(shown(s), ["a", "c"]);
         // The first move puts the cursor on the first row.
         s.press(Move::Next);
@@ -1222,8 +1415,14 @@ mod tests {
         s.press(Move::Last);
         assert_eq!(s.cursors["files"], "c");
         let activated = s.press(Move::Activate).happened.unwrap();
-        assert_eq!((activated.event.as_str(), activated.key.as_str()), ("activate", "c"));
-        assert_eq!(s.handler_of(activated.element, "activate").as_deref(), Some("open-it"));
+        assert_eq!(
+            (activated.event.as_str(), activated.key.as_str()),
+            ("activate", "c")
+        );
+        assert_eq!(
+            s.handler_of(activated.element, "activate").as_deref(),
+            Some("open-it")
+        );
         s.press(Move::First);
         s.press(Move::Collapse);
         assert_eq!(shown(s), ["a", "c"]);
@@ -1234,7 +1433,15 @@ mod tests {
         let mut surfaces = list_surface();
         let s = surfaces.by_name_mut("s").unwrap();
         let many = (0..=MAX_BATCH)
-            .map(|n| Row { key: n.to_string(), parent: None, text: String::new(), face: String::new(), icon: String::new(), cells: Vec::new(), children: false })
+            .map(|n| Row {
+                key: n.to_string(),
+                parent: None,
+                text: String::new(),
+                face: String::new(),
+                icon: String::new(),
+                cells: Vec::new(),
+                children: false,
+            })
             .collect();
         assert!(s.set_rows("big", many, false).is_err());
         s.remove_rows("files", &["a".to_owned()]);
@@ -1267,7 +1474,14 @@ mod tests {
         assert!(!surfaces.get_mut(id).unwrap().press(Move::Next).taken);
         let mut surfaces = list_surface();
         surfaces
-            .open("vyne", "mine", "c", BufferId(2), UiData::Bool(true), text("a"))
+            .open(
+                "vyne",
+                "mine",
+                "c",
+                BufferId(2),
+                UiData::Bool(true),
+                text("a"),
+            )
             .unwrap();
         assert_eq!(surfaces.stop_foreign(), ["s"]);
         assert_eq!(surfaces.by_name("mine").unwrap().tree.kind, "text");
@@ -1278,29 +1492,53 @@ mod tests {
     #[test]
     fn what_takes_the_keyboard_needs_a_label_and_says_where_focus_landed() {
         let button = |label: Option<&str>| {
-            let mut node = UiNode { kind: "button".into(), ..UiNode::default() };
+            let mut node = UiNode {
+                kind: "button".into(),
+                ..UiNode::default()
+            };
             if let Some(label) = label {
-                node.attributes.insert("label".into(), UiData::Text(label.into()));
+                node.attributes
+                    .insert("label".into(), UiData::Text(label.into()));
             }
             node
         };
-        assert!(check_tree(&button(None)).unwrap_err().contains("needs a label"));
+        assert!(
+            check_tree(&button(None))
+                .unwrap_err()
+                .contains("needs a label")
+        );
         assert!(check_tree(&button(Some("  "))).is_err());
         assert!(check_tree(&button(Some("Go"))).is_ok());
         let mut s = list_surface();
-        assert_eq!(s.get_mut(1).unwrap().announcement().as_deref(), Some("Files, tree"));
+        assert_eq!(
+            s.get_mut(1).unwrap().announcement().as_deref(),
+            Some("Files, tree")
+        );
     }
 
     #[test]
     fn a_link_gives_its_target_when_activated() {
-        let mut link = UiNode { kind: "link".into(), ..UiNode::default() };
-        link.attributes.insert("label".into(), UiData::Text("Guide".into()));
-        link.attributes.insert("target".into(), UiData::Text("guide.md".into()));
+        let mut link = UiNode {
+            kind: "link".into(),
+            ..UiNode::default()
+        };
+        link.attributes
+            .insert("label".into(), UiData::Text("Guide".into()));
+        link.attributes
+            .insert("target".into(), UiData::Text("guide.md".into()));
         let mut surfaces = Surfaces::default();
-        surfaces.open("user", "s", "c", BufferId(1), UiData::Bool(true), link).unwrap();
+        surfaces
+            .open("user", "s", "c", BufferId(1), UiData::Bool(true), link)
+            .unwrap();
         let s = surfaces.by_name_mut("s").unwrap();
         s.press(Move::NextElement);
-        let happened = s.press(Move::Activate).happened.expect("activating a link says so");
-        assert_eq!((happened.event.as_str(), happened.value.as_str()), ("activate", "guide.md"));
+        let happened = s
+            .press(Move::Activate)
+            .happened
+            .expect("activating a link says so");
+        assert_eq!(
+            (happened.event.as_str(), happened.value.as_str()),
+            ("activate", "guide.md")
+        );
     }
 }

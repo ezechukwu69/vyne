@@ -79,7 +79,8 @@ fn the_code_of_the_guide_to_panels_and_charts_runs() {
     assert_eq!(blocks.len(), 7);
     let mut s = Server::new();
     for block in blocks {
-        s.eval(block).unwrap_or_else(|why| panic!("{block}\n{why:?}"));
+        s.eval(block)
+            .unwrap_or_else(|why| panic!("{block}\n{why:?}"));
     }
     s.command("show-load", "C-c 5", r#"(ui-open! cx "load" "*load*")"#);
     s.run("C-c 5");
@@ -137,23 +138,39 @@ fn a_render_that_fails_three_times_stops_the_surface_and_a_restart_stops_the_res
     let mut s = Server::new();
     s.eval(FLAKY).unwrap();
     s.command("open-flaky", "C-c 1", r#"(ui-open! cx "flaky" "*flaky*")"#);
-    s.command("break", "C-c 2", r#"(ui-set-state! cx "*flaky*" (hash 'boom #t))"#);
+    s.command(
+        "break",
+        "C-c 2",
+        r#"(ui-set-state! cx "*flaky*" (hash 'boom #t))"#,
+    );
     s.run("C-c 1");
     let surface = s.editor.surfaces().by_name("*flaky*").unwrap();
-    assert_eq!((surface.tree.kind.as_str(), surface.owner.as_str()), ("text", "user"));
+    assert_eq!(
+        (surface.tree.kind.as_str(), surface.owner.as_str()),
+        ("text", "user")
+    );
     s.run("C-c 2");
     s.run("C-c 2");
     // The surface kept what it had, twice.
-    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "text");
+    assert_eq!(
+        s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind,
+        "text"
+    );
     s.run("C-c 2");
     let surface = s.editor.surfaces().by_name("*flaky*").unwrap();
     assert_eq!(surface.tree.kind, "box");
     assert_eq!(surface.focus, None);
     // Opening it again starts afresh.
     s.run("C-c 1");
-    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "text");
+    assert_eq!(
+        s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind,
+        "text"
+    );
     s.editor.handle(vyne_core::Event::ScriptRestarted);
-    assert_eq!(s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind, "box");
+    assert_eq!(
+        s.editor.surfaces().by_name("*flaky*").unwrap().tree.kind,
+        "box"
+    );
 }
 
 const TABLE: &str = r#"
@@ -177,11 +194,19 @@ fn a_table_sorts_and_filters_in_rust_and_a_timer_is_due_while_shown() {
              (list (ui-table-row "1" "vyne" "12") (ui-table-row "2" "zsh" "3") (ui-table-row "3" "kernel" "9")))
            (ui-every! cx "*procs*" 1 "tick")"#,
     );
-    s.command("narrow", "C-c 2", r#"(ui-model-filter! cx "*procs*" "procs" "ER")"#);
+    s.command(
+        "narrow",
+        "C-c 2",
+        r#"(ui-model-filter! cx "*procs*" "procs" "ER")"#,
+    );
     s.run("C-c 1");
     let names = |s: &Server| -> Vec<String> {
         let surface = s.editor.surfaces().by_name("*procs*").unwrap();
-        surface.shown("table", "procs").iter().map(|one| one.row.text.clone()).collect()
+        surface
+            .shown("table", "procs")
+            .iter()
+            .map(|one| one.row.text.clone())
+            .collect()
     };
     assert_eq!(names(&s), ["vyne", "zsh", "kernel"]);
     // s sorts by the first column; again by the next, in numbers; again, backwards by the first.
@@ -217,7 +242,11 @@ fn marks_on_text_and_clickable_status_items_belong_to_their_owner() {
     // Marking again with the same keys changes nothing.
     s.run("C-c 1");
     assert_eq!(s.editor.decorations(buffer).len(), 3);
-    s.command("clear", "C-c 2", r#"(undecorate! cx (buffer-name cx) 'note)"#);
+    s.command(
+        "clear",
+        "C-c 2",
+        r#"(undecorate! cx (buffer-name cx) 'note)"#,
+    );
     s.run("C-c 2");
     assert_eq!(s.editor.decorations(buffer).len(), 2);
 }
@@ -286,7 +315,11 @@ const STALLS: &str = r#"
 fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_last() {
     let mut s = Server::new();
     s.eval(STALLS).unwrap();
-    s.command("open-stalls", "C-c 1", r#"(ui-open! cx "stalls" "*stalls*")"#);
+    s.command(
+        "open-stalls",
+        "C-c 1",
+        r#"(ui-open! cx "stalls" "*stalls*")"#,
+    );
     s.run("C-c 1");
     // The button has the keyboard: RET starts a handler that never ends.
     s.press(A, "RET");
@@ -296,7 +329,11 @@ fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_las
     s.send(vyne_core::Event::SurfaceTick);
     s.settle();
     assert!(!s.waiting(A));
-    assert!(s.said.iter().any(|(_, text)| text.contains("took too long")));
+    assert!(
+        s.said
+            .iter()
+            .any(|(_, text)| text.contains("took too long"))
+    );
     // A flood: three thousand updates in one command; the last one is what stays.
     s.command(
         "flood",
@@ -310,7 +347,10 @@ fn a_handler_that_never_ends_is_stopped_and_a_flood_of_updates_ends_with_the_las
     s.run("C-c 3");
     assert!(began.elapsed() < std::time::Duration::from_secs(20));
     let state = &s.editor.surfaces().by_name("*stalls*").unwrap().state;
-    assert_eq!(state, &UiData::Map(vec![("n".into(), UiData::Integer(2999))]));
+    assert_eq!(
+        state,
+        &UiData::Map(vec![("n".into(), UiData::Integer(2999))])
+    );
     // And typing goes on: a key still reaches the editor.
     s.press(A, "TAB");
     assert!(!s.waiting(A));
@@ -328,9 +368,17 @@ fn the_process_monitor_opens_and_lists_what_vyne_started() {
         group: false,
         stop: vyne_script::monitor::Stop::Never("it is the test".into()),
     });
-    s.command("open-monitor", "C-c 9", r#"(run-command! cx "process-monitor")"#);
+    s.command(
+        "open-monitor",
+        "C-c 9",
+        r#"(run-command! cx "process-monitor")"#,
+    );
     s.run("C-c 9");
-    let surface = s.editor.surfaces().by_name("*processes*").expect("it is open");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name("*processes*")
+        .expect("it is open");
     // A padded box round the view, which gives it a margin.
     assert_eq!(surface.tree.kind, "box");
     vyne_script::monitor::forget(std::process::id());
@@ -342,7 +390,11 @@ fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
     s.open(A, "/notes.txt", "see (https://a.test/x?y=1). ok\n");
     s.command("browse-here", "C-c 6", r#"(browse! cx (link-at cx))"#);
     s.run("C-c 6");
-    let surface = s.editor.surfaces().by_name("*browser*").expect("the page is open");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name("*browser*")
+        .expect("the page is open");
     assert_eq!(surface.tree.kind, "browser");
     assert_eq!(
         surface.tree.attributes.get("url"),
@@ -351,7 +403,13 @@ fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
     s.command("bad-link", "C-c 7", r#"(browse! cx "file:///etc/passwd")"#);
     s.run("C-c 7");
     assert_eq!(
-        s.editor.surfaces().by_name("*browser*").unwrap().tree.attributes.get("url"),
+        s.editor
+            .surfaces()
+            .by_name("*browser*")
+            .unwrap()
+            .tree
+            .attributes
+            .get("url"),
         Some(&UiData::Text("https://a.test/x?y=1".into()))
     );
 }
@@ -359,17 +417,34 @@ fn a_link_on_the_cursors_line_is_browsed_in_a_page() {
 #[test]
 fn the_link_under_the_cursor_is_chosen_and_enter_asks_only_in_read_only_buffers() {
     let mut s = Server::new();
-    s.open(A, "/notes.txt", "https://a.test/one then https://b.test/two\n");
+    s.open(
+        A,
+        "/notes.txt",
+        "https://a.test/one then https://b.test/two\n",
+    );
     s.command("under", "C-c 6", r#"(browse! cx (link-at cx))"#);
     s.command("lock", "C-c 5", r#"(set-buffer-read-only! cx #t)"#);
     s.run("C-e C-b C-c 5 RET");
-    assert!(s.editor.session(A).unwrap().prompt().is_some(), "Enter on a link in a read-only buffer asks");
+    assert!(
+        s.editor.session(A).unwrap().prompt().is_some(),
+        "Enter on a link in a read-only buffer asks"
+    );
     s.run("RET");
-    let page = s.editor.surfaces().by_name("*browser*").expect("the answer opens the page");
-    assert_eq!(page.tree.attributes.get("url"), Some(&UiData::Text("https://b.test/two".into())));
+    let page = s
+        .editor
+        .surfaces()
+        .by_name("*browser*")
+        .expect("the answer opens the page");
+    assert_eq!(
+        page.tree.attributes.get("url"),
+        Some(&UiData::Text("https://b.test/two".into()))
+    );
     // Switching buffers from a page (a surface has no buffer id) works.
     s.run("C-x b");
-    assert!(s.editor.session(A).unwrap().prompt().is_some(), "C-x b from a page asks");
+    assert!(
+        s.editor.session(A).unwrap().prompt().is_some(),
+        "C-x b from a page asks"
+    );
 }
 
 #[test]
@@ -384,7 +459,12 @@ fn a_popup_surface_shows_beside_the_cursor_in_no_window_and_a_link_is_a_control(
     s.command("hint-up", "C-c 1", r#"(ui-popup! cx "hint" "*hint*")"#);
     s.command("hint-down", "C-c 2", r#"(ui-popup-close! cx)"#);
     s.run("C-c 1");
-    let id = s.editor.surfaces().by_name("*hint*").expect("it is open").id;
+    let id = s
+        .editor
+        .surfaces()
+        .by_name("*hint*")
+        .expect("it is open")
+        .id;
     assert_eq!(s.editor.surfaces().popup(), Some(id));
     // No window shows its buffer: the one in front is still the buffer it was.
     let held = s.editor.surfaces().get(id).unwrap().buffer;
@@ -442,7 +522,10 @@ fn a_timer_set_by_a_task_s_command_is_kept() {
     s.run("C-c 1");
     let deadline = std::time::Instant::now() + LIMIT;
     while s.editor.surfaces().by_name("*ticker*").is_none() {
-        assert!(std::time::Instant::now() < deadline, "the task's command never opened it");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the task's command never opened it"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
         s.take_reports();
         s.settle();
@@ -452,8 +535,57 @@ fn a_timer_set_by_a_task_s_command_is_kept() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     s.send(vyne_core::Event::SurfaceTick);
     s.settle();
-    s.command("ticks", "C-c 2", r#"(message! cx (to-string (hash-ref (ui-state "*ticker*") 'n)))"#);
+    s.command(
+        "ticks",
+        "C-c 2",
+        r#"(message! cx (to-string (hash-ref (ui-state "*ticker*") 'n)))"#,
+    );
     s.heard();
     s.run("C-c 2");
     assert_eq!(s.heard(), ["1"]);
+}
+
+#[test]
+fn what_a_page_does_reaches_only_the_handlers_its_element_names() {
+    let mut s = Server::new();
+    s.eval(
+        r#"(define-component "page"
+             (lambda (state)
+               (browser (list 'url "https://a.test/" 'label "Page"
+                              'on-message "page-heard" 'on-title "page-heard")))
+             #f
+             (hash))"#,
+    )
+    .unwrap();
+    s.define(
+        "page-heard",
+        r#"(let ([data (command-data cx)])
+             (message! cx (string-append (list-ref data 2) ": " (list-ref data 3))))"#,
+    );
+    s.command("page-open", "C-c 6", r#"(ui-open! cx "page" "*page*")"#);
+    s.run("C-c 6");
+    let surface = s.editor.surfaces().by_name("*page*").expect("it is open");
+    let (id, element) = match surface.tree.attributes.get("id") {
+        Some(UiData::Integer(element)) => (surface.id, *element as u64),
+        other => panic!("no id: {other:?}"),
+    };
+    let window = s.editor.session(A).unwrap().window().id;
+    for (event, value) in [
+        ("message", "hello"),
+        ("title", "A title"),
+        // Named by no option of the element, so dropped.
+        ("navigated", "https://a.test/two"),
+        ("activate", "x"),
+    ] {
+        s.send(vyne_core::Event::Ui {
+            session: A,
+            window,
+            surface: id,
+            element,
+            event: event.into(),
+            key: value.into(),
+        });
+        s.settle();
+    }
+    assert_eq!(s.heard(), vec!["message: hello", "title: A title"]);
 }

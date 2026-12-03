@@ -163,7 +163,9 @@ pub fn engine() -> Option<Arc<board_sync::Engine>> {
 /// say in what it does: that is the board's settings, and the orchestrator is off until the
 /// user turns it on.
 pub fn host(engine: Arc<board_sync::Engine>) -> crate::host::Running {
-    let directory = state_directory().unwrap_or_else(std::env::temp_dir).join("board");
+    let directory = state_directory()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("board");
     let scratch = directory.join("orchestrator");
     let _ = fs::create_dir_all(&scratch);
     let home = std::env::var_os("HOME").map(PathBuf::from);

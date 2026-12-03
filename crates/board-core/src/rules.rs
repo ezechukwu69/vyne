@@ -296,7 +296,10 @@ pub fn resolve(
         };
         let candidates = &rule.allow[start..];
         let free = |allow: &&Allow| {
-            fleet.has(allow) && rule.max_concurrent.is_none_or(|max| fleet.busy(&allow.agent) < max)
+            fleet.has(allow)
+                && rule
+                    .max_concurrent
+                    .is_none_or(|max| fleet.busy(&allow.agent) < max)
         };
         if let Some(found) = candidates.iter().find(free) {
             return Resolved {
@@ -432,13 +435,26 @@ mod tests {
         }
     }
 
-    type Case = (&'static str, Option<Allow>, Vec<Entry>, Fleet, Subject, Want);
+    type Case = (
+        &'static str,
+        Option<Allow>,
+        Vec<Entry>,
+        Fleet,
+        Subject,
+        Want,
+    );
 
     #[test]
     fn the_resolver_follows_the_precedence_and_the_options() {
         let live = fleet(&[("claude-code", Some("opus")), ("codex", None)], &[]);
-        let both = fleet(&[("claude-code", None), ("codex", None)], &[("claude-code", 1)]);
-        let full = fleet(&[("claude-code", None), ("codex", None)], &[("claude-code", 2), ("codex", 1)]);
+        let both = fleet(
+            &[("claude-code", None), ("codex", None)],
+            &[("claude-code", 1)],
+        );
+        let full = fleet(
+            &[("claude-code", None), ("codex", None)],
+            &[("claude-code", 2), ("codex", 1)],
+        );
         let mut falls = rule("r", &[("goose", None)]);
         falls.fallback = true;
         let mut capped = rule("r", &[("claude-code", None), ("codex", None)]);
@@ -456,7 +472,14 @@ mod tests {
             r
         };
         let cases: Vec<Case> = vec![
-            ("no rules: the orchestrator", None, vec![], live.clone(), subject(), Want::Orchestrator),
+            (
+                "no rules: the orchestrator",
+                None,
+                vec![],
+                live.clone(),
+                subject(),
+                Want::Orchestrator,
+            ),
             (
                 "a card override beats every rule",
                 Some(allow("aider", None)),
@@ -490,7 +513,10 @@ mod tests {
             (
                 "the first live agent of the allow list is taken",
                 None,
-                one(Scope::Project, rule("r", &[("goose", None), ("codex", None)])),
+                one(
+                    Scope::Project,
+                    rule("r", &[("goose", None), ("codex", None)]),
+                ),
                 live.clone(),
                 subject(),
                 Want::Rule(1, "codex"),
@@ -589,7 +615,10 @@ mod tests {
             (
                 "every tag of the rule must be on the card",
                 None,
-                one(Scope::Project, with(&|r| r.tags = vec!["ui".into(), "db".into()])),
+                one(
+                    Scope::Project,
+                    with(&|r| r.tags = vec!["ui".into(), "db".into()]),
+                ),
                 live.clone(),
                 subject(),
                 Want::Orchestrator,
@@ -597,7 +626,10 @@ mod tests {
             (
                 "a file glob matches",
                 None,
-                one(Scope::Project, with(&|r| r.files = vec!["crates/board-ui/**".into()])),
+                one(
+                    Scope::Project,
+                    with(&|r| r.files = vec!["crates/board-ui/**".into()]),
+                ),
                 live.clone(),
                 subject(),
                 Want::Rule(1, "codex"),
@@ -680,7 +712,10 @@ mod tests {
             &[entry(1, Scope::Project, careful)],
             &fleet(&[("codex", None)], &[]),
         );
-        assert!(matches!(got.resolution, Resolution::Rule { approval: true, .. }));
+        assert!(matches!(
+            got.resolution,
+            Resolution::Rule { approval: true, .. }
+        ));
     }
 
     #[test]
@@ -724,7 +759,10 @@ mod tests {
             }),
             Err(RuleError::Attempts)
         );
-        assert_eq!(broken(&|r| r.max_concurrent = Some(0)), Err(RuleError::Concurrent));
+        assert_eq!(
+            broken(&|r| r.max_concurrent = Some(0)),
+            Err(RuleError::Concurrent)
+        );
         let suggestion = r#"{"name":"n","stage":"test","tags":["a"],"files":[],"kind":null,
             "allow":[{"agent":"codex"}],"evidence":"seen"}"#;
         let read: Rule = serde_json::from_str(suggestion).unwrap();

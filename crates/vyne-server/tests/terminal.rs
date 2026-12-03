@@ -170,7 +170,12 @@ fn a_title_a_link_a_port_and_the_end_of_the_program() {
     a.press("r");
     a.until(|c| c.terminal().is_some_and(|t| t.ended.is_none()));
     type_in(&mut a, "echo again\n");
-    a.until(|c| c.rows().iter().any(|row| row == "again"));
+    // The prompt may be printed before the output, on the same row.
+    a.until(|c| {
+        let rows = c.rows();
+        rows.iter()
+            .any(|row| row.trim_start_matches('$').trim() == "again")
+    });
 }
 
 fn main() {

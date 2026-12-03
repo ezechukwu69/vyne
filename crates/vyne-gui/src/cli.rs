@@ -69,12 +69,11 @@ fn board_window(
 }
 
 #[cfg(not(all(any(target_os = "macos", target_os = "linux"), feature = "board")))]
-fn board_window(
-    _: &std::path::Path,
-    _: Option<String>,
-    _: Option<String>,
-) -> Result<(), String> {
-    Err("no Board window can be opened here: it needs macOS or Linux and the `board` feature".to_owned())
+fn board_window(_: &std::path::Path, _: Option<String>, _: Option<String>) -> Result<(), String> {
+    Err(
+        "no Board window can be opened here: it needs macOS or Linux and the `board` feature"
+            .to_owned(),
+    )
 }
 
 /// Runs `vyne` for the arguments after the program's name, which are not a subcommand

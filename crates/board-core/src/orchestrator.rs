@@ -90,7 +90,10 @@ impl OrchestratorSettings {
         if let Some(url) = &self.api_endpoint {
             let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
                 .iter()
-                .any(|h| url.strip_prefix(h).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
+                .any(|h| {
+                    url.strip_prefix(h)
+                        .is_some_and(|r| r.is_empty() || r.starts_with([':', '/']))
+                });
             if !(url.starts_with("https://") || local) {
                 return Err(
                     "the API endpoint is https (http only for this machine): the key goes with it"

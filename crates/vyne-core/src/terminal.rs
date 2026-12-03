@@ -59,7 +59,9 @@ const MOST_LINKS: usize = 256;
 /// so asking where to open it shows this target.
 #[must_use]
 pub fn safe_link(target: &str) -> bool {
-    let web = target.strip_prefix("https://").or_else(|| target.strip_prefix("http://"));
+    let web = target
+        .strip_prefix("https://")
+        .or_else(|| target.strip_prefix("http://"));
     web.is_some_and(|rest| !rest.is_empty())
         && target.len() <= 1000
         && !target.chars().any(|c| c.is_whitespace() || c.is_control())
@@ -270,14 +272,20 @@ impl Screen {
     /// A row's text with the blanks at its end taken off.
     #[must_use]
     pub fn text_of(cells: &[Cell]) -> String {
-        let text: String = cells.iter().filter(|cell| cell.ch != '\0').map(|cell| cell.ch).collect();
+        let text: String = cells
+            .iter()
+            .filter(|cell| cell.ch != '\0')
+            .map(|cell| cell.ch)
+            .collect();
         text.trim_end().to_owned()
     }
 
     /// The screen's rows as text, for tests and for a script that reads it.
     #[must_use]
     pub fn text(&self) -> Vec<String> {
-        (0..self.rows).map(|row| Self::text_of(self.row(row))).collect()
+        (0..self.rows)
+            .map(|row| Self::text_of(self.row(row)))
+            .collect()
     }
 
     pub fn set_scrollback_limit(&mut self, limit: usize) {
@@ -354,7 +362,10 @@ impl Screen {
             return;
         }
         if on {
-            let main = std::mem::replace(&mut self.grid, vec![vec![Cell::BLANK; self.cols]; self.rows]);
+            let main = std::mem::replace(
+                &mut self.grid,
+                vec![vec![Cell::BLANK; self.cols]; self.rows],
+            );
             self.saved_main = Some((main, self.cursor_col, self.cursor_row));
         } else if let Some((main, col, row)) = self.saved_main.take() {
             self.grid = main;
@@ -368,7 +379,9 @@ impl Screen {
 #[must_use]
 pub fn clean_title(raw: &str) -> String {
     raw.chars()
-        .filter(|c| !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
         .take(TITLE_CHARS)
         .collect()
 }
@@ -484,7 +497,9 @@ impl Basic {
                 match arg(0, 0) {
                     0 => {
                         screen.grid[row][col.min(cols - 1)..].fill(blank);
-                        screen.grid[row + 1..].iter_mut().for_each(|r| r.fill(blank));
+                        screen.grid[row + 1..]
+                            .iter_mut()
+                            .for_each(|r| r.fill(blank));
                     }
                     1 => {
                         screen.grid[row][..=col.min(cols - 1)].fill(blank);
@@ -504,7 +519,9 @@ impl Basic {
             b'L' => {
                 for _ in 0..one.min(rows) {
                     screen.grid.pop();
-                    screen.grid.insert(screen.cursor_row, vec![Cell::BLANK; cols]);
+                    screen
+                        .grid
+                        .insert(screen.cursor_row, vec![Cell::BLANK; cols]);
                 }
             }
             b'M' => {
@@ -534,9 +551,23 @@ impl Basic {
                     match mode {
                         1 => screen.modes.application_cursor = on,
                         25 => screen.cursor_visible = on,
-                        1000 => screen.modes.mouse = if on { MouseMode::Clicks } else { MouseMode::Off },
-                        1002 => screen.modes.mouse = if on { MouseMode::Drags } else { MouseMode::Off },
-                        1003 => screen.modes.mouse = if on { MouseMode::Motion } else { MouseMode::Off },
+                        1000 => {
+                            screen.modes.mouse = if on {
+                                MouseMode::Clicks
+                            } else {
+                                MouseMode::Off
+                            }
+                        }
+                        1002 => {
+                            screen.modes.mouse = if on { MouseMode::Drags } else { MouseMode::Off }
+                        }
+                        1003 => {
+                            screen.modes.mouse = if on {
+                                MouseMode::Motion
+                            } else {
+                                MouseMode::Off
+                            }
+                        }
                         1006 => screen.modes.mouse_sgr = on,
                         1049 | 1047 | 47 => screen.enter_alternate(on),
                         2004 => screen.modes.bracketed_paste = on,
@@ -562,7 +593,12 @@ impl Basic {
             let code = args[i].unwrap_or(0);
             let pen = &mut self.pen;
             match code {
-                0 => *pen = Cell { link: pen.link, ..Cell::BLANK },
+                0 => {
+                    *pen = Cell {
+                        link: pen.link,
+                        ..Cell::BLANK
+                    }
+                }
                 1 => pen.attrs |= attr::BOLD,
                 2 => pen.attrs |= attr::FAINT,
                 3 => pen.attrs |= attr::ITALIC,
@@ -823,7 +859,14 @@ impl PortWatcher {
         }
         // Keep the unfinished line, bounded, so that a cut number is read whole.
         let rest = &text[keep..];
-        self.tail = rest.chars().rev().take(256).collect::<Vec<_>>().into_iter().rev().collect();
+        self.tail = rest
+            .chars()
+            .rev()
+            .take(256)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         found
     }
 }
@@ -858,7 +901,10 @@ mod tests {
         assert_eq!(emulator.screen().text(), ["a", "b", "c"]);
         // What is sent to the client has no history, only the view.
         let sent = emulator.screen().without_history();
-        assert_eq!((sent.text(), sent.offset()), (vec!["a".into(), "b".into(), "c".into()], 2));
+        assert_eq!(
+            (sent.text(), sent.offset()),
+            (vec!["a".into(), "b".into(), "c".into()], 2)
+        );
         // Output scrolls the live screen, and the view stays on what it showed.
         let mut reply = Vec::new();
         emulator.feed(b"\r\nf", &mut reply);
@@ -913,16 +959,31 @@ mod tests {
         let modes = Modes::default();
         let ctrl_c = Key::new(KeyCode::Char('c')).control();
         assert_eq!(encode_key(ctrl_c, &modes), Some(vec![3]));
-        let app = Modes { application_cursor: true, ..Modes::default() };
-        assert_eq!(encode_key(Key::new(KeyCode::Up), &app), Some(b"\x1bOA".to_vec()));
-        let bracketed = Modes { bracketed_paste: true, ..Modes::default() };
-        assert_eq!(encode_paste("a\x1b[201~b", &bracketed), b"\x1b[200~ab\x1b[201~");
+        let app = Modes {
+            application_cursor: true,
+            ..Modes::default()
+        };
+        assert_eq!(
+            encode_key(Key::new(KeyCode::Up), &app),
+            Some(b"\x1bOA".to_vec())
+        );
+        let bracketed = Modes {
+            bracketed_paste: true,
+            ..Modes::default()
+        };
+        assert_eq!(
+            encode_paste("a\x1b[201~b", &bracketed),
+            b"\x1b[200~ab\x1b[201~"
+        );
     }
 
     #[test]
     fn ports_are_found_once() {
         let mut watcher = PortWatcher::default();
         assert_eq!(watcher.see("Listening on http://local"), Vec::<u16>::new());
-        assert_eq!(watcher.see("host:3000\nalso 127.0.0.1:8080 and localhost:3000\n"), [3000, 8080]);
+        assert_eq!(
+            watcher.see("host:3000\nalso 127.0.0.1:8080 and localhost:3000\n"),
+            [3000, 8080]
+        );
     }
 }

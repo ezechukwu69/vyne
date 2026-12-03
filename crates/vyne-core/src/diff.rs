@@ -460,8 +460,8 @@ mod tests {
         assert!(keywords.iter().all(|&(mark, _)| mark != '▾'));
         assert_eq!(faced("string"), [('▎', "\"é\"")]);
         // Punctuation is muted too.
-        let headings = faced("muted").into_iter().filter(|&(mark, _)| mark == '▾');
-        assert_eq!(headings.last(), Some(('▾', "fn f() {")));
+        let mut headings = faced("muted").into_iter().filter(|&(mark, _)| mark == '▾');
+        assert_eq!(headings.next_back(), Some(('▾', "fn f() {")));
         // The line's face is under its syntax, and the words' over it.
         let place = |wanted| faces.iter().position(|(_, face)| *face == wanted).unwrap();
         assert!(place("diff-added") < place("string"));

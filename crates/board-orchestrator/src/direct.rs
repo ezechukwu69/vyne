@@ -53,7 +53,11 @@ impl KeychainKeys {
 
 impl KeyStore for KeychainKeys {
     fn get(&self) -> Option<String> {
-        Self::entry().ok()?.get_password().ok().filter(|k| !k.is_empty())
+        Self::entry()
+            .ok()?
+            .get_password()
+            .ok()
+            .filter(|k| !k.is_empty())
     }
 
     fn set(&self, key: &str) -> std::result::Result<(), KeyError> {
@@ -105,7 +109,14 @@ fn quoted(value: &str) -> String {
 }
 
 impl<K: KeyStore> DirectApiBackend<K> {
-    fn post(&self, endpoint: &str, key: &str, body: &str, ask: &Ask, cancel: &Cancel) -> Result<Value> {
+    fn post(
+        &self,
+        endpoint: &str,
+        key: &str,
+        body: &str,
+        ask: &Ask,
+        cancel: &Cancel,
+    ) -> Result<Value> {
         let config = format!(
             "silent\nshow-error\nrequest = \"POST\"\nurl = {}\nmax-time = {}\n\
              header = \"Content-Type: application/json\"\nheader = {}\n\
@@ -143,7 +154,10 @@ impl<K: KeyStore> DirectApiBackend<K> {
         });
         let end = Instant::now() + ask.timeout + Duration::from_secs(5);
         let status = loop {
-            if let Some(status) = child.try_wait().map_err(|e| Error::Unavailable(e.to_string()))? {
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|e| Error::Unavailable(e.to_string()))?
+            {
                 break status;
             }
             if cancel.is_cancelled() {
@@ -158,8 +172,12 @@ impl<K: KeyStore> DirectApiBackend<K> {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        let out = out_rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
-        let err = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        let out = out_rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap_or_default();
+        let err = err_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap_or_default();
         if !status.success() {
             let why = err.trim();
             // Whatever curl says, never the key it was given.
@@ -171,8 +189,16 @@ impl<K: KeyStore> DirectApiBackend<K> {
         let (body, code) = out.rsplit_once('\n').unwrap_or(("", &out));
         let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         if !code.trim().starts_with('2') {
-            let said = snippet(&parsed["error"]["message"].as_str().unwrap_or(body).replace(key, "***"));
-            return Err(Error::Stopped(format!("the API answered {}: {said}", code.trim())));
+            let said = snippet(
+                &parsed["error"]["message"]
+                    .as_str()
+                    .unwrap_or(body)
+                    .replace(key, "***"),
+            );
+            return Err(Error::Stopped(format!(
+                "the API answered {}: {said}",
+                code.trim()
+            )));
         }
         Ok(parsed)
     }
@@ -217,7 +243,10 @@ impl<K: KeyStore> Backend for DirectApiBackend<K> {
         if !matches!(finish, "stop" | "end_turn") {
             return Err(Error::Stopped(finish.to_owned()));
         }
-        let text = choice["message"]["content"].as_str().unwrap_or_default().to_owned();
+        let text = choice["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let json = serde_json::from_str(text.trim()).map_err(|_| Error::NoJson(snippet(&text)))?;
         let tokens = match (
             said["usage"]["prompt_tokens"].as_u64(),

@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use board_core::{
-    Card, CardId, Changes, Knowledge, Origin, ProjectId, ProjectInfo, Question, Remote, Session, Stage,
-    Status, Step, overlapping,
+    Card, CardId, Changes, Knowledge, Origin, ProjectId, ProjectInfo, Question, Remote, Session,
+    Stage, Status, Step, overlapping,
 };
 use serde_json::Value;
 
@@ -111,7 +111,10 @@ impl Snapshot {
         remotes: &Value,
         settings: &Value,
     ) -> Result<Self, String> {
-        fn list<T: serde::de::DeserializeOwned>(value: &Value, key: &str) -> Result<Vec<T>, String> {
+        fn list<T: serde::de::DeserializeOwned>(
+            value: &Value,
+            key: &str,
+        ) -> Result<Vec<T>, String> {
             serde_json::from_value(value[key].clone()).map_err(|e| format!("{key}: {e}"))
         }
         let settings: BTreeMap<String, String> = settings
@@ -306,9 +309,7 @@ pub struct Chip {
 }
 
 pub fn chip(snapshot: &Snapshot, card: &Card, now_ms: u64) -> Chip {
-    let held = card
-        .claim
-        .and_then(|claim| snapshot.session(claim.session));
+    let held = card.claim.and_then(|claim| snapshot.session(claim.session));
     let agent = match (&card.assignee, held.and_then(|s| s.model.as_deref())) {
         (Some(agent), Some(model)) => format!("{agent} · {model}"),
         (Some(agent), None) => agent.clone(),
@@ -396,7 +397,14 @@ mod tests {
     }
 
     fn card(id: i64, stage: Stage, status: Status) -> Card {
-        let mut card = Card::new(CardId(id), ProjectId("/p".into()), stage, &format!("c{id}"), "", 0);
+        let mut card = Card::new(
+            CardId(id),
+            ProjectId("/p".into()),
+            stage,
+            &format!("c{id}"),
+            "",
+            0,
+        );
         card.status = status;
         card
     }
@@ -416,7 +424,12 @@ mod tests {
     #[test]
     fn statuses_fall_into_the_six_columns_of_their_lane() {
         let layout = layout(&board(), None, "");
-        let ids = |lane: usize, col: Column| layout[lane][col.index()].iter().map(|c| c.0).collect::<Vec<_>>();
+        let ids = |lane: usize, col: Column| {
+            layout[lane][col.index()]
+                .iter()
+                .map(|c| c.0)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids(0, Column::Queued), [1]);
         assert_eq!(ids(1, Column::Queued), [2, 7]);
         assert_eq!(ids(1, Column::Ongoing), [3]);
@@ -460,7 +473,10 @@ mod tests {
         assert_eq!(go(5, Move::Down), Some(5));
         // Lost focus starts at the first card.
         assert_eq!(step(&layout, &folded, None, Move::Down), Some(CardId(1)));
-        assert_eq!(step(&layout, &folded, Some(CardId(99)), Move::Down), Some(CardId(1)));
+        assert_eq!(
+            step(&layout, &folded, Some(CardId(99)), Move::Down),
+            Some(CardId(1))
+        );
     }
 
     #[test]
@@ -468,9 +484,18 @@ mod tests {
         let layout = layout(&board(), None, "");
         let folded = [false, true, false];
         // Build is passed over, in both directions.
-        assert_eq!(step(&layout, &folded, Some(CardId(1)), Move::Down), Some(CardId(5)));
-        assert_eq!(step(&layout, &folded, Some(CardId(5)), Move::Up), Some(CardId(1)));
-        assert_eq!(step(&layout, &[true, false, false], None, Move::Down), Some(CardId(2)));
+        assert_eq!(
+            step(&layout, &folded, Some(CardId(1)), Move::Down),
+            Some(CardId(5))
+        );
+        assert_eq!(
+            step(&layout, &folded, Some(CardId(5)), Move::Up),
+            Some(CardId(1))
+        );
+        assert_eq!(
+            step(&layout, &[true, false, false], None, Move::Down),
+            Some(CardId(2))
+        );
     }
 
     #[test]
@@ -495,9 +520,15 @@ mod tests {
         let projects = [info("vyne"), info("my notes")];
         assert_eq!(link(&projects[0], CardId(12)), "vyne://board/vyne/12");
         assert_eq!(link(&projects[1], CardId(3)), "vyne://board/my-notes/3");
-        assert_eq!(find_project(&projects, "my-notes").unwrap().name, "my notes");
+        assert_eq!(
+            find_project(&projects, "my-notes").unwrap().name,
+            "my notes"
+        );
         assert_eq!(find_project(&projects, "/dev/vyne").unwrap().name, "vyne");
-        assert_eq!(find_project(&projects, "my notes").unwrap().name, "my notes");
+        assert_eq!(
+            find_project(&projects, "my notes").unwrap().name,
+            "my notes"
+        );
         assert!(find_project(&projects, "nope").is_none());
     }
 
@@ -505,10 +536,16 @@ mod tests {
     fn a_chip_names_the_agent_the_model_the_origin_and_overlaps() {
         let mut held = card(1, Stage::Build, Status::Claimed);
         held.assignee = Some("claude-code".into());
-        held.claim = Some(Claim { session: board_core::SessionId(9), until_ms: 0 });
+        held.claim = Some(Claim {
+            session: board_core::SessionId(9),
+            until_ms: 0,
+        });
         held.files = vec!["src/a.rs".into()];
         let mut other = card(2, Stage::Build, Status::Claimed);
-        other.claim = Some(Claim { session: board_core::SessionId(9), until_ms: 0 });
+        other.claim = Some(Claim {
+            session: board_core::SessionId(9),
+            until_ms: 0,
+        });
         other.files = vec!["src".into()];
         let snapshot = Snapshot {
             sessions: vec![Session {
@@ -546,6 +583,15 @@ mod tests {
         assert!(snapshot.paused);
         assert!(snapshot.flag("keep_background"));
         assert_eq!(snapshot.projects.len(), 1);
-        assert!(Snapshot::parse(&Value::Null, &Value::Null, &Value::Null, &Value::Null, &Value::Null).is_err());
+        assert!(
+            Snapshot::parse(
+                &Value::Null,
+                &Value::Null,
+                &Value::Null,
+                &Value::Null,
+                &Value::Null
+            )
+            .is_err()
+        );
     }
 }

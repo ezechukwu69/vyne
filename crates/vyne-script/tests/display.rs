@@ -1194,7 +1194,10 @@ fn the_only_window_pops_out_leaving_what_it_showed_before() {
     let popup = state.popup().unwrap();
     assert_eq!(state.window().id, popup);
     assert_eq!(names(&s), ["*scratch*"]);
-    assert_eq!(s.editor.buffer(state.window().buffer).unwrap().name(), "*help*");
+    assert_eq!(
+        s.editor.buffer(state.window().buffer).unwrap().name(),
+        "*help*"
+    );
     // Docked, it is beside the window it left.
     s.run("C-x w d");
     assert_eq!(names(&s), ["*help*", "*scratch*"]);

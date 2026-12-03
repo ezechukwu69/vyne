@@ -646,7 +646,7 @@ mod tests {
     fn one_key_is_undone_at_a_time_and_not_under_another_authors_edit() {
         let agent = Author::Agent("a".to_owned());
         let (mut history, mut text) = (History::new(0, 100), Text::new());
-        let mut insert = |history: &mut History, text: &mut Text, at, what, author, key| {
+        let insert = |history: &mut History, text: &mut Text, at, what, author, key| {
             let changes = ChangeSet::insert(at, what);
             let record = Record {
                 author,

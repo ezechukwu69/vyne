@@ -84,7 +84,10 @@ fn run_while(
     patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
-    let said: Vec<String> = command.get_args().map(|argument| argument.to_string_lossy().into_owned()).collect();
+    let said: Vec<String> = command
+        .get_args()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

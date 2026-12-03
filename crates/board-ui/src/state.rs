@@ -8,10 +8,8 @@ use serde_json::{Value, json};
 
 use crate::AcpAgent;
 use crate::engine::{AgentRow, Polled, Work};
+use crate::model::{self, Detail, Layout, Move, Snapshot, find_project, focused_column, step};
 use crate::views::{Coverage, RuleView};
-use crate::model::{
-    self, Detail, Layout, Move, Snapshot, find_project, focused_column, step,
-};
 
 mod rules;
 mod work;
@@ -53,7 +51,9 @@ impl Key {
         if self.ctrl || self.alt {
             None
         } else {
-            self.text.as_deref().filter(|t| !t.chars().any(char::is_control))
+            self.text
+                .as_deref()
+                .filter(|t| !t.chars().any(char::is_control))
         }
     }
 
@@ -229,6 +229,8 @@ pub enum Job {
 }
 
 /// What a job, or a poll, found.
+// One is sent now and then over a channel, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Reply {
     Polled(Result<Polled, String>),
@@ -422,14 +424,22 @@ impl State {
     pub fn live_sessions(&self) -> Vec<&Session> {
         [Origin::VyneAcp, Origin::VyneTerminal, Origin::External]
             .into_iter()
-            .flat_map(|origin| self.snapshot.sessions.iter().filter(move |s| s.origin == origin))
+            .flat_map(|origin| {
+                self.snapshot
+                    .sessions
+                    .iter()
+                    .filter(move |s| s.origin == origin)
+            })
             .collect()
     }
 
     /// The session a card is held by, if any.
     pub fn holder_of(&self, card: CardId) -> Option<&Session> {
         let claim = self.snapshot.card(card)?.claim.as_ref()?;
-        self.snapshot.sessions.iter().find(|s| s.id == claim.session)
+        self.snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == claim.session)
     }
 
     /// Asks to jump to the terminal of a session, or says why it cannot.
@@ -508,7 +518,11 @@ impl State {
             SettingRow::Orch("calls"),
             SettingRow::Orch("cost"),
         ]);
-        rows.extend(crate::views::SOURCES.iter().map(|s| SettingRow::ImportSource(s)));
+        rows.extend(
+            crate::views::SOURCES
+                .iter()
+                .map(|s| SettingRow::ImportSource(s)),
+        );
         rows.extend([
             SettingRow::ImportNumber("depth"),
             SettingRow::ImportNumber("threshold"),
@@ -581,7 +595,9 @@ impl State {
             Reply::Detail(_, Err(why)) => self.message = why,
             Reply::Knowledge(Ok(entries)) => {
                 self.knowledge.entries = entries;
-                self.list = self.list.min(self.knowledge.entries.len().saturating_sub(1));
+                self.list = self
+                    .list
+                    .min(self.knowledge.entries.len().saturating_sub(1));
             }
             Reply::Knowledge(Err(why)) => self.message = why,
             Reply::Key(set) => self.api_key = Some(set),
@@ -747,7 +763,9 @@ impl State {
             Target::ImportTitle => self.import_title_entered(text),
             Target::ImportSplit => self.import_split_entered(text),
             Target::Setting(field) => self.setting_entered(field, text),
-            Target::ApiKey if text.is_empty() => self.message = "no key typed: nothing changed".to_owned(),
+            Target::ApiKey if text.is_empty() => {
+                self.message = "no key typed: nothing changed".to_owned()
+            }
             Target::ApiKey => self.jobs.push(Job::SetKey(text.to_owned())),
             Target::Port => self.call(
                 "board.set_setting",
@@ -909,9 +927,21 @@ impl State {
             return self.goto(Section::ALL[number - 1]);
         }
         if !editing && key.is("P") {
-            let value = if self.snapshot.paused { "false" } else { "true" };
-            let done = if self.snapshot.paused { "sync resumed" } else { "sync paused" };
-            return self.call("board.set_setting", json!({ "key": "paused", "value": value }), done);
+            let value = if self.snapshot.paused {
+                "false"
+            } else {
+                "true"
+            };
+            let done = if self.snapshot.paused {
+                "sync resumed"
+            } else {
+                "sync paused"
+            };
+            return self.call(
+                "board.set_setting",
+                json!({ "key": "paused", "value": value }),
+                done,
+            );
         }
         match self.screen {
             Section::Workflow => self.workflow(key, armed),
@@ -1000,7 +1030,11 @@ impl State {
         };
         if key.is("r") {
             if status == Status::Failed {
-                self.call("board.retry", json!({ "card_id": card }), "back in the queue");
+                self.call(
+                    "board.retry",
+                    json!({ "card_id": card }),
+                    "back in the queue",
+                );
             } else {
                 self.message = "only a failed card can be retried".to_owned();
             }
@@ -1064,7 +1098,11 @@ impl State {
         if self.walk(key) {
             return;
         }
-        let chosen = self.list.checked_sub(1).and_then(|i| self.snapshot.projects.get(i)).cloned();
+        let chosen = self
+            .list
+            .checked_sub(1)
+            .and_then(|i| self.snapshot.projects.get(i))
+            .cloned();
         if key.name == "enter" {
             self.project = chosen.map(|p| p.id);
             self.focus = None;
@@ -1082,7 +1120,10 @@ impl State {
                     format!("{} removed from Vyne's projects", project.name),
                 );
             } else {
-                self.message = format!("press x again to forget {} (nothing on disk is touched)", project.name);
+                self.message = format!(
+                    "press x again to forget {} (nothing on disk is touched)",
+                    project.name
+                );
                 self.armed = Some(Armed::RemoveProject(project.id.0));
             }
         }
@@ -1108,7 +1149,10 @@ impl State {
                 .and_then(|i| self.live_sessions().get(i).map(|s| (*s).clone()));
             return match chosen {
                 Some(s) => self.jump_to(Some(s)),
-                None => self.message = "choose a live session below the tools to jump to its terminal".to_owned(),
+                None => {
+                    self.message =
+                        "choose a live session below the tools to jump to its terminal".to_owned()
+                }
             };
         }
         let Some(row) = self.agents.rows.get(self.list) else {
@@ -1116,9 +1160,15 @@ impl State {
         };
         let slug = row.slug;
         if key.is("c") {
-            self.jobs.push(Job::Diff { slug, install: true });
+            self.jobs.push(Job::Diff {
+                slug,
+                install: true,
+            });
         } else if key.is("d") {
-            self.jobs.push(Job::Diff { slug, install: false });
+            self.jobs.push(Job::Diff {
+                slug,
+                install: false,
+            });
         } else if key.is("g") {
             self.jobs.push(Job::Detect);
         }
@@ -1181,7 +1231,12 @@ impl State {
             SettingRow::OrchKey => self.mode = Mode::Typing(Target::ApiKey, Input::default()),
             SettingRow::Launchers => self.jobs.push(Job::Launchers),
             SettingRow::Port => {
-                let port = self.snapshot.settings.get("http_port").cloned().unwrap_or_default();
+                let port = self
+                    .snapshot
+                    .settings
+                    .get("http_port")
+                    .cloned()
+                    .unwrap_or_default();
                 self.mode = Mode::Typing(Target::Port, Input(port));
             }
             SettingRow::Rotate => {
@@ -1249,6 +1304,6 @@ pub fn format_remote(remote: &Remote) -> String {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod screens_tests;
+#[cfg(test)]
+mod tests;

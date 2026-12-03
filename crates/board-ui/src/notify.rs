@@ -62,7 +62,11 @@ pub fn watch(engine: PathBuf) {
         });
 }
 
-fn tell(engine: &std::path::Path, seen: &mut HashSet<CardId>, starting: bool) -> Result<(), String> {
+fn tell(
+    engine: &std::path::Path,
+    seen: &mut HashSet<CardId>,
+    starting: bool,
+) -> Result<(), String> {
     let mut client = board_ipc::Client::connect(engine).map_err(|e| e.to_string())?;
     let mut ask = |tool: &str, args| client.call(tool, args).map_err(|e| e.to_string());
     let cards: Vec<Card> = serde_json::from_value(ask("board.cards", json!({}))?["cards"].clone())
@@ -112,7 +116,14 @@ mod tests {
     use board_core::{ProjectId, Stage};
 
     fn card(id: i64, status: Status) -> Card {
-        let mut card = Card::new(CardId(id), ProjectId("/p".into()), Stage::Build, "wire it", "", 0);
+        let mut card = Card::new(
+            CardId(id),
+            ProjectId("/p".into()),
+            Stage::Build,
+            "wire it",
+            "",
+            0,
+        );
         card.status = status;
         card.assignee = Some("claude-code".into());
         card
@@ -122,17 +133,26 @@ mod tests {
     fn a_card_is_told_of_once_each_time_it_starts_needing_the_user() {
         let mut seen = HashSet::new();
         let old = [card(1, Status::NeedsYou)];
-        assert!(fresh(&mut seen, &old, true).is_empty(), "what was there at the start is not news");
+        assert!(
+            fresh(&mut seen, &old, true).is_empty(),
+            "what was there at the start is not news"
+        );
         assert!(fresh(&mut seen, &old, false).is_empty());
         let two = [card(1, Status::NeedsYou), card(2, Status::NeedsYou)];
-        let told: Vec<_> = fresh(&mut seen, &two, false).iter().map(|c| c.id.0).collect();
+        let told: Vec<_> = fresh(&mut seen, &two, false)
+            .iter()
+            .map(|c| c.id.0)
+            .collect();
         assert_eq!(told, [2]);
         assert!(fresh(&mut seen, &two, false).is_empty());
         // Answered, then asking again.
         let answered = [card(1, Status::Claimed), card(2, Status::NeedsYou)];
         assert!(fresh(&mut seen, &answered, false).is_empty());
         let again = [card(1, Status::NeedsYou), card(2, Status::NeedsYou)];
-        let told: Vec<_> = fresh(&mut seen, &again, false).iter().map(|c| c.id.0).collect();
+        let told: Vec<_> = fresh(&mut seen, &again, false)
+            .iter()
+            .map(|c| c.id.0)
+            .collect();
         assert_eq!(told, [1]);
     }
 

@@ -64,14 +64,22 @@ fn tree(s: &Server) -> Vec<String> {
             } else {
                 "  "
             };
-            format!("{}{marker}{}", "  ".repeat(one.depth as usize), one.row.text)
+            format!(
+                "{}{marker}{}",
+                "  ".repeat(one.depth as usize),
+                one.row.text
+            )
         })
         .collect()
 }
 
 /// The first line: the folder's name and what changes the tree.
 fn header(s: &Server) -> String {
-    let surface = s.editor.surfaces().by_name(NAME).expect("the explorer is open");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name(NAME)
+        .expect("the explorer is open");
     match &surface.state {
         vyne_core::ui::UiData::Map(pairs) => match pairs.iter().find(|(key, _)| key == "header") {
             Some((_, vyne_core::ui::UiData::Text(text))) => text.clone(),
@@ -105,7 +113,11 @@ fn cursor_at(s: &Server) -> Option<usize> {
 
 /// Moves the cursor to the row of a name, with the keys.
 fn go(s: &mut Server, name: &str) {
-    let surface = s.editor.surfaces().by_name(NAME).expect("the explorer is open");
+    let surface = s
+        .editor
+        .surfaces()
+        .by_name(NAME)
+        .expect("the explorer is open");
     let line = surface
         .shown("tree", "files")
         .iter()

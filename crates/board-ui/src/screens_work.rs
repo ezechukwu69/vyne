@@ -15,12 +15,16 @@ use crate::window::{Board, heading, hint};
 type Scroll = gpui::Stateful<Div>;
 
 fn tabs(p: Palette, names: &[(&str, bool, usize)]) -> Div {
-    div().flex().gap(px(16.)).pb(px(8.)).children(names.iter().map(|(name, current, n)| {
-        div()
-            .text_size(px(13.))
-            .text_color(rgb(if *current { p.accent } else { p.muted }))
-            .child(format!("{name} {n}"))
-    }))
+    div()
+        .flex()
+        .gap(px(16.))
+        .pb(px(8.))
+        .children(names.iter().map(|(name, current, n)| {
+            div()
+                .text_size(px(13.))
+                .text_color(rgb(if *current { p.accent } else { p.muted }))
+                .child(format!("{name} {n}"))
+        }))
 }
 
 fn on_off(on: bool) -> &'static str {
@@ -63,13 +67,23 @@ impl Board {
         if let Some(editor) = &state.rules.editor {
             return self.rule_form(p, editor);
         }
-        let count = |tab: RulesTab| state.rules.rows.iter().filter(|r| tab_has(tab, r.status)).count();
+        let count = |tab: RulesTab| {
+            state
+                .rules
+                .rows
+                .iter()
+                .filter(|r| tab_has(tab, r.status))
+                .count()
+        };
         let head = tabs(
             p,
             &RulesTab::ALL.map(|t| (t.label(), t == state.rules.tab, count(t))),
         );
         let mut out = page(p)
-            .child(heading(p, &format!("Routing rules · {}", state.project_name())))
+            .child(heading(
+                p,
+                &format!("Routing rules · {}", state.project_name()),
+            ))
             .child(head);
         match state.rules.pane {
             Pane::Coverage => return self.coverage(p, out),
@@ -153,7 +167,11 @@ impl Board {
         };
         let mut out = page(p).child(heading(
             p,
-            if editor.id.is_some() { "Edit the rule" } else { "New rule" },
+            if editor.id.is_some() {
+                "Edit the rule"
+            } else {
+                "New rule"
+            },
         ));
         for (i, name) in RULE_FIELDS.iter().enumerate() {
             let shown = match &typing {
@@ -163,9 +181,20 @@ impl Board {
             let flips = RuleEditor::flips(i);
             out = out.child(
                 row(p, editor.at == i)
-                    .child(div().w(px(260.)).flex_none().text_color(rgb(p.muted)).child(*name))
+                    .child(
+                        div()
+                            .w(px(260.))
+                            .flex_none()
+                            .text_color(rgb(p.muted))
+                            .child(*name),
+                    )
                     .child(div().flex_1().min_w(px(0.)).child(shown))
-                    .child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(if flips { "RET changes" } else { "RET types" })),
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.subtle))
+                            .child(if flips { "RET changes" } else { "RET types" }),
+                    ),
             );
         }
         out.child(
@@ -182,13 +211,23 @@ impl Board {
         let Some(found) = &self.state.rules.coverage else {
             return out.child(div().text_color(rgb(p.subtle)).child("counting"));
         };
-        let mut out = out.child(div().text_color(rgb(p.warning)).child("Coverage of the open cards"));
+        let mut out = out.child(
+            div()
+                .text_color(rgb(p.warning))
+                .child("Coverage of the open cards"),
+        );
         for (stage, cards, covered) in &found.stages {
-            out = out.child(div().child(format!("{stage}: {covered} of {cards} open cards have a rule")));
+            out = out.child(div().child(format!(
+                "{stage}: {covered} of {cards} open cards have a rule"
+            )));
         }
         out = out.child(div().pt(px(8.)).child(heading(p, "Each rule decides")));
         for (id, name, wins) in &found.rules {
-            out = out.child(div().text_size(px(12.)).child(format!("#{id} {name}: {wins} cards")));
+            out = out.child(
+                div()
+                    .text_size(px(12.))
+                    .child(format!("#{id} {name}: {wins} cards")),
+            );
         }
         out = out.child(div().pt(px(8.)).child(heading(p, "No rule covers")));
         for (id, stage, title) in &found.uncovered {
@@ -200,7 +239,12 @@ impl Board {
             );
         }
         if found.uncovered.is_empty() {
-            out = out.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("every open card is covered"));
+            out = out.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.subtle))
+                    .child("every open card is covered"),
+            );
         }
         out.child(div().pt(px(8.)).child(hint(p, "Esc", "back")))
     }
@@ -215,7 +259,11 @@ impl Board {
             };
             let mut out = page(p).child(heading(
                 p,
-                if editor.new { "New deliverable" } else { "Edit the deliverable" },
+                if editor.new {
+                    "New deliverable"
+                } else {
+                    "Edit the deliverable"
+                },
             ));
             for (i, name) in DELIVERABLE_FIELDS.iter().enumerate() {
                 let shown = match &typing {
@@ -224,7 +272,13 @@ impl Board {
                 };
                 out = out.child(
                     row(p, editor.at == i)
-                        .child(div().w(px(260.)).flex_none().text_color(rgb(p.muted)).child(*name))
+                        .child(
+                            div()
+                                .w(px(260.))
+                                .flex_none()
+                                .text_color(rgb(p.muted))
+                                .child(*name),
+                        )
                         .child(div().flex_1().min_w(px(0.)).child(shown)),
                 );
             }
@@ -237,17 +291,36 @@ impl Board {
                     .child(hint(p, "Esc", "leave without saving")),
             );
         }
-        let counts = [work.data.deliverables.len(), work.data.plans.len(), work.data.candidates.len()];
+        let counts = [
+            work.data.deliverables.len(),
+            work.data.plans.len(),
+            work.data.candidates.len(),
+        ];
         let head = tabs(
             p,
             &[
-                (WorkTab::ALL[0].label(), work.tab == WorkTab::Deliverables, counts[0]),
-                (WorkTab::ALL[1].label(), work.tab == WorkTab::Plans, counts[1]),
-                (WorkTab::ALL[2].label(), work.tab == WorkTab::Import, counts[2]),
+                (
+                    WorkTab::ALL[0].label(),
+                    work.tab == WorkTab::Deliverables,
+                    counts[0],
+                ),
+                (
+                    WorkTab::ALL[1].label(),
+                    work.tab == WorkTab::Plans,
+                    counts[1],
+                ),
+                (
+                    WorkTab::ALL[2].label(),
+                    work.tab == WorkTab::Import,
+                    counts[2],
+                ),
             ],
         );
         let out = page(p)
-            .child(heading(p, &format!("Deliverables · {}", state.project_name())))
+            .child(heading(
+                p,
+                &format!("Deliverables · {}", state.project_name()),
+            ))
             .child(head);
         match work.tab {
             WorkTab::Deliverables => self.deliverable_list(p, out),
@@ -276,20 +349,37 @@ impl Board {
                                     .child(if d.item.criteria.is_empty() {
                                         d.item.description.clone()
                                     } else {
-                                        format!("{} criteria · {}", d.item.criteria.len(), d.item.criteria.join("; "))
+                                        format!(
+                                            "{} criteria · {}",
+                                            d.item.criteria.len(),
+                                            d.item.criteria.join("; ")
+                                        )
                                     }),
                             ),
                     )
-                    .child(div().w(px(120.)).text_color(rgb(p.info)).child(d.item.agent.clone().unwrap_or_default()))
                     .child(
                         div()
-                            .text_color(rgb(if d.cards > 0 && d.cards == d.completed { p.success } else { p.subtle }))
+                            .w(px(120.))
+                            .text_color(rgb(p.info))
+                            .child(d.item.agent.clone().unwrap_or_default()),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(if d.cards > 0 && d.cards == d.completed {
+                                p.success
+                            } else {
+                                p.subtle
+                            }))
                             .child(format!("{}/{} cards done", d.completed, d.cards)),
                     ),
             );
         }
         if state.work.data.deliverables.is_empty() {
-            out = out.child(div().text_color(rgb(p.subtle)).child("No deliverables: n adds one, or the orchestrator plans one."));
+            out = out.child(
+                div()
+                    .text_color(rgb(p.subtle))
+                    .child("No deliverables: n adds one, or the orchestrator plans one."),
+            );
         }
         out
     }
@@ -307,9 +397,26 @@ impl Board {
                         .pt(px(8.))
                         .flex()
                         .gap(px(10.))
-                        .child(div().text_color(rgb(p.keyword)).child(plan.plan.title.clone()))
-                        .child(div().text_color(rgb(if plan.status == "proposed" { p.warning } else { p.subtle })).child(plan.status.clone()))
-                        .child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(plan.plan.criteria.join("; "))),
+                        .child(
+                            div()
+                                .text_color(rgb(p.keyword))
+                                .child(plan.plan.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(rgb(if plan.status == "proposed" {
+                                    p.warning
+                                } else {
+                                    p.subtle
+                                }))
+                                .child(plan.status.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.subtle))
+                                .child(plan.plan.criteria.join("; ")),
+                        ),
                 );
             }
             let item = &plan.plan.items[ii];
@@ -324,12 +431,9 @@ impl Board {
                             .flex()
                             .flex_col()
                             .child(div().child(item.title.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(p.muted))
-                                    .child(format!("{} {}", item.tags.join(" "), item.files.join(" "))),
-                            ),
+                            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(
+                                format!("{} {}", item.tags.join(" "), item.files.join(" ")),
+                            )),
                     ),
             );
         }
@@ -349,17 +453,22 @@ impl Board {
                 .text_size(px(12.))
                 .text_color(rgb(p.subtle))
                 .child(format!("scan: {}", work.data.scan))
-                .child(format!("bulk accept from {}%", state.snapshot.import.threshold)),
+                .child(format!(
+                    "bulk accept from {}%",
+                    state.snapshot.import.threshold
+                )),
         );
         let mut group = String::new();
         for (i, c) in work.data.candidates.iter().enumerate() {
             if c.group != group {
                 group.clone_from(&c.group);
-                out = out.child(div().pt(px(8.)).text_color(rgb(p.keyword)).child(if group.is_empty() {
-                    "(no group)".to_owned()
-                } else {
-                    group.clone()
-                }));
+                out = out.child(div().pt(px(8.)).text_color(rgb(p.keyword)).child(
+                    if group.is_empty() {
+                        "(no group)".to_owned()
+                    } else {
+                        group.clone()
+                    },
+                ));
             }
             let chosen = state.list == i;
             let marked = work.marked.contains(&c.fingerprint);
@@ -375,24 +484,36 @@ impl Board {
                             .flex_col()
                             .gap(px(2.))
                             .child(div().child(c.title.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(p.muted))
-                                    .child(format!("{} · {} · {}", c.class, c.becomes, c.tags.join(" "))),
-                            )
+                            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(
+                                format!("{} · {} · {}", c.class, c.becomes, c.tags.join(" ")),
+                            ))
                             .when(chosen, |d| {
                                 d.children(c.sources.iter().map(|s| {
-                                    div().text_size(px(12.)).text_color(rgb(p.subtle)).child(format!("from {s}"))
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(p.subtle))
+                                        .child(format!("from {s}"))
                                 }))
-                                .when(!c.detail.is_empty(), |d| {
-                                    d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(c.detail.clone()))
-                                })
+                                .when(
+                                    !c.detail.is_empty(),
+                                    |d| {
+                                        d.child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(rgb(p.muted))
+                                                .child(c.detail.clone()),
+                                        )
+                                    },
+                                )
                             }),
                     )
                     .child(
                         div()
-                            .text_color(rgb(if c.confidence >= state.snapshot.import.threshold { p.success } else { p.warning }))
+                            .text_color(rgb(if c.confidence >= state.snapshot.import.threshold {
+                                p.success
+                            } else {
+                                p.warning
+                            }))
                             .child(format!("{}%", c.confidence)),
                     ),
             );

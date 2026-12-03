@@ -45,7 +45,9 @@ fn read(value: &SteelVal, depth: usize) -> Result<UiData, String> {
             pairs.sort_by(|a, b| a.0.cmp(&b.0));
             Ok(UiData::Map(pairs))
         }
-        _ => Err(format!("{value} cannot be kept: use flags, whole numbers, text, lists and tables")),
+        _ => Err(format!(
+            "{value} cannot be kept: use flags, whole numbers, text, lists and tables"
+        )),
     }
 }
 
@@ -62,13 +64,20 @@ fn node(value: &SteelVal, depth: usize) -> Result<UiNode, String> {
             vyne_core::ui::MAX_DEPTH
         ));
     }
-    let bad = || "an element is made by text, column, row, framed, spacer, separator, canvas or image".to_owned();
+    let bad = || {
+        "an element is made by text, column, row, framed, spacer, separator, canvas or image"
+            .to_owned()
+    };
     let SteelVal::ListV(parts) = value else {
         return Err(bad());
     };
     let parts: Vec<&SteelVal> = parts.iter().collect();
-    let [SteelVal::StringV(mark), SteelVal::StringV(kind), SteelVal::ListV(attributes), SteelVal::ListV(children)] =
-        parts[..]
+    let [
+        SteelVal::StringV(mark),
+        SteelVal::StringV(kind),
+        SteelVal::ListV(attributes),
+        SteelVal::ListV(children),
+    ] = parts[..]
     else {
         return Err(bad());
     };

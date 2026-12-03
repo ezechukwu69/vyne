@@ -288,7 +288,11 @@ pub fn query_replace_matches(
     regexp: bool,
     every: bool,
 ) -> Result<Vec<(usize, usize, String)>, String> {
-    let source = if regexp { pattern.to_owned() } else { regex::escape(pattern) };
+    let source = if regexp {
+        pattern.to_owned()
+    } else {
+        regex::escape(pattern)
+    };
     let found = RegexBuilder::new(&source)
         .multi_line(true)
         .size_limit(PATTERN_BYTES)
@@ -312,7 +316,11 @@ pub fn query_replace_matches(
             }
             continue;
         }
-        let with = if regexp { emacs_expanded(replacement, &held) } else { replacement.to_owned() };
+        let with = if regexp {
+            emacs_expanded(replacement, &held)
+        } else {
+            replacement.to_owned()
+        };
         matches.push((whole.start(), whole.end(), with));
         if !every {
             break;

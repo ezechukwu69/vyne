@@ -71,7 +71,12 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     tracked: Vec::new(),
     before: None,
-    last: Totals { cpu_tenths: 0, rss_kib: 0, cores: 1, count: 0 },
+    last: Totals {
+        cpu_tenths: 0,
+        rss_kib: 0,
+        cores: 1,
+        count: 0,
+    },
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -81,8 +86,14 @@ fn state() -> MutexGuard<'static, State> {
 /// Says that this process is one Vyne started. One of the same number replaces it.
 pub fn track(tracked: Tracked) {
     let mut state = state();
-    state.tracked.retain(|entry| entry.tracked.pid != tracked.pid);
-    state.tracked.push(Entry { tracked, born: None, asked: None });
+    state
+        .tracked
+        .retain(|entry| entry.tracked.pid != tracked.pid);
+    state.tracked.push(Entry {
+        tracked,
+        born: None,
+        asked: None,
+    });
 }
 
 /// Says that the process of this number has ended.
@@ -93,7 +104,9 @@ pub fn forget(pid: u32) {
 /// Lists a Git that is running until the returned guard is dropped. A fetch or clone
 /// is a package being fetched; the rest are questions about a repository.
 pub(crate) fn list_git(pid: u32, arguments: &[String]) -> Listed {
-    let fetching = arguments.iter().any(|word| word == "fetch" || word == "clone");
+    let fetching = arguments
+        .iter()
+        .any(|word| word == "fetch" || word == "clone");
     let (kind, started_by) = match fetching {
         true => ("package fetch", "the package manager"),
         false => ("git", "the editor, reading a repository's state"),
@@ -116,7 +129,9 @@ pub(crate) fn list_git(pid: u32, arguments: &[String]) -> Listed {
 /// Lists a program a grammar's build runs: its `git` or C compiler.
 pub(crate) fn grammar_build(pid: u32, line: &str) {
     let name = line.split(' ').next().unwrap_or(line);
-    let name = std::path::Path::new(name).file_name().map_or(name.into(), |file| file.to_string_lossy());
+    let name = std::path::Path::new(name)
+        .file_name()
+        .map_or(name.into(), |file| file.to_string_lossy());
     track(Tracked {
         pid,
         name: name.into_owned(),
@@ -124,7 +139,9 @@ pub(crate) fn grammar_build(pid: u32, line: &str) {
         started_by: "the package manager, installing a grammar".to_owned(),
         why: line.to_owned(),
         group: false,
-        stop: Stop::Allowed("The grammar is not installed; its language is not highlighted until it is.".to_owned()),
+        stop: Stop::Allowed(
+            "The grammar is not installed; its language is not highlighted until it is.".to_owned(),
+        ),
     });
 }
 
@@ -259,13 +276,16 @@ fn sample_from(all: &[Reading], now: Instant) -> (Vec<Row>, Totals) {
         .take()
         .filter(|(when, _)| now.duration_since(*when) < STALE);
     // Of whole seconds of CPU time, so that each reading's use is since the last.
-    let wall = earlier.as_ref().map(|(when, _)| now.duration_since(*when).as_secs_f64());
+    let wall = earlier
+        .as_ref()
+        .map(|(when, _)| now.duration_since(*when).as_secs_f64());
     let cpu_of = |reading: &Reading| -> u32 {
         let percent = match (&earlier, wall) {
-            (Some((_, seen)), Some(wall)) if wall > 0.0 => seen.get(&reading.pid).map_or(
-                reading.cpu_percent,
-                |before| ((reading.cpu_seconds - before) / wall * 100.0).max(0.0),
-            ),
+            (Some((_, seen)), Some(wall)) if wall > 0.0 => seen
+                .get(&reading.pid)
+                .map_or(reading.cpu_percent, |before| {
+                    ((reading.cpu_seconds - before) / wall * 100.0).max(0.0)
+                }),
             _ => reading.cpu_percent,
         };
         (percent * 10.0).round() as u32
@@ -285,10 +305,17 @@ fn sample_from(all: &[Reading], now: Instant) -> (Vec<Row>, Totals) {
     });
     let mut rows = Vec::new();
     let mut seen = HashMap::new();
-    let mut totals = Totals { cpu_tenths: 0, rss_kib: 0, cores: cores(), count: 0 };
+    let mut totals = Totals {
+        cpu_tenths: 0,
+        rss_kib: 0,
+        cores: cores(),
+        count: 0,
+    };
     for entry in &state.tracked {
         let tracked = &entry.tracked;
-        let Some(reading) = by_pid.get(&tracked.pid) else { continue };
+        let Some(reading) = by_pid.get(&tracked.pid) else {
+            continue;
+        };
         let (stoppable, note) = match &tracked.stop {
             Stop::Allowed(affects) => (true, affects.clone()),
             Stop::Never(why) => (false, why.clone()),
@@ -330,7 +357,10 @@ fn sample_from(all: &[Reading], now: Instant) -> (Vec<Row>, Totals) {
             if depth > DEPTH || child.pid == tracked.pid {
                 continue;
             }
-            let own = state.tracked.iter().any(|other| other.tracked.pid == child.pid);
+            let own = state
+                .tracked
+                .iter()
+                .any(|other| other.tracked.pid == child.pid);
             if own {
                 continue;
             }
@@ -402,7 +432,11 @@ pub fn stop(pid: u32, force: bool) -> Result<Stopped, String> {
         .collect::<Vec<_>>()
         .join(" ");
     let mut state = state();
-    let Some(position) = state.tracked.iter().position(|entry| entry.tracked.pid == pid) else {
+    let Some(position) = state
+        .tracked
+        .iter()
+        .position(|entry| entry.tracked.pid == pid)
+    else {
         return Err("Vyne did not start that process, or it has ended".to_owned());
     };
     let entry = &mut state.tracked[position];
@@ -416,7 +450,9 @@ pub fn stop(pid: u32, force: bool) -> Result<Stopped, String> {
     match &entry.born {
         Some(born) if *born != started => {
             state.tracked.remove(position);
-            return Err("its number now belongs to another process, which is left alone".to_owned());
+            return Err(
+                "its number now belongs to another process, which is left alone".to_owned(),
+            );
         }
         Some(_) => {}
         None => entry.born = Some(started),
@@ -459,8 +495,12 @@ fn say(row: &Row) -> Vec<String> {
         0 => String::new(),
         depth => format!("{}└ ", "  ".repeat(depth - 1)),
     };
-    let cpu = row.cpu_tenths.map_or("n/a".to_owned(), |tenths| format!("{:.1}", f64::from(tenths) / 10.0));
-    let mem = row.rss_kib.map_or("n/a".to_owned(), |kib| format!("{:.1}", kib as f64 / 1024.0));
+    let cpu = row.cpu_tenths.map_or("n/a".to_owned(), |tenths| {
+        format!("{:.1}", f64::from(tenths) / 10.0)
+    });
+    let mem = row.rss_kib.map_or("n/a".to_owned(), |kib| {
+        format!("{:.1}", kib as f64 / 1024.0)
+    });
     vec![
         row.pid.to_string(),
         format!("{indent}{}", row.name),
@@ -527,13 +567,20 @@ mod tests {
         assert_eq!(read[1].rss_kib, 20480);
         assert_eq!(read[1].name, "helper");
         assert_eq!(read[1].started, "Mon Dec 1 10:00:01 2026");
-        assert_eq!(read[1].cpu_seconds, 86_400.0 + 2.0 * 3600.0 + 3.0 * 60.0 + 4.5);
+        assert_eq!(
+            read[1].cpu_seconds,
+            86_400.0 + 2.0 * 3600.0 + 3.0 * 60.0 + 4.5
+        );
         assert_eq!(parse("garbage\n\n 5 x\n"), Vec::new());
     }
 
     #[test]
     fn a_process_started_here_is_listed_and_stopped_only_when_asked_first() {
-        let mut child = Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
         let pid = child.id();
         track(Tracked {
             pid,
@@ -545,7 +592,10 @@ mod tests {
             stop: Stop::Allowed("nothing".into()),
         });
         let (rows, totals) = sample().unwrap();
-        let row = rows.iter().find(|row| row.pid == pid).expect("it is listed");
+        let row = rows
+            .iter()
+            .find(|row| row.pid == pid)
+            .expect("it is listed");
         assert!(row.stoppable && row.rss_kib.is_some());
         assert!(totals.count >= 1 && totals.rss_kib > 0);
         // Not before it was asked, and not what was never started here.
@@ -555,7 +605,10 @@ mod tests {
         assert_eq!(stop(pid, false), Ok(Stopped::Asked));
         child.wait().unwrap();
         let (rows, _) = sample().unwrap();
-        assert!(rows.iter().all(|row| row.pid != pid), "an ended process is dropped");
+        assert!(
+            rows.iter().all(|row| row.pid != pid),
+            "an ended process is dropped"
+        );
     }
 
     #[test]
@@ -569,7 +622,10 @@ mod tests {
             group: false,
             stop: Stop::Never("it is the editor itself".into()),
         });
-        assert_eq!(stop(std::process::id(), false), Err("it is the editor itself".into()));
+        assert_eq!(
+            stop(std::process::id(), false),
+            Err("it is the editor itself".into())
+        );
         forget(std::process::id());
     }
 
@@ -579,8 +635,14 @@ mod tests {
         let pid = child.id();
         grammar_build(pid, "/usr/bin/cc -O2 -fPIC -shared parser.c");
         let (rows, _) = sample().unwrap();
-        let row = rows.iter().find(|row| row.pid == pid).expect("it is listed");
-        assert_eq!((row.name.as_str(), row.kind.as_str()), ("cc", "grammar build"));
+        let row = rows
+            .iter()
+            .find(|row| row.pid == pid)
+            .expect("it is listed");
+        assert_eq!(
+            (row.name.as_str(), row.kind.as_str()),
+            ("cc", "grammar build")
+        );
         assert!(row.why.ends_with("parser.c") && row.stoppable);
         forget(pid);
         let _ = child.kill();

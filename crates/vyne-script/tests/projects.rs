@@ -175,11 +175,7 @@ fn the_project_api_gives_roots_open_projects_data_and_state() {
         r#"(message! cx (string-join (open-projects cx) " "))"#,
     );
     assert_eq!(told(&mut s, "C-c o"), format!("{ra} {rb}"));
-    s.command(
-        "where",
-        "C-c w",
-        r#"(message! cx (project-directory cx))"#,
-    );
+    s.command("where", "C-c w", r#"(message! cx (project-directory cx))"#);
     // Outside any project, the buffer's own directory.
     assert!(told(&mut s, "C-c w").starts_with(&outside.0.display().to_string()));
 
@@ -194,7 +190,8 @@ fn the_project_api_gives_roots_open_projects_data_and_state() {
     };
     s.eval(&format!(r#"(project-data-set! "{ra}/" "debug" "run it")"#))
         .unwrap();
-    s.eval(&format!(r#"(project-data-set! "{rb}" "debug" "b")"#)).unwrap();
+    s.eval(&format!(r#"(project-data-set! "{rb}" "debug" "b")"#))
+        .unwrap();
     assert_eq!(got(&mut s, &ra, "debug"), "run it");
     assert_eq!(got(&mut s, &ra, "none"), "#false");
     let keys = format!(r#"(project-data-keys "{ra}")"#);
@@ -212,7 +209,8 @@ fn the_project_api_gives_roots_open_projects_data_and_state() {
     assert_eq!(got(&mut again, &rb, "debug"), "b");
 
     // State lasts while the server does, and forgetting the project clears both.
-    s.eval(&format!(r#"(project-state-set! "{rb}" 'adapter 7)"#)).unwrap();
+    s.eval(&format!(r#"(project-state-set! "{rb}" 'adapter 7)"#))
+        .unwrap();
     let held = format!(r#"(project-state "{rb}/" 'adapter)"#);
     assert_eq!(ask(&mut s, &held), "7");
     s.eval(&format!(r#"(forget-project! "{rb}")"#)).unwrap();
@@ -320,7 +318,11 @@ fn project_search_from_a_buffer_of_no_file_uses_the_project_opened_last() {
     let mut s = server(&state);
     s.eval(include_str!("../packages/search/search.scm"))
         .unwrap();
-    s.command("root", "C-c r", "(message! cx (to-string (search-root cx)))");
+    s.command(
+        "root",
+        "C-c r",
+        "(message! cx (to-string (search-root cx)))",
+    );
     s.heard();
     // Nothing is known: no root, and the search says so and opens no prompt.
     s.run("C-c r");
@@ -354,7 +356,9 @@ fn a_directory_added_by_hand_is_a_project_until_forgotten() {
     let mut again = server(&state);
     again.command("root", "C-c r", &root_of);
     assert_eq!(told(&mut again, "C-c r"), root);
-    again.eval(&format!(r#"(forget-project! "{root}")"#)).unwrap();
+    again
+        .eval(&format!(r#"(forget-project! "{root}")"#))
+        .unwrap();
     assert_eq!(told(&mut again, "C-c r"), "#false");
     assert_eq!(told(&mut again, "C-c k"), "()");
     assert!(again.eval(r#"(add-project! "relative/dir")"#).is_err());

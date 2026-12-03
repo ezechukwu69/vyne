@@ -50,14 +50,24 @@ pub enum Paint {
     Image { path: String, label: String },
     /// A web page: its address and what to read out for it. Only a client that declared
     /// `browser` is sent one; the window shows the page there.
-    Browser { element: u64, url: String, label: String },
+    Browser {
+        element: u64,
+        url: String,
+        label: String,
+    },
     /// The rows of a list or tree: those of the [`ModelPage`] of this element, which a
     /// renderer finds in the surface and cuts with [`visible`].
     /// A button, toggle, field or choice, written out; the one with the keyboard is
     /// drawn as chosen, which a renderer knows from the surface's `focus`.
     /// The window draws it from its kind, label and value (a toggle's is `x` when it is
     /// on, a field's the text shown); a terminal writes `text`.
-    Control { element: u64, text: String, kind: String, label: String, value: String },
+    Control {
+        element: u64,
+        text: String,
+        kind: String,
+        label: String,
+        value: String,
+    },
     Rows {
         element: u64,
         label: String,
@@ -75,7 +85,10 @@ pub fn widths(columns: &[String], rows: &[ModelRow], width: usize) -> Vec<usize>
         .enumerate()
         .map(|(n, name)| {
             let cells = rows.iter().filter_map(|row| row.cells.get(n));
-            let widest = cells.map(|cell| cell.text.chars().count()).max().unwrap_or(0);
+            let widest = cells
+                .map(|cell| cell.text.chars().count())
+                .max()
+                .unwrap_or(0);
             // Room for the mark of a sort beside the name.
             widest.max(name.chars().count() + 2).max(1)
         })
@@ -97,7 +110,13 @@ pub fn line(cells: &[&str], widths: &[usize]) -> String {
         .iter()
         .enumerate()
         .map(|(n, &width)| {
-            let text: String = cells.get(n).copied().unwrap_or("").chars().take(width).collect();
+            let text: String = cells
+                .get(n)
+                .copied()
+                .unwrap_or("")
+                .chars()
+                .take(width)
+                .collect();
             format!("{text:<width$}")
         })
         .collect();
@@ -128,7 +147,11 @@ fn control_text(node: &Node) -> String {
         "button" => format!("[ {label} ]"),
         "link" => format!("{label} →"),
         "toggle" => {
-            let mark = if node.attributes.get("checked") == Some(&Value::Bool(true)) { 'x' } else { ' ' };
+            let mark = if node.attributes.get("checked") == Some(&Value::Bool(true)) {
+                'x'
+            } else {
+                ' '
+            };
             format!("[{mark}] {label}")
         }
         "field" => {
@@ -161,10 +184,20 @@ fn bar(label: &str, done: Option<i64>, width: u32) -> String {
     };
     let done = done.clamp(0, 100);
     let tail = format!(" {done}%");
-    let prefix = if label.is_empty() { String::new() } else { format!("{label} ") };
-    let room = (width as usize).saturating_sub(prefix.chars().count() + tail.len()).max(2);
+    let prefix = if label.is_empty() {
+        String::new()
+    } else {
+        format!("{label} ")
+    };
+    let room = (width as usize)
+        .saturating_sub(prefix.chars().count() + tail.len())
+        .max(2);
     let full = room * done as usize / 100;
-    format!("{prefix}{}{}{tail}", "█".repeat(full), "░".repeat(room - full))
+    format!(
+        "{prefix}{}{}{tail}",
+        "█".repeat(full),
+        "░".repeat(room - full)
+    )
 }
 
 /// The rows of a page a box `height` rows high shows, with where the cursor is among
@@ -179,7 +212,10 @@ pub fn visible(page: &ModelPage, height: usize) -> (&[ModelRow], Option<usize>) 
     let start = cursor.map_or(0, |at| (at + 1).saturating_sub(height));
     let end = (start + height).min(page.rows.len());
     let start = start.min(end);
-    (&page.rows[start..end], cursor.and_then(|at| at.checked_sub(start)))
+    (
+        &page.rows[start..end],
+        cursor.and_then(|at| at.checked_sub(start)),
+    )
 }
 
 /// A box in cells, from the top left of the surface.
@@ -294,7 +330,11 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             if in_row { (size, 0) } else { (0, size) }
         }
         "separator" => {
-            if in_row { (1, 0) } else { (0, 1) }
+            if in_row {
+                (1, 0)
+            } else {
+                (0, 1)
+            }
         }
         "canvas" => (0, number(node, "rows", CANVAS_ROWS).max(1)),
         "image" => (0, number(node, "rows", crate::image::ROWS).max(1)),
@@ -304,7 +344,9 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
         // One more than a list: the line of column names.
         "table" => (0, number(node, "rows", LIST_ROWS).max(1) + 1),
         "progress" => (0, 1),
-        "button" | "link" | "toggle" | "field" | "choice" => (measure(&control_text(node)) as u32, 1),
+        "button" | "link" | "toggle" | "field" | "choice" => {
+            (measure(&control_text(node)) as u32, 1)
+        }
         "grid" => {
             let columns = number(node, "columns", 1).max(1) as usize;
             let gap = number(node, "gap", 0);
@@ -312,14 +354,21 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             let cell = across / columns as u32;
             let height: u32 = children
                 .chunks(columns)
-                .map(|row| row.iter().map(|child| natural(child, cell, true, measure).1).max().unwrap_or(0))
+                .map(|row| {
+                    row.iter()
+                        .map(|child| natural(child, cell, true, measure).1)
+                        .max()
+                        .unwrap_or(0)
+                })
                 .sum();
             let rows = children.chunks(columns).count() as u32;
             (0, height + gap * rows.saturating_sub(1))
         }
         "stack" => {
             let shown = number(node, "shown", 0) as usize;
-            nodes(node).nth(shown).map_or((0, 0), |child| natural(child, across, in_row, measure))
+            nodes(node)
+                .nth(shown)
+                .map_or((0, 0), |child| natural(child, across, in_row, measure))
         }
         "scroll" => (0, number(node, "rows", LIST_ROWS).max(1)),
         "split" => {
@@ -327,7 +376,9 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
                 let mut both = nodes(node);
                 (both.next(), both.next())
             };
-            let size = |child: Option<&Node>| child.map_or((0, 0), |child| natural(child, across, false, measure));
+            let size = |child: Option<&Node>| {
+                child.map_or((0, 0), |child| natural(child, across, false, measure))
+            };
             let (a, b) = (size(first), size(second));
             if text_of(node, "direction") == Some("column") {
                 (0, number(node, "divide", a.1) + 1 + b.1)
@@ -343,7 +394,11 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
             let across = if told > 0 { told.min(across) } else { across };
             let inside = stacked(node, across.saturating_sub(2 * edge), false, measure);
             let title = text_of(node, "title").map_or(0, |title| measure(title) as u32 + 2);
-            let wide = if told > 0 { across } else { inside.0 + 2 * edge };
+            let wide = if told > 0 {
+                across
+            } else {
+                inside.0 + 2 * edge
+            };
             (wide.max(title), inside.1 + 2 * edge)
         }
         // A kind this does not know is drawn as its name in brackets.
@@ -424,7 +479,9 @@ fn place(
             kind: node.kind.clone(),
             label: text_of(node, "label").unwrap_or_default().to_owned(),
             value: match node.kind.as_str() {
-                "toggle" if node.attributes.get("checked") == Some(&Value::Bool(true)) => "x".to_owned(),
+                "toggle" if node.attributes.get("checked") == Some(&Value::Bool(true)) => {
+                    "x".to_owned()
+                }
                 "field" => text_of(node, "value").unwrap_or_default().to_owned(),
                 _ => String::new(),
             },
@@ -436,12 +493,19 @@ fn place(
             let children: Vec<&Node> = nodes(node).collect();
             let mut at = y;
             for row in children.chunks(columns) {
-                let sizes: Vec<(u32, u32)> =
-                    row.iter().map(|child| natural(child, cell, true, measure)).collect();
+                let sizes: Vec<(u32, u32)> = row
+                    .iter()
+                    .map(|child| natural(child, cell, true, measure))
+                    .collect();
                 let tall = sizes.iter().map(|size| size.1).max().unwrap_or(0);
                 for (n, (child, &(w, _))) in row.iter().zip(&sizes).enumerate() {
                     let w = if fills(child) { cell } else { w.min(cell) };
-                    place(child, (x + n as u32 * (cell + gap), at, w, tall), measure, out);
+                    place(
+                        child,
+                        (x + n as u32 * (cell + gap), at, w, tall),
+                        measure,
+                        out,
+                    );
                 }
                 at += tall + gap;
             }
@@ -454,7 +518,9 @@ fn place(
         }
         "scroll" => {
             let top = number(node, "top", 0);
-            let Some(child) = nodes(node).next() else { return };
+            let Some(child) = nodes(node).next() else {
+                return;
+            };
             let (_, tall) = natural(child, width, false, measure);
             let mut inside = Vec::new();
             place(child, (0, 0, width, tall), measure, &mut inside);
@@ -473,18 +539,46 @@ fn place(
                 (both.next(), both.next())
             };
             let across_rows = text_of(node, "direction") != Some("column");
-            let divide = number(node, "divide", if across_rows { width / 2 } else { height / 2 });
-            let (Some(first), Some(second)) = (first, second) else { return };
+            let divide = number(
+                node,
+                "divide",
+                if across_rows { width / 2 } else { height / 2 },
+            );
+            let (Some(first), Some(second)) = (first, second) else {
+                return;
+            };
             if across_rows {
                 let left = divide.min(width.saturating_sub(2));
                 place(first, (x, y, left, height), measure, out);
-                out.push(Placed { x: x + left, y, width: 1, height, paint: Paint::Rule { across: false } });
-                place(second, (x + left + 1, y, width - left - 1, height), measure, out);
+                out.push(Placed {
+                    x: x + left,
+                    y,
+                    width: 1,
+                    height,
+                    paint: Paint::Rule { across: false },
+                });
+                place(
+                    second,
+                    (x + left + 1, y, width - left - 1, height),
+                    measure,
+                    out,
+                );
             } else {
                 let top = divide.min(height.saturating_sub(2));
                 place(first, (x, y, width, top), measure, out);
-                out.push(Placed { x, y: y + top, width, height: 1, paint: Paint::Rule { across: true } });
-                place(second, (x, y + top + 1, width, height - top - 1), measure, out);
+                out.push(Placed {
+                    x,
+                    y: y + top,
+                    width,
+                    height: 1,
+                    paint: Paint::Rule { across: true },
+                });
+                place(
+                    second,
+                    (x, y + top + 1, width, height - top - 1),
+                    measure,
+                    out,
+                );
             }
         }
         "progress" => {
@@ -506,7 +600,12 @@ fn place(
                 .map(|child| natural(child, width, true, measure))
                 .collect();
             // A canvas in a row takes the width that the others leave, shared.
-            let stretches = |child: &Node| matches!(child.kind.as_str(), "canvas" | "image" | "browser" | "list" | "tree" | "table");
+            let stretches = |child: &Node| {
+                matches!(
+                    child.kind.as_str(),
+                    "canvas" | "image" | "browser" | "list" | "tree" | "table"
+                )
+            };
             let fixed: u32 = children
                 .iter()
                 .zip(&sizes)
@@ -514,7 +613,9 @@ fn place(
                 .map(|(_, size)| size.0)
                 .sum();
             let gaps = gap * u32::try_from(children.len()).unwrap_or(0).saturating_sub(1);
-            let stretching = u32::try_from(children.iter().filter(|child| stretches(child)).count()).unwrap_or(1);
+            let stretching =
+                u32::try_from(children.iter().filter(|child| stretches(child)).count())
+                    .unwrap_or(1);
             let share = width.saturating_sub(fixed + gaps) / stretching.max(1);
             let mut at = x;
             for (child, &(w, h)) in children.iter().zip(&sizes) {
@@ -585,7 +686,11 @@ pub fn layout(root: &Node, columns: u32, rows: u32, measure: Measure) -> Vec<Pla
     // A root marked `follow` that is taller than the surface shows its end, as a chat or a
     // terminal does: what is above the top is left out whole.
     let follow = root.attributes.get("follow") == Some(&Value::Bool(true));
-    let over = if follow { height.saturating_sub(rows) } else { 0 };
+    let over = if follow {
+        height.saturating_sub(rows)
+    } else {
+        0
+    };
     let height = if follow { height } else { height.min(rows) };
     place(root, (0, 0, columns, height), measure, &mut out);
     out.retain_mut(|placed| {
@@ -611,7 +716,9 @@ mod tests {
 
     pub(super) fn count(text: &str) -> usize {
         // Two cells for what a terminal would draw wide.
-        text.chars().map(|c| if c as u32 > 0x2e80 { 2 } else { 1 }).sum()
+        text.chars()
+            .map(|c| if c as u32 > 0x2e80 { 2 } else { 1 })
+            .sum()
     }
 
     pub(super) fn node(kind: &str, attributes: &[(&str, Value)], children: Vec<Node>) -> Node {
@@ -631,9 +738,9 @@ mod tests {
     }
 
     pub(super) fn at(placed: &[Placed], words: &str) -> (u32, u32, u32, u32) {
-        let found = placed.iter().find(|p| {
-            matches!(&p.paint, Paint::Text(spans) if spans.iter().any(|s| s.text == words))
-        });
+        let found = placed.iter().find(
+            |p| matches!(&p.paint, Paint::Text(spans) if spans.iter().any(|s| s.text == words)),
+        );
         let found = found.unwrap_or_else(|| panic!("{words} is placed"));
         (found.x, found.y, found.width, found.height)
     }
@@ -662,12 +769,20 @@ mod tests {
 
     #[test]
     fn a_root_that_follows_shows_its_end() {
-        let lines = || (0..6).map(|n| text(&format!("line {n}"))).collect::<Vec<_>>();
+        let lines = || {
+            (0..6)
+                .map(|n| text(&format!("line {n}")))
+                .collect::<Vec<_>>()
+        };
         let placed = layout(&node("column", &[], lines()), 20, 4, count);
         assert_eq!(at(&placed, "line 0"), (0, 0, 6, 1));
         let follow = [("follow", Value::Bool(true))];
         let placed = layout(&node("column", &follow, lines()), 20, 4, count);
-        assert!(placed.iter().all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1")));
+        assert!(
+            placed
+                .iter()
+                .all(|p| !matches!(&p.paint, Paint::Text(s) if s[0].text == "line 1"))
+        );
         assert_eq!(at(&placed, "line 2"), (0, 0, 6, 1));
         assert_eq!(at(&placed, "line 5"), (0, 3, 6, 1));
         // Short enough, it starts at the top as any other.
@@ -678,7 +793,11 @@ mod tests {
     #[test]
     fn a_box_told_its_width_is_centred_in_a_column() {
         let card = node("box", &[("width", Value::Integer(10))], vec![text("hi")]);
-        let tree = node("column", &[("align", Value::Text("center".into()))], vec![card]);
+        let tree = node(
+            "column",
+            &[("align", Value::Text("center".into()))],
+            vec![card],
+        );
         // In 40 columns the box starts at 15; its border puts the text one further in.
         assert_eq!(at(&layout(&tree, 40, 10, count), "hi"), (16, 1, 2, 1));
     }
@@ -687,7 +806,11 @@ mod tests {
     fn an_empty_spacer_takes_no_gap() {
         let nothing = || node("spacer", &[("size", Value::Integer(0))], vec![]);
         let gap = [("gap", Value::Integer(1))];
-        let tree = node("column", &gap, vec![text("one"), nothing(), nothing(), text("two")]);
+        let tree = node(
+            "column",
+            &gap,
+            vec![text("one"), nothing(), nothing(), text("two")],
+        );
         let placed = layout(&tree, 40, 10, count);
         assert_eq!(at(&placed, "two"), (0, 2, 3, 1));
         let empty = node("column", &gap, vec![nothing()]);
@@ -724,15 +847,27 @@ mod tests {
     fn an_image_takes_the_width_and_its_rows() {
         let image = node(
             "image",
-            &[("path", Value::Text("/a.png".into())), ("label", Value::Text("logo".into()))],
+            &[
+                ("path", Value::Text("/a.png".into())),
+                ("label", Value::Text("logo".into())),
+            ],
             vec![],
         );
         let tall = node("image", &[("rows", Value::Integer(5))], vec![]);
         let tree = node("column", &[], vec![text("t"), image, tall]);
         let placed = layout(&tree, 20, 40, count);
         let first = &placed[1];
-        assert_eq!((first.y, first.width, first.height), (1, 20, crate::image::ROWS));
-        assert_eq!(first.paint, Paint::Image { path: "/a.png".into(), label: "logo".into() });
+        assert_eq!(
+            (first.y, first.width, first.height),
+            (1, 20, crate::image::ROWS)
+        );
+        assert_eq!(
+            first.paint,
+            Paint::Image {
+                path: "/a.png".into(),
+                label: "logo".into()
+            }
+        );
         assert_eq!((placed[2].y, placed[2].height), (1 + crate::image::ROWS, 5));
     }
 
@@ -740,12 +875,22 @@ mod tests {
     fn a_web_page_takes_the_room_it_is_given() {
         let page = node(
             "browser",
-            &[("url", Value::Text("https://a.test/".into())), ("label", Value::Text("docs".into()))],
+            &[
+                ("url", Value::Text("https://a.test/".into())),
+                ("label", Value::Text("docs".into())),
+            ],
             vec![],
         );
         let placed = layout(&page, 30, 10, count);
         assert_eq!((placed[0].width, placed[0].height), (30, 10));
-        assert_eq!(placed[0].paint, Paint::Browser { element: 0, url: "https://a.test/".into(), label: "docs".into() });
+        assert_eq!(
+            placed[0].paint,
+            Paint::Browser {
+                element: 0,
+                url: "https://a.test/".into(),
+                label: "docs".into()
+            }
+        );
     }
 
     #[test]
@@ -799,12 +944,23 @@ mod tests {
     fn a_list_takes_the_width_and_the_rows_it_asks_for_and_shows_the_cursor() {
         let list = node(
             "list",
-            &[("id", Value::Integer(7)), ("rows", Value::Integer(3)), ("label", Value::Text("Files".into()))],
+            &[
+                ("id", Value::Integer(7)),
+                ("rows", Value::Integer(3)),
+                ("label", Value::Text("Files".into())),
+            ],
             vec![],
         );
         let placed = layout(&node("column", &[], vec![list]), 20, 10, count);
         assert_eq!((placed[0].width, placed[0].height), (20, 3));
-        assert_eq!(placed[0].paint, Paint::Rows { element: 7, label: "Files".into(), columns: Vec::new() });
+        assert_eq!(
+            placed[0].paint,
+            Paint::Rows {
+                element: 7,
+                label: "Files".into(),
+                columns: Vec::new()
+            }
+        );
         let row = |key: &str| ModelRow {
             key: key.into(),
             depth: 0,
@@ -825,7 +981,10 @@ mod tests {
         // The cursor, at the end, is the last row of three shown.
         let (shown, cursor) = visible(&page, 3);
         assert_eq!((shown[0].key.as_str(), cursor), ("c", Some(2)));
-        let at_top = ModelPage { cursor: Some(1), ..page };
+        let at_top = ModelPage {
+            cursor: Some(1),
+            ..page
+        };
         let (shown, cursor) = visible(&at_top, 3);
         assert_eq!((shown[0].key.as_str(), cursor), ("a", Some(1)));
     }
@@ -848,7 +1007,10 @@ mod table_tests {
     #[test]
     fn controls_read_out_a_grid_goes_in_rows_and_a_split_has_a_rule() {
         let control = |kind: &str, extra: &[(&str, Value)]| {
-            let mut all = vec![("label", Value::Text("Name".into())), ("id", Value::Integer(4))];
+            let mut all = vec![
+                ("label", Value::Text("Name".into())),
+                ("id", Value::Integer(4)),
+            ];
             all.extend_from_slice(extra);
             node(kind, &all, vec![])
         };
@@ -857,9 +1019,23 @@ mod table_tests {
             &[],
             vec![
                 control("toggle", &[("checked", Value::Bool(true))]),
-                control("field", &[("value", Value::Text("ab".into())), ("width", Value::Integer(4))]),
-                node("grid", &[("columns", Value::Integer(2))], vec![text("1"), text("2"), text("3")]),
-                node("split", &[("divide", Value::Integer(3))], vec![text("l"), text("r")]),
+                control(
+                    "field",
+                    &[
+                        ("value", Value::Text("ab".into())),
+                        ("width", Value::Integer(4)),
+                    ],
+                ),
+                node(
+                    "grid",
+                    &[("columns", Value::Integer(2))],
+                    vec![text("1"), text("2"), text("3")],
+                ),
+                node(
+                    "split",
+                    &[("divide", Value::Integer(3))],
+                    vec![text("l"), text("r")],
+                ),
             ],
         );
         let placed = layout(&tree, 20, 10, count);
@@ -874,6 +1050,10 @@ mod table_tests {
         // The grid's second row starts under the first; the split has a rule at 3.
         assert_eq!(at(&placed, "3"), (0, 3, 1, 1));
         assert_eq!(at(&placed, "r"), (4, 4, 16, 1));
-        assert!(placed.iter().any(|p| p.paint == Paint::Rule { across: false } && p.x == 3));
+        assert!(
+            placed
+                .iter()
+                .any(|p| p.paint == Paint::Rule { across: false } && p.x == 3)
+        );
     }
 }

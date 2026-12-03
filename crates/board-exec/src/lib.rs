@@ -104,8 +104,13 @@ impl Executor {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let program = format!("{:?}", command.get_program());
-        let mut child = command.spawn().map_err(|source| Error::Spawn { program, source })?;
-        let mut stdin = child.stdin.take().ok_or_else(|| Error::Bad("no stdin".into()))?;
+        let mut child = command
+            .spawn()
+            .map_err(|source| Error::Spawn { program, source })?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::Bad("no stdin".into()))?;
         // Written from its own thread: a command that answers before it has read all
         // would otherwise block both sides.
         let input = input.to_vec();
@@ -152,9 +157,8 @@ impl Executor {
     /// The SHA-256 of a file of the target, if it is there.
     pub fn sha256(&self, path: &str) -> Result<Option<String>> {
         let file = quote(path);
-        let script = format!(
-            "[ -f {file} ] && {{ sha256sum {file} 2>/dev/null || shasum -a 256 {file}; }}"
-        );
+        let script =
+            format!("[ -f {file} ] && {{ sha256sum {file} 2>/dev/null || shasum -a 256 {file}; }}");
         match self.text(&script) {
             Ok(text) => Ok(text.split_whitespace().next().map(str::to_owned)),
             // Not there is a fine answer; `[` failed and nothing else did.
@@ -323,7 +327,9 @@ impl Tunnel {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         let program = format!("{program:?}");
-        let child = command.spawn().map_err(|source| Error::Spawn { program, source })?;
+        let child = command
+            .spawn()
+            .map_err(|source| Error::Spawn { program, source })?;
         let mut tunnel = Self { child };
         let deadline = Instant::now() + TUNNEL_PATIENCE;
         let test = format!("[ -S {} ]", quote(remote_socket));
@@ -333,7 +339,10 @@ impl Tunnel {
                 if let Some(mut err) = tunnel.child.stderr.take() {
                     let _ = err.read_to_string(&mut why);
                 }
-                return Err(Error::Tunnel(format!("ssh ended ({status}): {}", why.trim())));
+                return Err(Error::Tunnel(format!(
+                    "ssh ended ({status}): {}",
+                    why.trim()
+                )));
             }
             if executor.run(&test, b"").is_ok() {
                 return Ok(tunnel);
@@ -370,7 +379,11 @@ impl Session {
         let installed = install(&executor, builds)?;
         let socket = format!("{}/{REMOTE_SOCKET}", executor.home()?);
         let tunnel = Tunnel::open(&executor, &socket, engine_socket)?;
-        let command = format!("{} relay --remote --socket {}", quote(&installed.path), quote(&socket));
+        let command = format!(
+            "{} relay --remote --socket {}",
+            quote(&installed.path),
+            quote(&socket)
+        );
         Ok(Self {
             installed,
             command,
@@ -394,8 +407,29 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let script = dir.join("ssh");
-            std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-ssh"), &script).unwrap();
+            std::fs::copy(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-ssh"),
+                &script,
+            )
+            .unwrap();
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // On Linux a child another test forks while the copy is open for writing keeps
+            // it open until that child runs its program, and running the copy meanwhile
+            // fails with "Text file busy". Wait for that to pass.
+            for _ in 0..100 {
+                let tried = std::process::Command::new(&script)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                match tried {
+                    Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
+            let _ = std::fs::remove_file(dir.join("ssh.log"));
             Self(dir)
         }
 
@@ -433,7 +467,10 @@ mod tests {
     fn the_os_and_cpu_pick_the_build_and_others_are_said_not_to_have_one() {
         let triple = |text| Target::parse(text).triple();
         assert_eq!(triple("Linux x86_64").unwrap(), "x86_64-unknown-linux-gnu");
-        assert_eq!(triple("Linux aarch64").unwrap(), "aarch64-unknown-linux-gnu");
+        assert_eq!(
+            triple("Linux aarch64").unwrap(),
+            "aarch64-unknown-linux-gnu"
+        );
         assert_eq!(triple("Darwin arm64").unwrap(), "aarch64-apple-darwin");
         let said = triple("FreeBSD amd64").unwrap_err().to_string();
         assert!(said.contains("FreeBSD") && said.contains("amd64"), "{said}");
@@ -445,8 +482,14 @@ mod tests {
             dir: PathBuf::from("/nowhere"),
             own: None,
         };
-        let said = builds.find("x86_64-unknown-linux-gnu").unwrap_err().to_string();
-        assert!(said.contains("no Vyne build for x86_64-unknown-linux-gnu"), "{said}");
+        let said = builds
+            .find("x86_64-unknown-linux-gnu")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            said.contains("no Vyne build for x86_64-unknown-linux-gnu"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -459,7 +502,11 @@ mod tests {
             log.contains("-p 2222 -i /k -J jump.test -l me -- localhost echo hi"),
             "{log}"
         );
-        let Executor::Ssh { mut remote, program } = executor else {
+        let Executor::Ssh {
+            mut remote,
+            program,
+        } = executor
+        else {
             unreachable!()
         };
         remote.host = "-oProxyCommand=evil".into();
@@ -473,7 +520,11 @@ mod tests {
         let executor = fake.executor();
         let first = install(&executor, &fake.builds(b"one")).unwrap();
         assert!(first.uploaded);
-        assert!(first.path.ends_with(&format!(".vyne/bin/{}/vyne", first.triple)));
+        assert!(
+            first
+                .path
+                .ends_with(&format!(".vyne/bin/{}/vyne", first.triple))
+        );
         assert_eq!(executor.fetch(&first.path).unwrap(), b"one");
         let mode = std::fs::metadata(&first.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o111, 0o111);

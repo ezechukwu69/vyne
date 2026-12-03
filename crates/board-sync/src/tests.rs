@@ -829,7 +829,10 @@ fn an_overlap_is_a_warning_step_on_both_cards() {
     let rig = Rig::new();
     let (a, b) = (rig.session("claude"), rig.session("claude"));
     let (first, second) = (rig.card(Some("claude")), rig.card(Some("claude")));
-    rig.ok("claim", json!({ "session_id": a, "card_id": first, "files": ["src"] }));
+    rig.ok(
+        "claim",
+        json!({ "session_id": a, "card_id": first, "files": ["src"] }),
+    );
     rig.ok(
         "claim",
         json!({ "session_id": b, "card_id": second, "files": ["src/lib.rs"] }),

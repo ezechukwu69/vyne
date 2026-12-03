@@ -88,7 +88,11 @@ fn start(s: &mut Server, program: &std::path::Path, dir: &std::path::Path, file:
              (error "no hunks yet"))"#,
     );
     s.command("t-open", "C-c 1", "(%agent-open! cx sid)");
-    s.command("t-sync", "C-c 2", r#"(%agent-sync! cx (ui-state "*agent*"))"#);
+    s.command(
+        "t-sync",
+        "C-c 2",
+        r#"(%agent-sync! cx (ui-state "*agent*"))"#,
+    );
     s.run("C-c 1");
 }
 
@@ -180,7 +184,11 @@ fn an_agents_turn_is_undone_as_one_in_every_buffer_and_the_users_changes_stay() 
         held(s, &file).as_deref() == Some("A\nb\nc\nd\nE\n")
     });
     // The user types below what the agent wrote, then takes the turn back.
-    s.command("t-file", "C-c 3", &format!(r#"(open-file! cx "{}")"#, file.display()));
+    s.command(
+        "t-file",
+        "C-c 3",
+        &format!(r#"(open-file! cx "{}")"#, file.display()),
+    );
     s.run("C-c 3");
     s.run("M->");
     s.enter(A, "mine");
@@ -300,21 +308,28 @@ fn the_panel_folds_a_step_pauses_after_it_and_keeps_what_is_mentioned() {
         r#"(%agent-add-mention! cx (list "file" "w.txt" "w.txt"))"#,
     );
     s.run("C-c 3");
-    s.eval(r#"(unless (= 1 (length (hash-ref (ui-state "*agent*") 'mentions))) (error "no mention"))"#)
-        .unwrap();
+    s.eval(
+        r#"(unless (= 1 (length (hash-ref (ui-state "*agent*") 'mentions))) (error "no mention"))"#,
+    )
+    .unwrap();
     s.command(
         "t-unmention",
         "C-c 4",
         r#"(ui-set-state! cx "*agent*" (%agent-act cx (ui-state "*agent*") "unmention:0"))"#,
     );
     s.run("C-c 4");
-    s.eval(r#"(unless (null? (hash-ref (ui-state "*agent*") 'mentions)) (error "still mentioned"))"#)
-        .unwrap();
+    s.eval(
+        r#"(unless (null? (hash-ref (ui-state "*agent*") 'mentions)) (error "still mentioned"))"#,
+    )
+    .unwrap();
     // `f` folds every step, again unfolds; the pause asks for a plan first.
     s.run("f");
-    s.eval(r#"(%agent-toggle-pause (ui-state "*agent*"))"#).unwrap();
-    s.eval(r#"(unless (equal? (%agent-toggle (list "a") "a") (list)) (error "toggle"))"#).unwrap();
-    s.eval(r#"(unless (equal? (%agent-without (list 1 2 3) 1) (list 1 3)) (error "without"))"#).unwrap();
+    s.eval(r#"(%agent-toggle-pause (ui-state "*agent*"))"#)
+        .unwrap();
+    s.eval(r#"(unless (equal? (%agent-toggle (list "a") "a") (list)) (error "toggle"))"#)
+        .unwrap();
+    s.eval(r#"(unless (equal? (%agent-without (list 1 2 3) 1) (list 1 3)) (error "without"))"#)
+        .unwrap();
     s.eval("(acp-stop! sid)").unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -335,5 +350,8 @@ fn an_agent_launched_for_a_terminal_is_queued_with_the_board_variable() {
     )
     .unwrap();
     // A relative folder is refused.
-    assert!(s.eval(r#"(agent-terminal-launch! "x" "claude" (list) "rel")"#).is_err());
+    assert!(
+        s.eval(r#"(agent-terminal-launch! "x" "claude" (list) "rel")"#)
+            .is_err()
+    );
 }

@@ -69,8 +69,12 @@ fn colour(palette: &Palette<'_>, packed: u32, background: bool) -> Option<u32> {
             match FACES.get(usize::from(index)) {
                 Some(&(own, other)) => {
                     let get = |face: &str| match background {
-                        true => palette.own_background(face).or_else(|| palette.own_foreground(face)),
-                        false => palette.own_foreground(face).or_else(|| palette.own_background(face)),
+                        true => palette
+                            .own_background(face)
+                            .or_else(|| palette.own_foreground(face)),
+                        false => palette
+                            .own_foreground(face)
+                            .or_else(|| palette.own_background(face)),
                     };
                     get(own).or_else(|| get(other))
                 }
@@ -140,7 +144,10 @@ pub fn state(screen: &TermScreen) -> Option<String> {
 #[must_use]
 pub fn selected(screen: &TermScreen, row: u16) -> bool {
     screen.copy.is_some_and(|(cursor, mark)| {
-        let (a, b) = (cursor.min(mark.unwrap_or(cursor)), cursor.max(mark.unwrap_or(cursor)));
+        let (a, b) = (
+            cursor.min(mark.unwrap_or(cursor)),
+            cursor.max(mark.unwrap_or(cursor)),
+        );
         (a..=b).contains(&row)
     })
 }
@@ -155,17 +162,21 @@ pub fn pieces(screen: &TermScreen) -> Vec<Piece> {
         let (from, to) = (usize::from(run.col), usize::from(run.col) + chars.len());
         let mut cuts = vec![from, to];
         for link in screen.links.iter().filter(|link| link.row == run.row) {
-            let (a, b) = (usize::from(link.col), usize::from(link.col) + usize::from(link.len));
+            let (a, b) = (
+                usize::from(link.col),
+                usize::from(link.col) + usize::from(link.len),
+            );
             cuts.extend([a, b].into_iter().filter(|cut| (from..=to).contains(cut)));
         }
         cuts.sort_unstable();
         cuts.dedup();
         for pair in cuts.windows(2) {
             let (a, b) = (pair[0], pair[1]);
-            let link = screen
-                .links
-                .iter()
-                .any(|link| link.row == run.row && usize::from(link.col) <= a && b <= usize::from(link.col) + usize::from(link.len));
+            let link = screen.links.iter().any(|link| {
+                link.row == run.row
+                    && usize::from(link.col) <= a
+                    && b <= usize::from(link.col) + usize::from(link.len)
+            });
             out.push(Piece {
                 run: TermRun {
                     col: a as u16,
@@ -185,7 +196,14 @@ mod tests {
 
     #[test]
     fn a_run_is_cut_at_a_link_and_the_view_says_where_it_is() {
-        let run = TermRun { row: 0, col: 0, text: "see http://a.b now".to_owned(), fg: 0, bg: 0, attrs: 0 };
+        let run = TermRun {
+            row: 0,
+            col: 0,
+            text: "see http://a.b now".to_owned(),
+            fg: 0,
+            bg: 0,
+            attrs: 0,
+        };
         let screen = TermScreen {
             cols: 20,
             rows: 2,
@@ -199,12 +217,24 @@ mod tests {
             ended: None,
             offset: 3,
             copy: Some((1, None)),
-            links: vec![vyne_protocol::TermLink { row: 0, col: 4, len: 10, url: "http://a.b".to_owned() }],
+            links: vec![vyne_protocol::TermLink {
+                row: 0,
+                col: 4,
+                len: 10,
+                url: "http://a.b".to_owned(),
+            }],
         };
-        let parts: Vec<(String, bool)> = pieces(&screen).into_iter().map(|p| (p.run.text, p.link)).collect();
+        let parts: Vec<(String, bool)> = pieces(&screen)
+            .into_iter()
+            .map(|p| (p.run.text, p.link))
+            .collect();
         assert_eq!(
             parts,
-            [("see ".to_owned(), false), ("http://a.b".to_owned(), true), (" now".to_owned(), false)]
+            [
+                ("see ".to_owned(), false),
+                ("http://a.b".to_owned(), true),
+                (" now".to_owned(), false)
+            ]
         );
         assert_eq!(state(&screen).as_deref(), Some("⏸ copy ⇧ 3"));
         assert!(selected(&screen, 1) && !selected(&screen, 0));

@@ -53,11 +53,17 @@ impl Rig {
     }
 
     fn status(&self, card: i64) -> String {
-        self.detail(card)["card"]["status"].as_str().unwrap().to_owned()
+        self.detail(card)["card"]["status"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     fn rule(&self, project: &str, rule: Value) -> i64 {
-        self.ok("board.add_rule", json!({ "project": project, "rule": rule }))["rule_id"]
+        self.ok(
+            "board.add_rule",
+            json!({ "project": project, "rule": rule }),
+        )["rule_id"]
             .as_i64()
             .unwrap()
     }
@@ -84,7 +90,12 @@ fn an_active_rule_gives_a_card_its_agent_with_the_reason_before_the_orchestrator
     assert_eq!(detail["card"]["status"], "assigned");
     assert_eq!(detail["card"]["assignee"], "codex");
     assert_eq!(detail["assignment"]["source"], json!({ "rule": id }));
-    assert!(detail["assignment"]["reason"].as_str().unwrap().contains("build to codex"));
+    assert!(
+        detail["assignment"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("build to codex")
+    );
     // Another stage is no rule's: it stays queued for the orchestrator.
     let plan = rig.card("plan", "Think");
     assert_eq!(rig.status(plan), "queued");
@@ -202,7 +213,10 @@ fn max_concurrent_and_escalate_on_retry_pick_the_agent() {
     let card = rig.card("build", "t");
     assert_eq!(rig.detail(card)["card"]["assignee"], "codex");
     rig.ok("claim", json!({ "session_id": a, "card_id": card }));
-    rig.ok("fail_card", json!({ "session_id": a, "card_id": card, "reason": "no" }));
+    rig.ok(
+        "fail_card",
+        json!({ "session_id": a, "card_id": card, "reason": "no" }),
+    );
     rig.ok("board.retry", json!({ "card_id": card }));
     let after = rig.detail(card);
     assert_eq!(after["card"]["attempt"], 1);
@@ -223,22 +237,20 @@ fn a_new_rule_routes_the_cards_already_queued() {
 #[test]
 fn suggestions_are_accepted_or_rejected_only_by_the_user_and_order_can_change() {
     let rig = Rig::new();
-    let orchestrator = rig
-        .ok(
-            "sync_start",
-            json!({ "agent": "orchestrator", "cwd": "/p", "project": "/p", "origin": "vyne_acp" }),
-        )["session_id"]
+    let orchestrator = rig.ok(
+        "sync_start",
+        json!({ "agent": "orchestrator", "cwd": "/p", "project": "/p", "origin": "vyne_acp" }),
+    )["session_id"]
         .as_i64()
         .unwrap();
     rig.session("codex");
-    let suggested = rig
-        .ok(
-            "propose_rule",
-            json!({
-                "session_id": orchestrator, "name": "tests to codex", "stage": "test",
-                "allow": [{ "agent": "codex" }], "evidence": "five passes",
-            }),
-        )["rule_id"]
+    let suggested = rig.ok(
+        "propose_rule",
+        json!({
+            "session_id": orchestrator, "name": "tests to codex", "stage": "test",
+            "allow": [{ "agent": "codex" }], "evidence": "five passes",
+        }),
+    )["rule_id"]
         .as_i64()
         .unwrap();
     assert_eq!(rig.rules("suggested").len(), 1);
@@ -246,7 +258,11 @@ fn suggestions_are_accepted_or_rejected_only_by_the_user_and_order_can_change() 
     let card = rig.card("test", "t");
     assert_eq!(rig.status(card), "queued");
     // The orchestrator cannot decide it: the status command is not its tool.
-    assert!(rig.engine.call("board.set_rule_status", json!({ "rule_id": suggested })).is_err());
+    assert!(
+        rig.engine
+            .call("board.set_rule_status", json!({ "rule_id": suggested }))
+            .is_err()
+    );
     rig.ok(
         "board.set_rule_status",
         json!({ "rule_id": suggested, "status": "active" }),
@@ -258,14 +274,20 @@ fn suggestions_are_accepted_or_rejected_only_by_the_user_and_order_can_change() 
     let a = rig.rule("/p", build_to("codex"));
     let b = rig.rule("/p", build_to("aider"));
     let order = |rig: &Rig| -> Vec<i64> {
-        rig.rules("active").iter().map(|r| r["id"].as_i64().unwrap()).collect()
+        rig.rules("active")
+            .iter()
+            .map(|r| r["id"].as_i64().unwrap())
+            .collect()
     };
     assert_eq!(order(&rig), [suggested, a, b]);
     rig.ok("board.move_rule", json!({ "rule_id": b, "by": -1 }));
     assert_eq!(order(&rig), [suggested, b, a]);
     rig.ok("board.move_rule", json!({ "rule_id": suggested, "by": -1 }));
     assert_eq!(order(&rig), [suggested, b, a], "the first cannot go higher");
-    rig.ok("board.set_rule_status", json!({ "rule_id": b, "status": "rejected" }));
+    rig.ok(
+        "board.set_rule_status",
+        json!({ "rule_id": b, "status": "rejected" }),
+    );
     assert_eq!(rig.rules("rejected").len(), 1);
     rig.ok("board.delete_rule", json!({ "rule_id": b }));
     assert_eq!(rig.rules("rejected").len(), 0);
@@ -276,7 +298,10 @@ fn a_bad_rule_is_refused_and_rules_export_and_import_round_trip() {
     let rig = Rig::new();
     let why = rig
         .engine
-        .call("board.add_rule", json!({ "project": "/p", "rule": { "name": "x", "allow": [] } }))
+        .call(
+            "board.add_rule",
+            json!({ "project": "/p", "rule": { "name": "x", "allow": [] } }),
+        )
         .unwrap_err();
     assert!(why.contains("allows at least one agent"), "{why}");
     rig.rule("/p", build_to("codex"));
@@ -296,7 +321,11 @@ fn a_bad_rule_is_refused_and_rules_export_and_import_round_trip() {
         )
         .unwrap_err();
     assert!(why.contains("rule 2"), "{why}");
-    assert_eq!(rig.rules("active").len(), 2, "nothing of a bad batch is kept");
+    assert_eq!(
+        rig.rules("active").len(),
+        2,
+        "nothing of a bad batch is kept"
+    );
 }
 
 #[test]
@@ -319,7 +348,10 @@ fn the_preview_the_coverage_and_the_draft_say_what_the_rules_do() {
     let _build = rig.card("build", "b");
     let loose = rig.card("test", "t");
     let cover = rig.ok("board.rule_coverage", json!({ "project": "/p" }));
-    assert_eq!(cover["stages"]["build"], json!({ "cards": 1, "covered": 1 }));
+    assert_eq!(
+        cover["stages"]["build"],
+        json!({ "cards": 1, "covered": 1 })
+    );
     assert_eq!(cover["stages"]["test"], json!({ "cards": 1, "covered": 0 }));
     assert_eq!(cover["uncovered"][0]["id"], loose);
     assert_eq!(cover["rules"][0]["wins"], 1);
@@ -329,7 +361,11 @@ fn the_preview_the_coverage_and_the_draft_say_what_the_rules_do() {
     assert_eq!(draft["rule"]["stage"], "build");
     assert_eq!(draft["rule"]["kind"], "fix");
     assert_eq!(draft["rule"]["allow"][0]["agent"], "codex");
-    assert!(rig.engine.call("board.rule_draft", json!({ "card_id": loose })).is_err());
+    assert!(
+        rig.engine
+            .call("board.rule_draft", json!({ "card_id": loose }))
+            .is_err()
+    );
 }
 
 #[test]
@@ -346,13 +382,14 @@ fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
         json!({ "project": "/p", "deliverable": { "slug": "export", "title": "Export 2" } }),
     );
     assert_eq!(again["new"], false);
-    assert!(rig
-        .engine
-        .call(
-            "board.set_deliverable",
-            json!({ "project": "/p", "deliverable": { "slug": "Bad Slug", "title": "t" } })
-        )
-        .is_err());
+    assert!(
+        rig.engine
+            .call(
+                "board.set_deliverable",
+                json!({ "project": "/p", "deliverable": { "slug": "Bad Slug", "title": "t" } })
+            )
+            .is_err()
+    );
     rig.ok(
         "board.add_card",
         json!({ "project": "/p", "stage": "build", "title": "t", "deliverable": "export" }),
@@ -360,21 +397,24 @@ fn deliverables_are_kept_counted_and_removed_only_when_no_card_uses_them() {
     let listed = rig.ok("board.deliverables", json!({ "project": "/p" }));
     assert_eq!(listed["deliverables"][0]["title"], "Export 2");
     assert_eq!(listed["deliverables"][0]["cards"], 1);
-    assert!(rig
-        .engine
-        .call("board.remove_deliverable", json!({ "project": "/p", "slug": "export" }))
-        .is_err());
+    assert!(
+        rig.engine
+            .call(
+                "board.remove_deliverable",
+                json!({ "project": "/p", "slug": "export" })
+            )
+            .is_err()
+    );
     rig.time.store(5_000, Ordering::SeqCst);
 }
 
 #[test]
 fn an_approved_plans_cards_are_routed_by_their_tags_and_files() {
     let rig = Rig::new();
-    let orchestrator = rig
-        .ok(
-            "sync_start",
-            json!({ "agent": "orchestrator", "cwd": "/p", "project": "/p", "origin": "vyne_acp" }),
-        )["session_id"]
+    let orchestrator = rig.ok(
+        "sync_start",
+        json!({ "agent": "orchestrator", "cwd": "/p", "project": "/p", "origin": "vyne_acp" }),
+    )["session_id"]
         .as_i64()
         .unwrap();
     rig.session("codex");
@@ -418,8 +458,16 @@ fn a_vyne_terminal_session_keeps_its_tab_and_other_origins_do_not() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| (s["agent"].as_str().unwrap().to_owned(), s["tab"].as_str().map(str::to_owned)))
+        .map(|s| {
+            (
+                s["agent"].as_str().unwrap().to_owned(),
+                s["tab"].as_str().map(str::to_owned),
+            )
+        })
         .collect();
-    assert!(tabs.contains(&("a".into(), Some("*Claude*".into()))), "{tabs:?}");
+    assert!(
+        tabs.contains(&("a".into(), Some("*Claude*".into()))),
+        "{tabs:?}"
+    );
     assert!(tabs.contains(&("b".into(), None)), "{tabs:?}");
 }

@@ -225,7 +225,8 @@ fn list_client(pid: u32) {
         why: "shows a session's windows and takes its keys".to_owned(),
         group: false,
         stop: vyne_script::monitor::Stop::Never(
-            "A client is closed from its own window or terminal, where nothing unsaved is lost".to_owned(),
+            "A client is closed from its own window or terminal, where nothing unsaved is lost"
+                .to_owned(),
         ),
     });
 }

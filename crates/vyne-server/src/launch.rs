@@ -163,7 +163,9 @@ pub fn request_terminal(socket: &Path, tab: &str) -> Result<(), String> {
     let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
         .map_err(|error| error.to_string())?;
     client
-        .send(Request::JumpTerminal { tab: tab.to_owned() })
+        .send(Request::JumpTerminal {
+            tab: tab.to_owned(),
+        })
         .map_err(|error| error.to_string())?;
     loop {
         match client.receive(ASKING) {

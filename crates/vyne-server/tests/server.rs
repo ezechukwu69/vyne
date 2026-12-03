@@ -1982,15 +1982,28 @@ fn tabs_read_what_scheme_says_and_the_workspace_bar_can_be_hidden() {
 fn a_click_on_a_link_in_a_read_only_buffer_asks_where_to_open_it() {
     let server = server();
     let mut a = TestClient::new(&server);
-    a.send(Request::Text { text: "see https://example.com/a here".into() });
+    a.send(Request::Text {
+        text: "see https://example.com/a here".into(),
+    });
     a.run("C-x C-q");
     a.settle();
     let window = a.window().id;
     // Beside the link, nothing is asked.
-    a.send(Request::Click { window, line: 0, column: 1 });
+    a.send(Request::Click {
+        window,
+        line: 0,
+        column: 1,
+    });
     a.settle();
     assert!(a.view.as_ref().unwrap().prompt.is_none());
-    a.send(Request::Click { window, line: 0, column: 8 });
+    a.send(Request::Click {
+        window,
+        line: 0,
+        column: 8,
+    });
     let prompt = prompted(&mut a);
-    assert!(format!("{prompt:?}").contains("Open https://example.com/a in: "), "{prompt:?}");
+    assert!(
+        format!("{prompt:?}").contains("Open https://example.com/a in: "),
+        "{prompt:?}"
+    );
 }

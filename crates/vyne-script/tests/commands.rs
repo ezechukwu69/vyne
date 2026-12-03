@@ -624,3 +624,24 @@ fn defining_a_function_again_changes_what_calls_it() {
     s.run("M-b M-u");
     assert_eq!(s.text(), "X");
 }
+
+#[test]
+fn rex_sessions_are_read_from_its_listing() {
+    let mut s = Server::new();
+    s.command(
+        "rex-rows",
+        "C-c 9",
+        r#"(message! cx (to-string (%rex-parse "LABEL                 ID\nlog-request-user      7a2cc2\ndotploy-scaffold      4197ce\n")))"#,
+    );
+    s.run("C-c 9");
+    let heard = s.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    for wanted in [
+        "log-request-user (7a2cc2)",
+        "\"7a2cc2\"",
+        "dotploy-scaffold (4197ce)",
+    ] {
+        assert!(heard[0].contains(wanted), "{wanted} in {}", heard[0]);
+    }
+    assert!(!heard[0].contains("LABEL"), "{}", heard[0]);
+}

@@ -14,11 +14,11 @@ mod worktree;
 
 pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, VyneAcpAgent};
 pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
+pub use deliverable::{Deliverable, DeliverableError, slug_of};
 pub use model::{
     CardId, Knowledge, KnowledgeId, KnowledgeKind, KnowledgeStatus, Origin, ProjectInfo,
     ProjectRegistry, Question, QuestionId, Session, SessionId, Step, StepId, StepKind, StepStatus,
 };
-pub use deliverable::{Deliverable, DeliverableError, slug_of};
 pub use orchestrator::*;
 pub use remote::{Auth, Remote};
 pub use rules::{

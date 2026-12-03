@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 
 use crate::model::{Detail, Snapshot, parse_knowledge};
 use crate::views::{
-    CandidateView, Coverage, DeliverableView, PlanView, RuleView, parse_candidates,
-    parse_coverage, parse_deliverables, parse_plans, parse_preview, parse_rules,
+    CandidateView, Coverage, DeliverableView, PlanView, RuleView, parse_candidates, parse_coverage,
+    parse_deliverables, parse_plans, parse_preview, parse_rules,
 };
-use board_core::Rule;
 use board_core::Knowledge;
+use board_core::Rule;
 
 /// Where the engine listens.
 #[derive(Clone, Debug)]
@@ -52,7 +52,13 @@ pub struct Polled {
 
 /// Asks what changed since event `after`, and fetches the board again if something did,
 /// or every `refresh`th poll (the sessions' ages move without any event).
-pub fn poll(link: &Link, after: i64, first: bool, refresh: bool, card: Option<CardId>) -> Result<Polled, String> {
+pub fn poll(
+    link: &Link,
+    after: i64,
+    first: bool,
+    refresh: bool,
+    card: Option<CardId>,
+) -> Result<Polled, String> {
     let mut client = link.client()?;
     let call = |client: &mut Client, tool: &str, args: Value| {
         client.call(tool, args).map_err(|e| e.to_string())
@@ -128,12 +134,16 @@ pub fn export_knowledge(link: &Link, project: &str, format: &str) -> Result<Stri
 /// The DirectApi key's place is the OS keychain: these are the only ways the window touches it.
 pub fn set_key(key: &str) -> Result<(), String> {
     use board_orchestrator::KeyStore;
-    board_orchestrator::KeychainKeys.set(key).map_err(|e| e.to_string())
+    board_orchestrator::KeychainKeys
+        .set(key)
+        .map_err(|e| e.to_string())
 }
 
 pub fn clear_key() -> Result<(), String> {
     use board_orchestrator::KeyStore;
-    board_orchestrator::KeychainKeys.clear().map_err(|e| e.to_string())
+    board_orchestrator::KeychainKeys
+        .clear()
+        .map_err(|e| e.to_string())
 }
 
 pub fn key_set() -> bool {
@@ -146,7 +156,10 @@ pub fn rules(link: &Link, project: &str) -> Result<Vec<RuleView>, String> {
 }
 
 pub fn coverage(link: &Link, project: &str) -> Result<Coverage, String> {
-    Ok(parse_coverage(&link.call("board.rule_coverage", json!({ "project": project }))?))
+    Ok(parse_coverage(&link.call(
+        "board.rule_coverage",
+        json!({ "project": project }),
+    )?))
 }
 
 pub fn preview(link: &Link, args: Value) -> Result<Vec<String>, String> {
@@ -204,10 +217,18 @@ pub fn export_rules(link: &Link, project: &str, path: &Path) -> Result<String, S
 /// Reads rules from `path` (`{ "rules": [...] }` or a list) and adds them, active.
 pub fn import_rules(link: &Link, project: &str, path: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let said: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let rules = if said.is_array() { said } else { said["rules"].clone() };
+    let said: Value =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rules = if said.is_array() {
+        said
+    } else {
+        said["rules"].clone()
+    };
     let n = rules.as_array().map_or(0, Vec::len);
-    link.call("board.rules_import", json!({ "project": project, "rules": rules }))?;
+    link.call(
+        "board.rules_import",
+        json!({ "project": project, "rules": rules }),
+    )?;
     Ok(format!("{n} rules read from {}", path.display()))
 }
 
@@ -382,10 +403,20 @@ mod tests {
         apply(&all, "claude-code", true).unwrap();
         assert!(home.join(".claude.json").exists());
         let now = agent_rows(&all);
-        assert_eq!(now.iter().find(|r| r.slug == "claude-code").unwrap().installed, "connected");
+        assert_eq!(
+            now.iter()
+                .find(|r| r.slug == "claude-code")
+                .unwrap()
+                .installed,
+            "connected"
+        );
         apply(&all, "claude-code", false).unwrap();
         assert_eq!(
-            agent_rows(&all).iter().find(|r| r.slug == "claude-code").unwrap().installed,
+            agent_rows(&all)
+                .iter()
+                .find(|r| r.slug == "claude-code")
+                .unwrap()
+                .installed,
             "not connected"
         );
         assert!(diff(&all, "nope", true).is_err());

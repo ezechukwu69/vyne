@@ -62,7 +62,9 @@ impl Decorations {
         match all.iter().position(same) {
             Some(at) => all[at] = one,
             None if all.len() >= MAX_PER_BUFFER => {
-                return Err(format!("a buffer holds at most {MAX_PER_BUFFER} decorations"));
+                return Err(format!(
+                    "a buffer holds at most {MAX_PER_BUFFER} decorations"
+                ));
             }
             None => all.push(one),
         }
@@ -78,7 +80,9 @@ impl Decorations {
 
     /// Takes back everything of an owner.
     pub fn remove_owner(&mut self, owner: &str) {
-        self.by_buffer.values_mut().for_each(|all| all.retain(|one| one.owner != owner));
+        self.by_buffer
+            .values_mut()
+            .for_each(|all| all.retain(|one| one.owner != owner));
         self.actions.retain(|_, action| action.owner != owner);
     }
 
@@ -139,7 +143,8 @@ mod tests {
         assert_eq!(all.of(buffer).len(), 2);
         all.remove_owner("git");
         assert_eq!(all.of(buffer).len(), 1);
-        all.set_action("clock".into(), "user".into(), "Clock".into()).unwrap();
+        all.set_action("clock".into(), "user".into(), "Clock".into())
+            .unwrap();
         assert_eq!(all.action("clock"), Some("Clock"));
         all.remove_owner("user");
         assert_eq!(all.action("clock"), None);

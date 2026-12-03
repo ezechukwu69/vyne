@@ -150,7 +150,9 @@ impl Context<'_> {
         };
         for row in tx.read().deliverables(&card.project)? {
             if &row.slug == slug {
-                return Ok(Some(serde_json::from_str(&row.data).map_err(|e| damaged(&e))?));
+                return Ok(Some(
+                    serde_json::from_str(&row.data).map_err(|e| damaged(&e))?,
+                ));
             }
         }
         Ok(None)
@@ -379,14 +381,18 @@ impl Context<'_> {
             }
             Command::MoveRule { rule_id, by } => {
                 let row = self.rule_row(tx, rule_id)?;
-                let same: Vec<RuleRow> = tx
-                    .read()
-                    .rules(&row.project, Some(&row.status))?;
+                let same: Vec<RuleRow> = tx.read().rules(&row.project, Some(&row.status))?;
                 let at = same.iter().position(|r| r.id == rule_id).unwrap_or(0);
                 let to = (at as i64 + by.signum()).clamp(0, same.len() as i64 - 1) as usize;
                 if to != at {
                     tx.swap_rules(rule_id, same[to].id)?;
-                    tx.log(self.now, "rule.moved", None, None, &json!({ "rule": rule_id }))?;
+                    tx.log(
+                        self.now,
+                        "rule.moved",
+                        None,
+                        None,
+                        &json!({ "rule": rule_id }),
+                    )?;
                     self.rules_changed(tx, &row.project)?;
                 }
                 Ok(json!({ "place": to }))
@@ -394,7 +400,13 @@ impl Context<'_> {
             Command::DeleteRule { rule_id } => {
                 let row = self.rule_row(tx, rule_id)?;
                 tx.delete_rule(rule_id)?;
-                tx.log(self.now, "rule.deleted", None, None, &json!({ "rule": rule_id }))?;
+                tx.log(
+                    self.now,
+                    "rule.deleted",
+                    None,
+                    None,
+                    &json!({ "rule": rule_id }),
+                )?;
                 self.rules_changed(tx, &row.project)?;
                 Ok(json!({}))
             }
@@ -473,7 +485,9 @@ impl Context<'_> {
                 let mut out = Vec::new();
                 for status in ["active", "disabled"] {
                     for row in tx.read().rules(&project, Some(status))? {
-                        out.push(serde_json::from_str::<Value>(&row.data).map_err(|e| damaged(&e))?);
+                        out.push(
+                            serde_json::from_str::<Value>(&row.data).map_err(|e| damaged(&e))?,
+                        );
                     }
                 }
                 Ok(json!({ "rules": out }))
@@ -539,8 +553,11 @@ impl Context<'_> {
                         .filter(|c| c.deliverable.as_deref() == Some(row.slug.as_str()))
                         .collect();
                     item["cards"] = json!(mine.len());
-                    item["completed"] =
-                        json!(mine.iter().filter(|c| c.status == Status::Completed).count());
+                    item["completed"] = json!(
+                        mine.iter()
+                            .filter(|c| c.status == Status::Completed)
+                            .count()
+                    );
                     item["created_ms"] = json!(row.created_ms);
                     out.push(item);
                 }

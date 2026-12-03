@@ -43,7 +43,9 @@ impl Remote {
         for (what, text) in texts {
             let Some(text) = text else { continue };
             if text.is_empty() || text.starts_with('-') || text.chars().any(char::is_whitespace) {
-                return Err(format!("the {what} is empty, starts with `-` or has spaces"));
+                return Err(format!(
+                    "the {what} is empty, starts with `-` or has spaces"
+                ));
             }
         }
         if let Auth::Key(path) = &self.auth

@@ -26,7 +26,10 @@ pub struct Listing {
 }
 
 fn listing() -> Vec<Listing> {
-    let versions = VERSIONS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let versions = VERSIONS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     configs()
         .into_iter()
         .map(|c| Listing {
@@ -196,7 +199,7 @@ pub(crate) fn acp_start(name: String, cwd: String) -> Result<isize, String> {
         let version = started.with(|s| s.version.number());
         let mut known = VERSIONS.lock().unwrap_or_else(PoisonError::into_inner);
         known.retain(|(n, _)| *n != name);
-        known.push((name.clone(), u32::try_from(version).unwrap_or(1)));
+        known.push((name.clone(), version));
     }
     publish();
     if let Some(pid) = started.pid {
@@ -423,7 +426,9 @@ pub(crate) fn acp_prompt(
 /// The text of a file to mention to the agent, if it is text of at most 200,000 bytes.
 pub(crate) fn acp_read_file(path: String) -> Result<String, String> {
     const LIMIT: u64 = 200_000;
-    let size = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?.len();
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("{path}: {e}"))?
+        .len();
     if size > LIMIT {
         return Err(format!("{path} is {size} bytes: mention at most {LIMIT}"));
     }

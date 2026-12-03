@@ -242,7 +242,8 @@ fn board_options(
     let server = socket.to_owned();
     let jump = move |session: &board_core::Session| {
         let tab = session.tab.clone().ok_or_else(|| {
-            "this session did not say which terminal it runs in (was it started by Vyne?)".to_owned()
+            "this session did not say which terminal it runs in (was it started by Vyne?)"
+                .to_owned()
         })?;
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
@@ -264,7 +265,9 @@ fn board_options(
             acp: Arc::new(acp),
         }),
         project: project.map(board_core::ProjectId),
-        card: card.and_then(|card| card.parse().ok()).map(board_core::CardId),
+        card: card
+            .and_then(|card| card.parse().ok())
+            .map(board_core::CardId),
         engine: board_ipc::socket_beside(socket),
     }
 }
@@ -283,14 +286,20 @@ fn open_board(
 /// first there is.
 #[cfg(feature = "board")]
 fn dock_board(cx: &mut App, panel: &str, socket: &Path) -> Result<(), String> {
-    let editors = || cx.windows().into_iter().filter_map(|w| w.downcast::<Editor>());
+    let editors = || {
+        cx.windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Editor>())
+    };
     let active = cx.active_window().and_then(|w| w.downcast::<Editor>());
     let Some(window) = active.or_else(|| editors().next()) else {
         return Err("no editor window is open to dock the panel in".to_owned());
     };
     let (panel, socket) = (panel.to_owned(), socket.to_owned());
     window
-        .update(cx, |editor, window, cx| editor.toggle_dock(&panel, &socket, window, cx))
+        .update(cx, |editor, window, cx| {
+            editor.toggle_dock(&panel, &socket, window, cx)
+        })
         .map_err(|error| error.to_string())
 }
 
@@ -300,12 +309,7 @@ fn dock_board(_: &mut App, _: &str, _: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(feature = "board"))]
-fn open_board(
-    _: &mut App,
-    _: Option<String>,
-    _: Option<String>,
-    _: &Path,
-) -> Result<(), String> {
+fn open_board(_: &mut App, _: Option<String>, _: Option<String>, _: &Path) -> Result<(), String> {
     Err("built without the `board` feature".to_owned())
 }
 

@@ -170,7 +170,13 @@ fn vyne_board_asks_the_window_process_for_a_board_window_and_leaves() {
     loop {
         if let ServerMessage::OpenWindow { kind, path, .. } = windows.receive(WAIT).unwrap() {
             let project = Some("p1".to_owned());
-            assert_eq!(kind, WindowKind::Board { project, card: None });
+            assert_eq!(
+                kind,
+                WindowKind::Board {
+                    project,
+                    card: None
+                }
+            );
             assert_eq!(path, None);
             break;
         }

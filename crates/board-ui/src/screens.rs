@@ -85,25 +85,27 @@ impl Board {
             .iter()
             .enumerate()
             .map(|(lane, stage)| self.lane(p, &layout, lane, *stage, open));
-        let board = div()
-            .id("lanes")
-            .track_scroll(&self.lanes)
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .p(px(16.))
-            .overflow_y_scroll()
-            .children(lanes)
-            .when(self.state.snapshot.cards.is_empty() && self.state.error.is_none(), |d| {
-                d.child(
-                    div()
-                        .text_color(rgb(p.subtle))
-                        .child("No cards yet: an agent or a plan adds them, and they appear here."),
-                )
-            });
+        let board =
+            div()
+                .id("lanes")
+                .track_scroll(&self.lanes)
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .p(px(16.))
+                .overflow_y_scroll()
+                .children(lanes)
+                .when(
+                    self.state.snapshot.cards.is_empty() && self.state.error.is_none(),
+                    |d| {
+                        d.child(div().text_color(rgb(p.subtle)).child(
+                            "No cards yet: an agent or a plan adds them, and they appear here.",
+                        ))
+                    },
+                );
         div()
             .flex_1()
             .min_w(px(0.))
@@ -113,7 +115,14 @@ impl Board {
             .children(self.state.panel.as_ref().map(|_| self.panel(p, cx)))
     }
 
-    fn lane(&self, p: Palette, layout: &Layout, lane: usize, stage: Stage, open: Option<(usize, usize)>) -> Div {
+    fn lane(
+        &self,
+        p: Palette,
+        layout: &Layout,
+        lane: usize,
+        stage: Stage,
+        open: Option<(usize, usize)>,
+    ) -> Div {
         let folded = self.state.folded[lane];
         let total: usize = layout[lane].iter().map(Vec::len).sum();
         let title = div()
@@ -121,12 +130,16 @@ impl Board {
             .items_center()
             .gap(px(8.))
             .text_size(px(12.))
+            .child(div().text_color(rgb(lane_face(p, stage))).child(format!(
+                "{} {}",
+                if folded { "▸" } else { "▾" },
+                lane_label(stage)
+            )))
             .child(
                 div()
-                    .text_color(rgb(lane_face(p, stage)))
-                    .child(format!("{} {}", if folded { "▸" } else { "▾" }, lane_label(stage))),
-            )
-            .child(div().text_color(rgb(p.subtle)).child(format!("{total} cards")));
+                    .text_color(rgb(p.subtle))
+                    .child(format!("{total} cards")),
+            );
         let columns = Column::ALL.iter().enumerate().map(|(col, column)| {
             let cards = &layout[lane][col];
             let expanded = !column.collapses() || open == Some((lane, col));
@@ -138,11 +151,18 @@ impl Board {
                 .text_size(px(12.))
                 .text_color(rgb(column_face(p, *column)))
                 .child(column.symbol())
-                .child(div().truncate().child(format!("{} {}", column.label(), cards.len())));
+                .child(
+                    div()
+                        .truncate()
+                        .child(format!("{} {}", column.label(), cards.len())),
+                );
             let body = div().flex().flex_col().gap(px(8.)).when(expanded, |d| {
-                d.children(cards.iter().filter_map(|id| self.state.snapshot.card(*id)).map(|card| {
-                    self.card(p, card, self.state.focus == Some(card.id))
-                }))
+                d.children(
+                    cards
+                        .iter()
+                        .filter_map(|id| self.state.snapshot.card(*id))
+                        .map(|card| self.card(p, card, self.state.focus == Some(card.id))),
+                )
             });
             div()
                 .flex()
@@ -159,7 +179,9 @@ impl Board {
             .flex_col()
             .gap(px(6.))
             .child(title)
-            .when(!folded, |d| d.child(div().flex().gap(px(10.)).children(columns)))
+            .when(!folded, |d| {
+                d.child(div().flex().gap(px(10.)).children(columns))
+            })
     }
 
     fn card(&self, p: Palette, card: &Card, focused: bool) -> Div {
@@ -172,7 +194,9 @@ impl Board {
             .border_color(rgb(if focused { p.accent } else { p.border }))
             .bg(rgb(p.raised))
             .overflow_hidden()
-            .when(needs, |d| d.child(div().w(px(3.)).flex_none().bg(rgb(p.warning))))
+            .when(needs, |d| {
+                d.child(div().w(px(3.)).flex_none().bg(rgb(p.warning)))
+            })
             .child(
                 div()
                     .flex_1()
@@ -183,18 +207,37 @@ impl Board {
                     .flex_col()
                     .gap(px(4.))
                     .text_size(px(12.))
-                    .child(div().text_size(px(13.)).text_color(rgb(p.text)).child(card.title.clone()))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(rgb(p.text))
+                            .child(card.title.clone()),
+                    )
                     .child(
                         div()
                             .flex()
                             .gap(px(6.))
                             .text_color(rgb(p.muted))
-                            .child(div().truncate().child(format!("{} {}", chip.origin, chip.agent)))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .child(format!("{} {}", chip.origin, chip.agent)),
+                            )
                             .when(chip.overlap > 0, |d| {
-                                d.child(div().text_color(rgb(p.warning)).child(format!("▲ shares files with {} card(s)", chip.overlap)))
+                                d.child(
+                                    div().text_color(rgb(p.warning)).child(format!(
+                                        "▲ shares files with {} card(s)",
+                                        chip.overlap
+                                    )),
+                                )
                             }),
                     )
-                    .child(div().truncate().text_color(rgb(status_face(p, card.status))).child(chip.line)),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(rgb(status_face(p, card.status)))
+                            .child(chip.line),
+                    ),
             )
     }
 
@@ -237,9 +280,25 @@ impl Board {
                         .gap(px(8.))
                         .text_size(px(12.))
                         .child(div().text_color(rgb(face)).child(mark))
-                        .child(div().w(px(56.)).flex_none().text_color(rgb(p.muted)).child(kind))
-                        .child(div().flex_1().min_w(px(0.)).truncate().child(step.title.clone()))
-                        .child(div().text_color(rgb(p.subtle)).child(ago(state.now_ms, step.at_ms))),
+                        .child(
+                            div()
+                                .w(px(56.))
+                                .flex_none()
+                                .text_color(rgb(p.muted))
+                                .child(kind),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .child(step.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_color(rgb(p.subtle))
+                                .child(ago(state.now_ms, step.at_ms)),
+                        ),
                 )
                 .children(step.screenshot.as_ref().map(|path| {
                     gpui::img(std::path::PathBuf::from(path))
@@ -259,8 +318,16 @@ impl Board {
                     .flex()
                     .flex_col()
                     .text_size(px(12.))
-                    .child(div().text_color(rgb(p.muted)).child(format!("? {}", q.text)))
-                    .child(div().text_color(rgb(p.text)).child(format!("→ {}", q.answer.clone().unwrap_or_default())))
+                    .child(
+                        div()
+                            .text_color(rgb(p.muted))
+                            .child(format!("? {}", q.text)),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(p.text))
+                            .child(format!("→ {}", q.answer.clone().unwrap_or_default())),
+                    )
             });
         let actions = div()
             .flex()
@@ -269,9 +336,10 @@ impl Board {
             .child(hint(p, "r", "retry"))
             .child(hint(p, "a", "reassign"))
             .child(hint(p, "u", "turn into rule"))
-            .when(card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()), |d| {
-                d.child(hint(p, "y", "approve the agent"))
-            })
+            .when(
+                card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()),
+                |d| d.child(hint(p, "y", "approve the agent")),
+            )
             .child(hint(p, "c", "cancel"))
             .when(open_question.is_some(), |d| d.child(hint(p, "i", "answer")));
         let terminal = state
@@ -283,8 +351,19 @@ impl Board {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(format!("{agent} runs in a Vyne terminal")))
-                .child(button(p, "jump-card", "Jump to terminal (t)", |board, cx| board.press("t", cx), cx))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(p.muted))
+                        .child(format!("{agent} runs in a Vyne terminal")),
+                )
+                .child(button(
+                    p,
+                    "jump-card",
+                    "Jump to terminal (t)",
+                    |board, cx| board.press("t", cx),
+                    cx,
+                ))
         });
         div()
             .id("panel")
@@ -304,11 +383,12 @@ impl Board {
                     .flex()
                     .justify_between()
                     .text_size(px(12.))
-                    .child(
-                        div()
-                            .text_color(rgb(column_face(p, column)))
-                            .child(format!("{} · {} {}", lane_label(card.stage), column.symbol(), column.label())),
-                    )
+                    .child(div().text_color(rgb(column_face(p, column))).child(format!(
+                        "{} · {} {}",
+                        lane_label(card.stage),
+                        column.symbol(),
+                        column.label()
+                    )))
                     .child(hint(p, "q", "close")),
             )
             .child(div().text_size(px(15.)).child(card.title.clone()))
@@ -335,11 +415,15 @@ impl Board {
                         .border_1()
                         .border_color(rgb(p.warning))
                         .child(
-                            div().text_size(px(12.)).text_color(rgb(p.warning)).child(format!(
-                                "? {} asks · {} ago",
-                                card.assignee.as_deref().unwrap_or("an agent"),
-                                open_question.map_or(String::new(), |q| ago(state.now_ms, q.asked_ms))
-                            )),
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.warning))
+                                .child(format!(
+                                    "? {} asks · {} ago",
+                                    card.assignee.as_deref().unwrap_or("an agent"),
+                                    open_question
+                                        .map_or(String::new(), |q| ago(state.now_ms, q.asked_ms))
+                                )),
                         )
                         .child(div().child(text))
                         .child(
@@ -351,13 +435,21 @@ impl Board {
                                 .px(px(8.))
                                 .rounded(px(4.))
                                 .border_1()
-                                .border_color(rgb(if typing.is_some() { p.accent } else { p.border }))
+                                .border_color(rgb(if typing.is_some() {
+                                    p.accent
+                                } else {
+                                    p.border
+                                }))
                                 .bg(rgb(p.bg))
                                 .child(
                                     div()
                                         .flex_1()
                                         .truncate()
-                                        .text_color(rgb(if typing.is_some() { p.text } else { p.subtle }))
+                                        .text_color(rgb(if typing.is_some() {
+                                            p.text
+                                        } else {
+                                            p.subtle
+                                        }))
                                         .child(if typing.is_some() {
                                             format!("{box_text}▌")
                                         } else {
@@ -390,21 +482,44 @@ impl Board {
                         }
                     )))
                     .when(!found.reason.is_empty(), |d| {
-                        d.child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(found.reason.clone()))
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.muted))
+                                .child(found.reason.clone()),
+                        )
                     })
             }))
             .child(heading(p, "Steps"))
-            .child(div().flex().flex_col().gap(px(6.)).children(step_rows).when(steps.is_empty(), |d| {
-                d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no steps reported yet"))
-            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .children(step_rows)
+                    .when(steps.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.subtle))
+                                .child("no steps reported yet"),
+                        )
+                    }),
+            )
             .children(answered.collect::<Vec<_>>())
-            .children(detail.and_then(|d| d.worktree.as_ref()).map(|changes| changes_view(p, changes)))
+            .children(
+                detail
+                    .and_then(|d| d.worktree.as_ref())
+                    .map(|changes| changes_view(p, changes)),
+            )
             .when(!card.files.is_empty(), |d| {
-                d.child(heading(p, "Files")).children(
-                    card.files
-                        .iter()
-                        .map(|f| div().text_size(px(12.)).text_color(rgb(p.muted)).child(f.clone())),
-                )
+                d.child(heading(p, "Files"))
+                    .children(card.files.iter().map(|f| {
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.muted))
+                            .child(f.clone())
+                    }))
             })
             .children(jump)
             .child(actions)
@@ -415,30 +530,59 @@ impl Board {
     fn projects(&self, p: Palette) -> Scroll {
         let state = &self.state;
         let counts = |id: Option<&board_core::ProjectId>| {
-            let mine = state.snapshot.cards.iter().filter(|c| id.is_none_or(|i| &c.project == i));
-            let (all, needs) = mine.fold((0, 0), |(a, n), c| (a + 1, n + usize::from(c.status == Status::NeedsYou)));
+            let mine = state
+                .snapshot
+                .cards
+                .iter()
+                .filter(|c| id.is_none_or(|i| &c.project == i));
+            let (all, needs) = mine.fold((0, 0), |(a, n), c| {
+                (a + 1, n + usize::from(c.status == Status::NeedsYou))
+            });
             format!("{all} cards · {needs} need you")
         };
         let all = row(p, state.list == 0)
             .child(div().w(px(220.)).child("All projects"))
             .child(div().text_color(rgb(p.subtle)).child(counts(None)));
-        let rows = state.snapshot.projects.iter().enumerate().map(|(i, project)| {
-            row(p, state.list == i + 1)
-                .child(
-                    div()
-                        .w(px(220.))
-                        .text_color(rgb(if state.project.as_ref() == Some(&project.id) { p.accent } else { p.text }))
-                        .child(project.name.clone()),
-                )
-                .child(div().w(px(260.)).truncate().text_color(rgb(p.muted)).child(project.root.display().to_string()))
-                .child(div().text_color(rgb(p.subtle)).child(counts(Some(&project.id))))
-        });
+        let rows = state
+            .snapshot
+            .projects
+            .iter()
+            .enumerate()
+            .map(|(i, project)| {
+                row(p, state.list == i + 1)
+                    .child(
+                        div()
+                            .w(px(220.))
+                            .text_color(rgb(if state.project.as_ref() == Some(&project.id) {
+                                p.accent
+                            } else {
+                                p.text
+                            }))
+                            .child(project.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(260.))
+                            .truncate()
+                            .text_color(rgb(p.muted))
+                            .child(project.root.display().to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(p.subtle))
+                            .child(counts(Some(&project.id))),
+                    )
+            });
         page(p)
             .child(heading(p, "Projects"))
             .child(all)
             .children(rows)
             .when(state.snapshot.projects.is_empty(), |d| {
-                d.child(div().text_color(rgb(p.subtle)).child("Vyne knows no projects yet: press a to add a folder."))
+                d.child(
+                    div()
+                        .text_color(rgb(p.subtle))
+                        .child("Vyne knows no projects yet: press a to add a folder."),
+                )
             })
     }
 
@@ -464,11 +608,10 @@ impl Board {
                     .child(line.to_owned())
             });
             return page
-                .child(
-                    div()
-                        .text_color(rgb(p.warning))
-                        .child(format!("{} {slug}: this is what would be written", if *install { "Connect" } else { "Disconnect" })),
-                )
+                .child(div().text_color(rgb(p.warning)).child(format!(
+                    "{} {slug}: this is what would be written",
+                    if *install { "Connect" } else { "Disconnect" }
+                )))
                 .child(div().flex().flex_col().children(lines))
                 .child(
                     div()
@@ -486,14 +629,26 @@ impl Board {
                 .child(
                     div()
                         .w(px(200.))
-                        .text_color(rgb(if connected { p.success } else if agent.installed.starts_with("not") { p.muted } else { p.warning }))
-                        .child(format!("{} {}", if connected { "●" } else { "○" }, agent.installed)),
+                        .text_color(rgb(if connected {
+                            p.success
+                        } else if agent.installed.starts_with("not") {
+                            p.muted
+                        } else {
+                            p.warning
+                        }))
+                        .child(format!(
+                            "{} {}",
+                            if connected { "●" } else { "○" },
+                            agent.installed
+                        )),
                 )
-                .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(if agent.found.is_empty() {
-                    "not found on this machine".to_owned()
-                } else {
-                    agent.found.join(", ")
-                }))
+                .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(
+                    if agent.found.is_empty() {
+                        "not found on this machine".to_owned()
+                    } else {
+                        agent.found.join(", ")
+                    },
+                ))
         });
         page = page.children(rows);
         if state.agents.rows.is_empty() {
@@ -502,7 +657,9 @@ impl Board {
         // The ACP agents Vyne starts itself: configured per session by Vyne's own client, not
         // by a file, so what there is to show is which version each was given.
         if !state.agents.acp.is_empty() {
-            page = page.child(div().h(px(12.))).child(heading(p, "ACP agents (Vyne's agent panel)"));
+            page = page
+                .child(div().h(px(12.)))
+                .child(heading(p, "ACP agents (Vyne's agent panel)"));
             for agent in &state.agents.acp {
                 let version = match (agent.version, agent.asked_v2) {
                     (Some(v), _) => (format!("ACP v{v}"), p.success),
@@ -516,16 +673,25 @@ impl Board {
                         .px(px(12.))
                         .text_size(px(12.))
                         .child(div().w(px(140.)).child(agent.name.clone()))
-                        .child(div().w(px(120.)).text_color(rgb(version.1)).child(version.0))
-                        .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(if agent.found {
-                            agent.command.clone()
-                        } else {
-                            format!("{} (not on the PATH)", agent.command)
-                        })),
+                        .child(
+                            div()
+                                .w(px(120.))
+                                .text_color(rgb(version.1))
+                                .child(version.0),
+                        )
+                        .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(
+                            if agent.found {
+                                agent.command.clone()
+                            } else {
+                                format!("{} (not on the PATH)", agent.command)
+                            },
+                        )),
                 );
             }
         }
-        page = page.child(div().h(px(12.))).child(heading(p, "Live sessions"));
+        page = page
+            .child(div().h(px(12.)))
+            .child(heading(p, "Live sessions"));
         let first = state.agents.rows.len();
         let mut last_origin = None;
         for (i, session) in state.live_sessions().into_iter().enumerate() {
@@ -536,11 +702,23 @@ impl Board {
                     Origin::VyneTerminal => "Vyne terminal",
                     _ => "External",
                 };
-                page = page.child(div().pt(px(6.)).text_size(px(12.)).text_color(rgb(p.muted)).child(name));
+                page = page.child(
+                    div()
+                        .pt(px(6.))
+                        .text_size(px(12.))
+                        .text_color(rgb(p.muted))
+                        .child(name),
+                );
             }
             let at = first + i;
             let jump = (session.origin == Origin::VyneTerminal).then(|| {
-                button(p, ("jump", i), "Jump to terminal (t)", move |board, cx| board.press_at(at, "t", cx), cx)
+                button(
+                    p,
+                    ("jump", i),
+                    "Jump to terminal (t)",
+                    move |board, cx| board.press_at(at, "t", cx),
+                    cx,
+                )
             });
             page = page.child(
                 row(p, state.list == at)
@@ -555,14 +733,33 @@ impl Board {
                         }),
                     )
                     .child(div().w(px(140.)).child(session.agent.clone()))
-                    .child(div().w(px(120.)).text_color(rgb(p.muted)).child(session.model.clone().unwrap_or_default()))
-                    .child(div().flex_1().truncate().text_color(rgb(p.subtle)).child(session.cwd.clone()))
-                    .child(div().text_color(rgb(p.subtle)).child(format!("heard {} ago", ago(state.now_ms, session.heartbeat_ms))))
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .text_color(rgb(p.muted))
+                            .child(session.model.clone().unwrap_or_default()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_color(rgb(p.subtle))
+                            .child(session.cwd.clone()),
+                    )
+                    .child(div().text_color(rgb(p.subtle)).child(format!(
+                        "heard {} ago",
+                        ago(state.now_ms, session.heartbeat_ms)
+                    )))
                     .children(jump),
             );
         }
         if state.snapshot.sessions.is_empty() {
-            page = page.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("no live sessions"));
+            page = page.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.subtle))
+                    .child("no live sessions"),
+            );
         }
         page
     }
@@ -583,24 +780,39 @@ impl Board {
             .border_color(rgb(if typing { p.accent } else { p.border }))
             .bg(rgb(p.surface))
             .child(cap(p, "/"))
-            .child(div().text_color(rgb(if state.knowledge.query.is_empty() { p.subtle } else { p.text })).child(
-                if state.knowledge.query.is_empty() && !typing {
-                    "search what the agents have learned".to_owned()
-                } else {
-                    format!("{}{}", state.knowledge.query, if typing { "▌" } else { "" })
-                },
-            ));
-        let entries = state.knowledge.entries.iter().enumerate().map(|(i, entry)| {
-            let chosen = state.list == i;
-            self.entry(p, entry, chosen, chosen && state.knowledge.expanded)
-        });
+            .child(
+                div()
+                    .text_color(rgb(if state.knowledge.query.is_empty() {
+                        p.subtle
+                    } else {
+                        p.text
+                    }))
+                    .child(if state.knowledge.query.is_empty() && !typing {
+                        "search what the agents have learned".to_owned()
+                    } else {
+                        format!("{}{}", state.knowledge.query, if typing { "▌" } else { "" })
+                    }),
+            );
+        let entries = state
+            .knowledge
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| {
+                let chosen = state.list == i;
+                self.entry(p, entry, chosen, chosen && state.knowledge.expanded)
+            });
         page(p)
             .child(heading(p, &format!("Knowledge · {}", state.project_name())))
             .child(query)
             .child(div().h(px(6.)))
             .children(entries)
             .when(state.knowledge.entries.is_empty(), |d| {
-                d.child(div().text_color(rgb(p.subtle)).child("nothing recorded yet, or nothing matches"))
+                d.child(
+                    div()
+                        .text_color(rgb(p.subtle))
+                        .child("nothing recorded yet, or nothing matches"),
+                )
             })
     }
 
@@ -623,12 +835,24 @@ impl Board {
                     .flex_col()
                     .gap(px(4.))
                     .child(div().child(entry.title.clone()))
-                    .when(expanded, |d| d.child(div().text_color(rgb(p.muted)).child(entry.body.clone())))
+                    .when(expanded, |d| {
+                        d.child(div().text_color(rgb(p.muted)).child(entry.body.clone()))
+                    })
                     .when(!entry.files.is_empty(), |d| {
-                        d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(entry.files.join("  ")))
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(p.subtle))
+                                .child(entry.files.join("  ")),
+                        )
                     }),
             )
-            .child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(format!("{:?}", entry.status)))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.subtle))
+                    .child(format!("{:?}", entry.status)),
+            )
     }
 
     // ---- Settings ----
@@ -645,78 +869,163 @@ impl Board {
                 SettingRow::Port => Some("HTTP MCP endpoint"),
                 SettingRow::OrchEnabled => Some("Orchestrator"),
                 SettingRow::ImportSource("planning_doc") => Some("Importing"),
-                SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => Some("Remotes"),
+                SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => {
+                    Some("Remotes")
+                }
                 _ => None,
             };
             if let Some(text) = heading_for {
                 page = page.child(section(text));
             }
             let line = row(p, state.list == i);
-            page = page.child(match setting {
-                SettingRow::Flag(key, text) => {
-                    let on = state.snapshot.flag(key);
-                    line.child(div().flex_1().child(*text))
-                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
-                }
-                SettingRow::Launchers => line
-                    .child(div().flex_1().child("Repair the launcher entries (Vyne Board.app, the vyne:// links)"))
-                    .child(cap(p, "RET")),
-                SettingRow::Port => line
-                    .child(div().flex_1().child("Port of `vyne mcp --http`, on 127.0.0.1"))
-                    .child(value(state.snapshot.settings.get("http_port").cloned().unwrap_or_default(), p.text)),
-                SettingRow::Rotate => line
-                    .child(div().flex_1().child("Rotate the endpoint's token (the file stays mode 0600)"))
-                    .child(cap(p, "RET RET")),
-                SettingRow::Remote(n) => {
-                    let remote = &state.snapshot.remotes[*n];
-                    line.child(div().w(px(140.)).child(remote.name.clone()))
-                        .child(div().flex_1().text_color(rgb(p.muted)).child(crate::state::format_remote(remote)))
-                        .child(hint(p, "x", "remove"))
-                }
-                SettingRow::AddRemote => line.child(div().text_color(rgb(p.muted)).child("+ Add a remote")),
-                SettingRow::OrchEnabled => {
-                    let on = state.snapshot.orchestrator.enabled;
-                    line.child(div().flex_1().child("Let the orchestrator plan, group and assign"))
-                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
-                }
-                SettingRow::OrchBackend => line
-                    .child(div().flex_1().child("Backend"))
-                    .child(value(format!("{:?}", state.snapshot.orchestrator.backend), p.muted)),
-                SettingRow::OrchKey => {
-                    let (text, face) = match state.api_key {
-                        Some(true) => ("● in the keychain", p.success),
-                        Some(false) => ("○ not set", p.muted),
-                        None => ("…", p.muted),
-                    };
-                    line.child(div().flex_1().child("DirectApi key (RET sets it, x removes it)"))
+            page =
+                page.child(match setting {
+                    SettingRow::Flag(key, text) => {
+                        let on = state.snapshot.flag(key);
+                        line.child(div().flex_1().child(*text)).child(value(
+                            if on {
+                                "● on".to_owned()
+                            } else {
+                                "○ off".to_owned()
+                            },
+                            if on { p.success } else { p.muted },
+                        ))
+                    }
+                    SettingRow::Launchers => line
+                        .child(div().flex_1().child(
+                            "Repair the launcher entries (Vyne Board.app, the vyne:// links)",
+                        ))
+                        .child(cap(p, "RET")),
+                    SettingRow::Port => line
+                        .child(
+                            div()
+                                .flex_1()
+                                .child("Port of `vyne mcp --http`, on 127.0.0.1"),
+                        )
+                        .child(value(
+                            state
+                                .snapshot
+                                .settings
+                                .get("http_port")
+                                .cloned()
+                                .unwrap_or_default(),
+                            p.text,
+                        )),
+                    SettingRow::Rotate => line
+                        .child(
+                            div()
+                                .flex_1()
+                                .child("Rotate the endpoint's token (the file stays mode 0600)"),
+                        )
+                        .child(cap(p, "RET RET")),
+                    SettingRow::Remote(n) => {
+                        let remote = &state.snapshot.remotes[*n];
+                        line.child(div().w(px(140.)).child(remote.name.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_color(rgb(p.muted))
+                                    .child(crate::state::format_remote(remote)),
+                            )
+                            .child(hint(p, "x", "remove"))
+                    }
+                    SettingRow::AddRemote => {
+                        line.child(div().text_color(rgb(p.muted)).child("+ Add a remote"))
+                    }
+                    SettingRow::OrchEnabled => {
+                        let on = state.snapshot.orchestrator.enabled;
+                        line.child(
+                            div()
+                                .flex_1()
+                                .child("Let the orchestrator plan, group and assign"),
+                        )
+                        .child(value(
+                            if on {
+                                "● on".to_owned()
+                            } else {
+                                "○ off".to_owned()
+                            },
+                            if on { p.success } else { p.muted },
+                        ))
+                    }
+                    SettingRow::OrchBackend => {
+                        line.child(div().flex_1().child("Backend")).child(value(
+                            format!("{:?}", state.snapshot.orchestrator.backend),
+                            p.muted,
+                        ))
+                    }
+                    SettingRow::OrchKey => {
+                        let (text, face) = match state.api_key {
+                            Some(true) => ("● in the keychain", p.success),
+                            Some(false) => ("○ not set", p.muted),
+                            None => ("…", p.muted),
+                        };
+                        line.child(
+                            div()
+                                .flex_1()
+                                .child("DirectApi key (RET sets it, x removes it)"),
+                        )
                         .child(value(text.to_owned(), face))
-                }
-                SettingRow::Orch(field) => line
-                    .child(div().flex_1().child(orch_label(field)))
-                    .child(value(shown(state.setting_text(field)), p.text)),
-                SettingRow::ImportSource(source) => {
-                    let on = state.snapshot.import.scans(source);
-                    line.child(div().flex_1().child(format!("Scan {}", source.replace('_', " "))))
-                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.success } else { p.muted }))
-                }
-                SettingRow::ImportNumber(field) => line
-                    .child(div().flex_1().child(if *field == "depth" {
-                        "Commits of history to read (0 reads none)"
-                    } else {
-                        "Confidence from which bulk accept takes a candidate, in percent"
-                    }))
-                    .child(value(state.setting_text(field), p.text)),
-                SettingRow::ImportAuto => {
-                    let on = state.snapshot.import.auto_accept;
-                    line.child(div().flex_1().child("Accept candidates above the threshold without review"))
-                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.warning } else { p.muted }))
-                }
-                SettingRow::ImportWriteBack => {
-                    let on = state.snapshot.import.write_back;
-                    line.child(div().flex_1().child("Tick finished roadmap items in a new branch (never in place)"))
-                        .child(value(if on { "● on".to_owned() } else { "○ off".to_owned() }, if on { p.warning } else { p.muted }))
-                }
-            });
+                    }
+                    SettingRow::Orch(field) => line
+                        .child(div().flex_1().child(orch_label(field)))
+                        .child(value(shown(state.setting_text(field)), p.text)),
+                    SettingRow::ImportSource(source) => {
+                        let on = state.snapshot.import.scans(source);
+                        line.child(
+                            div()
+                                .flex_1()
+                                .child(format!("Scan {}", source.replace('_', " "))),
+                        )
+                        .child(value(
+                            if on {
+                                "● on".to_owned()
+                            } else {
+                                "○ off".to_owned()
+                            },
+                            if on { p.success } else { p.muted },
+                        ))
+                    }
+                    SettingRow::ImportNumber(field) => line
+                        .child(div().flex_1().child(if *field == "depth" {
+                            "Commits of history to read (0 reads none)"
+                        } else {
+                            "Confidence from which bulk accept takes a candidate, in percent"
+                        }))
+                        .child(value(state.setting_text(field), p.text)),
+                    SettingRow::ImportAuto => {
+                        let on = state.snapshot.import.auto_accept;
+                        line.child(
+                            div()
+                                .flex_1()
+                                .child("Accept candidates above the threshold without review"),
+                        )
+                        .child(value(
+                            if on {
+                                "● on".to_owned()
+                            } else {
+                                "○ off".to_owned()
+                            },
+                            if on { p.warning } else { p.muted },
+                        ))
+                    }
+                    SettingRow::ImportWriteBack => {
+                        let on = state.snapshot.import.write_back;
+                        line.child(
+                            div().flex_1().child(
+                                "Tick finished roadmap items in a new branch (never in place)",
+                            ),
+                        )
+                        .child(value(
+                            if on {
+                                "● on".to_owned()
+                            } else {
+                                "○ off".to_owned()
+                            },
+                            if on { p.warning } else { p.muted },
+                        ))
+                    }
+                });
         }
         page.child(div().pt(px(12.)).text_size(px(12.)).text_color(rgb(p.subtle)).child(
             "Start at login writes a login item when it is turned on and removes it when off. Keep running is read when the server starts. The orchestrator starts an agent only while it is on.",
@@ -731,7 +1040,6 @@ impl Board {
             .unwrap_or(0)
     }
 }
-
 
 fn orch_label(field: &str) -> &'static str {
     match field {
@@ -748,7 +1056,11 @@ fn orch_label(field: &str) -> &'static str {
 }
 
 fn shown(text: String) -> String {
-    if text.is_empty() { "(none)".to_owned() } else { text }
+    if text.is_empty() {
+        "(none)".to_owned()
+    } else {
+        text
+    }
 }
 
 /// The most diff lines the panel draws; the rest is in the worktree.
@@ -769,33 +1081,58 @@ fn changes_view(p: Palette, changes: &board_core::Changes) -> Div {
         .flex_col()
         .gap(px(6.))
         .child(heading(p, "Changes"))
-        .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(format!(
-            "{} on {} · {} commit{} · {} file{}",
-            changes.branch,
-            changes.base,
-            changes.commits.len(),
-            plural(changes.commits.len()),
-            changes.files.len(),
-            plural(changes.files.len()),
-        )))
-        .children(changes.commits.iter().take(5).map(|c| {
+        .child(
             div()
                 .text_size(px(12.))
-                .truncate()
-                .child(format!("{} {}", c.sha.chars().take(7).collect::<String>(), c.subject))
+                .text_color(rgb(p.muted))
+                .child(format!(
+                    "{} on {} · {} commit{} · {} file{}",
+                    changes.branch,
+                    changes.base,
+                    changes.commits.len(),
+                    plural(changes.commits.len()),
+                    changes.files.len(),
+                    plural(changes.files.len()),
+                )),
+        )
+        .children(changes.commits.iter().take(5).map(|c| {
+            div().text_size(px(12.)).truncate().child(format!(
+                "{} {}",
+                c.sha.chars().take(7).collect::<String>(),
+                c.subject
+            ))
         }))
-        .children(changes.files.iter().map(|f| div().text_size(px(12.)).text_color(rgb(p.muted)).child(f.clone())))
+        .children(changes.files.iter().map(|f| {
+            div()
+                .text_size(px(12.))
+                .text_color(rgb(p.muted))
+                .child(f.clone())
+        }))
         .child(
-            div().flex().flex_col().font_family("monospace").text_size(px(11.)).children(
-                changes
-                    .diff
-                    .lines()
-                    .take(DIFF_LINES)
-                    .map(|line| div().text_color(rgb(line_face(line))).child(line.to_owned()))
-                    .collect::<Vec<_>>(),
-            ),
+            div()
+                .flex()
+                .flex_col()
+                .font_family("monospace")
+                .text_size(px(11.))
+                .children(
+                    changes
+                        .diff
+                        .lines()
+                        .take(DIFF_LINES)
+                        .map(|line| {
+                            div()
+                                .text_color(rgb(line_face(line)))
+                                .child(line.to_owned())
+                        })
+                        .collect::<Vec<_>>(),
+                ),
         )
         .when(total > DIFF_LINES || changes.truncated, |d| {
-            d.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child("diff cut: see the worktree"))
+            d.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.subtle))
+                    .child("diff cut: see the worktree"),
+            )
         })
 }

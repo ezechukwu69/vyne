@@ -44,7 +44,12 @@ impl Drop for Running {
 /// Starts the host's thread over `engine`. `scratch` is the directory the orchestrator's
 /// agent works in, and `vyne` is the program the login item would run. Nothing is asked of
 /// any model until the user turns the orchestrator on.
-pub fn start(engine: Arc<Engine>, scratch: PathBuf, home: Option<PathBuf>, vyne: PathBuf) -> Running {
+pub fn start(
+    engine: Arc<Engine>,
+    scratch: PathBuf,
+    home: Option<PathBuf>,
+    vyne: PathBuf,
+) -> Running {
     let cancel = Cancel::default();
     let stop = cancel.clone();
     let spawned = std::thread::Builder::new()
@@ -109,7 +114,8 @@ fn login_item(engine: &Engine, home: &Path, vyne: &Path, applied: &mut Option<bo
 }
 
 pub fn login_item_path(home: &Path) -> PathBuf {
-    home.join("Library/LaunchAgents").join(format!("{LOGIN_LABEL}.plist"))
+    home.join("Library/LaunchAgents")
+        .join(format!("{LOGIN_LABEL}.plist"))
 }
 
 /// A LaunchAgent that starts the engine, kept up, when the user logs in. macOS only: on
@@ -200,12 +206,18 @@ mod tests {
         login_item(&engine, &home, Path::new("/bin/vyne"), &mut applied);
         assert!(!login_item_path(&home).exists());
         engine
-            .call("board.set_setting", json!({ "key": "start_at_login", "value": "true" }))
+            .call(
+                "board.set_setting",
+                json!({ "key": "start_at_login", "value": "true" }),
+            )
             .unwrap();
         login_item(&engine, &home, Path::new("/bin/vyne"), &mut applied);
         assert_eq!(login_item_path(&home).exists(), cfg!(target_os = "macos"));
         engine
-            .call("board.set_setting", json!({ "key": "start_at_login", "value": "false" }))
+            .call(
+                "board.set_setting",
+                json!({ "key": "start_at_login", "value": "false" }),
+            )
             .unwrap();
         applied = Some(true);
         login_item(&engine, &home, Path::new("/bin/vyne"), &mut applied);

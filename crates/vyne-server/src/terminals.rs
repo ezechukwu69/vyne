@@ -188,7 +188,12 @@ impl Terminals {
                     .url;
                 Some(Event::TerminalLink { buffer, url })
             }
-            TerminalJob::Mouse { buffer, col, row, action } => {
+            TerminalJob::Mouse {
+                buffer,
+                col,
+                row,
+                action,
+            } => {
                 let terminal = self.running.get(&buffer)?;
                 let modes = locked(&terminal.shared).screen.modes;
                 if let Some((button, press)) = mouse_move(modes.mouse, action) {
@@ -805,11 +810,20 @@ pub(crate) fn links(screen: &Screen) -> Vec<Link> {
         let mut col = 0;
         while col < cells.len() {
             let link = cells[col].link;
-            let stop = (col..cells.len()).find(|&n| cells[n].link != link).unwrap_or(cells.len());
+            let stop = (col..cells.len())
+                .find(|&n| cells[n].link != link)
+                .unwrap_or(cells.len());
             if let Some(url) = screen.link(link) {
                 let (start, end) = (col as u16, stop as u16);
-                found.retain(|one: &Link| one.row != row as u16 || one.col + one.len <= start || one.col >= end);
-                found.push(Link { row: row as u16, col: start, len: end - start, url: url.to_owned() });
+                found.retain(|one: &Link| {
+                    one.row != row as u16 || one.col + one.len <= start || one.col >= end
+                });
+                found.push(Link {
+                    row: row as u16,
+                    col: start,
+                    len: end - start,
+                    url: url.to_owned(),
+                });
             }
             col = stop;
         }
@@ -862,8 +876,14 @@ mod tests {
         let found = links(&screen(
             b"\x1b]8;;https://a.example/x\x07here\x1b]8;;\x07 \x1b]8;id=1;javascript:alert(1)\x07no\x1b]8;;\x07 \x1b]8;;http://b.example\x07see http://c.example\x1b]8;;\x07",
         ));
-        let urls: Vec<(&str, u16, u16)> = found.iter().map(|l| (l.url.as_str(), l.col, l.len)).collect();
-        assert_eq!(urls, [("https://a.example/x", 0, 4), ("http://b.example", 8, 20)]);
+        let urls: Vec<(&str, u16, u16)> = found
+            .iter()
+            .map(|l| (l.url.as_str(), l.col, l.len))
+            .collect();
+        assert_eq!(
+            urls,
+            [("https://a.example/x", 0, 4), ("http://b.example", 8, 20)]
+        );
     }
 
     #[test]

@@ -40,6 +40,17 @@ top right and the marked rows highlighted.
 When the program ends, the window keeps its last screen, moved up a row, and says under
 it why (`... — q closes, r runs it again`). The tab is `❯` and the title the program set, else the buffer's name.
 
+### Sessions of Rex
+
+Where Rex is installed (its `rex` command on the `PATH`, else in `Rex Beta.app` or
+`Rex.app` in `/Applications` or `~/Applications`), `M-x rex-sessions` lists its sessions
+by label and short ID (`rex ls`). For the one chosen it offers to show it in the Rex app
+(`rex do session.select`, which Rex refuses unless its Remote Control setting is on, and
+Vyne says what Rex answered) or to copy the screen and scrollback of its focused pane
+into a buffer `*rex <label> (<id>)*` (`rex capture`). Rex has no command that attaches a
+terminal to a session, so Vyne does not run one inside its own terminals. Without Rex the
+command says it is not installed. It is written in Scheme (`rex.scm`).
+
 ## Using it from Scheme
 
 ```scheme

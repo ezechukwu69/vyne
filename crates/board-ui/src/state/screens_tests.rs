@@ -28,7 +28,12 @@ fn rules_state(rules: Vec<RuleView>) -> State {
     let mut s = state();
     press(&mut s, "3");
     assert_eq!(s.screen, Section::Rules);
-    assert_eq!(s.take_jobs(), [Job::Rules { project: "/dev/vyne".into() }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Rules {
+            project: "/dev/vyne".into()
+        }]
+    );
     s.apply(Reply::Rules(Ok(rules)));
     s
 }
@@ -52,7 +57,10 @@ fn a_suggested_rule_is_accepted_or_rejected_only_by_a_key() {
     // Nothing is accepted by arriving: the suggestions wait on their own tab.
     assert_eq!(s.rules_shown().len(), 1);
     press(&mut s, "a");
-    assert!(s.take_jobs().is_empty(), "a is only for a rule not yet active");
+    assert!(
+        s.take_jobs().is_empty(),
+        "a is only for a rule not yet active"
+    );
     press(&mut s, "]");
     assert_eq!(s.rules.tab, RulesTab::Suggested);
     press(&mut s, "j a");
@@ -74,16 +82,25 @@ fn rules_are_reordered_turned_off_and_deleted_with_two_presses() {
     assert!(s.take_jobs().is_empty(), "the first cannot move up");
     press(&mut s, "J");
     let (tool, args) = only_call(&mut s);
-    assert_eq!((tool, args), ("board.move_rule", json!({ "rule_id": 1, "by": 1 })));
+    assert_eq!(
+        (tool, args),
+        ("board.move_rule", json!({ "rule_id": 1, "by": 1 }))
+    );
     assert_eq!(s.list, 1);
     press(&mut s, "J");
     assert!(s.take_jobs().is_empty(), "the last cannot move down");
     press(&mut s, "d");
-    assert_eq!(only_call(&mut s).1, json!({ "rule_id": 2, "status": "disabled" }));
+    assert_eq!(
+        only_call(&mut s).1,
+        json!({ "rule_id": 2, "status": "disabled" })
+    );
     press(&mut s, "x");
     assert!(s.take_jobs().is_empty());
     press(&mut s, "x");
-    assert_eq!(only_call(&mut s), ("board.delete_rule", json!({ "rule_id": 2 })));
+    assert_eq!(
+        only_call(&mut s),
+        ("board.delete_rule", json!({ "rule_id": 2 }))
+    );
 }
 
 #[test]
@@ -92,7 +109,10 @@ fn a_rule_is_made_in_the_form_and_saved_only_when_it_is_valid() {
     press(&mut s, "n");
     assert!(s.rules.editor.is_some());
     press(&mut s, "s");
-    assert!(s.take_jobs().is_empty(), "a rule with no name or agent is refused");
+    assert!(
+        s.take_jobs().is_empty(),
+        "a rule with no name or agent is refused"
+    );
     assert!(!s.message.is_empty());
     assert!(s.rules.editor.is_some());
     press(&mut s, "enter");
@@ -100,7 +120,10 @@ fn a_rule_is_made_in_the_form_and_saved_only_when_it_is_valid() {
     press(&mut s, "enter");
     // Stage flips: any, then plan, then build.
     press(&mut s, "j j enter enter");
-    assert_eq!(s.rules.editor.as_ref().unwrap().rule.stage, Some(Stage::Build));
+    assert_eq!(
+        s.rules.editor.as_ref().unwrap().rule.stage,
+        Some(Stage::Build)
+    );
     // Allow, the ninth field.
     press(&mut s, "j j j j j j enter");
     type_text(&mut s, "claude-code:opus codex");
@@ -110,7 +133,10 @@ fn a_rule_is_made_in_the_form_and_saved_only_when_it_is_valid() {
     assert_eq!(args["project"], "/dev/vyne");
     assert_eq!(args["rule"]["name"], "ui to claude");
     assert_eq!(args["rule"]["stage"], "build");
-    assert_eq!(args["rule"]["allow"][0], json!({ "agent": "claude-code", "model": "opus" }));
+    assert_eq!(
+        args["rule"]["allow"][0],
+        json!({ "agent": "claude-code", "model": "opus" })
+    );
     assert_eq!(args["rule"]["allow"][1]["agent"], "codex");
     assert!(s.rules.editor.is_none());
 }
@@ -161,7 +187,12 @@ fn the_preview_asks_what_a_card_like_this_would_get() {
 fn coverage_and_the_files_are_asked_for() {
     let mut s = rules_state(vec![]);
     press(&mut s, "c");
-    assert_eq!(s.take_jobs(), [Job::Coverage { project: "/dev/vyne".into() }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Coverage {
+            project: "/dev/vyne".into()
+        }]
+    );
     assert_eq!(s.rules.pane, Pane::Coverage);
     press(&mut s, "escape E");
     assert_eq!(
@@ -172,7 +203,10 @@ fn coverage_and_the_files_are_asked_for() {
         }]
     );
     press(&mut s, "I");
-    assert!(matches!(s.take_jobs().as_slice(), [Job::RulesImport { .. }]));
+    assert!(matches!(
+        s.take_jobs().as_slice(),
+        [Job::RulesImport { .. }]
+    ));
 }
 
 #[test]
@@ -187,8 +221,14 @@ fn turn_into_rule_drafts_a_rule_of_the_card_and_opens_the_form() {
         ..Rule::default()
     })));
     assert_eq!(s.screen, Section::Rules);
-    assert_eq!(s.rules.editor.as_ref().unwrap().rule.name, "build cards go to claude-code");
-    assert!(s.rules.editor.as_ref().unwrap().id.is_none(), "saving adds it");
+    assert_eq!(
+        s.rules.editor.as_ref().unwrap().rule.name,
+        "build cards go to claude-code"
+    );
+    assert!(
+        s.rules.editor.as_ref().unwrap().id.is_none(),
+        "saving adds it"
+    );
 }
 
 #[test]
@@ -209,7 +249,10 @@ fn the_user_approves_the_agent_a_rule_proposed() {
     s.apply(Reply::Detail(CardId(2), Ok(detail)));
     press(&mut s, "y");
     let (tool, args) = only_call(&mut s);
-    assert_eq!((tool, args), ("board.assign", json!({ "card_id": 2, "agent": "codex" })));
+    assert_eq!(
+        (tool, args),
+        ("board.assign", json!({ "card_id": 2, "agent": "codex" }))
+    );
     // A card that waits for nothing says so.
     press(&mut s, "h");
     s.take_jobs();
@@ -233,7 +276,12 @@ fn work_state(work: Work) -> State {
     let mut s = state();
     press(&mut s, "4");
     assert_eq!(s.screen, Section::Deliverables);
-    assert_eq!(s.take_jobs(), [Job::Work { project: "/dev/vyne".into() }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Work {
+            project: "/dev/vyne".into()
+        }]
+    );
     s.apply(Reply::Work(Ok(work)));
     s
 }
@@ -266,7 +314,10 @@ fn a_deliverable_is_made_edited_and_removed_from_the_keyboard() {
     press(&mut s, "x");
     assert_eq!(
         only_call(&mut s),
-        ("board.remove_deliverable", json!({ "slug": "login", "project": "/dev/vyne" }))
+        (
+            "board.remove_deliverable",
+            json!({ "slug": "login", "project": "/dev/vyne" })
+        )
     );
 }
 
@@ -308,14 +359,20 @@ fn a_plan_makes_cards_only_when_the_user_approves_its_items() {
     // Nothing picked: the whole plan.
     s.work.picked.clear();
     press(&mut s, "a");
-    assert_eq!(only_call(&mut s).1, json!({ "plan_id": 7, "items": [0, 1, 2] }));
+    assert_eq!(
+        only_call(&mut s).1,
+        json!({ "plan_id": 7, "items": [0, 1, 2] })
+    );
     // A plan already approved is not approved again.
     press(&mut s, "j j j a");
     assert!(s.take_jobs().is_empty());
     press(&mut s, "k k k r");
     assert!(s.take_jobs().is_empty());
     press(&mut s, "r");
-    assert_eq!(only_call(&mut s), ("board.reject_plan", json!({ "plan_id": 7 })));
+    assert_eq!(
+        only_call(&mut s),
+        ("board.reject_plan", json!({ "plan_id": 7 }))
+    );
 }
 
 fn candidate(name: &str, confidence: u8) -> CandidateView {
@@ -349,7 +406,10 @@ fn import_candidates_are_accepted_rejected_merged_and_split() {
     press(&mut s, "a");
     assert_eq!(
         only_call(&mut s),
-        ("board.import_accept", json!({ "project": "/dev/vyne", "fingerprints": ["a"] }))
+        (
+            "board.import_accept",
+            json!({ "project": "/dev/vyne", "fingerprints": ["a"] })
+        )
     );
     press(&mut s, "j x");
     assert_eq!(only_call(&mut s).1["fingerprints"], json!(["b"]));
@@ -384,7 +444,10 @@ fn bulk_accept_names_how_many_and_takes_a_second_press() {
     let (tool, args) = only_call(&mut s);
     assert_eq!(
         (tool, args),
-        ("board.import_accept_above", json!({ "project": "/dev/vyne", "threshold": 80 }))
+        (
+            "board.import_accept_above",
+            json!({ "project": "/dev/vyne", "threshold": 80 })
+        )
     );
     press(&mut s, "+");
     let (tool, args) = only_call(&mut s);
@@ -397,7 +460,11 @@ fn bulk_accept_names_how_many_and_takes_a_second_press() {
 fn at_setting(s: &mut State, row: SettingRow) {
     press(s, "7");
     s.take_jobs();
-    s.list = s.settings_rows().iter().position(|r| *r == row).expect("the row is there");
+    s.list = s
+        .settings_rows()
+        .iter()
+        .position(|r| *r == row)
+        .expect("the row is there");
 }
 
 #[test]
@@ -419,7 +486,10 @@ fn the_orchestrator_and_import_settings_are_edited_in_the_settings_screen() {
     type_text(&mut s, "many");
     press(&mut s, "enter");
     assert!(s.take_jobs().is_empty());
-    assert!(matches!(s.mode, Mode::Typing(Target::Setting("timeout"), _)));
+    assert!(matches!(
+        s.mode,
+        Mode::Typing(Target::Setting("timeout"), _)
+    ));
     press(&mut s, "escape");
     at_setting(&mut s, SettingRow::Orch("agent"));
     press(&mut s, "enter");
@@ -440,10 +510,19 @@ fn the_orchestrator_and_import_settings_are_edited_in_the_settings_screen() {
 fn a_list_screen_asks_again_when_something_changed_and_a_form_keeps_its_digits() {
     let mut s = rules_state(vec![rule_view(1, "one", RuleStatus::Active)]);
     s.apply(Reply::Done(Ok("done".into())));
-    assert_eq!(s.take_jobs(), [Job::Rules { project: "/dev/vyne".into() }]);
+    assert_eq!(
+        s.take_jobs(),
+        [Job::Rules {
+            project: "/dev/vyne".into()
+        }]
+    );
     press(&mut s, "n");
     press(&mut s, "5");
-    assert_eq!(s.screen, Section::Rules, "a digit in the form does not leave the screen");
+    assert_eq!(
+        s.screen,
+        Section::Rules,
+        "a digit in the form does not leave the screen"
+    );
 }
 
 #[test]
@@ -475,11 +554,17 @@ fn the_knowledge_screen_exports_markdown_or_json() {
     press(&mut s, "e");
     assert_eq!(
         s.take_jobs(),
-        [Job::Export { project: "/dev/vyne".into(), format: "markdown" }]
+        [Job::Export {
+            project: "/dev/vyne".into(),
+            format: "markdown"
+        }]
     );
     press(&mut s, "E");
     assert_eq!(
         s.take_jobs(),
-        [Job::Export { project: "/dev/vyne".into(), format: "json" }]
+        [Job::Export {
+            project: "/dev/vyne".into(),
+            format: "json"
+        }]
     );
 }

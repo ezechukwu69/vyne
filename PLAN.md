@@ -414,18 +414,19 @@ M48, then M49 (Windows, later, after M48, as the owner decided on 2026-12-02).
   of frame and widgets (M).
 - M29: what is left of Neovim's keys (M; spelling needs a dependency the owner has to
   agree to).
-- M12: pages' events seen in a window (S), and with them the link clicks in pages built
-  on 2026-12-03 (in read-only buffers done the same day); Linux and
-  Windows (L; Linux follows M34, Windows M49).
+- M12: a page's `'script` seen in a window (S); Linux and Windows (L; Linux follows
+  M34, Windows M49). Pages' events and link clicks in pages were seen, and fixed, on
+  2026-12-03.
 - M20: popups that hold a surface (finished by step 1), hover content, clicks above code and decorations that move with
   edits (M), Vyne's own packages on the framework (ongoing). The canvas was seen in a
   window on 2026-12-03.
 - M28: help links, transient menus, which-key, prompts and the command menu, popups and
   hover, the status, tab and workspace lines, compatibility (L).
-- M22: copy mode as a real buffer (M), the Rex session listing (S). OSC 8 links, mouse
-  drags, releases and motion, and `r` to rerun were done 2026-12-03. The Linux check is done (M34); CI still builds without Ghostty.
+- M22: copy mode as a real buffer (M). OSC 8 links, mouse drags, releases and motion,
+  `r` to rerun and the Rex session listing were done 2026-12-03. The Linux check is done (M34); CI still builds without Ghostty.
 - M23 (XL), M10 (L), M26 in its order M6, M15, M9, M21, M16's leftovers, M11 (XL), M31
-  (M, each item waiting on something).
+  (M, each item waiting on something; asking every server before files change was done
+  2026-12-03).
 - M1's other known limits (S each), and SCRATCH.md's ideas (unscheduled).
 
 **Conflicts with work in progress, and how to sequence around them:**
@@ -1874,14 +1875,17 @@ must also keep the keys it needs while the web view has focus.
       that build, not the window); in Kitty it is drawn at its own pixel size, not scaled up
 - [ ] Embedded browser (built 2026-12-02; seen 2026-12-02 in a live macOS window: it draws,
       the command menu and prompts draw over it, editor keys still work after a click in the
-      page, and a click on a page link navigates; not seen: a page's events reaching Scheme
-      handlers: the `browser` element,
+      page, and a click on a page link navigates; 2026-12-03: a page's events reach Scheme
+      handlers, which they did not before (the core dropped every event of a `browser`
+      element), and a link is stopped for the question only where the element names
+      `on-link`, so a page without it follows its links: the `browser` element,
       `(browser options)`, the fallback line, and in the window on macOS a `wry` web view
       handed to GPUI's `NativeView` (one allowed `unsafe` call, owner's decision); not yet:
       reserving editor keys while a page has the keyboard, Linux and Windows)
-- [ ] Two-way communication between the browser and Scheme (built 2026-12-02, not yet seen
-      in a window: `'url`, `'script` with `'serial`, and `on-message`, `on-navigated`,
-      `on-title`, `on-link` handlers; `window.vyne.postMessage(text)` in the page): Scheme controls the browser
+- [ ] Two-way communication between the browser and Scheme (built 2026-12-02; seen
+      2026-12-03 in a live macOS window: `'url`, and the `on-message`, `on-navigated`,
+      `on-title` and `on-link` handlers, a message sent at load and on a click; not yet seen:
+      `'script` with `'serial`; `window.vyne.postMessage(text)` in the page): Scheme controls the browser
       and receives actions from it (asked for by the owner on 2026-12-01). Proposed: for
       browsing only, as pages are not a way to build plugin interface (section 1.8), and
       what a page sends is untrusted, reaching only the handlers Scheme declares
@@ -2290,7 +2294,10 @@ crate that opts in; the bindings are young. A program's output is untrusted.
       read here as browser). Proposed: the question takes none of the keys being typed
       into the terminal, and is asked once for each port
 - [x] The terminal client (M13) shows terminal windows; so does the window (GPUI)
-- [ ] Optional: list and attach to the sessions of an installed Rex
+- [x] Optional: list and attach to the sessions of an installed Rex (2026-12-03,
+      `M-x rex-sessions`, run against Rex 0.1.0 (2045): Rex has no command that attaches a
+      terminal, so a session is shown in the Rex app or its focused pane's screen copied into
+      a buffer; see `docs/features/terminal.md`)
 - [x] Interface designed from the design scheme and shown to the owner first, as the
       design has no terminal screen (`docs/design/terminal.md`, awaiting the owner's view)
 
@@ -3081,9 +3088,10 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [ ] Formatting several ranges at once (waits for a way to select several)
 - [ ] Asking servers for the diagnostics of the whole workspace (waits for the result
       lists of M28)
-- [ ] Showing text a server provides (when an installed server offers it); asking each
-      server in turn, and for each kind of change, before files are made, renamed or
-      deleted
+- [ ] Showing text a server provides (when an installed server offers it)
+- [x] Asking each server in turn, and for each kind of change, before files are made,
+      renamed or deleted, and telling a server only of the files its registered filters
+      match (2026-12-03; tested with fake servers in `vyne-server/tests/language.rs`)
 - [ ] Debug lenses (wait for the debugger, M16)
 - [ ] Running the default configs of Python, shell, HTML and CSS (waits on the owner
       agreeing to install those servers)

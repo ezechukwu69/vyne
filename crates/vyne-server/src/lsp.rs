@@ -7,6 +7,7 @@ mod bridge;
 mod completion;
 mod edit;
 mod features;
+mod glob;
 mod hints;
 mod lens;
 mod operating;
@@ -1316,7 +1317,7 @@ impl Servers {
             }
             DocumentJob::Edited { token, failed } => {
                 if let Some(out) = self.operation_edited(token, failed.as_deref()) {
-                    return vec![out];
+                    return out;
                 }
                 self.last += 1;
                 let id = SHUTDOWN + self.last;
@@ -1632,7 +1633,7 @@ impl Servers {
             }
         }
         if let Some(out) = self.would_operate(index, id, message) {
-            return vec![out];
+            return out;
         }
         if let Some(out) = self.would_save(index, id, message) {
             return vec![out];

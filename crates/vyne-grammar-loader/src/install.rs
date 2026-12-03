@@ -15,7 +15,10 @@ const PATIENCE: Duration = Duration::from_secs(600);
 
 /// Told of each program a build runs, with its number and command line, and then
 /// that it ended: the process monitor lists them (M30).
-static WATCHER: OnceLock<(fn(u32, &str), fn(u32))> = OnceLock::new();
+static WATCHER: OnceLock<Watcher> = OnceLock::new();
+
+/// What is called when a build's program starts, and when it ends.
+type Watcher = (fn(u32, &str), fn(u32));
 
 /// Has the programs builds run told to these, for as long as the process lasts. Only
 /// the first call counts.
@@ -114,7 +117,10 @@ fn run(command: &mut Command, home: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     let _watched = WATCHER.get().map(|(started, _)| {
         let arguments = command.get_args().map(|word| word.to_string_lossy());
-        let line = std::iter::once(program.as_str().into()).chain(arguments).collect::<Vec<_>>().join(" ");
+        let line = std::iter::once(program.as_str().into())
+            .chain(arguments)
+            .collect::<Vec<_>>()
+            .join(" ");
         started(child.id(), &line);
         Watched(child.id())
     });

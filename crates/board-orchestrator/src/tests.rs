@@ -215,7 +215,10 @@ fn an_answer_the_engine_refuses_is_an_error_and_changes_nothing() {
 fn assigning_follows_the_confidence_threshold_and_the_prompt_names_the_card() {
     let (rig, orchestrator) = Rig::new(vec![], true);
     // Without a live session of the agent, an assigned card would wait for one.
-    rig.ok("sync_start", json!({ "agent": "claude-code", "cwd": "/p", "project": "/p" }));
+    rig.ok(
+        "sync_start",
+        json!({ "agent": "claude-code", "cwd": "/p", "project": "/p" }),
+    );
     let sure = rig.card();
     let unsure = rig.card();
     rig.answer(assignment(sure, 80));
@@ -564,7 +567,10 @@ fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
     let (rig, orchestrator) = Rig::new(vec![Ok(plan())], true);
     enable(&rig);
     let mut host = Host::new(orchestrator);
-    assert!(host.tick(&Cancel::default()).is_none(), "the first tick only looks");
+    assert!(
+        host.tick(&Cancel::default()).is_none(),
+        "the first tick only looks"
+    );
     rig.ok(
         "board.set_deliverable",
         json!({ "project": "/p", "deliverable": {
@@ -573,15 +579,27 @@ fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
     let done = host.tick(&Cancel::default()).unwrap();
     assert_eq!(
         done.work,
-        Work::Plan { project: "/p".into(), slug: "export".into() }
+        Work::Plan {
+            project: "/p".into(),
+            slug: "export".into()
+        }
     );
     assert!(done.result.unwrap().contains("waits for approval"));
-    assert_eq!(rig.ok("board.plans", json!({ "project": "/p" }))["plans"][0]["status"], "proposed");
+    assert_eq!(
+        rig.ok("board.plans", json!({ "project": "/p" }))["plans"][0]["status"],
+        "proposed"
+    );
     assert_eq!(rig.asked.lock().unwrap()[0].purpose, "plan");
-    assert!(host.tick(&Cancel::default()).is_none(), "nothing more to do");
+    assert!(
+        host.tick(&Cancel::default()).is_none(),
+        "nothing more to do"
+    );
 
     // A card a rule covers is not the orchestrator's; one that no rule covers is.
-    rig.ok("sync_start", json!({ "agent": "codex", "cwd": "/p", "project": "/p" }));
+    rig.ok(
+        "sync_start",
+        json!({ "agent": "codex", "cwd": "/p", "project": "/p" }),
+    );
     rig.ok(
         "board.add_rule",
         json!({ "project": "/p", "rule": { "name": "plans", "stage": "plan", "allow": [{ "agent": "codex" }] } }),
@@ -593,9 +611,18 @@ fn the_host_plans_a_new_deliverable_and_assigns_a_card_no_rule_covers() {
     let loose = rig.card();
     rig.answer(assignment(loose, 90));
     let done = host.tick(&Cancel::default()).unwrap();
-    assert_eq!(done.work, Work::Assign { project: "/p".into(), card: loose });
+    assert_eq!(
+        done.work,
+        Work::Assign {
+            project: "/p".into(),
+            card: loose
+        }
+    );
     assert!(done.result.unwrap().contains("assigned"));
-    assert!(host.tick(&Cancel::default()).is_none(), "each card is asked about once");
+    assert!(
+        host.tick(&Cancel::default()).is_none(),
+        "each card is asked about once"
+    );
 }
 
 #[test]
@@ -659,7 +686,10 @@ mod direct {
     /// the client sent (headers and body).
     fn serve(status: u16, body: String) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
         let handle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -735,7 +765,10 @@ mod direct {
 
     #[test]
     fn a_refusal_a_bad_answer_a_missing_key_or_setting_are_said_and_the_key_is_not() {
-        let (url, _) = serve(401, json!({ "error": { "message": "bad key sk-test" } }).to_string());
+        let (url, _) = serve(
+            401,
+            json!({ "error": { "message": "bad key sk-test" } }).to_string(),
+        );
         let backend = DirectApiBackend::new(Key(Some("sk-test")));
         let why = backend
             .ask(&ask(Some(url), Some("m")), &Cancel::default())
@@ -743,14 +776,16 @@ mod direct {
             .to_string();
         assert!(why.contains("401"), "{why}");
 
-        let not_json = json!({ "choices": [{ "finish_reason": "stop", "message": { "content": "sorry" } }] });
+        let not_json =
+            json!({ "choices": [{ "finish_reason": "stop", "message": { "content": "sorry" } }] });
         let (url, _) = serve(200, not_json.to_string());
         assert!(matches!(
             backend.ask(&ask(Some(url), Some("m")), &Cancel::default()),
             Err(Error::NoJson(_))
         ));
 
-        let cut = json!({ "choices": [{ "finish_reason": "length", "message": { "content": "{" } }] });
+        let cut =
+            json!({ "choices": [{ "finish_reason": "length", "message": { "content": "{" } }] });
         let (url, _) = serve(200, cut.to_string());
         assert!(matches!(
             backend.ask(&ask(Some(url), Some("m")), &Cancel::default()),
@@ -762,13 +797,19 @@ mod direct {
             Err(Error::Unavailable(_))
         ));
         assert!(matches!(
-            backend.ask(&ask(Some("http://127.0.0.1:1".into()), None), &Cancel::default()),
+            backend.ask(
+                &ask(Some("http://127.0.0.1:1".into()), None),
+                &Cancel::default()
+            ),
             Err(Error::Unavailable(_))
         ));
         let keyless = DirectApiBackend::new(Key(None));
         assert!(!keyless.available());
         assert!(matches!(
-            keyless.ask(&ask(Some("http://127.0.0.1:1".into()), Some("m")), &Cancel::default()),
+            keyless.ask(
+                &ask(Some("http://127.0.0.1:1".into()), Some("m")),
+                &Cancel::default()
+            ),
             Err(Error::Unavailable(_))
         ));
     }
@@ -779,7 +820,11 @@ mod direct {
             api_endpoint: Some(url.to_owned()),
             ..OrchestratorSettings::default()
         };
-        assert!(with("https://api.example.com/v1/chat/completions").check().is_ok());
+        assert!(
+            with("https://api.example.com/v1/chat/completions")
+                .check()
+                .is_ok()
+        );
         assert!(with("http://127.0.0.1:8080/v1").check().is_ok());
         assert!(with("http://localhost/v1").check().is_ok());
         assert!(with("http://example.com/v1").check().is_err());
@@ -802,7 +847,10 @@ mod direct {
             model: Some("fixture-model".into()),
             ..OrchestratorSettings::default()
         };
-        rig.ok("board.set_orchestrator_settings", json!({ "settings": settings }));
+        rig.ok(
+            "board.set_orchestrator_settings",
+            json!({ "settings": settings }),
+        );
         orchestrator
             .plan("/p", &request(), &Cancel::default())
             .unwrap();
@@ -823,5 +871,8 @@ fn a_retried_card_is_assigned_with_an_instruction_to_escalate() {
         &catalogue,
         70,
     );
-    assert!(retried.contains("failed 2 time(s), last on codex. Escalate"), "{retried}");
+    assert!(
+        retried.contains("failed 2 time(s), last on codex. Escalate"),
+        "{retried}"
+    );
 }

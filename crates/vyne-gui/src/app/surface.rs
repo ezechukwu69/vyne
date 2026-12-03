@@ -27,7 +27,10 @@ pub(super) fn draw(
 ) -> AnyElement {
     let line = px(drawing.metrics.line_height);
     let placed = surface::layout(&shown.root, columns, rows, count);
-    let pieces: Vec<AnyElement> = placed.into_iter().map(|one| piece(drawing, pages, shown, one)).collect();
+    let pieces: Vec<AnyElement> = placed
+        .into_iter()
+        .map(|one| piece(drawing, pages, shown, one))
+        .collect();
     div()
         .relative()
         .w(drawing.cell * columns as f32)
@@ -37,7 +40,12 @@ pub(super) fn draw(
         .into_any_element()
 }
 
-fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, one: Placed) -> AnyElement {
+fn piece(
+    drawing: &Drawing<'_>,
+    pages: &Pages,
+    shown: &vyne_protocol::Surface,
+    one: Placed,
+) -> AnyElement {
     let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
     let palette = drawing.palette;
     let (x, y) = (cell * one.x as f32, line * one.y as f32);
@@ -87,35 +95,51 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
         Paint::Rule { across } => {
             let colour = rgb(palette.foreground("border"));
             if across {
-                spot().top(y + line / 2.).w(w).h(px(1.)).bg(colour).into_any_element()
+                spot()
+                    .top(y + line / 2.)
+                    .w(w)
+                    .h(px(1.))
+                    .bg(colour)
+                    .into_any_element()
             } else {
-                spot().left(x + cell / 2.).w(px(1.)).h(h).bg(colour).into_any_element()
+                spot()
+                    .left(x + cell / 2.)
+                    .w(px(1.))
+                    .h(h)
+                    .bg(colour)
+                    .into_any_element()
             }
         }
         Paint::Canvas(Ok(drawn)) => picture(drawing, &drawn, Bounds::new(point(x, y), size(w, h))),
-        Paint::Image { path, label } => match vyne_client::image::probe(std::path::Path::new(&path)) {
-            // GPUI decodes the file; it was checked against the limits first.
-            Ok(_) => spot()
-                .w(w)
-                .h(h)
-                .child(
-                    gpui::img(std::path::PathBuf::from(path))
-                        .w(w)
-                        .h(h)
-                        .object_fit(gpui::ObjectFit::Contain),
-                )
-                .into_any_element(),
-            Err(why) => spot()
-                .w(w)
-                .h(h)
-                .overflow_hidden()
-                .text_color(rgb(palette.foreground("ui-muted")))
-                .child(SharedString::from(format!("[picture: {label}] {why}")))
-                .into_any_element(),
-        },
+        Paint::Image { path, label } => {
+            match vyne_client::image::probe(std::path::Path::new(&path)) {
+                // GPUI decodes the file; it was checked against the limits first.
+                Ok(_) => spot()
+                    .w(w)
+                    .h(h)
+                    .child(
+                        gpui::img(std::path::PathBuf::from(path))
+                            .w(w)
+                            .h(h)
+                            .object_fit(gpui::ObjectFit::Contain),
+                    )
+                    .into_any_element(),
+                Err(why) => spot()
+                    .w(w)
+                    .h(h)
+                    .overflow_hidden()
+                    .text_color(rgb(palette.foreground("ui-muted")))
+                    .child(SharedString::from(format!("[picture: {label}] {why}")))
+                    .into_any_element(),
+            }
+        }
         // The web view is placed over this box by the browser module; until it is, the
         // address says what is meant to be here.
-        Paint::Browser { element, url, label } => match pages.view(shown.id, element) {
+        Paint::Browser {
+            element,
+            url,
+            label,
+        } => match pages.view(shown.id, element) {
             Some(page) => spot().w(w).h(h).child(page).into_any_element(),
             None => spot()
                 .w(w)
@@ -125,13 +149,25 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                 .child(SharedString::from(format!("[web page: {label}] {url}")))
                 .into_any_element(),
         },
-        Paint::Control { element, text, kind, label, value } => {
+        Paint::Control {
+            element,
+            text,
+            kind,
+            label,
+            value,
+        } => {
             let focused = shown.focus == Some(element);
             let metrics = drawing.palette.metrics();
             let accent = rgb(palette.foreground("accent"));
             let border = rgb(palette.foreground("border"));
             let raised = rgb(palette.either_background("raised", "surface"));
-            let base = spot().w(w).h(h).overflow_hidden().whitespace_nowrap().flex().items_center();
+            let base = spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .flex()
+                .items_center();
             match kind.as_str() {
                 // A chip as wide as the cells the terminal's `[ label ]` takes.
                 "button" => base
@@ -139,7 +175,11 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                     .rounded(px(metrics.spacing))
                     .border(px(metrics.border))
                     .border_color(if focused { accent } else { border })
-                    .bg(if focused { rgb(palette.either_background("ui-selected", "selection")) } else { raised })
+                    .bg(if focused {
+                        rgb(palette.either_background("ui-selected", "selection"))
+                    } else {
+                        raised
+                    })
                     .text_color(rgb(palette.look(Some("ui-button")).foreground))
                     .when(focused, |chip| chip.font_weight(FontWeight::MEDIUM))
                     .child(SharedString::from(label))
@@ -161,7 +201,12 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                         .rounded(px(metrics.spacing / 2.))
                         .border(px(metrics.border))
                         .border_color(if focused || on { accent } else { border })
-                        .when(on, |check| check.bg(accent).text_color(rgb(palette.background("ui-text"))).child("✓"));
+                        .when(on, |check| {
+                            check
+                                .bg(accent)
+                                .text_color(rgb(palette.background("ui-text")))
+                                .child("✓")
+                        });
                     base.gap(px(2. * metrics.spacing))
                         .text_color(rgb(palette.foreground("ui-text")))
                         .child(check)
@@ -199,7 +244,11 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                     .into_any_element(),
             }
         }
-        Paint::Rows { element, label: _, columns } => {
+        Paint::Rows {
+            element,
+            label: _,
+            columns,
+        } => {
             let Some(page) = shown.pages.iter().find(|page| page.element == element) else {
                 return div().into_any_element();
             };
@@ -225,15 +274,30 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                     (true, false) => "▸ ",
                     (true, true) => "▾ ",
                 };
-                let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
+                let icon = if row.icon.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} ", row.icon)
+                };
                 let cell = row.cells.first().cloned().unwrap_or_default();
                 let line = if table {
-                    let cells: Vec<&str> = row.cells.iter().map(|cell| cell.text.as_str()).collect();
+                    let cells: Vec<&str> =
+                        row.cells.iter().map(|cell| cell.text.as_str()).collect();
                     surface::line(&cells, &widths)
                 } else {
-                    format!("{}{mark}{icon}{}", "  ".repeat(row.depth as usize), cell.text)
+                    format!(
+                        "{}{mark}{icon}{}",
+                        "  ".repeat(row.depth as usize),
+                        cell.text
+                    )
                 };
-                let face = if cursor == Some(n) { "ui-selected" } else if cell.face.is_empty() { "ui-text" } else { cell.face.as_str() };
+                let face = if cursor == Some(n) {
+                    "ui-selected"
+                } else if cell.face.is_empty() {
+                    "ui-text"
+                } else {
+                    cell.face.as_str()
+                };
                 let look = drawing.palette.look(Some(face));
                 div()
                     .w(w)
@@ -242,13 +306,21 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
                     .whitespace_nowrap()
                     .text_color(rgb(look.foreground))
                     .when(cursor == Some(n), |row| {
-                        row.bg(rgb(drawing.palette.either_background("ui-selected", "selection")))
+                        row.bg(rgb(drawing
+                            .palette
+                            .either_background("ui-selected", "selection")))
                             .font_weight(FontWeight::BOLD)
                             .when(!focused, |row| row.opacity(0.7))
                     })
                     .child(SharedString::from(line))
             });
-            spot().w(w).h(h).overflow_hidden().children(head).children(rows).into_any_element()
+            spot()
+                .w(w)
+                .h(h)
+                .overflow_hidden()
+                .children(head)
+                .children(rows)
+                .into_any_element()
         }
         Paint::Canvas(Err(why)) => spot()
             .w(w)
@@ -276,7 +348,11 @@ fn words(drawing: &Drawing<'_>, span: Span) -> AnyElement {
 }
 
 /// Where a point of the data is in a box, with the least y at the bottom.
-fn at(area: Bounds<Pixels>, (x0, y0, x1, y1): (i64, i64, i64, i64), (x, y): (i64, i64)) -> Point<Pixels> {
+fn at(
+    area: Bounds<Pixels>,
+    (x0, y0, x1, y1): (i64, i64, i64, i64),
+    (x, y): (i64, i64),
+) -> Point<Pixels> {
     let across = (x - x0) as f32 / (x1 - x0).max(1) as f32;
     let up = (y - y0) as f32 / (y1 - y0).max(1) as f32;
     point(
@@ -288,7 +364,11 @@ fn at(area: Bounds<Pixels>, (x0, y0, x1, y1): (i64, i64, i64, i64), (x, y): (i64
 /// The drawing, painted over the box `area` (in the surface's own pixels); its text
 /// labels are laid over it as text.
 fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyElement {
-    let colour = |face: &str| drawing.palette.foreground(if face.is_empty() { "ui-text" } else { face });
+    let colour = |face: &str| {
+        drawing
+            .palette
+            .foreground(if face.is_empty() { "ui-text" } else { face })
+    };
     let data = drawn.bounds;
     let line = px(drawing.metrics.line_height);
     let labels = drawn.items.iter().filter_map(|item| {
@@ -296,7 +376,11 @@ fn picture(drawing: &Drawing<'_>, drawn: &Canvas, area: Bounds<Pixels>) -> AnyEl
             return None;
         };
         // The box is the element's own, so its labels count from its top left.
-        let here = at(Bounds::new(point(px(0.), px(0.)), area.size), data, (*x, *y));
+        let here = at(
+            Bounds::new(point(px(0.), px(0.)), area.size),
+            data,
+            (*x, *y),
+        );
         Some(
             div()
                 .absolute()

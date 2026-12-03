@@ -5,14 +5,14 @@
 use gpui::{
     App, BorderStyle, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
     GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, SharedString,
-    TextAlign, Window, fill, outline, point, px, relative, rgb, size,
+    MouseUpEvent, Pixels, SharedString, TextAlign, Window, fill, outline, point, px, relative, rgb,
+    size,
 };
 
 use vyne_client::Event;
-use vyne_protocol::MouseAction;
 use vyne_client::look::{CursorShape, Look, Palette};
 use vyne_client::term;
+use vyne_protocol::MouseAction;
 
 use super::{Editor, editor_font, text_run};
 
@@ -76,7 +76,11 @@ impl TerminalArea {
                 strikethrough: looked.strike,
                 ..plain
             };
-            let text = if looked.hidden { " ".repeat(run.text.chars().count()) } else { run.text.clone() };
+            let text = if looked.hidden {
+                " ".repeat(run.text.chars().count())
+            } else {
+                run.text.clone()
+            };
             let cells = text.chars().count();
             let runs = [text_run(text.len(), &font, look)];
             pieces.push(Piece {
@@ -87,7 +91,10 @@ impl TerminalArea {
                 text: shape(window, text.into(), &runs),
             });
         }
-        let muted = Look { foreground: palette.foreground("muted"), ..plain };
+        let muted = Look {
+            foreground: palette.foreground("muted"),
+            ..plain
+        };
         let label = term::state(screen).map(|label| {
             let runs = [text_run(label.len(), &font, muted)];
             shape(window, label.into(), &runs)
@@ -104,12 +111,19 @@ impl TerminalArea {
             line: px(metrics.line_height),
             lift,
             rows: screen.rows,
-            base: palette.own_background("term-background").unwrap_or_else(|| palette.base()),
+            base: palette
+                .own_background("term-background")
+                .unwrap_or_else(|| palette.base()),
             selection: palette.background("current-line"),
-            selected: (0..screen.rows).map(|row| term::selected(screen, row)).collect(),
+            selected: (0..screen.rows)
+                .map(|row| term::selected(screen, row))
+                .collect(),
             label,
             ended,
-            cursor: screen.cursor.filter(|_| screen.copy.is_none()).map(|(col, row)| (col, row, screen.shape)),
+            cursor: screen
+                .cursor
+                .filter(|_| screen.copy.is_none())
+                .map(|(col, row)| (col, row, screen.shape)),
             cursor_colour: palette
                 .own_background("term-cursor")
                 .unwrap_or_else(|| palette.background(vyne_client::layout::CURSOR)),
@@ -187,7 +201,12 @@ impl Element for TerminalArea {
         let (cell, line) = (prepared.cell, prepared.line);
         window.paint_quad(fill(bounds, rgb(prepared.base)));
         let lifted = |row: u16| usize::from(row).checked_sub(prepared.lift);
-        let at = |row: usize, col: u16| point(bounds.left() + cell * f32::from(col), bounds.top() + line * row as f32);
+        let at = |row: usize, col: u16| {
+            point(
+                bounds.left() + cell * f32::from(col),
+                bounds.top() + line * row as f32,
+            )
+        };
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             for (row, &on) in prepared.selected.iter().enumerate() {
                 if let (true, Some(row)) = (on, lifted(row as u16)) {
@@ -196,14 +215,20 @@ impl Element for TerminalArea {
                 }
             }
             for piece in &prepared.pieces {
-                let Some(row) = lifted(piece.row) else { continue };
+                let Some(row) = lifted(piece.row) else {
+                    continue;
+                };
                 let origin = at(row, piece.col);
                 if let Some(behind) = piece.background {
                     let block = Bounds::new(origin, size(cell * piece.cells as f32, line));
                     window.paint_quad(fill(block, rgb(behind)));
                 }
                 // A line that cannot be painted, such as for want of a glyph, leaves a gap.
-                if let Err(error) = piece.text.paint(origin, line, TextAlign::Left, None, window, cx) {
+                if let Err(error) =
+                    piece
+                        .text
+                        .paint(origin, line, TextAlign::Left, None, window, cx)
+                {
                     eprintln!("vyne-gui: cannot draw a terminal line: {error}");
                 }
             }
@@ -221,10 +246,16 @@ impl Element for TerminalArea {
                 let quad = match (prepared.active, shape) {
                     (false, _) => outline(block, colour, BorderStyle::Solid),
                     (true, CursorShape::Block) => fill(block, colour),
-                    (true, CursorShape::Bar) => fill(Bounds::new(origin, size(px(2.), line)), colour),
-                    (true, CursorShape::Underline) => {
-                        fill(Bounds::new(point(origin.x, origin.y + line - px(2.)), size(cell, px(2.))), colour)
+                    (true, CursorShape::Bar) => {
+                        fill(Bounds::new(origin, size(px(2.), line)), colour)
                     }
+                    (true, CursorShape::Underline) => fill(
+                        Bounds::new(
+                            point(origin.x, origin.y + line - px(2.)),
+                            size(cell, px(2.)),
+                        ),
+                        colour,
+                    ),
                 };
                 window.paint_quad(quad);
             }
@@ -236,20 +267,40 @@ impl Element for TerminalArea {
                 let y = bounds.top() + line * f32::from(prepared.rows.saturating_sub(1));
                 let across = Bounds::new(point(bounds.left(), y), size(bounds.size.width, line));
                 window.paint_quad(fill(across, rgb(prepared.base)));
-                let _ = ended.paint(point(bounds.left(), y), line, TextAlign::Left, None, window, cx);
+                let _ = ended.paint(
+                    point(bounds.left(), y),
+                    line,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             }
         });
         let (editor, id, lift, mouse) = (self.0.clone(), self.1, prepared.lift, prepared.mouse);
         let place = move |at: gpui::Point<Pixels>| {
             let (x, y) = (at.x - bounds.left(), at.y - bounds.top());
-            ((x / cell).floor().max(0.) as u64, (y / line).floor().max(0.) as u64 + lift as u64)
+            (
+                (x / cell).floor().max(0.) as u64,
+                (y / line).floor().max(0.) as u64 + lift as u64,
+            )
         };
         let told = editor.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && bounds.contains(&event.position) {
+            if phase == DispatchPhase::Bubble
+                && event.button == MouseButton::Left
+                && bounds.contains(&event.position)
+            {
                 let (col, row) = place(event.position);
                 told.update(cx, |editor, cx| {
-                    editor.happened(Event::Click { window: id, line: row, column: col }, cx);
+                    editor.happened(
+                        Event::Click {
+                            window: id,
+                            line: row,
+                            column: col,
+                        },
+                        cx,
+                    );
                 });
                 cx.stop_propagation();
             }
@@ -260,10 +311,23 @@ impl Element for TerminalArea {
         }
         let told = editor.clone();
         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && bounds.contains(&event.position) {
+            if phase == DispatchPhase::Bubble
+                && event.button == MouseButton::Left
+                && bounds.contains(&event.position)
+            {
                 let (column, line) = place(event.position);
                 let action = MouseAction::Release;
-                told.update(cx, |editor, cx| editor.happened(Event::Mouse { window: id, line, column, action }, cx));
+                told.update(cx, |editor, cx| {
+                    editor.happened(
+                        Event::Mouse {
+                            window: id,
+                            line,
+                            column,
+                            action,
+                        },
+                        cx,
+                    )
+                });
             }
         });
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
@@ -274,7 +338,17 @@ impl Element for TerminalArea {
             };
             if phase == DispatchPhase::Bubble && bounds.contains(&event.position) {
                 let (column, line) = place(event.position);
-                editor.update(cx, |editor, cx| editor.happened(Event::Mouse { window: id, line, column, action }, cx));
+                editor.update(cx, |editor, cx| {
+                    editor.happened(
+                        Event::Mouse {
+                            window: id,
+                            line,
+                            column,
+                            action,
+                        },
+                        cx,
+                    )
+                });
             }
         });
     }

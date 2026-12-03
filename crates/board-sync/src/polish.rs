@@ -107,15 +107,20 @@ impl Context<'_> {
                 let target = match path {
                     Some(path) => Some(PathBuf::from(path)),
                     None => self.registry.and_then(|r| r.project(&project)).map(|info| {
-                        let name = if markdown { "knowledge.md" } else { "knowledge.json" };
+                        let name = if markdown {
+                            "knowledge.md"
+                        } else {
+                            "knowledge.json"
+                        };
                         info.root.join(EXPORT_DIR).join(name)
                     }),
                 };
                 let written = match target {
                     Some(target) => {
                         if let Some(parent) = target.parent() {
-                            std::fs::create_dir_all(parent)
-                                .map_err(|e| Error::refused(format!("{}: {e}", parent.display())))?;
+                            std::fs::create_dir_all(parent).map_err(|e| {
+                                Error::refused(format!("{}: {e}", parent.display()))
+                            })?;
                         }
                         std::fs::write(&target, &text)
                             .map_err(|e| Error::refused(format!("{}: {e}", target.display())))?;
@@ -156,7 +161,12 @@ impl Context<'_> {
 fn knowledge_markdown(entries: &[Knowledge]) -> String {
     let mut out = String::from("# Knowledge\n");
     for e in entries {
-        out.push_str(&format!("\n## {} ({:?})\n\n{}\n", e.title, e.kind, e.body.trim()));
+        out.push_str(&format!(
+            "\n## {} ({:?})\n\n{}\n",
+            e.title,
+            e.kind,
+            e.body.trim()
+        ));
         if let Some(card) = e.card {
             out.push_str(&format!("\nCard: {}\n", card.0));
         }

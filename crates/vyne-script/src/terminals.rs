@@ -45,7 +45,9 @@ pub struct VyneTerminals;
 impl TerminalLauncher for VyneTerminals {
     fn launch(&self, request: &TerminalRequest) -> Result<TerminalHandle, TerminalError> {
         if request.program.is_empty() {
-            return Err(TerminalError::Launch("there is no program to run".to_owned()));
+            return Err(TerminalError::Launch(
+                "there is no program to run".to_owned(),
+            ));
         }
         if !request.cwd.is_absolute() {
             let cwd = request.cwd.display();
@@ -58,12 +60,20 @@ impl TerminalLauncher for VyneTerminals {
             .env
             .iter()
             .find(|(name, _)| name == TAB_ENV)
-            .map_or_else(|| format!("*{} {}*", request.title, held.made), |(_, tab)| tab.clone());
+            .map_or_else(
+                || format!("*{} {}*", request.title, held.made),
+                |(_, tab)| tab.clone(),
+            );
         if held.known.get(&tab) == Some(&TerminalStatus::Running) {
             return Err(TerminalError::Launch(format!("{tab} is still running")));
         }
         let mut command = vec!["env".to_owned()];
-        command.extend(request.env.iter().map(|(name, value)| format!("{name}={value}")));
+        command.extend(
+            request
+                .env
+                .iter()
+                .map(|(name, value)| format!("{name}={value}")),
+        );
         command.push(request.program.clone());
         command.extend(request.args.iter().cloned());
         let cwd = request.cwd.display().to_string();
@@ -84,7 +94,11 @@ impl TerminalLauncher for VyneTerminals {
     }
 
     fn status(&self, handle: &TerminalHandle) -> TerminalStatus {
-        tabs().known.get(&handle.0).copied().unwrap_or(TerminalStatus::Gone)
+        tabs()
+            .known
+            .get(&handle.0)
+            .copied()
+            .unwrap_or(TerminalStatus::Gone)
     }
 }
 
@@ -115,9 +129,11 @@ pub(crate) fn agent_terminal_launch(
         tab
     };
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let request =
-        TerminalRequest::agent(&program, &refs, PathBuf::from(directory), &tab, &title);
-    VyneTerminals.launch(&request).map(|handle| handle.0).map_err(|e| e.to_string())
+    let request = TerminalRequest::agent(&program, &refs, PathBuf::from(directory), &tab, &title);
+    VyneTerminals
+        .launch(&request)
+        .map(|handle| handle.0)
+        .map_err(|e| e.to_string())
 }
 
 /// What waits to be started, as rows of the tab, the directory and the command, and forgets it.
@@ -152,7 +168,11 @@ pub(crate) fn agent_terminals() -> Vec<Vec<String>> {
 
 /// Says that an agent's terminal ended (`exited`) or is no longer open (`gone`).
 pub(crate) fn agent_terminal_ended(tab: String, gone: bool) {
-    let status = if gone { TerminalStatus::Gone } else { TerminalStatus::Exited(None) };
+    let status = if gone {
+        TerminalStatus::Gone
+    } else {
+        TerminalStatus::Exited(None)
+    };
     if let Some(known) = tabs().known.get_mut(&tab) {
         *known = status;
     }
@@ -184,7 +204,12 @@ mod tests {
         let ours = taken.iter().find(|r| r[0] == tab).unwrap();
         assert_eq!(
             ours[2..],
-            ["env", "VYNE_BOARD_TERMINAL=*Claude test*", "claude", "--resume"]
+            [
+                "env",
+                "VYNE_BOARD_TERMINAL=*Claude test*",
+                "claude",
+                "--resume"
+            ]
         );
         let handle = TerminalHandle(tab.clone());
         assert_eq!(VyneTerminals.status(&handle), TerminalStatus::Running);
@@ -192,12 +217,23 @@ mod tests {
         assert_eq!(VyneTerminals.status(&handle), TerminalStatus::Exited(None));
         // A second launch of the same title gets another tab.
         let second =
-            agent_terminal_launch("Claude test".to_owned(), "claude".to_owned(), vec![], cwd).unwrap();
+            agent_terminal_launch("Claude test".to_owned(), "claude".to_owned(), vec![], cwd)
+                .unwrap();
         assert_ne!(second, tab);
-        assert!(VyneTerminals.focus(&TerminalHandle("*nope*".to_owned())).is_err());
         assert!(
             VyneTerminals
-                .launch(&TerminalRequest::agent("x", &[], "relative".into(), "t", "T"))
+                .focus(&TerminalHandle("*nope*".to_owned()))
+                .is_err()
+        );
+        assert!(
+            VyneTerminals
+                .launch(&TerminalRequest::agent(
+                    "x",
+                    &[],
+                    "relative".into(),
+                    "t",
+                    "T"
+                ))
                 .is_err()
         );
     }

@@ -901,7 +901,10 @@ impl Tx<'_> {
 
     /// Records the terminal tab a session runs in.
     pub fn set_session_tab(&self, session: SessionId, tab: &str) -> Result<()> {
-        self.0.execute("UPDATE sessions SET tab = ?2 WHERE id = ?1", params![session.0, tab])?;
+        self.0.execute(
+            "UPDATE sessions SET tab = ?2 WHERE id = ?1",
+            params![session.0, tab],
+        )?;
         Ok(())
     }
 
@@ -1119,13 +1122,19 @@ impl Tx<'_> {
         let place = |id: i64| -> Result<i64> {
             Ok(self
                 .0
-                .query_row("SELECT position FROM rules WHERE id = ?1", [id], |r| r.get(0))?)
+                .query_row("SELECT position FROM rules WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?)
         };
         let (first, second) = (place(a)?, place(b)?);
-        self.0
-            .execute("UPDATE rules SET position = ?2 WHERE id = ?1", params![a, second])?;
-        self.0
-            .execute("UPDATE rules SET position = ?2 WHERE id = ?1", params![b, first])?;
+        self.0.execute(
+            "UPDATE rules SET position = ?2 WHERE id = ?1",
+            params![a, second],
+        )?;
+        self.0.execute(
+            "UPDATE rules SET position = ?2 WHERE id = ?1",
+            params![b, first],
+        )?;
         Ok(())
     }
 
@@ -1409,9 +1418,9 @@ mod tests {
                 let a = tx.add_rule(&p, "user", "active", "{}", 1)?;
                 let b = tx.add_rule(&p, "user", "active", "{}", 2)?;
                 let ids = |tx: &Tx<'_>| {
-                    tx.read().rules(&p, Some("active")).map(|rows| {
-                        rows.iter().map(|r| r.id).collect::<Vec<_>>()
-                    })
+                    tx.read()
+                        .rules(&p, Some("active"))
+                        .map(|rows| rows.iter().map(|r| r.id).collect::<Vec<_>>())
                 };
                 assert_eq!(ids(tx)?, [a, b]);
                 tx.swap_rules(a, b)?;

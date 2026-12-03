@@ -987,6 +987,11 @@ Keys inside a panel (arrows, `TAB`, `RET`, `SPC` and the rest) are described in
 | `process-monitor-forced` |  | Force the process that did not end when asked, if the answer was yes. |
 | `process-monitor-stop` |  | Ask whether to stop the process of the row the cursor is on in the process monitor, saying what stopping it would take away from the interface. Only a process Vyne started can be stopped, and some never. |
 | `process-monitor-stopped` |  | Stop the process the process monitor asked about, if the answer was yes: it is asked to end, and if it does not, the view offers to force it. |
+| `rex-session-chosen` |  | Ask what to do with the Rex session chosen. |
+| `rex-session-run` |  | Do with the Rex session chosen what was told. |
+| `rex-session-shown` |  | Say whether the Rex app showed the session, or what it said. |
+| `rex-sessions` |  | List the sessions of an installed Rex and ask what to do with the one chosen: show it in the Rex app, or copy the screen of its focused pane into a buffer. |
+| `rex-sessions-listed` |  | Ask which of the Rex sessions rex-sessions listed to use. |
 | `terminal` |  | Start a shell in a terminal window, in the directory file names are asked in. Every key goes to the program but C-]: C-] C-] sends it, C-] [ is copy mode, C-] 1 to 3 answer a question about a port, C-] k ends the program, and any other key after it is an editor key. |
 | `terminal-open-link` |  | Ask whether to open the web address clicked in a terminal in Vyne's browser or in the browser of the system. |
 | `terminal-port-embedded` |  | Open the port a program in a terminal listens on in Vyne's browser. |

@@ -2,8 +2,8 @@
 //! finds them. The tree and its limits are in [`crate::ui`].
 
 use super::{Asked, Editor, Effect};
-use crate::key::{Key, KeyCode};
 use crate::format::FileFormat;
+use crate::key::{Key, KeyCode};
 use crate::text::Text;
 use crate::ui::{Happened, Move, Pressed, Surface, Surfaces, UiAction, UiData, UiNode};
 use crate::{BufferId, SessionId};
@@ -21,7 +21,11 @@ const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 /// Whether a file is shown as a picture, going by its extension.
 pub(super) fn is_picture(path: &std::path::Path) -> bool {
     let extension = path.extension().and_then(|extension| extension.to_str());
-    extension.is_some_and(|extension| PICTURES.iter().any(|known| known.eq_ignore_ascii_case(extension)))
+    extension.is_some_and(|extension| {
+        PICTURES
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(extension))
+    })
 }
 
 impl Editor {
@@ -52,7 +56,12 @@ impl Editor {
         }
         let name = super::visit::file_name(path);
         let line = format!("{name} is a picture");
-        let id = self.add_buffer(&name, None, Text::from(line.as_str()), FileFormat::default());
+        let id = self.add_buffer(
+            &name,
+            None,
+            Text::from(line.as_str()),
+            FileFormat::default(),
+        );
         let open = self.buffers.get_mut(&id).expect("it was just added");
         open.read_only = true;
         let name = open.name.clone();
@@ -70,8 +79,11 @@ impl Editor {
             // More rows than a window has: it is given what room there is.
             ("rows", UiData::Integer(1000)),
         ];
-        tree.attributes.extend(attributes.map(|(key, data)| (key.to_owned(), data)));
-        let opened = self.surfaces.open("vyne", &name, "image", id, UiData::Bool(false), tree);
+        tree.attributes
+            .extend(attributes.map(|(key, data)| (key.to_owned(), data)));
+        let opened = self
+            .surfaces
+            .open("vyne", &name, "image", id, UiData::Bool(false), tree);
         if let Err(why) = opened {
             effects.push(Effect::Message { session, text: why });
             return;
@@ -85,7 +97,8 @@ impl Editor {
         // A surface whose buffer was killed is over.
         let buffers = &self.buffers;
         self.surfaces.retain_buffers(|id| buffers.contains_key(&id));
-        self.decorations.retain_buffers(|id| buffers.contains_key(&id));
+        self.decorations
+            .retain_buffers(|id| buffers.contains_key(&id));
         match action {
             UiAction::Open {
                 name,
@@ -101,7 +114,9 @@ impl Editor {
                 let opened = self
                     .surfaces
                     .open(&owner, &name, &component, buffer, state, tree);
-                opened.map(drop).map_err(|why| self.surfaces.failed(&name, &why))
+                opened
+                    .map(drop)
+                    .map_err(|why| self.surfaces.failed(&name, &why))
             }
             UiAction::Update { name, state, tree } => {
                 let updated = self.surfaces.update(&name, state, tree);
@@ -152,7 +167,12 @@ impl Editor {
                 }
                 Ok(())
             }
-            UiAction::View { name, model, cursor, open } => {
+            UiAction::View {
+                name,
+                model,
+                cursor,
+                open,
+            } => {
                 if let Some(surface) = self.surfaces.by_name_mut(&name) {
                     surface.set_view(&model, &cursor, &open);
                 }
@@ -176,7 +196,8 @@ impl Editor {
             } => {
                 if let Some(surface) = self.surfaces.by_name_mut(&name) {
                     surface.every = seconds.map(|seconds| crate::ui::Every {
-                        period: std::time::Duration::from_secs(seconds).max(crate::ui::LEAST_PERIOD),
+                        period: std::time::Duration::from_secs(seconds)
+                            .max(crate::ui::LEAST_PERIOD),
                         event,
                         last: std::time::Instant::now(),
                     });
@@ -209,7 +230,11 @@ impl Editor {
             .filter_map(|state| state.running.as_ref())
             .filter(|running| running.limited)
             .map(|running| running.started + EVENT_LIMIT);
-        self.surfaces.next_due(|buffer| shown.contains(&buffer)).into_iter().chain(limits).min()
+        self.surfaces
+            .next_due(|buffer| shown.contains(&buffer))
+            .into_iter()
+            .chain(limits)
+            .min()
     }
 
     /// Stops the commands of surface events that began before `now` less the limit:
@@ -263,7 +288,12 @@ impl Editor {
             else {
                 continue;
             };
-            let happened = Happened { element: 0, event, key: String::new(), value: String::new() };
+            let happened = Happened {
+                element: 0,
+                event,
+                key: String::new(),
+                value: String::new(),
+            };
             self.surface_happened(session, id, happened, effects);
         }
     }
@@ -302,33 +332,115 @@ impl Editor {
             return false;
         };
         let plain = !key.control && !key.meta;
-        let typing = self.surfaces.get(id).and_then(Surface::focused_kind).as_deref() == Some("field");
+        let typing = self
+            .surfaces
+            .get(id)
+            .and_then(Surface::focused_kind)
+            .as_deref()
+            == Some("field");
         let movement = match key {
             // A field takes what is typed, so that no key that means more elsewhere
             // is lost to it but the plain ones.
-            Key { code: KeyCode::Char(c), .. } if typing && plain => Move::Type(c),
-            Key { code: KeyCode::Backspace, .. } if typing => Move::Backspace,
-            Key { code: KeyCode::Tab, control: false, meta: false } => Move::NextElement,
-            Key { code: KeyCode::Tab, control: false, meta: true } => Move::PreviousElement,
-            Key { code: KeyCode::Down, .. } => Move::Next,
-            Key { code: KeyCode::Up, .. } => Move::Previous,
-            Key { code: KeyCode::PageDown, .. } => Move::PageDown,
-            Key { code: KeyCode::PageUp, .. } => Move::PageUp,
-            Key { code: KeyCode::Home, .. } => Move::First,
-            Key { code: KeyCode::End, .. } => Move::Last,
-            Key { code: KeyCode::Right, .. } => Move::Expand,
-            Key { code: KeyCode::Left, .. } => Move::Collapse,
-            Key { code: KeyCode::Enter, .. } if plain => Move::Activate,
-            Key { code: KeyCode::Char(' '), .. } if plain => Move::Toggle,
-            Key { code: KeyCode::Char('n'), control: true, meta: false } => Move::Next,
-            Key { code: KeyCode::Char('p'), control: true, meta: false } => Move::Previous,
-            Key { code: KeyCode::Char('v'), control: true, meta: false } => Move::PageDown,
-            Key { code: KeyCode::Char('v'), control: false, meta: true } => Move::PageUp,
-            Key { code: KeyCode::Char('<'), control: false, meta: true } => Move::First,
-            Key { code: KeyCode::Char('>'), control: false, meta: true } => Move::Last,
-            Key { code: KeyCode::Char('f'), control: true, meta: false } => Move::Expand,
-            Key { code: KeyCode::Char('b'), control: true, meta: false } => Move::Collapse,
-            Key { code: KeyCode::Char('s'), .. } if plain => Move::Sort,
+            Key {
+                code: KeyCode::Char(c),
+                ..
+            } if typing && plain => Move::Type(c),
+            Key {
+                code: KeyCode::Backspace,
+                ..
+            } if typing => Move::Backspace,
+            Key {
+                code: KeyCode::Tab,
+                control: false,
+                meta: false,
+            } => Move::NextElement,
+            Key {
+                code: KeyCode::Tab,
+                control: false,
+                meta: true,
+            } => Move::PreviousElement,
+            Key {
+                code: KeyCode::Down,
+                ..
+            } => Move::Next,
+            Key {
+                code: KeyCode::Up, ..
+            } => Move::Previous,
+            Key {
+                code: KeyCode::PageDown,
+                ..
+            } => Move::PageDown,
+            Key {
+                code: KeyCode::PageUp,
+                ..
+            } => Move::PageUp,
+            Key {
+                code: KeyCode::Home,
+                ..
+            } => Move::First,
+            Key {
+                code: KeyCode::End, ..
+            } => Move::Last,
+            Key {
+                code: KeyCode::Right,
+                ..
+            } => Move::Expand,
+            Key {
+                code: KeyCode::Left,
+                ..
+            } => Move::Collapse,
+            Key {
+                code: KeyCode::Enter,
+                ..
+            } if plain => Move::Activate,
+            Key {
+                code: KeyCode::Char(' '),
+                ..
+            } if plain => Move::Toggle,
+            Key {
+                code: KeyCode::Char('n'),
+                control: true,
+                meta: false,
+            } => Move::Next,
+            Key {
+                code: KeyCode::Char('p'),
+                control: true,
+                meta: false,
+            } => Move::Previous,
+            Key {
+                code: KeyCode::Char('v'),
+                control: true,
+                meta: false,
+            } => Move::PageDown,
+            Key {
+                code: KeyCode::Char('v'),
+                control: false,
+                meta: true,
+            } => Move::PageUp,
+            Key {
+                code: KeyCode::Char('<'),
+                control: false,
+                meta: true,
+            } => Move::First,
+            Key {
+                code: KeyCode::Char('>'),
+                control: false,
+                meta: true,
+            } => Move::Last,
+            Key {
+                code: KeyCode::Char('f'),
+                control: true,
+                meta: false,
+            } => Move::Expand,
+            Key {
+                code: KeyCode::Char('b'),
+                control: true,
+                meta: false,
+            } => Move::Collapse,
+            Key {
+                code: KeyCode::Char('s'),
+                ..
+            } if plain => Move::Sort,
             _ => return false,
         };
         let Some(surface) = self.surfaces.get_mut(id) else {
@@ -358,7 +470,7 @@ impl Editor {
         pressed.taken
     }
 
-    /// Something a client says of an element: a click on a row.
+    /// Something a client says of an element: a click on a row, or what a web page did.
     pub(super) fn surface_used(
         &mut self,
         session: SessionId,
@@ -371,6 +483,20 @@ impl Editor {
         let Some(surface) = self.surfaces.get_mut(id) else {
             return;
         };
+        // What a web page did, whose value comes where a row's key would.
+        if surface.kind_of(element) == Some("browser") && BROWSER_EVENTS.contains(&event) {
+            let happened = Happened {
+                element,
+                event: event.to_owned(),
+                key: match surface.attr(element, "key") {
+                    Some(UiData::Text(own)) => own.clone(),
+                    _ => String::new(),
+                },
+                value: key.to_owned(),
+            };
+            self.surface_happened(session, id, happened, effects);
+            return;
+        }
         let pressed = surface.clicked(element, event, key);
         self.surface_pressed(session, id, pressed, effects);
     }
@@ -395,7 +521,8 @@ impl Editor {
         ];
         let before = self.next_ticket;
         match named {
-            Some(_) if told[3].len() > BROWSER_VALUE && BROWSER_EVENTS.contains(&told[2].as_str()) => {}
+            Some(_)
+                if told[3].len() > BROWSER_VALUE && BROWSER_EVENTS.contains(&told[2].as_str()) => {}
             Some(command) => self.run(session, &command, Asked::About(&told), effects),
             // Selecting is too frequent to run a handler for unless one is asked for.
             None if happened.event == "select" => {}
@@ -406,7 +533,10 @@ impl Editor {
         }
         // Only a script this began has the limit, not one that was running already.
         if self.next_ticket > before
-            && let Some(running) = self.sessions.get_mut(&session).and_then(|s| s.running.as_mut())
+            && let Some(running) = self
+                .sessions
+                .get_mut(&session)
+                .and_then(|s| s.running.as_mut())
         {
             running.limited = true;
         }

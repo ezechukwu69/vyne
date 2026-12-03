@@ -102,11 +102,14 @@ pub struct AcpAgent {
 
 /// What only the host (Vyne's window process) can do for the window, so that this crate
 /// takes nothing from Vyne's own crates.
+/// What shows the terminal of an agent session.
+pub type Jump = Arc<dyn Fn(&Session) -> Result<String, String> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Host {
     /// Shows the terminal an agent session runs in (the session is of origin
     /// `vyne_terminal`). Returns what to tell the user, or why it could not.
-    pub jump: Arc<dyn Fn(&Session) -> Result<String, String> + Send + Sync>,
+    pub jump: Jump,
     /// The ACP agents Vyne can start, with the version each was given.
     pub acp: Arc<dyn Fn() -> Vec<AcpAgent> + Send + Sync>,
 }

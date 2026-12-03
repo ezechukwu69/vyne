@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use crate::engine::{self, Link};
-use crate::model::{focused_column, ago};
+use crate::model::{ago, focused_column};
 use crate::state::{Job, Key, Mode, Reply, State, Target, WorkTab};
 use crate::{DAY, Host, NIGHT, Options, Palette};
 
@@ -147,9 +147,13 @@ impl Dock {
         cx: &mut Context<T>,
         f: impl Fn(&mut T, DockEvent, &mut Window, &mut Context<T>) + 'static,
     ) -> Subscription {
-        cx.subscribe_in(&self.view, window, move |this, _, event: &DockEvent, window, cx| {
-            f(this, *event, window, cx);
-        })
+        cx.subscribe_in(
+            &self.view,
+            window,
+            move |this, _, event: &DockEvent, window, cx| {
+                f(this, *event, window, cx);
+            },
+        )
     }
 }
 
@@ -229,7 +233,9 @@ impl Board {
             cx.spawn(async move |this, cx| {
                 let replies = cx
                     .background_executor()
-                    .spawn(async move { execute(&link, host.as_ref(), job, project.is_some(), &working) })
+                    .spawn(async move {
+                        execute(&link, host.as_ref(), job, project.is_some(), &working)
+                    })
                     .await;
                 this.update(cx, |board, cx| {
                     board.state.now_ms = now_ms();
@@ -266,11 +272,17 @@ impl Board {
         self.state.now_ms = now_ms();
         if self.dock.is_some() && matches!(self.state.mode, Mode::Normal) {
             let digit = key.text.as_deref().and_then(|t| t.parse::<usize>().ok());
-            if let Some(kind) = digit.and_then(|n| n.checked_sub(1)).and_then(|i| DockKind::ALL.get(i)) {
+            if let Some(kind) = digit
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| DockKind::ALL.get(i))
+            {
                 self.show_kind(*kind);
                 return self.after_change(cx);
             }
-            if key.name == "escape" && self.state.panel.is_none() && self.state.agents.diff.is_none() {
+            if key.name == "escape"
+                && self.state.panel.is_none()
+                && self.state.agents.diff.is_none()
+            {
                 return cx.emit(DockEvent::Release);
             }
         }
@@ -300,7 +312,9 @@ fn execute(
     working: &std::path::Path,
 ) -> Vec<Reply> {
     let adapters = || {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
         let vyne = std::env::current_exe().unwrap_or_default();
         engine::adapters(&home, working, &vyne)
     };
@@ -348,7 +362,9 @@ fn execute(
         }
         Job::KeyStatus => vec![Reply::Key(engine::key_set())],
         Job::Export { project, format } => {
-            vec![Reply::Done(engine::export_knowledge(link, &project, format))]
+            vec![Reply::Done(engine::export_knowledge(
+                link, &project, format,
+            ))]
         }
         Job::Rules { project } => vec![Reply::Rules(engine::rules(link, &project))],
         Job::Coverage { project } => vec![Reply::Coverage(engine::coverage(link, &project))],
@@ -412,7 +428,12 @@ pub(crate) fn hint(p: Palette, key: &str, what: &str) -> Div {
         .items_center()
         .gap(px(6.))
         .child(cap(p, key))
-        .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(what.to_owned()))
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(rgb(p.muted))
+                .child(what.to_owned()),
+        )
 }
 
 /// A button: a click does what its key does.
@@ -437,7 +458,10 @@ pub(crate) fn button(
         .text_color(rgb(p.accent))
         .cursor_pointer()
         .child(text.to_owned())
-        .on_mouse_down(MouseButton::Left, cx.listener(move |board, _, _, cx| on_click(board, cx)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |board, _, _, cx| on_click(board, cx)),
+        )
 }
 
 pub(crate) fn heading(p: Palette, text: &str) -> Div {
@@ -472,7 +496,12 @@ impl Board {
                 .child(cap(p, &(i + 1).to_string()))
                 .child(div().flex_1().child(section.label()))
                 .when(count > 0, |row| {
-                    row.child(div().text_size(px(12.)).text_color(rgb(p.subtle)).child(count.to_string()))
+                    row.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.subtle))
+                            .child(count.to_string()),
+                    )
                 })
         });
         let projects = state.snapshot.projects.iter().take(8).map(|project| {
@@ -514,12 +543,11 @@ impl Board {
             .children(screens)
             .child(div().flex_1())
             .child(
-                div()
-                    .px(px(10.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .children(self.hints().into_iter().map(|(key, what)| hint(p, key, what))),
+                div().px(px(10.)).flex().flex_col().gap(px(4.)).children(
+                    self.hints()
+                        .into_iter()
+                        .map(|(key, what)| hint(p, key, what)),
+                ),
             )
     }
 
@@ -534,7 +562,12 @@ impl Board {
                 ("z", "fold lane"),
                 ("q", "close panel"),
             ],
-            Section::Projects => vec![("j k", "move"), ("RET", "open"), ("a", "add"), ("x", "forget")],
+            Section::Projects => vec![
+                ("j k", "move"),
+                ("RET", "open"),
+                ("a", "add"),
+                ("x", "forget"),
+            ],
             Section::Agents => vec![
                 ("j k", "move"),
                 ("c", "connect"),
@@ -542,8 +575,17 @@ impl Board {
                 ("t", "jump to terminal"),
                 ("g", "detect again"),
             ],
-            Section::Knowledge => vec![("/", "search"), ("j k", "move"), ("RET", "show text"), ("e E", "export md json")],
-            Section::Settings => vec![("j k", "move"), ("RET", "change"), ("x", "remove remote or key")],
+            Section::Knowledge => vec![
+                ("/", "search"),
+                ("j k", "move"),
+                ("RET", "show text"),
+                ("e E", "export md json"),
+            ],
+            Section::Settings => vec![
+                ("j k", "move"),
+                ("RET", "change"),
+                ("x", "remove remote or key"),
+            ],
             Section::Rules => vec![
                 ("[ ]", "tab"),
                 ("n", "new rule"),
@@ -553,8 +595,15 @@ impl Board {
                 ("E I", "export import"),
             ],
             Section::Deliverables => match self.state.work.tab {
-                WorkTab::Deliverables => vec![("[ ]", "tab"), ("n", "new"), ("e", "edit"), ("x", "remove")],
-                WorkTab::Plans => vec![("[ ]", "tab"), ("SPC", "pick item"), ("a", "approve"), ("r", "reject")],
+                WorkTab::Deliverables => {
+                    vec![("[ ]", "tab"), ("n", "new"), ("e", "edit"), ("x", "remove")]
+                }
+                WorkTab::Plans => vec![
+                    ("[ ]", "tab"),
+                    ("SPC", "pick item"),
+                    ("a", "approve"),
+                    ("r", "reject"),
+                ],
                 WorkTab::Import => vec![
                     ("[ ]", "tab"),
                     ("s", "scan"),
@@ -596,7 +645,10 @@ impl Board {
             .child(label(
                 p,
                 if sessions > 0 { p.success } else { p.subtle },
-                format!("● {sessions} {}", if sessions == 1 { "session" } else { "sessions" }),
+                format!(
+                    "● {sessions} {}",
+                    if sessions == 1 { "session" } else { "sessions" }
+                ),
             ))
             .child(label(
                 p,
@@ -618,7 +670,11 @@ impl Board {
         let (text, face) = match (&state.mode, &state.error) {
             (Mode::Typing(target, input), _) => (
                 match target {
-                    Target::ApiKey => format!("{} {}▌", prompt(*target), "•".repeat(input.0.chars().count())),
+                    Target::ApiKey => format!(
+                        "{} {}▌",
+                        prompt(*target),
+                        "•".repeat(input.0.chars().count())
+                    ),
                     _ => format!("{} {}▌", prompt(*target), input.0),
                 },
                 p.warning,
@@ -627,9 +683,9 @@ impl Board {
             _ if !state.message.is_empty() => (state.message.clone(), p.text),
             _ => (String::new(), p.muted),
         };
-        let synced = state
-            .synced_ms
-            .map_or("not synced".to_owned(), |at| format!("synced {} ago", ago(state.now_ms, at)));
+        let synced = state.synced_ms.map_or("not synced".to_owned(), |at| {
+            format!("synced {} ago", ago(state.now_ms, at))
+        });
         let counts = format!(
             "board: {} cards · {} sessions · {synced}",
             state.snapshot.cards.len(),
@@ -690,11 +746,21 @@ impl Board {
                         .border_color(rgb(p.border))
                         .text_size(px(13.))
                         .child(div().text_color(rgb(p.warning)).child(menu.title.clone()))
-                        .child(div().text_color(rgb(p.text)).child(format!("{}▌", menu.filter))),
+                        .child(
+                            div()
+                                .text_color(rgb(p.text))
+                                .child(format!("{}▌", menu.filter)),
+                        ),
                 )
                 .children(rows)
                 .when(visible.is_empty(), |d| {
-                    d.child(div().h(px(28.)).px(px(12.)).text_color(rgb(p.subtle)).child("nothing matches"))
+                    d.child(
+                        div()
+                            .h(px(28.))
+                            .px(px(12.))
+                            .text_color(rgb(p.subtle))
+                            .child("nothing matches"),
+                    )
                 }),
         )
     }
@@ -739,7 +805,13 @@ impl Board {
                 .rounded(px(4.))
                 .text_size(px(12.))
                 .cursor_pointer()
-                .text_color(rgb(if kind == current { p.accent } else if kind == DockKind::NeedsYou && needs > 0 { p.warning } else { p.muted }))
+                .text_color(rgb(if kind == current {
+                    p.accent
+                } else if kind == DockKind::NeedsYou && needs > 0 {
+                    p.warning
+                } else {
+                    p.muted
+                }))
                 .when(kind == current, |d| d.bg(rgb(p.raised)))
                 .child(text)
                 .on_mouse_down(
@@ -763,7 +835,13 @@ impl Board {
             .children(tabs)
             .child(div().flex_1())
             .child(hint(p, "Esc", "back to the text"))
-            .child(button(p, "dock-close", "× close", |_, cx| cx.emit(DockEvent::Close), cx))
+            .child(button(
+                p,
+                "dock-close",
+                "× close",
+                |_, cx| cx.emit(DockEvent::Close),
+                cx,
+            ))
     }
 }
 
@@ -775,7 +853,9 @@ impl Render for Board {
             return div()
                 .id("board-dock")
                 .track_focus(&self.focus)
-                .on_key_down(cx.listener(|board, event: &KeyDownEvent, _, cx| board.on_key(event, cx)))
+                .on_key_down(
+                    cx.listener(|board, event: &KeyDownEvent, _, cx| board.on_key(event, cx)),
+                )
                 .relative()
                 .size_full()
                 .flex()

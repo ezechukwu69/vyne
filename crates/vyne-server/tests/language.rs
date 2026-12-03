@@ -2526,6 +2526,81 @@ fn a_server_is_asked_before_a_file_is_made() {
 }
 
 #[test]
+fn every_server_is_asked_about_each_kind_of_change_in_turn_and_its_changes_made() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "");
+    let path = d.file("a.rs", "\n");
+    let gone = d.file("g.rs", "\n");
+    let x = d.file("x.rs", "one\n");
+    let y = d.file("y.rs", "two\n");
+    let new = path.replace("a.rs", "c.rs");
+    let mix = format!(
+        "(define-command \"mix\" \"files\" \"Mix.\" \"M-x m i x RET\"
+           (lambda (cx)
+             (ask-servers-before-files! cx (list (list \"{path}\" \"{new}\") (list \"{gone}\" \"\"))
+                                        \"beginning-of-buffer\" (list))))"
+    );
+    let second = "(define-language-server! \"second\" (list \"fake\")
+           (list (list \"rust-mode\" \"rust\")) (list \"Cargo.toml\") \"\" \"2\")";
+    let (server, started) = faked(&format!("{second}\n{mix}"));
+    let mut a = TestClient::new(&server);
+    a.show(&path);
+    let mut both: Vec<(Value, Fake)> = (0..2)
+        .map(|_| {
+            let mut fake = started.recv_timeout(LIMIT).unwrap();
+            let asked = fake.next();
+            (asked, fake)
+        })
+        .collect();
+    both.sort_by_key(|(asked, _)| asked["params"]["initializationOptions"] == 2);
+    let mut fakes = both.into_iter().map(|(asked, mut fake)| {
+        // The first asks of renames and deletions, the second of renames in rs files.
+        let operations = match asked["params"]["initializationOptions"] == 2 {
+            true => json!({ "willRename": { "filters": [
+                { "pattern": { "glob": "**/*.{rs,toml}" } }] } }),
+            false => json!({ "willRename": { "filters": [] },
+                "willDelete": { "filters": [{ "scheme": "file", "pattern": { "glob": "**/*.rs",
+                    "matches": "file" } }] } }),
+        };
+        let capabilities =
+            json!({ "textDocumentSync": 1, "workspace": { "fileOperations": operations } });
+        fake.say(json!({ "id": asked["id"], "result": { "capabilities": capabilities } }));
+        fake.expect("initialized");
+        fake
+    });
+    let (mut first, mut second) = (fakes.next().unwrap(), fakes.next().unwrap());
+    first.expect("textDocument/didOpen");
+    second.expect("textDocument/didOpen");
+    a.run("M-x m i x RET");
+    let change = |file: &str, text: &str| {
+        let at = |character: u64| json!({ "line": 0, "character": character });
+        let edit = json!({ "range": { "start": at(0), "end": at(3) }, "newText": text });
+        let mut changes = serde_json::Map::new();
+        changes.insert(format!("file://{file}"), json!([edit]));
+        json!({ "changes": changes })
+    };
+    let wanted = first.expect_request("workspace/willRenameFiles");
+    let files = json!([{ "oldUri": format!("file://{path}"), "newUri": format!("file://{new}") }]);
+    assert_eq!(wanted["params"]["files"], files);
+    first.say(json!({ "id": wanted["id"], "result": change(&x, "uno") }));
+    // The deletion is asked of it once its changes are made, and of the other, which
+    // does not ask of deletions, not at all.
+    let wanted = first.expect_request("workspace/willDeleteFiles");
+    assert_eq!(
+        wanted["params"]["files"],
+        json!([{ "uri": format!("file://{gone}") }])
+    );
+    first.say(json!({ "id": wanted["id"], "result": null }));
+    let wanted = second.expect_request("workspace/willRenameFiles");
+    assert_eq!(wanted["params"]["files"], files);
+    second.say(json!({ "id": wanted["id"], "result": change(&y, "dos") }));
+    a.run("C-x b x . r s RET");
+    a.until(|client| client.text() == "uno\n");
+    a.run("C-x b y . r s RET");
+    a.until(|client| client.text() == "dos\n");
+}
+
+#[test]
 fn a_server_that_says_nothing_holds_up_no_typing_and_no_deleting() {
     let d = Directory::new();
     d.file("Cargo.toml", "");

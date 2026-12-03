@@ -232,8 +232,10 @@ pub(crate) fn apply(
     for name in leaving {
         // The surfaces it made go first, with its commands still there.
         if let Ok(given) = name.clone().into_steelval() {
-            let _ = engine
-                .call_function_by_name_with_args("%ui-package-unload!", vec![context.clone(), given]);
+            let _ = engine.call_function_by_name_with_args(
+                "%ui-package-unload!",
+                vec![context.clone(), given],
+            );
         }
         // While its commands and functions are still there to tidy up with.
         if let Err(why) = hook(engine, context, format!("{name}-unload-hook")) {

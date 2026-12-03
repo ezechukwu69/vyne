@@ -13,11 +13,11 @@ use unicode_width::UnicodeWidthChar;
 use vyne_client::layout::{self, CURSOR, HEADING, LENS, PLACE};
 use vyne_client::look::{CursorLine, CursorShape, Look, Metrics, Palette};
 use vyne_client::status::{Shown, Words, one_line};
+use vyne_client::surface::{self, Border, Paint};
 use vyne_client::{
     Clipboard, Event, Float, Frame, Frontend, Pane, Panes, PromptPanel, Renderer, Space,
     StatusLine, TabLine, TextArea,
 };
-use vyne_client::surface::{self, Border, Paint};
 use vyne_protocol::{Menu, Popup};
 
 use crate::canvas::{self, Image, Mode};
@@ -282,7 +282,9 @@ impl Painter<'_> {
             let size = width(&text(one));
             if one.action {
                 let rect = self.rect(place, y, size.min((x + room).saturating_sub(place)), 1);
-                self.hits.hits.push((rect, Action::Segment(one.name.clone())));
+                self.hits
+                    .hits
+                    .push((rect, Action::Segment(one.name.clone())));
             }
             place += size + 2;
         }
@@ -299,7 +301,9 @@ impl Painter<'_> {
                 let size = width(&text(one));
                 if one.action {
                     let rect = self.rect(place, y, size.min(limit.saturating_sub(place)), 1);
-                    self.hits.hits.push((rect, Action::Segment(one.name.clone())));
+                    self.hits
+                        .hits
+                        .push((rect, Action::Segment(one.name.clone())));
                 }
                 place += size + 2;
             }
@@ -661,19 +665,43 @@ impl Painter<'_> {
     /// A terminal's screen, as its runs say, in the faces the theme gives its colours.
     /// Its size is told to the server by the window's columns and rows.
     fn terminal(&mut self, screen: &vyne_protocol::TermScreen, focused: bool, id: u64, room: Rect) {
-        let plain = Style { foreground: None, ..self.style(&[]) };
+        let plain = Style {
+            foreground: None,
+            ..self.style(&[])
+        };
         let back = self.palette.own_background("term-background");
-        let plain = Style { background: back.or(plain.background), ..plain };
-        self.grid.fill(room.x, room.y, room.width, room.height, plain);
+        let plain = Style {
+            background: back.or(plain.background),
+            ..plain
+        };
+        self.grid
+            .fill(room.x, room.y, room.width, room.height, plain);
         self.measures.push((id, room.width as u32, 0));
         // The line saying the program ended takes the last row, and the rows move up.
         let lift = vyne_client::term::lifted(screen);
-        self.hits.hits.push((room, Action::Cells { window: id, x: room.x, y: room.y, lift }));
+        self.hits.hits.push((
+            room,
+            Action::Cells {
+                window: id,
+                x: room.x,
+                y: room.y,
+                lift,
+            },
+        ));
         for row in 0..screen.rows {
             if vyne_client::term::selected(screen, row) && usize::from(row) >= lift {
                 let y = room.y + usize::from(row) - lift;
                 if y < room.y + room.height {
-                    self.grid.fill(room.x, y, room.width, 1, Style { reverse: true, ..plain });
+                    self.grid.fill(
+                        room.x,
+                        y,
+                        room.width,
+                        1,
+                        Style {
+                            reverse: true,
+                            ..plain
+                        },
+                    );
                 }
             }
         }
@@ -693,24 +721,49 @@ impl Painter<'_> {
                 strikethrough: looked.strike,
                 reverse: vyne_client::term::selected(screen, run.row),
             };
-            let text = if looked.hidden { " ".repeat(run.text.chars().count()) } else { run.text.clone() };
-            self.grid.put(room.x + col, room.y + row - lift, &text, style, 0, room.x + room.width);
+            let text = if looked.hidden {
+                " ".repeat(run.text.chars().count())
+            } else {
+                run.text.clone()
+            };
+            self.grid.put(
+                room.x + col,
+                room.y + row - lift,
+                &text,
+                style,
+                0,
+                room.x + room.width,
+            );
         }
-        let muted = Style { foreground: self.palette.own_foreground("muted").or(plain.foreground), ..plain };
+        let muted = Style {
+            foreground: self.palette.own_foreground("muted").or(plain.foreground),
+            ..plain
+        };
         if let Some(why) = &screen.ended {
             let y = room.y + room.height.saturating_sub(1);
             self.grid.fill(room.x, y, room.width, 1, plain);
             let line = format!("{why} — q closes, r runs it again");
-            self.grid.put(room.x, y, &line, muted, 0, room.x + room.width);
+            self.grid
+                .put(room.x, y, &line, muted, 0, room.x + room.width);
         }
         if let Some(label) = vyne_client::term::state(screen) {
             let width = label.chars().count();
             if width < room.width {
-                self.grid.put(room.x + room.width - width, room.y, &label, muted, 0, room.x + room.width);
+                self.grid.put(
+                    room.x + room.width - width,
+                    room.y,
+                    &label,
+                    muted,
+                    0,
+                    room.x + room.width,
+                );
             }
         }
         if let (true, Some((col, row))) = (focused, screen.cursor) {
-            let (x, y) = (room.x + usize::from(col), (room.y + usize::from(row)).saturating_sub(lift));
+            let (x, y) = (
+                room.x + usize::from(col),
+                (room.y + usize::from(row)).saturating_sub(lift),
+            );
             if screen.copy.is_none() && x < room.x + room.width && y < room.y + room.height {
                 let shape = match screen.shape {
                     1 => 6,
@@ -726,7 +779,8 @@ impl Painter<'_> {
     /// A surface, as `vyne_client::surface` lays it out.
     fn surface(&mut self, surface: &vyne_protocol::Surface, room: Rect) {
         let plain = self.style(&[]);
-        self.grid.fill(room.x, room.y, room.width, room.height, plain);
+        self.grid
+            .fill(room.x, room.y, room.width, room.height, plain);
         let placed = surface::layout(&surface.root, room.width as u32, room.height as u32, width);
         for one in placed {
             let (x, y) = (room.x + one.x as usize, room.y + one.y as usize);
@@ -762,7 +816,13 @@ impl Painter<'_> {
                         let faces = [face];
                         self.style(if face.is_empty() { &[] } else { &faces })
                     };
-                    let image = canvas::paint_picture(&mut grid, (x, y, w, h), (&path, &label), self.mode, &faces);
+                    let image = canvas::paint_picture(
+                        &mut grid,
+                        (x, y, w, h),
+                        (&path, &label),
+                        self.mode,
+                        &faces,
+                    );
                     self.grid = grid;
                     self.images.extend(image);
                 }
@@ -779,7 +839,11 @@ impl Painter<'_> {
                     }
                     self.grid.put(x, y, &shortened(&text, w), style, 0, x + w);
                 }
-                Paint::Rows { element, label: _, columns } => {
+                Paint::Rows {
+                    element,
+                    label: _,
+                    columns,
+                } => {
                     let focused = surface.focus == Some(element);
                     if let Some(page) = surface.pages.iter().find(|page| page.element == element) {
                         self.surface_rows(page, &columns, focused, (x, y, w, h));
@@ -787,7 +851,14 @@ impl Painter<'_> {
                 }
                 Paint::Canvas(Err(why)) => {
                     let style = self.muted();
-                    self.grid.put(x, y, &shortened(&format!("[graph: {why}]"), w), style, 0, x + w);
+                    self.grid.put(
+                        x,
+                        y,
+                        &shortened(&format!("[graph: {why}]"), w),
+                        style,
+                        0,
+                        x + w,
+                    );
                 }
             }
         }
@@ -795,14 +866,20 @@ impl Painter<'_> {
 
     /// Spans written along a row, cut with an ellipsis where the room ends, or, in a
     /// box of several rows, wrapped.
-    fn surface_text(&mut self, spans: &[surface::Span], (x, y, w, h): (usize, usize, usize, usize)) {
+    fn surface_text(
+        &mut self,
+        spans: &[surface::Span],
+        (x, y, w, h): (usize, usize, usize, usize),
+    ) {
         let faced = |painter: &Self, span: &surface::Span| {
             let face = [span.face.as_str()];
             painter.style(if span.face.is_empty() { &[] } else { &face })
         };
         if h > 1 {
             let all: String = spans.iter().map(|span| span.text.as_str()).collect();
-            let style = spans.first().map_or_else(|| self.style(&[]), |span| faced(self, span));
+            let style = spans
+                .first()
+                .map_or_else(|| self.style(&[]), |span| faced(self, span));
             let (mut line, mut row) = (String::new(), y);
             for c in all.chars() {
                 if width(&line) + c.width().unwrap_or(0) > w.max(1) {
@@ -822,7 +899,11 @@ impl Painter<'_> {
         for span in spans {
             let style = faced(self, span);
             let room = width(&span.text);
-            let text = if room <= left { span.text.clone() } else { shortened(&span.text, left) };
+            let text = if room <= left {
+                span.text.clone()
+            } else {
+                shortened(&span.text, left)
+            };
             let wrote = width(&text);
             self.grid.put(at, y, &text, style, 0, x + w);
             at += wrote;
@@ -845,14 +926,19 @@ impl Painter<'_> {
     ) {
         // A table's first line names its columns.
         let table = !columns.is_empty();
-        let (y, h) = if table { (y + 1, h.saturating_sub(1)) } else { (y, h) };
+        let (y, h) = if table {
+            (y + 1, h.saturating_sub(1))
+        } else {
+            (y, h)
+        };
         let (rows, cursor) = surface::visible(page, h);
         let widths = surface::widths(columns, rows, w);
         if table {
             let mut style = self.style(&["ui-text"]);
             style.bold = true;
             let head = surface::header(columns, page, &widths);
-            self.grid.put(x, y - 1, &shortened(&head, w), style, 0, x + w);
+            self.grid
+                .put(x, y - 1, &shortened(&head, w), style, 0, x + w);
         }
         for (n, row) in rows.iter().enumerate() {
             let mark = match (row.children, row.open) {
@@ -860,7 +946,11 @@ impl Painter<'_> {
                 (true, false) => "▸ ",
                 (true, true) => "▾ ",
             };
-            let icon = if row.icon.is_empty() { String::new() } else { format!("{} ", row.icon) };
+            let icon = if row.icon.is_empty() {
+                String::new()
+            } else {
+                format!("{} ", row.icon)
+            };
             let cell = row.cells.first();
             let text = cell.map_or("", |cell| cell.text.as_str());
             let line = if table {
@@ -870,22 +960,33 @@ impl Painter<'_> {
                 format!("{}{mark}{icon}{text}", "  ".repeat(row.depth as usize))
             };
             let face = cell.map_or("", |cell| cell.face.as_str());
-            let mut style = if face.is_empty() { self.style(&["ui-text"]) } else { self.style(&[face]) };
+            let mut style = if face.is_empty() {
+                self.style(&["ui-text"])
+            } else {
+                self.style(&[face])
+            };
             if cursor == Some(n) {
                 style = self.style(&["ui-selected"]);
                 style.reverse = focused;
                 style.bold = true;
                 self.grid.fill(x, y + n, w, 1, style);
             }
-            self.grid.put(x, y + n, &shortened(&line, w), style, 0, x + w);
+            self.grid
+                .put(x, y + n, &shortened(&line, w), style, 0, x + w);
         }
         if rows.is_empty() {
             let style = self.muted();
-            self.grid.put(x, y, &shortened("(empty)", w), style, 0, x + w);
+            self.grid
+                .put(x, y, &shortened("(empty)", w), style, 0, x + w);
         }
     }
 
-    fn surface_frame(&mut self, title: &str, border: Border, (x, y, w, h): (usize, usize, usize, usize)) {
+    fn surface_frame(
+        &mut self,
+        title: &str,
+        border: Border,
+        (x, y, w, h): (usize, usize, usize, usize),
+    ) {
         if border == Border::None || w < 2 || h < 2 {
             return;
         }
@@ -896,15 +997,18 @@ impl Painter<'_> {
         };
         let (right, bottom) = (x + w - 1, y + h - 1);
         let across = "─".repeat(w - 2);
-        self.grid.put(x, y, &format!("{tl}{across}{tr}"), style, 0, x + w);
-        self.grid.put(x, bottom, &format!("{bl}{across}{br}"), style, 0, x + w);
+        self.grid
+            .put(x, y, &format!("{tl}{across}{tr}"), style, 0, x + w);
+        self.grid
+            .put(x, bottom, &format!("{bl}{across}{br}"), style, 0, x + w);
         for row in y + 1..bottom {
             self.grid.put(x, row, "│", style, 0, x + 1);
             self.grid.put(right, row, "│", style, 0, right + 1);
         }
         if !title.is_empty() && w > 6 {
             let title = shortened(title, w - 6);
-            self.grid.put(x + 2, y, &format!(" {title} "), style, 0, right);
+            self.grid
+                .put(x + 2, y, &format!(" {title} "), style, 0, right);
         }
     }
 
@@ -1033,10 +1137,14 @@ impl Painter<'_> {
             if high == 0 {
                 return;
             }
-            let left = x.min((room.x + room.width).saturating_sub(across)).max(room.x);
+            let left = x
+                .min((room.x + room.width).saturating_sub(across))
+                .max(room.x);
             let top = if above { y - high } else { y + 1 };
             let at = self.rect(left, top, across, high);
-            self.hits.hits.push((self.rect(left, top, across, high), Action::Nothing));
+            self.hits
+                .hits
+                .push((self.rect(left, top, across, high), Action::Nothing));
             self.surface(surface, at);
             return;
         }

@@ -136,7 +136,14 @@ pub fn paint(
                     if glyph.ch != ' ' {
                         let mut text = [0u8; 4];
                         let text = glyph.ch.encode_utf8(&mut text);
-                        grid.put(x + column, y + row, text, style(&glyph.face), 0, x + columns);
+                        grid.put(
+                            x + column,
+                            y + row,
+                            text,
+                            style(&glyph.face),
+                            0,
+                            x + columns,
+                        );
                     }
                 }
             }
@@ -187,7 +194,12 @@ pub fn fitted(
     let scale = (columns as f64 / cw).min(rows as f64 / ch).min(1.0);
     let c = ((cw * scale).ceil() as usize).clamp(1, columns.max(1));
     let r = ((ch * scale).ceil() as usize).clamp(1, rows.max(1));
-    ((columns - c.min(columns)) / 2, (rows - r.min(rows)) / 2, c, r)
+    (
+        (columns - c.min(columns)) / 2,
+        (rows - r.min(rows)) / 2,
+        c,
+        r,
+    )
 }
 
 /// Draws the picture at `path` in the box at (`x`, `y`) of `columns` by `rows`: sent
@@ -204,8 +216,7 @@ pub fn paint_picture(
     let found = vyne_client::image::probe(std::path::Path::new(path));
     let sent = match (&found, mode) {
         (Ok(info), Mode::Kitty) => vyne_client::image::png_for_terminal(std::path::Path::new(path))
-            .map(|png| (png, (info.width, info.height)))
-            .map_err(|why| why),
+            .map(|png| (png, (info.width, info.height))),
         (Ok(_), _) => Err("this terminal does not draw pictures".to_owned()),
         (Err(why), _) => Err(why.clone()),
     };
@@ -225,7 +236,9 @@ pub fn paint_picture(
         }
         other => {
             let why = other.err().unwrap_or_default();
-            let name = std::path::Path::new(path).file_name().map_or(path.to_owned(), |n| n.to_string_lossy().into_owned());
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map_or(path.to_owned(), |n| n.to_string_lossy().into_owned());
             let lines = [
                 format!("[picture: {label}]"),
                 match &found {
@@ -235,7 +248,14 @@ pub fn paint_picture(
                 why,
             ];
             for (n, line) in lines.iter().enumerate().take(rows) {
-                grid.put(x, y + n, line, style(if n == 0 { "" } else { "muted" }), 0, x + columns);
+                grid.put(
+                    x,
+                    y + n,
+                    line,
+                    style(if n == 0 { "" } else { "muted" }),
+                    0,
+                    x + columns,
+                );
             }
             None
         }
@@ -304,11 +324,18 @@ mod tests {
 
     #[test]
     fn a_box_too_small_or_a_text_terminal_gets_the_placeholder() {
-        for (mode, size) in [(Mode::Braille, (4, 2)), (Mode::Text, (20, 5)), (Mode::Kitty, (4, 2))] {
+        for (mode, size) in [
+            (Mode::Braille, (4, 2)),
+            (Mode::Text, (20, 5)),
+            (Mode::Kitty, (4, 2)),
+        ] {
             let mut grid = Grid::new(24, 8);
             let image = paint(&mut grid, (0, 0, size.0, size.1), &canvas(), mode, &plain);
             assert!(image.is_none());
-            assert!(grid.text(0).starts_with("[graph: cpu]".get(..size.0.min(12)).unwrap()));
+            assert!(
+                grid.text(0)
+                    .starts_with("[graph: cpu]".get(..size.0.min(12)).unwrap())
+            );
         }
     }
 
@@ -338,10 +365,16 @@ mod tests {
         }
         let utf8 = ("LANG", "en_GB.UTF-8");
         assert_eq!(with(&[utf8, ("TERM", "xterm-kitty")]), Mode::Kitty);
-        assert_eq!(with(&[utf8, ("TERM", "xterm-kitty"), ("TMUX", "1")]), Mode::Braille);
+        assert_eq!(
+            with(&[utf8, ("TERM", "xterm-kitty"), ("TMUX", "1")]),
+            Mode::Braille
+        );
         assert_eq!(with(&[utf8, ("TERM", "xterm-256color")]), Mode::Braille);
         assert_eq!(with(&[("TERM", "xterm-256color")]), Mode::Text);
         assert_eq!(with(&[utf8, ("TERM", "linux")]), Mode::Text);
-        assert_eq!(with(&[utf8, ("TERM", "xterm"), ("VYNE_CANVAS", "kitty")]), Mode::Kitty);
+        assert_eq!(
+            with(&[utf8, ("TERM", "xterm"), ("VYNE_CANVAS", "kitty")]),
+            Mode::Kitty
+        );
     }
 }

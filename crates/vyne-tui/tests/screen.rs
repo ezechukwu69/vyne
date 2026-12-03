@@ -312,11 +312,22 @@ fn a_surface_is_drawn_in_cells_with_its_canvas_in_braille() {
     // Under the tab line, which takes two rows: the heading, a rounded box with its
     // title, and the two texts side by side.
     assert!(rows[2].contains("Processes"), "{screen}");
-    assert!(rows[3].contains("╭") && rows[3].contains("Load"), "{screen}");
+    assert!(
+        rows[3].contains("╭") && rows[3].contains("Load"),
+        "{screen}"
+    );
     assert!(rows[4].contains("all fine"), "{screen}");
-    assert!(rows[6].contains("left") && rows[6].contains("right"), "{screen}");
+    assert!(
+        rows[6].contains("left") && rows[6].contains("right"),
+        "{screen}"
+    );
     // The canvas is braille dots, as the screen is set to draw it.
-    assert!(screen.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)), "{screen}");
+    assert!(
+        screen
+            .chars()
+            .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)),
+        "{screen}"
+    );
     terminal.leave();
     let _ = std::fs::remove_dir_all(directory);
 }
@@ -344,7 +355,10 @@ fn a_canvas_is_sent_to_a_terminal_that_draws_pictures_once() {
     // The cells hold no dots, which the picture is for.
     assert!(!text.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));
     // Drawn again with nothing changed, it is not sent again.
-    terminal.send.send(Event::Resize(terminal.shared.rows())).unwrap();
+    terminal
+        .send
+        .send(Event::Resize(terminal.shared.rows()))
+        .unwrap();
     terminal.send.send(Event::Text("x".to_owned())).unwrap();
     assert_eq!(sent(&terminal).matches("\x1b_Ga=T,").count(), 1);
     terminal.leave();
@@ -427,7 +441,11 @@ fn a_changed_line_has_a_mark_beside_its_number() {
         .unwrap();
     terminal.key("enter", false, false);
     let screen = terminal.seen("three");
-    let screen = if screen.contains('▎') { screen } else { terminal.seen("▎") };
+    let screen = if screen.contains('▎') {
+        screen
+    } else {
+        terminal.seen("▎")
+    };
     let marked = screen.lines().filter(|row| row.contains('▎')).count();
     assert_eq!(marked, 2, "{screen}");
     terminal.leave();

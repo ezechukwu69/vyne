@@ -408,13 +408,24 @@ pub enum Event {
     },
     /// The screen of the terminal in this buffer changed. Nothing is read from this:
     /// it makes the views be made again.
-    TerminalChanged { buffer: BufferId },
+    TerminalChanged {
+        buffer: BufferId,
+    },
     /// A program on the terminal in this buffer said it listens on this port.
-    TerminalPort { buffer: BufferId, port: u16 },
+    TerminalPort {
+        buffer: BufferId,
+        port: u16,
+    },
     /// Copy mode of the terminal in this buffer copied this text, and ended.
-    TerminalCopied { buffer: BufferId, text: String },
+    TerminalCopied {
+        buffer: BufferId,
+        text: String,
+    },
     /// A web address in the terminal in this buffer was clicked.
-    TerminalLink { buffer: BufferId, url: String },
+    TerminalLink {
+        buffer: BufferId,
+        url: String,
+    },
     /// That process has ended, and all of its output has come.
     ProcessEnded {
         buffer: BufferId,
@@ -3098,9 +3109,14 @@ impl Editor {
                     return;
                 }
                 self.click_text(session, window, line, column);
-                let shown = self.sessions.get(&session).filter(|state| state.window.id == window);
+                let shown = self
+                    .sessions
+                    .get(&session)
+                    .filter(|state| state.window.id == window);
                 let open = shown.and_then(|state| self.buffers.get(&state.window.buffer));
-                if open.is_some_and(|open| open.read_only) && self.registry.get(CLICK_LINK).is_some() {
+                if open.is_some_and(|open| open.read_only)
+                    && self.registry.get(CLICK_LINK).is_some()
+                {
                     self.run(session, CLICK_LINK, Asked::Nothing, effects);
                 }
             }
@@ -3148,7 +3164,10 @@ impl Editor {
                 // Text an input method made, for the program of a terminal.
                 if state.prompt.is_none() && state.search.is_none() {
                     let buffer = state.window.buffer;
-                    let live = self.processes.get(&buffer).is_some_and(|r| r.terminal.is_some() && !r.ended);
+                    let live = self
+                        .processes
+                        .get(&buffer)
+                        .is_some_and(|r| r.terminal.is_some() && !r.ended);
                     if live {
                         effects.push(Effect::Terminal(TerminalJob::Type { buffer, text }));
                         return;

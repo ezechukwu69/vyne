@@ -139,7 +139,11 @@ impl Locals {
     pub(crate) fn grammar_of(&self, file: &std::path::Path, major: Option<&str>) -> Option<&str> {
         let name = file.file_name()?.to_str()?;
         let mut best: Option<((u8, usize), &str)> = None;
-        for rule in self.0.iter().filter(|rule| rule.key.name == GRAMMAR_SETTING) {
+        for rule in self
+            .0
+            .iter()
+            .filter(|rule| rule.key.name == GRAMMAR_SETTING)
+        {
             let Setting::Text(value) = &rule.value else {
                 continue;
             };

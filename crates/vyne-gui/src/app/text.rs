@@ -413,16 +413,34 @@ impl Element for TextArea {
                 // A click in the row puts the cursor at the character under it. It is
                 // listened for before what is offered on the row, which goes first.
                 if drawn.row.column_at(0).is_some() {
-                    let across = Bounds::from_corners(point(text_bounds.left(), top), point(text_bounds.right(), top + height));
+                    let across = Bounds::from_corners(
+                        point(text_bounds.left(), top),
+                        point(text_bounds.right(), top + height),
+                    );
                     let hit = across.intersect(&text_bounds);
-                    let (editor, id, text, row) = (self.0.clone(), self.1, drawn.text.clone(), drawn.row.clone());
+                    let (editor, id, text, row) = (
+                        self.0.clone(),
+                        self.1,
+                        drawn.text.clone(),
+                        drawn.row.clone(),
+                    );
                     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
                         let left_button = event.button == MouseButton::Left;
-                        if phase == DispatchPhase::Bubble && left_button && hit.contains(&event.position) {
+                        if phase == DispatchPhase::Bubble
+                            && left_button
+                            && hit.contains(&event.position)
+                        {
                             let byte = text.closest_index_for_x(event.position.x - origin.x);
                             if let Some(column) = row.column_at(byte) {
                                 editor.update(cx, |editor, cx| {
-                                    editor.happened(Event::Click { window: id, line: row.number, column }, cx);
+                                    editor.happened(
+                                        Event::Click {
+                                            window: id,
+                                            line: row.number,
+                                            column,
+                                        },
+                                        cx,
+                                    );
                                 });
                             }
                         }

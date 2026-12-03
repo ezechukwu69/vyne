@@ -164,7 +164,6 @@ fn name_matches(pattern: &str, name: &str) -> bool {
     )
 }
 
-
 /// What there is in a project: paths from its root, in order. A directory's ends in
 /// `/`.
 #[derive(Default)]
@@ -258,4 +257,3 @@ pub fn walk(top: &Path, most: usize, cancelled: impl Fn() -> bool) -> io::Result
     listing.directories.sort_unstable();
     Ok(listing)
 }
-

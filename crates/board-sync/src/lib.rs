@@ -1152,7 +1152,11 @@ impl Context<'_> {
                         // A warning on both cards, to read in their steps (not a refusal).
                         for (on, session, with) in [
                             (card.id, session.id, other.id),
-                            (other.id, other.claim.map_or(session.id, |c| c.session), card.id),
+                            (
+                                other.id,
+                                other.claim.map_or(session.id, |c| c.session),
+                                card.id,
+                            ),
                         ] {
                             tx.add_step(
                                 on,

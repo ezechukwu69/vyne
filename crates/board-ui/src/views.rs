@@ -18,7 +18,11 @@ pub struct RuleView {
 
 pub fn parse_rules(value: &Value) -> Result<Vec<RuleView>, String> {
     let mut out = Vec::new();
-    for row in value["rules"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for row in value["rules"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         let status = row["status"]
             .as_str()
             .and_then(RuleStatus::parse)
@@ -43,7 +47,11 @@ pub struct DeliverableView {
 
 pub fn parse_deliverables(value: &Value) -> Result<Vec<DeliverableView>, String> {
     let mut out = Vec::new();
-    for row in value["deliverables"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for row in value["deliverables"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         out.push(DeliverableView {
             item: serde_json::from_value(row.clone()).map_err(|e| format!("deliverable: {e}"))?,
             cards: row["cards"].as_u64().unwrap_or(0) as u32,
@@ -64,7 +72,11 @@ pub struct PlanView {
 
 pub fn parse_plans(value: &Value) -> Result<Vec<PlanView>, String> {
     let mut out = Vec::new();
-    for row in value["plans"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for row in value["plans"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         out.push(PlanView {
             id: row["id"].as_i64().ok_or("a plan has no id")?,
             status: row["status"].as_str().unwrap_or("").to_owned(),
@@ -99,7 +111,11 @@ pub struct CandidateView {
 
 pub fn parse_candidates(value: &Value) -> Vec<CandidateView> {
     let mut out = Vec::new();
-    for row in value["candidates"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for row in value["candidates"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         let c = &row["candidate"];
         let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
         let becomes = match c["target"]["type"].as_str() {
@@ -125,7 +141,11 @@ pub fn parse_candidates(value: &Value) -> Vec<CandidateView> {
             confidence: c["confidence"].as_u64().unwrap_or(0).min(100) as u8,
             tags: c["tags"]
                 .as_array()
-                .map(|all| all.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+                .map(|all| {
+                    all.iter()
+                        .filter_map(|t| t.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default(),
             sources,
         });
@@ -146,7 +166,11 @@ fn source_line(from: &Value) -> String {
             parts.push(path.join(" > "));
         }
     }
-    for (key, word) in [("branch", "branch"), ("commit", "commit"), ("worktree", "worktree")] {
+    for (key, word) in [
+        ("branch", "branch"),
+        ("commit", "commit"),
+        ("worktree", "worktree"),
+    ] {
         if let Some(found) = from[key].as_str() {
             parts.push(format!("{word} {found}"));
         }
@@ -209,7 +233,11 @@ impl ImportSettings {
             now.push(source.to_owned());
         }
         now.sort_by_key(|s| SOURCES.iter().position(|k| k == s));
-        self.sources = if now.len() == SOURCES.len() { Vec::new() } else { now };
+        self.sources = if now.len() == SOURCES.len() {
+            Vec::new()
+        } else {
+            now
+        };
     }
 }
 
@@ -265,7 +293,10 @@ pub fn parse_coverage(value: &Value) -> Coverage {
 pub fn parse_preview(value: &Value) -> Vec<String> {
     let said = &value["resolution"];
     let agent = |allow: &Value| {
-        let model = allow["model"].as_str().map(|m| format!(" · {m}")).unwrap_or_default();
+        let model = allow["model"]
+            .as_str()
+            .map(|m| format!(" · {m}"))
+            .unwrap_or_default();
         format!("{}{model}", allow["agent"].as_str().unwrap_or("?"))
     };
     let mut lines = vec![match said["by"].as_str() {
@@ -273,7 +304,11 @@ pub fn parse_preview(value: &Value) -> Vec<String> {
             "rule {:?} wins: the card goes to {}{}",
             said["name"].as_str().unwrap_or(""),
             agent(&said["allow"]),
-            if said["approval"] == true { ", after you approve it" } else { "" }
+            if said["approval"] == true {
+                ", after you approve it"
+            } else {
+                ""
+            }
         ),
         Some("waiting") => format!(
             "rule {:?} wins, but {} is not there: the card waits for an agent",
@@ -283,7 +318,11 @@ pub fn parse_preview(value: &Value) -> Vec<String> {
         Some("override") => format!("the card's own agent, {}", agent(&said["allow"])),
         _ => "no rule covers it: the orchestrator would pick (if it is on)".to_owned(),
     }];
-    for rule in value["matched"].as_array().map(Vec::as_slice).unwrap_or_default() {
+    for rule in value["matched"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
         lines.push(format!(
             "  looked at {:?} (#{})",
             rule["name"].as_str().unwrap_or(""),

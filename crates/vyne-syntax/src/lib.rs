@@ -250,7 +250,13 @@ impl Tree {
         let mut node = root.named_descendant_for_byte_range(offset, offset);
         while let Some(here) = node {
             let kind = here.kind();
-            let minor = ["expression", "argument", "arguments", "parameters", "literal"];
+            let minor = [
+                "expression",
+                "argument",
+                "arguments",
+                "parameters",
+                "literal",
+            ];
             let start = here.start_position().row;
             let counts = here.parent().is_some() && start < row;
             if counts && !minor.iter().any(|ending| kind.ends_with(ending)) {

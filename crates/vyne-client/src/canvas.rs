@@ -61,7 +61,7 @@ fn integer(value: &Value) -> Option<i64> {
 }
 
 fn pairs(values: &[Value]) -> Option<Vec<(i64, i64)>> {
-    if values.len() % 2 != 0 || values.len() / 2 > MAX_POINTS {
+    if !values.len().is_multiple_of(2) || values.len() / 2 > MAX_POINTS {
         return None;
     }
     values
@@ -158,7 +158,8 @@ impl Canvas {
         let (x0, y0, x1, y1) = self.bounds;
         let scale = |v: i64, lo: i64, hi: i64, size: u32| -> i64 {
             let span = i128::from(hi) - i128::from(lo);
-            let at = (i128::from(v) - i128::from(lo)) * i128::from(size.saturating_sub(1)) * 2 + span;
+            let at =
+                (i128::from(v) - i128::from(lo)) * i128::from(size.saturating_sub(1)) * 2 + span;
             at.div_euclid(span * 2) as i64
         };
         let column = scale(x, x0, x1, width);
@@ -183,10 +184,7 @@ pub struct Raster {
 
 impl Raster {
     fn set(&mut self, column: i64, row: i64, face: u16, filled: bool) {
-        if column < 0
-            || row < 0
-            || column >= i64::from(self.width)
-            || row >= i64::from(self.height)
+        if column < 0 || row < 0 || column >= i64::from(self.width) || row >= i64::from(self.height)
         {
             return;
         }
@@ -424,8 +422,12 @@ pub fn rgba(canvas: &Canvas, width: u32, height: u32, colour: &dyn Fn(&str) -> u
     for (at, &face) in raster.dots.iter().enumerate() {
         if face != 0 {
             let rgb = colour(&raster.faces[face as usize - 1]);
-            bytes[at * 4..at * 4 + 4]
-                .copy_from_slice(&[(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255]);
+            bytes[at * 4..at * 4 + 4].copy_from_slice(&[
+                (rgb >> 16) as u8,
+                (rgb >> 8) as u8,
+                rgb as u8,
+                255,
+            ]);
         }
     }
     bytes
@@ -515,7 +517,10 @@ mod tests {
         let canvas = Canvas::from_node(&node(vec![points])).unwrap();
         let bytes = rgba(&canvas, 4, 4, &|_| 0x112233);
         // The bottom left dot.
-        assert_eq!(&bytes[(3 * 4) * 4..(3 * 4) * 4 + 4], [0x11, 0x22, 0x33, 255]);
+        assert_eq!(
+            &bytes[(3 * 4) * 4..(3 * 4) * 4 + 4],
+            [0x11, 0x22, 0x33, 255]
+        );
         assert_eq!(&bytes[0..4], [0, 0, 0, 0]);
     }
 }

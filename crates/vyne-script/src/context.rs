@@ -1640,7 +1640,7 @@ impl Context {
         then: String,
     ) -> Result<(), String> {
         let id = project_number(id)?;
-        if edits.len() % 4 != 0 {
+        if !edits.len().is_multiple_of(4) {
             return Err("a line's change is its path, line, old text and new text".to_owned());
         }
         let edits = edits
@@ -2385,7 +2385,9 @@ impl Context {
     /// Docks (or takes away) one of the Board's panels in the window process's editor window.
     pub(crate) fn dock_board(self, panel: String) -> Result<(), String> {
         if !["board", "needs-you", "knowledge"].contains(&panel.as_str()) {
-            return Err(format!("{panel} is not a Board panel: board, needs-you or knowledge"));
+            return Err(format!(
+                "{panel} is not a Board panel: board, needs-you or knowledge"
+            ));
         }
         self.act(Action::OpenBoard(Some(format!("dock:{panel}"))))
     }
