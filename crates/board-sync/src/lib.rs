@@ -73,6 +73,11 @@ const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
 /// Settings; the endpoint is started with it by whoever launches `vyne mcp`.
 pub const HTTP_PORT: &str = "http_port";
 pub const DEFAULT_HTTP_PORT: u16 = 7637;
+/// The setting of how many agent sessions may hold cards at once, across the board.
+pub const MAX_AGENTS: &str = "max_agents";
+pub const DEFAULT_MAX_AGENTS: u64 = 3;
+/// The most `max_agents` may be.
+const MOST_AGENTS: u64 = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -834,6 +839,30 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
+/// How many agents may hold cards at once (the `max_agents` setting).
+fn max_agents(read: &Reader<'_>) -> Result<u64> {
+    Ok(read
+        .setting(MAX_AGENTS)?
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(DEFAULT_MAX_AGENTS))
+}
+
+/// The sessions that hold a card now.
+fn busy_sessions(read: &Reader<'_>) -> Result<Vec<SessionId>> {
+    let mut busy: Vec<SessionId> = read
+        .claimed_cards()?
+        .iter()
+        .filter_map(|card| card.claim.as_ref().map(|claim| claim.session))
+        .collect();
+    busy.sort_by_key(|id| id.0);
+    busy.dedup();
+    Ok(busy)
+}
+
+/// How many cards one agent session works through before the Stop hook lets it stop.
+// shortcut: a constant, not a setting; make it one when someone wants another number.
+const CARDS_PER_SESSION: u64 = 5;
+
 /// Whether a queued card nobody was given is open to any agent of its project: no rule took
 /// it, and the orchestrator, which would choose, is off.
 fn queue_is_open(read: &Reader<'_>) -> Result<bool> {
@@ -1021,12 +1050,18 @@ impl Context<'_> {
         const AGENT: &str = "claude-code";
         let cwd = payload["cwd"].as_str().unwrap_or_default();
         text("cwd", cwd, FILE * 4)?;
+        // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
+        // agents working side by side in one project are not taken for one.
+        let tab = payload["vyne_tab"].as_str();
         let mine: Vec<Session> = tx
             .read()
             .open_sessions()?
             .into_iter()
             .filter(|s| {
-                s.agent == AGENT && s.cwd == cwd && s.live(self.now, self.timing.session_ms)
+                s.agent == AGENT
+                    && s.cwd == cwd
+                    && s.live(self.now, self.timing.session_ms)
+                    && (tab.is_none() || s.tab.as_deref() == tab)
             })
             .collect();
         for session in &mine {
@@ -1084,7 +1119,71 @@ impl Context<'_> {
                 )?;
             }
         }
+        if event == "Stop" {
+            return self.keep_going(tx, &mine, cwd);
+        }
         self.nudge(tx, event, cwd)
+    }
+
+    /// When Claude Code stops after finishing a card, it is kept going with the next card
+    /// that waits in its project, one at a time: never while it holds a card, once for each
+    /// card it finished (so an agent that does not take the card it was offered is not
+    /// pushed again), and not past [`CARDS_PER_SESSION`], so its context does not fill up.
+    /// A session that never finished a card is left alone: it may be the user's, doing
+    /// something else.
+    fn keep_going(&self, tx: &Tx<'_>, mine: &[Session], cwd: &str) -> Result<Value> {
+        const AGENT: &str = "claude-code";
+        let read = tx.read();
+        let ids: Vec<SessionId> = mine.iter().map(|s| s.id).collect();
+        let holding = read.claimed_cards()?.iter().any(|card| {
+            card.claim
+                .as_ref()
+                .is_some_and(|claim| ids.contains(&claim.session))
+        });
+        if holding {
+            return Ok(json!({}));
+        }
+        let (mut finished, mut offered) = (0, 0);
+        for id in &ids {
+            finished += read.session_events(*id, "card.completed")?
+                + read.session_events(*id, "card.failed")?;
+            offered += read.session_events(*id, "card.next_offered")?;
+        }
+        if finished == 0 || offered >= finished || finished >= CARDS_PER_SESSION {
+            return Ok(json!({}));
+        }
+        if busy_sessions(&read)?.len() as u64 >= max_agents(&read)? {
+            return Ok(json!({}));
+        }
+        let Some(project) = self
+            .registry
+            .and_then(|registry| registry.project_for_path(Path::new(cwd)))
+        else {
+            return Ok(json!({}));
+        };
+        let open = queue_is_open(&read)?;
+        let Some(card) = read
+            .cards(Some(&project.id))?
+            .into_iter()
+            .find(|card| offered_to(AGENT, card, open))
+        else {
+            return Ok(json!({}));
+        };
+        tx.log(
+            self.now,
+            "card.next_offered",
+            ids.first().copied(),
+            Some(card.id),
+            &json!({}),
+        )?;
+        Ok(json!({
+            "decision": "block",
+            "reason": format!(
+                "Vyne Board: card #{} \"{}\" waits in {}. Call the board's next_work tool, claim \
+                 the card you take, then do it and complete it as you did the last one.",
+                card.id.0, card.title, project.name
+            )
+        }))
     }
 
     /// The hook's answer: when Claude Code starts or is given a prompt in a project where
@@ -1299,6 +1398,14 @@ impl Context<'_> {
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
+                let busy = busy_sessions(&tx.read())?;
+                let most = max_agents(&tx.read())?;
+                if !busy.contains(&session.id) && busy.len() as u64 >= most {
+                    return Err(Error::refused(format!(
+                        "{most} agents already hold cards, as many as the board's Agents at once \
+                         setting allows; claim it when one of them finishes"
+                    )));
+                }
                 // A queued card nobody will be given goes to whoever claims it.
                 if card.status == Status::Queued
                     && card.assignee.is_none()
@@ -1766,6 +1873,8 @@ impl Context<'_> {
                     let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
                     settings.insert((*key).to_owned(), Value::String(value));
                 }
+                let most = max_agents(&read)?;
+                settings.insert(MAX_AGENTS.to_owned(), Value::String(most.to_string()));
                 let port = read.setting(HTTP_PORT)?;
                 settings.insert(
                     HTTP_PORT.to_owned(),
@@ -1775,7 +1884,17 @@ impl Context<'_> {
             }
             Command::SetSetting { key, value } => {
                 let port = key == HTTP_PORT && value.parse::<u16>().is_ok_and(|port| port >= 1024);
+                let agents = key == MAX_AGENTS
+                    && value
+                        .parse::<u64>()
+                        .is_ok_and(|n| (1..=MOST_AGENTS).contains(&n));
+                if key == MAX_AGENTS && !agents {
+                    return Err(Error::refused(format!(
+                        "agents at once is a number from 1 to {MOST_AGENTS}"
+                    )));
+                }
                 if !port
+                    && !agents
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {

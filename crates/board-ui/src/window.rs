@@ -957,6 +957,7 @@ fn prompt(target: Target) -> &'static str {
         Target::Filter => "filter:",
         Target::Knowledge => "search knowledge:",
         Target::Port => "HTTP port:",
+        Target::MaxAgents => "agents at once (1 to 20):",
         Target::Remote => "remote (name host [user=U] [port=N] [key=PATH] [jump=J]):",
         Target::AddProject => "add a project, its folder:",
         Target::Preview => "preview a card (stage= tags= files= kind= attempt=):",

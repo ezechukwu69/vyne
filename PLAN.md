@@ -2855,6 +2855,12 @@ server's host thread.
       its agent (Claude Code if none; `claude` or `codex`) in a Vyne terminal in the project's
       root, told to claim the card (`Request::AgentTerminal`, `agent-terminal-start-queued`).
       A card stayed queued until the user opened an agent there themselves
+- [x] Keep an agent going (M): Claude Code that finished a card and stops is told the next
+      card waiting in its project (the Stop hook blocks with it), one card at a time, once per
+      finished card, up to 5 a session; agents in Vyne terminals are told apart by their tab.
+      Agents at once (`max_agents`, default 3) in Settings caps how many hold cards: `claim`
+      beyond it is refused and `s` starts none. Not yet: an agent idle at its prompt is not
+      woken when a card arrives
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

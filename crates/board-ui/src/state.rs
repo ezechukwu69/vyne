@@ -95,6 +95,7 @@ impl Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Answer,
+    MaxAgents,
     Filter,
     Knowledge,
     Port,
@@ -295,6 +296,8 @@ pub struct KnowledgeView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingRow {
     Flag(&'static str, &'static str),
+    /// How many agents may hold cards at once (`max_agents`).
+    MaxAgents,
     Launchers,
     Port,
     Rotate,
@@ -481,6 +484,13 @@ impl State {
             self.message = "only a card that waits for an agent can be started".to_owned();
             return;
         }
+        let most = self.max_agents();
+        if self.busy_agents() >= most {
+            self.message = format!(
+                "{most} agents already hold cards, as many as Agents at once (Settings) allows"
+            );
+            return;
+        }
         self.jobs.push(Job::Start {
             agent: card
                 .assignee
@@ -490,6 +500,28 @@ impl State {
             prompt: start_prompt(card),
         });
         self.message = "starting the agent…".to_owned();
+    }
+
+    /// The board's Agents at once setting.
+    pub fn max_agents(&self) -> usize {
+        self.snapshot
+            .settings
+            .get("max_agents")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(3)
+    }
+
+    /// How many agent sessions hold a card now.
+    fn busy_agents(&self) -> usize {
+        let mut holders: Vec<i64> = self
+            .snapshot
+            .cards
+            .iter()
+            .filter_map(|card| card.claim.as_ref().map(|claim| claim.session.0))
+            .collect();
+        holders.sort_unstable();
+        holders.dedup();
+        holders.len()
     }
 
     pub fn focused_card(&self) -> Option<&Card> {
@@ -569,6 +601,7 @@ impl State {
             SettingRow::ImportNumber("threshold"),
             SettingRow::ImportAuto,
             SettingRow::ImportWriteBack,
+            SettingRow::MaxAgents,
         ]);
         rows
     }
@@ -812,6 +845,11 @@ impl State {
                 "board.set_setting",
                 json!({ "key": "http_port", "value": text }),
                 format!("HTTP port set to {text}: restart `vyne mcp --http {text}` to use it"),
+            ),
+            Target::MaxAgents => self.call(
+                "board.set_setting",
+                json!({ "key": "max_agents", "value": text }),
+                format!("at most {text} agents hold cards at once"),
             ),
             Target::Remote => match parse_remote(text) {
                 Ok(remote) => {
@@ -1323,6 +1361,10 @@ impl State {
                 self.mode = Mode::Typing(Target::Remote, Input(text));
             }
             SettingRow::AddRemote => self.mode = Mode::Typing(Target::Remote, Input::default()),
+            SettingRow::MaxAgents => {
+                let most = self.max_agents().to_string();
+                self.mode = Mode::Typing(Target::MaxAgents, Input(most));
+            }
             _ => {}
         }
     }

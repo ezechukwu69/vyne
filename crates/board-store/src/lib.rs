@@ -827,6 +827,15 @@ impl Reader<'_> {
         Ok(self.0.query_row(sql, [key], |row| row.get(0)).optional()?)
     }
 
+    /// How many events of `kind` a session logged.
+    pub fn session_events(&self, session: SessionId, kind: &str) -> Result<u64> {
+        let sql = "SELECT COUNT(*) FROM events WHERE session = ?1 AND kind = ?2";
+        let count: i64 = self
+            .0
+            .query_row(sql, params![session.0, kind], |row| row.get(0))?;
+        Ok(number(count))
+    }
+
     /// The event log after `after` (0 for all), oldest first: `(id, at_ms, kind, data)`.
     pub fn events(&self, after: i64, limit: usize) -> Result<Vec<(i64, u64, String, Value)>> {
         let mut statement = self.0.prepare(

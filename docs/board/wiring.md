@@ -125,7 +125,17 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `PostToolUse` of `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or `Bash` becomes a step of
   the card that session holds; reading tools are not steps. No hook ends a session (`SessionEnd`
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
-  directory share a session.
+  directory share a session, unless they run in Vyne terminals: `vyne hook` passes the tab
+  (`VYNE_BOARD_TERMINAL`) as `vyne_tab`, and the hook then takes only that tab's session.
+- **Keeping an agent going** (`Stop`). A session that finished a card (completed or failed
+  it) and holds none is answered `{"decision": "block", "reason": …}` naming the next card
+  offered to it in its project, so Claude Code goes on to `next_work` and `claim` instead of
+  stopping. Once per finished card (`card.next_offered` in the log), so an agent that does
+  not take the card is not pushed again; not after 5 cards in one session
+  (`CARDS_PER_SESSION`); never to a session that finished none, which may be the user's.
+- **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
+  sessions may hold cards across the board. `claim` by a session beyond it is refused, the
+  Stop answer offers nothing, and `s` starts no agent.
 - `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
   [M39's](#board-ui-m39).
 - **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats

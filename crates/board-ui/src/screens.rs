@@ -1100,6 +1100,7 @@ impl Board {
                 SettingRow::Flag("keep_background", _) => Some("Background sync"),
                 SettingRow::Launchers => Some("Launcher entries"),
                 SettingRow::Port => Some("HTTP MCP endpoint"),
+                SettingRow::MaxAgents => Some("Agents"),
                 SettingRow::OrchEnabled => Some("Orchestrator"),
                 SettingRow::ImportSource("planning_doc") => Some("Importing"),
                 SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => {
@@ -1144,6 +1145,11 @@ impl Board {
                                 .unwrap_or_default(),
                             p.text,
                         )),
+                    SettingRow::MaxAgents => line
+                        .child(div().flex_1().child(
+                            "Agents at once: how many may hold cards; the rest wait, and s starts no more",
+                        ))
+                        .child(value(state.max_agents().to_string(), p.text)),
                     SettingRow::Rotate => line
                         .child(
                             div()

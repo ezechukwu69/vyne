@@ -141,7 +141,14 @@ mod with_board {
         use std::io::{Read, Write};
         let mut input = String::new();
         let _ = io::stdin().take(1 << 20).read_to_string(&mut input);
-        let payload = serde_json::from_str(&input).unwrap_or_else(|_| serde_json::json!({}));
+        let mut payload = serde_json::from_str(&input).unwrap_or_else(|_| serde_json::json!({}));
+        // `board_core::TAB_ENV`: the hook runs in the agent's Vyne terminal, if it has one.
+        if let (Some(object), Ok(tab)) = (
+            payload.as_object_mut(),
+            std::env::var("VYNE_BOARD_TERMINAL"),
+        ) {
+            object.insert("vyne_tab".to_owned(), serde_json::Value::String(tab));
+        }
         let args = serde_json::json!({ "event": event, "payload": payload });
         let reached = if event == "SessionEnd" {
             Client::connect(&board_ipc::socket_beside(socket)).map_err(|error| error.to_string())

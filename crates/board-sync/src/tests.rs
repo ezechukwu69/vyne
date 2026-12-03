@@ -1068,3 +1068,75 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
     );
     assert_eq!(hook("SessionStart"), json!({}));
 }
+
+#[test]
+fn an_agent_that_finished_a_card_is_kept_going_one_card_at_a_time_and_up_to_the_limit() {
+    let rig = Rig::with(Some(Arc::new(Later(std::sync::Mutex::new(true)))));
+    // Two agents in Vyne terminals of one project, told apart by their tabs.
+    let start = |tab: &str| {
+        rig.ok(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/w", "tab": tab, "origin": "vyne_terminal"}),
+        )["session_id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (a, b) = (start("*A*"), start("*B*"));
+    let card = |title: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": "/w", "stage": "build", "title": title}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (one, two, three) = (card("one"), card("two"), card("three"));
+    let stop = |tab: &str| {
+        rig.ok(
+            "board.hook",
+            json!({"event": "Stop", "payload": {"cwd": "/w", "vyne_tab": tab}}),
+        )
+    };
+    rig.ok("claim", json!({"session_id": a, "card_id": one}));
+    rig.ok("claim", json!({"session_id": b, "card_id": two}));
+    // Holding a card, or not having finished one, it is left to stop.
+    assert_eq!(stop("*A*"), json!({}));
+    assert_eq!(stop("*B*"), json!({}));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": b, "card_id": two, "summary": "done"}),
+    );
+    // B finished, and is given the next card once; A, still holding one, is not.
+    let told = stop("*B*");
+    assert_eq!(told["decision"], "block", "{told}");
+    let reason = told["reason"].as_str().unwrap();
+    assert!(
+        reason.contains(&format!("#{three}")) && reason.contains("next_work"),
+        "{reason}"
+    );
+    assert_eq!(stop("*B*"), json!({}), "pushed once for each card finished");
+    assert_eq!(stop("*A*"), json!({}));
+
+    // Agents at once: with one allowed, while A holds a card B can neither claim nor be offered.
+    assert!(
+        rig.call(
+            "board.set_setting",
+            json!({"key": "max_agents", "value": "0"})
+        )
+        .is_err()
+    );
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "1"}),
+    );
+    assert_eq!(rig.ok("board.settings", json!({}))["max_agents"], "1");
+    let refused = rig
+        .call("claim", json!({"session_id": b, "card_id": three}))
+        .unwrap_err();
+    assert!(refused.contains("Agents at once"), "{refused}");
+    rig.ok(
+        "complete_card",
+        json!({"session_id": a, "card_id": one, "summary": "done"}),
+    );
+    rig.ok("claim", json!({"session_id": b, "card_id": three}));
+}
