@@ -472,7 +472,9 @@ pub fn stop(pid: u32, force: bool) -> Result<Stopped, String> {
     if !force {
         signal(Signal::TERM)?;
         if entry.tracked.group {
-            signal(Signal::CONT)?;
+            // Only to wake those stopped. A group the TERM has already ended may refuse
+            // it, as macOS does with EPERM once all that is left are zombies.
+            let _ = signal(Signal::CONT);
         }
         entry.asked.get_or_insert_with(Instant::now);
         return Ok(Stopped::Asked);

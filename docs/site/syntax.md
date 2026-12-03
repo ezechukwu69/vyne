@@ -213,11 +213,15 @@ reverted, from its directory up to the first that says `root = true`:
 | `indent_style` | Tabs or spaces |
 | `indent_size` | How many spaces a step is, where `indent_style` is `space` |
 | `tab_width` | `tab-width`; without it, a tab is as wide as `indent_size` |
+| `insert_final_newline` | `insert-final-newline`: when `true`, saving ends the text with a line break if it has none |
+| `trim_trailing_whitespace` | `trim-trailing-whitespace`: when `true`, saving takes spaces and tabs off the ends of lines |
 
 What they say counts before your settings and before those of a mode, and after a
 setting for that one buffer or for [a directory](themes.md#settings-for-some-buffers),
-a project's among them. Other properties, such as line endings and trailing spaces, are
-not applied yet. A changed `.editorconfig` applies once the file is reverted or opened
+a project's among them. The two that saving reads are settings like any other, so
+`set-setting-for!` can turn them on for a mode or a directory too. `end_of_line` and
+`charset` are not applied yet: a file keeps its own line endings, and is written as
+UTF-8. A changed `.editorconfig` applies once the file is reverted or opened
 again.
 
 ## Folding

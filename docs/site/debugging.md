@@ -87,6 +87,7 @@ adapter so, declare it with `(list "tcp" host port)` as its command (below).
 | `C-c d t` | `debug-switch-thread` | Choose the thread whose stack is shown and which steps act on, until the session stops again |
 | `C-c d w` | `debug-add-watch` | Watch an expression |
 | `C-c d :` | `debug-evaluate` | Evaluate an expression where the program stopped |
+| `C-c d C` | `debug-console` | Type one expression after another at `Debug>`, kept with their values in `*debug console name*`; `C-g` ends it |
 | `C-c d p` | `debug-panel` | Show the panel |
 | `C-c d o` | `debug-output` | Show the output |
 | `C-c d r` | `flutter-hot-reload` | Hot reload this project's Flutter apps |

@@ -81,14 +81,15 @@ fn a_replacement_skips_what_changed_since_the_search_and_is_undone_as_one() {
     client.run("M-> x");
     client.run("M-x a p p l y RET");
     client.hear("applied 2 in 1 left 1");
-    assert_eq!(client.text(), "pin one\nkeep\npin two\nx");
+    // The message may come before the view that shows the change.
+    client.until(|c| c.text() == "pin one\nkeep\npin two\nx");
     client.run("C-x b b . t x t RET");
-    assert_eq!(client.text(), "y needle\n");
+    client.until(|c| c.text() == "y needle\n");
 
     client.run("C-x b a . t x t RET");
     client.run("M-x u n d o - a RET");
     client.hear("undone 1");
-    assert_eq!(client.text(), "needle one\nkeep\nneedle two\nx");
+    client.until(|c| c.text() == "needle one\nkeep\nneedle two\nx");
 }
 
 #[test]
@@ -107,19 +108,19 @@ fn one_undo_takes_back_the_changes_to_every_file() {
     client.run("M-x a p p l y RET");
     client.hear("applied 2 in 2 left 0");
     client.run("C-x b b . t x t RET");
-    assert_eq!(client.text(), "x pin\n");
+    client.until(|c| c.text() == "x pin\n");
 
     // A change made after the replacement is in the way of undoing it.
     client.run("M-> y");
     client.run("M-x u n d o - a RET");
     client.hear("not undone");
-    assert_eq!(client.text(), "x pin\ny");
+    client.until(|c| c.text() == "x pin\ny");
     client.run("C-/");
     client.run("M-x u n d o - a RET");
     client.hear("undone 2");
-    assert_eq!(client.text(), "x needle\n");
+    client.until(|c| c.text() == "x needle\n");
     client.run("C-x b a . t x t RET");
-    assert_eq!(client.text(), "needle one\n");
+    client.until(|c| c.text() == "needle one\n");
 }
 
 #[test]

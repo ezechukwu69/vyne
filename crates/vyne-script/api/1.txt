@@ -93,6 +93,7 @@ command context-menu-run
 command contract-selection
 command css-mode
 command dart-mode
+command debug--console
 command debug--scopes
 command debug--stack
 command debug--threads
@@ -101,6 +102,7 @@ command debug--watch
 command debug-add-watch
 command debug-conditional-breakpoint
 command debug-connect
+command debug-console
 command debug-continue
 command debug-evaluate
 command debug-exception-breakpoints
@@ -1364,6 +1366,7 @@ setting indent-unit string
 setting inlay-hints boolean
 setting inline-diagnostics boolean
 setting inline-diagnostics-lines string
+setting insert-final-newline boolean
 setting interface-font-family string
 setting interface-font-size integer
 setting keep-server-running boolean
@@ -1402,6 +1405,7 @@ setting text-scale integer
 setting theme-dark string
 setting theme-light string
 setting title-bar boolean
+setting trim-trailing-whitespace boolean
 setting which-key boolean
 setting which-key-delay integer
 setting window-blur boolean

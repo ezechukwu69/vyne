@@ -779,6 +779,59 @@
                            "debug-evaluate")))]
       [else (prompt-text! cx "Evaluate: " "debug-evaluate" "")])))
 
+;; By session: what its console holds, each expression typed and what it came to.
+(define %debug-console-text (hash))
+
+;; The session the console last typed to.
+(define %debug-console-of #f)
+
+(define (%debug-console-name cx id)
+  (string-append "*debug console " (cadr (%debug-session cx id)) "*"))
+
+(define (%debug-console-add! cx id text)
+  (define all (string-append (or (hash-try-get %debug-console-text id) "") text))
+  (set! %debug-console-text (hash-insert %debug-console-text id all))
+  (refresh-buffer-text-at! cx (%debug-console-name cx id) all 1000000))
+
+(define-command "debug-console" "debugging"
+  "Type expressions to the session in focus, one after another, as its debug console takes them: each is evaluated in the frame it stopped in, and it and what it came to are kept in the buffer *debug console name*. C-g ends the typing."
+  "C-c d C C-g"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    ;; Typed from the console, which is in no project, the session it is of is meant.
+    (define (with proceed)
+      (if (and answer %debug-console-of (%debug-session cx %debug-console-of))
+          (proceed %debug-console-of)
+          (%with-debug cx proceed)))
+    (with
+      (lambda (id)
+        (set! %debug-console-of id)
+        (cond
+          [answer
+           (define frame (hash-ref-or %debug-frame id #f))
+           (%debug-console-add! cx id (string-append "> " answer "\n"))
+           (debug-request! cx id "evaluate"
+                           (%json (if frame
+                                      (hash 'expression answer 'context "repl" 'frameId frame)
+                                      (hash 'expression answer 'context "repl")))
+                           "debug--console")]
+          [else
+           (%debug-console-add! cx id "")
+           (display-buffer cx (%debug-console-name cx id))
+           (prompt-text! cx "Debug> " "debug-console" "")])))))
+
+(define-command "debug--console" "debugging" "Put what an expression came to in the console, and ask for the next."
+  "M-x d e b u g - - c o n s o l e RET"
+  (lambda (cx)
+    (define told (%debug-answer cx))
+    (when (and told (%debug-session cx (car told)))
+      (%debug-console-add! cx (car told)
+                           (string-append (if (caddr told)
+                                              (or (%dap-get (%fourth told) "result") "")
+                                              (%fourth told))
+                                          "\n"))
+      (prompt-text! cx "Debug> " "debug-console" ""))))
+
 (define-command "debug-panel" "debugging"
   "Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints."
   "C-c d p"
@@ -844,6 +897,7 @@
                 (list "C-c d B" "debug-conditional-breakpoint") (list "C-c d l" "debug-log-point")
                 (list "C-c d e" "debug-exception-breakpoints") (list "C-c d s" "debug-switch-session")
                 (list "C-c d t" "debug-switch-thread")
+                (list "C-c d C" "debug-console")
                 (list "C-c d w" "debug-add-watch") (list "C-c d :" "debug-evaluate")
                 (list "C-c d p" "debug-panel") (list "C-c d o" "debug-output")
                 (list "C-c d r" "flutter-hot-reload") (list "C-c d S" "flutter-hot-restart")))

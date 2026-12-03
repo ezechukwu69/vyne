@@ -373,7 +373,33 @@ fn a_stop_shows_its_place_and_expressions_are_evaluated_there() {
     a.settle();
     a.run("C-c d : x RET");
     a.hear("x is 42");
+    // The console takes one expression after another, and keeps them with their values.
+    a.run("C-c d C");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("y RET");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("z RET");
+    a.until(|client| {
+        client
+            .view
+            .as_ref()
+            .is_some_and(|view| view.prompt.is_some())
+    });
+    a.run("C-g");
+    a.until(|client| client.text().contains("> z\nz is 42"));
+    assert!(a.text().contains("> y\ny is 42\n"), "{}", a.text());
     // Another thread chosen, which a step then acts on.
+    a.run("C-x b m a i n . r s RET");
     a.run("C-c d t");
     a.until(|client| {
         client
