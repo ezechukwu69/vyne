@@ -355,6 +355,8 @@ fn run_example(command: &Command) {
             "/ is in no project",
             // The start screen's RET, run where it is not open.
             "Nothing here to do",
+            // Its numbers, where no project or board is known.
+            "No such project here",
             // A link, run on a line with none.
             "no web address on this line",
             // Query replace says how many it replaced.

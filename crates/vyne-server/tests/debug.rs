@@ -262,8 +262,16 @@ fn two_projects_run_adapters_side_by_side_and_scripts_ask_them_anything() {
 
     // Any request, and the answer comes later to the command named.
     a.run("C-c z a");
-    a.hear("told echo true {\"x\":1}");
-    a.hear("told nothing false unknown request");
+    // The two adapters may answer in either order.
+    a.until(|client| {
+        [
+            "told echo true {\"x\":1}",
+            "told nothing false unknown request",
+        ]
+        .iter()
+        .all(|told| client.said.iter().any(|said| said.contains(told)))
+    });
+    a.said.clear();
 
     // Output went to each session's buffer, the adapter's own question was answered,
     // and the breakpoint was sent before it was configured.

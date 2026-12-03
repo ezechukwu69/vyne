@@ -47,6 +47,9 @@
                           found)
                     found))))))
 
+; The data of a process's end; run by hand, a command has none and does nothing.
+(define (%rex-ended? data) (and (list? data) (>= (length data) 4)))
+
 (define (%rex-failed? data)
   (not (and (equal? (list-ref data 2) "exited") (equal? (list-ref data 3) "0"))))
 
@@ -71,7 +74,8 @@
   (lambda (cx)
     (define data (command-data cx))
     (define rows (%rex-parse (%rex-text cx %rex-listing)))
-    (cond [(%rex-failed? data) (message! cx (%rex-said cx %rex-listing))]
+    (cond [(not (%rex-ended? data)) #f]
+          [(%rex-failed? data) (message! cx (%rex-said cx %rex-listing))]
           [(null? rows) (message! cx "Rex has no sessions")]
           [else
            (set! %rex-sessions
@@ -117,5 +121,6 @@
   "M-x r e x - s e s s i o n - s h o w n RET"
   (lambda (cx)
     (define data (command-data cx))
-    (message! cx (if (%rex-failed? data) (%rex-said cx "*rex*") "Shown in the Rex app"))
+    (when (%rex-ended? data)
+      (message! cx (if (%rex-failed? data) (%rex-said cx "*rex*") "Shown in the Rex app")))
     (%rex-forget! cx "*rex*")))

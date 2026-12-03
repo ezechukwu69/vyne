@@ -485,9 +485,13 @@ fn a_server_stays_while_another_client_does() {
         other.ends_with("detached; attach again with --session 2\n"),
         "{other}"
     );
-    assert!(UnixStream::connect(d.socket()).is_ok());
+    // A connection that has not greeted it yet, open while the last client leaves,
+    // only puts off its stopping.
+    let probe = UnixStream::connect(d.socket()).unwrap();
     // Stopping it by name is not a client leaving.
     drop(stdin);
     assert!(child.wait().unwrap().success());
+    thread::sleep(Duration::from_millis(200));
+    drop(probe);
     gone(&d);
 }

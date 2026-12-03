@@ -769,10 +769,17 @@ impl Core {
             }
             self.runtime.stop_overdue(OVERRUN);
             // After the whole batch, so that a client taking another's place counts.
-            if std::mem::take(&mut self.left) && !self.stopping && self.may_quit(None) {
-                self.stopping = true;
-                if let Some(leaving) = self.leaving.take() {
-                    leaving();
+            if self.left && !self.stopping {
+                if self.may_quit(None) {
+                    self.stopping = true;
+                    if let Some(leaving) = self.leaving.take() {
+                        leaving();
+                    }
+                }
+                // A connection not yet greeted may be about to go, and its going is no
+                // client leaving, so the question stays open until none is left.
+                if !self.connections.values().any(|c| c.session.is_none()) {
+                    self.left = false;
                 }
             }
             if !self.stopping {
