@@ -3020,10 +3020,12 @@ follow edits, and launching a program runs code.
       debugging has no project helpers of its own)
 - [x] Continue, pause, step over, into and out (done 2026-12-01:
       [Debugging](docs/site/debugging.md))
-- [ ] Threads, call stack, variables, watches, debug console and program output (call
+- [x] Threads, call stack, variables, watches, debug console and program output (call
       stack, variables, watches, evaluating and output done 2026-12-01 in the
       [panel](docs/site/debugging.md#stepping-and-breakpoints); a thread chosen from the
-      adapter's list with `C-c d t` done 2026-12-03; a console buffer to type into remains)
+      adapter's list with `C-c d t` and a console, `C-c d C`, done 2026-12-03: expressions
+      are typed at a prompt that comes back after each, as the buffer is Vyne's to write,
+      and kept with their values in `*debug console name*`)
 - [x] Debug sessions live in the server and survive a client reconnecting (done
       2026-12-01: kept in the core by project; events go to another session once their
       own has left)

@@ -93,6 +93,7 @@ command context-menu-run
 command contract-selection
 command css-mode
 command dart-mode
+command debug--console
 command debug--scopes
 command debug--stack
 command debug--threads
@@ -101,6 +102,7 @@ command debug--watch
 command debug-add-watch
 command debug-conditional-breakpoint
 command debug-connect
+command debug-console
 command debug-continue
 command debug-evaluate
 command debug-exception-breakpoints

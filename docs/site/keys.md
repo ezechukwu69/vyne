@@ -694,6 +694,7 @@ See [Git](git.md).
 | `debug-switch-session` | `C-c d s` | Choose the debug session of this project that commands act on. |
 | `debug-switch-thread` | `C-c d t` | Choose the thread of the session in focus whose stack is shown and which steps act on, until the session stops again. |
 | `debug-add-watch` | `C-c d w` | Watch an expression in this project: it is evaluated each time the session in focus stops, and shown in the debugging panel. |
+| `debug-console` | `C-c d C` | Type expressions to the session in focus, one after another, as its debug console takes them: each is evaluated in the frame it stopped in, and it and what it came to are kept in the buffer *debug console name*. C-g ends the typing. |
 | `debug-evaluate` | `C-c d :` | Evaluate an expression in the frame the session in focus stopped in, as its debug console does, and say what it came to. |
 | `debug-panel` | `C-c d p` | Show the debugging panel of this project: its sessions, the stack and variables of the one in focus, watches and breakpoints. |
 | `debug-output` | `C-c d o` | Show the output of the debug session in focus: what the program and the adapter printed. |
@@ -708,6 +709,7 @@ See [Git](git.md).
 | `debug--scopes` |  | Take the scopes of a frame. |
 | `debug--variables` |  | Take the variables under a row. |
 | `debug--watch` |  | Take what a watch came to. |
+| `debug--console` |  | Put what an expression came to in the console, and ask for the next. |
 | `debug--threads` |  | Ask which of the threads a session listed to choose. |
 
 ## Packages
