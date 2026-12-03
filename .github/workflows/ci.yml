@@ -48,8 +48,11 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
         shard:
+          # The examples of every built-in take about ten minutes, so they run alone.
           - name: script
-            crates: -p vyne-script
+            crates: -p vyne-script -- --skip every_built_in_example_runs_its_command_without_complaint
+          - name: built-ins
+            crates: -p vyne-script --test built_ins every_built_in_example_runs_its_command_without_complaint
           - name: server
             crates: -p vyne-server -p vyne-acp
           - name: clients
