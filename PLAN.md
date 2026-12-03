@@ -2612,8 +2612,13 @@ needs its interface. Depends on M7 and M22.
       surface's timer ran only while the window with the keyboard showed it, so a panel
       opened beside it never refreshed; any window showing it counts now. OpenCode is one
       of the default agents
-- [ ] Seen in the GPUI window (S): `dist/Vyne.app` ran with the agent started, but the
-      screenshot needs the owner's grant to the app
+- [x] Seen in the GPUI window (S): drawn by the window's own code (`vyne --capture`, attached
+      to a session where OpenCode answered "pong"), header, transcript, field, buttons and
+      help all shown. It found two layout faults, fixed: empty spacers, rows and columns took
+      a gap each, pushing the transcript out of a half-height pane; and wrapped text did not
+      wrap in the window
+- [ ] The panel keeps its latest lines in view in a pane too short for it all (M): it does
+      not scroll, so in a half-height window the reply is below the bottom
 
 **Done when:** the board can ask Vyne's ACP agent for a structured answer with no
 external agent open.

@@ -215,6 +215,16 @@ fn nodes(node: &Node) -> impl Iterator<Item = &Node> {
     })
 }
 
+/// The children a row or column stacks: a spacer of size 0, or a row or column with
+/// nothing in it, is nothing, so it has no gap either. Scripts use them for "nothing here".
+fn stacked_nodes(node: &Node) -> impl Iterator<Item = &Node> {
+    nodes(node).filter(|child| match child.kind.as_str() {
+        "spacer" => number(child, "size", 1) != 0,
+        "row" | "column" => stacked_nodes(child).next().is_some(),
+        _ => true,
+    })
+}
+
 fn spans(node: &Node) -> Vec<Span> {
     if let Some(Value::List(list)) = node.attributes.get("spans") {
         return list
@@ -337,7 +347,7 @@ fn natural(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u3
 fn stacked(node: &Node, across: u32, in_row: bool, measure: Measure) -> (u32, u32) {
     let gap = number(node, "gap", 0);
     let (mut main, mut cross, mut count) = (0u32, 0u32, 0u32);
-    for child in nodes(node) {
+    for child in stacked_nodes(node) {
         let (w, h) = natural(child, across, in_row, measure);
         let (along, athwart) = if in_row { (w, h) } else { (h, w) };
         main += along;
@@ -476,7 +486,7 @@ fn place(
         }
         "row" => {
             let gap = number(node, "gap", 0);
-            let children: Vec<&Node> = nodes(node).collect();
+            let children: Vec<&Node> = stacked_nodes(node).collect();
             let sizes: Vec<(u32, u32)> = children
                 .iter()
                 .map(|child| natural(child, width, true, measure))
@@ -518,7 +528,7 @@ fn place(
             let gap = number(node, "gap", 0);
             let align = text_of(node, "align").unwrap_or("start");
             let mut at = y;
-            for child in nodes(node) {
+            for child in stacked_nodes(node) {
                 let (w, h) = natural(child, width, false, measure);
                 let w = if fills(child) { width } else { w.min(width) };
                 let left = match align {
@@ -625,6 +635,18 @@ mod tests {
         assert_eq!(at(&placed, "a"), (0, 2, 1, 1));
         // After a, a gap, a spacer of three and another gap.
         assert_eq!(at(&placed, "b"), (8, 2, 1, 1));
+    }
+
+    #[test]
+    fn an_empty_spacer_takes_no_gap() {
+        let nothing = || node("spacer", &[("size", Value::Integer(0))], vec![]);
+        let gap = [("gap", Value::Integer(1))];
+        let tree = node("column", &gap, vec![text("one"), nothing(), nothing(), text("two")]);
+        let placed = layout(&tree, 40, 10, count);
+        assert_eq!(at(&placed, "two"), (0, 2, 3, 1));
+        let empty = node("column", &gap, vec![nothing()]);
+        let tree = node("row", &gap, vec![text("a"), nothing(), empty, text("b")]);
+        assert_eq!(at(&layout(&tree, 40, 10, count), "b"), (2, 0, 1, 1));
     }
 
     #[test]

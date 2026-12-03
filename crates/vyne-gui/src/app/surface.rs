@@ -50,7 +50,14 @@ fn piece(drawing: &Drawing<'_>, pages: &Pages, shown: &vyne_protocol::Surface, o
             .overflow_hidden()
             .flex()
             .when(one.height <= 1, |text| text.whitespace_nowrap())
-            .children(spans.into_iter().map(|span| words(drawing, span)))
+            // With rows to wrap into, a span may be no wider than the box, so its words wrap.
+            .when(one.height > 1, |text| text.flex_wrap())
+            .children(spans.into_iter().map(|span| {
+                let wraps = one.height > 1;
+                div()
+                    .when(wraps, |span| span.min_w(px(0.)))
+                    .child(words(drawing, span))
+            }))
             .into_any_element(),
         Paint::Frame { title, border } => {
             if border == Border::None {
