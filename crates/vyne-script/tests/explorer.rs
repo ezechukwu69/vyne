@@ -254,8 +254,11 @@ fn adding_moving_and_deleting_change_only_what_was_asked() {
     });
     let inside = directory.0.join("sub/alpha");
     assert_eq!(fs::read_to_string(&inside).unwrap(), "alpha");
-    // The folders are read again after a change.
-    s.next_report();
+    // The folders are read again after a change, unless waiting for the message took
+    // that already.
+    if let Ok(report) = s.reports.recv_timeout(std::time::Duration::from_secs(2)) {
+        s.send(report);
+    }
     s.settle();
     // RET alone deletes nothing.
     go(&mut s, "alpha");

@@ -195,7 +195,7 @@ Example:
 (framed options-or-element . elements)
 ```
 
-Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border.
+Make an element that draws a border round the elements inside it, put one under another. Options: 'title for text set in the top edge, 'border for 'line (the default), 'rounded or 'none, 'padding n for cells inside the border, 'width n for how many columns it takes (all there are if not given), which a column with 'align 'center centres.
 
 Example:
 
