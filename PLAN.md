@@ -2989,7 +2989,13 @@ wanted before G4). A bundled package, `vc`; one commit each:
       repositories, not seen in a window. Not yet: the answer about hooks is kept in the
       prompt history, so it lasts across runs only while history is saved, and is asked
       again otherwise; no 72-character count; key hints are a message, not a line)
-- [ ] G5 Diff views: unstaged, staged, commit, range, a file's history
+- [x] G5 Diff views: unstaged, staged, commit, range, a file's history (done 2026-12-03: the
+      `d` menu and `*vc-diff: …*` buffers, each file drawn by `diff.rs` with syntax and
+      word colours, read on a task, 50 files or 2 MB shown and the rest listed folded;
+      checked by tests against a real repository, not seen in a window. Not yet: `-w`;
+      history does not follow renames; file history is `h`, the canvas has `f` (D1);
+      `d d` shows the whole file, not the hunk at point; the status buffer's inline hunks
+      still lack these colours (D1); files left out cannot be opened in place)
 - [ ] D1 Design pass on the status and commit screens, checked by `--capture` against the
       canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
       `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff
@@ -2997,6 +3003,13 @@ wanted before G4). A bundled package, `vc`; one commit each:
       point; a vc status line item and the mode named "Git status"; the summary's count
       out of 72; the hooks question checked against its panel. From here every step ends
       with a capture checked against its canvas screen, and what still differs is listed
+- [ ] H1 An HTTP client for Scheme, so the editor and packages need no `curl` (asked for by
+      the owner on 2026-12-03): HTTPS with `ureq` and `rustls` in Rust, no OpenSSL;
+      `http-request` with a method, headers, a body and a time limit, run on a task and
+      handing its status, headers and body to a command, with limits on size and redirects,
+      cancelled when no longer wanted, listed in the process monitor; no cookies or
+      credentials kept by it, and tokens never written to logs. R1's forge API uses it. Board's
+      orchestrator, which runs `curl` today, can move to it later
 - [ ] R1 Code review on the forge, brought forward from
       [M21](#m21--forges-and-code-review) by the owner on 2026-12-03: the forge interface
       with GitHub first, sign-in with the `gh` tool or a token kept in the system keychain,
@@ -3041,7 +3054,8 @@ wanted before G4). A bundled package, `vc`; one commit each:
 - [ ] G12 Bisect: start, mark good or bad, skip, see the remaining range, reset
 - [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
 - [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
-- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor
+- [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
+      hunks, files or Tree-sitter syntax items
 
 **Done when:** a normal day of work on this repository needs no external VCS tool,
 including resolving a conflicted merge and rebase in the merge editor, and large diffs

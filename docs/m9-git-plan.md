@@ -111,6 +111,15 @@ and the merge editor; then JJ.
   the summary's count out of 72; the hooks question checked against its panel. From D1
   on, each step ends with a capture checked against its canvas screen, and its PLAN.md
   item lists what still differs.
+- **H1 HTTP client for Scheme** (asked for by the owner on 2026-12-03, "instead of curl"). A
+  general helper, not part of `vc`: Rust's `ureq` with `rustls` (pure Rust, no OpenSSL),
+  added to the workspace for this. `(http-request cx method url headers body then)` runs on
+  a task and runs the command `then` with the status, headers and body; a time limit,
+  limits on the body's size and on redirects (never from HTTPS to HTTP), cancellation
+  when the asker goes, an entry in the process monitor. It keeps no cookies or
+  credentials of its own, and an `Authorization` header is never logged. Plain `http://`
+  only to the local machine. R1 reaches the forges' APIs through it; Board's orchestrator,
+  which runs `curl` today (`board-orchestrator/src/direct.rs`), can move to it later.
 - **R1 Code review on the forge** (M21's review, brought forward by the owner on
   2026-12-03). The forge interface, GitHub first, in Rust: sign-in through the `gh` tool
   if it is signed in, else a token kept in the system keychain (never in settings,
@@ -188,7 +197,8 @@ and the merge editor; then JJ.
   Status and log for JJ, M27's change marks in JJ repositories.
 - **J2 JJ changes.** describe, new, squash, split by files, edit, abandon, bookmarks,
   workspaces, `jj git fetch`/`push`, undo by operation log.
-- **J3 JJ conflicts and line choices** (`VcJjSplit`). JJ conflicts in the merge editor; Vyne as JJ's diff
+- **J3 JJ conflicts and line choices** (`VcJjSplit`: lines, hunks, files, or whole
+  Tree-sitter syntax items such as a function, chosen for the first change). JJ conflicts in the merge editor; Vyne as JJ's diff
   editor for `split -i` and `squash -i`.
 
 M9's PLAN.md items map onto these: shared interface (J1, with G1–G8's Rust laid out to
