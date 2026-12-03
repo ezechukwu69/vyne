@@ -30,6 +30,34 @@ Example:
 (forge-anchor "" "5" "" "8")
 ```
 
+## `forge-changes`
+
+```scheme
+(forge-changes root hosts base kind from to)
+```
+
+Return what changed in one commit of a pull request (kind "commit", from its hash), or from one commit to another (kind "since": from is the commit of your last review and to the head), as the "file", "line" and "note" records forge-review has, with no threads, which are on the whole pull request's lines. The comparison is direct, between the two commits, where the forge can say so (GitLab); GitHub's is from their merge base, so it is refused, saying so, once a force-push has left the first out of the history; Forgejo and Gitea cannot compare two commits and say so. A hash is hexadecimal. See forge-pull-for-branch for the sign-in and for hosts and base. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "commit" "show-changes" (lambda () (forge-changes "/work/vyne" "" "" "commit" "5c19e02" "")))
+```
+
+## `forge-check-log`
+
+```scheme
+(forge-check-log root hosts base id)
+```
+
+Return the log of a check of a pull request, by the number forge-review gives it, read for what went wrong: records "log" (the lines the log has, and how many are kept, the last 5000), "problem" ("error" or "warning", what it says, and where as path:line:column or ""), errors first, and a "line" (text) for each line kept. Where it is found is only a name to look for among the files of the pull request: nothing in a log is run, opened or fetched. GitHub's is the log of the job that ran the check, else what the check says of itself and its annotations; GitLab's is the job's trace; Forgejo and Gitea keep none and the error says so. Every string is without escape sequences and control characters. See forge-pull-for-branch for the sign-in and for hosts and base. It waits for the network, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(start-task! cx "log" "show-log" (lambda () (forge-check-log "/work/vyne" "" "" "4242")))
+```
+
 ## `forge-of`
 
 ```scheme
@@ -41,7 +69,7 @@ Return the forge of the repository at a full path as the list (kind host owner r
 Example:
 
 ```scheme
-(forge-of "/work/vyne" "git.example.com=github")
+(lambda () (forge-of "/work/vyne" "git.example.com=github"))
 ```
 
 ## `forge-pending`
@@ -55,7 +83,7 @@ Read or change the pending review of a pull request: the comments and replies wr
 Example:
 
 ```scheme
-(forge-pending "/work/vyne" "acme" "widgets" 7 "load" (list))
+(lambda () (forge-pending "/work/vyne" "acme" "widgets" 7 "load" (list)))
 ```
 
 ## `forge-pull-for-branch`
@@ -92,12 +120,26 @@ Example:
 (forge-review root hosts base number)
 ```
 
-Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. "pull": number, title, author, state, draft ("true" or "false"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, "none" if you made no review, "unknown" if its commit is no longer among them), your login, and the base and start commits of the diff ("" on GitHub). Then "check" (name, state), "commit" (hash, subject, author), "file" (path, previous path, status, lines added, lines removed, "patch", "left-out" or "none") each followed by its "line" records (text, faces as hunk\_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), "thread" (id, path, the index of its line among its file's "line" records or "", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or ""; a thread on no line, GitLab's general discussion, has an empty path; then author, text and time of each comment), and "note" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task.
+Return what reviewing a pull request needs, read from its forge (see forge-pull-for-branch for the sign-in and for hosts and base): a flat list of strings, a record being its kind, the number of its fields and the fields. "pull": number, title, author, state, draft ("true" or "false"), base branch, head branch, head commit, URL, description, the commits since your last review (a number, "none" if you made no review, "unknown" if its commit is no longer among them), your login, the base and start commits of the diff ("" on GitHub) and the commit of your last review ("" if none). Then "reviewer" (login, "approved", "changes" or "requested"), "label" (name), "merge" ("ready", "blocked" or "unknown", and the forge's words for it), "check" (name, state, the number its log is asked by or "", its page or ""), "commit" (hash, subject, author), "file" (path, previous path, status, lines added, lines removed, "patch", "left-out" or "none") each followed by its "line" records (text, faces as hunk\_draw writes them, number in the old text, number in the new text; a hunk's @@ line has no numbers), "thread" (id, path, the index of its line among its file's "line" records or "", line, first line, side, outdated, resolved, the forge's number of its first comment, which a reply names, or ""; a thread on no line, GitLab's general discussion, has an empty path; then author, text and time of each comment), and "note" (what was cut short). Every string is without escape sequences and control characters. It waits for the network, so it is an error in a command: call it in a task.
 
 Example:
 
 ```scheme
 (start-task! cx "review" "show-review" (lambda () (forge-review "/work/vyne" "" "" 12)))
+```
+
+## `forge-signin`
+
+```scheme
+(forge-signin root hosts base)
+```
+
+Return where a token for the forge of the repository at a full path may come from, and whether each holds one, as records: "forge" (kind, host, and what to run to sign in with the forge's own tool), "env" (the name of a variable that may hold the token and "set" or "not set"; a variable of github.com's or gitlab.com's own is read only for that host), "tool" (gh, glab or tea, and "has a token" or "has no token") and "keychain" (the service and account, whether it holds one, and on macOS the command that keeps a token there, which asks for it without showing it, else ""). Only whether there is a token is said, never the token, which does not reach Scheme: Vyne takes none through a prompt. It runs the forge's tool, which may take a few seconds, so call it in a task. base is "" except for a test against a server on this machine, where nothing is asked and each state is "not asked".
+
+Example:
+
+```scheme
+(lambda () (forge-signin "/work/vyne" "" ""))
 ```
 
 ## `forge-submit`
@@ -223,7 +265,7 @@ Apply suggestions to the working tree of the repository at a full path, and retu
 Example:
 
 ```scheme
-(vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n")))
+(lambda () (vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n"))))
 ```
 
 ## `vc-git-apply-hunk`
@@ -237,7 +279,7 @@ Stage, unstage or discard one hunk of a file of the Git repository at a full pat
 Example:
 
 ```scheme
-(vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
+(lambda () (vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f))))
 ```
 
 ## `vc-git-apply-lines`
@@ -251,7 +293,7 @@ As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places 
 Example:
 
 ```scheme
-(vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6))
+(lambda () (vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6)))
 ```
 
 ## `vc-git-delete-untracked`
@@ -265,7 +307,7 @@ Delete the files at these paths of the Git repository at a full path, each of wh
 Example:
 
 ```scheme
-(vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
+(lambda () (vc-git-delete-untracked "/work/vyne" (list "scratch.txt")))
 ```
 
 ## `vc-git-diff`
@@ -293,7 +335,7 @@ Put the working files at these paths of the Git repository at a full path back a
 Example:
 
 ```scheme
-(vc-git-discard-files "/work/vyne" (list "README.md") #f)
+(lambda () (vc-git-discard-files "/work/vyne" (list "README.md") #f))
 ```
 
 ## `vc-git-file-hunks`
@@ -307,7 +349,7 @@ Return the changes of one file of the Git repository at a full path, as a list o
 Example:
 
 ```scheme
-(vc-git-file-hunks "/work/vyne" "README.md" #f)
+(lambda () (vc-git-file-hunks "/work/vyne" "README.md" #f))
 ```
 
 ## `vc-git-hook-text`
@@ -321,7 +363,7 @@ Return the text of a hook that vc-git-hooks lists for the repository at a full p
 Example:
 
 ```scheme
-(vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne")))
+(lambda () (vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne"))))
 ```
 
 ## `vc-git-hooks`
@@ -335,7 +377,7 @@ Return the full paths of the hooks Git would run for the repository at a full pa
 Example:
 
 ```scheme
-(vc-git-hooks "/work/vyne")
+(lambda () (vc-git-hooks "/work/vyne"))
 ```
 
 ## `vc-git-numstat`
@@ -349,7 +391,7 @@ Return how many lines each changed file has added and removed, from one \`git di
 Example:
 
 ```scheme
-(vc-git-numstat "/work/vyne")
+(lambda () (vc-git-numstat "/work/vyne"))
 ```
 
 ## `vc-git-recent`
@@ -377,7 +419,7 @@ Stage the files at these paths of the Git repository at a full path, whole: new,
 Example:
 
 ```scheme
-(vc-git-stage-files "/work/vyne" (list "README.md"))
+(lambda () (vc-git-stage-files "/work/vyne" (list "README.md")))
 ```
 
 ## `vc-git-staged-diff`
@@ -391,7 +433,7 @@ Return the plain text of what is staged in the Git repository at a full path, as
 Example:
 
 ```scheme
-(vc-git-staged-diff "/work/vyne")
+(lambda () (vc-git-staged-diff "/work/vyne"))
 ```
 
 ## `vc-git-status`
@@ -405,7 +447,7 @@ Return the status of the Git repository at a full path as a list of lists of str
 Example:
 
 ```scheme
-(vc-git-status "/work/vyne")
+(lambda () (vc-git-status "/work/vyne"))
 ```
 
 ## `vc-git-unstage-files`
@@ -419,7 +461,7 @@ Take the files at these paths of the Git repository at a full path out of the in
 Example:
 
 ```scheme
-(vc-git-unstage-files "/work/vyne" (list "README.md"))
+(lambda () (vc-git-unstage-files "/work/vyne" (list "README.md")))
 ```
 
 ## `vc-git-write-message`
@@ -433,7 +475,7 @@ Write a commit message into the git directory of the repository at a full path a
 Example:
 
 ```scheme
-(vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
+(lambda () (vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n"))
 ```
 
 ## `vc-hunk-draw`

@@ -100,7 +100,7 @@ unchanged. The [keys](keys.md#version-control) lists the commands.
 GitLab (a merge request there), or Forgejo and Gitea (Codeberg and others), at github.com,
 gitlab.com or codeberg.org, or at a host named in the `forge-hosts` setting, as
 `host=github`, `host=gitlab`, `host=forgejo` or `host=gitea` pairs separated by commas; `@` asks
-for a number instead. The buffer, `*review: owner/repo*`, begins with three lines: the number,
+for a number instead. The buffer, `*vc-diff: #214*` (`!87` on GitLab), begins with three lines: the number,
 title, state and forge (`#214  M9 G1: the vc package's status buffer  open  GitHub github.com/owner/vyne`;
 `!87` on GitLab), the branches, the author and the size of the change, and the checks in one
 line (`✓ 7  ✗ 1 clippy  ● 1 running`). Under them `▸ details` holds the description, the
@@ -122,7 +122,17 @@ resolved and outdated.
 | `h` | Hide the resolved threads, or show them again |
 | `o` | Open the pull request on its page (in Vyne's browser or the system's, asked) |
 | `g` | Read it again |
+| `B` | Add the suggestion at point to the batch, or take it out; `C-c C-a` applies the batch |
+| `m` | Step through the commits, one at a time (`n`, `p`; `A` goes back to the whole pull request) |
+| `w` | Show only what changed since your last review, or the whole pull request again |
+| `K` | The checks, with logs: RET reads one, `n` and `p` go between errors, RET on a place shows it in the diff |
 | `?` | Everything a review does, as a menu |
+
+The details also name the reviewers (`✓ ada  approved`, `● ben  requested`), the labels and whether
+the pull request can be merged, in the forge's words. When no token is found, a sign-in screen lists
+the ways: the tool's own sign-in (`gh auth login`, `glab auth login`, `tea login add`), a variable
+(`VYNE_FORGE_TOKEN_GITHUB_COM`, or `GH_TOKEN` for github.com) or the system keychain. Vyne takes no
+token typed or pasted into it.
 | `q` | Leave |
 
 Vyne signs in with the token of the `gh` tool (GitHub) or the `glab` tool (GitLab,

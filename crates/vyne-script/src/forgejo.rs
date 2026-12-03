@@ -19,8 +19,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::forge::{
-    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS, MOST_FILES,
-    MOST_THREADS, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, percent, text, wait_words,
+    At, ChangedFile, Check, Comment, CommitInfo, Event, Forge, Listed, MOST_COMMITS,
+    MOST_FILES, MOST_THREADS, Merge, NewComment, Pull, REQUEST, Reply, Repo, Thread, clean, percent,
+    reviewer_states, text, wait_words,
 };
 use crate::http::{self, Response};
 
@@ -168,6 +169,8 @@ impl Forgejo {
                     } else {
                         state
                     },
+                    id: String::new(),
+                    url: text(&status["target_url"]),
                 }
             })
             .collect())
@@ -524,8 +527,39 @@ impl Forge for Forgejo {
             head_sha: text(&got["head"]["sha"]),
             url: text(&got["html_url"]),
             title,
+            labels: got["labels"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .map(|label| text(&label["name"]))
+                .collect(),
+            merge: match got["mergeable"].as_bool() {
+                Some(true) => Merge {
+                    state: "ready".to_owned(),
+                    words: "Can be merged".to_owned(),
+                },
+                Some(false) => Merge {
+                    state: "blocked".to_owned(),
+                    words: format!(
+                        "Cannot be merged yet: it has conflicts, or the branch's rules are not met ({} does not say which)",
+                        self.name
+                    ),
+                },
+                None => Merge {
+                    state: "unknown".to_owned(),
+                    words: format!("{} does not say whether it can be merged", self.name),
+                },
+            },
             ..Pull::default()
         };
+        let requested: Vec<String> = got["requested_reviewers"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|user| text(&user["login"]))
+            .collect();
         match self.checks(&pull.head_sha) {
             Ok(checks) => pull.checks = checks,
             Err(error) => pull
@@ -570,8 +604,55 @@ impl Forge for Forgejo {
                 .notes
                 .push(format!("Your last review could not be read: {error}")),
         }
+        let said: Vec<(String, String)> = self
+            .reviews(number)
+            .map(|(reviews, _)| {
+                reviews
+                    .iter()
+                    .map(|review| (text(&review["user"]["login"]), text(&review["state"])))
+                    .collect()
+            })
+            .unwrap_or_default();
+        pull.reviewers = reviewer_states(&said, &requested);
         Ok(pull)
     }
+
+    /// A commit's changes, from its `.diff`: the files are named by the diff alone, so a
+    /// rename shows as the new name.
+    fn commit_files(&self, sha: &str) -> Result<Listed<ChangedFile>, String> {
+        let response = self.raw(
+            "GET",
+            &format!("{}/git/commits/{}.diff", self.prefix(), percent(sha)),
+            "",
+        )?;
+        if !(200..300).contains(&response.status) {
+            return Err(self
+                .value(response)
+                .err()
+                .unwrap_or_else(|| format!("{} answered no diff", self.name)));
+        }
+        let patches = split_diff(&clean(&String::from_utf8_lossy(&response.body)));
+        let cut = patches.len() > MOST_FILES;
+        let items = patches
+            .into_iter()
+            .take(MOST_FILES)
+            .map(|(path, patch)| {
+                let (additions, deletions) = crate::gitlab::count(&patch);
+                ChangedFile {
+                    path,
+                    previous: String::new(),
+                    status: "modified".to_owned(),
+                    additions,
+                    deletions,
+                    patch: (!patch.is_empty()).then_some(patch),
+                }
+            })
+            .collect();
+        Ok(Listed { items, cut })
+    }
+
+    // check_log and compare_files stay as the trait has them: a status has no log, and
+    // Forgejo's API names no direct comparison of two commits.
 
     fn files(&self, number: u64) -> Result<Listed<ChangedFile>, String> {
         let (files, cut) = self.list(

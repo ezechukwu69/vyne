@@ -978,7 +978,7 @@
 
 ;; The lines of a thread, each as (text row): the comments, with replies under the first,
 ;; the suggestion it holds, and your pending replies.
-(define (vc-review-thread-block thread replies suggested unplaced)
+(define (vc-review-thread-block thread replies suggested unplaced batched)
   (define id (vc-rf thread 0))
   (define row (list "thread" id))
   (define out (list))
@@ -999,7 +999,9 @@
                 (vc-review-body-lines (cadr comment) (if first? "  ┃   " "  ┃       ")))
       (loop (cdr left) (+ at 1))))
   (when suggested
-    (put! (string-append "  ┃ ⇢ suggestion · " (vc-review-suggested-word suggested) " · a applies it") row))
+    (put! (string-append "  ┃ ⇢ suggestion · " (vc-review-suggested-word suggested) " · a applies it · "
+                         (if batched "in the batch (B takes it out)" "B adds it to the batch"))
+          row))
   (for-each (lambda (reply)
               (define reply-row (list "pending" (vc-rf reply 0) id))
               (put! "  ┃   ↳ Y you  pending" reply-row)
@@ -1016,19 +1018,21 @@
   (define flipped (member id (hash-ref view "toggled")))
   (define folded (if resolved (not flipped) flipped))
   (define comments (vc-review-thread-comments thread))
+  (define batched (and suggested (member id (hash-ref view "batch")) #t))
   (define head
     (list (string-append "  " (if folded "▸" "▾") " " (if resolved "✓ Resolved" "Open") " · "
                          (if (null? comments) "" (car (car comments)))
                          (let ([word (vc-review-thread-word thread)]) (if (equal? word "") "" (string-append " " word)))
                          " · " (vc-review-plural (length comments) "comment" "comments")
                          (if suggested (string-append " · suggestion, " (vc-review-suggested-word suggested)) "")
+                         (if batched " · in batch" "")
                          (if folded "  RET opens" ""))
           (list "thread" id)))
   (cond
     [(null? comments) (list)]
     [folded (list head)]
-    [resolved (cons head (vc-review-thread-block thread replies suggested unplaced))]
-    [else (vc-review-thread-block thread replies suggested unplaced)]))
+    [resolved (cons head (vc-review-thread-block thread replies suggested unplaced batched))]
+    [else (vc-review-thread-block thread replies suggested unplaced batched)]))
 
 ;; What a pending comment shows: your own words, marked as not yet sent.
 (define (vc-review-pending-block comment unplaced)
@@ -1073,10 +1077,45 @@
     (if (= waiting 0) (list) (list (string-append "● " (number->string waiting) " running"))))
    "  "))
 
+;; What the forge says of merging, for the header: nothing while it has not worked it out.
+(define (vc-review-merge-word merge)
+  (cond
+    [(not merge) ""]
+    [(equal? (vc-rf merge 0) "ready") "can merge"]
+    [(equal? (vc-rf merge 0) "blocked") "can't merge yet"]
+    [else ""]))
+
+(define (vc-review-reviewer-mark state)
+  (cond [(equal? state "approved") "✓"] [(equal? state "changes") "✗"] [else "●"]))
+
+;; The line that says which changes are shown when they are not the whole pull request's.
+(define (vc-review-alt-line view pull commits)
+  (define mode (hash-ref view "mode"))
+  (define at (hash-ref view "commit"))
+  (cond
+    [(and (equal? mode "commit") (< at (length commits)))
+     (define commit (list-ref commits at))
+     (string-append "Showing commit " (number->string (+ at 1)) " of " (number->string (length commits)) " · "
+                    (vc-review-short (vc-rf commit 0) 7) " " (vc-rf commit 1) " · " (vc-rf commit 2)
+                    "  (n p step, A shows the whole pull request)")]
+    [else
+     (string-append "Showing what changed since your last review (" (vc-review-short (vc-rf pull 14) 7) " → "
+                    (vc-review-short (vc-rf pull 7) 7) ") · " (vc-review-since-word (vc-rf pull 10))
+                    "  (w shows the whole pull request)")]))
+
+(define (vc-review-since-word since)
+  (if (member since (list "none" "unknown"))
+      "commits unknown"
+      (vc-review-plural (string->number since) "commit" "commits")))
+
 ;; Text, rows (what each line stands for) and face specs of a review.
 (define (vc-review-layout name)
   (define view (hash-ref vc-reviews name))
-  (define records (hash-ref view "records"))
+  (define whole-records (hash-ref view "records"))
+  ;; One commit's changes, or what changed since your review, replace the files and lines
+  ;; and bring no threads: those are on the whole pull request.
+  (define alt (hash-ref view "alt"))
+  (define records (if alt (append (filter (lambda (record) (not (member (car record) (list "file" "line" "thread" "note")))) whole-records) alt) whole-records))
   (define lines (list))
   (define rows (list))
   (define specs (list))
@@ -1101,11 +1140,26 @@
                        (vc-review-plural (length file-records) "file" "files")
                        " · +" (number->string (sum-of 3)) " −" (number->string (sum-of 4)))
         (list "head"))
-  (unless (null? checks)
-    (add! (vc-review-checks-line checks) (list "head")))
+  (define merge (let ([found (of-kind "merge")]) (and (pair? found) (car found))))
+  (unless (and (null? checks) (not merge))
+    (add! (vc-review-join (list (vc-review-checks-line checks) (vc-review-merge-word merge))) (list "head")))
+  (when alt
+    (add! (vc-review-alt-line view pull commits) (list "head")))
   (add! (string-append (if (hash-ref view "details") "▾" "▸") " details") (list "details"))
   (when (hash-ref view "details")
     (define body (filter (lambda (line) (not (equal? line ""))) (split-many (vc-rf pull 9) "\n")))
+    (define reviewers (of-kind "reviewer"))
+    (define labels (of-kind "label"))
+    (unless (null? reviewers)
+      (add! "  Reviewers" (list "details"))
+      (for-each (lambda (reviewer)
+                  (add! (string-append "    " (vc-review-reviewer-mark (vc-rf reviewer 1)) " " (vc-rf reviewer 0) "  " (vc-rf reviewer 1))
+                        (list "details")))
+                reviewers))
+    (unless (null? labels)
+      (add! (string-append "  Labels  " (string-join (map (lambda (label) (vc-rf label 0)) labels) " · ")) (list "details")))
+    (when (and merge (not (equal? (vc-rf merge 1) "")))
+      (add! (string-append "  Merge  " (vc-rf merge 1)) (list "details")))
     (unless (null? body)
       (add! "  Description" (list "details"))
       (for-each (lambda (line) (add! (string-append "    " (vc-review-clip line 110)) (list "details")))
@@ -1117,10 +1171,12 @@
                            [(equal? since "unknown") " · since your last review: unknown, its commit is not in the pull request"]
                            [else (string-append " · " (vc-review-count-word (string->number since) "since your last review"))]))
           (list "details"))
-    (for-each (lambda (commit)
-                (add! (string-append "    " (vc-review-short (vc-rf commit 0) 7) " " (vc-rf commit 1) "  · " (vc-rf commit 2))
-                      (list "details")))
-              commits)
+    (let loop ([left commits] [at 0])
+      (unless (null? left)
+        (add! (string-append "    " (vc-review-short (vc-rf (car left) 0) 7) " " (vc-rf (car left) 1) "  · " (vc-rf (car left) 2))
+              (list "commit" at))
+        (loop (cdr left) (+ at 1))))
+    (unless (null? checks) (add! "  Checks  (K opens them with their logs)" (list "details")))
     (for-each (lambda (check)
                 (add! (string-append "    " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
                                      (if (member (vc-rf check 1) (list "success" "neutral")) "" (string-append "  (" (vc-rf check 1) ")")))
@@ -1145,7 +1201,7 @@
   (define threads (filter (lambda (thread) (not (and (hash-ref view "hide") (equal? (vc-rf thread 7) "true"))))
                           (of-kind "thread")))
   (define all-threads (of-kind "thread"))
-  (define pending (hash-ref view "pending"))
+  (define pending (if alt (list) (hash-ref view "pending")))
   (define pending-comments (filter (lambda (record) (equal? (car record) "comment")) pending))
   (define pending-replies (filter (lambda (record) (equal? (car record) "reply")) pending))
   (define (replies-to thread)
@@ -1288,30 +1344,46 @@
     (define name (if (pair? data) (car data) ""))
     (cond
       [(not (hash-try-get vc-reviews name)) #f]
+      [(and (equal? (cadr data) "failed") (vc-review-signed-out? (caddr data)))
+       (vc-review-signin! cx name (caddr data))]
       [(equal? (cadr data) "failed")
        (vc-review-put! name "rows" (list))
        (undecorate! cx name)
        (set-buffer-text! cx name (string-append "Cannot read the pull request: " (caddr data) "\n"))]
       [else
        (vc-review-put! name "records" (vc-review-records (cddr data)))
+       (vc-review-put! name "mode" "whole")
+       (vc-review-put! name "alt" #f)
+       ;; A suggestion that is not there any more, or is resolved, leaves the batch.
+       (vc-review-put! name "batch"
+                       (filter (lambda (id) (vc-review-batchable? (hash-ref vc-reviews name) id))
+                               (hash-ref (hash-ref vc-reviews name) "batch")))
        (vc-review-draw! cx name)])))
 
 (define (vc-review-repo found) (string-append (list-ref found 2) "/" (list-ref found 3)))
 
+;; The name of a review's buffer: *vc-diff: #7* (!7 on GitLab). While the pull request of a
+;; branch is looked for its number is not known, and the repository stands in for it.
+(define (vc-review-buffer-name found number)
+  (string-append "*vc-diff: "
+                 (if number
+                     (string-append (if (equal? (list-ref found 0) "gitlab") "!" "#") (number->string number))
+                     (vc-review-repo found))
+                 "*"))
+
 ;; Shows a review's buffer at once, in the window the keys were pressed in: a task's
-;; command may show a buffer but never takes the keyboard to it. A pull request given
-;; by number has "#N" in its buffer's name; one looked for by the branch has not, as
-;; the number is not known until the forge has said.
+;; command may show a buffer but never takes the keyboard to it.
 (define (vc-review-begin! cx root found number text)
   (define repo (vc-review-repo found))
-  (define name (string-append "*review: " repo (if number (string-append "#" (number->string number)) "") "*"))
+  (define name (vc-review-buffer-name found number))
   (set! vc-reviews
         (hash-insert vc-reviews name
-                     (hash "root" root "number" number "repo" repo "records" (list)
+                     (hash "root" root "number" number "repo" repo "records" (list) "found" found
                            "rows" (list) "line" 0 "owner" (list-ref found 2) "name" (list-ref found 3)
                            "kind" (list-ref found 0) "host" (list-ref found 1)
                            "toggled" (list) "folded" (list) "hide" #f "details" #f
-                           "pending" (list) "notice" "")))
+                           "pending" (list) "notice" ""
+                           "mode" "whole" "alt" #f "want" "" "commit" 0 "batch" (list))))
   (%declare-mode-files! name "vc-review-mode")
   (undecorate! cx name)
   (set-buffer-text! cx name text)
@@ -1337,18 +1409,23 @@
     (define found (vc-review-forge cx))
     (when found
       (define root (car found))
-      (define hosts (setting 'forge-hosts))
-      (define base vc-forge-base)
       (define name
         (vc-review-begin! cx root (cdr found) #f
                           (string-append "Looking for the pull request of "
                                          (if (equal? (list-ref (cdr found) 4) "") "this branch" (list-ref (cdr found) 4))
                                          "...\n")))
-      (start-task! cx "vc review find" "vc-review-found"
-                   (lambda ()
-                     (with-handler
-                      (lambda (failure) (list name "failed" (to-string failure)))
-                      (list name "ok" (forge-pull-for-branch root hosts base))))))))
+      (vc-review-find! cx name))))
+
+;; Asks the forge, in a task, for the pull request of the branch.
+(define (vc-review-find! cx name)
+  (define root (hash-ref (hash-ref vc-reviews name) "root"))
+  (define hosts (setting 'forge-hosts))
+  (define base vc-forge-base)
+  (start-task! cx "vc review find" "vc-review-found"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name "failed" (to-string failure)))
+                  (list name "ok" (forge-pull-for-branch root hosts base))))))
 
 (define-command "vc-review-found" "vc"
   "Read the pull request a task found for the branch, in the review buffer that asked."
@@ -1358,14 +1435,23 @@
     (define name (if (pair? data) (car data) ""))
     (cond
       [(not (hash-try-get vc-reviews name)) #f]
+      [(and (equal? (cadr data) "failed") (vc-review-signed-out? (caddr data)))
+       (vc-review-signin! cx name (caddr data))]
       [(equal? (cadr data) "failed")
        (set-buffer-text! cx name (string-append "Cannot find the pull request: " (caddr data) "\n"))]
       [(equal? (caddr data) "")
        (set-buffer-text! cx name "No open pull request for this branch: @ in the status buffer asks for a number\n")]
       [else
-       (vc-review-put! name "number" (string->number (caddr data)))
-       (set-buffer-text! cx name "Reading the pull request...\n")
-       (vc-review-read! cx name)])))
+       ;; The buffer takes the pull request's number as its name, and the one that stood in
+       ;; for it goes.
+       (define view (hash-ref vc-reviews name))
+       ;; A task's command shows a buffer beside the window in use and never takes the
+       ;; keyboard to it, so the review opens beside the one that stood in for it.
+       (define fresh
+         (vc-review-begin! cx (hash-ref view "root") (hash-ref view "found")
+                           (string->number (caddr data)) "Reading the pull request...\n"))
+       (when (buffer-id cx name) (kill-buffer! cx (buffer-id cx name)))
+       (vc-review-read! cx fresh)])))
 
 (define-command "vc-review-number" "vc"
   "Review the pull request of a number, asked for."
@@ -1433,10 +1519,16 @@
   (lambda (cx) (vc-review-jump! cx #t vc-review-file-row? "files")))
 (define-command "vc-review-previous-file" "vc" "Go to the previous file's heading, going round at the start." "["
   (lambda (cx) (vc-review-jump! cx #f vc-review-file-row? "files")))
-(define-command "vc-review-next-thread" "vc" "Go to the next thread or pending comment, going round at the end." "n"
-  (lambda (cx) (vc-review-jump! cx #t vc-review-thread-row? "threads")))
-(define-command "vc-review-previous-thread" "vc" "Go to the previous thread or pending comment, going round at the start." "p"
-  (lambda (cx) (vc-review-jump! cx #f vc-review-thread-row? "threads")))
+(define-command "vc-review-next-thread" "vc" "Go to the next thread or pending comment, going round at the end. When one commit is shown, go to the next commit." "n"
+  (lambda (cx)
+    (if (vc-review-commit-mode? cx)
+        (vc-review-show-commit! cx (+ 1 (hash-ref (vc-review-view cx) "commit")))
+        (vc-review-jump! cx #t vc-review-thread-row? "threads"))))
+(define-command "vc-review-previous-thread" "vc" "Go to the previous thread or pending comment, going round at the start. When one commit is shown, go to the previous commit." "p"
+  (lambda (cx)
+    (if (vc-review-commit-mode? cx)
+        (vc-review-show-commit! cx (- (hash-ref (vc-review-view cx) "commit") 1))
+        (vc-review-jump! cx #f vc-review-thread-row? "threads"))))
 
 ;; Opens what is at point if it is shut, and shuts it if it is open: a file's changes, a
 ;; thread (a resolved one is shut until it is opened), the details of the pull request.
@@ -1460,6 +1552,7 @@
       [(not view) (void)]
       [(not row) (message! cx "Nothing here to open")]
       [(equal? (car row) "file") (vc-review-flip! cx "folded" (list-ref row 2))]
+      [(equal? (car row) "commit") (vc-review-show-commit! cx (cadr row))]
       [(equal? (car row) "details")
        (vc-review-put! (buffer-name cx) "details" (not (hash-ref view "details")))
        (vc-review-put! (buffer-name cx) "line" (min line (- (length rows) 1)))
@@ -1593,9 +1686,24 @@
   (define path
     (vc-git-write-message
      (hash-ref (hash-ref vc-reviews name) "root") "REVIEW_EDITMSG"
-     (string-append text "\n" heading "\n# Lines starting with # are left out. C-c C-c adds this to your pending review, C-c C-k cancels and keeps the text.\n")))
+     (string-append heading "\n# Lines starting with # are left out. C-c C-c adds this to your pending review, C-c C-k cancels and keeps the text.\n\n"
+                    text (if (or (equal? text "") (ends-with? text "\n")) "" "\n"))))
   (set! vc-review-compose-state (hash "review" name "kind" kind "data" data "key" key))
   (open-file! cx path))
+
+;; The composer opens with the cursor on the first line of the text, under its heading.
+(add-hook! "file-opened-hook" "vc-review-compose"
+  (lambda (cx)
+    (when (equal? (buffer-name cx) "REVIEW_EDITMSG")
+      (define id (buffer-id cx "REVIEW_EDITMSG"))
+      (define lines (split-many (buffer-substring-of cx id 0 (buffer-size-of cx id)) "\n"))
+      (define row
+        (let loop ([left lines] [k 0])
+          (cond [(null? left) k]
+                [(starts-with? (car left) "#") (loop (cdr left) (+ k 1))]
+                [else (+ k (if (equal? (car left) "") 1 0))])))
+      (define at (line-start cx row))
+      (select! cx (list (list at at)) 0))))
 
 ;; The pull request's number as the forge writes it: #7, or !7 on GitLab.
 (define (vc-review-number-word view)
@@ -1653,7 +1761,7 @@
   "Comment on the line of the changes at point, or on the lines of the region, in a buffer: C-c C-c adds the comment to your pending review, which sends nothing."
   "c"
   (lambda (cx)
-    (define view (vc-review-ready cx))
+    (define view (vc-review-whole cx "A comment"))
     (when view
       (define rows (hash-ref view "rows"))
       (define span (vc-review-span cx view))
@@ -1701,7 +1809,7 @@
   "Suggest a change to the line at point, or to the lines of the region, in a buffer: the lines come in a suggestion fence for you to edit into the code you propose, and C-c C-c adds it to your pending review as a comment, which sends nothing. Only added and unchanged lines can be suggested on."
   "S"
   (lambda (cx)
-    (define view (vc-review-ready cx))
+    (define view (vc-review-whole cx "A suggestion"))
     (when view
       (define rows (hash-ref view "rows"))
       (define span (vc-review-span cx view))
@@ -1822,13 +1930,14 @@
                       " to " (number->string (length done)) (if (= (length done) 1) " file" " files")
                       (if staged (string-append ". " staged) " and staged them")
                       ": C-c C-c commits, and nothing is sent or pushed"
-                      (if (null? unsaved) "" (string-append ". Unsaved text in " (string-join unsaved ", ") " is not changed"))))])]))
+                      (if (null? unsaved) "" (string-append ". Unsaved text in " (string-join unsaved ", ") " is not changed"))))
+        #t])]))
 
 (define-command "vc-review-apply" "vc"
   "Apply the suggestion of the thread at point to the files of your working tree, stage it and open the commit message for it. It is refused, before any file is touched, unless HEAD is the pull request's head, the file has no changes of yours and still holds the lines the review shows. Nothing is pushed or sent to the forge."
   "a"
   (lambda (cx)
-    (define view (vc-review-ready cx))
+    (define view (vc-review-whole cx "Applying a suggestion"))
     (define id (and view (vc-review-at cx "thread")))
     (define thread (and id (vc-review-thread-named view id)))
     (cond
@@ -1843,7 +1952,9 @@
   "A"
   (lambda (cx)
     (define view (vc-review-ready cx))
-    (when view
+    (when (and view (not (equal? (hash-ref view "mode") "whole")))
+      (vc-review-whole-again! cx (buffer-name cx)))
+    (when (and view (equal? (hash-ref view "mode") "whole"))
       (define span (and (mark-active? cx) (vc-review-span cx view)))
       (define inside
         (if span
@@ -2154,9 +2265,11 @@
 ;; What an error says, without the wrapping Steel gives it.
 (define (vc-review-plain failure)
   (define text (to-string failure))
-  (define start "Error: Generic: \"")
-  (define rest (if (starts-with? text start) (substring text (string-length start) (string-length text)) text))
-  (if (ends-with? rest "\"") (substring rest 0 (- (string-length rest) 1)) rest))
+  (define (cut text start end)
+    (define rest (if (starts-with? text start) (substring text (string-length start) (string-length text)) text))
+    (if (ends-with? rest end) (substring rest 0 (- (string-length rest) (string-length end))) rest))
+  ;; A failure that was said once already comes back with its quotes escaped.
+  (cut (cut text "Error: Generic: \\\"" "\\\"") "Error: Generic: \"" "\""))
 
 (define (vc-review-act! cx name label work)
   (start-task! cx label "vc-review-acted"
@@ -2278,7 +2391,7 @@
   "Mark the file at point viewed, or not viewed if it is, on the forge, at once."
   "v"
   (lambda (cx)
-    (define view (vc-review-ready cx))
+    (define view (vc-review-whole cx "A viewed mark"))
     (define row (and view (let ([rows (hash-ref view "rows")] [line (vc-current-line cx)])
                             (and (< line (length rows)) (list-ref rows line)))))
     (cond
@@ -2325,6 +2438,495 @@
        (vc-review-draw! cx (car data))
        (message! cx "Removed from your pending review")])))
 
+;;; Commits, since your review, checks, the suggestion batch and signing in (D2b)
+
+(define (vc-review-of-kind view kind)
+  (filter (lambda (record) (equal? (car record) kind)) (hash-ref view "records")))
+
+;; The review's view if it shows the whole pull request, else says that what was pressed
+;; goes on the lines of the whole of it, which the commit and since views are not.
+(define (vc-review-whole cx what)
+  (define view (vc-review-ready cx))
+  (cond
+    [(not view) #f]
+    [(equal? (hash-ref view "mode") "whole") view]
+    [else
+     (message! cx (string-append what " goes on the lines of the whole pull request, as the forge keeps it: A shows it"))
+     #f]))
+
+(define (vc-review-whole-again! cx name)
+  (vc-review-put! name "mode" "whole")
+  (vc-review-put! name "alt" #f)
+  (vc-review-put! name "want" "")
+  (vc-review-draw! cx name))
+
+;; Shows what one commit changed (mode "commit", the commit's place among the commits, from
+;; its hash) or what changed from the commit of your last review to the head (mode
+;; "since"), read in a task. The answer is used only if it is the last that was asked for.
+(define (vc-review-alt! cx name mode at from to)
+  (define view (hash-ref vc-reviews name))
+  (define root (hash-ref view "root"))
+  (define hosts (setting 'forge-hosts))
+  (define base vc-forge-base)
+  (define want (string-append mode " " (number->string at)))
+  (vc-review-put! name "want" want)
+  (message! cx "Reading the changes...")
+  (start-task! cx "vc review changes" "vc-review-changes-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name want mode (number->string at) "failed" (to-string failure)))
+                  (cons name (cons want (cons mode (cons (number->string at)
+                                                         (cons "ok" (forge-changes root hosts base mode from to))))))))))
+
+(define-command "vc-review-changes-done" "vc"
+  "Show the changes a task has read, in the review buffer that asked."
+  "M-x v c - r e v i e w - c h a n g e s - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (hash-try-get vc-reviews name))
+    (cond
+      [(not view) #f]
+      [(not (equal? (cadr data) (hash-ref view "want"))) #f]
+      [(equal? (list-ref data 4) "failed")
+       (vc-review-put! name "want" "")
+       (message! cx (string-append "Not shown: " (vc-review-plain (list-ref data 5))))]
+      [else
+       (vc-review-put! name "mode" (list-ref data 2))
+       (vc-review-put! name "commit" (string->number (list-ref data 3)))
+       (vc-review-put! name "alt" (vc-review-records (list-tail data 5)))
+       (vc-review-put! name "line" 0)
+       (vc-review-draw! cx name)
+       (message! cx (if (equal? (list-ref data 2) "commit")
+                        "This commit's changes: n and p step, A shows the whole pull request"
+                        "What changed since your last review: w shows the whole pull request"))])))
+
+;; Steps to a commit of the pull request, counted from the first.
+(define (vc-review-show-commit! cx at)
+  (define view (vc-review-ready cx))
+  (when view
+    (define commits (vc-review-of-kind view "commit"))
+    (cond
+      [(null? commits) (message! cx "This pull request has no commits to step through")]
+      [(< at 0) (message! cx "This is the first commit")]
+      [(>= at (length commits)) (message! cx "This is the last commit")]
+      [else (vc-review-alt! cx (buffer-name cx) "commit" at (vc-rf (list-ref commits at) 0) "")])))
+
+(define (vc-review-commit-mode? cx)
+  (define view (vc-review-view cx))
+  (and view (equal? (hash-ref view "mode") "commit")))
+
+(define-command "vc-review-commits" "vc"
+  "Step through the pull request one commit at a time, from its first: n and p go to the next and the previous commit, A shows the whole pull request again, and RET on a commit in the details shows that one. Comments and suggestions go on the lines of the whole pull request, so they are for A's view."
+  "m"
+  (lambda (cx) (vc-review-show-commit! cx 0)))
+
+(define-command "vc-review-since" "vc"
+  "Show what changed since the commit of your last review, or the whole pull request again if that is shown. It is the changes between that commit and the head, as the forge says them."
+  "w"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define name (buffer-name cx))
+      (define pull (car (vc-review-of-kind view "pull")))
+      (define reviewed (vc-rf pull 14))
+      (cond
+        [(equal? (hash-ref view "mode") "since") (vc-review-whole-again! cx name)]
+        [(equal? reviewed "") (message! cx "You have made no review of this pull request: there is no since")]
+        [(equal? reviewed "unknown") (message! cx "The commit of your last review is not known, so what changed since it cannot be told")]
+        [(equal? reviewed (vc-rf pull 7)) (message! cx "Nothing has changed since your last review")]
+        [else (vc-review-alt! cx name "since" 0 reviewed (vc-rf pull 7))]))))
+
+;;; Checks and their logs
+
+(define-major-mode "vc-checks-mode" "Checks"
+  "Read a pull request's checks, and the log of one of them, errors first."
+  (list))
+
+;; By buffer name: the review it is of, the log shown (id, name and records) or #f, whether
+;; all of it is shown, the buffer's rows and the line to return to.
+(define vc-checks (hash))
+
+(define (vc-checks-put! name key value)
+  (set! vc-checks (hash-insert vc-checks name (hash-insert (hash-ref vc-checks name) key value))))
+
+(define (vc-checks-failed? check)
+  (member (vc-rf check 1) (list "failure" "timed_out" "cancelled" "action_required" "startup_failure")))
+(define (vc-checks-passed? check)
+  (member (vc-rf check 1) (list "success" "neutral" "skipped" "stale")))
+
+(define (vc-checks-layout name)
+  (define state (hash-ref vc-checks name))
+  (define view (hash-ref vc-reviews (hash-ref state "review")))
+  (define pull (car (vc-review-of-kind view "pull")))
+  (define checks (vc-review-of-kind view "check"))
+  (define log (hash-ref state "log"))
+  (define lines (list))
+  (define rows (list))
+  (define (add! line row)
+    (set! lines (cons line lines))
+    (set! rows (cons row rows)))
+  (add! (string-append (if (vc-review-gitlab? view) "Pipeline" "Checks") " on " (vc-review-short (vc-rf pull 7) 7)
+                       " · " (vc-review-ref view (vc-rf pull 0)) " " (vc-rf pull 1))
+        (list "plain"))
+  (add! "" (list "plain"))
+  (define (group! title found)
+    (unless (null? found)
+      (add! (string-append "▾ " title " (" (number->string (length found)) ")") (list "plain"))
+      (for-each (lambda (check)
+                  (add! (string-append "  " (vc-review-mark (vc-rf check 1)) " " (vc-rf check 0)
+                                       (if (and log (equal? (car log) (vc-rf check 2)) (not (equal? (vc-rf check 2) ""))) "  ← log below" ""))
+                        (list "check" (vc-rf check 2) (vc-rf check 0) (vc-rf check 3))))
+                found)
+      (add! "" (list "plain"))))
+  (group! "Failing" (filter vc-checks-failed? checks))
+  (group! "Running" (filter (lambda (check) (not (or (vc-checks-failed? check) (vc-checks-passed? check)))) checks))
+  (group! "Passed" (filter vc-checks-passed? checks))
+  (when (null? checks) (add! "No checks have run on this commit." (list "plain")))
+  (when log
+    (define records (caddr log))
+    (define counts (car records))
+    (define problems (filter (lambda (record) (equal? (car record) "problem")) records))
+    (define output (map (lambda (record) (vc-rf record 0)) (filter (lambda (record) (equal? (car record) "line")) records)))
+    (define whole (hash-ref state "whole"))
+    (add! (string-append (cadr log) " · log, " (vc-rf counts 0) " lines" (if (null? problems) "" " · errors first")) (list "log"))
+    (add! "" (list "plain"))
+    (for-each (lambda (problem)
+                (add! (string-append "  " (vc-rf problem 0) "  " (vc-review-clip (vc-rf problem 1) 110)) (list "problem" (vc-rf problem 2) #t))
+                (unless (equal? (vc-rf problem 2) "")
+                  (add! (string-append "         " (vc-rf problem 2) "   RET shows it in the diff") (list "problem" (vc-rf problem 2) #f))))
+              problems)
+    (when (null? problems) (add! "  No line of the log says error or warning." (list "plain")))
+    (add! "" (list "plain"))
+    (define shown (if whole output (if (> (length output) 15) (list-tail output (- (length output) 15)) output)))
+    (unless (equal? (length shown) (length output))
+      (add! (string-append "▸ " (number->string (- (length output) (length shown))) " earlier lines of output (l shows the whole log)") (list "plain")))
+    (when (and whole (> (length output) 15))
+      (add! "▾ The whole log (l shows the end only)" (list "plain")))
+    (for-each (lambda (line) (add! (string-append "  " (vc-review-clip line 160)) (list "plain"))) shown)
+    (when (< (string->number (vc-rf counts 1)) (string->number (vc-rf counts 0)))
+      (add! (string-append "(only the last " (vc-rf counts 1) " lines are kept)") (list "plain"))))
+  (list (string-join (reverse lines) "\n") (reverse rows)))
+
+(define (vc-checks-draw! cx name)
+  (define laid (vc-checks-layout name))
+  (vc-checks-put! name "rows" (cadr laid))
+  (cond
+    [(buffer-id cx name)
+     (undecorate! cx name)
+     (refresh-buffer-text-faced-at! cx name (car laid)
+                                    (min (hash-ref (hash-ref vc-checks name) "line") (- (length (cadr laid)) 1))
+                                    (list))]
+    [else (set-buffer-text! cx name (car laid))]))
+
+(define-command "vc-review-checks" "vc"
+  "Open the pull request's checks, those failing first, in a buffer of their own: RET on one reads its log, errors first, and RET on an error shows it in the diff."
+  "K"
+  (lambda (cx)
+    (define view (vc-review-ready cx))
+    (when view
+      (define name (string-append "*vc-checks: " (vc-review-number-word view) "*"))
+      (set! vc-checks (hash-insert vc-checks name (hash "review" (buffer-name cx) "log" #f "whole" #f "line" 0 "rows" (list))))
+      (%declare-mode-files! name "vc-checks-mode")
+      (vc-checks-draw! cx name)
+      (display-buffer cx name))))
+
+(define (vc-checks-row cx)
+  (define state (hash-try-get vc-checks (buffer-name cx)))
+  (define rows (and state (hash-ref state "rows")))
+  (define line (vc-current-line cx))
+  (and state (< line (length rows)) (list-ref rows line)))
+
+;; Shows a place a log names, as path:line:column, among the changes of the review, if it is
+;; one of the files shown: the log is only looked for in them, and nothing is opened by it.
+(define (vc-checks-show-in-diff! cx place)
+  (define review (hash-ref (hash-ref vc-checks (buffer-name cx)) "review"))
+  (define view (hash-try-get vc-reviews review))
+  (define parts (split-many place ":"))
+  (define path (car parts))
+  (define line (if (pair? (cdr parts)) (cadr parts) ""))
+  (cond
+    [(not view) (message! cx "The review is not open any more")]
+    [else
+     (unless (equal? (hash-ref view "mode") "whole") (vc-review-whole-again! cx review))
+     (define rows (hash-ref (hash-ref vc-reviews review) "rows"))
+     (define (find-row test)
+       (let loop ([left rows] [at 0])
+         (cond [(null? left) #f] [(test (car left)) at] [else (loop (cdr left) (+ at 1))])))
+     (define target
+       (or (find-row (lambda (row) (and (equal? (car row) "diff") (equal? (list-ref row 2) path) (equal? (list-ref row 4) line))))
+           (find-row (lambda (row) (and (equal? (car row) "file") (equal? (list-ref row 2) path))))))
+     (cond
+       [(not target) (message! cx (string-append path " is not among the files this pull request changes"))]
+       [else
+        (vc-review-put! review "line" target)
+        (vc-review-draw! cx review)
+        (display-buffer cx review)])]))
+
+(define-command "vc-checks-open" "vc"
+  "Read the log of the check at point, or show the error at point in the diff."
+  "RET"
+  (lambda (cx)
+    (define row (vc-checks-row cx))
+    (define name (buffer-name cx))
+    (cond
+      [(not row) (message! cx "RET reads the log of a check, or shows an error in the diff")]
+      [(equal? (car row) "problem")
+       (if (equal? (cadr row) "")
+           (message! cx "The log does not say where this is")
+           (vc-checks-show-in-diff! cx (cadr row)))]
+      [(equal? (car row) "check")
+       (define view (hash-ref vc-reviews (hash-ref (hash-ref vc-checks name) "review")))
+       (define id (cadr row))
+       (cond
+         [(equal? id "")
+          (message! cx (string-append (vc-review-forge-name view) " keeps no log of a check that is only a status: o opens its page"))]
+         [else
+          (vc-checks-put! name "line" (vc-current-line cx))
+          (define root (hash-ref view "root"))
+          (define hosts (setting 'forge-hosts))
+          (define base vc-forge-base)
+          (define label (caddr row))
+          (message! cx "Reading the log...")
+          (start-task! cx "vc check log" "vc-checks-done"
+                       (lambda ()
+                         (with-handler
+                          (lambda (failure) (list name id label "failed" (to-string failure)))
+                          (cons name (cons id (cons label (cons "ok" (forge-check-log root hosts base id))))))))])]
+      [else (message! cx "RET reads the log of a check, or shows an error in the diff")])))
+
+(define-command "vc-checks-done" "vc"
+  "Show the log a task has read, under the checks that asked."
+  "M-x v c - c h e c k s - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (cond
+      [(not (hash-try-get vc-checks name)) #f]
+      [(equal? (cadddr data) "failed") (message! cx (string-append "No log: " (vc-review-plain (list-ref data 4))))]
+      [else
+       (vc-checks-put! name "log" (list (cadr data) (caddr data) (vc-review-records (list-tail data 4))))
+       (vc-checks-put! name "whole" #f)
+       (vc-checks-draw! cx name)
+       (let ([at (let loop ([left (hash-ref (hash-ref vc-checks name) "rows")] [n 0])
+                   (cond [(null? left) 0] [(equal? (car (car left)) "log") n] [else (loop (cdr left) (+ n 1))]))])
+         (vc-checks-put! name "line" at)
+         (vc-checks-draw! cx name))
+       (message! cx "n and p go between errors, l shows the whole log")])))
+
+(define (vc-checks-jump! cx forward)
+  (define state (hash-try-get vc-checks (buffer-name cx)))
+  (define rows (if state (hash-ref state "rows") (list)))
+  (define here (vc-current-line cx))
+  (define heads
+    (let loop ([left rows] [at 0] [found (list)])
+      (cond [(null? left) (reverse found)]
+            [(and (equal? (car (car left)) "problem") (caddr (car left))) (loop (cdr left) (+ at 1) (cons at found))]
+            [else (loop (cdr left) (+ at 1) found)])))
+  (define later (filter (lambda (at) (if forward (> at here) (< at here))) heads))
+  (cond
+    [(null? heads) (message! cx "No error in the log shown")]
+    [else
+     (define target (cond [forward (if (null? later) (car heads) (car later))]
+                          [else (if (null? later) (car (reverse heads)) (car (reverse later)))]))
+     (let ([at (line-start cx target)]) (select! cx (list (list at at)) 0))]))
+
+(define-command "vc-checks-next" "vc" "Go to the next error of the log, going round at the end." "n"
+  (lambda (cx) (vc-checks-jump! cx #t)))
+(define-command "vc-checks-previous" "vc" "Go to the previous error of the log, going round at the start." "p"
+  (lambda (cx) (vc-checks-jump! cx #f)))
+
+(define-command "vc-checks-whole-log" "vc"
+  "Show the whole of the log that is shown, or only its end."
+  "l"
+  (lambda (cx)
+    (define state (hash-try-get vc-checks (buffer-name cx)))
+    (cond
+      [(not (and state (hash-ref state "log"))) (message! cx "No log is shown: RET on a check reads one")]
+      [else
+       (vc-checks-put! (buffer-name cx) "whole" (not (hash-ref state "whole")))
+       (vc-checks-put! (buffer-name cx) "line" (vc-current-line cx))
+       (vc-checks-draw! cx (buffer-name cx))])))
+
+(define-command "vc-checks-browse" "vc"
+  "Open the page of the check at point on its forge."
+  "o"
+  (lambda (cx)
+    (define row (vc-checks-row cx))
+    (cond
+      [(not (and row (equal? (car row) "check"))) (message! cx "Not on a check")]
+      [(equal? (cadddr row) "") (message! cx "The forge gave this check no page")]
+      [else (with-handler (lambda (failure) (message! cx "The forge gave no address to open"))
+                          (open-link! cx (cadddr row)))])))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-checks-mode" (car binding) (cadr binding)))
+ (list (list "RET" "vc-checks-open") (list "n" "vc-checks-next") (list "p" "vc-checks-previous")
+       (list "l" "vc-checks-whole-log") (list "o" "vc-checks-browse") (list "q" "quit-window")))
+(set-setting-for! (list 'mode 'vc-checks-mode) 'line-numbers 'off)
+(define (vc-checks-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-checks-mode") pattern face group))
+(vc-checks-colour "vcc-passed" "^  (✓) " 'success 1)
+(vc-checks-colour "vcc-failed" "^  (✗) " 'error 1)
+(vc-checks-colour "vcc-running" "^  (…) " 'warning 1)
+(vc-checks-colour "vcc-heading" "^▾ .*$" 'muted)
+(vc-checks-colour "vcc-error" "^  (error)  " 'error 1)
+(vc-checks-colour "vcc-warning" "^  (warning)  " 'warning 1)
+(vc-checks-colour "vcc-place" "^         (\\S+:[0-9]+\\S*)" 'info 1)
+(vc-checks-colour "vcc-log" "^.* · log, [0-9]+ lines.*$" 'info)
+
+;;; The batch of suggestions
+
+;; Whether a thread may be in the batch: it has a suggestion and is open.
+(define (vc-review-batchable? view id)
+  (define thread (vc-review-thread-named view id))
+  (and thread (not (equal? (vc-rf thread 7) "true")) (vc-review-suggestion view thread) #t))
+
+(define-command "vc-review-batch" "vc"
+  "Put the suggestion of the thread at point in the batch, or take it out if it is in: C-c C-a applies the whole batch at once, as vc-review-apply-all does for every suggestion, with the same checks. Nothing is sent."
+  "B"
+  (lambda (cx)
+    (define view (vc-review-whole cx "A batch of suggestions"))
+    (define id (and view (vc-review-at cx "thread")))
+    (define thread (and id (vc-review-thread-named view id)))
+    (cond
+      [(not view) (void)]
+      [(not thread) (message! cx "No thread here")]
+      [(not (vc-review-batchable? view id))
+       (message! cx "This thread has no suggestion to batch: it must be open, on lines of the new text, with a suggestion block in a comment")]
+      [else
+       (define name (buffer-name cx))
+       (define now (hash-ref view "batch"))
+       (vc-review-put! name "batch" (if (member id now) (filter (lambda (one) (not (equal? one id))) now) (cons id now)))
+       (vc-review-put! name "line" (vc-current-line cx))
+       (vc-review-draw! cx name)
+       (message! cx (string-append (number->string (length (hash-ref (hash-ref vc-reviews name) "batch")))
+                                   " in the batch: C-c C-a applies them, B takes one out"))])))
+
+(define-command "vc-review-apply-batch" "vc"
+  "Apply the suggestions of the batch together, as vc-review-apply-all does: in one commit message, and refused before any file is touched unless every one fits. The batch is emptied when they are applied."
+  "M-x v c - r e v i e w - a p p l y - b a t c h RET"
+  (lambda (cx)
+    (define view (vc-review-whole cx "Applying a batch"))
+    (when view
+      (define name (buffer-name cx))
+      (define threads
+        (filter (lambda (record) (and (equal? (car record) "thread") (member (vc-rf record 0) (hash-ref view "batch"))))
+                (hash-ref view "records")))
+      (when (eq? (vc-review-apply! cx view threads "The batch is empty: B puts the suggestion at point in it") #t)
+        (vc-review-put! name "batch" (list))
+        (vc-review-draw! cx name)))))
+
+;;; Signing in
+
+(define-major-mode "vc-signin-mode" "Sign in"
+  "Choose how Vyne signs in to a forge. r reads the pull request again, q leaves."
+  (list))
+
+;; By buffer name: the review that is waiting for it.
+(define vc-signins (hash))
+
+(define (vc-review-signed-out? text) (string-contains? text "not signed in to "))
+
+(define (vc-review-signin! cx name failure)
+  (define view (hash-ref vc-reviews name))
+  (define root (hash-ref view "root"))
+  (define hosts (setting 'forge-hosts))
+  (define base vc-forge-base)
+  (vc-review-put! name "rows" (list))
+  (undecorate! cx name)
+  (set-buffer-text! cx name (string-append "Not signed in to " (hash-ref view "host") ": the sign-in screen says how\n"))
+  (start-task! cx "vc signin" "vc-review-signin-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failed) (list name "failed" (to-string failed)))
+                  (cons name (cons "ok" (forge-signin root hosts base)))))))
+
+(define (vc-signin-lines view records)
+  (define (of kind) (filter (lambda (record) (equal? (car record) kind)) records))
+  (define forge (car (of "forge")))
+  (define tool (car (of "tool")))
+  (define keychain (car (of "keychain")))
+  (define host (vc-rf forge 1))
+  (define envs (of "env"))
+  (append
+   (list (string-append "Sign in to " (vc-review-forge-name view) " (" host ")")
+         (string-append "origin: " host "/" (hash-ref view "repo"))
+         "Vyne reads pull requests and writes reviews. Nothing is sent until you submit one."
+         ""
+         "Ways to sign in, any one will do"
+         (string-append "  1  " (vc-pad (vc-rf tool 0) 9) (vc-pad (vc-rf tool 1) 15) (vc-rf forge 2) ", in a terminal"))
+   (let loop ([left envs] [first #t] [out (list)])
+     (if (null? left)
+         (reverse out)
+         (loop (cdr left) #f
+               (cons (string-append (if first "  2  " "     ") (vc-pad (if first "variable" "") 9)
+                                    (vc-pad (vc-rf (car left) 1) 15) (vc-rf (car left) 0)
+                                    "  (set before Vyne starts)")
+                     out))))
+   (list (string-append "  3  " (vc-pad "keychain" 9) (vc-pad (vc-rf keychain 2) 15)
+                        (vc-rf keychain 0) " / " (vc-rf keychain 1))
+         ""
+         (if (equal? (vc-rf keychain 3) "")
+             "To keep a token in the keychain, use your system's tool for it, with that service and account."
+             (string-append "To keep a token in the keychain, run this in a terminal, which asks for it without showing it:"))
+         (if (equal? (vc-rf keychain 3) "") "" (string-append "    " (vc-rf keychain 3)))
+         "Vyne takes no token typed or pasted into it: a token stays in Rust, and never reaches settings, buffers, Scheme values or logs."
+         ""
+         "r  read the pull request again        q  not now")))
+
+(define-command "vc-review-signin-done" "vc"
+  "Show how to sign in, in a buffer of its own, after a task has asked what holds a token."
+  "M-x v c - r e v i e w - s i g n i n - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (hash-try-get vc-reviews name))
+    (cond
+      [(not view) #f]
+      [(equal? (cadr data) "failed") (set-buffer-text! cx name (string-append "Not signed in, and cannot say how: " (vc-review-plain (caddr data)) "\n"))]
+      [else
+       (define buffer (string-append "*vc-signin: " (hash-ref view "host") "*"))
+       (set! vc-signins (hash-insert vc-signins buffer name))
+       (%declare-mode-files! buffer "vc-signin-mode")
+       (set-buffer-text! cx buffer (string-append (string-join (vc-signin-lines view (vc-review-records (cddr data))) "\n") "\n"))
+       (display-buffer cx buffer)])))
+
+(define-command "vc-signin-retry" "vc"
+  "Read the pull request again, after signing in."
+  "r"
+  (lambda (cx)
+    (define buffer (buffer-name cx))
+    (define review (hash-try-get vc-signins buffer))
+    (define view (and review (hash-try-get vc-reviews review)))
+    (cond
+      [(not view) (message! cx "Not a sign-in screen")]
+      [else
+       (kill-buffer! cx (buffer-id cx buffer))
+       (display-buffer cx review)
+       (set-buffer-text! cx review "Reading the pull request...\n")
+       (if (hash-ref view "number") (vc-review-read! cx review) (vc-review-find! cx review))])))
+
+(define-command "vc-signin-close" "vc"
+  "Leave the sign-in screen: the review stays unread, and g reads it again."
+  "q"
+  (lambda (cx)
+    (define buffer (buffer-name cx))
+    (define review (hash-try-get vc-signins buffer))
+    (kill-buffer! cx (buffer-id cx buffer))
+    (when (and review (buffer-id cx review)) (display-buffer cx review))))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-signin-mode" (car binding) (cadr binding)))
+ (list (list "r" "vc-signin-retry") (list "q" "vc-signin-close") (list "C-g" "vc-signin-close")))
+(set-setting-for! (list 'mode 'vc-signin-mode) 'line-numbers 'off)
+(define (vc-signin-colour name pattern face . group)
+  (apply font-lock! name (list "mode" "vc-signin-mode") pattern face group))
+(vc-signin-colour "vcn-title" "^Sign in to .*$" 'info)
+(vc-signin-colour "vcn-section" "^Ways to sign in.*$" 'muted)
+(vc-signin-colour "vcn-has" "(has a token)" 'success 1)
+(vc-signin-colour "vcn-hasnt" "(has no token|not set)" 'warning 1)
+
 ;; ? lists everything a review does, and runs what is chosen.
 (define (vc-review-run key label command)
   (menu-action key label (lambda (cx arguments) (run-command! cx command))))
@@ -2336,7 +2938,9 @@
          (vc-review-run "R" "resolve or reopen the thread" "vc-review-resolve")
          (vc-review-run "S" "suggest a change" "vc-review-suggest")
          (vc-review-run "a" "apply the suggestion of the thread" "vc-review-apply")
-         (vc-review-run "A" "apply every open suggestion" "vc-review-apply-all")
+         (vc-review-run "A" "apply every open suggestion (in a commit or since view: the whole pull request)" "vc-review-apply-all")
+         (vc-review-run "B" "put the suggestion in the batch, or take it out" "vc-review-batch")
+         (vc-review-run "C-c C-a" "apply the batch" "vc-review-apply-batch")
          (vc-review-run "d" "drop a pending comment" "vc-review-discard")
          (vc-review-run "v" "mark the file viewed, or not" "vc-review-viewed"))
    (list "Move"
@@ -2348,6 +2952,10 @@
          (vc-review-run "h" "hide or show resolved threads" "vc-review-hide-resolved")
          (vc-review-run "o" "open the pull request in a browser" "vc-review-browse")
          (vc-review-run "g" "read the pull request again" "vc-review-refresh"))
+   (list "Look at"
+         (vc-review-run "m" "step through the commits, n and p" "vc-review-commits")
+         (vc-review-run "w" "what changed since your last review, or the whole pull request" "vc-review-since")
+         (vc-review-run "K" "the checks and their logs" "vc-review-checks"))
    (list "Send"
          (vc-review-run "s" "submit the review..." "vc-review-submit"))))
 
@@ -2374,6 +2982,11 @@
        (list "S" "vc-review-suggest")
        (list "a" "vc-review-apply")
        (list "A" "vc-review-apply-all")
+       (list "B" "vc-review-batch")
+       (list "C-c C-a" "vc-review-apply-batch")
+       (list "m" "vc-review-commits")
+       (list "w" "vc-review-since")
+       (list "K" "vc-review-checks")
        (list "C-c C-s" "vc-review-submit")
        (list "d" "vc-review-discard")
        (list "q" "quit-window")
@@ -2422,6 +3035,28 @@
 (define-status-segment! "vc-review-viewed" 'right 3 vc-review-viewed-segment)
 (define-status-segment! "vc-review-threads" 'right 3 vc-review-threads-segment)
 
+(define (vc-review-batch-segment cx)
+  (define view (vc-review-of cx))
+  (and view (pair? (hash-ref view "batch"))
+       (string-append (number->string (length (hash-ref view "batch"))) " in batch")))
+(define (vc-review-shown-segment cx)
+  (define view (vc-review-of cx))
+  (define mode (and view (hash-ref view "mode")))
+  (cond
+    [(equal? mode "commit")
+     (string-append "commit " (number->string (+ 1 (hash-ref view "commit"))) "/"
+                    (number->string (length (vc-review-of-kind view "commit"))))]
+    [(equal? mode "since") "since my review"]
+    [else #f]))
+(define (vc-review-merge-segment cx)
+  (define view (vc-review-of cx))
+  (define merge (and view (pair? (vc-review-of-kind view "merge")) (car (vc-review-of-kind view "merge"))))
+  (define word (if merge (vc-review-merge-word merge) ""))
+  (and (not (equal? word "")) word))
+(define-status-segment! "vc-review-batch" 'right 3 vc-review-batch-segment)
+(define-status-segment! "vc-review-shown" 'right 3 vc-review-shown-segment)
+(define-status-segment! "vc-review-merge" 'right 3 vc-review-merge-segment)
+
 ;; Faces by what a line says. A thread's lines begin with a bar, a changed line's with its
 ;; gutter, so these do not meet.
 (define (vc-review-colour name pattern face . group)
@@ -2430,8 +3065,12 @@
 (vc-review-colour "vcr-branch" "^\\S+ → \\S+  by .*$" 'muted)
 (vc-review-colour "vcr-passed" "^(✓ [0-9]+)" 'success 1)
 (vc-review-colour "vcr-failed" "^(?:✓ [0-9]+  )?(✗ [^●]*[^● ])" 'error 1)
-(vc-review-colour "vcr-running" "^.*(● [0-9]+ running)$" 'warning 1)
-(vc-review-colour "vcr-details" "^([▾▸] details$|  Description$|  Commits \\([0-9]+\\).*$)" 'muted 1)
+(vc-review-colour "vcr-running" "^.*(● [0-9]+ running)(?: · .*)?$" 'warning 1)
+(vc-review-colour "vcr-shown" "^Showing .*$" 'info)
+(vc-review-colour "vcr-reviewer" "^    (✓) \\S+  approved$" 'success 1)
+(vc-review-colour "vcr-reviewer-no" "^    (✗) \\S+  changes$" 'error 1)
+(vc-review-colour "vcr-reviewer-ask" "^    (●) \\S+  requested$" 'warning 1)
+(vc-review-colour "vcr-details" "^([▾▸] details$|  Description$|  Reviewers$|  Labels  .*$|  Merge  .*$|  Checks  .*$|  Commits \\([0-9]+\\).*$)" 'muted 1)
 (vc-review-colour "vcr-file" "^[▾▸] .*  (?:✓ viewed|○ not viewed).*$" 'info)
 (vc-review-colour "vcr-viewed" "^[▾▸] .*(✓ viewed)" 'success 1)
 (vc-review-colour "vcr-not-viewed" "^[▾▸] .*(○ not viewed.*)$" 'muted 1)
@@ -2822,7 +3461,8 @@
                          (map (lambda (item)
                                 (list (list (car item) "key")
                                       (list (string-append " " (cadr item) "    ") "ui-muted")))
-                              items))))))
+                              items)))
+            'wrap #t)))
 
 (define-component "vc-keys"
   (lambda (state)
@@ -2872,11 +3512,24 @@
      (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "R" "review") (list "?" "all actions")))]
     [(equal? mode "vc-review-mode")
      (define view (hash-try-get vc-reviews (buffer-name cx)))
-     (list (list (list "c" "comment") (list "S" "suggest") (list "r" "reply") (list "R" "resolve") (list "v" "mark viewed")
-                 (list "n p" "threads") (list "] [" "files") (list "RET" "open thread") (list "g" "refresh")
-                 (list "h" "hide resolved")
-                 (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge"))))
-           (list (list "C-c C-s" "submit…") (list "?" "all actions")))]
+     (define mode (if view (hash-ref view "mode") "whole"))
+     (list (cond
+             [(equal? mode "commit")
+              (list (list "n p" "commits") (list "A" "all changes") (list "RET" "open") (list "w" "since my review")
+                    (list "K" "checks") (list "] [" "files"))]
+             [(equal? mode "since")
+              (list (list "w" "whole PR") (list "A" "all changes") (list "m" "commits") (list "K" "checks") (list "] [" "files"))]
+             [else
+              (list (list "c" "comment") (list "S" "suggest") (list "B" "batch") (list "r" "reply") (list "R" "resolve")
+                    (list "v" "mark viewed") (list "n p" "threads") (list "] [" "files") (list "m" "commits")
+                    (list "w" "since my review") (list "K" "checks")
+                    (list "o" (string-append "open on " (if view (vc-review-forge-name view) "the forge"))))])
+           (list (list "C-c C-s" "submit…") (list "C-c C-a" "apply batch") (list "?" "all actions")))]
+    [(equal? mode "vc-checks-mode")
+     (list (list (list "RET" "log, or the line in the diff") (list "n p" "errors") (list "l" "whole log") (list "o" "open page") (list "q" "leave"))
+           (list))]
+    [(equal? mode "vc-signin-mode")
+     (list (list (list "r" "read again") (list "q" "not now")) (list))]
     [(equal? mode "vc-review-submit-mode")
      (define view (let ([name (hash-try-get vc-review-submits (buffer-name cx))]) (and name (hash-try-get vc-reviews name))))
      (list (list (list "c" "submit comment") (list "a" "approve")
@@ -2903,7 +3556,7 @@
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
   (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-commit-mode" "vc-review-mode"
-                                  "vc-review-compose-mode" "vc-review-submit-mode")))
+                                  "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode")))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))

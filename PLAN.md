@@ -3237,7 +3237,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
       are read again by `revert-buffer-by-id!`, not by a package write path, and a buffer
       with unsaved text is only named; suggestions on a renamed file's old path and on a
       file not in the shown changes are refused; no GUI capture
-- [ ] D2 Design pass on the code review screens, drawn on the canvas first and checked by
+- [x] D2 Design pass on the code review screens, drawn on the canvas first and checked by
       capture against them, for each forge of R1 to R4
       D2a (2026-12-03) the review buffer, the composer and the submit screen as the canvas
       draws them: threads are real lines under the changed line they are on (author, when,
@@ -3251,11 +3251,15 @@ wanted before G4). A bundled package, `vc`; one commit each:
       goes and `C-c C-k` keeps the text for the same place; `*vc-review: #N*` (`!N`) is the
       submit screen, with c, a and x (u on GitLab), e for the summary, RET and k on
       pending comments and `C-g` to keep it all pending (replaces the transient submit
-      menu); `forge-ago`. D2b remains: the checks screen with logs (PrChecks), commit by
-      commit (PrCommits), whole and since-my-review (PrSinceLast), the suggestion batch
-      (PrSuggest's B), the sign-in chooser (ReviewSignIn), reviewers, labels and
-      mergeability (PrHeader). The review buffer is still named `*review: owner/repo*`,
-      not `*vc-diff: #N*`, the composer's heading is under its text, not over it, and the key bar is cut off at the edge of a narrow window
+      menu); `forge-ago`. D2b (2026-12-03) the rest of D2's screens: reviewers, labels and the merge verdict (PrHeader),
+      the checks screen with logs read in Rust (`K`, PrChecks), commit by commit (`m`,
+      PrCommits), since my last review (`w`, PrSinceLast), the suggestion batch (`B`,
+      `C-c C-a`), the sign-in screen (ReviewSignIn; no token is taken typed or pasted, as Vyne has
+      no secret prompt: it names the tool, the variables and the keychain command), the buffer
+      `*vc-diff: #N*`, the composer's heading above its text and a key bar that wraps. Left, small:
+      PrHeader's C, E, L, V and U are display only; checks show no durations and have no re-run;
+      commits go oldest first; Forgejo cannot compare commits or read a check's log; the sign-in
+      has no forge chooser; "applied in sha" is not read; the batch has no capture; the key bar can keep the review's keys over the checks and sign-in screens, and the mode line keeps its thread counts in a commit view
 - [ ] G6 Log, with the commit graph
 - [ ] G7 Branches, checkout, worktrees
 - [ ] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an

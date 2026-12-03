@@ -55,8 +55,8 @@ orchestrator's key). It stays in Rust: it is never given to Scheme, a setting, a
 a log, and goes only in the `Authorization` header of a request to the forge's own API
 host over https (GitLab as `Authorization: Bearer`, which serves personal and OAuth
 tokens; Forgejo and Gitea as `Authorization: token`). H1's errors hold no header value, and the backend also takes the token
-out of what a server says. There is no command to store a token yet: Vyne has no secret
-prompt, so only `gh`'s sign-in, or a keychain entry made by hand, works. The tests ask a
+out of what a server says. The order is now an environment variable (`VYNE_FORGE_TOKEN_HOST`, with dots as underscores, for any host; `GH_TOKEN` and `GITHUB_TOKEN` for github.com only, `GITLAB_TOKEN` for gitlab.com only), then the tool, then the keychain. There is no command to store a token: Vyne has no secret
+prompt, so a pasted token is not taken (the sign-in screen says so). Only the tool's sign-in, a variable or a keychain entry made by hand (`security add-generic-password -s vyne-forge -a HOST -w` on macOS) works. The tests ask a
 server on this machine with a token set by `%forge-test-token!`, which is used for no
 other server, and never touch `gh` or the keychain; `vc-forge-base` (a variable, not a
 setting) names that server and is refused unless it is on this machine.
@@ -77,7 +77,7 @@ a heading.
 
 ## The buffer
 
-`*review: owner/repo*` (by the branch) or `*review: owner/repo#N*` (by number), in
+`*vc-diff: #N*` (`!N` on GitLab; `*vc-diff: owner/repo*` for the moment the branch is looked up), in
 `vc-review-mode` (D2a). Everything is text with a row for each line (`vc-review-layout`): the
 rows say what a line stands for, so that keys act on it. The header is three lines (`#N  title  state  Forge host/owner/repo`,
 `head → base  by author  K files · +a −d`, the checks counted), then `▸ details` (folded
@@ -91,8 +91,7 @@ LEFT of the old. A resolved thread is folded to one line, and any thread can be 
 their file's heading. When a row is asked for its thread (`vc-review-at`), a thread's or pending
 reply's own lines answer for their thread, and on a changed line the first thread or pending
 comment right under it does; `c` and `S` need changed lines (threads between the ends of a
-region are skipped) and refuse on a thread. "When" is `forge-ago`. The buffer opens at once, in the window the key was
-pressed in, as a task's command cannot take the keyboard to a buffer. The mode line has the segments
+region are skipped) and refuse on a thread. "When" is `forge-ago`. Found by the branch, the buffer opens beside the status window under the stand-in name, and is shown again under its number, as a task's command cannot take the keyboard to a buffer: `C-x o` goes to it. The mode line has the segments
 `vc-review-pending`, `vc-review-viewed` and `vc-review-threads`.
 
 ## Writing (R1b)
@@ -267,3 +266,28 @@ is refused first. Nothing is pushed and no request is made.
 Tests: `suggest.rs` (fences, ranges, each refusal and the bottom-up edit on temporary
 repositories) and `tests/forge.rs` (a GitHub whose head is the repository's HEAD: marks, `a`,
 `A`, refusals, `S`, GitLab's fence for a range, Forgejo's heading).
+
+## The review screens of D2b
+
+All are reads, GET only; nothing is sent but by submitting. The token stays in Rust.
+
+- **Header.** `Pull` carries reviewers (`approved`, `changes`, `requested`), labels and a
+  merge verdict (`ready`, `blocked`, `unknown`, with the forge's words): GitHub's
+  `requested_reviewers`, reviews and `mergeable_state`; GitLab's `reviewers`, `/approvals` and
+  `detailed_merge_status`; Forgejo's `requested_reviewers`, reviews and `mergeable`. They are in the
+  folded `▸ details` and the verdict is on the third header line.
+- **Checks** (`K`, `*vc-checks: #N*`). `Forge::check_log` is GitHub's job log
+  (`/actions/jobs/ID/logs`, whose redirect to another host drops the token, since `http.rs` keeps only
+  carried headers there), or for a check that is no job the check run's output and annotations;
+  GitLab's `/jobs/ID/trace`; Forgejo says it keeps no log of a status. `digest` reads a log: strips the
+  CI timestamps, finds errors and warnings and the `-->` place under them, errors first, at most 40
+  problems and the last 5000 lines. RET on a place shows it in the diff.
+- **Commits** (`m`, or RET on a commit in the details; n and p step, A is the whole pull request).
+  `Forge::commit_files` reads one commit's files, oldest first.
+- **Since my last review** (`w`). `Forge::compare_files` from the commit of your last submitted review to the
+  head. GitHub's three-dot compare is refused when the pull request was force-pushed (the merge base is
+  not that commit); GitLab compares straight; Forgejo cannot compare and says so. In a commit or since
+  view there are no threads or pending comments, and `c`, `S`, `a` and `v` refuse.
+- **Batch** (`B` on a suggestion, `C-c C-a` applies). The same checks as `a` (`suggest.rs`, unchanged) apply to the batch as one.
+- **Sign-in** (`*vc-signin: HOST*`, when no token is found): says what holds a token (the tool, the
+  variable names, the keychain entry) without ever reading one out; `r` reads again, `q` leaves.

@@ -697,6 +697,13 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-checks-browse
+command vc-checks-done
+command vc-checks-mode
+command vc-checks-next
+command vc-checks-open
+command vc-checks-previous
+command vc-checks-whole-log
 command vc-commit-cancel
 command vc-commit-earlier
 command vc-commit-ended
@@ -723,8 +730,13 @@ command vc-review
 command vc-review-acted
 command vc-review-apply
 command vc-review-apply-all
+command vc-review-apply-batch
+command vc-review-batch
 command vc-review-browse
+command vc-review-changes-done
+command vc-review-checks
 command vc-review-comment
+command vc-review-commits
 command vc-review-compose-cancel
 command vc-review-compose-finish
 command vc-review-compose-mode
@@ -748,6 +760,8 @@ command vc-review-send-approve
 command vc-review-send-comment
 command vc-review-send-request-changes
 command vc-review-send-unapprove
+command vc-review-signin-done
+command vc-review-since
 command vc-review-submit
 command vc-review-submit-close
 command vc-review-submit-drop
@@ -756,6 +770,9 @@ command vc-review-submit-open
 command vc-review-suggest
 command vc-review-summary-edit
 command vc-review-viewed
+command vc-signin-close
+command vc-signin-mode
+command vc-signin-retry
 command vc-stage
 command vc-stage-all
 command vc-status
@@ -1031,11 +1048,14 @@ function (folds cx)
 function (font-lock! name where pattern face . group)
 function (forge-ago created)
 function (forge-anchor first-old first-new last-old last-new)
+function (forge-changes root hosts base kind from to)
+function (forge-check-log root hosts base id)
 function (forge-of root hosts)
 function (forge-pending root owner repo number op fields)
 function (forge-pull-for-branch root hosts base)
 function (forge-resolve root hosts base thread resolved)
 function (forge-review root hosts base number)
+function (forge-signin root hosts base)
 function (forge-submit root hosts base number event current)
 function (forge-suggestions kind line start body)
 function (forge-viewed root hosts base number path viewed)
@@ -1426,11 +1446,13 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-diff-mode major
 mode vc-review-compose-mode major
 mode vc-review-mode major
 mode vc-review-submit-mode major
+mode vc-signin-mode major
 mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major
