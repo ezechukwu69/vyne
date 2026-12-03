@@ -71,3 +71,241 @@ Example:
 ```scheme
 (start-task! cx "git" "say" (lambda () (git-statuses "/")))
 ```
+
+## `vc-git-apply-hunk`
+
+```scheme
+(vc-git-apply-hunk root path staged index action expected)
+```
+
+Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is "stage" (staged must be #f), "unstage" (staged must be #t) or "discard", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it.
+
+Example:
+
+```scheme
+(vc-git-apply-hunk "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)))
+```
+
+## `vc-git-apply-lines`
+
+```scheme
+(vc-git-apply-lines root path staged index action expected lines)
+```
+
+As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen ("No changed lines in the region"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk.
+
+Example:
+
+```scheme
+(vc-git-apply-lines "/work/vyne" "README.md" #f 0 "stage" (car (vc-git-file-hunks "/work/vyne" "README.md" #f)) (list 5 6))
+```
+
+## `vc-git-delete-untracked`
+
+```scheme
+(vc-git-delete-untracked root paths)
+```
+
+Delete the files at these paths of the Git repository at a full path, each of which must be one Git lists as untracked and not ignored; it fails at the first that is not. The files are not kept anywhere, so this cannot be undone.
+
+Example:
+
+```scheme
+(vc-git-delete-untracked "/work/vyne" (list "scratch.txt"))
+```
+
+## `vc-git-diff`
+
+```scheme
+(vc-git-diff root kind spec paths)
+```
+
+Return the changes of the Git repository at a full path as a flat list of strings, six for each file or commit header, for set-diff-files!: the status letter, the old and new paths, "text", "note" or "left-out" or "commit", and the old and new texts. kind is "unstaged" (the files against the index), "staged" (the index against HEAD), "worktree" (against HEAD), "commit" (spec names it; its header comes first), "range" (spec is A..B, or A...B from the merge base) or "history" (the last 20 commits that changed the file spec, by its name now). paths, if not empty, limit the files. Files past 50, or past 2 MB of text, are "left-out", and a file past 4 MB or that is not text is a "note". It runs Git many times: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(start-task! cx "diff" "show-rows" (lambda () (vc-git-diff "/work/vyne" "staged" "" (list))))
+```
+
+## `vc-git-discard-files`
+
+```scheme
+(vc-git-discard-files root paths staged)
+```
+
+Put the working files at these paths of the Git repository at a full path back as the index has them, or as the last commit has them too if staged is #t, which loses their staged changes as well. This cannot be undone. Files Git does not know are not for this: see vc-git-delete-untracked.
+
+Example:
+
+```scheme
+(vc-git-discard-files "/work/vyne" (list "README.md") #f)
+```
+
+## `vc-git-file-hunks`
+
+```scheme
+(vc-git-file-hunks root path staged)
+```
+
+Return the changes of one file of the Git repository at a full path, as a list of lists of strings, one for each hunk: its @@ line, the line its old text starts at and how many lines that is, the same for its new text, and then its lines, each led by a space, + or - (or a backslash for a note that a line ends the file without a break). The path is as the repository names it. Changes not yet staged if staged is #f, and those staged if it is #t. The list is empty for a file with no text changes, a binary file or one Git does not know. It fails with the reason if Git fails or takes too long. It runs Git: call it in a task (see start-task!) if the file is large.
+
+Example:
+
+```scheme
+(vc-git-file-hunks "/work/vyne" "README.md" #f)
+```
+
+## `vc-git-hook-text`
+
+```scheme
+(vc-git-hook-text root path)
+```
+
+Return the text of a hook that vc-git-hooks lists for the repository at a full path, for showing it. Any other path is an error.
+
+Example:
+
+```scheme
+(vc-git-hook-text "/work/vyne" (car (vc-git-hooks "/work/vyne")))
+```
+
+## `vc-git-hooks`
+
+```scheme
+(vc-git-hooks root)
+```
+
+Return the full paths of the hooks Git would run for the repository at a full path: the executable files, those named \*.sample apart, in the directory core.hooksPath names (in the repository's own or the user's configuration) or else in the repository's hooks directory. Nothing is run.
+
+Example:
+
+```scheme
+(vc-git-hooks "/work/vyne")
+```
+
+## `vc-git-numstat`
+
+```scheme
+(vc-git-numstat root)
+```
+
+Return how many lines each changed file has added and removed, from one \`git diff --numstat -z\` of the index and one of the working tree, as a list of lists of strings: "staged" or "unstaged", the path, the lines added and the lines removed ("-" for both of a file Git calls binary).
+
+Example:
+
+```scheme
+(vc-git-numstat "/work/vyne")
+```
+
+## `vc-git-recent`
+
+```scheme
+(vc-git-recent root count)
+```
+
+Return the latest commits of the Git repository at a full path, newest first, as a list of lists of strings: the abbreviated hash, the subject and the whole message. The list is empty for a repository with no commits, or if Git fails.
+
+Example:
+
+```scheme
+(vc-git-recent "/work/vyne" 10)
+```
+
+## `vc-git-stage-files`
+
+```scheme
+(vc-git-stage-files root paths)
+```
+
+Stage the files at these paths of the Git repository at a full path, whole: new, changed and deleted ones alike, as git add does. A path is as the repository names it, and may not leave it.
+
+Example:
+
+```scheme
+(vc-git-stage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-staged-diff`
+
+```scheme
+(vc-git-staged-diff root)
+```
+
+Return the plain text of what is staged in the Git repository at a full path, as git diff --cached prints it. It fails with the reason if Git fails or takes too long.
+
+Example:
+
+```scheme
+(vc-git-staged-diff "/work/vyne")
+```
+
+## `vc-git-status`
+
+```scheme
+(vc-git-status root)
+```
+
+Return the status of the Git repository at a full path as a list of lists of strings. The first holds the branch ("" if the head is detached), the commit, the upstream ("" if none), and how many commits the branch is ahead of it and behind it. Each of the others is a path: its kind ("ordinary", "renamed", "copied", "unmerged" or "untracked"), its state in the index and in the working tree as one letter each ("." for none, "?" for an untracked file), its name, and the name it had before if it was renamed or copied, else "". It fails with the reason if Git fails or takes too long. Nothing a repository's configuration names is run. It runs Git: call it in a task (see start-task!) if the repository is large.
+
+Example:
+
+```scheme
+(vc-git-status "/work/vyne")
+```
+
+## `vc-git-unstage-files`
+
+```scheme
+(vc-git-unstage-files root paths)
+```
+
+Take the files at these paths of the Git repository at a full path out of the index, putting back what the last commit has there, or forgetting them if there is no commit yet. Their working files are not touched.
+
+Example:
+
+```scheme
+(vc-git-unstage-files "/work/vyne" (list "README.md"))
+```
+
+## `vc-git-write-message`
+
+```scheme
+(vc-git-write-message root name text)
+```
+
+Write a commit message into the git directory of the repository at a full path and return the full path of the file. The name is "COMMIT\_EDITMSG", the file the message is edited in, or "VYNE\_COMMIT\_MSG", the one git commit -F reads. Any other name is an error.
+
+Example:
+
+```scheme
+(vc-git-write-message "/work/vyne" "VYNE_COMMIT_MSG" "fix: a bug\n")
+```
+
+## `vc-hunk-draw`
+
+```scheme
+(vc-hunk-draw path lines)
+```
+
+Draw the lines of a hunk (each led by its sign, as the rows of vc-git-file-hunks hold them from the sixth) for a status buffer, coloured by the grammar the path's extension has: return a list of two strings for each line, its text, led by a gutter, and its faces as "start end face" triples joined by spaces, counted in bytes from the line's start. Lines replaced one for one have their differing words marked. Give the faces to refresh-buffer-text-faced-at!.
+
+Example:
+
+```scheme
+(vc-hunk-draw "main.rs" (list "-let a = 1;" "+let a = 2;"))
+```
+
+## `vc-root`
+
+```scheme
+(vc-root path)
+```
+
+Return the root of the repository that holds the directory or file at a full path, and its kind, as a list of two strings: "git", or "jj" if the root has a .jj directory, even if it has a .git too. Return #f outside a repository.
+
+Example:
+
+```scheme
+(vc-root "/work/vyne")
+```

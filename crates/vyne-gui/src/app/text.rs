@@ -45,9 +45,51 @@ struct Drawn {
     sign: Option<ShapedLine>,
     /// Where the mark of a change is drawn, and its colour.
     change: Option<(Bar, u32)>,
-    text: ShapedLine,
+    text: Shaped,
+    /// How tall the row is: the line height times its weight.
+    height: Pixels,
     /// What is behind the row from one side of the window to the other.
     behind: Option<u32>,
+}
+
+/// A row's text shaped in pieces, one for each stretch of a size: a scaled face is
+/// shaped at the editor's size times its scale.
+#[derive(Clone)]
+struct Shaped {
+    pieces: Vec<Piece>,
+}
+
+#[derive(Clone)]
+struct Piece {
+    bytes: std::ops::Range<usize>,
+    line: ShapedLine,
+    /// Where it starts along the row.
+    x: Pixels,
+    scale: f32,
+}
+
+impl Shaped {
+    /// The piece holding a byte, which at a boundary is the one that starts there.
+    fn holding(&self, at: usize) -> Option<&Piece> {
+        let after = self.pieces.partition_point(|piece| piece.bytes.start <= at);
+        self.pieces.get(after.saturating_sub(1))
+    }
+
+    fn x_for_index(&self, at: usize) -> Pixels {
+        let Some(piece) = self.holding(at) else {
+            return px(0.);
+        };
+        let within = at.saturating_sub(piece.bytes.start).min(piece.bytes.len());
+        piece.x + piece.line.x_for_index(within)
+    }
+
+    fn closest_index_for_x(&self, x: Pixels) -> usize {
+        let after = self.pieces.partition_point(|piece| piece.x <= x);
+        let Some(piece) = self.pieces.get(after.saturating_sub(1)) else {
+            return 0;
+        };
+        piece.bytes.start + piece.line.closest_index_for_x(x - piece.x)
+    }
 }
 
 /// The text area ready to draw.
@@ -104,6 +146,44 @@ impl TextArea {
         let shape = |window: &Window, text: SharedString, runs: &[TextRun]| {
             window.text_system().shape_line(text, font_size, runs, None)
         };
+        // Each stretch of a row of one scale, shaped at the size it is drawn at.
+        let shape_row = |window: &Window, text: &str, stretches: Vec<(usize, Look)>| {
+            let scale = |look: &Look| look.scale.map_or(1., |scale| f32::from(scale) / 100.);
+            let flush = |window: &Window,
+                         pieces: &mut Vec<Piece>,
+                         runs: &mut Vec<TextRun>,
+                         end: usize,
+                         scale: f32| {
+                let (start, x) = pieces.last().map_or((0, px(0.)), |last: &Piece| {
+                    (last.bytes.end, last.x + last.line.width)
+                });
+                let text: SharedString = text[start..end].to_owned().into();
+                let line = window
+                    .text_system()
+                    .shape_line(text, font_size * scale, runs, None);
+                pieces.push(Piece {
+                    bytes: start..end,
+                    line,
+                    x,
+                    scale,
+                });
+                runs.clear();
+            };
+            let (mut pieces, mut runs, mut at, mut current) = (Vec::new(), Vec::new(), 0, None);
+            for (len, look) in stretches {
+                let own = scale(&look);
+                if let Some(before) = current.filter(|&before| before != own) {
+                    flush(window, &mut pieces, &mut runs, at, before);
+                }
+                current = Some(own);
+                runs.push(text_run(len, &font, look));
+                at += len;
+            }
+            if pieces.is_empty() || !runs.is_empty() {
+                flush(window, &mut pieces, &mut runs, at, current.unwrap_or(1.));
+            }
+            Shaped { pieces }
+        };
         let plain = palette.look([]);
         let cell = shape(window, "0".into(), &[text_run(1, &font, plain)]).width;
         let gutter = px(metrics.padding) + cell * area.gutter as f32;
@@ -116,11 +196,25 @@ impl TextArea {
         let lit_guide = focused
             .then(|| layout::active_guide(&laid, shown.cursor.line, metrics.indent_guides))
             .flatten();
+        // How tall each line sent is, by the faces the server and this agree on.
+        let faced = shown.highlights.iter().chain(&shown.font_lock);
+        let scale_of = |name: &str| palette.look([name]).scale;
+        let weights = vyne_server::row_weights(shown.first_line, &shown.lines, faced, scale_of);
+        let mut sent = 0;
         let rows: Vec<Drawn> = laid
             .into_iter()
             .map(|row| {
+                // Rows of notes are among those of lines, and as tall as the base.
+                let weight = match row.origin {
+                    Some(_) => {
+                        sent += 1;
+                        weights.get(sent - 1).copied()
+                    }
+                    None => None,
+                };
+                let height = px(metrics.line_height) * (f32::from(weight.unwrap_or(100)) / 100.);
                 let mut at = 0;
-                let runs: Vec<TextRun> = layout::segments(&row)
+                let stretches: Vec<(usize, Look)> = layout::segments(&row)
                     .into_iter()
                     .map(|segment| {
                         let faces = segment.faces.into_iter();
@@ -129,10 +223,10 @@ impl TextArea {
                         // A note is not underlined as the text it is about is.
                         look.underline &= row.note.is_none_or(|from| at < from);
                         at += segment.len;
-                        text_run(segment.len, &font, look)
+                        (segment.len, look)
                     })
                     .collect();
-                let text = shape(window, row.text.clone().into(), &runs);
+                let text = shape_row(window, &row.text, stretches);
                 let number = area.number(&row);
                 let runs = [text_run(number.len(), &font, subtle)];
                 let number = shape(window, number.into(), &runs);
@@ -163,6 +257,7 @@ impl TextArea {
                 let behind = behind.and_then(|face| palette.look([face]).background);
                 Drawn {
                     behind,
+                    height,
                     row,
                     number,
                     sign,
@@ -289,7 +384,7 @@ impl Element for TextArea {
             let focus = self.0.read(cx).focus.clone();
             window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
         }
-        let height = px(prepared.metrics.line_height);
+        let base = px(prepared.metrics.line_height);
         let cell = prepared.cell;
         let left = bounds.left() + prepared.gutter;
         let text_bounds = Bounds::from_corners(
@@ -297,9 +392,16 @@ impl Element for TextArea {
             point(bounds.right(), bounds.bottom()),
         );
         let mut cursor_at = None;
-        let tops = (0..).map(|row| bounds.top() - prepared.raised + height * row as f32);
+        // Rows follow one another by their own heights.
+        let mut next = bounds.top() - prepared.raised;
+        let tops = prepared.rows.iter().map(|drawn| {
+            let top = next;
+            next += drawn.height;
+            top
+        });
         let drawn_rows = prepared.rows.iter().zip(&prepared.marks).zip(tops);
         for (index, ((drawn, marks), top)) in drawn_rows.enumerate() {
+            let height = drawn.height;
             let stretch = match prepared.metrics.cursor_line {
                 CursorLine::Row => Some((bounds.left(), bounds.right())),
                 CursorLine::Text => Some((left, bounds.right())),
@@ -317,11 +419,13 @@ impl Element for TextArea {
                     Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
                 window.paint_quad(fill(across, rgb(behind)));
             }
-            let number = point(bounds.left() + prepared.indent, top);
-            paint_line(&drawn.number, number, height, window, cx);
+            // Numbers and signs are of the editor's size, on the row's baseline.
+            let low = top + height - base;
+            let number = point(bounds.left() + prepared.indent, low);
+            paint_line(&drawn.number, number, base, window, cx);
             if let Some(sign) = &drawn.sign {
-                let beside = point(bounds.left() + prepared.margin, top);
-                paint_line(sign, beside, height, window, cx);
+                let beside = point(bounds.left() + prepared.margin, low);
+                paint_line(sign, beside, base, window, cx);
             }
             if let Some((bar, colour)) = drawn.change {
                 // Between the numbers and the text.
@@ -409,7 +513,12 @@ impl Element for TextArea {
                     }
                 }
                 let origin = point(left - prepared.shift, top);
-                paint_line(&drawn.text, origin, height, window, cx);
+                for piece in &drawn.text.pieces {
+                    // Pieces of every size stand on the row's baseline.
+                    let tall = base * piece.scale;
+                    let at = point(origin.x + piece.x, top + height - tall);
+                    paint_line(&piece.line, at, tall, window, cx);
+                }
                 // A click in the row puts the cursor at the character under it. It is
                 // listened for before what is offered on the row, which goes first.
                 if drawn.row.column_at(0).is_some() {
@@ -469,9 +578,9 @@ impl Element for TextArea {
             });
         }
         if let (Some(composing), Some(at)) = (&prepared.composing, cursor_at) {
-            let behind = Bounds::new(at.origin, size(composing.width, height));
+            let behind = Bounds::new(at.origin, size(composing.width, base));
             window.paint_quad(fill(behind, rgb(prepared.composing_behind)));
-            paint_line(composing, at.origin, height, window, cx);
+            paint_line(composing, at.origin, base, window, cx);
         }
         // An input method's own text is not to be covered.
         if let (Some(popup), Some(at), None) = (&prepared.popup, cursor_at, &prepared.composing) {

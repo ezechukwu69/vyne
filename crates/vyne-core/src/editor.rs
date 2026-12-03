@@ -564,6 +564,12 @@ pub enum Event {
         /// Whether it reaches a clipboard.
         clipboard: bool,
     },
+    /// Whether the session's client draws lines at the height of their scaled faces,
+    /// so that its windows are filled by the lines' weights.
+    Scaled {
+        session: SessionId,
+        scaled: bool,
+    },
     /// A script has a source of completions, which is to be asked about words.
     DeclareCompletionSources,
     /// A script says which commands read the clipboard before they run.
@@ -1238,6 +1244,8 @@ pub struct Session {
     floats: bool,
     /// Whether its client draws tab lines.
     tab_lines: bool,
+    /// Whether its client draws lines as tall as their largest scaled face.
+    scaled: bool,
     /// The workspace its windows are of.
     workspace: WorkspaceId,
     /// What windows are to show once files being read for their workspace are.
@@ -1328,6 +1336,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// Whether the client draws lines as tall as their scaled faces.
+    pub fn scaled(&self) -> bool {
+        self.scaled
+    }
+
     pub fn user(&self) -> u64 {
         self.user
     }
@@ -2664,6 +2677,13 @@ impl Editor {
                     if changed {
                         self.arrange(session);
                     }
+                }
+            }
+            Event::Scaled { session, scaled } => {
+                if let Some(state) = self.sessions.get_mut(&session)
+                    && std::mem::replace(&mut state.scaled, scaled) != scaled
+                {
+                    self.arrange(session);
                 }
             }
             Event::Completed { request, result } => self.completed(request, result, effects),
@@ -4448,6 +4468,7 @@ impl Editor {
                 popups: popups::Popups::default(),
                 floats: true,
                 tab_lines: false,
+                scaled: false,
                 preview: false,
                 previewing: None,
                 others: Vec::new(),
@@ -5037,6 +5058,82 @@ impl Editor {
     /// Moves what a window shows as little as brings the cursor wholly into view, with
     /// the lines [`SCROLL_MARGIN_SETTING`] asks for around it, as far as the text goes.
     pub(crate) fn follow(&mut self, session: SessionId) {
+        self.follow_rows(session);
+        if self
+            .sessions
+            .get(&session)
+            .is_some_and(|state| state.scaled)
+        {
+            self.follow_scaled(session);
+        }
+    }
+
+    /// Moves the top on until the cursor's line, with the lines before it, fits the
+    /// rows of the window by their weights.
+    fn follow_scaled(&mut self, session: SessionId) {
+        let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
+            return;
+        };
+        let open = &self.buffers[&window.buffer];
+        let buffer = &open.buffer;
+        let text = buffer.text();
+        let head = buffer
+            .selection(window.view)
+            .expect("a window's view is attached to its buffer")
+            .primary()
+            .head;
+        let budget = window.rows * 100;
+        let weight = |line: usize| usize::from(self.line_weight(open, line));
+        let (columns, hidden) = rows_of(&self.locals, &self.style, open, window);
+        let top = buffer
+            .selection(window.anchor)
+            .expect("a window's view is attached to its buffer")
+            .primary()
+            .head;
+        let to = if let Some(columns) = columns {
+            let by_line = |line: usize| self.line_weight(open, line);
+            let wrapped = Rows {
+                text,
+                columns,
+                hidden: &hidden,
+                tab: tab_width(&self.locals, &self.style, open),
+                weight: Some(&by_line),
+            };
+            // Rows from the top to the one holding the cursor, each its line's weight.
+            let (mut top, cursor) = (wrapped.start(top), wrapped.start(head));
+            let mut rows = vec![top];
+            while *rows.last().unwrap_or(&top) < cursor {
+                let next = wrapped.forward(*rows.last().unwrap_or(&top), 1).0;
+                if rows.last() == Some(&next) {
+                    break;
+                }
+                rows.push(next);
+            }
+            let mut sum: usize = rows.iter().map(|&row| weight(text.line_of(row))).sum();
+            for &row in &rows[..rows.len() - 1] {
+                if sum <= budget {
+                    break;
+                }
+                sum -= weight(text.line_of(row));
+                top = wrapped.forward(row, 1).0;
+            }
+            top
+        } else {
+            let (first, line) = (text.line_of(top), text.line_of(head));
+            let mut sum: usize = (first..=line).map(weight).sum();
+            let mut at = first;
+            while sum > budget && at < line {
+                sum -= weight(at);
+                at += 1;
+            }
+            text.line_range(at).start
+        };
+        if to != top {
+            self.show_at(session, to);
+        }
+    }
+
+    fn follow_rows(&mut self, session: SessionId) {
         // A cursor is never left out of sight.
         self.reveal(session);
         let Some(window) = self.sessions.get(&session).map(|state| &state.window) else {
@@ -5064,6 +5161,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
+                weight: None,
             };
             let top = buffer
                 .selection(window.anchor)
@@ -5127,6 +5225,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
+                weight: None,
             };
             let top = wrapped.back(head, row);
             self.show_at(session, top);
@@ -5155,6 +5254,7 @@ impl Editor {
                 columns,
                 hidden: &hidden,
                 tab: tab_width(&self.locals, &self.style, open),
+                weight: None,
             };
             let top = self.top_of(window).expect("a window shows an open buffer");
             let top = wrapped.start(top);

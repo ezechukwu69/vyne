@@ -202,6 +202,96 @@
       [else (revert! cx)])))
 (bind-key "C-x x g" "revert-buffer")
 
+(define-command "reload-view" "files"
+  "Read this buffer again: run the reload command of its major mode, such as the directory listing's, or else read its file again. A file with unsaved changes is left as it is; revert-buffer asks before discarding them."
+  "M-x r e l o a d - v i e w RET"
+  (lambda (cx)
+    (define id (buffer-id cx (buffer-name cx)))
+    (define command (hash-try-get %reloads (or (major-mode cx) "")))
+    (cond
+      [command (run-command! cx command)]
+      [(not (buffer-file cx id)) (message! cx "Nothing to reload here")]
+      [(buffer-modified? cx id)
+       (message! cx (string-append (buffer-name cx) " has unsaved changes; revert-buffer (C-x x g) asks before discarding them"))]
+      [else (revert-buffer-by-id! cx id)])))
+
+;; A command can only run in the buffer the window shows, so reload-all-views shows
+;; each view in turn, and the command %reload-step reloads it and shows the next. What
+;; is left to show, the buffer to come back to, and the counts for the message.
+(define %reload-queue (list))
+(define %reload-origin #f)
+(define %reload-views 0)
+(define %reload-files 0)
+(define %reload-skipped 0)
+
+(define (%reload-count n one many)
+  (string-append (number->string n) " " (if (equal? n 1) one many)))
+
+(define (%reload-message cx)
+  (define done
+    (append (if (> %reload-views 0) (list (%reload-count %reload-views "view" "views")) (list))
+            (if (> %reload-files 0) (list (%reload-count %reload-files "file" "files")) (list))))
+  (define reloaded
+    (if (null? done) "Nothing to reload" (string-append "Reloaded " (string-join done " and "))))
+  (message! cx
+            (if (> %reload-skipped 0)
+                (string-append reloaded "; "
+                               (%reload-count %reload-skipped "file has" "files have")
+                               " unsaved changes")
+                reloaded)))
+
+;; Runs the reload command of the buffer the window shows, if it still has one.
+(define (%reload-here! cx)
+  (define command (hash-try-get %reloads (or (major-mode cx) "")))
+  (define procedure (and command (hash-try-get %commands command)))
+  (when procedure
+    (procedure cx)
+    (set! %reload-views (+ %reload-views 1))))
+
+(define-command "%reload-step" "prompts"
+  "Reload the buffer shown, then show the next one reload-all-views has left, or the one it began in."
+  "(run-command! cx \"%reload-step\")"
+  (lambda (cx)
+    (when (and (pair? %reload-queue) (equal? (car %reload-queue) (buffer-name cx)))
+      (%reload-here! cx))
+    (when (pair? %reload-queue) (set! %reload-queue (cdr %reload-queue)))
+    (cond
+      [(pair? %reload-queue)
+       (%show-buffer! cx (car %reload-queue))
+       (run-command! cx "%reload-step")]
+      [else
+       (when (buffer-id cx %reload-origin) (%show-buffer! cx %reload-origin))
+       (%reload-message cx)])))
+
+(define-command "reload-all-views" "files"
+  "Read every buffer again, as reload-view does, without asking: a file with unsaved changes is left as it is, and counted. The window shows each view in turn, then comes back."
+  "C-x x G"
+  (lambda (cx)
+    (set! %reload-queue (list))
+    (set! %reload-origin (buffer-name cx))
+    (set! %reload-views 0)
+    (set! %reload-files 0)
+    (set! %reload-skipped 0)
+    (for-each
+     (lambda (name)
+       (define id (buffer-id cx name))
+       (define command (hash-try-get %reloads (or (buffer-major-mode cx id) "")))
+       (cond
+         [(and command (hash-try-get %commands command))
+          (if (equal? name %reload-origin)
+              (%reload-here! cx)
+              (set! %reload-queue (append %reload-queue (list name))))]
+         [(not (buffer-file cx id)) #f]
+         [(buffer-modified? cx id) (set! %reload-skipped (+ %reload-skipped 1))]
+         [else (revert-buffer-by-id! cx id) (set! %reload-files (+ %reload-files 1))]))
+     (buffer-names cx))
+    (cond
+      [(pair? %reload-queue)
+       (%show-buffer! cx (car %reload-queue))
+       (run-command! cx "%reload-step")]
+      [else (%reload-message cx)])))
+(bind-key "C-x x G" "reload-all-views")
+
 (define-command "discard-recovery-data" "files"
   "Remove the unsaved changes an earlier run of the server kept for this file."
   "C-x M-k"

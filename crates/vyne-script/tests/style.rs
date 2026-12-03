@@ -558,6 +558,21 @@ fn a_face_can_have_a_weight() {
 }
 
 #[test]
+fn a_face_can_have_a_scale_from_one_to_three() {
+    let mut s = Server::new();
+    s.eval(r#"(define-face "big" "scale" "1.3" "bold")"#)
+        .unwrap();
+    assert_eq!(chosen(&s, DARK_THEME).faces["big"].scale, Some(130));
+    for written in ["0.9", "3.1", "big", ""] {
+        let code = format!(r#"(define-face "big" "scale" "{written}")"#);
+        let error = s.eval(&code).expect_err(&code);
+        assert!(error.contains("scale from 1.0 to 3.0"), "{code}: {error}");
+    }
+    let error = s.eval(r#"(define-face "big" "scale")"#).unwrap_err();
+    assert!(error.contains("scale from 1.0 to 3.0"), "{error}");
+}
+
+#[test]
 fn a_setting_can_differ_by_mode_and_buffer() {
     let mut s = Server::new();
     s.open(A, "/notes.txt", "x");

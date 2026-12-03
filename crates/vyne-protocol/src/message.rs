@@ -256,6 +256,10 @@ pub struct Capabilities {
     /// Only such a client is sent [`ServerMessage::OpenWindow`].
     #[serde(default)]
     pub open_windows: bool,
+    /// Whether the client draws a line as tall as its largest scaled face. Only such a
+    /// session has its lines fitted to `rows` by their weights.
+    #[serde(default)]
+    pub scaled_faces: bool,
 }
 
 impl Capabilities {
@@ -311,6 +315,10 @@ pub struct Face {
     /// weights goes by `bold`.
     #[serde(default)]
     pub weight: Option<u16>,
+    /// Size relative to the editor's, in hundredths from 100 to 300. A client that
+    /// does not declare `scaled_faces` ignores it.
+    #[serde(default)]
+    pub scale: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

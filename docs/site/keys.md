@@ -216,6 +216,7 @@ are.
 | `discard-recovery-data` | `C-x M-k` | Remove the unsaved changes an earlier run of the server kept for this file. |
 | `write-file` | `C-x C-w`, `SPC f w` | Write the buffer to another file, which it visits from then on. |
 | `revert-buffer` | `C-x x g` | Read the buffer's file again, in place of its text. With unsaved changes it asks first, unless given an argument. Undo brings back what there was. |
+| `reload-all-views` | `C-x x G` | Read every buffer again, as reload-view does, without asking: a file with unsaved changes is left as it is, and counted. The window shows each view in turn, then comes back. |
 
 [Writing to another file](write-file.md) explains `write-file`.
 
@@ -367,6 +368,42 @@ list that `C-x r l` shows.
 | `project-search-preview` | `C-o` | Show the selected match of the project search beside the prompt, which stays open. C-n and C-p then choose another. |
 | `project-shell` | `C-x p s` | Start a terminal in the root of the current project. |
 | `project-vc-dir` | `C-x p v` | Show the version control status of the current project, once Vyne has it. |
+
+## Version control
+
+[Version control](vc.md) shows a repository's changes.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `vc-commit-cancel` | `C-c C-k` | Leave writing a commit, keeping the text for the next commit. |
+| `vc-commit-earlier` | `M-p` | Put the message of an earlier commit in place of the one written, going one commit further back each time. |
+| `vc-commit-ended` |  | Look at how a commit ended: if it did, the message is closed and the status read again, and if not, its output is shown and the message kept. |
+| `vc-commit-finish` | `C-c C-c` | Commit with the message of this buffer. Lines that start with # are left out. |
+| `vc-commit-hooks` |  | Take the answer to whether this repository's hooks run when it is committed to: y, n (and keep them off) or v to see them. |
+| `vc-commit-menu` | `c` | Make a commit from the status buffer. |
+| `vc-commit-mode` |  | Write a commit message. C-c C-c commits, C-c C-k leaves it for later and M-p brings in an earlier message. |
+| `vc-commit-pick` |  | Take the commit a fixup or squash is for. |
+| `vc-diff-commit` |  | Show a commit, chosen from the recent ones or typed. |
+| `vc-diff-done` |  | Show the changes a task has read, in the diff buffer that asked. |
+| `vc-diff-menu` | `d` | Show changes in a diff buffer. |
+| `vc-diff-mode` |  | Read what is staged, beside a commit message. |
+| `vc-diff-next-file` | `N`, `M-n` | Go to the next file's heading, going round at the end. |
+| `vc-diff-previous-file` | `P`, `M-p` | Go to the previous file's heading, going round at the start. |
+| `vc-diff-range` |  | Show the changes between two commits, given as A..B. |
+| `vc-diff-refresh` | `g` | Read the changes again and draw them. |
+| `vc-diff-visit` | `RET` | Open the file the cursor is in, at the line of its new text that the cursor is on. |
+| `vc-discard` | `k` | Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin. |
+| `vc-next` | `n` | Move to the next section, file or hunk. |
+| `vc-previous` | `p` | Move to the previous section, file or hunk. |
+| `vc-refresh` | `g` | Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on. |
+| `vc-stage` | `s` | Stage the hunk, file or section at point: the whole file, new or deleted ones too, or just the hunk. |
+| `vc-stage-all` | `S` | Stage every unstaged and untracked change. |
+| `vc-status` | `C-x g` | Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves. |
+| `vc-status-mode` |  | Read what has changed in a repository, and open its files. |
+| `vc-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
+| `vc-unstage` | `u` | Unstage the staged hunk, file or section at point, leaving the working files as they are. |
+| `vc-unstage-all` | `U` | Unstage everything that is staged, leaving the working files as they are. |
+| `vc-visit` | `RET` | Open the file on this line, at the first changed line of the hunk if the cursor is in one. |
 
 ## Buffers
 

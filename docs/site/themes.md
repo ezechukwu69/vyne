@@ -287,7 +287,24 @@ A face can have a weight of its own, written as text from `"100"`, the thinnest,
 `"bold"` instead means heavier than `font-weight`, whatever that is. A face that says
 both goes by its weight. How many weights look different depends on the font: Menlo,
 the font on a Mac unless you choose another, has only regular and bold. A face has no
-font family or size of its own: lines of mixed fonts would not keep their columns.
+font family of its own.
+
+## Sizes
+
+A face can have a size relative to `font-size`, written as text from `"1.0"` to `"3.0"`:
+
+```scheme
+(define-face 'big-heading 'bold 'scale "1.4")
+```
+
+The window draws text in such a face that much larger, and a line is as tall as its
+largest face, so lines differ in height; a line is also wrapped by its larger cells.
+Line numbers, signs and notes stay at the editor's size. Only the window of the app
+does this: the terminal ignores a scale. The status screen of `vc` uses it for its
+section headings. Not yet: the end-of-line cursor, line breaks, indent guides and
+whitespace marks are still drawn on the grid of the editor's own cell, faces from syntax
+(as against font lock) are not counted when the cursor is kept in sight, and visual line
+moves in a wrapped scaled line count by the editor's size.
 
 ## Line numbers
 

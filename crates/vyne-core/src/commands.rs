@@ -1052,6 +1052,7 @@ fn page_rows(
         columns,
         hidden: &hidden,
         tab,
+        weight: None,
     };
     let top = wrapped.start(top);
     let to = if !down {
@@ -1097,6 +1098,7 @@ fn page_rows(
             columns,
             hidden: &hidden,
             tab,
+            weight: None,
         };
         let row = wrapped.start(head);
         let across = text.boundaries_after(row).take_while(|&next| next <= head);

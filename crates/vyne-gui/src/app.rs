@@ -137,6 +137,8 @@ fn connect(
         declared.versions.insert("browser".to_owned(), 1);
     }
     declared.open_windows = true;
+    // Lines are drawn as tall as their scaled faces: the terminal client does not.
+    declared.scaled_faces = true;
     let mut connection = Connection::open(stream, attach, declared, move |message| {
         send.unbounded_send(message).is_ok()
     })

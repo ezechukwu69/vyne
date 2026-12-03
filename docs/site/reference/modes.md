@@ -59,6 +59,20 @@ Example:
 (define-minor-mode 'focus-mode "Focus" "Keep to the task.")
 ```
 
+## `define-reload!`
+
+```scheme
+(define-reload! mode command)
+```
+
+Record that buffers of a major mode are read again by a command, which reload-view and reload-all-views then run in such a buffer, as the user would. Defining it again for a mode replaces the command; a package that defines one loses it when it is unloaded.
+
+Example:
+
+```scheme
+(define-reload! "dired-mode" "dired-revert")
+```
+
 ## `file-mode!`
 
 ```scheme

@@ -103,6 +103,11 @@ pub(crate) fn wanted() -> bool {
     })
 }
 
+/// Whether this thread is a worker at a task, as one that may wait on a slow helper.
+pub(crate) fn on_task() -> bool {
+    AT.with_borrow(Option::is_some)
+}
+
 pub(crate) struct Tasks {
     state: Mutex<State>,
     /// Told when there is a task to take, or a worker is to end.

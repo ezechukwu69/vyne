@@ -422,6 +422,20 @@ Example:
 (refresh-buffer-text-at! cx "*list*" "one\ntwo" 1)
 ```
 
+## `refresh-buffer-text-faced-at!`
+
+```scheme
+(refresh-buffer-text-faced-at! cx name text line specs)
+```
+
+As refresh-buffer-text-at!, with faces put over lines of the text: specs is a list of strings, a line number (from zero) and then its faces written as "start end face" triples, joined by spaces, with bytes counted from the line's start, and the face a name a theme has. Later faces are over earlier ones.
+
+Example:
+
+```scheme
+(refresh-buffer-text-faced-at! cx "*list*" "one\ntwo" 1 (list "0" "0 3 keyword"))
+```
+
 ## `refresh-markdown-text!`
 
 ```scheme
@@ -476,6 +490,20 @@ Example:
 
 ```scheme
 (begin (set-buffer-text! cx "*notes*" "Hello") (display-buffer cx "*notes*"))
+```
+
+## `set-diff-files!`
+
+```scheme
+(set-diff-files! cx name rows)
+```
+
+As set-diff-text!, for many files at once: rows is the flat list of strings that vc-git-diff returns, six for each file or commit header, which are written one after another, each file as set-diff-text! writes it, by the grammar its name has. A file that cannot be shown has a note under its heading, and one past the limits only a heading.
+
+Example:
+
+```scheme
+(set-diff-files! cx "*diff*" (list))
 ```
 
 ## `set-diff-text!`

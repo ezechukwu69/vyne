@@ -742,6 +742,8 @@ fn engine(
     register_languages(&mut engine, declared);
     tasks::register(&mut engine, tasks);
     crate::directories::register(&mut engine);
+    crate::vcs::register(&mut engine);
+    crate::http::register(&mut engine);
     crate::projects::register(&mut engine);
     crate::syntax::register(&mut engine);
     crate::packages::register(&mut engine, packages.cloned(), declared);

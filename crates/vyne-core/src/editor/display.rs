@@ -251,6 +251,32 @@ impl Editor {
         locks.filter(|lock| lock.buffers.holds(open))
     }
 
+    /// How tall a line of a buffer is drawn, in hundredths of a base line: see
+    /// [`line_weight`](crate::line_weight). Known here from the rules of font lock
+    /// that are patterns and the faces the editor wrote; syntax and procedures are not.
+    pub fn line_weight(&self, open: &OpenBuffer, line: usize) -> u16 {
+        let text = open.buffer.text();
+        let range = text.line_range(line);
+        let mut scales: Vec<Option<u16>> = Vec::new();
+        let scaled = self.locks_of(open).filter_map(|lock| {
+            let scale = self.style.scale_of(&lock.face)?;
+            Some((lock, scale))
+        });
+        let mut said = None;
+        for (lock, scale) in scaled {
+            let said = said.get_or_insert_with(|| text.slice(range.clone()).unwrap_or_default());
+            if lock.found(said).next().is_some() {
+                scales.push(Some(scale));
+            }
+        }
+        for (covered, face) in open.faces() {
+            if covered.start < range.end.max(range.start + 1) && covered.end > range.start {
+                scales.push(self.style.scale_of(face));
+            }
+        }
+        crate::line_weight(scales)
+    }
+
     /// What the procedure of a rule of font lock has said of a line, in bytes of it,
     /// or `None` if it is still to be asked: see [`Event::MatchLines`](super::Event).
     pub fn font_lock_said(&self, name: &str, line: &str) -> Option<&[std::ops::Range<usize>]> {

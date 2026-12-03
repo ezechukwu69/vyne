@@ -583,6 +583,8 @@ command recenter-top-bottom
 command recompile
 command recover-this-file
 command regex-mode
+command reload-all-views
+command reload-view
 command rename-symbol
 command revert-buffer
 command revert-change
@@ -688,6 +690,36 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-commit-cancel
+command vc-commit-earlier
+command vc-commit-ended
+command vc-commit-finish
+command vc-commit-hooks
+command vc-commit-menu
+command vc-commit-mode
+command vc-commit-pick
+command vc-diff-commit
+command vc-diff-done
+command vc-diff-menu
+command vc-diff-mode
+command vc-diff-next-file
+command vc-diff-previous-file
+command vc-diff-range
+command vc-diff-refresh
+command vc-diff-visit
+command vc-discard
+command vc-keys-refresh
+command vc-next
+command vc-previous
+command vc-refresh
+command vc-stage
+command vc-stage-all
+command vc-status
+command vc-status-mode
+command vc-toggle-fold
+command vc-unstage
+command vc-unstage-all
+command vc-visit
 command view-echo-area-messages
 command view-language-server-log
 command vue-mode
@@ -785,6 +817,7 @@ face terminal-white
 face terminal-yellow
 face text
 face type
+face vc-section
 face warning
 function (accept-any-input! cx)
 function (accept-candidate! cx)
@@ -913,6 +946,7 @@ function (define-matching-style name procedure)
 function (define-menu name title description groups)
 function (define-minor-mode name title description)
 function (define-project-command! name description procedure)
+function (define-reload! mode command)
 function (define-setting name value)
 function (define-snippet-source! name procedure)
 function (define-status-segment! name side priority . procedure)
@@ -964,6 +998,8 @@ function (grammar-names)
 function (grammar-source! name from . revision-and-subdirectory)
 function (history-order cx)
 function (hook-data cx)
+function (http-request method url headers body options)
+function (http-request! cx method url headers body then)
 function (ignored-entries number)
 function (image options)
 function (inhibit-read-only! cx)
@@ -1083,6 +1119,7 @@ function (recover! cx)
 function (redo! cx)
 function (refresh-buffer-text! cx name text)
 function (refresh-buffer-text-at! cx name text line)
+function (refresh-buffer-text-faced-at! cx name text line specs)
 function (refresh-markdown-text! cx name markdown)
 function (regexp-lines patterns text)
 function (remember-project! root)
@@ -1126,6 +1163,7 @@ function (set-bookmark! cx name . list position)
 function (set-buffer-read-only! cx on)
 function (set-buffer-state-of! cx id read-only major)
 function (set-buffer-text! cx name text)
+function (set-diff-files! cx name rows)
 function (set-diff-text! cx name file old new grammar context)
 function (set-display-buffer-function! procedure)
 function (set-face! name . attributes)
@@ -1223,6 +1261,23 @@ function (undecorate! cx buffer . key)
 function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
+function (vc-git-apply-hunk root path staged index action expected)
+function (vc-git-apply-lines root path staged index action expected lines)
+function (vc-git-delete-untracked root paths)
+function (vc-git-diff root kind spec paths)
+function (vc-git-discard-files root paths staged)
+function (vc-git-file-hunks root path staged)
+function (vc-git-hook-text root path)
+function (vc-git-hooks root)
+function (vc-git-numstat root)
+function (vc-git-recent root count)
+function (vc-git-stage-files root paths)
+function (vc-git-staged-diff root)
+function (vc-git-status root)
+function (vc-git-unstage-files root paths)
+function (vc-git-write-message root name text)
+function (vc-hunk-draw path lines)
+function (vc-root path)
 function (vyne-api-version)
 function (vyne-source file)
 function (watch-directories! cx name paths)
@@ -1313,6 +1368,9 @@ mode toml-mode major
 mode tsx-mode major
 mode typescript-mode major
 mode universal-argument input
+mode vc-commit-mode major
+mode vc-diff-mode major
+mode vc-status-mode major
 mode vue-mode major
 mode wdired-mode major
 mode yaml-mode major
