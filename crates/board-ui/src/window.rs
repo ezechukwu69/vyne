@@ -446,6 +446,14 @@ fn execute(
             Some(host) => (host.jump)(&session),
             None => Err("this window has no Vyne editor to show the terminal in".to_owned()),
         })],
+        Job::Start {
+            agent,
+            directory,
+            prompt,
+        } => vec![Reply::Done(match host {
+            Some(host) => (host.start)(&agent, &directory, &prompt),
+            None => Err("this window has no Vyne editor to start the agent in".to_owned()),
+        })],
         Job::Diff { slug, install } => vec![Reply::Diff {
             slug,
             install,

@@ -209,8 +209,13 @@ is found at the next one, and the header says why when it cannot be reached.
 
 **Host and docking (M46).** `Options.host` carries two closures from the window process:
 `jump` (a session's tab: `Request::JumpTerminal` to the server, which runs the
-`agent-terminal-jump` command in a session) and `acp` (the listing above). `t` on the
-Agents screen and in a card's panel runs `Job::Jump`. `board_ui::Dock` is the same screens
+`agent-terminal-jump` command in a session), `start` and `acp` (the listing above). `t` on the
+Agents screen and in a card's panel runs `Job::Jump`. `s` in the panel of a card that waits
+for an agent (queued, assigned or waiting) runs `Job::Start`: `start` runs the card's agent,
+Claude Code if none (`claude`, or `codex`; no other yet), in the project's root, with a
+first prompt to claim card #N and do it (`board_ui::state::start_prompt`). The window asks
+the server (`Request::AgentTerminal`), which queues it with `queue_agent_terminal` and runs
+`agent-terminal-start-queued` in a session. The engine still starts no agent: Vyne does. `board_ui::Dock` is the same screens
 as an entity the `vyne-gui` `Editor` hosts below its text (`board-dock!` sends
 `Action::OpenBoard("dock:<panel>")`, which the server maps to `WindowKind::BoardDock`);
 digits 1-3 switch tab, `Esc` with nothing to dismiss hands the focus back. The needs-you

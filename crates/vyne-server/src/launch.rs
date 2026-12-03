@@ -178,6 +178,37 @@ pub fn request_terminal(socket: &Path, tab: &str) -> Result<(), String> {
     }
 }
 
+/// Asks the server at `socket` to start a coding agent in a terminal and show it. Returns
+/// what the server says, such as the buffer it started in.
+pub fn request_agent_terminal(
+    socket: &Path,
+    title: &str,
+    program: &str,
+    args: Vec<String>,
+    directory: &Path,
+) -> Result<String, String> {
+    let stream = connect(socket).map_err(|error| error.to_string())?;
+    let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
+        .map_err(|error| error.to_string())?;
+    client
+        .send(Request::AgentTerminal {
+            title: title.to_owned(),
+            program: program.to_owned(),
+            args,
+            directory: directory.display().to_string(),
+        })
+        .map_err(|error| error.to_string())?;
+    loop {
+        match client.receive(ASKING) {
+            Ok(ServerMessage::Message { text }) => return Ok(text),
+            Ok(ServerMessage::Error { text, .. }) => return Err(text),
+            Ok(ServerMessage::Closed { .. }) => return Err("the server closed".to_owned()),
+            Err(error) => return Err(error.to_string()),
+            Ok(_) => {}
+        }
+    }
+}
+
 /// The directory a variable names. A relative path would depend on where the server
 /// happened to be started, so it counts for nothing.
 fn directory(variable: &str) -> Option<PathBuf> {

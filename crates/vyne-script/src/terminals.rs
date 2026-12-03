@@ -111,6 +111,17 @@ fn row<const N: usize>(cells: [&str; N]) -> Vec<String> {
     cells.iter().map(|c| (*c).to_owned()).collect()
 }
 
+/// Queues an agent's command line for a terminal, from outside the editor (the Board's
+/// "start agent"); `agent-terminal-start-queued` starts it. Returns the tab's name.
+pub fn queue_agent_terminal(
+    title: String,
+    program: String,
+    args: Vec<String>,
+    directory: String,
+) -> Result<String, String> {
+    agent_terminal_launch(title, program, args, directory)
+}
+
 /// Queues an agent's command line for a terminal. Returns the tab's name.
 pub(crate) fn agent_terminal_launch(
     title: String,

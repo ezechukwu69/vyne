@@ -1101,6 +1101,15 @@
            (display-buffer cx (car (reverse started)))
            (message! cx (string-append "Started " (car agent) " in " (car (reverse started)) "; it reports to the Board"))))))))
 
+(define-command "agent-terminal-start-queued" "agents"
+  "Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last."
+  "M-x a g e n t - t e r m i n a l - s t a r t - q u e u e d RET"
+  (lambda (cx)
+    (define started (%agent-terminals-start! cx))
+    (when (pair? started)
+      (display-buffer cx (car (reverse started)))
+      (message! cx (string-append "Started an agent in " (car (reverse started)) "; it reports to the Board")))))
+
 (define-command "agent-terminal-jump" "agents"
   "Show the terminal of an agent: the one a Board window asked for, else one you choose."
   "C-c a o"

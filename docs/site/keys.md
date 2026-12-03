@@ -55,6 +55,7 @@ Return and `DEL` is Backspace. A space separates keys pressed one after another.
 | `agent-terminal-chosen` |  | Start the agent the user chose in a terminal. |
 | `agent-terminal-jump` | `C-c a o` | Show the terminal of an agent: the one a Board window asked for, else one you choose. |
 | `agent-terminal-jumped` |  | Show the agent terminal the user chose. |
+| `agent-terminal-start-queued` |  | Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last. |
 | `board-dock-board` | `C-c b b` | Dock the Board's lanes below the text of the window, or take them away again. |
 | `board-dock-knowledge` | `C-c b k` | Dock what the agents have learned, searchable, below the text of the window, or take it away again. |
 | `board-dock-needs-you` | `C-c b n` | Dock the cards that need you, with the answer box, below the text of the window, or take them away again. |

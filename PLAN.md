@@ -2851,6 +2851,10 @@ server's host thread.
       the session (migration 9); `t` on the Agents screen and in a card's panel asks the
       server (`Request::JumpTerminal`) to show that tab (`agent-terminal-jump`, `C-c a o`).
       Never seen in a real window
+- [x] Start an agent on a card (S): `s` in the panel of a card that waits for an agent starts
+      its agent (Claude Code if none; `claude` or `codex`) in a Vyne terminal in the project's
+      root, told to claim the card (`Request::AgentTerminal`, `agent-terminal-start-queued`).
+      A card stayed queued until the user opened an agent there themselves
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024

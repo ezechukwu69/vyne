@@ -469,6 +469,9 @@ impl Board {
             .child(self.key_hint(p, "a", "reassign"))
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
+            .when(crate::state::startable(card.status), |d| {
+                d.child(self.key_hint(p, "s", "start agent"))
+            })
             .when(
                 card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()),
                 |d| d.child(self.key_hint(p, "y", "approve the agent")),

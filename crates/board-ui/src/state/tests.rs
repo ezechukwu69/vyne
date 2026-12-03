@@ -512,6 +512,43 @@ fn t_jumps_to_the_terminal_of_a_session_started_in_one_and_says_no_otherwise() {
     );
 }
 
+#[test]
+fn s_starts_the_cards_agent_told_to_claim_it_only_while_the_card_waits() {
+    let open = |s: &mut State, card: i64| {
+        s.focus = Some(CardId(card));
+        press(s, "enter");
+        s.take_jobs();
+    };
+    let mut s = state();
+    s.goto(Section::Workflow);
+    open(&mut s, 1);
+    press(&mut s, "s");
+    let jobs = s.take_jobs();
+    let [
+        Job::Start {
+            agent,
+            directory,
+            prompt,
+        },
+    ] = jobs.as_slice()
+    else {
+        panic!("{jobs:?}");
+    };
+    assert_eq!(agent, "claude-code");
+    assert_eq!(
+        directory,
+        &std::path::PathBuf::from(&s.snapshot.cards[0].project.0)
+    );
+    assert!(
+        prompt.contains("card #1") && prompt.contains("claim"),
+        "{prompt}"
+    );
+    open(&mut s, 2);
+    press(&mut s, "s");
+    assert!(s.take_jobs().is_empty());
+    assert!(s.message.contains("waits for an agent"), "{}", s.message);
+}
+
 // ---- moving cards, drafts and the mouse ----
 
 fn move_calls(state: &mut State) -> Vec<Value> {

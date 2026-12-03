@@ -195,6 +195,12 @@ pub enum Job {
     Detect,
     /// Show the terminal this session runs in.
     Jump(Session),
+    /// Start `agent` in a Vyne terminal in `directory`, given `prompt` to begin with.
+    Start {
+        agent: String,
+        directory: std::path::PathBuf,
+        prompt: String,
+    },
     Diff {
         slug: &'static str,
         install: bool,
@@ -463,6 +469,27 @@ impl State {
             Some(_) => self.message = "this agent was not started in a Vyne terminal".to_owned(),
             None => self.message = "no agent holds this card".to_owned(),
         }
+    }
+
+    /// Starts the card's agent (Claude Code if it has none) in a Vyne terminal, told to
+    /// claim the card. The engine never starts agents; Vyne may, and this is how.
+    fn start_agent(&mut self, card: CardId) {
+        let Some(card) = self.snapshot.card(card) else {
+            return;
+        };
+        if !startable(card.status) {
+            self.message = "only a card that waits for an agent can be started".to_owned();
+            return;
+        }
+        self.jobs.push(Job::Start {
+            agent: card
+                .assignee
+                .clone()
+                .unwrap_or_else(|| "claude-code".to_owned()),
+            directory: card.project.0.clone().into(),
+            prompt: start_prompt(card),
+        });
+        self.message = "starting the agent…".to_owned();
     }
 
     pub fn focused_card(&self) -> Option<&Card> {
@@ -1101,6 +1128,8 @@ impl State {
         } else if key.is("t") {
             let holder = self.holder_of(card).cloned();
             self.jump_to(holder);
+        } else if key.is("s") {
+            self.start_agent(card);
         } else if key.is("u") {
             self.jobs.push(Job::RuleDraft(card));
         } else if key.is("y") {
@@ -1343,6 +1372,24 @@ pub fn format_remote(remote: &Remote) -> String {
         text.push_str(&format!(" jump={jump}"));
     }
     text
+}
+
+/// Whether a card waits for an agent, so that one may be started on it.
+pub fn startable(status: Status) -> bool {
+    matches!(
+        status,
+        Status::Queued | Status::Assigned | Status::WaitingForAgent
+    )
+}
+
+/// What an agent started on a card is told first.
+pub fn start_prompt(card: &Card) -> String {
+    format!(
+        "Work on Vyne Board card #{id} \"{title}\". First call the board's claim tool for card \
+         {id}, then do the work it describes, reporting your steps to the board.",
+        id = card.id.0,
+        title = card.title
+    )
 }
 
 #[cfg(test)]

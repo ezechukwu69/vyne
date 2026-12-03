@@ -906,6 +906,12 @@ impl Core {
                 kind,
             } => self.open_window(id, seq, path, session, kind),
             Request::JumpTerminal { tab } => self.jump_terminal(id, seq, &tab),
+            Request::AgentTerminal {
+                title,
+                program,
+                args,
+                directory,
+            } => self.agent_terminal(id, seq, title, program, args, directory),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1169,6 +1175,41 @@ impl Core {
                     .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Queues an agent's terminal and has the editor start and show it, as `jump_terminal`
+    /// has it show one.
+    fn agent_terminal(
+        &mut self,
+        id: ConnectionId,
+        seq: u64,
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    ) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        let Some(session) = target else {
+            return self.refuse(id, Some(seq), "no editor window is open".to_owned());
+        };
+        match vyne_script::queue_agent_terminal(title, program, args, directory) {
+            Ok(tab) => {
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "agent-terminal-start-queued".to_owned(),
+                });
+                let text = format!("started in {tab}");
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            Err(why) => self.refuse(id, Some(seq), why),
         }
     }
 
