@@ -105,29 +105,29 @@ fn parse_status(bytes: &[u8]) -> Status {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct DiffLine {
+pub(crate) struct DiffLine {
     /// ' ' for a line both have, '+' and '-' for added and removed, and '\\' for the
     /// note that the line before ends the file without a line break.
-    kind: char,
-    text: String,
+    pub(crate) kind: char,
+    pub(crate) text: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct Hunk {
+pub(crate) struct Hunk {
     /// The `@@` line as it was.
-    header: String,
-    old: (usize, usize),
-    new: (usize, usize),
-    lines: Vec<DiffLine>,
+    pub(crate) header: String,
+    pub(crate) old: (usize, usize),
+    pub(crate) new: (usize, usize),
+    pub(crate) lines: Vec<DiffLine>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-struct FileDiff {
+pub(crate) struct FileDiff {
     /// None for a file that is new (old) or deleted (new).
-    old: Option<String>,
-    new: Option<String>,
-    binary: bool,
-    hunks: Vec<Hunk>,
+    pub(crate) old: Option<String>,
+    pub(crate) new: Option<String>,
+    pub(crate) binary: bool,
+    pub(crate) hunks: Vec<Hunk>,
 }
 
 /// A name from a `---`, `+++` or `rename` line: Git quotes names with odd characters,
@@ -171,7 +171,7 @@ fn range(text: &str) -> Option<(usize, usize)> {
 
 /// Reads the output of `git diff --no-color --no-prefix`. A hunk takes as many lines as
 /// its header counts, so a removed line that begins `-- ` is not taken for a header.
-fn parse_diff(text: &str) -> Vec<FileDiff> {
+pub(crate) fn parse_diff(text: &str) -> Vec<FileDiff> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut files: Vec<FileDiff> = Vec::new();
     let mut at = 0;
@@ -253,12 +253,27 @@ fn find(path: &Path) -> Option<(String, &'static str)> {
     Some((root.to_str()?.to_owned(), kind))
 }
 
-pub(crate) fn full(path: &str) -> Result<&Path, String> {
+pub(crate) fn absolute(path: &str) -> Result<&Path, String> {
     let path = Path::new(path);
     if path.is_absolute() {
         Ok(path)
     } else {
         Err(format!("{} is not a full path", path.display()))
+    }
+}
+
+/// Why a Git function is not run in a Jujutsu repository, colocated with Git or not: its
+/// index, branches, stash and commits are Jujutsu's to change, and Git must not change
+/// them behind its back.
+pub(crate) const NOT_IN_JJ: &str = "This is a Jujutsu repository: Git's index, branches, stash and commits do not apply here, and Git is not run in it. ? in the status buffer lists what Jujutsu can do";
+
+/// The repository path of a function of Git's: a full path, in a repository that is not
+/// Jujutsu's.
+pub(crate) fn full(path: &str) -> Result<&Path, String> {
+    let path = absolute(path)?;
+    match repository::jj_root(path) {
+        Some(_) => Err(NOT_IN_JJ.to_owned()),
+        None => Ok(path),
     }
 }
 
@@ -307,7 +322,7 @@ fn git_hunks(root: &Path, path: &str, staged: bool) -> Result<Vec<Hunk>, String>
 }
 
 /// A hunk as Scheme holds it: its `@@` line, its four numbers, then its lines.
-fn hunk_row(hunk: &Hunk) -> Vec<String> {
+pub(crate) fn hunk_row(hunk: &Hunk) -> Vec<String> {
     let mut row = vec![hunk.header.clone()];
     for number in [hunk.old.0, hunk.old.1, hunk.new.0, hunk.new.1] {
         row.push(number.to_string());
@@ -371,7 +386,7 @@ fn interned(name: &str) -> &'static str {
 
 /// The lines of a hunk drawn for the status buffer: for each, its text and then its faces
 /// as `start end face` triples (bytes from the line's start) joined by spaces.
-fn hunk_draw(path: &str, lines: &[String]) -> Vec<String> {
+pub(crate) fn hunk_draw(path: &str, lines: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for (text, faces) in diff::hunk_lines(lines, grammar_of(path)) {
         out.push(text);
@@ -1203,7 +1218,7 @@ pub(crate) fn render_rows(rows: &[String]) -> Rendered {
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-root", |path: String| {
-        let found = find(full(&path)?);
+        let found = find(absolute(&path)?);
         Ok::<_, String>(found.map(|(root, kind)| vec![root, kind.to_owned()]))
     });
     // The head's row comes first: branch ("" if detached), commit, upstream ("" if

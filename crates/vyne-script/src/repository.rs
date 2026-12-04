@@ -55,6 +55,91 @@ pub(crate) fn git(directory: &Path) -> Command {
     git
 }
 
+/// Jujutsu in a repository, set to run nothing but itself. A read (`read`) is given
+/// `--ignore-working-copy`, which stops it from snapshotting the working copy and so from
+/// recording an operation, and an empty `JJ_CONFIG`, which leaves the user's own
+/// configuration out: no alias of theirs, no editor, no pager, no tool. (Checked for
+/// 0.44: aliases cannot shadow a built-in command in any case, and a repository's own
+/// configuration is kept with the user's, not in the repository.) A write keeps the
+/// user's configuration, which holds their name and email and their signing, and the
+/// editors are still turned off by command-line settings, which are the last to count.
+/// Nothing is asked, there is no pager and no colour, and it runs in the repository, as
+/// the paths it prints are from there.
+pub(crate) fn jj(root: &Path, read: bool) -> Command {
+    let mut jj = Command::new("jj");
+    jj.current_dir(root).arg("-R").arg(root);
+    jj.args(["--no-pager", "--color=never"]);
+    for setting in [
+        "ui.editor=\"false\"",
+        "ui.diff-editor=\"false\"",
+        "ui.merge-editor=\"false\"",
+        "ui.paginate=\"never\"",
+        "ui.graph.style=\"square\"",
+        "fsmonitor.backend=\"none\"",
+    ] {
+        jj.arg(format!("--config={setting}"));
+    }
+    if read {
+        jj.arg("--ignore-working-copy");
+        jj.env("JJ_CONFIG", "/dev/null");
+        // `mine()` is the changes of the user's email, which an empty configuration lacks.
+        if let Some(email) = jj_email(root) {
+            jj.arg(format!(
+                "--config=user.email=\"{}\"",
+                email.replace('\\', "\\\\").replace('"', "\\\"")
+            ));
+        }
+    }
+    jj.env("JJ_EDITOR", "false");
+    jj.env("GIT_TERMINAL_PROMPT", "0");
+    jj.env("GIT_ASKPASS", "");
+    jj.env("SSH_ASKPASS_REQUIRE", "never");
+    jj.env("GIT_ALLOW_PROTOCOL", "https:ssh:git:file");
+    jj.env_remove("SSH_ASKPASS");
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        jj.env_remove(name);
+    }
+    jj
+}
+
+/// The email Jujutsu has for the user in a repository, asked once of the user's own
+/// configuration with a command that reads no repository's changes.
+fn jj_email(root: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Option<String>>>> = LazyLock::new(Mutex::default);
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    known
+        .entry(root.to_path_buf())
+        .or_insert_with(|| {
+            let mut ask = jj(root, false);
+            ask.args(["config", "get", "user.email"]);
+            let said = run_while(ask, 4096, Duration::from_secs(5), &|| true).ok()?;
+            let said = String::from_utf8_lossy(&said).trim().to_owned();
+            (!said.is_empty()).then_some(said)
+        })
+        .clone()
+}
+
+/// What a read of Jujutsu prints, or why there is nothing: as `query` is for Git, with
+/// the end of its error output too.
+pub(crate) fn jj_query(root: &Path, arguments: &[&str]) -> Result<(Vec<u8>, String), String> {
+    let mut question = jj(root, true);
+    question.args(arguments);
+    run_full(question, LISTED, PATIENCE, &crate::tasks::wanted)
+}
+
+/// The repository root of Jujutsu that a path is in, if the repository nearest to it is
+/// one (a `.jj` directory, which a colocated repository has beside its `.git`).
+pub fn jj_root(path: &Path) -> Option<PathBuf> {
+    let root = path
+        .ancestors()
+        .find(|one| one.join(".jj").exists() || one.join(".git").exists())?;
+    root.join(".jj").exists().then(|| root.to_path_buf())
+}
+
 /// What a question prints. Nothing if Git fails, takes too long, cannot be run or
 /// prints more than `most` bytes.
 fn ask(
@@ -87,24 +172,46 @@ pub(crate) fn run(command: Command, most: usize, patience: Duration) -> Result<V
 
 /// As [`run`], ending the command as soon as its answer is no longer `wanted`.
 fn run_while(
-    mut command: Command,
+    command: Command,
     most: usize,
     patience: Duration,
     wanted: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
+    run_full(command, most, patience, wanted).map(|(said, _)| said)
+}
+
+/// As [`run_while`], with what the command printed on its error output as well (the
+/// end of it, as Jujutsu says what it will do and what it did there).
+pub(crate) fn run_full(
+    mut command: Command,
+    most: usize,
+    patience: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> Result<(Vec<u8>, String), String> {
     let said: Vec<String> = command
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
+    let who = if command.get_program() == "jj" {
+        "Jujutsu"
+    } else {
+        "Git"
+    };
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot run Git: {error}"))?;
+        .map_err(|error| format!("cannot run {who}: {error}"))?;
     let _listed = crate::monitor::list_git(child.id(), &said);
-    let output = child.stdout.take().ok_or("Git has no output")?;
-    let mut errors = child.stderr.take().ok_or("Git has no output")?;
+    let output = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{who} has no output"))?;
+    let mut errors = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("{who} has no output"))?;
     // Read as it comes, or Git would wait for room. Past the limit the pipe is
     // closed, which ends it.
     let reader = thread::spawn(move || {
@@ -118,7 +225,7 @@ fn run_while(
         let mut chunk = [0; 4096];
         while let Ok(read @ 1..) = errors.read(&mut chunk) {
             kept.extend_from_slice(&chunk[..read]);
-            let spare = kept.len().saturating_sub(chunk.len());
+            let spare = kept.len().saturating_sub(chunk.len() * 4);
             kept.drain(..spare);
         }
         String::from_utf8_lossy(&kept).into_owned()
@@ -133,7 +240,7 @@ fn run_while(
                 let _ = child.kill();
                 let _ = child.wait();
                 // Whatever it started may hold the pipes open.
-                return Err("Git took too long and was stopped".to_owned());
+                return Err(format!("{who} took too long and was stopped"));
             }
         }
         thread::sleep(pause);
@@ -143,18 +250,18 @@ fn run_while(
         .join()
         .ok()
         .flatten()
-        .ok_or("Git's output was lost")?;
+        .ok_or_else(|| format!("{who}'s output was lost"))?;
     if said.len() > most {
-        return Err("Git printed too much".to_owned());
+        return Err(format!("{who} printed too much"));
     }
+    let complaints = complaints.join().unwrap_or_default();
     if !succeeded {
-        let complaints = complaints.join().unwrap_or_default();
         let lines = complaints.lines().map(str::trim);
         let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
         let last = &lines[lines.len().saturating_sub(3)..];
-        return Err(format!("Git failed: {}", last.join(" ")));
+        return Err(format!("{who} failed: {}", last.join(" ")));
     }
-    Ok(said)
+    Ok((said, complaints))
 }
 
 /// What a question prints, without the break at its end.
@@ -170,6 +277,10 @@ fn line(directory: &Path, arguments: &[&str], wanted: &dyn Fn() -> bool) -> Opti
 pub fn read(path: &Path, wanted: &dyn Fn() -> bool) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
     let directory = path.parent()?;
     let name = path.file_name()?.to_str()?;
+    // A Jujutsu repository, colocated with Git or not, is read as one: Git is not asked.
+    if let Some(root) = jj_root(directory) {
+        return jj_read(&root, path, wanted);
+    }
     let places = [
         "rev-parse",
         "--is-inside-work-tree",
@@ -227,6 +338,107 @@ pub fn read(path: &Path, wanted: &dyn Fn() -> bool) -> Option<(GitFile, Vec<(Pat
         state,
         base,
         watched,
+    };
+    Some((file, stamps))
+}
+
+/// A path as a fileset names a file of the repository exactly (its own directory, no
+/// pattern), with the quote and backslash escaped.
+pub(crate) fn fileset(path: &str) -> String {
+    format!(
+        "root-file:\"{}\"",
+        path.replace('\\', "\\\\").replace('"', "\\\"")
+    )
+}
+
+/// Where Jujutsu keeps a repository's operations, which change at every operation: the
+/// directory of the heads. A workspace other than the first has a `.jj/repo` that is a
+/// file naming the place, from `.jj`.
+pub(crate) fn jj_operations(root: &Path) -> PathBuf {
+    let own = root.join(".jj/repo");
+    if own.is_dir() {
+        return own.join("op_heads/heads");
+    }
+    let said = std::fs::read_to_string(&own).unwrap_or_default();
+    root.join(".jj").join(said.trim()).join("op_heads/heads")
+}
+
+/// What Jujutsu says of a file, as `read` says it for Git: the file as the working-copy
+/// change's parent has it is what changes are counted from, and it is read without
+/// snapshotting, so that looking at a file records nothing. A file made since the last
+/// snapshot is untracked until a snapshot takes it in.
+fn jj_read(
+    root: &Path,
+    path: &Path,
+    wanted: &dyn Fn() -> bool,
+) -> Option<(GitFile, Vec<(PathBuf, Stamp)>)> {
+    let name = path.strip_prefix(root).ok()?.to_str()?;
+    let ask = |arguments: &[&str], most: usize| {
+        if !wanted() {
+            return None;
+        }
+        let mut question = jj(root, true);
+        question.args(arguments);
+        run_full(question, most, PATIENCE, wanted)
+            .ok()
+            .map(|(said, _)| said)
+    };
+    let said = ask(
+        &[
+            "log",
+            "--no-graph",
+            "--revisions=@",
+            "--template=change_id.short(8) ++ \"\\x1f\" ++ if(parents.len() > 0, parents.first().commit_id(), \"\")",
+        ],
+        LISTED,
+    )?;
+    let said = String::from_utf8_lossy(&said).into_owned();
+    let (change, parent) = said.trim().split_once('\x1f')?;
+    // The nearest bookmark, or if there is none the change's own name.
+    let near = ask(
+        &[
+            "log",
+            "--no-graph",
+            "--limit=1",
+            "--revisions=latest(::@ & bookmarks(), 1)",
+            "--template=local_bookmarks.map(|b| b.name()).join(\" \")",
+        ],
+        LISTED,
+    )
+    .map(|said| String::from_utf8_lossy(&said).trim().to_owned())
+    .unwrap_or_default();
+    let branch = near
+        .split(' ')
+        .next()
+        .filter(|near| !near.is_empty())
+        .unwrap_or(change);
+    let stamps = [jj_operations(root)];
+    let stamps: Vec<(PathBuf, Stamp)> = stamps
+        .iter()
+        .map(|path| (path.clone(), stamp(path)))
+        .collect();
+    let set = fileset(name);
+    let listed = |revision: &str| {
+        let revision = format!("--revision={revision}");
+        ask(&["file", "list", &revision, &set], 16 * 1024).is_some_and(|said| !said.is_empty())
+    };
+    let (state, base) = if !parent.is_empty() && listed(parent) {
+        let revision = format!("--revision={parent}");
+        let bytes = ask(&["file", "show", &revision, &set], COMPARED_BYTES);
+        let text = bytes
+            .filter(|bytes| !bytes.starts_with(LARGE) && !bytes.contains(&0))
+            .and_then(|bytes| decode(&bytes).ok());
+        (GitState::Committed, text.map(|(text, _)| text))
+    } else if listed("@") {
+        (GitState::Added, Some(Default::default()))
+    } else {
+        (GitState::Untracked, None)
+    };
+    let file = GitFile {
+        branch: branch.to_owned(),
+        state,
+        base,
+        watched: stamps.iter().map(|(path, _)| path.clone()).collect(),
     };
     Some((file, stamps))
 }

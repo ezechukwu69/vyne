@@ -743,6 +743,7 @@ fn engine(
     tasks::register(&mut engine, tasks);
     crate::directories::register(&mut engine);
     crate::vcs::register(&mut engine);
+    crate::vcjj::register(&mut engine);
     crate::vclog::register(&mut engine);
     crate::vcbranch::register(&mut engine);
     crate::vcremote::register(&mut engine);

@@ -3366,8 +3366,27 @@ wanted before G4). A bundled package, `vc`; one commit each:
       left, about S steps`; `x` asks (yes first) when reset moves HEAD. Decisions: the header says which
       commits it runs between, not a description, as Git keeps none; marks in the buffer are of the commit
       checked out, in the log of the one at point.
-- [ ] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
-- [ ] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
+- [x] J1 JJ status and log through the shared interface, and M27's marks in JJ repositories
+      J1 done 2026-12-04: a repository with a `.jj` opens `*vc: <repo>*` in the mode "Jujutsu status" (`C-x g`):
+      `Working:` and `Parent:` with the unique id prefix set apart, `Changes in @` (files fold to hunks as Git's
+      do), `Conflicts` (RET opens the file as it is; the merge editor is J3) and `Log mine() | trunk()` with the
+      graph, read a page at a time as you scroll; RET shows a change; the mode line says `xk @ on <bookmark>` and
+      the number of conflicts. Rust (`vcjj.rs`, `repository::jj`) runs jj hardened (no pager, colour, editor or
+      prompt; reads use `--ignore-working-copy` with an empty config but the user's `user.email`; `g` is the one
+      snapshot) and parses jj's templates. Git helpers are refused in a Jujutsu repository (`vcs::full`), and the
+      Git-only keys say so. M27's marks come from `@` against its parent. Decisions: a merge change is shown
+      against the automatic merge, a renamed file as a new one, a file made since the last snapshot is untracked
+      until `g`; CI has no jj, so the tests (`tests/vc_jj.rs`) do nothing there.
+- [x] J2 JJ describe, new, squash, split by files, bookmarks, workspaces, fetch, push, undo
+      J2 done 2026-12-04: d describe (the G4 message buffer, `C-c C-c` runs `jj describe --message`), n new, s and
+      t squash into the parent or a chosen change, m and S split the marked files, e edit, a abandon (asks), b
+      bookmarks (create, move, delete asking, follow, stop following), f fetch, P push (the question lists each
+      bookmark that moves and how, and asks again if it replaces commits on the remote; the repository's own
+      settings naming a program to reach a remote refuse it, as for Git), u undo and o the operation log (`u`
+      undoes the last, `r` restores one, each after a question), w workspaces (list, add, forget asking), `?` a
+      menu of all. Each is a run in `*vc-process*`, with a message passed as one argument and never through a
+      shell. Writes use the user's own jj configuration (name, email, signing) with the editors, pager and
+      colour turned off on the command line.
 - [ ] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
       hunks, files or Tree-sitter syntax items
 - [ ] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,

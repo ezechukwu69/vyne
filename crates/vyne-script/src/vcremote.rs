@@ -46,7 +46,11 @@ pub(crate) fn strip_userinfo(text: &str) -> String {
             .find(|c: char| c == '/' || c.is_whitespace() || matches!(c, '"' | '\'' | '>' | ')'))
             .unwrap_or(tail.len());
         let authority = &tail[..end];
-        out.push_str(authority.rsplit_once('@').map_or(authority, |(_, host)| host));
+        out.push_str(
+            authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host),
+        );
         rest = &tail[end..];
     }
     out.push_str(rest);
@@ -56,7 +60,10 @@ pub(crate) fn strip_userinfo(text: &str) -> String {
 /// The remotes of the repository, by name.
 fn remotes(root: &Path) -> Result<Vec<String>, String> {
     let said = repository::query(root, &["remote"])?;
-    Ok(String::from_utf8_lossy(&said).lines().map(str::to_owned).collect())
+    Ok(String::from_utf8_lossy(&said)
+        .lines()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// A remote's name, which `git remote` lists: nothing the user typed that Git would take
@@ -66,7 +73,11 @@ fn remote_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, String> {
     if name.is_empty() || name.starts_with('-') || name.contains(['\0', '\n']) {
         return Err(bad());
     }
-    if remotes(root)?.iter().any(|one| one == name) { Ok(name) } else { Err(bad()) }
+    if remotes(root)?.iter().any(|one| one == name) {
+        Ok(name)
+    } else {
+        Err(bad())
+    }
 }
 
 /// A branch of a remote, or of this repository, as it is to be named to Git.
@@ -86,8 +97,17 @@ pub(crate) fn commit_name<'a>(root: &Path, name: &'a str) -> Result<&'a str, Str
         return Err(format!("{name:?} is not a commit"));
     }
     let named = format!("{name}^{{commit}}");
-    repository::query(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &named])
-        .map_err(|_| format!("{name} is not a commit"))?;
+    repository::query(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &named,
+        ],
+    )
+    .map_err(|_| format!("{name} is not a commit"))?;
     Ok(name)
 }
 
@@ -114,7 +134,7 @@ fn refused_for_remote(root: &Path) -> Result<(), String> {
 
 /// A setting name (`section.subsection.key`, the section and key in lower case) that
 /// gives Git a program to run for a remote, or a URL that `ext::` is: what it is.
-fn names_remote_program(name: &str) -> Option<String> {
+pub(crate) fn names_remote_program(name: &str) -> Option<String> {
     let lower = name.to_lowercase();
     let (section, rest) = lower.split_once('.')?;
     let (middle, key) = match rest.rsplit_once('.') {
@@ -126,7 +146,9 @@ fn names_remote_program(name: &str) -> Option<String> {
         ("core", None, "sshcommand" | "gitproxy") => Some(shown()),
         ("credential", _, "helper") => Some(shown()),
         ("remote", Some(_), "uploadpack" | "receivepack" | "vcs") => Some(shown()),
-        ("url", Some(base), "insteadof" | "pushinsteadof") if base.starts_with("ext::") => Some(shown()),
+        ("url", Some(base), "insteadof" | "pushinsteadof") if base.starts_with("ext::") => {
+            Some(shown())
+        }
         _ => None,
     }
 }
@@ -177,10 +199,16 @@ pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
         return Err("Git did not say where its state is".to_owned());
     }
     let read = |dir: &Path, file: &str| {
-        std::fs::read_to_string(dir.join(file)).map(|text| text.trim().to_owned()).unwrap_or_default()
+        std::fs::read_to_string(dir.join(file))
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_default()
     };
     let short = |hash: String| hash.chars().take(7).collect::<String>();
-    let branch_of = |head: String| head.strip_prefix("refs/heads/").map(str::to_owned).unwrap_or_default();
+    let branch_of = |head: String| {
+        head.strip_prefix("refs/heads/")
+            .map(str::to_owned)
+            .unwrap_or_default()
+    };
     if paths[0].is_dir() {
         return Ok(vec![
             "rebase".to_owned(),
@@ -188,7 +216,12 @@ pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
             read(paths[0], "end"),
             branch_of(read(paths[0], "head-name")),
             short(read(paths[0], "onto")),
-            if paths[0].join("interactive").exists() { "1" } else { "" }.to_owned(),
+            if paths[0].join("interactive").exists() {
+                "1"
+            } else {
+                ""
+            }
+            .to_owned(),
         ]);
     }
     if paths[1].is_dir() && !paths[1].join("applying").exists() {
@@ -204,29 +237,66 @@ pub(crate) fn operation(root: &Path) -> Result<Vec<String>, String> {
     if paths[2].exists() {
         let message = std::fs::read_to_string(paths[3]).unwrap_or_default();
         let first = message.lines().next().unwrap_or("").to_owned();
-        let head = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map(text_of).unwrap_or_default();
-        return Ok(vec!["merge".to_owned(), String::new(), String::new(), head, first, String::new()]);
+        let head = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .map(text_of)
+            .unwrap_or_default();
+        return Ok(vec![
+            "merge".to_owned(),
+            String::new(),
+            String::new(),
+            head,
+            first,
+            String::new(),
+        ]);
     }
     for (kind, at) in [("cherry-pick", 4), ("revert", 5)] {
         if paths[at].exists() {
             let hash = std::fs::read_to_string(paths[at]).unwrap_or_default();
-            return Ok(vec![kind.to_owned(), String::new(), String::new(), String::new(), short(hash.trim().to_owned()), String::new()]);
+            return Ok(vec![
+                kind.to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+                short(hash.trim().to_owned()),
+                String::new(),
+            ]);
         }
     }
     if paths[6].exists() {
         // How many commits are left, about how many steps, the branch it was started on and,
         // when it is found, the first bad commit.
-        let [left, steps, start, found] = <[String; 4]>::try_from(crate::vcbisect::summary(root).unwrap_or_default())
-            .unwrap_or_else(|_| [String::new(), String::new(), String::new(), String::new()]);
-        return Ok(vec!["bisect".to_owned(), left, steps, start, found, String::new()]);
+        let [left, steps, start, found] =
+            <[String; 4]>::try_from(crate::vcbisect::summary(root).unwrap_or_default())
+                .unwrap_or_else(|_| [String::new(), String::new(), String::new(), String::new()]);
+        return Ok(vec![
+            "bisect".to_owned(),
+            left,
+            steps,
+            start,
+            found,
+            String::new(),
+        ]);
     }
     Ok(vec![String::new(); 6])
 }
 
 /// The files that have a conflict, by path.
 fn conflicts(root: &Path) -> Result<Vec<String>, String> {
-    let said = repository::query(root, &["diff", "--name-only", "--diff-filter=U", "-z", "--no-renames"])?;
-    Ok(String::from_utf8_lossy(&said).split('\0').filter(|path| !path.is_empty()).map(str::to_owned).collect())
+    let said = repository::query(
+        root,
+        &[
+            "diff",
+            "--name-only",
+            "--diff-filter=U",
+            "-z",
+            "--no-renames",
+        ],
+    )?;
+    Ok(String::from_utf8_lossy(&said)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 /// How many commits `remote/branch` has that HEAD has not: those a push would be
@@ -244,7 +314,16 @@ fn behind(root: &Path, remote: &str, branch: &str) -> Result<String, String> {
 
 /// Whether the branch checked out follows another.
 fn has_upstream(root: &Path) -> bool {
-    repository::query(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).is_ok()
+    repository::query(
+        root,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    )
+    .is_ok()
 }
 
 /// The command to run for `verb`, as the program and its arguments in the form that
@@ -254,11 +333,27 @@ fn has_upstream(root: &Path) -> bool {
 /// the branch's upstream); for merge and rebase, `branch` is what to merge or rebase
 /// onto. Names are checked here and the repository's own settings: see
 /// `refused_for_remote` and `names_programs`.
-fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &str) -> Result<Vec<String>, String> {
+fn command(
+    root: &Path,
+    verb: &str,
+    options: &[String],
+    remote: &str,
+    branch: &str,
+) -> Result<Vec<String>, String> {
     let reaches = matches!(verb, "fetch" | "pull" | "push");
     if matches!(
         verb,
-        "fetch" | "pull" | "push" | "merge" | "rebase" | "rebase-i" | "stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch"
+        "fetch"
+            | "pull"
+            | "push"
+            | "merge"
+            | "rebase"
+            | "rebase-i"
+            | "stash-push"
+            | "stash-apply"
+            | "stash-pop"
+            | "stash-drop"
+            | "stash-branch"
     ) {
         for option in options {
             if !allowed(verb).contains(&option.as_str()) {
@@ -273,7 +368,17 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     }
     let filtered = matches!(
         verb,
-        "pull" | "merge" | "rebase" | "rebase-i" | "continue" | "skip" | "abort" | "stash-push" | "stash-apply" | "stash-pop" | "stash-branch"
+        "pull"
+            | "merge"
+            | "rebase"
+            | "rebase-i"
+            | "continue"
+            | "skip"
+            | "abort"
+            | "stash-push"
+            | "stash-apply"
+            | "stash-pop"
+            | "stash-branch"
     ) || verb.starts_with("bisect-");
     if filtered && names_programs(root)? {
         return Err(
@@ -318,10 +423,14 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             shown.extend(options.iter().cloned());
             if remote.is_empty() {
                 if !branch.is_empty() || options.iter().any(|o| o == "--set-upstream") {
-                    return Err("A remote is needed to name a branch or to set an upstream".to_owned());
+                    return Err(
+                        "A remote is needed to name a branch or to set an upstream".to_owned()
+                    );
                 }
                 if !has_upstream(root) {
-                    return Err("This branch has no upstream: choose a remote and a branch".to_owned());
+                    return Err(
+                        "This branch has no upstream: choose a remote and a branch".to_owned()
+                    );
                 }
             } else {
                 let remote = remote_name(root, remote)?;
@@ -332,7 +441,11 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
                     let branch = ref_name(root, branch)?;
                     // The branch checked out goes to the branch named, whatever that is
                     // called here.
-                    rest.push(if verb == "push" { format!("HEAD:refs/heads/{branch}") } else { branch.to_owned() });
+                    rest.push(if verb == "push" {
+                        format!("HEAD:refs/heads/{branch}")
+                    } else {
+                        branch.to_owned()
+                    });
                     shown.push(branch.to_owned());
                 } else if verb == "push" {
                     return Err("A branch is needed to push to a remote".to_owned());
@@ -364,7 +477,10 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             // by a copy of that file, by a fixed program with the file as its argument.
             let now = operation(root)?;
             if !now[0].is_empty() {
-                return Err(format!("A {} is going on: go on with it or abort it first", now[0]));
+                return Err(format!(
+                    "A {} is going on: go on with it or abort it first",
+                    now[0]
+                ));
             }
             let target = commit_name(root, branch)?;
             kept(root, target)?;
@@ -405,14 +521,18 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
             rest.push(stash.clone());
             shown.push(stash);
         }
-        "bisect-start" | "bisect-good" | "bisect-bad" | "bisect-skip" | "bisect-reset" | "bisect-run" => {
+        "bisect-start" | "bisect-good" | "bisect-bad" | "bisect-skip" | "bisect-reset"
+        | "bisect-run" => {
             bisect_line(root, verb, options, branch, &mut rest, &mut shown)?;
         }
         _ => {
             let now = operation(root)?;
             let kind = now[0].as_str();
             if kind == "bisect" {
-                return Err("A bisect is going on: reset it (x in its buffer), or go on with it there".to_owned());
+                return Err(
+                    "A bisect is going on: reset it (x in its buffer), or go on with it there"
+                        .to_owned(),
+                );
             }
             if kind.is_empty() {
                 return Err("Nothing is going on to continue, skip or abort".to_owned());
@@ -429,15 +549,28 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     if reaches {
         git.args(limits());
     } else {
-        git.args(["-c", "submodule.recurse=false", "-c", "sequence.editor=true"]);
+        git.args([
+            "-c",
+            "submodule.recurse=false",
+            "-c",
+            "sequence.editor=true",
+        ]);
         if verb == "rebase-i" {
             // Lines missing from the todo are dropped, and nothing else is added to it.
-            git.args(["-c", "rebase.missingCommitsCheck=ignore", "-c", "rebase.updateRefs=false"]);
+            git.args([
+                "-c",
+                "rebase.missingCommitsCheck=ignore",
+                "-c",
+                "rebase.updateRefs=false",
+            ]);
         }
     }
     git.args(&rest);
     git.env("GIT_EDITOR", "true");
-    git.env("GIT_SEQUENCE_EDITOR", sequence_editor.as_deref().unwrap_or("true"));
+    git.env(
+        "GIT_SEQUENCE_EDITOR",
+        sequence_editor.as_deref().unwrap_or("true"),
+    );
     if reaches {
         // The environment's list is the one that holds over the repository's own.
         git.env("GIT_ALLOW_PROTOCOL", PROTOCOLS.join(":"));
@@ -452,7 +585,11 @@ fn command(root: &Path, verb: &str, options: &[String], remote: &str, branch: &s
     let mut sets = Vec::new();
     for (name, value) in git.get_envs() {
         match value {
-            Some(value) => sets.push(format!("{}={}", name.to_string_lossy(), value.to_string_lossy())),
+            Some(value) => sets.push(format!(
+                "{}={}",
+                name.to_string_lossy(),
+                value.to_string_lossy()
+            )),
             None => line.extend(["-u".to_owned(), name.to_string_lossy().into_owned()]),
         }
     }
@@ -486,7 +623,10 @@ fn bisect_line(
     }
     let other = operation(root)?;
     if !matches!(other[0].as_str(), "" | "bisect") {
-        return Err(format!("A {} is going on: go on with it or abort it first", other[0]));
+        return Err(format!(
+            "A {} is going on: go on with it or abort it first",
+            other[0]
+        ));
     }
     let now = crate::vcbisect::refs(root)?;
     let word = verb.trim_start_matches("bisect-");
@@ -521,10 +661,17 @@ fn bisect_line(
                 return Err("A command to run is needed".to_owned());
             }
             if now.bad.is_none() || now.good.is_empty() {
-                return Err("Mark a bad and a good commit before running a command at each step".to_owned());
+                return Err(
+                    "Mark a bad and a good commit before running a command at each step".to_owned(),
+                );
             }
             // The command is the user's own, and the shell reads it from one argument.
-            rest.extend(["run".to_owned(), "sh".to_owned(), "-c".to_owned(), target.to_owned()]);
+            rest.extend([
+                "run".to_owned(),
+                "sh".to_owned(),
+                "-c".to_owned(),
+                target.to_owned(),
+            ]);
             shown.extend(["run".to_owned(), target.to_owned()]);
         }
     }
@@ -538,24 +685,36 @@ fn ref_changes(root: &Path, output: &str) -> (u64, Vec<String>, usize) {
     let mut names: Vec<String> = Vec::new();
     let mut fresh = 0;
     for line in output.lines() {
-        let Some((from, to)) = line.split_once("->") else { continue };
+        let Some((from, to)) = line.split_once("->") else {
+            continue;
+        };
         if line.contains("[new branch]") || line.contains("[new tag]") {
             fresh += usize::from(line.contains("[new branch]"));
             continue;
         }
         let range = from.split_whitespace().find(|part| part.contains(".."));
         let Some(range) = range else { continue };
-        let (a, b) = range.split_once("...").or_else(|| range.split_once("..")).unwrap_or(("", ""));
+        let (a, b) = range
+            .split_once("...")
+            .or_else(|| range.split_once(".."))
+            .unwrap_or(("", ""));
         let hex = |s: &str| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit());
         if !hex(a) || !hex(b) {
             continue;
         }
         let span = format!("{a}..{b}");
         let counted = repository::query(root, &["rev-list", "--count", &span, "--"]).map(text_of);
-        commits += counted.ok().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        commits += counted
+            .ok()
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0);
         let to = to.trim();
         let name = from.split_whitespace().last().unwrap_or("");
-        let shown = if line.starts_with(' ') && to.contains('/') && !name.is_empty() && !line.contains("To ") {
+        let shown = if line.starts_with(' ')
+            && to.contains('/')
+            && !name.is_empty()
+            && !line.contains("To ")
+        {
             to.split_once('/').map_or(to, |(_, branch)| branch)
         } else {
             to
@@ -566,7 +725,11 @@ fn ref_changes(root: &Path, output: &str) -> (u64, Vec<String>, usize) {
 }
 
 fn plural(n: u64, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 /// What a run came to, from what it printed and how it exited (`code` is -1 if it was
@@ -578,7 +741,9 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
     let text = strip_userinfo(output);
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
-    let done = |state: &str, summary: String, hint: &str| vec![state.to_owned(), summary, hint.to_owned(), text.clone()];
+    let done = |state: &str, summary: String, hint: &str| {
+        vec![state.to_owned(), summary, hint.to_owned(), text.clone()]
+    };
     if code < 0 {
         return done("failed", "stopped before it ended".to_owned(), "");
     }
@@ -594,21 +759,50 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
                 "rejected: the remote has commits you do not have".to_owned()
             } else if find("stale info") {
                 "rejected: the remote branch moved since you fetched".to_owned()
-            } else if let Some(line) = lines.iter().find(|line| line.contains("[remote rejected]")) {
-                let reason = line.rsplit_once('(').map_or("", |(_, r)| r.trim_end_matches(')'));
+            } else if let Some(line) = lines.iter().find(|line| line.contains("[remote rejected]"))
+            {
+                let reason = line
+                    .rsplit_once('(')
+                    .map_or("", |(_, r)| r.trim_end_matches(')'));
                 format!("the remote refused it ({reason})")
             } else {
                 "rejected".to_owned()
             };
-            let hint = if find("[remote rejected]") && !find("(fetch first)") && !find("non-fast-forward") { "" } else { "rejected" };
+            let hint =
+                if find("[remote rejected]") && !find("(fetch first)") && !find("non-fast-forward")
+                {
+                    ""
+                } else {
+                    "rejected"
+                };
             return done("failed", why, hint);
         }
-        let conflicted = find("CONFLICT") || find("Automatic merge failed") || find("could not apply");
-        if conflicted && let Ok(now) = operation(root) && !matches!(now[0].as_str(), "" | "bisect") {
-            let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
-            return done("stopped", format!("stopped{step} on a conflict"), "conflict");
+        let conflicted =
+            find("CONFLICT") || find("Automatic merge failed") || find("could not apply");
+        if conflicted
+            && let Ok(now) = operation(root)
+            && !matches!(now[0].as_str(), "" | "bisect")
+        {
+            let step = if now[1].is_empty() {
+                String::new()
+            } else {
+                format!(" at {}/{}", now[1], now[2])
+            };
+            return done(
+                "stopped",
+                format!("stopped{step} on a conflict"),
+                "conflict",
+            );
         }
-        let needs = ["terminal prompts disabled", "could not read Username", "could not read Password", "Authentication failed", "Permission denied (publickey", "Host key verification failed", "passphrase"];
+        let needs = [
+            "terminal prompts disabled",
+            "could not read Username",
+            "could not read Password",
+            "Authentication failed",
+            "Permission denied (publickey",
+            "Host key verification failed",
+            "passphrase",
+        ];
         if needs.iter().any(|needle| find(needle)) {
             return done(
                 "failed",
@@ -616,10 +810,16 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
                 "credentials",
             );
         }
-        let last = lines.iter().rev().find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
+        let last = lines
+            .iter()
+            .rev()
+            .find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
         let last = last.or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()));
         let said = last.map_or(format!("exit code {code}"), |line| {
-            line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned()
+            line.trim_start_matches("fatal:")
+                .trim_start_matches("error:")
+                .trim()
+                .to_owned()
         });
         return done("failed", said, "");
     }
@@ -630,11 +830,25 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
         && let Ok(now) = operation(root)
         && now[0] == "rebase"
     {
-        let step = if now[1].is_empty() { String::new() } else { format!(" at {}/{}", now[1], now[2]) };
+        let step = if now[1].is_empty() {
+            String::new()
+        } else {
+            format!(" at {}/{}", now[1], now[2])
+        };
         if stopped_at_reword(root) {
-            return done("stopped", format!("stopped{step}, to reword the commit: C-c C-c in its message amends it and goes on"), "reword");
+            return done(
+                "stopped",
+                format!(
+                    "stopped{step}, to reword the commit: C-c C-c in its message amends it and goes on"
+                ),
+                "reword",
+            );
         }
-        return done("stopped", format!("stopped{step}, to change the commit: c w rewords it, then r c goes on"), "edit");
+        return done(
+            "stopped",
+            format!("stopped{step}, to change the commit: c w rewords it, then r c goes on"),
+            "edit",
+        );
     }
     let (commits, names, fresh) = ref_changes(root, &text);
     let mut bits: Vec<String> = Vec::new();
@@ -644,9 +858,17 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
             on.push(format!("{} more", names.len() - 2));
         }
         bits.push(if verb == "push" {
-            format!("pushed {} to {}", plural(commits, "commit", "commits"), on.join(", "))
+            format!(
+                "pushed {} to {}",
+                plural(commits, "commit", "commits"),
+                on.join(", ")
+            )
         } else {
-            format!("{} on {}", plural(commits, "new commit", "new commits"), on.join(", "))
+            format!(
+                "{} on {}",
+                plural(commits, "new commit", "new commits"),
+                on.join(", ")
+            )
         });
     }
     if fresh > 0 {
@@ -677,25 +899,55 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
 }
 
 /// What a bisect command came to: Git's own words for where it is, or why it did not go on.
-fn summarize_bisect(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, String, &str) -> Vec<String>) -> Vec<String> {
+fn summarize_bisect(
+    verb: &str,
+    lines: &[&str],
+    code: i64,
+    done: impl Fn(&str, String, &str) -> Vec<String>,
+) -> Vec<String> {
     let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
-    let last = |predicate: &dyn Fn(&str) -> bool| lines.iter().rev().find(|line| predicate(line)).map(|line| line.trim().to_owned());
-    if let Some(line) = lines.iter().find(|line| line.trim_end().ends_with("is the first bad commit")) {
+    let last = |predicate: &dyn Fn(&str) -> bool| {
+        lines
+            .iter()
+            .rev()
+            .find(|line| predicate(line))
+            .map(|line| line.trim().to_owned())
+    };
+    if let Some(line) = lines
+        .iter()
+        .find(|line| line.trim_end().ends_with("is the first bad commit"))
+    {
         let hash: String = line.trim().chars().take(7).collect();
         return done("ok", format!("found: {hash} is the first bad commit"), "");
     }
     if code != 0 {
-        let said = last(&|line| line.starts_with("fatal:") || line.starts_with("error:") || line.contains("bisect run"))
-            .or_else(|| last(&|line| !line.trim().is_empty()))
-            .map_or(format!("exit code {code}"), |line| line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned());
+        let said = last(&|line| {
+            line.starts_with("fatal:") || line.starts_with("error:") || line.contains("bisect run")
+        })
+        .or_else(|| last(&|line| !line.trim().is_empty()))
+        .map_or(format!("exit code {code}"), |line| {
+            line.trim_start_matches("fatal:")
+                .trim_start_matches("error:")
+                .trim()
+                .to_owned()
+        });
         return done("failed", said, "");
     }
     if let Some(line) = lines.iter().find(|line| line.starts_with("Bisecting:")) {
-        let left = line.trim_start_matches("Bisecting:").split('[').next().unwrap_or("").trim();
+        let left = line
+            .trim_start_matches("Bisecting:")
+            .split('[')
+            .next()
+            .unwrap_or("")
+            .trim();
         return done("ok", left.to_owned(), "");
     }
     if find("only 'skip'ped commits left") {
-        return done("ok", "only skipped commits are left: the first bad one is among them".to_owned(), "");
+        return done(
+            "ok",
+            "only skipped commits are left: the first bad one is among them".to_owned(),
+            "",
+        );
     }
     let said = match verb {
         "bisect-start" => "started: mark a bad commit and a good one",
@@ -709,21 +961,43 @@ fn summarize_bisect(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, S
 
 /// What a stash command came to: "ok" with a line, or "failed" and, if apply, pop or
 /// branch stopped on a conflict, the hint "stash-conflict".
-fn summarize_stash(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, String, &str) -> Vec<String>) -> Vec<String> {
+fn summarize_stash(
+    verb: &str,
+    lines: &[&str],
+    code: i64,
+    done: impl Fn(&str, String, &str) -> Vec<String>,
+) -> Vec<String> {
     let find = |needle: &str| lines.iter().any(|line| line.contains(needle));
     if code != 0 {
         if find("CONFLICT") || find("conflict") {
-            let kept = if verb == "stash-apply" { "" } else { ": the stash is kept" };
-            return done("failed", format!("it conflicts with what is here{kept}"), "stash-conflict");
+            let kept = if verb == "stash-apply" {
+                ""
+            } else {
+                ": the stash is kept"
+            };
+            return done(
+                "failed",
+                format!("it conflicts with what is here{kept}"),
+                "stash-conflict",
+            );
         }
-        let last = lines.iter().rev().find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
+        let last = lines
+            .iter()
+            .rev()
+            .find(|line| line.starts_with("fatal:") || line.starts_with("error:"));
         let last = last.or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()));
         let said = last.map_or(format!("exit code {code}"), |line| {
-            line.trim_start_matches("fatal:").trim_start_matches("error:").trim().to_owned()
+            line.trim_start_matches("fatal:")
+                .trim_start_matches("error:")
+                .trim()
+                .to_owned()
         });
         return done("failed", said, "");
     }
-    let dropped = lines.iter().find(|line| line.starts_with("Dropped ")).map(|line| line.trim().to_owned());
+    let dropped = lines
+        .iter()
+        .find(|line| line.starts_with("Dropped "))
+        .map(|line| line.trim().to_owned());
     let said = match verb {
         "stash-push" if find("No local changes") => "nothing to stash: no changes".to_owned(),
         "stash-push" => "stashed".to_owned(),
@@ -736,16 +1010,19 @@ fn summarize_stash(verb: &str, lines: &[&str], code: i64, done: impl Fn(&str, St
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64)
 }
 
 pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-git-remotes", |root: String| remotes(full(&root)?));
     engine.register_fn("vc-git-operation", |root: String| operation(full(&root)?));
     engine.register_fn("vc-git-conflicts", |root: String| conflicts(full(&root)?));
-    engine.register_fn("vc-git-behind", |root: String, remote: String, branch: String| {
-        behind(full(&root)?, &remote, &branch)
-    });
+    engine.register_fn(
+        "vc-git-behind",
+        |root: String, remote: String, branch: String| behind(full(&root)?, &remote, &branch),
+    );
     engine.register_fn(
         "vc-git-command",
         |root: String, verb: String, options: Vec<String>, remote: String, branch: String| {
@@ -768,8 +1045,14 @@ mod tests {
 
     #[test]
     fn a_url_loses_its_user_and_password() {
-        assert_eq!(strip_userinfo("From https://me:tok@host.org/a/b.git"), "From https://host.org/a/b.git");
-        assert_eq!(strip_userinfo("To ssh://git@host/x and https://u:p@h/y"), "To ssh://host/x and https://h/y");
+        assert_eq!(
+            strip_userinfo("From https://me:tok@host.org/a/b.git"),
+            "From https://host.org/a/b.git"
+        );
+        assert_eq!(
+            strip_userinfo("To ssh://git@host/x and https://u:p@h/y"),
+            "To ssh://host/x and https://h/y"
+        );
         assert_eq!(strip_userinfo("no url, a@b"), "no url, a@b");
         assert_eq!(strip_userinfo("https://host/p@th"), "https://host/p@th");
     }
@@ -788,7 +1071,13 @@ mod tests {
         ] {
             assert!(names_remote_program(name).is_some(), "{name}");
         }
-        for name in ["core.editor", "remote.origin.url", "url.https://x/.insteadOf", "user.name", "credential.username"] {
+        for name in [
+            "core.editor",
+            "remote.origin.url",
+            "url.https://x/.insteadOf",
+            "user.name",
+            "credential.username",
+        ] {
             assert!(names_remote_program(name).is_none(), "{name}");
         }
     }

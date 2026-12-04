@@ -384,6 +384,49 @@ at each step, and the range, newest first, with each commit tagged `bad`, `skip`
 | `G`, `q` | Read it again, leave |
 | `?` | The bisect menu |
 
+## Jujutsu
+
+A repository with a `.jj` (colocated with Git or not) is read and changed with Jujutsu, and Git is never run in
+it: `C-x g` opens `*vc: <repository>*` in the mode "Jujutsu status". The stage, discard, commit, branch, stash,
+worktree, merge, rebase and bisect keys are Git's, and say so plainly (`That is a Git action and this is a Jujutsu
+repository...`) instead of running anything. Reading never takes a snapshot of the working copy (`jj
+--ignore-working-copy`, with no configuration of its own but your `user.email`, so that `mine()` works), so the status
+is the working copy as it was last snapshotted; `g` takes a snapshot and reads again, and is the only read that does.
+`G` reads again without one.
+
+It begins with `Working:` (the change id with its shortest prefix set apart, the commit id, any bookmarks, and
+`(no description set)` when there is none), `Parent:`, and a note that says it is colocated and not snapshotted. Then
+come `▾ Changes in @ (N)`, whose files fold as Git's do (TAB, with the hunks drawn the same way; a merge change is shown
+against the automatic merge of its parents and a renamed file as a new one), `▾ Conflicts (N)` (`2-sided c.txt`; `RET`
+opens the file as it is, and the merge editor for Jujutsu is J3), and `▾ Log mine() | trunk()` with the graph drawn as
+`jj log` draws it: `@` the working copy, `○` a change, `×` a conflict, `◆` an immutable one. The log is read a page at a
+time: `~ (older changes are read as you scroll)` ends it, and going down with `C-n` or the arrow, or `M-n`, reads the
+next page. `RET` on a change shows it (its author, description and diff) in a buffer of its own. The mode line says
+`xk @ on m9-git-jj` (the working change's prefix and the bookmark it, or its parent, has) and `1 conflict`.
+The change marks of a file (M27) are read, in a repository of Jujutsu, from the difference between `@` and its parent; a
+file made since the last snapshot is untracked until a snapshot (`g`) takes it in.
+
+| Key | Does |
+|---|---|
+| `d` | Describe the change at point (the working copy if the cursor is on a file): opens the message buffer, and `C-c C-c` runs `jj describe --message`; lines that start with `#` are left out, `C-c C-k` leaves it |
+| `n` | New change on the change at point, or on the working copy |
+| `s`, `t` | Squash the change at point into its parent; into a change chosen from the log |
+| `m`, `S` | Mark the file at point for a split; split the marked files (or the file at point) off the working copy into a change of their own, with a message written as for `d` |
+| `e` | Edit the change at point: it becomes the working copy |
+| `a` | Abandon the change at point, after asking |
+| `b` | Bookmarks: `c` create at the change at point, `m` move one to it (backwards too: `u` undoes), `d` delete (asks), `t` follow a remote one, `u` stop following |
+| `f` | `jj git fetch`: the one remote, or the one chosen, or all |
+| `P` | `jj git push`: choose the remote and the bookmarks (what jj pushes by itself, all, or one); the question lists every bookmark that moves and how (add, forward, backward, sideways, delete) and a push that replaces commits on the remote is asked about again. A repository whose own settings name a program to reach a remote is refused, as for Git |
+| `u`, `o` | Undo the last operation, after asking what it was; show the operation log: there `u` undoes the last and `r` restores the repository to the state after the operation at point, each after a question, and `g`, `n`, `p`, `s` and `q` read again, move, go to the status and leave |
+| `w` | The workspaces: `a` adds one in a folder, `k` forgets the one at point (asks); the folder is left as it is |
+| `?` | A menu of all of these |
+| `$` | The runs of Jujutsu, as for Git |
+
+Each of these is a run you can read in `*vc-process: <repository>*` (`Jujutsu in ...`), with the command and the output it
+printed, and a message goes to jj as one argument, never through a shell. Writes use your own jj configuration, so your
+name, email and signing are used; they are run with no pager, colour, editor or prompt, and `jj git` commands that reach a
+remote have no password asked for: ssh-agent and a credential helper are used, as for Git.
+
 ## Committing
 
 `c` opens the Commit menu. Its switches are `- a` (stage all modified files), `- s` (add

@@ -259,6 +259,15 @@ fn run_example(command: &Command) {
             "The kill ring is empty",
             // The examples run where none may have been set.
             "No bookmarks",
+            // The Jujutsu commands, run in a buffer that is not its status, or with nothing chosen.
+            "Not a Jujutsu buffer",
+            "No bookmark chosen",
+            "No bookmark created",
+            "End of buffer",
+            "That is a Git action and this is a Jujutsu repository",
+            "Nothing pushed",
+            "Nothing squashed",
+            "No workspace added",
             // The agent commands, run where no agent panel or session is open.
             "No agent panel is open",
             "No session is chosen",

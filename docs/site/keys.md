@@ -480,6 +480,51 @@ list that `C-x r l` shows.
 | `vc-g8-confirm` |  | Do what was asked of Git, once the answer is yes. |
 | `vc-g8-remote-chosen` |  | Go on with the remote that was chosen. |
 | `vc-g8-target-chosen` |  | Merge or rebase onto the branch that was chosen. |
+| `vc-jj-abandon` | `a` | Abandon the change at point, after asking: its changes are dropped and what is on it moves onto its parent. |
+| `vc-jj-bookmark-chosen` |  | Do what was asked of the bookmark that was chosen. |
+| `vc-jj-bookmark-create` |  | Create a bookmark at the change at point, or at the working copy, named by what is typed. |
+| `vc-jj-bookmark-menu` | `b` | Create, move, delete and follow the bookmarks of a Jujutsu repository. |
+| `vc-jj-bookmark-named` |  | Create the bookmark that was named. |
+| `vc-jj-confirm` |  | Do what was asked of Jujutsu, once the answer is yes. |
+| `vc-jj-describe` | `d` | Write the description of the change at point, or of the working copy, in a message buffer: C-c C-c runs jj describe with it. |
+| `vc-jj-down` | `<down>`, `C-n` | Move to the next line, reading more of the log when the end of what is read is near. |
+| `vc-jj-edit` | `e` | Make the change at point the working copy, to edit it. |
+| `vc-jj-fetch` | `f` | Fetch the commits of a remote with jj git fetch: the one remote there is, or the one chosen, or all. |
+| `vc-jj-list-next` | `n` | Move to the next line of the list. |
+| `vc-jj-list-previous` | `p` | Move to the previous line of the list. |
+| `vc-jj-list-refresh` | `g` | Read the list again. |
+| `vc-jj-mark` | `m` | Mark or unmark the file at point for a split by files. |
+| `vc-jj-menu` | `?` | Everything that can be done to a Jujutsu repository from its status buffer. |
+| `vc-jj-mode` |  | Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action. |
+| `vc-jj-new` | `n` | Start a new change on the change at point, or on the working copy. |
+| `vc-jj-next` | `M-n` | Move to the next section, file, hunk or change. |
+| `vc-jj-not-here` | `B`, `C`, `F`, `R`, `U`, `Z`, `c`, `k`, `l`, `r`, `z` | Say that a Git action does not apply in a Jujutsu repository. |
+| `vc-jj-op-restore` | `r` | Restore the repository to the state after the operation at point, after asking. Later operations stay in the log. |
+| `vc-jj-operations-open` | `o` | Show the operation log of the repository: what was done to it, newest first. |
+| `vc-jj-ops-mode` |  | Read what was done to a Jujutsu repository, newest first. u undoes the last operation and r restores the repository to the state after the one at point; both ask first. |
+| `vc-jj-previous` | `M-p` | Move to the previous section, file, hunk or change. |
+| `vc-jj-push` | `P` | Push bookmarks with jj git push: choose the remote and the bookmarks, see what moves, and answer. |
+| `vc-jj-push-chosen` |  | Ask Jujutsu what the push would move, once the bookmarks are chosen, and ask before it is done. |
+| `vc-jj-read-done` |  | Show what a task read of a Jujutsu repository, in the status buffer that asked. |
+| `vc-jj-remote-chosen` |  | Go on with the remote that was chosen. |
+| `vc-jj-reread` | `G` | Read the status and the log again, without taking a snapshot: the working copy is as it was last snapshotted. |
+| `vc-jj-show-mode` |  | Read one change of a Jujutsu repository: its description and what it changes. q leaves. |
+| `vc-jj-shown` |  | Show the change that a task read, in a buffer of its own. |
+| `vc-jj-snapshot` | `g` | Take a snapshot of the working copy, which is the one read that does not use --ignore-working-copy, and read again. |
+| `vc-jj-snapshotted` |  | Say how a snapshot went and read the repository again. |
+| `vc-jj-split` | `S` | Split the files marked (m), or the file at point, off the working copy into a change of their own: the message buffer is for it. |
+| `vc-jj-squash` | `s` | Squash the change at point, or the working copy, into its parent. |
+| `vc-jj-squash-chosen` |  | Squash into the change that was chosen. |
+| `vc-jj-squash-into` | `t` | Squash the change at point, or the working copy, into a change chosen from the log. |
+| `vc-jj-status-open` | `s` | Go to the status buffer of this repository. |
+| `vc-jj-toggle-fold` | `TAB` | Fold or unfold the section on this line, or show or hide the changes of the file on it. |
+| `vc-jj-undo` | `u` | Undo the last operation of the repository, after asking what it was. |
+| `vc-jj-visit` | `RET` | Show the change on this line, open the file on it, or read more of the log: a conflict opens its file as it is, as the merge editor is J3. |
+| `vc-jj-workspace-add` | `a` | Add a workspace in a folder that is asked for: it gets the name of the folder. |
+| `vc-jj-workspace-forget` | `k` | Forget the workspace at point, after asking: its folder is left as it is. |
+| `vc-jj-workspace-path` |  | Add the workspace in the folder that was typed. |
+| `vc-jj-workspaces-mode` |  | Read the workspaces of a Jujutsu repository. a adds one and k forgets the one at point, after asking. |
+| `vc-jj-workspaces-open` | `w` | List the workspaces of the repository. |
 | `vc-keys-refresh` | `.` | Draw the key bar again for what is at point now, without waiting for its tick. |
 | `vc-log-acted` |  | Say what a checkout, cherry-pick, revert or reset did, and read the log and the status again. |
 | `vc-log-checkout` | `o` | Check out the commit at point, detached, after asking. |

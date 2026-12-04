@@ -786,6 +786,202 @@ Example:
 (vc-hunk-draw "main.rs" (list "-let a = 1;" "+let a = 2;"))
 ```
 
+## `vc-jj-bookmarks`
+
+```scheme
+(vc-jj-bookmarks root)
+```
+
+Read the bookmarks of the Jujutsu repository, local and those of remotes, but not the copy Git keeps for itself, as rows of four strings: the name, the remote ("" for a local bookmark), "1" if a remote bookmark is followed by a local one, else "0", and the start of the commit it is at ("" if it is in conflict).
+
+Example:
+
+```scheme
+(lambda () (vc-jj-bookmarks "/work/vyne"))
+```
+
+## `vc-jj-command`
+
+```scheme
+(vc-jj-command root verb args)
+```
+
+Check and build the line that runs a verb of Jujutsu, for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. The verbs and their args are: "describe" (revision, message), "new" (revision or "", message or ""), "squash" (the change, into which change or "" for its parent, then paths), "split" (revision, message, then the paths that go into a change of their own), "edit" and "abandon" (revision), "bookmark-create" (name, revision), "bookmark-move" (name, revision), "bookmark-delete", "bookmark-track" and "bookmark-untrack" (name, as name@remote for a remote one), "workspace-add" (folder, name or ""), "workspace-forget" (name), "git-fetch" (remote, "" for all), "git-push" (remote, then the bookmarks to push by name), "undo" and "op-restore" (an operation id). A message is one argument (--message=...), never read by a shell or taken for an option, and revisions and names are refused if they begin with a dash, have a line break or NUL, or a name begins with @. It runs with no pager, colour, editor or prompt, the way git is run here, and with your own configuration (your name and email, signing) as jj finds it. A command that reaches a remote is refused, with the reason, if the repository's own settings name a program to reach it, as vc-git-command refuses; git push gets --ignore-working-copy, as it follows the question that showed what it moves.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-command "/work/vyne" "describe" (list "@" "feat: a thing")))
+```
+
+## `vc-jj-description`
+
+```scheme
+(vc-jj-description root revision)
+```
+
+Return the whole description of a change of the Jujutsu repository, without the line break at its end, for the message that is written to change it.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-description "/work/vyne" "@"))
+```
+
+## `vc-jj-file-hunks`
+
+```scheme
+(vc-jj-file-hunks root revision path)
+```
+
+Read the hunks of a file's diff in a change of the Jujutsu repository, as vc-git-file-hunks reads them for Git: a row for each hunk, its @@ line, the old start and count, the new start and count, and then its lines, each led by its sign. The change is a revision such as "@" (not an option), and the path is as the repository holds it, not full and not out of it. A change that merges is shown against the automatic merge of its parents, and a renamed file as a new one. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-file-hunks "/work/vyne" "@" "src/lib.rs"))
+```
+
+## `vc-jj-log`
+
+```scheme
+(vc-jj-log root revset limit)
+```
+
+Read the log of a revset of the Jujutsu repository, at most \`limit\` changes of it, with its graph as jj draws it in curved box characters. The first row is "more" and "1" if there are changes beyond those read, else "0". Each row after it is a line of the graph: "node" for a change, or "link" for a line that only joins others, then the text drawn (the graph, the change id with its shortest prefix set apart, the commit id, bookmarks, "conflict" or "divergent" and the description), its faces as "start end face" triples by byte, the change id, the commit id and "1" if it is the working copy, else "0"; a link has the last three empty or "0". Past \`limit\` the lines are left out, so the next page is read by asking for more. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-log "/work/vyne" "mine() | trunk()" 30))
+```
+
+## `vc-jj-operations`
+
+```scheme
+(vc-jj-operations root limit)
+```
+
+Read the operation log of the Jujutsu repository, the newest first, at most \`limit\` operations, as rows of five strings: the operation's id (12 characters), how long ago it began ("4 minutes ago"), the first line of what it did, who did it and "1" for the operation the repository is at, else "0". Nothing is snapshotted.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-operations "/work/vyne" 20))
+```
+
+## `vc-jj-push-plan`
+
+```scheme
+(vc-jj-push-plan root remote bookmark)
+```
+
+Ask what a push would do, with jj git push --dry-run, run as the push would be (so it takes the snapshot every writing command takes), as rows of strings: "remote" and the name of the remote it would go to; "move" for each bookmark, how it moves (add, forward, backward, sideways or delete), its name, where from and where to (the short commit ids); "note" for a line jj said that is not one of these, with no user or password in it; and one row "rewrite" if a move replaces commits the remote has (backward, sideways or delete), which is asked about again. remote is one of vc-jj-remotes ("" for the repository's own default), and bookmark is a name, "--all" or "" for what jj pushes by itself. It is refused, with the reason, if the repository's own settings (not the user's) name a program to reach a remote, as vc-git-command refuses. It reaches no remote, but waits for jj, so call it in a task unless the answer is wanted at once.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-push-plan "/work/vyne" "origin" "main"))
+```
+
+## `vc-jj-remotes`
+
+```scheme
+(vc-jj-remotes root)
+```
+
+Read the Git remotes of the Jujutsu repository, as rows of two strings: the name and the address, with no user or password in it.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-remotes "/work/vyne"))
+```
+
+## `vc-jj-show`
+
+```scheme
+(vc-jj-show root revision)
+```
+
+Read one change of the Jujutsu repository to be shown: its header, author, description, and each file it changes with the lines of its hunks, as strings in pairs: a line of text and its faces as "start end face" triples by byte ("" for none). The revision must be one change. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-show "/work/vyne" "@-"))
+```
+
+## `vc-jj-snapshot`
+
+```scheme
+(vc-jj-snapshot root)
+```
+
+Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-snapshot "/work/vyne"))
+```
+
+## `vc-jj-status`
+
+```scheme
+(vc-jj-status root)
+```
+
+Read the status of the Jujutsu repository at a full path, without taking a snapshot of the working copy (jj --ignore-working-copy, with an empty configuration of its own that passes your user.email on, so that mine() works), as rows of strings. "working" is the working-copy change and "parent" each of its parents: the text drawn ("Working:  xk qlzmnv 3f2a9c1e (no description set)"), its faces as "start end face" triples by byte, the change id, the commit id, how many characters of the change id tell it from the others, and its bookmarks, with those of remotes, apart by spaces. "colocated" says in its one cell "1" or "0" whether a .git is beside the .jj. "file" is each file the working copy changes (limited to 500): its path, how (added, deleted, renamed, copied or modified), the lines added and removed ("" for a binary file) and where a renamed or copied file came from ("" if not). "conflict" is each file of the working copy in conflict: its path and how many sides ("2-sided"). It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-status "/work/vyne"))
+```
+
+## `vc-jj-summary`
+
+```scheme
+(vc-jj-summary output code)
+```
+
+Say what a run of jj came to, as vc-git-summary does for Git: a list of the state ("ok" or "failed"), a line saying what it did or why it did not, a hint for the process buffer ("credentials" if it could not be asked for a password, else "") and the output, without a user or password in an address.
+
+Example:
+
+```scheme
+(vc-jj-summary "Working copy now at: xk 3f2a9c1e" 0)
+```
+
+## `vc-jj-workspaces`
+
+```scheme
+(vc-jj-workspaces root)
+```
+
+Read the workspaces of the Jujutsu repository, as rows of four strings: the name, the change it is at (8 characters), its commit (8 characters) and the first line of its description.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-workspaces "/work/vyne"))
+```
+
+## `vc-jj-write-message`
+
+```scheme
+(vc-jj-write-message root text)
+```
+
+Write the text of a message to .jj/COMMIT\_EDITMSG in the Jujutsu repository, and return its full path, for a message buffer to open: the way Git's COMMIT\_EDITMSG is kept in its git directory.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-write-message "/work/vyne" "feat: a thing"))
+```
+
 ## `vc-log-lines`
 
 ```scheme

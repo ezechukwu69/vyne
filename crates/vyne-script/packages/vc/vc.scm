@@ -229,8 +229,9 @@
 
 (define (vc-open! cx root kind)
   (define name (string-append "*vc: " (vc-repo-name root) "*"))
-  (define status (vc-ask-status root))
+  (define status (if (equal? kind "jj") #f (vc-ask-status root)))
   (cond
+    [(equal? kind "jj") (vc-jj-open! cx root)]
     [(string? status) (message! cx (string-append "Cannot read the status: " status))]
     [else
      (define before (vc-view name))
@@ -251,6 +252,8 @@
   (lambda (cx)
     (define view (vc-view (buffer-name cx)))
     (define start (cond [view (hash-ref view "root")]
+                        [(vc-jj-view (buffer-name cx)) (hash-ref (vc-jj-view (buffer-name cx)) "root")]
+                        [(hash-try-get vc-jj-lists (buffer-name cx)) (hash-ref (hash-try-get vc-jj-lists (buffer-name cx)) "root")]
                         [(or (vc-blame-view (buffer-name cx)) (vc-bisect-view (buffer-name cx))) (vc-root-of cx)]
                         [else (default-directory cx)]))
     (define found (with-handler (lambda (failure) #f) (vc-root start)))
@@ -1152,6 +1155,7 @@
   (define status (vc-view name))
   (define log (vc-log-view name))
   (cond
+    [(vc-jj-view name) (message! cx vc-jj-not-here-text) #f]
     [status (hash-ref status "root")]
     [log (hash-ref log "root")]
     [else (message! cx "Log from a status buffer: C-x g") #f]))
@@ -1306,6 +1310,7 @@
   (define log (vc-log-view name))
   (define surface (ui-state name))
   (cond
+    [(vc-jj-view name) (message! cx vc-jj-not-here-text) #f]
     [status (hash-ref status "root")]
     [log (hash-ref log "root")]
     [(vc-process-view name) (hash-ref (vc-process-view name) "root")]
@@ -1503,6 +1508,9 @@
 (define (vc-g7-after! cx root)
   (define status (string-append "*vc: " (vc-repo-name root) "*"))
   (define log (vc-log-view (vc-log-name root)))
+  (when (vc-jj-view status) (vc-jj-read! cx status #f "all"))
+  (when (hash-try-get vc-jj-lists (vc-jj-ops-name root)) (vc-jj-ops-load! cx root))
+  (when (hash-try-get vc-jj-lists (vc-jj-workspaces-name root)) (vc-jj-workspaces-load! cx root))
   (when (vc-view status) (vc-reload! cx status))
   (when log
     (vc-log-begin! cx root (hash-ref log "kind") (hash-ref log "target") (hash-ref log "options")
@@ -2145,11 +2153,15 @@
   (define lines (list))
   (define rows (list))
   (define (add! line row) (set! lines (cons line lines)) (set! rows (cons row rows)))
-  (add! (string-append "Git in " root) (list "title"))
+  (define jj (hash-try-get vc-jj-roots root))
+  (add! (string-append (if jj "Jujutsu in " "Git in ") root) (list "title"))
   (add! "" (list "blank"))
   (define runs (vc-runs-of root))
   (when (null? runs)
-    (add! "Nothing has run yet: f fetches, F pulls, P pushes, m merges and r rebases, from the status buffer." (list "title")))
+    (add! (if jj
+              "Nothing has run yet: d describes, n starts a change, s squashes, f fetches and P pushes, from the status buffer."
+              "Nothing has run yet: f fetches, F pulls, P pushes, m merges and r rebases, from the status buffer.")
+          (list "title")))
   (for-each
    (lambda (run)
      (define id (hash-ref run "id"))
@@ -2305,7 +2317,7 @@
                (lambda ()
                  (with-handler
                   (lambda (failure) (list "failed" root id (vc-g7-plain failure)))
-                  (let ([said (vc-git-summary root verb output code)])
+                  (let ([said (if (starts-with? verb "jj-") (vc-jj-summary output code) (vc-git-summary root verb output code))])
                     (append (list "ok" root id) said
                             ;; How many commits a rejected push is behind, for the line that says so.
                             (list (if (and (equal? (list-ref said 2) "rejected") (not (equal? remote "")))
@@ -2658,7 +2670,7 @@
 (define-command "vc-process-status" "vc" "Go to the status buffer of this repository." "g"
   (lambda (cx)
     (define root (vc-process-root cx))
-    (when root (vc-open! cx root "git"))))
+    (when root (vc-open! cx root (if (hash-try-get vc-jj-roots root) "jj" "git")))))
 
 (define-command "vc-process-visit" "vc" "Open the merge editor for the file in conflict at point; on a run, fold it." "RET"
   (lambda (cx)
@@ -6746,11 +6758,12 @@
   (define writes (and kind (member kind (list "create" "amend" "reword"))))
   (define text (and writes (vc-commit-text cx)))
   (define hooks
-    (if (and root (not (member "--no-verify" args)))
+    (if (and root (not (and kind (starts-with? kind "jj-"))) (not (member "--no-verify" args)))
         (with-handler (lambda (failure) (list)) (vc-git-hooks root))
         (list)))
   (define known (and root (vc-hooks-answer root)))
   (cond
+    [(and root kind (starts-with? kind "jj-")) (vc-jj-commit-go! cx root kind args)]
     [(not root) (message! cx "No commit is being written: c in the status buffer starts one")]
     [(and writes (not text)) (message! cx "The message buffer is gone: c starts again")]
     [(and writes (vc-message-empty? text)) (message! cx "Nothing to commit with: the message is empty")]
@@ -6834,6 +6847,12 @@
     (define diff (buffer-id cx "*vc-diff: staged*"))
     (when diff (kill-buffer! cx diff))
     (cond
+      [(let ([kind (vc-commit-get "kind")]) (and kind (starts-with? kind "jj-")))
+       (define id (buffer-id cx "COMMIT_EDITMSG"))
+       (when id (discard-buffer! cx id (buffer-version cx id)))
+       (set! vc-commit-state (hash))
+       (when (and status (buffer-id cx status)) (display-buffer cx status))
+       (message! cx "Left as it was")]
       [(equal? (vc-commit-get "then") "continue")
        ;; A reword at a rebase's stop: the message stays as it is, and the rebase goes on.
        (define root (vc-commit-get "root"))
@@ -6966,7 +6985,9 @@
 
 ;; The status buffer's colours; the lines of hunks have theirs from Rust.
 (define (vc-colour name pattern face . group)
-  (apply font-lock! name (list "mode" "vc-status-mode") pattern face group))
+  ;; By name, so that the status buffer of a Jujutsu repository, which is also *vc: <repo>*,
+  ;; has them too.
+  (apply font-lock! name (list "pattern" "^\\*vc: ") pattern face group))
 (vc-colour "vc-head" "^(Head:|Upstream:)" 'muted 1)
 (vc-colour "vc-branch" "^Head:\\s+(\\S+)" 'success 1)
 (vc-colour "vc-upstream" "^Upstream:\\s+(\\S+)" 'info 1)
@@ -7003,6 +7024,8 @@
   (define diff (hash-try-get vc-diff-views name))
   (cond
     [(vc-view name) (hash-ref (vc-view name) "root")]
+    [(vc-jj-view name) (hash-ref (vc-jj-view name) "root")]
+    [(hash-try-get vc-jj-lists name) (hash-ref (hash-try-get vc-jj-lists name) "root")]
     [(vc-log-view name) (hash-ref (vc-log-view name) "root")]
     [diff (hash-ref diff "root")]
     [(vc-blame-view name) (hash-ref (vc-blame-view name) "root")]
@@ -7021,11 +7044,13 @@
     (define branch (and head (if (equal? (list-ref head 0) "") "detached" (list-ref head 0))))
     (define ahead (and head (not (equal? (list-ref head 3) "0")) (list-ref head 3)))
     (define region (and (vc-view name) (mark-active? cx) (vc-region-lines cx name)))
+    (define jj (and root (vc-jj-segment root)))
     (and root
          (string-join
           (filter string?
                   (list (vc-repo-name root)
-                        (and branch (string-append branch (if ahead (string-append " ↑" ahead) "")))
+                        (if jj (car jj) (and branch (string-append branch (if ahead (string-append " ↑" ahead) ""))))
+                        (and jj (cadr jj))
                         (and (pair? region)
                              (string-append (number->string (length (cadddr region))) " lines chosen"))
                         (and (equal? name "COMMIT_EDITMSG")
@@ -7733,7 +7758,7 @@
     (define cx (ui-event-context))
     (cond
       [(not (equal? (ui-event-name event) "tick")) state]
-      [(begin (vc-mg-ready! cx) #f) state]
+      [(begin (vc-mg-ready! cx) (vc-jj-follow! cx) #f) state]
       [(vc-buffer? cx) (vc-keys-state cx)]
       [else state]))
   (hash 'here (list) 'menus (list)))
@@ -7778,6 +7803,21 @@
      (list (list (list "g" "good") (list "b" "bad") (list "s" "skip") (list "r" "run a command…") (list "x" "reset")
                  (list "RET" "show commit") (list "n p" "commits") (list "G" "refresh") (list "q" "leave"))
            (list (list "l" "log") (list "?" "menu")))]
+    [(equal? mode "vc-jj-mode")
+     (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files")
+                 (list "e" "edit change") (list "a" "abandon"))
+           (list (list "b" "bookmark") (list "f" "git fetch") (list "P" "git push") (list "u" "undo operation")
+                 (list "g" "snapshot") (list "?" "all actions")))]
+    [(equal? mode "vc-jj-ops-mode")
+     (list (list (list "u" "undo the last operation…") (list "r" "restore to this one…") (list "n p" "operations")
+                 (list "g" "refresh") (list "s" "status") (list "q" "leave"))
+           (list (list "?" "all actions")))]
+    [(equal? mode "vc-jj-workspaces-mode")
+     (list (list (list "a" "add a workspace…") (list "k" "forget…") (list "n p" "workspaces") (list "g" "refresh")
+                 (list "s" "status") (list "q" "leave"))
+           (list (list "?" "all actions")))]
+    [(equal? mode "vc-jj-show-mode")
+     (list (list (list "q" "leave")) (list))]
     [(equal? mode "vc-status-mode")
      (list (vc-status-keys cx) (list (list "c" "commit") (list "d" "diff") (list "l" "log") (list "b" "branches") (list "Z" "worktrees") (list "f" "fetch") (list "F" "pull") (list "P" "push") (list "m" "merge") (list "r" "rebase") (list "z" "stash") (list "C" "conflicts") (list "$" "processes") (list "R" "review") (list "B" "bisect") (list "?" "all actions")))]
     [(equal? mode "vc-process-mode")
@@ -7855,7 +7895,8 @@
                  (list "C-x o" "back to the diff"))
            (list))]
     [(equal? mode "vc-commit-mode")
-     (list (list (list "C-c C-c" "commit") (list "C-c C-k" "cancel, keep the text")
+     (list (list (list "C-c C-c" (let ([kind (vc-commit-get "kind")]) (if (and kind (starts-with? kind "jj-")) "save with jj" "commit")))
+                 (list "C-c C-k" "cancel, keep the text")
                  (list "M-p" "earlier message"))
            (list))]
     [else
@@ -7873,7 +7914,7 @@
 ;; surface, so it is kept up to date by the surface's own tick, once a second and only
 ;; while it is shown, and at once by the commands that move or change what is at point.
 (define (vc-buffer? cx)
-  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
+  (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
                                   "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode"))))
 
@@ -7883,6 +7924,7 @@
 
 (define (vc-keys-update! cx)
   (vc-mg-ready! cx)
+  (vc-jj-follow! cx)
   (cond
     [(equal? (buffer-name cx) vc-keys-name) (void)]
     [(vc-buffer? cx)
@@ -7904,3 +7946,1042 @@
 (define-reload! "vc-status-mode" "vc-refresh")
 (define-reload! "vc-diff-mode" "vc-diff-refresh")
 (define-reload! "vc-review-mode" "vc-review-refresh")
+
+;;; Jujutsu (J1 and J2)
+
+;; A repository with a .jj, colocated with Git or not, is read and changed with Jujutsu:
+;; C-x g opens its status buffer, which is this one, and Git is never run in it. Rust runs
+;; jj as hardened as the Git helpers are (vcjj.rs: no pager, colour, editor or prompt; reads
+;; do not snapshot the working copy), reads what it prints and builds every command line;
+;; this draws it and asks. Each verb is a run in *vc-process: <repo>*, as Git's are.
+
+(define-major-mode "vc-jj-mode" "Jujutsu status"
+  "Read the working-copy change of a Jujutsu repository, what it changes and the log around it. TAB folds, RET shows, d describes, n starts a new change, s squashes, S splits by files, e edits a change, a abandons one, b is bookmarks, f fetches, P pushes, u undoes an operation, g takes a snapshot and ? lists every action."
+  (list))
+(define-major-mode "vc-jj-show-mode" "Jujutsu change"
+  "Read one change of a Jujutsu repository: its description and what it changes. q leaves."
+  (list))
+(define-major-mode "vc-jj-ops-mode" "Jujutsu operations"
+  "Read what was done to a Jujutsu repository, newest first. u undoes the last operation and r restores the repository to the state after the one at point; both ask first."
+  (list))
+(define-major-mode "vc-jj-workspaces-mode" "Jujutsu workspaces"
+  "Read the workspaces of a Jujutsu repository. a adds one and k forgets the one at point, after asking."
+  (list))
+
+;; By status buffer name: its root, folds, the hunks asked for, its rows (what each line
+;; stands for), and what was read: the head's rows, the files and conflicts of @, the log's
+;; rows, whether older changes remain, how many are asked for, and a marker for the file
+;; choice of a split.
+(define vc-jj-views (hash))
+;; The repositories opened as Jujutsu, by root.
+(define vc-jj-roots (hash))
+;; The buffers of operations, workspaces and one change, by name: root, kind and rows.
+(define vc-jj-lists (hash))
+;; What a question typed in the minibuffer is about.
+(define vc-jj-pending (hash))
+(define vc-jj-page 30)
+(define vc-jj-revset "mine() | trunk()")
+(define vc-jj-not-here-text
+  "That is a Git action and this is a Jujutsu repository: Git's index, branches, stash and commits do not apply here, and Git is not run in it. ? lists what Jujutsu can do")
+
+(define (vc-jj-view name) (hash-try-get vc-jj-views name))
+(define (vc-jj-put! name key value)
+  (set! vc-jj-views (hash-insert vc-jj-views name (hash-insert (hash-ref vc-jj-views name) key value))))
+(define (vc-jj-name root) (string-append "*vc: " (vc-repo-name root) "*"))
+(define (vc-jj-ops-name root) (string-append "*vc-jj-ops: " (vc-repo-name root) "*"))
+(define (vc-jj-workspaces-name root) (string-append "*vc-jj-workspaces: " (vc-repo-name root) "*"))
+
+;; Rows cross a task as each row's length and then its cells.
+(define (vc-jj-flat rows)
+  (apply append (map (lambda (row) (cons (number->string (length row)) row)) rows)))
+(define (vc-jj-unflat flat)
+  (let loop ([left flat] [found (list)])
+    (if (null? left)
+        (reverse found)
+        (let ([size (string->number (car left))])
+          (loop (list-tail left (+ size 1)) (cons (take (cdr left) size) found))))))
+
+(define (vc-jj-row cx)
+  (define view (vc-jj-view (buffer-name cx)))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length rows)) (list-ref rows line)))
+
+;; The repository of a Jujutsu buffer, or #f after saying so.
+(define (vc-jj-root cx)
+  (define name (buffer-name cx))
+  (define view (vc-jj-view name))
+  (define listed (hash-try-get vc-jj-lists name))
+  (cond
+    [view (hash-ref view "root")]
+    [listed (hash-ref listed "root")]
+    [else (message! cx "Not a Jujutsu buffer: C-x g opens the status of a repository") #f]))
+
+;;; The status buffer
+
+(define (vc-jj-hunks! name path)
+  (define key (vc-file-key "jj" path))
+  (define cached (hash-try-get (hash-ref (vc-jj-view name) "hunks") key))
+  (or cached
+      (let ([found (with-handler
+                    (lambda (failure) (list))
+                    (vc-jj-file-hunks (hash-ref (vc-jj-view name) "root") "@" path))])
+        (vc-jj-put! name "hunks" (hash-insert (hash-ref (vc-jj-view name) "hunks") key found))
+        found)))
+
+(define (vc-jj-add-file! name row add!)
+  (define view (vc-jj-view name))
+  (define path (list-ref row 1))
+  (define open (vc-open? view (vc-file-key "jj" path) #f))
+  (define from (list-ref row 5))
+  (add! (string-append (if open "▾ " "▸ ") (vc-pad (list-ref row 2) 11)
+                       (if (equal? from "") "" (string-append from " -> "))
+                       path
+                       (if (member path (hash-ref view "marks")) "  ✓ to split" "")
+                       (if (equal? (list-ref row 3) "") "" (string-append "  +" (list-ref row 3) " −" (list-ref row 4))))
+        (list "file" path))
+  (when open
+    (define hunks (vc-jj-hunks! name path))
+    (if (null? hunks)
+        (add! "    (no text changes)" (list "nodiff" path))
+        (let loop ([left hunks] [at 0])
+          (unless (null? left)
+            (define hunk (car left))
+            (define start (max 1 (string->number (list-ref hunk 3))))
+            (add! (string-append "  " (car hunk)) (list "hunk" path start at))
+            (let draw ([drawn (vc-hunk-draw path (drop hunk 5))])
+              (unless (null? drawn)
+                (add! (car drawn) (list "hunk-line" path start at) (cadr drawn))
+                (draw (cddr drawn))))
+            (loop (cdr left) (+ at 1)))))))
+
+;; The text of the buffer, its rows and the faces of its lines.
+(define (vc-jj-layout name)
+  (define view (vc-jj-view name))
+  (define lines (list))
+  (define rows (list))
+  (define specs (list))
+  (define (add! line row . faces)
+    (unless (or (null? faces) (equal? (car faces) ""))
+      (set! specs (cons (car faces) (cons (number->string (length lines)) specs))))
+    (set! lines (cons line lines))
+    (set! rows (cons row rows)))
+  (for-each
+   (lambda (head) (add! (list-ref head 1) (list (car head) (list-ref head 3) (list-ref head 4)) (list-ref head 2)))
+   (hash-ref view "head"))
+  (add! (if (hash-ref view "colocated")
+            "Colocated with Git, opened as JJ · read without snapshotting; g takes a snapshot"
+            "Read without snapshotting; g takes a snapshot")
+        (list "note"))
+  (define files (hash-ref view "files"))
+  (unless (null? files)
+    (define open (vc-open? view "section:changes" #t))
+    (add! "" (list "blank"))
+    (add! (string-append (if open "▾ " "▸ ") "Changes in @ (" (number->string (length files)) ")")
+          (list "section" "changes"))
+    (when open (for-each (lambda (row) (vc-jj-add-file! name row add!)) files)))
+  (define conflicts (hash-ref view "conflicts"))
+  (unless (null? conflicts)
+    (define open (vc-open? view "section:conflicts" #t))
+    (add! "" (list "blank"))
+    (add! (string-append (if open "▾ " "▸ ") "Conflicts (" (number->string (length conflicts)) ")")
+          (list "section" "conflicts"))
+    (when open
+      (for-each
+       (lambda (row)
+         (add! (string-append "  " (vc-pad (list-ref row 2) 9) (list-ref row 1)
+                              "  RET shows it; the merge editor comes with J3")
+               (list "conflict" (list-ref row 1))))
+       conflicts)))
+  (define log-open (vc-open? view "section:log" #t))
+  (add! "" (list "blank"))
+  (add! (string-append (if log-open "▾ " "▸ ") "Log " vc-jj-revset) (list "section" "log"))
+  (when log-open
+    (for-each
+     (lambda (row)
+       (if (equal? (car row) "node")
+           (add! (list-ref row 1) (list "node" (list-ref row 3) (list-ref row 4) (list-ref row 5)) (list-ref row 2))
+           (add! (list-ref row 1) (list "link") (list-ref row 2))))
+     (hash-ref view "log"))
+    (when (hash-ref view "more")
+      (add! "~  (older changes are read as you scroll)" (list "more"))))
+  (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
+
+(define (vc-jj-locator row)
+  (if (member (car row) (list "hunk" "hunk-line" "nodiff"))
+      (list "file" (list-ref row 1))
+      row))
+
+(define (vc-jj-draw! cx name locator old-line)
+  (define laid (vc-jj-layout name))
+  (define rows (cadr laid))
+  (vc-jj-put! name "rows" rows)
+  (define found (and locator (vc-index-of rows locator)))
+  (refresh-buffer-text-faced-at! cx name (car laid)
+                                 (or found (min old-line (max 0 (- (length rows) 1))))
+                                 (caddr laid)))
+
+;; Reads the status and the log on a task ("all"), or only more of the log ("log"), so
+;; that a long history never holds up typing. A read of everything supersedes the others.
+(define (vc-jj-read! cx name keep mode)
+  (define view (vc-jj-view name))
+  (define root (hash-ref view "root"))
+  (define generation
+    (if (equal? mode "all") (+ 1 (hash-ref view "generation")) (hash-ref view "generation")))
+  (define limit (hash-ref view "limit"))
+  (vc-jj-put! name "generation" generation)
+  (vc-jj-put! name "loading" #t)
+  (vc-jj-put! name "keep" keep)
+  (when (equal? (buffer-name cx) name) (vc-jj-put! name "line" (vc-current-line cx)))
+  (when (equal? mode "all") (vc-jj-put! name "hunks" (hash)))
+  (start-task! cx "vc jj" "vc-jj-read-done"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name (number->string generation) "failed" (vc-g7-plain failure)))
+                  (let ([status (if (equal? mode "all") (vc-jj-flat (vc-jj-status root)) (list))])
+                    (append (list name (number->string generation) "ok" mode (number->string (length status)))
+                            status
+                            (vc-jj-flat (vc-jj-log root vc-jj-revset limit))))))))
+
+(define-command "vc-jj-read-done" "vc"
+  "Show what a task read of a Jujutsu repository, in the status buffer that asked."
+  "M-x v c - j j - r e a d - d o n e RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-jj-view name))
+    (cond
+      [(or (not view) (not (equal? (cadr data) (number->string (hash-ref view "generation"))))) #f]
+      [(equal? (caddr data) "failed")
+       (vc-jj-put! name "loading" #f)
+       (if (hash-ref view "ready")
+           (message! cx (cadddr data))
+           (set-buffer-text! cx name (string-append (cadddr data) "\n")))]
+      [else
+       (define mode (cadddr data))
+       (define size (string->number (list-ref data 4)))
+       (define rest (list-tail data 5))
+       (define status (vc-jj-unflat (take rest size)))
+       (define log (vc-jj-unflat (list-tail rest size)))
+       (define (of kind rows) (filter (lambda (row) (equal? (car row) kind)) rows))
+       (when (equal? mode "all")
+         (vc-jj-put! name "head" (filter (lambda (row) (member (car row) (list "working" "parent"))) status))
+         (vc-jj-put! name "colocated" (let ([found (of "colocated" status)]) (and (pair? found) (equal? (cadr (car found)) "1"))))
+         (vc-jj-put! name "files" (of "file" status))
+         (vc-jj-put! name "conflicts" (of "conflict" status))
+         (vc-jj-put! name "marks"
+                     (filter (lambda (path) (pair? (filter (lambda (row) (equal? (cadr row) path)) (of "file" status))))
+                             (hash-ref view "marks"))))
+       (vc-jj-put! name "more" (and (pair? log) (equal? (cadr (car log)) "1")))
+       (vc-jj-put! name "log" (if (pair? log) (cdr log) (list)))
+       (vc-jj-put! name "loading" #f)
+       (vc-jj-put! name "ready" #t)
+       (vc-jj-draw! cx name (hash-ref view "keep") (hash-ref view "line"))])))
+
+(define (vc-jj-open! cx root)
+  (define name (vc-jj-name root))
+  (define before (vc-jj-view name))
+  (set! vc-jj-roots (hash-insert vc-jj-roots root #t))
+  (set! vc-jj-views
+        (hash-insert vc-jj-views name
+                     (hash "root" root "open" (if before (hash-ref before "open") (hash))
+                           "hunks" (hash) "rows" (list) "head" (list) "files" (list) "conflicts" (list)
+                           "log" (list) "more" #f "loading" #f "colocated" #f "limit" vc-jj-page
+                           "marks" (list) "ready" #f "keep" #f "line" 0
+                           "generation" (if before (hash-ref before "generation") 0))))
+  (%declare-mode-files! name "vc-jj-mode")
+  (set-buffer-text! cx name "Reading Jujutsu...\n")
+  (display-buffer cx name)
+  (vc-jj-read! cx name #f "all"))
+
+;; Reads more of the log when the cursor nears the end of what is drawn.
+(define (vc-jj-more! cx)
+  (define name (buffer-name cx))
+  (define view (vc-jj-view name))
+  (when (and view (hash-ref view "more") (not (hash-ref view "loading"))
+             (>= (vc-current-line cx) (- (length (hash-ref view "rows")) 8)))
+    (vc-jj-put! name "limit" (+ (hash-ref view "limit") vc-jj-page))
+    (vc-jj-read! cx name (vc-jj-row cx) "log")))
+
+;; From the key bar's tick, for a cursor that was moved by other keys than C-n.
+(define (vc-jj-follow! cx)
+  (when (vc-jj-view (buffer-name cx)) (vc-jj-more! cx)))
+
+(define-command "vc-jj-down" "vc"
+  "Move to the next line, reading more of the log when the end of what is read is near."
+  "C-n"
+  (lambda (cx)
+    (run-command! cx "next-line")
+    (vc-jj-more! cx)))
+
+;;; In the buffer
+
+(define-command "vc-jj-toggle-fold" "vc"
+  "Fold or unfold the section on this line, or show or hide the changes of the file on it."
+  "TAB"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define row (vc-jj-row cx))
+    (define kind (and row (car row)))
+    (cond
+      [(equal? kind "section")
+       (define key (string-append "section:" (list-ref row 1)))
+       (define open (vc-open? (vc-jj-view name) key #t))
+       (vc-jj-put! name "open" (hash-insert (hash-ref (vc-jj-view name) "open") key (if open "closed" "open")))
+       (vc-jj-draw! cx name row (vc-current-line cx))]
+      [(member kind (list "file" "hunk" "hunk-line" "nodiff"))
+       (define key (vc-file-key "jj" (list-ref row 1)))
+       (define open (vc-open? (vc-jj-view name) key #f))
+       (vc-jj-put! name "open" (hash-insert (hash-ref (vc-jj-view name) "open") key (if open "closed" "open")))
+       (vc-jj-draw! cx name (vc-jj-locator row) (vc-current-line cx))]
+      [else (message! cx "Nothing to fold here")])))
+
+(define (vc-jj-move! cx step)
+  (define view (vc-jj-view (buffer-name cx)))
+  (define rows (if view (hash-ref view "rows") (list)))
+  (define found
+    (let loop ([at (+ (vc-current-line cx) step)])
+      (cond
+        [(or (< at 0) (>= at (length rows))) #f]
+        [(member (car (list-ref rows at)) (list "section" "file" "hunk" "conflict" "node" "working" "parent" "more")) at]
+        [else (loop (+ at step))])))
+  (cond
+    [found (define at (line-start cx found))
+           (select! cx (list (list at at)) 0)
+           (vc-jj-more! cx)]
+    [else (message! cx "No more here")]))
+
+(define-command "vc-jj-next" "vc" "Move to the next section, file, hunk or change." "M-n"
+  (lambda (cx) (vc-jj-move! cx 1)))
+(define-command "vc-jj-previous" "vc" "Move to the previous section, file, hunk or change." "M-p"
+  (lambda (cx) (vc-jj-move! cx -1)))
+
+;; The change the cursor is on, as (revision label working?): the working copy for a file
+;; of it and for anywhere that is not a change.
+(define (vc-jj-short id)
+  (substring id 0 (min 8 (string-length id))))
+
+(define (vc-jj-at cx)
+  (define row (vc-jj-row cx))
+  (define kind (and row (car row)))
+  (cond
+    [(equal? kind "working") (list "@" (vc-jj-short (cadr row)) #t)]
+    [(equal? kind "parent") (list (caddr row) (vc-jj-short (cadr row)) #f)]
+    [(and (equal? kind "node") (equal? (cadddr row) "1")) (list "@" (vc-jj-short (cadr row)) #t)]
+    [(equal? kind "node") (list (caddr row) (vc-jj-short (cadr row)) #f)]
+    [else (list "@" "the working copy" #t)]))
+
+(define (vc-jj-show! cx root revision label)
+  (define name (string-append "*vc-jj: " label " in " (vc-repo-name root) "*"))
+  (message! cx "Reading the change...")
+  (start-task! cx "vc jj show" "vc-jj-shown"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name root "failed" (vc-g7-plain failure)))
+                  (append (list name root "ok") (vc-jj-show root revision))))))
+
+(define-command "vc-jj-shown" "vc"
+  "Show the change that a task read, in a buffer of its own."
+  "M-x v c - j j - s h o w n RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (caddr data) "failed") (message! cx (cadddr data))]
+      [else
+       (define name (car data))
+       (define pairs
+         (let loop ([left (cdddr data)] [lines (list)] [specs (list)] [at 0])
+           (if (or (null? left) (null? (cdr left)))
+               (list (reverse lines) (reverse specs))
+               (loop (cddr left) (cons (car left) lines)
+                     (if (equal? (cadr left) "") specs (cons (cadr left) (cons (number->string at) specs)))
+                     (+ at 1)))))
+       (set! vc-jj-lists (hash-insert vc-jj-lists name (hash "root" (cadr data) "kind" "show" "meta" (list))))
+       (%declare-mode-files! name "vc-jj-show-mode")
+       (refresh-buffer-text-faced-at! cx name (string-join (car pairs) "\n") 0 (cadr pairs))
+       (display-buffer cx name)])))
+
+(define-command "vc-jj-visit" "vc"
+  "Show the change on this line, open the file on it, or read more of the log: a conflict opens its file as it is, as the merge editor is J3."
+  "RET"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (define row (vc-jj-row cx))
+    (define kind (and row (car row)))
+    (cond
+      [(not root) #f]
+      [(member kind (list "working" "parent" "node"))
+       (define at (vc-jj-at cx))
+       (vc-jj-show! cx root (if (equal? (car at) "@") "@" (car at)) (cadr at))]
+      [(member kind (list "file" "nodiff"))
+       (open-file! cx (vc-join root (list-ref row 1)))]
+      [(member kind (list "hunk" "hunk-line"))
+       (open-file! cx (vc-join root (list-ref row 1)))
+       (show-at-line! cx (list-ref row 2))]
+      [(equal? kind "conflict")
+       (open-file! cx (vc-join root (list-ref row 1)))
+       (message! cx "The merge editor for Jujutsu comes with J3: the file is shown as it is")]
+      [(equal? kind "section") (run-command! cx "vc-jj-toggle-fold")]
+      [(equal? kind "more")
+       (vc-jj-put! (buffer-name cx) "limit" (+ (hash-ref (vc-jj-view (buffer-name cx)) "limit") vc-jj-page))
+       (vc-jj-read! cx (buffer-name cx) row "log")]
+      [else (message! cx "Nothing to show here")])))
+
+(define-command "vc-jj-reread" "vc"
+  "Read the status and the log again, without taking a snapshot: the working copy is as it was last snapshotted."
+  "G"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when (and root (vc-jj-view (buffer-name cx)))
+      (vc-jj-read! cx (buffer-name cx) (vc-jj-row cx) "all"))))
+
+(define-command "vc-jj-snapshot" "vc"
+  "Take a snapshot of the working copy, which is the one read that does not use --ignore-working-copy, and read again."
+  "g"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (message! cx "Taking a snapshot...")
+      (start-task! cx "vc jj snapshot" "vc-jj-snapshotted"
+                   (lambda ()
+                     (with-handler
+                      (lambda (failure) (list root "failed" (vc-g7-plain failure)))
+                      (begin (vc-jj-snapshot root) (list root "ok" ""))))))))
+
+(define-command "vc-jj-snapshotted" "vc"
+  "Say how a snapshot went and read the repository again."
+  "M-x v c - j j - s n a p s h o t t e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (cond
+      [(not (pair? data)) #f]
+      [(equal? (cadr data) "failed") (message! cx (string-append "Snapshot failed: " (caddr data)))]
+      [else
+       (define name (vc-jj-name (car data)))
+       (when (vc-jj-view name)
+         (vc-jj-read! cx name (and (equal? (buffer-name cx) name) (vc-jj-row cx)) "all"))
+       (message! cx "Snapshot taken: the working copy is read as it is now")])))
+
+;;; Running a verb
+
+;; A run of Jujutsu is an entry of *vc-process: <repo>*, as Git's are; Rust builds the line
+;; and checks every name in it, and the process writes into a buffer of its own.
+(define (vc-jj-run! cx root verb args after)
+  (set! vc-run-count (+ vc-run-count 1))
+  (define id (number->string vc-run-count))
+  (vc-run-put! root
+               (hash "id" id "root" root "verb" (string-append "jj-" verb) "shown" (string-append "jj " verb)
+                     "state" "starting" "start" (vc-now-ms) "ms" 0 "summary" "" "hint" "" "output" ""
+                     "live" "" "fold" "" "behind" "" "remote" "" "branch" "" "options" args "after" after
+                     "buffer" (string-append " *vc-run " id "*") "conflicts" (list)))
+  (vc-process-draw! cx root (list "entry" id))
+  (message! cx (string-append "Running jj " verb "... ($ shows how it goes)"))
+  (start-task! cx "vc jj" "vc-run-built"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list "failed" root id (vc-g7-plain failure)))
+                  (append (list "ok" root id) (vc-jj-command root verb args))))))
+
+(define (vc-jj-ask! cx question data extra)
+  (prompt-with-data! cx question "vc-jj-confirm"
+                     (append (list (list "no" "leave everything as it is") (list "yes" "go on")) extra)
+                     data)
+  (set-history-order! cx #f))
+
+(define-command "vc-jj-confirm" "vc"
+  "Do what was asked of Jujutsu, once the answer is yes."
+  "M-x v c - j j - c o n f i r m RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
+      [(equal? (car data) "abandon") (vc-jj-run! cx (cadr data) "abandon" (list (caddr data)) "")]
+      [(equal? (car data) "undo") (vc-jj-run! cx (cadr data) "undo" (list) "")]
+      [(equal? (car data) "restore") (vc-jj-run! cx (cadr data) "op-restore" (list (caddr data)) "")]
+      [(equal? (car data) "delete-bookmark") (vc-jj-run! cx (cadr data) "bookmark-delete" (list (caddr data)) "")]
+      [(equal? (car data) "forget") (vc-jj-run! cx (cadr data) "workspace-forget" (list (caddr data)) "")]
+      [(equal? (car data) "push")
+       ;; (push root rewrite? remote names...): a push that replaces commits asks again.
+       (define root (cadr data))
+       (define rewrite (equal? (caddr data) "1"))
+       (define remote (cadddr data))
+       (define names (list-tail data 4))
+       (if rewrite
+           (vc-jj-ask! cx (string-append remote " has commits that this push would replace, and a replaced commit is gone from there. Really? ")
+                       (append (list "push-go" root "0" remote) names) (list))
+           (vc-jj-run! cx root "git-push" (cons remote names) ""))]
+      [(equal? (car data) "push-go")
+       (vc-jj-run! cx (cadr data) "git-push" (cons (cadddr data) (list-tail data 4)) "")]
+      [else (message! cx "Nothing done")])))
+
+;;; Changes: describe, new, squash, split, edit, abandon
+
+;; The message buffer is G4's: COMMIT_EDITMSG, here in .jj; C-c C-c runs jj, C-c C-k leaves it.
+(define (vc-jj-message-open! cx root kind args text comment)
+  (define existing (buffer-id cx "COMMIT_EDITMSG"))
+  (when existing (discard-buffer! cx existing (buffer-version cx existing)))
+  (define path
+    (vc-jj-write-message root (string-append (if (equal? text "") "\n" (string-append text "\n\n")) comment)))
+  (vc-commit-set! (list "root" root "status" (vc-jj-name root) "kind" kind "args" args "extra" (list) "back" -1 "then" #f))
+  (open-file! cx path))
+
+(define (vc-jj-message-of text)
+  (trim (string-join (filter (lambda (line) (not (starts-with? line "#"))) (split-many text "\n")) "\n")))
+
+;; C-c C-c in the message of a describe or a split.
+(define (vc-jj-commit-go! cx root kind args)
+  (define text (vc-commit-text cx))
+  (define message (and text (vc-jj-message-of text)))
+  (cond
+    [(not text) (message! cx "The message buffer is gone: d starts again")]
+    [(equal? message "") (message! cx "Nothing to describe with: the message is empty")]
+    [else
+     (define status (vc-commit-get "status"))
+     (define id (buffer-id cx "COMMIT_EDITMSG"))
+     (when id (discard-buffer! cx id (buffer-version cx id)))
+     (set! vc-commit-state (hash))
+     (when (and status (buffer-id cx status)) (display-buffer cx status))
+     (if (equal? kind "jj-describe")
+         (vc-jj-run! cx root "describe" (list (car args) message) "")
+         (begin
+           (vc-jj-run! cx root "split" (append (list (car args) message) (cdr args)) "")
+           (when (vc-jj-view status) (vc-jj-put! status "marks" (list)))))]))
+
+(define-command "vc-jj-describe" "vc"
+  "Write the description of the change at point, or of the working copy, in a message buffer: C-c C-c runs jj describe with it."
+  "d"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (define text (with-handler (lambda (failure) #f) (vc-jj-description root (car at))))
+      (if text
+          (vc-jj-message-open! cx root "jj-describe" (list (car at)) text
+                               (string-append "# Describing " (cadr at) ". C-c C-c saves it with jj describe; lines starting with # are left out.\n"))
+          (message! cx "Cannot read the description")))))
+
+(define-command "vc-jj-new" "vc"
+  "Start a new change on the change at point, or on the working copy."
+  "n"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (vc-jj-run! cx root "new" (list (if (equal? (car at) "@") "" (car at)) "") ""))))
+
+;; The changes of the log, to choose from.
+(define (vc-jj-change-source name)
+  (map (lambda (row) (list (list-ref row 4) (trim (list-ref row 1))))
+       (filter (lambda (row) (equal? (car row) "node")) (hash-ref (vc-jj-view name) "log"))))
+
+(define-command "vc-jj-squash" "vc"
+  "Squash the change at point, or the working copy, into its parent."
+  "s"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (vc-jj-run! cx root "squash" (list (car at)) ""))))
+
+(define-command "vc-jj-squash-into" "vc"
+  "Squash the change at point, or the working copy, into a change chosen from the log."
+  "M-x v c - j j - s q u a s h - i n t o RET"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (prompt-with-data! cx (string-append "Squash " (cadr at) " into: ") "vc-jj-squash-chosen"
+                         (vc-jj-change-source (buffer-name cx)) (list root (car at))))))
+
+(define-command "vc-jj-squash-chosen" "vc" "Squash into the change that was chosen."
+  "M-x v c - j j - s q u a s h - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (vc-jj-run! cx (car data) "squash" (list (cadr data) answer) "")
+        (message! cx "Nothing squashed"))))
+
+(define-command "vc-jj-mark" "vc"
+  "Mark or unmark the file at point for a split by files."
+  "m"
+  (lambda (cx)
+    (define name (buffer-name cx))
+    (define row (vc-jj-row cx))
+    (cond
+      [(and row (member (car row) (list "file" "hunk" "hunk-line" "nodiff")))
+       (define path (list-ref row 1))
+       (define marks (hash-ref (vc-jj-view name) "marks"))
+       (vc-jj-put! name "marks" (if (member path marks) (filter (lambda (one) (not (equal? one path))) marks) (append marks (list path))))
+       (vc-jj-draw! cx name (vc-jj-locator row) (vc-current-line cx))]
+      [else (message! cx "m marks a file of the changes in @ for S, split by files")])))
+
+(define-command "vc-jj-split" "vc"
+  "Split the files marked (m), or the file at point, off the working copy into a change of their own: the message buffer is for it."
+  "S"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (define name (buffer-name cx))
+    (define row (vc-jj-row cx))
+    (when root
+      (define marks (hash-ref (vc-jj-view name) "marks"))
+      (define files
+        (cond [(pair? marks) marks]
+              [(and row (member (car row) (list "file" "hunk" "hunk-line" "nodiff"))) (list (list-ref row 1))]
+              [else (list)]))
+      (if (null? files)
+          (message! cx "Choose the files to split off: m marks one, or put the cursor on one")
+          (vc-jj-message-open! cx root "jj-split" (cons "@" files) ""
+                               (string-append "# Splitting " (number->string (length files))
+                                              (if (= (length files) 1) " file" " files")
+                                              " out of the working copy: " (string-join files ", ")
+                                              ".\n# They become a change of their own, below what is left. C-c C-c does it with this message;\n# lines starting with # are left out.\n"))))))
+
+(define-command "vc-jj-edit" "vc"
+  "Make the change at point the working copy, to edit it."
+  "e"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (if (equal? (car at) "@")
+          (message! cx "That is the working copy already")
+          (vc-jj-run! cx root "edit" (list (car at)) "")))))
+
+(define-command "vc-jj-abandon" "vc"
+  "Abandon the change at point, after asking: its changes are dropped and what is on it moves onto its parent."
+  "a"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (vc-jj-ask! cx (string-append "Abandon " (cadr at) "? Its changes are dropped from the history; u undoes it. ")
+                  (list "abandon" root (car at)) (list)))))
+
+;;; Bookmarks
+
+(define (vc-jj-bookmark-rows root) (with-handler (lambda (failure) (list)) (vc-jj-bookmarks root)))
+
+(define (vc-jj-bookmark-ask! cx verb)
+  (define root (vc-jj-root cx))
+  (when root
+    (define rows (vc-jj-bookmark-rows root))
+    (define at (vc-jj-at cx))
+    (define found
+      (cond
+        [(member verb (list "move" "delete"))
+         (map (lambda (b) (list (car b) (string-append "at " (cadddr b))))
+              (filter (lambda (b) (equal? (cadr b) "")) rows))]
+        [(equal? verb "track")
+         (map (lambda (b) (list (string-append (car b) "@" (cadr b)) "not followed yet"))
+              (filter (lambda (b) (and (not (equal? (cadr b) "")) (equal? (caddr b) "0"))) rows))]
+        [else
+         (map (lambda (b) (list (string-append (car b) "@" (cadr b)) "followed"))
+              (filter (lambda (b) (and (not (equal? (cadr b) "")) (equal? (caddr b) "1"))) rows))]))
+    (if (null? found)
+        (message! cx (string-append "No bookmark to " verb))
+        (prompt-with-data! cx (string-append (cond [(equal? verb "move") "Move bookmark to "]
+                                                  [(equal? verb "delete") "Delete bookmark: "]
+                                                  [(equal? verb "track") "Follow remote bookmark: "]
+                                                  [else "Stop following remote bookmark: "])
+                                             (if (equal? verb "move") (string-append (cadr at) ": ") ""))
+                           "vc-jj-bookmark-chosen" found (list verb root (car at))))))
+
+(define-command "vc-jj-bookmark-chosen" "vc" "Do what was asked of the bookmark that was chosen."
+  "M-x v c - j j - b o o k m a r k - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not (and answer (pair? data) (not (equal? answer "")))) (message! cx "No bookmark chosen")]
+      [(equal? (car data) "delete")
+       (vc-jj-ask! cx (string-append "Delete bookmark " answer "? A push then deletes it on the remote too. ")
+                   (list "delete-bookmark" (cadr data) answer) (list))]
+      [(equal? (car data) "move") (vc-jj-run! cx (cadr data) "bookmark-move" (list answer (caddr data)) "")]
+      [(equal? (car data) "track") (vc-jj-run! cx (cadr data) "bookmark-track" (list answer) "")]
+      [else (vc-jj-run! cx (cadr data) "bookmark-untrack" (list answer) "")])))
+
+(define-command "vc-jj-bookmark-create" "vc"
+  "Create a bookmark at the change at point, or at the working copy, named by what is typed."
+  "M-x v c - j j - b o o k m a r k - c r e a t e RET"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define at (vc-jj-at cx))
+      (set! vc-jj-pending (hash "root" root "revision" (car at)))
+      (prompt-text! cx (string-append "New bookmark at " (cadr at) ": ") "vc-jj-bookmark-named" ""))))
+
+(define-command "vc-jj-bookmark-named" "vc" "Create the bookmark that was named."
+  "M-x v c - j j - b o o k m a r k - n a m e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-jj-pending "root"))
+    (if (and answer root (not (equal? (trim answer) "")))
+        (vc-jj-run! cx root "bookmark-create" (list (trim answer) (hash-try-get vc-jj-pending "revision")) "")
+        (message! cx "No bookmark created"))))
+
+(define-menu 'vc-jj-bookmark-menu "Bookmark" "Create, move, delete and follow the bookmarks of a Jujutsu repository."
+  (list
+   (list "Bookmark"
+         (menu-action "c" "create at the change at point..." (lambda (cx arguments) (run-command! cx "vc-jj-bookmark-create")))
+         (menu-action "m" "move one to the change at point..." (lambda (cx arguments) (vc-jj-bookmark-ask! cx "move")))
+         (menu-action "d" "delete..." (lambda (cx arguments) (vc-jj-bookmark-ask! cx "delete")))
+         (menu-action "t" "follow a remote bookmark..." (lambda (cx arguments) (vc-jj-bookmark-ask! cx "track")))
+         (menu-action "u" "stop following a remote bookmark..." (lambda (cx arguments) (vc-jj-bookmark-ask! cx "untrack"))))))
+
+;;; Fetch and push
+
+(define (vc-jj-remote-rows root) (with-handler (lambda (failure) (list)) (vc-jj-remotes root)))
+
+(define-command "vc-jj-fetch" "vc"
+  "Fetch the commits of a remote with jj git fetch: the one remote there is, or the one chosen, or all."
+  "f"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define remotes (vc-jj-remote-rows root))
+      (cond
+        [(null? remotes) (message! cx "This repository has no remote")]
+        [(null? (cdr remotes)) (vc-jj-run! cx root "git-fetch" (list (car (car remotes))) "")]
+        [else (prompt-with-data! cx "Fetch from: " "vc-jj-remote-chosen"
+                                 (cons (list "all" "every remote") (map (lambda (r) (list (car r) (cadr r))) remotes))
+                                 (list "fetch" root))]))))
+
+(define-command "vc-jj-push" "vc"
+  "Push bookmarks with jj git push: choose the remote and the bookmarks, see what moves, and answer."
+  "P"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (define remotes (vc-jj-remote-rows root))
+      (cond
+        [(null? remotes) (message! cx "This repository has no remote")]
+        [(null? (cdr remotes)) (vc-jj-push-which! cx root (car (car remotes)))]
+        [else (prompt-with-data! cx "Push to: " "vc-jj-remote-chosen"
+                                 (map (lambda (r) (list (car r) (cadr r))) remotes)
+                                 (list "push" root))]))))
+
+(define-command "vc-jj-remote-chosen" "vc" "Go on with the remote that was chosen."
+  "M-x v c - j j - r e m o t e - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not (and answer (pair? data) (not (equal? answer "")))) (message! cx "No remote chosen")]
+      [(equal? (car data) "fetch")
+       (vc-jj-run! cx (cadr data) "git-fetch" (list (if (equal? answer "all") "" answer)) "")]
+      [else (vc-jj-push-which! cx (cadr data) answer)])))
+
+(define (vc-jj-push-which! cx root remote)
+  (define names (map car (filter (lambda (b) (equal? (cadr b) "")) (vc-jj-bookmark-rows root))))
+  (prompt-with-data! cx (string-append "Push to " remote ": ") "vc-jj-push-chosen"
+                     (append (list (list "default" "the bookmarks Jujutsu would push: those at or below the working copy")
+                                   (list "all" "every bookmark"))
+                             (map (lambda (name) (list name "this bookmark")) names))
+                     (list root remote)))
+
+(define-command "vc-jj-push-chosen" "vc"
+  "Ask Jujutsu what the push would move, once the bookmarks are chosen, and ask before it is done."
+  "M-x v c - j j - p u s h - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(not (and answer (pair? data) (not (equal? answer "")))) (message! cx "Nothing pushed")]
+      [else
+       (define root (car data))
+       (define remote (cadr data))
+       (define bookmark (cond [(equal? answer "default") ""] [(equal? answer "all") "--all"] [else answer]))
+       ;; Asked here, not on a task: what it says is asked about next, and a task cannot ask.
+       ;; It is a local read (jj's dry run reaches no remote), within jj's time limit.
+       (define rows (with-handler (lambda (failure) (vc-g7-plain failure)) (vc-jj-push-plan root remote bookmark)))
+       (if (string? rows)
+           (message! cx (string-append "Cannot tell what a push would move: " rows))
+           (vc-jj-plan-ask! cx root remote rows))])))
+
+;; Shows what a push would move, and asks before it is done.
+(define (vc-jj-plan-ask! cx root remote rows)
+  (define (of kind) (filter (lambda (row) (equal? (car row) kind)) rows))
+  (define moves (of "move"))
+  (define notes (of "note"))
+  (define rewrite (pair? (of "rewrite")))
+  (if (null? moves)
+      (message! cx (string-append "Nothing to push to " remote
+                                  (if (null? notes) "" (string-append ": " (cadr (car notes))))))
+      (vc-jj-ask! cx (string-append "Push " (vc-jj-moves-text moves) " to " remote "? "
+                                    (if rewrite "It replaces commits the remote has. " ""))
+                  (append (list "push" root (if rewrite "1" "0") remote) (map (lambda (row) (list-ref row 2)) moves))
+                  (list))))
+
+;; "main (forward), topic (add)": what a push moves, as the question says it; more than
+;; four are counted.
+(define (vc-jj-moves-text moves)
+  (define (one row) (string-append (list-ref row 2) " (" (list-ref row 1) ")"))
+  (if (> (length moves) 4)
+      (string-append (string-join (map one (take moves 4)) ", ") " and " (number->string (- (length moves) 4)) " more")
+      (string-join (map one moves) ", ")))
+
+;;; Operations: undo and restore
+
+;; A line cut to `width` characters, with … where text was left out.
+(define (vc-jj-clip text width)
+  (if (<= (string-length text) width)
+      text
+      (string-append (substring text 0 (- width 1)) "…")))
+
+(define (vc-jj-ops-load! cx root)
+  (define name (vc-jj-ops-name root))
+  (define rows (with-handler (lambda (failure) (to-string failure)) (vc-jj-operations root 40)))
+  (cond
+    [(string? rows) (message! cx (string-append "Cannot read the operations: " rows))]
+    [else
+     (define before (hash-try-get vc-jj-lists name))
+     (define old-line (if (and before (equal? (buffer-name cx) name)) (vc-current-line cx) 2))
+     (define width (max 40 (- (or (window-width cx (current-window cx)) 100) 2)))
+     (define text
+       (string-append
+        "Operations of " (vc-repo-name root) " · the newest first, @ is where the repository is\n\n"
+        (string-join
+         (map (lambda (row)
+                (define root-op (equal? (list-ref row 0) "000000000000"))
+                (vc-jj-clip
+                 (string-append (if (equal? (list-ref row 4) "1") "@  " "○  ")
+                                (vc-pad (if root-op "root" (list-ref row 0)) 14)
+                                (vc-pad (if root-op "" (list-ref row 1)) 16)
+                                (if root-op "the empty start of the repository" (list-ref row 2)))
+                 width))
+              rows)
+         "\n")))
+     (set! vc-jj-lists
+           (hash-insert vc-jj-lists name
+                        (hash "root" root "kind" "ops"
+                              "meta" (append (list (list "title") (list "blank"))
+                                             (map (lambda (row) (list "op" (list-ref row 0) (list-ref row 4) (list-ref row 2))) rows)))))
+     (%declare-mode-files! name "vc-jj-ops-mode")
+     (refresh-buffer-text-faced-at! cx name text (min old-line (+ 1 (length rows))) (list))]))
+
+(define (vc-jj-list-row cx)
+  (define view (hash-try-get vc-jj-lists (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (define line (vc-current-line cx))
+  (and view (< line (length meta)) (list-ref meta line)))
+
+(define-command "vc-jj-operations-open" "vc"
+  "Show the operation log of the repository: what was done to it, newest first."
+  "o"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (vc-jj-ops-load! cx root)
+      (display-buffer cx (vc-jj-ops-name root)))))
+
+(define (vc-jj-undo-ask! cx root)
+  (define now (with-handler (lambda (failure) (list)) (vc-jj-operations root 1)))
+  (if (null? now)
+      (message! cx "Cannot read the operations")
+      (vc-jj-ask! cx (string-append "Undo the last operation: " (list-ref (car now) 2) " (" (list-ref (car now) 1) ")? ")
+                  (list "undo" root) (list))))
+
+(define-command "vc-jj-undo" "vc"
+  "Undo the last operation of the repository, after asking what it was."
+  "u"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root (vc-jj-undo-ask! cx root))))
+
+(define-command "vc-jj-op-restore" "vc"
+  "Restore the repository to the state after the operation at point, after asking. Later operations stay in the log."
+  "r"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (define row (vc-jj-list-row cx))
+    (cond
+      [(not (and root row (equal? (car row) "op"))) (message! cx "Not on an operation")]
+      [(equal? (caddr row) "1") (message! cx "The repository is at that operation already")]
+      [else
+       (vc-jj-ask! cx (string-append "Restore the repository to the state after " (cadr row) " (" (cadddr row) ")? Later operations stay in the log, so u can go back. ")
+                   (list "restore" root (cadr row)) (list))])))
+
+(define (vc-jj-list-move! cx step)
+  (define view (hash-try-get vc-jj-lists (buffer-name cx)))
+  (define meta (if view (hash-ref view "meta") (list)))
+  (let loop ([at (+ (vc-current-line cx) step)])
+    (cond
+      [(or (< at 0) (>= at (length meta))) (message! cx "No more here")]
+      [(member (car (list-ref meta at)) (list "op" "workspace"))
+       (let ([place (line-start cx at)]) (select! cx (list (list place place)) 0))]
+      [else (loop (+ at step))])))
+
+(define-command "vc-jj-list-next" "vc" "Move to the next line of the list." "n"
+  (lambda (cx) (vc-jj-list-move! cx 1)))
+(define-command "vc-jj-list-previous" "vc" "Move to the previous line of the list." "p"
+  (lambda (cx) (vc-jj-list-move! cx -1)))
+
+(define-command "vc-jj-list-refresh" "vc" "Read the list again." "g"
+  (lambda (cx)
+    (define view (hash-try-get vc-jj-lists (buffer-name cx)))
+    (when view
+      (if (equal? (hash-ref view "kind") "ops")
+          (vc-jj-ops-load! cx (hash-ref view "root"))
+          (when (equal? (hash-ref view "kind") "workspaces") (vc-jj-workspaces-load! cx (hash-ref view "root")))))))
+
+(define-command "vc-jj-status-open" "vc" "Go to the status buffer of this repository." "s"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root (vc-jj-open! cx root))))
+
+;;; Workspaces
+
+(define (vc-jj-workspaces-load! cx root)
+  (define name (vc-jj-workspaces-name root))
+  (define rows (with-handler (lambda (failure) (to-string failure)) (vc-jj-workspaces root)))
+  (cond
+    [(string? rows) (message! cx (string-append "Cannot read the workspaces: " rows))]
+    [else
+     (define text
+       (string-append "Workspaces of " (vc-repo-name root) " · a adds one, k forgets one\n\n"
+                      (string-join
+                       (map (lambda (row)
+                              (string-append (vc-pad (list-ref row 0) (+ 2 (apply max 12 (map (lambda (r) (string-length (list-ref r 0))) rows)))) (vc-pad (list-ref row 1) 10)
+                                             (vc-pad (list-ref row 2) 10)
+                                             (if (equal? (list-ref row 3) "") "(no description set)" (list-ref row 3))))
+                            rows)
+                       "\n")))
+     (set! vc-jj-lists
+           (hash-insert vc-jj-lists name
+                        (hash "root" root "kind" "workspaces"
+                              "meta" (append (list (list "title") (list "blank"))
+                                             (map (lambda (row) (list "workspace" (list-ref row 0))) rows)))))
+     (%declare-mode-files! name "vc-jj-workspaces-mode")
+     (refresh-buffer-text-faced-at! cx name text 2 (list))]))
+
+(define-command "vc-jj-workspaces-open" "vc"
+  "List the workspaces of the repository."
+  "w"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (vc-jj-workspaces-load! cx root)
+      (display-buffer cx (vc-jj-workspaces-name root)))))
+
+(define-command "vc-jj-workspace-add" "vc"
+  "Add a workspace in a folder that is asked for: it gets the name of the folder."
+  "a"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (when root
+      (set! vc-jj-pending (hash "root" root))
+      (prompt-file! cx "Workspace in: " "vc-jj-workspace-path"
+                    (let ([bare (if (ends-with? root "/") (substring root 0 (- (string-length root) 1)) root)])
+                      (substring bare 0 (- (string-length bare) (string-length (vc-repo-name root)))))))))
+
+(define-command "vc-jj-workspace-path" "vc" "Add the workspace in the folder that was typed."
+  "M-x v c - j j - w o r k s p a c e - p a t h RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-jj-pending "root"))
+    (if (and answer root (not (equal? (trim answer) "")))
+        (vc-jj-run! cx root "workspace-add" (list (trim answer) "") "")
+        (message! cx "No workspace added"))))
+
+(define-command "vc-jj-workspace-forget" "vc"
+  "Forget the workspace at point, after asking: its folder is left as it is."
+  "k"
+  (lambda (cx)
+    (define root (vc-jj-root cx))
+    (define row (vc-jj-list-row cx))
+    (if (and root row (equal? (car row) "workspace"))
+        (vc-jj-ask! cx (string-append "Forget workspace " (cadr row) "? Its folder is left as it is. ")
+                    (list "forget" root (cadr row)) (list))
+        (message! cx "Not on a workspace"))))
+
+;;; The ? menu
+
+(define-menu 'vc-jj-menu "Jujutsu" "Everything that can be done to a Jujutsu repository from its status buffer."
+  (list
+   (list "Change"
+         (menu-action "d" "describe the change at point..." (lambda (cx arguments) (run-command! cx "vc-jj-describe")))
+         (menu-action "n" "new change on it" (lambda (cx arguments) (run-command! cx "vc-jj-new")))
+         (menu-action "s" "squash it into its parent" (lambda (cx arguments) (run-command! cx "vc-jj-squash")))
+         (menu-action "t" "squash it into a chosen change..." (lambda (cx arguments) (run-command! cx "vc-jj-squash-into")))
+         (menu-action "S" "split the marked files off the working copy..." (lambda (cx arguments) (run-command! cx "vc-jj-split")))
+         (menu-action "e" "edit the change" (lambda (cx arguments) (run-command! cx "vc-jj-edit")))
+         (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon"))))
+   (list "Bookmarks and remotes"
+         (menu-action "b" "bookmarks: create, move, delete, follow..." (lambda (cx arguments) (run-command! cx "vc-jj-bookmark-menu")))
+         (menu-action "f" "git fetch" (lambda (cx arguments) (run-command! cx "vc-jj-fetch")))
+         (menu-action "P" "git push, after showing what moves..." (lambda (cx arguments) (run-command! cx "vc-jj-push"))))
+   (list "Operations and workspaces"
+         (menu-action "u" "undo the last operation..." (lambda (cx arguments) (run-command! cx "vc-jj-undo")))
+         (menu-action "o" "the operation log: undo or restore" (lambda (cx arguments) (run-command! cx "vc-jj-operations-open")))
+         (menu-action "w" "workspaces: list, add, forget" (lambda (cx arguments) (run-command! cx "vc-jj-workspaces-open"))))
+   (list "Read"
+         (menu-action "g" "take a snapshot, then read" (lambda (cx arguments) (run-command! cx "vc-jj-snapshot")))
+         (menu-action "G" "read again, without a snapshot" (lambda (cx arguments) (run-command! cx "vc-jj-reread")))
+         (menu-action "m" "mark the file at point for a split" (lambda (cx arguments) (run-command! cx "vc-jj-mark")))
+         (menu-action "$" "the runs of Jujutsu" (lambda (cx arguments) (run-command! cx "vc-process"))))))
+
+;;; Keys, colours and the look
+
+(define-command "vc-jj-not-here" "vc"
+  "Say that a Git action does not apply in a Jujutsu repository."
+  "M-x v c - j j - n o t - h e r e RET"
+  (lambda (cx) (message! cx vc-jj-not-here-text)))
+
+(for-each
+ (lambda (binding) (bind-key-in "vc-jj-mode" (car binding) (cadr binding)))
+ (list (list "TAB" "vc-jj-toggle-fold") (list "RET" "vc-jj-visit") (list "M-n" "vc-jj-next") (list "M-p" "vc-jj-previous")
+       (list "C-n" "vc-jj-down") (list "<down>" "vc-jj-down")
+       (list "g" "vc-jj-snapshot") (list "G" "vc-jj-reread")
+       (list "d" "vc-jj-describe") (list "n" "vc-jj-new") (list "s" "vc-jj-squash") (list "S" "vc-jj-split")
+       (list "t" "vc-jj-squash-into") (list "m" "vc-jj-mark") (list "e" "vc-jj-edit") (list "a" "vc-jj-abandon")
+       (list "b" "vc-jj-bookmark-menu") (list "f" "vc-jj-fetch") (list "P" "vc-jj-push")
+       (list "u" "vc-jj-undo") (list "o" "vc-jj-operations-open") (list "w" "vc-jj-workspaces-open")
+       (list "?" "vc-jj-menu") (list "$" "vc-process") (list "q" "quit-window") (list "." "vc-keys-refresh")
+       ;; What is Git's: stage, discard, commit, branches, stash, worktrees, merge, rebase, pull.
+       (list "c" "vc-jj-not-here") (list "k" "vc-jj-not-here") (list "U" "vc-jj-not-here") (list "z" "vc-jj-not-here")
+       (list "Z" "vc-jj-not-here") (list "F" "vc-jj-not-here") (list "r" "vc-jj-not-here") (list "B" "vc-jj-not-here")
+       (list "C" "vc-jj-not-here") (list "R" "vc-jj-not-here") (list "l" "vc-jj-not-here")))
+
+(for-each
+ (lambda (mode)
+   (bind-key-in mode "q" "quit-window")
+   (bind-key-in mode "?" "describe-mode"))
+ (list "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode"))
+(for-each
+ (lambda (mode)
+   (bind-key-in mode "n" "vc-jj-list-next") (bind-key-in mode "p" "vc-jj-list-previous")
+   (bind-key-in mode "g" "vc-jj-list-refresh") (bind-key-in mode "s" "vc-jj-status-open"))
+ (list "vc-jj-ops-mode" "vc-jj-workspaces-mode"))
+(bind-key-in "vc-jj-ops-mode" "u" "vc-jj-undo")
+(bind-key-in "vc-jj-ops-mode" "r" "vc-jj-op-restore")
+(bind-key-in "vc-jj-workspaces-mode" "a" "vc-jj-workspace-add")
+(bind-key-in "vc-jj-workspaces-mode" "k" "vc-jj-workspace-forget")
+
+(vc-colour "vc-jj-note" "^(Colocated with Git|Read without snapshotting|~  \\(older changes).*$|  RET shows it; the merge editor comes with J3$|^    \\(no text changes\\)$" 'muted)
+(vc-colour "vc-jj-conflict" "^  ([0-9]+-sided) " 'error 1)
+(font-lock! "vc-jj-title" (list "pattern" "^\\*vc-jj-") "^(Operations|Workspaces) of .*$" 'muted)
+(font-lock! "vc-jj-ops-current" (list "mode" "vc-jj-ops-mode") "^@  .*$" 'success)
+
+(for-each
+ (lambda (mode) (set-setting-for! (list 'mode mode) 'line-numbers 'off))
+ (list 'vc-jj-mode 'vc-jj-show-mode 'vc-jj-ops-mode 'vc-jj-workspaces-mode))
+
+;; The status line's item for a Jujutsu repository: the working change's shortest id, the
+;; bookmark it is on (or its parent's) and how many files are in conflict, or #f.
+(define (vc-jj-segment root)
+  (define view (vc-jj-view (vc-jj-name root)))
+  (define heads (if view (hash-ref view "head") (list)))
+  (and (pair? heads)
+       (let* ([working (car heads)]
+              [id (list-ref working 3)]
+              [prefix (substring id 0 (min (string-length id) 8))]
+              [named (filter (lambda (head) (not (equal? (list-ref head 6) ""))) heads)]
+              [bookmark (and (pair? named) (car (split-many (list-ref (car named) 6) " ")))]
+              [count (length (hash-ref view "conflicts"))])
+         (list (string-append prefix " @" (if bookmark (string-append " on " bookmark) ""))
+               (and (> count 0) (string-append (number->string count) (if (= count 1) " conflict" " conflicts")))))))
+
+(define-reload! "vc-jj-mode" "vc-jj-reread")

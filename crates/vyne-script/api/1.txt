@@ -800,6 +800,51 @@ command vc-g8-branch-chosen
 command vc-g8-confirm
 command vc-g8-remote-chosen
 command vc-g8-target-chosen
+command vc-jj-abandon
+command vc-jj-bookmark-chosen
+command vc-jj-bookmark-create
+command vc-jj-bookmark-menu
+command vc-jj-bookmark-named
+command vc-jj-confirm
+command vc-jj-describe
+command vc-jj-down
+command vc-jj-edit
+command vc-jj-fetch
+command vc-jj-list-next
+command vc-jj-list-previous
+command vc-jj-list-refresh
+command vc-jj-mark
+command vc-jj-menu
+command vc-jj-mode
+command vc-jj-new
+command vc-jj-next
+command vc-jj-not-here
+command vc-jj-op-restore
+command vc-jj-operations-open
+command vc-jj-ops-mode
+command vc-jj-previous
+command vc-jj-push
+command vc-jj-push-chosen
+command vc-jj-read-done
+command vc-jj-remote-chosen
+command vc-jj-reread
+command vc-jj-show-mode
+command vc-jj-shown
+command vc-jj-snapshot
+command vc-jj-snapshotted
+command vc-jj-split
+command vc-jj-squash
+command vc-jj-squash-chosen
+command vc-jj-squash-into
+command vc-jj-status-open
+command vc-jj-toggle-fold
+command vc-jj-undo
+command vc-jj-visit
+command vc-jj-workspace-add
+command vc-jj-workspace-forget
+command vc-jj-workspace-path
+command vc-jj-workspaces-mode
+command vc-jj-workspaces-open
 command vc-keys-refresh
 command vc-log-acted
 command vc-log-checkout
@@ -1561,6 +1606,20 @@ function (vc-git-worktree-act root action path branch start)
 function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
 function (vc-hunk-draw path lines)
+function (vc-jj-bookmarks root)
+function (vc-jj-command root verb args)
+function (vc-jj-description root revision)
+function (vc-jj-file-hunks root revision path)
+function (vc-jj-log root revset limit)
+function (vc-jj-operations root limit)
+function (vc-jj-push-plan root remote bookmark)
+function (vc-jj-remotes root)
+function (vc-jj-show root revision)
+function (vc-jj-snapshot root)
+function (vc-jj-status root)
+function (vc-jj-summary output code)
+function (vc-jj-workspaces root)
+function (vc-jj-write-message root text)
 function (vc-log-lines rows first)
 function (vc-merge-act root path how)
 function (vc-merge-choose result which how)
@@ -1678,6 +1737,10 @@ mode vc-checks-mode major
 mode vc-commit-mode major
 mode vc-conflicts-mode major
 mode vc-diff-mode major
+mode vc-jj-mode major
+mode vc-jj-ops-mode major
+mode vc-jj-show-mode major
+mode vc-jj-workspaces-mode major
 mode vc-log-mode major
 mode vc-mg-panes-mode major
 mode vc-mg-result-mode major
