@@ -25,6 +25,8 @@ struct Tabs {
     /// A tab asked for from outside the editor (the Board window), shown by the next
     /// `agent-terminal-jump`.
     jump: Option<String>,
+    /// Text to type into an agent's terminal, from the Board's wake-up: tab, text.
+    wakes: Vec<(String, String)>,
     made: u64,
 }
 
@@ -32,6 +34,7 @@ static TABS: Mutex<Tabs> = Mutex::new(Tabs {
     pending: Vec::new(),
     known: BTreeMap::new(),
     jump: None,
+    wakes: Vec::new(),
     made: 0,
 });
 
@@ -107,8 +110,43 @@ pub fn request_jump(tab: &str) {
     tabs().jump = Some(tab.to_owned());
 }
 
+/// Queues text to type into an agent's terminal, for the next `agent-terminal-wake`.
+pub fn queue_wake(tab: &str, text: &str) {
+    tabs().wakes.push((tab.to_owned(), text.to_owned()));
+}
+
+/// The agent terminals not known to have ended.
+pub fn running_agent_tabs() -> Vec<String> {
+    tabs()
+        .known
+        .iter()
+        .filter(|(_, status)| matches!(status, TerminalStatus::Running))
+        .map(|(tab, _)| tab.clone())
+        .collect()
+}
+
+/// What `queue_wake` queued, as rows of the tab and the text, and forgets it.
+pub(crate) fn agent_terminal_wakes_take() -> Vec<Vec<String>> {
+    let taken = std::mem::take(&mut tabs().wakes);
+    taken
+        .iter()
+        .map(|(tab, text)| row([tab.as_str(), text.as_str()]))
+        .collect()
+}
+
 fn row<const N: usize>(cells: [&str; N]) -> Vec<String> {
     cells.iter().map(|c| (*c).to_owned()).collect()
+}
+
+/// Queues an agent's command line for a terminal, from outside the editor (the Board's
+/// "start agent"); `agent-terminal-start-queued` starts it. Returns the tab's name.
+pub fn queue_agent_terminal(
+    title: String,
+    program: String,
+    args: Vec<String>,
+    directory: String,
+) -> Result<String, String> {
+    agent_terminal_launch(title, program, args, directory)
 }
 
 /// Queues an agent's command line for a terminal. Returns the tab's name.

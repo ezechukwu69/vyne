@@ -207,6 +207,15 @@ CREATE TABLE attachments (
 );
 CREATE INDEX attachments_card ON attachments(card);
 ",
+    // The cards a card needs completed before an agent may take it.
+    "
+CREATE TABLE card_needs (
+    card INTEGER NOT NULL REFERENCES cards(id),
+    needs INTEGER NOT NULL REFERENCES cards(id),
+    PRIMARY KEY (card, needs)
+);
+CREATE INDEX card_needs_needs ON card_needs(needs);
+",
 ];
 
 /// A plan the orchestrator submitted. `data` is the validated `PlanOutput` as JSON.
@@ -347,7 +356,8 @@ fn stored(value: u64) -> i64 {
 }
 
 const CARD: &str = "SELECT id, project, stage, status, title, detail, assignee, claim_session, \
-    claim_until, files, attempt, created_ms, updated_ms, deliverable FROM cards";
+    claim_until, files, attempt, created_ms, updated_ms, deliverable, \
+    (SELECT group_concat(needs) FROM card_needs WHERE card_needs.card = cards.id) FROM cards";
 
 fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
     let stage: String = row.get(2)?;
@@ -373,7 +383,23 @@ fn card_row(row: &Row<'_>) -> rusqlite::Result<Card> {
         created_ms: number(row.get(11)?),
         updated_ms: number(row.get(12)?),
         deliverable: row.get(13)?,
+        needs: needs(row.get::<_, Option<String>>(14)?.as_deref())?,
     })
+}
+
+/// The ids `group_concat` joined with commas, in order.
+fn needs(text: Option<&str>) -> rusqlite::Result<Vec<CardId>> {
+    let mut ids = Vec::new();
+    for part in text
+        .unwrap_or_default()
+        .split(',')
+        .filter(|p| !p.is_empty())
+    {
+        let id = part.parse().map_err(|_| corrupt("needs", part))?;
+        ids.push(CardId(id));
+    }
+    ids.sort_by_key(|id| id.0);
+    Ok(ids)
 }
 
 const ATTACHMENT: &str = "SELECT id, card, project, kind, title, body, at_ms FROM attachments";
@@ -827,6 +853,49 @@ impl Reader<'_> {
         Ok(self.0.query_row(sql, [key], |row| row.get(0)).optional()?)
     }
 
+    /// How many events of `kind` a session logged.
+    pub fn session_events(&self, session: SessionId, kind: &str) -> Result<u64> {
+        let sql = "SELECT COUNT(*) FROM events WHERE session = ?1 AND kind = ?2";
+        let count: i64 = self
+            .0
+            .query_row(sql, params![session.0, kind], |row| row.get(0))?;
+        Ok(number(count))
+    }
+
+    /// The kind and time of the latest event of one of `kinds` that a session logged.
+    pub fn last_session_event(
+        &self,
+        session: SessionId,
+        kinds: &[&str],
+    ) -> Result<Option<(String, u64)>> {
+        let mut latest: Option<(String, u64, i64)> = None;
+        for kind in kinds {
+            let sql = "SELECT id, at_ms FROM events WHERE session = ?1 AND kind = ?2 \
+                       ORDER BY id DESC LIMIT 1";
+            let found: Option<(i64, i64)> = self
+                .0
+                .query_row(sql, params![session.0, kind], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()?;
+            if let Some((id, at)) = found
+                && latest.as_ref().is_none_or(|(_, _, newest)| id > *newest)
+            {
+                latest = Some(((*kind).to_owned(), number(at), id));
+            }
+        }
+        Ok(latest.map(|(kind, at, _)| (kind, at)))
+    }
+
+    /// When an event of `kind` about a card was last logged.
+    pub fn last_card_event(&self, card: CardId, kind: &str) -> Result<Option<u64>> {
+        let sql = "SELECT MAX(at_ms) FROM events WHERE card = ?1 AND kind = ?2";
+        let at: Option<i64> = self
+            .0
+            .query_row(sql, params![card.0, kind], |row| row.get(0))?;
+        Ok(at.map(number))
+    }
+
     /// The event log after `after` (0 for all), oldest first: `(id, at_ms, kind, data)`.
     pub fn events(&self, after: i64, limit: usize) -> Result<Vec<(i64, u64, String, Value)>> {
         let mut statement = self.0.prepare(
@@ -872,6 +941,19 @@ impl Tx<'_> {
                 data.to_string()
             ],
         )?;
+        Ok(())
+    }
+
+    /// Sets the cards a card needs completed first, in place of those it needed.
+    pub fn set_needs(&self, card: CardId, needs: &[CardId]) -> Result<()> {
+        self.0
+            .execute("DELETE FROM card_needs WHERE card = ?1", [card.0])?;
+        for need in needs {
+            self.0.execute(
+                "INSERT OR IGNORE INTO card_needs (card, needs) VALUES (?1, ?2)",
+                params![card.0, need.0],
+            )?;
+        }
         Ok(())
     }
 
@@ -1558,7 +1640,7 @@ mod tests {
         let store = Store::migrated(conn).unwrap();
         let card = store.read().card(CardId(1)).unwrap().unwrap();
         assert_eq!(card.deliverable, None);
-        assert_eq!(MIGRATIONS.len(), 9);
+        assert_eq!(MIGRATIONS.len(), 10);
     }
 
     #[test]

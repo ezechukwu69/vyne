@@ -494,7 +494,7 @@ Vue's server asks of it from one to the other. Your project needs the `vue` pack
 installed: without it the types of what a template uses are unknown, and renaming
 something in the script leaves its uses in the template as they were.
 
-`.vue` files have no highlighting yet.
+`.vue` files are [highlighted](syntax.md#text-in-other-languages): the template as Vue, `<script>` as JavaScript or the language its `lang` names, `<style>` as CSS, and the expressions as TypeScript.
 
 ### Servers that work together
 

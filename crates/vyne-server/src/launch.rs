@@ -113,12 +113,74 @@ pub fn serve(socket: &Path, keep: bool) -> io::Result<()> {
             None => board_ipc::listen(&path),
         }
         .map_err(other)?;
+        wake_idle_agents(path, server.connector());
         (listening, host)
     };
     eprintln!("vyne: listening on {}", socket.display());
     let stopped = server.wait().map_err(other);
     drop(listening);
     stopped
+}
+
+/// How often the engine is asked which agents to start or wake.
+#[cfg(feature = "board")]
+const WAKE_EVERY: Duration = Duration::from_secs(20);
+
+/// Every [`WAKE_EVERY`], asks the board's engine (`board.wake`) which cards to start an
+/// agent for, and starts each in a terminal of this editor, and which agents in its
+/// terminals, idle at their prompt, are to be given a card, and types each its prompt, then
+/// Enter a moment later, so that the agent reads it as typed and not pasted.
+#[cfg(feature = "board")]
+fn wake_idle_agents(engine: PathBuf, connector: crate::server::Connector) {
+    let _ = std::thread::Builder::new()
+        .name("vyne-board-wake".to_owned())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(WAKE_EVERY);
+                let tabs = vyne_script::running_agent_tabs();
+                let Ok(mut client) = board_ipc::Client::connect(&engine) else {
+                    continue;
+                };
+                let Ok(answer) = client.call("board.wake", serde_json::json!({ "tabs": tabs }))
+                else {
+                    continue;
+                };
+                for start in answer["starts"].as_array().into_iter().flatten() {
+                    let (Some(agent), Some(directory), Some(prompt)) = (
+                        start["agent"].as_str(),
+                        start["directory"].as_str(),
+                        start["prompt"].as_str(),
+                    ) else {
+                        continue;
+                    };
+                    // shortcut: the two agents the Board's `s` starts too; others are left.
+                    let (title, program) = match agent {
+                        "claude-code" => ("Claude Code", "claude"),
+                        "codex" => ("Codex", "codex"),
+                        _ => continue,
+                    };
+                    if !Path::new(directory).is_dir() {
+                        continue;
+                    }
+                    let model = start["model"].as_str();
+                    let args = agent_args(model, prompt);
+                    if !connector.start_agent(title, program, args, directory) {
+                        return;
+                    }
+                }
+                for wake in answer["wakes"].as_array().into_iter().flatten() {
+                    let (Some(tab), Some(prompt)) = (wake["tab"].as_str(), wake["prompt"].as_str())
+                    else {
+                        continue;
+                    };
+                    if !connector.wake_agent(tab, prompt) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                    connector.wake_agent(tab, "\r");
+                }
+            }
+        });
 }
 
 /// Asks the window process connected to the server at `socket`, if there is one, to open
@@ -171,6 +233,37 @@ pub fn request_terminal(socket: &Path, tab: &str) -> Result<(), String> {
     loop {
         match client.receive(ASKING) {
             Ok(ServerMessage::Message { .. }) => return Ok(()),
+            Ok(ServerMessage::Error { text, .. }) => return Err(text),
+            Ok(ServerMessage::Closed { .. }) => return Err("the server closed".to_owned()),
+            Err(error) => return Err(error.to_string()),
+            Ok(_) => {}
+        }
+    }
+}
+
+/// Asks the server at `socket` to start a coding agent in a terminal and show it. Returns
+/// what the server says, such as the buffer it started in.
+pub fn request_agent_terminal(
+    socket: &Path,
+    title: &str,
+    program: &str,
+    args: Vec<String>,
+    directory: &Path,
+) -> Result<String, String> {
+    let stream = connect(socket).map_err(|error| error.to_string())?;
+    let mut client = Client::greet(stream, Attach::Control, Capabilities::default())
+        .map_err(|error| error.to_string())?;
+    client
+        .send(Request::AgentTerminal {
+            title: title.to_owned(),
+            program: program.to_owned(),
+            args,
+            directory: directory.display().to_string(),
+        })
+        .map_err(|error| error.to_string())?;
+    loop {
+        match client.receive(ASKING) {
+            Ok(ServerMessage::Message { text }) => return Ok(text),
             Ok(ServerMessage::Error { text, .. }) => return Err(text),
             Ok(ServerMessage::Closed { .. }) => return Err("the server closed".to_owned()),
             Err(error) => return Err(error.to_string()),
@@ -332,6 +425,17 @@ pub fn connect_or_start(socket: &Path, program: &Path) -> Result<UnixStream, Str
     }
 }
 
+/// The arguments of an agent's command: its model, if one was chosen (Claude Code and Codex
+/// both take `--model`), then the first prompt.
+pub fn agent_args(model: Option<&str>, prompt: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        args.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    args.push(prompt.to_owned());
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,5 +451,12 @@ mod tests {
         assert!(!write_starter(&path).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_agent_is_given_its_model_before_its_prompt() {
+        assert_eq!(agent_args(None, "go"), ["go"]);
+        assert_eq!(agent_args(Some(""), "go"), ["go"]);
+        assert_eq!(agent_args(Some("opus"), "go"), ["--model", "opus", "go"]);
     }
 }

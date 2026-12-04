@@ -162,7 +162,7 @@ Example:
 (send-to-process! cx buffer text echo)
 ```
 
-After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too. A message says if none is running there, or if it was not started to read input.
+After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too; in a terminal, which shows what the program makes of it, echo true has the text typed as keys instead of pasted. A message says if none is running there, or if it was not started to read input.
 
 Example:
 

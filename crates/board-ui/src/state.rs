@@ -95,6 +95,7 @@ impl Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Answer,
+    MaxAgents,
     Filter,
     Knowledge,
     Port,
@@ -116,6 +117,10 @@ pub enum Target {
     /// A piece of text, or a link, to attach to this card.
     AttachText(CardId),
     AttachLink(CardId),
+    /// The cards this card waits for, as numbers.
+    Needs(CardId),
+    /// The model an agent runs with by default, by agent.
+    Model(&'static str),
 }
 
 /// A choice in the command menu's style: type to narrow, arrows to move, RET to choose.
@@ -128,9 +133,16 @@ pub struct Menu {
     pub then: Then,
 }
 
+/// The menu word for an agent's own default model.
+const DEFAULT_MODEL: &str = "default";
+/// The model aliases Claude Code's `--model` takes; another model is typed in Settings.
+const CLAUDE_MODELS: &[&str] = &["opus", "sonnet", "haiku"];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Then {
     Reassign(CardId),
+    /// The agent and model to run this card with.
+    Model(CardId),
     Project,
     /// A menu of what the keys do here: each item, by its label, is the key pressed, on
     /// the card if there is one (the right-click menu).
@@ -195,6 +207,13 @@ pub enum Job {
     Detect,
     /// Show the terminal this session runs in.
     Jump(Session),
+    /// Start `agent` in a Vyne terminal in `directory`, given `prompt` to begin with.
+    Start {
+        agent: String,
+        model: Option<String>,
+        directory: std::path::PathBuf,
+        prompt: String,
+    },
     Diff {
         slug: &'static str,
         install: bool,
@@ -289,6 +308,10 @@ pub struct KnowledgeView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingRow {
     Flag(&'static str, &'static str),
+    /// How many agents may hold cards at once (`max_agents`).
+    MaxAgents,
+    /// The model this agent (`claude-code` or `codex`) runs with when Vyne starts it.
+    Model(&'static str),
     Launchers,
     Port,
     Rotate,
@@ -465,6 +488,95 @@ impl State {
         }
     }
 
+    /// Starts the card's agent (Claude Code if it has none) in a Vyne terminal, told to
+    /// claim the card. The engine never starts agents; Vyne may, and this is how.
+    fn start_agent(&mut self, card: CardId) {
+        let Some(card) = self.snapshot.card(card) else {
+            return;
+        };
+        if !startable(card.status) {
+            self.message = "only a card that waits for an agent can be started".to_owned();
+            return;
+        }
+        let most = self.max_agents();
+        if self.busy_agents() >= most {
+            self.message = format!(
+                "{most} agents already hold cards, as many as Agents at once (Settings) allows"
+            );
+            return;
+        }
+        let agent = card
+            .assignee
+            .clone()
+            .unwrap_or_else(|| "claude-code".to_owned());
+        let picked = self
+            .panel
+            .as_ref()
+            .filter(|p| p.card == card.id)
+            .and_then(|p| p.detail.as_ref())
+            .and_then(|d| d.assignment.as_ref())
+            .filter(|a| a.agent == agent)
+            .and_then(|a| a.model.clone());
+        let model = picked.or_else(|| self.default_model(&agent));
+        self.jobs.push(Job::Start {
+            agent,
+            model,
+            directory: card.project.0.clone().into(),
+            prompt: start_prompt(card),
+        });
+        self.message = "starting the agent…".to_owned();
+    }
+
+    /// The agents and models a card can run with, as `agent model`: each agent's default,
+    /// its model in Settings, and for Claude Code its model aliases.
+    fn model_choices(&self) -> Vec<String> {
+        let mut items = Vec::new();
+        for agent in ["claude-code", "codex"] {
+            items.push(format!("{agent} {DEFAULT_MODEL}"));
+            if let Some(set) = self.default_model(agent) {
+                items.push(format!("{agent} {set}"));
+            }
+            if agent == "claude-code" {
+                items.extend(CLAUDE_MODELS.iter().map(|m| format!("{agent} {m}")));
+            }
+        }
+        let mut seen = Vec::new();
+        items.retain(|i| {
+            let new = !seen.contains(i);
+            seen.push(i.clone());
+            new
+        });
+        items
+    }
+
+    /// The model an agent runs with unless its card names one (Settings), if set.
+    pub fn default_model(&self, agent: &str) -> Option<String> {
+        let set = self.snapshot.settings.get(&format!("model.{agent}"));
+        set.filter(|m| !m.is_empty()).cloned()
+    }
+
+    /// The board's Agents at once setting.
+    pub fn max_agents(&self) -> usize {
+        self.snapshot
+            .settings
+            .get("max_agents")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(3)
+    }
+
+    /// How many agent sessions hold a card now.
+    fn busy_agents(&self) -> usize {
+        let mut holders: Vec<i64> = self
+            .snapshot
+            .cards
+            .iter()
+            .filter_map(|card| card.claim.as_ref().map(|claim| claim.session.0))
+            .collect();
+        holders.sort_unstable();
+        holders.dedup();
+        holders.len()
+    }
+
     pub fn focused_card(&self) -> Option<&Card> {
         self.focus.and_then(|id| self.snapshot.card(id))
     }
@@ -542,6 +654,10 @@ impl State {
             SettingRow::ImportNumber("threshold"),
             SettingRow::ImportAuto,
             SettingRow::ImportWriteBack,
+            SettingRow::Flag("spawn_agents", "Start agents for waiting cards"),
+            SettingRow::MaxAgents,
+            SettingRow::Model("claude-code"),
+            SettingRow::Model("codex"),
         ]);
         rows
     }
@@ -786,6 +902,23 @@ impl State {
                 json!({ "key": "http_port", "value": text }),
                 format!("HTTP port set to {text}: restart `vyne mcp --http {text}` to use it"),
             ),
+            Target::Model(agent) => {
+                let done = if text.is_empty() {
+                    format!("{agent} runs with its own default model")
+                } else {
+                    format!("{agent} runs with {text} unless a card names another")
+                };
+                self.call(
+                    "board.set_setting",
+                    json!({ "key": format!("model.{agent}"), "value": text }),
+                    done,
+                );
+            }
+            Target::MaxAgents => self.call(
+                "board.set_setting",
+                json!({ "key": "max_agents", "value": text }),
+                format!("at most {text} agents hold cards at once"),
+            ),
             Target::Remote => match parse_remote(text) {
                 Ok(remote) => {
                     let done = format!("remote {} saved", remote.name);
@@ -808,6 +941,31 @@ impl State {
                 None => self.message = "choose a project first (C-x p p)".to_owned(),
             },
             Target::AttachText(_) | Target::AttachLink(_) => self.attach_typed(target, text),
+            Target::Needs(card) => {
+                let ids: Result<Vec<i64>, _> = text
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|w| !w.is_empty())
+                    .map(|w| w.trim_start_matches('#').parse::<i64>())
+                    .collect();
+                match ids {
+                    Ok(ids) => {
+                        let done = if ids.is_empty() {
+                            "needs nothing now"
+                        } else {
+                            "needs set"
+                        };
+                        self.call(
+                            "board.set_needs",
+                            json!({ "card_id": card, "needs": ids }),
+                            done,
+                        );
+                    }
+                    Err(_) => {
+                        self.message = "card numbers only, like 12 15".to_owned();
+                        self.mode = Mode::Typing(Target::Needs(card), Input(text.to_owned()));
+                    }
+                }
+            }
             Target::AddProject => self.call(
                 "board.add_project",
                 json!({ "path": text }),
@@ -848,6 +1006,18 @@ impl State {
 
     fn chosen(&mut self, then: &Then, item: &str) {
         match then {
+            Then::Model(card) => {
+                let (agent, model) = item.split_once(' ').unwrap_or((item, DEFAULT_MODEL));
+                let model = (model != DEFAULT_MODEL).then_some(model);
+                self.call(
+                    "board.assign",
+                    json!({ "card_id": card, "agent": agent, "model": model }),
+                    format!(
+                        "runs with {agent} {}",
+                        model.unwrap_or("(its default model)")
+                    ),
+                );
+            }
             Then::Reassign(card) => self.call(
                 "board.assign",
                 json!({ "card_id": card, "agent": item }),
@@ -1101,6 +1271,24 @@ impl State {
         } else if key.is("t") {
             let holder = self.holder_of(card).cloned();
             self.jump_to(holder);
+        } else if key.is("m") {
+            self.mode = Mode::Menu(Menu {
+                title: "Run the card with".to_owned(),
+                items: self.model_choices(),
+                filter: String::new(),
+                selected: 0,
+                then: Then::Model(card),
+            });
+        } else if key.is("N") {
+            let now = self
+                .snapshot
+                .card(card)
+                .map(|c| c.needs.clone())
+                .unwrap_or_default();
+            let now: Vec<String> = now.iter().map(|id| id.0.to_string()).collect();
+            self.mode = Mode::Typing(Target::Needs(card), Input(now.join(" ")));
+        } else if key.is("s") {
+            self.start_agent(card);
         } else if key.is("u") {
             self.jobs.push(Job::RuleDraft(card));
         } else if key.is("y") {
@@ -1294,6 +1482,14 @@ impl State {
                 self.mode = Mode::Typing(Target::Remote, Input(text));
             }
             SettingRow::AddRemote => self.mode = Mode::Typing(Target::Remote, Input::default()),
+            SettingRow::MaxAgents => {
+                let most = self.max_agents().to_string();
+                self.mode = Mode::Typing(Target::MaxAgents, Input(most));
+            }
+            SettingRow::Model(agent) => {
+                let now = self.default_model(agent).unwrap_or_default();
+                self.mode = Mode::Typing(Target::Model(agent), Input(now));
+            }
             _ => {}
         }
     }
@@ -1343,6 +1539,24 @@ pub fn format_remote(remote: &Remote) -> String {
         text.push_str(&format!(" jump={jump}"));
     }
     text
+}
+
+/// Whether a card waits for an agent, so that one may be started on it.
+pub fn startable(status: Status) -> bool {
+    matches!(
+        status,
+        Status::Queued | Status::Assigned | Status::WaitingForAgent
+    )
+}
+
+/// What an agent started on a card is told first.
+pub fn start_prompt(card: &Card) -> String {
+    format!(
+        "Work on Vyne Board card #{id} \"{title}\". First call the board's claim tool for card \
+         {id}, then do the work it describes, reporting your steps to the board.",
+        id = card.id.0,
+        title = card.title
+    )
 }
 
 #[cfg(test)]

@@ -83,6 +83,11 @@ pub fn run(mut actions: Actions) -> Result<(), String> {
                 .map_err(|error| eprintln!("vyne: no tray icon: {error}"))
                 .ok();
         }
+        // Opening Vyne while only the engine runs asks the engine to reopen, since macOS
+        // takes it for the app; it has no window of its own, so it opens the editor's.
+        if matches!(event, Event::Reopen { .. }) {
+            (actions.open_editor)();
+        }
         let status = latest
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

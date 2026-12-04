@@ -1373,6 +1373,17 @@ and versions vary.
 - [x] A major mode for every grammar built in, Dart's among them (asked for by the
       owner on 2026-11-29) (done 2026-11-29: [the list](docs/site/syntax.md#grammars-there-are);
       the grammars only used within others have none)
+- [x] TOML's grammar built in, with its highlights and its tables as symbols, for
+      `toml-mode`, whose server (taplo) was there already (asked for by the owner on
+      2026-12-03) (done 2026-12-03: tree-sitter-toml-ng 0.7.0; JavaScript and TypeScript
+      already had their grammars and servers)
+- [x] Text in other languages coloured as those languages, by each grammar's
+      `injections.scm` (Markdown's code blocks, JSDoc, regular expressions, CSS in
+      JavaScript), and Vue's grammar built in, so a `.vue` file's template, script,
+      styles and expressions each have their faces (asked for by the owner on 2026-12-04)
+      (done 2026-12-04: one level deep, each language's parts read as one text; Vue's C
+      sources are kept in `vendor/tree-sitter-vue`, see
+      [text in other languages](docs/site/syntax.md#text-in-other-languages))
 - [x] Parsers of one's own: a language Vyne has no parser for can be given one, as a
       compiled library with its queries (asked for by the owner on 2026-11-29) (done
       2026-11-29: `load-grammar!`, see
@@ -2851,6 +2862,31 @@ server's host thread.
       the session (migration 9); `t` on the Agents screen and in a card's panel asks the
       server (`Request::JumpTerminal`) to show that tab (`agent-terminal-jump`, `C-c a o`).
       Never seen in a real window
+- [x] Start an agent on a card (S): `s` in the panel of a card that waits for an agent starts
+      its agent (Claude Code if none; `claude` or `codex`) in a Vyne terminal in the project's
+      root, told to claim the card (`Request::AgentTerminal`, `agent-terminal-start-queued`).
+      A card stayed queued until the user opened an agent there themselves
+- [x] Keep an agent going (M): Claude Code that finished a card and stops is told the next
+      card waiting in its project (the Stop hook blocks with it), one card at a time, once per
+      finished card, up to 5 a session; agents in Vyne terminals are told apart by their tab.
+      Agents at once (`max_agents`, default 3) in Settings caps how many hold cards: `claim`
+      beyond it is refused and `s` starts none
+- [x] Wake an idle agent (M): an agent in a Vyne terminal that waits at its prompt is given a
+      card that arrives: every 20 s the server asks the engine (`board.wake`), which picks
+      idle sessions and cards under Agents at once, each card offered once in 2 minutes, and
+      types the prompt and Enter into the tab. Agents opened outside Vyne cannot be woken
+- [x] Vyne starts the agents (M): for a card that waits for an agent, the server starts one
+      (Claude Code, or Codex if assigned) in a terminal of the editor in the card's project,
+      told to claim it, on the same 20 s tick (`board.wake` answers `starts`): up to Agents at
+      once, one agent at a time in a project, each card once in 2 minutes. "Start agents for
+      waiting cards" in Settings, on by default
+- [x] Cards that need others, one session per card (M): a card waits until the cards it needs
+      are completed and is not offered or started while a card another agent holds plans the
+      same files; a plan's items say what they need (`after`, else the item before), `N` in
+      the card panel edits it (`board.set_needs`). A session that finished a card takes no
+      other: each card starts in a new agent with a clean context
+- [x] Choose the model (S): `m` in the card panel picks the agent and model a card runs with,
+      and Settings holds each agent's model; Vyne starts the agent with `--model`
 - [x] The MCP endpoint over HTTP on `127.0.0.1` with a bearer token, off until `vyne mcp
       --http PORT` is run; `vyne mcp --rotate-token` rotates the token (M)
 - [x] Its port and the token rotation in Settings (S): the port is a setting (`http_port`, 1024
@@ -3568,6 +3604,12 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [ ] Debug lenses (wait for the debugger, M16)
 - [ ] Running the default configs of Python, shell, HTML and CSS (waits on the owner
       agreeing to install those servers)
+- [ ] Every language there is a grammar for, about 200 as Helix and nvim-treesitter
+      list them: a catalogue of each one's grammar source (for `install-grammar`, so
+      none is compiled into Vyne), queries, major mode, file patterns, comment form and
+      default language server, with a command that installs a grammar the first time
+      its file is opened (asked for by the owner on 2026-12-03; the queries' licences
+      and how their capture names map onto Vyne's faces are to be checked first)
 
 **Done when:** each item above is built, or the owner has dropped it.
 

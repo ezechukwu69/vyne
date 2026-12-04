@@ -336,6 +336,7 @@ fn plan(id: i64, status: &str, items: usize) -> PlanView {
                     detail: String::new(),
                     files: vec![],
                     tags: vec![],
+                    after: None,
                 })
                 .collect(),
         },

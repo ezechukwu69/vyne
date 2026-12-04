@@ -532,7 +532,10 @@ fn jj_split_i_opens_the_diff_editor_and_the_chosen_file_is_the_first_change() {
         "the diff editor opened again"
     );
     keyed(&mut client, &["n", "f"]);
-    assert!(lines_of(&mut client, "1 item · 3 lines", Duration::from_secs(10)), "the mode line counts what is chosen");
+    assert!(
+        lines_of(&mut client, "1 item · 3 lines", Duration::from_secs(10)),
+        "the mode line counts what is chosen"
+    );
     keyed(&mut client, &["C-c", "C-c"]);
     assert_eq!(
         finished(&mut tool),

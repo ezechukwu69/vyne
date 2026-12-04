@@ -110,6 +110,22 @@ fn an_agent_on_a_fake_remote_reaches_the_desktop_engine_through_the_tunnel() {
     )
     .unwrap();
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    // On Linux a child another test forks while the script is open for writing keeps it
+    // open until that child runs its program, and running the script meanwhile fails
+    // with "Text file busy"; board-exec's tests wait the same way.
+    for _ in 0..100 {
+        let tried = std::process::Command::new(&ssh)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        match tried {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => break,
+        }
+    }
     let remote = Remote {
         name: "box".into(),
         host: "localhost".into(),

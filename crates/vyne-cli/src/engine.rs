@@ -96,7 +96,10 @@ mod with_board {
 
     /// Starts `vyne` again with `arguments`, detached: it outlives this process.
     fn spawn(arguments: &[&std::ffi::OsStr]) -> io::Result<()> {
+        // The program itself, not the link to it in ~/.local/bin: started from inside
+        // Vyne.app, a window is the app's, with its name and icon.
         let exe = std::env::current_exe()?;
+        let exe = exe.canonicalize().unwrap_or(exe);
         Command::new(exe)
             .args(arguments)
             .stdin(Stdio::null())
@@ -138,7 +141,14 @@ mod with_board {
         use std::io::{Read, Write};
         let mut input = String::new();
         let _ = io::stdin().take(1 << 20).read_to_string(&mut input);
-        let payload = serde_json::from_str(&input).unwrap_or_else(|_| serde_json::json!({}));
+        let mut payload = serde_json::from_str(&input).unwrap_or_else(|_| serde_json::json!({}));
+        // `board_core::TAB_ENV`: the hook runs in the agent's Vyne terminal, if it has one.
+        if let (Some(object), Ok(tab)) = (
+            payload.as_object_mut(),
+            std::env::var("VYNE_BOARD_TERMINAL"),
+        ) {
+            object.insert("vyne_tab".to_owned(), serde_json::Value::String(tab));
+        }
         let args = serde_json::json!({ "event": event, "payload": payload });
         let reached = if event == "SessionEnd" {
             Client::connect(&board_ipc::socket_beside(socket)).map_err(|error| error.to_string())
@@ -176,7 +186,10 @@ mod with_board {
             .map(PathBuf::from)
             .ok_or("HOME is not set".to_owned())?;
         let project = std::env::current_dir().map_err(|error| error.to_string())?;
-        let vyne = std::env::current_exe().map_err(|error| error.to_string())?;
+        let vyne = board_integrations::vyne_path(
+            &home,
+            std::env::current_exe().map_err(|error| error.to_string())?,
+        );
         let mut adapters: Vec<(&str, Box<dyn Adapter>)> = vec![(
             "claude-code",
             Box::new(ClaudeCode {
@@ -357,6 +370,9 @@ mod with_board {
                         "--socket".as_ref(),
                         open_socket.as_os_str(),
                     ]);
+                }),
+                open_editor: Box::new(|| {
+                    let _ = spawn(&[]);
                 }),
                 pause: Box::new(move |paused| {
                     let args = serde_json::json!({ "key": "paused", "value": paused.to_string() });

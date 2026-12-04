@@ -551,6 +551,12 @@
   (ui-every! cx %agent-panel %agent-seconds "tick")
   (ui-set-state! cx %agent-panel (%agent-refresh (%agent-fresh sid))))
 
+;; What the user chose at a prompt!, as a list of it (empty if nothing was): the answer
+;; comes through prompt-answer; command-data is only for prompt-with-data!.
+(define (%agent-answer cx)
+  (define answer (prompt-answer cx))
+  (if answer (list answer) (list)))
+
 (define (%agent-current)
   (define state (ui-state %agent-panel))
   (if state (hash-ref state 'sid) 0))
@@ -659,7 +665,7 @@
   "Do what the answer to the question of agent-stop was."
   "M-x a g e n t - s t o p p e d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define sid (%agent-current))
     (when (and (pair? data) (> sid 0))
       (with-handler
@@ -686,7 +692,7 @@
   "Set the model the user chose."
   "M-x a g e n t - m o d e l - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define state (ui-state %agent-panel))
     (when (and (pair? data) state)
       (define found
@@ -703,9 +709,10 @@
 (define-component "agent-picker"
   (lambda (state)
     (define agents (hash-ref state 'agents))
-    (column
+    (framed
+     (list 'title "Start an agent" 'border 'rounded 'padding 1 'width 76)
+     (column
      (list 'gap 1)
-     (text "Start an agent" 'face 'ui-heading)
      (if (null? agents)
          (text "No agent is set up." 'face 'ui-muted)
          (ui-choice "Agent" (map car agents) (hash-ref state 'agent)))
@@ -718,14 +725,15 @@
                   'face 'ui-muted 'wrap #t)
             (ui-toggle "Ask for ACP version 2 (Preview); the agent may answer with 1"
                        (equal? (list-ref chosen 3) "yes") 'key "v2"))))
-     (ui-field "Project" (hash-ref state 'project) 'key "project" 'width 50)
+     ;; Labels padded to one width, so the two fields start in the same column.
+     (ui-field "Project      " (hash-ref state 'project) 'key "project" 'width 50)
      (ui-field "First message" (hash-ref state 'prompt) 'key "prompt" 'width 50)
      (row (list 'gap 1)
           (ui-button "Start (RET)" 'key "start")
           (ui-button "Cancel (C-g)" 'key "cancel"))
      (if (equal? (hash-ref state 'note) "") (spacer 0) (text (hash-ref state 'note) 'face 'ui-heading 'wrap #t))
      (text "The agent can read the files of the project and ask to change them; nothing is written until you accept it."
-           'face 'ui-muted 'wrap #t)))
+           'face 'ui-muted 'wrap #t))))
   (lambda (state event)
     (define cx (ui-event-context))
     (define name (ui-event-name event))
@@ -784,7 +792,14 @@
   (lambda (cx)
     (ui-open! cx "agent-picker" %agent-picker)
     (ui-set-state! cx %agent-picker
-                   (hash 'agents (acp-agents) 'agent 0 'project (with-handler (lambda (failure) "") (project-root cx)) 'prompt "" 'note ""))))
+                   (hash 'agents (acp-agents) 'agent 0 'project (%agent-default-project cx) 'prompt "" 'note ""))))
+
+;; The project of the directory files are asked in, or else the one opened last.
+(define (%agent-default-project cx)
+  (with-handler
+   (lambda (failure) "")
+   (or (current-project cx)
+       (let ([known (known-projects)]) (if (pair? known) (car known) "")))))
 
 ;;; The sessions: every agent that is running or ended, and what each waits for.
 
@@ -917,7 +932,7 @@
   "Ask which file or buffer to mention, after agent-mention asked what kind."
   "M-x a g e n t - m e n t i o n - k i n d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data)
       (if (equal? (car data) "File")
           (prompt-file! cx "Mention file: " "agent-mention-file" (with-handler (lambda (f) "/") (string-append (project-root cx) "/")))
@@ -938,7 +953,7 @@
   "Mention the open buffer the user chose."
   "M-x a g e n t - m e n t i o n - b u f f e r RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data) (%agent-add-mention! cx (list "buffer" (car data) (car data))))))
 
 (define-command "agent-pause" "agents"
@@ -1012,7 +1027,7 @@
   "Start the agent of the session the user chose again, and resume that session in it."
   "M-x a g e n t - r e s u m e - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define found (if (pair? data) (filter (lambda (s) (equal? (car s) (car data))) (%agent-saved)) (list)))
     (when (pair? found)
       (define saved (car found))
@@ -1087,7 +1102,7 @@
   "Start the agent the user chose in a terminal."
   "M-x a g e n t - t e r m i n a l - c h o s e n RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (define found (if (pair? data) (filter (lambda (a) (equal? (car a) (car data))) %agent-terminal-agents) (list)))
     (when (pair? found)
       (define agent (car found))
@@ -1095,11 +1110,40 @@
        (lambda (failure) (%agent-say cx failure))
        (begin
          (agent-terminal-launch! (car agent) (list-ref agent 1) (list-ref agent 2)
-                                 (with-handler (lambda (f) (default-directory cx)) (project-root cx)))
+                                 (or (current-project cx) (default-directory cx)))
          (define started (%agent-terminals-start! cx))
          (when (pair? started)
            (display-buffer cx (car (reverse started)))
            (message! cx (string-append "Started " (car agent) " in " (car (reverse started)) "; it reports to the Board"))))))))
+
+(define-command "agent-terminal-start-queued" "agents"
+  "Start the agent terminals asked for from outside the editor, such as the Board's start agent, and show the last."
+  "M-x a g e n t - t e r m i n a l - s t a r t - q u e u e d RET"
+  (lambda (cx)
+    (define started (%agent-terminals-start! cx))
+    (when (pair? started)
+      (display-buffer cx (car (reverse started)))
+      (message! cx (string-append "Started an agent in " (car (reverse started)) "; it reports to the Board")))))
+
+(define-command "agent-terminal-start-quietly" "agents"
+  "Start the agent terminals the Board asked for, for cards that wait, without showing them; C-c a o shows one."
+  "M-x a g e n t - t e r m i n a l - s t a r t - q u i e t l y RET"
+  (lambda (cx)
+    (define started (%agent-terminals-start! cx))
+    (when (pair? started)
+      (message! cx (string-append "The Board started an agent in " (car (reverse started)) " for a waiting card; C-c a o shows it")))))
+
+(define-command "agent-terminal-wake" "agents"
+  "Type what the Board's wake-up asked into the agent terminals still running: a card for an agent idle at its prompt."
+  "M-x a g e n t - t e r m i n a l - w a k e RET"
+  (lambda (cx)
+    (%agent-terminals-refresh! cx)
+    (for-each
+     (lambda (w)
+       (define tab (car w))
+       (when (and (member tab (buffer-names cx)) (process-running? cx tab))
+         (send-to-process! cx tab (cadr w) #t)))
+     (agent-terminal-wakes-take!))))
 
 (define-command "agent-terminal-jump" "agents"
   "Show the terminal of an agent: the one a Board window asked for, else one you choose."
@@ -1122,7 +1166,7 @@
   "Show the agent terminal the user chose."
   "M-x a g e n t - t e r m i n a l - j u m p e d RET"
   (lambda (cx)
-    (define data (command-data cx))
+    (define data (%agent-answer cx))
     (when (pair? data) (%agent-jump! cx (car data)))))
 
 ;;; Keys.

@@ -3,8 +3,8 @@
 //! of its faces; nothing is rasterised.
 
 use gpui::{
-    AnyElement, Bounds, FontWeight, PathBuilder, Pixels, Point, SharedString, Window, canvas, div,
-    fill, point, prelude::*, px, rgb, size,
+    AnyElement, Bounds, Entity, FontWeight, MouseButton, PathBuilder, Pixels, Point, SharedString,
+    Window, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 use vyne_client::canvas::{Canvas, Shape};
 use vyne_client::surface::{self, Border, Paint, Placed, Span};
@@ -17,6 +17,12 @@ fn count(text: &str) -> usize {
     text.chars().count()
 }
 
+/// Where a click on a control goes: the editor, and the window the surface is shown in.
+pub(super) struct Clicks<'a> {
+    pub editor: &'a Entity<super::Editor>,
+    pub window: u64,
+}
+
 /// The surface, `columns` by `rows` cells.
 pub(super) fn draw(
     drawing: &Drawing<'_>,
@@ -24,12 +30,47 @@ pub(super) fn draw(
     shown: &vyne_protocol::Surface,
     columns: u32,
     rows: u32,
+    clicks: Clicks<'_>,
 ) -> AnyElement {
     let line = px(drawing.metrics.line_height);
     let placed = surface::layout(&shown.root, columns, rows, count);
     let pieces: Vec<AnyElement> = placed
         .into_iter()
-        .map(|one| piece(drawing, pages, shown, one))
+        .map(|one| {
+            let control = match &one.paint {
+                Paint::Control { element, .. } => Some(*element),
+                _ => None,
+            };
+            let (cell, line) = (drawing.cell, px(drawing.metrics.line_height));
+            let (x, y) = (cell * one.x as f32, line * one.y as f32);
+            let (w, h) = (cell * one.width as f32, line * one.height as f32);
+            let drawn = piece(drawing, pages, shown, one);
+            let Some(element) = control else {
+                return drawn;
+            };
+            // Over the control, a click sends what RET on it would: the server presses
+            // a button, link or toggle, and gives a field or choice the keyboard.
+            let (editor, window, surface) = (clicks.editor.clone(), clicks.window, shown.id);
+            let target = div()
+                .absolute()
+                .left(x)
+                .top(y)
+                .w(w)
+                .h(h)
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    editor.update(cx, |editor, _| {
+                        editor.frontend.send(vyne_protocol::Request::Ui {
+                            window,
+                            target: vyne_protocol::UiTarget::Element { surface, element },
+                            event: "activate".to_owned(),
+                            value: None,
+                        });
+                    });
+                    cx.stop_propagation();
+                });
+            div().child(drawn).child(target).into_any_element()
+        })
         .collect();
     div()
         .relative()

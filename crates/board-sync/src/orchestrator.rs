@@ -41,7 +41,7 @@ pub(crate) fn settings(read: &board_store::Reader<'_>) -> Result<OrchestratorSet
 }
 
 /// A name of an agent or a model: no spaces or control characters.
-fn name(what: &str, value: &str) -> Result<()> {
+pub(crate) fn name(what: &str, value: &str) -> Result<()> {
     text(what, value, 100)?;
     if value
         .chars()
@@ -257,6 +257,9 @@ impl Context<'_> {
                     ));
                 }
                 let mut made = Vec::new();
+                // Each item's card, by its place in the plan, for the items after it.
+                let mut card_of: HashMap<usize, CardId> = HashMap::new();
+                let mut previous: Option<CardId> = None;
                 for at in chosen {
                     let item = &plan.items[at];
                     let mut detail = item.detail.clone();
@@ -288,7 +291,21 @@ impl Context<'_> {
                         Some(card.id),
                         &json!({ "title": item.title, "plan": plan_id }),
                     )?;
+                    // What the plan says comes first, or else the item before it.
+                    let needs: Vec<CardId> = match &item.after {
+                        Some(after) => after
+                            .iter()
+                            .filter_map(|i| card_of.get(i).copied())
+                            .collect(),
+                        None => previous.into_iter().collect(),
+                    };
+                    if !needs.is_empty() {
+                        crate::set_needs(tx, &card, &needs)?;
+                        card.needs = needs;
+                    }
                     self.route(tx, &mut card)?;
+                    card_of.insert(at, card.id);
+                    previous = Some(card.id);
                     made.push(card.id);
                 }
                 tx.decide_plan(plan_id, "approved", &made, self.now)?;
@@ -537,11 +554,17 @@ impl Context<'_> {
     }
 
     /// Records the user's own pick, which the orchestrator then never overrides.
-    pub(crate) fn record_override(&self, tx: &Tx<'_>, card: CardId, agent: &str) -> Result<()> {
+    pub(crate) fn record_override(
+        &self,
+        tx: &Tx<'_>,
+        card: CardId,
+        agent: &str,
+        model: Option<String>,
+    ) -> Result<()> {
         let assignment = Assignment {
             source: AssignSource::Override,
             agent: agent.to_owned(),
-            model: None,
+            model,
             reason: "picked by the user".to_owned(),
             confidence: 100,
             alternatives: Vec::new(),

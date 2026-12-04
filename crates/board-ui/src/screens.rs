@@ -469,6 +469,11 @@ impl Board {
             .child(self.key_hint(p, "a", "reassign"))
             .child(self.key_hint(p, "u", "turn into rule"))
             .child(self.key_hint(p, "A", "attach"))
+            .child(self.key_hint(p, "N", "needs"))
+            .child(self.key_hint(p, "m", "model"))
+            .when(crate::state::startable(card.status), |d| {
+                d.child(self.key_hint(p, "s", "start agent"))
+            })
             .when(
                 card.status == Status::NeedsYou && detail.is_some_and(|d| d.assignment.is_some()),
                 |d| d.child(self.key_hint(p, "y", "approve the agent")),
@@ -664,6 +669,28 @@ impl Board {
                             .text_color(rgb(p.muted))
                             .child(f.clone())
                     }))
+            })
+            .when(!card.needs.is_empty(), |d| {
+                let waiting = board_core::waiting_on(card, &state.snapshot.cards);
+                let line = card
+                    .needs
+                    .iter()
+                    .map(|id| {
+                        let mark = if waiting.contains(id) {
+                            "waiting"
+                        } else {
+                            "done"
+                        };
+                        format!("#{} ({mark})", id.0)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                d.child(heading(p, "Needs")).child(
+                    div()
+                        .text_size(p.t(12.))
+                        .text_color(rgb(p.muted))
+                        .child(line),
+                )
             })
             .children(jump)
             .child(actions)
@@ -863,8 +890,10 @@ impl Board {
             self.pointed(row(p, state.list == i), "agent", i)
                 .child(div().w(px(160.)).child(agent.name))
                 .child(
+                    // One line: what needs repair in full is in the diff Connect shows.
                     div()
                         .w(px(200.))
+                        .truncate()
                         .text_color(rgb(if connected {
                             p.success
                         } else if agent.installed.starts_with("not") {
@@ -1095,6 +1124,7 @@ impl Board {
                 SettingRow::Flag("keep_background", _) => Some("Background sync"),
                 SettingRow::Launchers => Some("Launcher entries"),
                 SettingRow::Port => Some("HTTP MCP endpoint"),
+                SettingRow::Flag("spawn_agents", _) => Some("Agents"),
                 SettingRow::OrchEnabled => Some("Orchestrator"),
                 SettingRow::ImportSource("planning_doc") => Some("Importing"),
                 SettingRow::Remote(0) | SettingRow::AddRemote if i == self.first_remote_row() => {
@@ -1137,6 +1167,21 @@ impl Board {
                                 .get("http_port")
                                 .cloned()
                                 .unwrap_or_default(),
+                            p.text,
+                        )),
+                    SettingRow::MaxAgents => line
+                        .child(div().flex_1().child(
+                            "Agents at once: how many may hold cards; the rest wait, and s starts no more",
+                        ))
+                        .child(value(state.max_agents().to_string(), p.text)),
+                    SettingRow::Model(agent) => line
+                        .child(div().flex_1().child(format!(
+                            "Model of {agent} when Vyne starts it, unless the card names one (m)"
+                        )))
+                        .child(value(
+                            state
+                                .default_model(agent)
+                                .unwrap_or_else(|| "its default".to_owned()),
                             p.text,
                         )),
                     SettingRow::Rotate => line

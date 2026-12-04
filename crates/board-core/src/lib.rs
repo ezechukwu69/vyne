@@ -13,7 +13,9 @@ mod terminal;
 mod worktree;
 
 pub use acp::{AcpError, AcpModel, AcpRequest, AcpResponse, Cancel, McpServer, VyneAcpAgent};
-pub use card::{Action, Card, CardError, Claim, Stage, Status, next, overlapping};
+pub use card::{
+    Action, Card, CardError, Claim, Stage, Status, next, overlapping, takeable, waiting_on,
+};
 pub use deliverable::{Deliverable, DeliverableError, slug_of};
 pub use model::{
     Attachment, AttachmentId, AttachmentKind, CardId, Knowledge, KnowledgeId, KnowledgeKind,

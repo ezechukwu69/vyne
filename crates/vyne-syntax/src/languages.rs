@@ -97,6 +97,9 @@ pub struct Language {
     indents: &'static str,
     /// That query, once a line has been indented by it.
     indenting: OnceLock<Result<Query, String>>,
+    injections: &'static str,
+    /// That query, once a text has been parsed with it.
+    injecting: OnceLock<Result<Query, String>>,
     /// The language of the text within lines of this one.
     within: Option<&'static str>,
 }
@@ -137,6 +140,22 @@ impl Language {
         self.indents
     }
 
+    /// The query for the parts of a text in another language, or nothing if there is
+    /// none.
+    pub fn injection_query(&self) -> &'static str {
+        self.injections
+    }
+
+    /// That query compiled, if there is one.
+    pub(crate) fn injecting(&self) -> Option<&Query> {
+        if self.injections.is_empty() {
+            return None;
+        }
+        let compile =
+            || Query::new(&self.grammar, self.injections).map_err(|error| error.to_string());
+        self.injecting.get_or_init(compile).as_ref().ok()
+    }
+
     pub(crate) fn indenting(&self) -> Result<&Query, String> {
         let compile = || Query::new(&self.grammar, self.indents).map_err(|error| error.to_string());
         self.indenting
@@ -171,6 +190,7 @@ struct Built {
     symbols: &'static str,
     textobjects: &'static str,
     indents: &'static str,
+    injections: &'static str,
     made: OnceLock<Language>,
 }
 
@@ -187,6 +207,7 @@ macro_rules! built {
             symbols: "",
             textobjects: "",
             indents: "",
+            injections: "",
             made: OnceLock::new(),
         }
     };
@@ -209,6 +230,11 @@ impl Built {
         self
     }
 
+    const fn injections(mut self, query: &'static str) -> Self {
+        self.injections = query;
+        self
+    }
+
     const fn objects(mut self, query: &'static str) -> Self {
         self.textobjects = query;
         self
@@ -227,6 +253,12 @@ macro_rules! indents {
     };
 }
 
+macro_rules! injections {
+    ($directory:literal) => {
+        include_str!(concat!("../queries/", $directory, "/injections.scm"))
+    };
+}
+
 macro_rules! symbols {
     ($directory:literal) => {
         include_str!(concat!("../queries/", $directory, "/outline.scm"))
@@ -234,11 +266,13 @@ macro_rules! symbols {
 }
 
 /// In the order of their names.
-static BUILT: [Built; 25] = [
+static BUILT: [Built; 27] = [
     built!("bash", tree_sitter_bash::LANGUAGE, highlights!("bash"))
+        .injections(injections!("bash"))
         .indents(indents!("bash"))
         .objects(objects!("bash")),
     built!("c", tree_sitter_c::LANGUAGE, highlights!("c"))
+        .injections(injections!("c"))
         .indents(indents!("c"))
         .objects(objects!("c"))
         .symbols(symbols!("c")),
@@ -248,10 +282,12 @@ static BUILT: [Built; 25] = [
         highlights!("comment")
     ),
     built!("cpp", tree_sitter_cpp::LANGUAGE, highlights!("cpp"))
+        .injections(injections!("cpp"))
         .indents(indents!("cpp"))
         .objects(objects!("cpp"))
         .symbols(symbols!("cpp")),
     built!("css", tree_sitter_css::LANGUAGE, highlights!("css"))
+        .injections(injections!("css"))
         .indents(indents!("css"))
         .objects(objects!("css"))
         .symbols(symbols!("css")),
@@ -263,28 +299,33 @@ static BUILT: [Built; 25] = [
     .indents(indents!("dart"))
     .objects(objects!("dart"))
     .symbols(symbols!("dart")),
-    built!("diff", tree_sitter_diff::LANGUAGE, highlights!("diff")),
-    built!("env", tree_sitter_bash::LANGUAGE, highlights!("env")),
+    built!("diff", tree_sitter_diff::LANGUAGE, highlights!("diff")).injections(injections!("diff")),
+    built!("env", tree_sitter_bash::LANGUAGE, highlights!("env")).injections(injections!("env")),
     built!(
         "gitcommit",
         tree_sitter_gitcommit::LANGUAGE,
         highlights!("gitcommit")
-    ),
+    )
+    .injections(injections!("gitcommit")),
     built!("go", tree_sitter_go::LANGUAGE, highlights!("go"))
+        .injections(injections!("go"))
         .indents(indents!("go"))
         .objects(objects!("go"))
         .symbols(symbols!("go")),
-    built!("gomod", tree_sitter_go_mod::LANGUAGE, highlights!("gomod")),
+    built!("gomod", tree_sitter_go_mod::LANGUAGE, highlights!("gomod"))
+        .injections(injections!("gomod")),
     built!(
         "gowork",
         tree_sitter_gowork::LANGUAGE,
         highlights!("gowork")
-    ),
+    )
+    .injections(injections!("gowork")),
     built!(
         "javascript",
         tree_sitter_typescript::LANGUAGE_TSX,
         highlights!("javascript")
     )
+    .injections(injections!("javascript"))
     .indents(indents!("javascript"))
     .objects(objects!("javascript"))
     .symbols(symbols!("javascript")),
@@ -294,6 +335,7 @@ static BUILT: [Built; 25] = [
         .objects(objects!("json"))
         .symbols(symbols!("json")),
     built!("jsonc", tree_sitter_json::LANGUAGE, highlights!("jsonc"))
+        .injections(injections!("jsonc"))
         .indents(indents!("jsonc"))
         .objects(objects!("jsonc"))
         .symbols(symbols!("jsonc")),
@@ -303,23 +345,27 @@ static BUILT: [Built; 25] = [
         highlights!("markdown"),
         Some("markdown-inline")
     )
+    .injections(injections!("markdown"))
     .objects(objects!("markdown"))
     .symbols(symbols!("markdown")),
     built!(
         "markdown-inline",
         tree_sitter_md::INLINE_LANGUAGE,
         highlights!("markdown-inline")
-    ),
+    )
+    .injections(injections!("markdown-inline")),
     built!(
         "python",
         tree_sitter_python::LANGUAGE,
         highlights!("python")
     )
+    .injections(injections!("python"))
     .indents(indents!("python"))
     .objects(objects!("python"))
     .symbols(symbols!("python")),
     built!("regex", tree_sitter_regex::LANGUAGE, highlights!("regex")),
     built!("rust", tree_sitter_rust::LANGUAGE, highlights!("rust"))
+        .injections(injections!("rust"))
         .indents(indents!("rust"))
         .objects(objects!("rust"))
         .symbols(symbols!("rust")),
@@ -330,11 +376,13 @@ static BUILT: [Built; 25] = [
     )
     .objects(objects!("scheme"))
     .symbols(symbols!("scheme")),
+    built!("toml", tree_sitter_toml_ng::LANGUAGE, highlights!("toml")).symbols(symbols!("toml")),
     built!(
         "tsx",
         tree_sitter_typescript::LANGUAGE_TSX,
         highlights!("tsx")
     )
+    .injections(injections!("tsx"))
     .indents(indents!("tsx"))
     .objects(objects!("tsx"))
     .symbols(symbols!("tsx")),
@@ -343,10 +391,13 @@ static BUILT: [Built; 25] = [
         tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
         highlights!("typescript")
     )
+    .injections(injections!("typescript"))
     .indents(indents!("typescript"))
     .objects(objects!("typescript"))
     .symbols(symbols!("typescript")),
+    built!("vue", tree_sitter_vue::LANGUAGE, highlights!("vue")).injections(injections!("vue")),
     built!("yaml", tree_sitter_yaml::LANGUAGE, highlights!("yaml"))
+        .injections(injections!("yaml"))
         .objects(objects!("yaml"))
         .symbols(symbols!("yaml")),
 ];
@@ -410,6 +461,8 @@ pub fn load(
         textobjects: kept(read("textobjects.scm")?),
         indents: kept(read("indents.scm")?),
         indenting: OnceLock::new(),
+        injections: kept(read("injections.scm")?),
+        injecting: OnceLock::new(),
         grammar,
         highlights: Ok(highlights),
         highlight_source: String::leak(source),
@@ -440,6 +493,8 @@ pub fn language(name: &str) -> Option<&'static Language> {
             textobjects: built.textobjects,
             indents: built.indents,
             indenting: OnceLock::new(),
+            injections: built.injections,
+            injecting: OnceLock::new(),
             within: built.within,
         }
     }))
@@ -484,6 +539,8 @@ pub fn add_query(name: &str, kind: Kind, added: &str) -> Result<(), String> {
         textobjects: old.textobjects,
         indents: old.indents,
         indenting: OnceLock::new(),
+        injections: old.injections,
+        injecting: OnceLock::new(),
         within: old.within,
     };
     match kind {

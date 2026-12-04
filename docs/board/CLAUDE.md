@@ -215,10 +215,10 @@ crates/
 - **Workflow:**
   - Three swimlanes, Plan / Build / Test. Each has columns Queued · Waiting for agent · Ongoing · Needs You · Completed · Failed.
   - Each card shows an agent·model chip with its source marker and origin (Vyne/external).
-  - The detail panel shows steps, diffs, screenshots, the plan editor, an answer box and "Why this agent?". Its actions are retry, reassign, turn into rule, and cancel.
+  - The detail panel shows steps, diffs, screenshots, the plan editor, an answer box and "Why this agent?". Its actions are retry, reassign, turn into rule, cancel, needs (`N`: the cards it waits for, shown with which are still waiting), and model (`m`: the agent and model it runs with).
   - The header shows the orchestrator's status and live sessions.
-- **Agents:** detected tools and live sessions (grouped by origin), Connect/Disconnect with a diff, the capability catalogue, and outcome stats. For Vyne terminal sessions, there's a "Jump to terminal" action.
-- **Settings:** Orchestrator, Remotes, Background sync (keep running, start at login), Launcher entries (repair/re-register), and HTTP MCP endpoint (port, rotate token).
+- **Agents:** detected tools and live sessions (grouped by origin), Connect/Disconnect with a diff, the capability catalogue, and outcome stats. For Vyne terminal sessions, there's a "Jump to terminal" action; a waiting card's panel can start its agent in a Vyne terminal (`s`).
+- **Settings:** Start agents for waiting cards (on by default), Agents at once (how many sessions may hold cards), the model Claude Code and Codex run with, Orchestrator, Remotes, Background sync (keep running, start at login), Launcher entries (repair/re-register), and HTTP MCP endpoint (port, rotate token).
 - **Tray/menu bar:** session count, Needs You count, Open Board, Pause sync, Quit.
 
 ---

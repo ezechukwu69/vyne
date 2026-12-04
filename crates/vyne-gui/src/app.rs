@@ -251,6 +251,22 @@ fn board_options(
         })?;
         vyne_server::request_terminal(&server, &tab).map(|()| format!("showing {tab}"))
     };
+    let server = socket.to_owned();
+    let start = move |agent: &str, model: Option<&str>, directory: &Path, prompt: &str| {
+        // shortcut: only agents whose command takes a first prompt as its argument, checked
+        // for these two; add others once their command lines are checked.
+        let (title, program) = match agent {
+            "claude-code" => ("Claude Code", "claude"),
+            "codex" => ("Codex", "codex"),
+            other => return Err(format!("Vyne cannot start {other} on a card yet")),
+        };
+        if !directory.is_dir() {
+            let shown = directory.display();
+            return Err(format!("{shown} is not a folder on this computer"));
+        }
+        let args = vyne_server::agent_args(model, prompt);
+        vyne_server::request_agent_terminal(&server, title, program, args, directory)
+    };
     let acp = || {
         vyne_script::acp_listing()
             .into_iter()
@@ -266,6 +282,7 @@ fn board_options(
     board_ui::Options {
         host: Some(board_ui::Host {
             jump: Arc::new(jump),
+            start: Arc::new(start),
             acp: Arc::new(acp),
         }),
         project: project.map(board_core::ProjectId),

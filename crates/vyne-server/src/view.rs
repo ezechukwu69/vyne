@@ -868,7 +868,10 @@ fn notes(
                 face: one.face.clone(),
                 below,
                 above,
-                within: margin.then(|| Within { column: 0, text: text.clone() }),
+                within: margin.then(|| Within {
+                    column: 0,
+                    text: text.clone(),
+                }),
                 text,
             });
         }

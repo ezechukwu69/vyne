@@ -1140,6 +1140,8 @@ pub(crate) fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
         "md" => "markdown",
         "sh" | "bash" => "bash",
         "yaml" | "yml" => "yaml",
+        "toml" => "toml",
+        "vue" => "vue",
         "scm" => "scheme",
         "dart" => "dart",
         _ => return None,

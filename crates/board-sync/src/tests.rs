@@ -761,10 +761,20 @@ fn a_completed_build_makes_a_test_card_and_a_failed_test_goes_back_to_build() {
     // The test card is assigned, held and fails: a Build card comes back.
     let test = test["id"].as_i64().unwrap();
     rig.ok("board.assign", json!({"card_id": test, "agent": "claude"}));
-    rig.ok("claim", json!({"session_id": session, "card_id": test}));
+    // One session works on one card: the test card is another's.
+    let refused = rig.call("claim", json!({"session_id": session, "card_id": test}));
+    assert!(
+        refused
+            .unwrap_err()
+            .contains("one session works on one card")
+    );
+    let tester = rig.ok("sync_start", json!({ "agent": "claude", "cwd": repo.id() }))["session_id"]
+        .as_i64()
+        .unwrap();
+    rig.ok("claim", json!({"session_id": tester, "card_id": test}));
     let failed = rig.ok(
         "fail_card",
-        json!({"session_id": session, "card_id": test, "reason": "the button is blue"}),
+        json!({"session_id": tester, "card_id": test, "reason": "the button is blue"}),
     );
     let back = &failed["follow_up"];
     assert_eq!(
@@ -1067,4 +1077,271 @@ fn a_queued_card_nobody_would_assign_is_open_to_any_agent_of_its_project() {
             .is_err()
     );
     assert_eq!(hook("SessionStart"), json!({}));
+}
+
+#[test]
+fn a_session_does_one_card_and_agents_at_once_caps_how_many_hold_cards() {
+    let rig = Rig::with(Some(Arc::new(Later(std::sync::Mutex::new(true)))));
+    // Agents in Vyne terminals of one project, told apart by their tabs.
+    let start = |tab: &str| {
+        rig.ok(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/w", "project": "/w", "tab": tab, "origin": "vyne_terminal"}),
+        )["session_id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (a, b) = (start("*A*"), start("*B*"));
+    let card = |title: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": "/w", "stage": "build", "title": title}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (one, two, three) = (card("one"), card("two"), card("three"));
+    let stop = |tab: &str| {
+        rig.ok(
+            "board.hook",
+            json!({"event": "Stop", "payload": {"cwd": "/w", "vyne_tab": tab}}),
+        )
+    };
+    rig.ok("claim", json!({"session_id": a, "card_id": one}));
+    rig.ok("claim", json!({"session_id": b, "card_id": two}));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": b, "card_id": two, "summary": "done"}),
+    );
+    // Done with its card, B is let stop and offered nothing more.
+    assert_eq!(stop("*B*"), json!({}));
+    let work = rig.ok("next_work", json!({"session_id": b}));
+    assert_eq!(work["cards"], json!([]), "{work}");
+
+    // Agents at once: with one allowed, while A holds a card a new session cannot claim.
+    assert!(
+        rig.call(
+            "board.set_setting",
+            json!({"key": "max_agents", "value": "0"})
+        )
+        .is_err()
+    );
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "1"}),
+    );
+    assert_eq!(rig.ok("board.settings", json!({}))["max_agents"], "1");
+    let c = start("*C*");
+    let refused = rig
+        .call("claim", json!({"session_id": c, "card_id": three}))
+        .unwrap_err();
+    assert!(refused.contains("Agents at once"), "{refused}");
+    rig.ok(
+        "complete_card",
+        json!({"session_id": a, "card_id": one, "summary": "done"}),
+    );
+    rig.ok("claim", json!({"session_id": c, "card_id": three}));
+}
+
+#[test]
+fn a_card_waits_for_the_cards_it_needs() {
+    let rig = Rig::new();
+    let card = |title: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": "/p", "stage": "build", "title": title}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (schema, api, ui) = (card("schema"), card("api"), card("ui"));
+    rig.ok(
+        "board.set_needs",
+        json!({"card_id": api, "needs": [schema]}),
+    );
+    rig.ok("board.set_needs", json!({"card_id": ui, "needs": [api]}));
+    // A cycle, a card of no such project, or itself is refused.
+    for needs in [json!([ui]), json!([999])] {
+        let set = json!({"card_id": schema, "needs": needs});
+        assert!(rig.call("board.set_needs", set).is_err());
+    }
+    let itself = json!({"card_id": ui, "needs": [ui]});
+    assert!(rig.call("board.set_needs", itself).is_err());
+    let detail = rig.ok("board.card", json!({ "card_id": ui }));
+    assert_eq!(detail["card"]["needs"], json!([api]));
+    // Only the card that needs nothing is offered, or started; the others cannot be claimed.
+    let session = rig.session("claude-code");
+    let offered = |session: i64| -> Vec<i64> {
+        rig.ok("next_work", json!({"session_id": session}))["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_i64().unwrap())
+            .collect()
+    };
+    assert_eq!(offered(session), vec![schema]);
+    let starts = rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    assert_eq!(starts[0]["card"], schema, "{starts}");
+    let refused = rig
+        .call("claim", json!({"session_id": session, "card_id": api}))
+        .unwrap_err();
+    assert!(refused.contains(&format!("needs #{schema}")), "{refused}");
+    rig.ok("claim", json!({"session_id": session, "card_id": schema}));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": session, "card_id": schema, "summary": "done"}),
+    );
+    // Its Test card is offered too, but not ui, which still needs api.
+    let next = offered(rig.session("claude-code"));
+    assert!(next.contains(&api) && !next.contains(&ui), "{next:?}");
+}
+
+#[test]
+fn an_agent_idle_at_its_prompt_in_a_vyne_terminal_is_woken_with_a_card_once() {
+    let rig = Rig::with(Some(Arc::new(Later(std::sync::Mutex::new(true)))));
+    let start = |tab: &str| {
+        rig.ok(
+            "sync_start",
+            json!({"agent": "claude-code", "cwd": "/w", "project": "/w", "tab": tab, "origin": "vyne_terminal"}),
+        )["session_id"]
+            .as_i64()
+            .unwrap()
+    };
+    let hook = |event: &str, tab: &str| {
+        rig.ok(
+            "board.hook",
+            json!({"event": event, "payload": {"cwd": "/w", "vyne_tab": tab}}),
+        )
+    };
+    let wake = |tabs: &[&str]| rig.ok("board.wake", json!({"tabs": tabs}))["wakes"].clone();
+    // Only waking here: starting agents is the next test's.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "spawn_agents", "value": "false"}),
+    );
+    let (a, _b) = (start("*A*"), start("*B*"));
+    // Nothing waits yet; A stops, idle; B is still working on a prompt.
+    hook("Stop", "*A*");
+    hook("UserPromptSubmit", "*B*");
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    let card = rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Add a locale"}),
+    )["card"]["id"]
+        .as_i64()
+        .unwrap();
+    // A tab that is not running is not woken.
+    assert_eq!(wake(&["*B*"]), json!([]));
+    let woken = wake(&["*A*", "*B*"]);
+    assert_eq!(woken.as_array().unwrap().len(), 1, "{woken}");
+    assert_eq!(woken[0]["tab"], "*A*");
+    let prompt = woken[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("#{card}")) && prompt.contains("next_work"),
+        "{prompt}"
+    );
+    // Not again while the offer stands, to A or to anyone.
+    hook("Stop", "*B*");
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    // Holding a card, it is not idle; with Agents at once full, nobody is woken.
+    rig.ok("claim", json!({"session_id": a, "card_id": card}));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "1"}),
+    );
+    rig.ok(
+        "board.add_card",
+        json!({"project": "/w", "stage": "build", "title": "Another"}),
+    );
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "max_agents", "value": "2"}),
+    );
+    // With room, B is still not woken while A works in the same project.
+    assert_eq!(wake(&["*A*", "*B*"]), json!([]));
+    rig.ok(
+        "complete_card",
+        json!({"session_id": a, "card_id": card, "summary": "done"}),
+    );
+    assert_eq!(wake(&["*A*", "*B*"])[0]["tab"], "*B*");
+}
+
+#[test]
+fn the_board_starts_an_agent_for_a_waiting_card_one_to_a_project_and_under_the_limit() {
+    // No registry: any project is known.
+    let rig = Rig::new();
+    let starts = || rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    let card = |project: &str, title: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": project, "stage": "build", "title": title}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let one = card("/w", "one");
+    card("/w", "two");
+    card("/v", "three");
+    // One agent for each project, Claude Code for a card nobody was given, told to claim it.
+    let started = starts();
+    let started = started.as_array().unwrap();
+    assert_eq!(started.len(), 2, "{started:?}");
+    assert_eq!(started[0]["card"], one);
+    assert_eq!(started[0]["agent"], "claude-code");
+    assert_eq!(started[0]["directory"], "/w");
+    let prompt = started[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("claim tool for card {one}")),
+        "{prompt}"
+    );
+    assert_eq!(started[1]["directory"], "/v");
+    // Not again while those agents start, nor a second one in /w.
+    assert_eq!(starts(), json!([]));
+    // Off in Settings, none is started.
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "spawn_agents", "value": "false"}),
+    );
+    assert_eq!(rig.ok("board.settings", json!({}))["spawn_agents"], "false");
+    assert_eq!(starts(), json!([]));
+}
+
+#[test]
+fn an_agent_starts_with_the_model_picked_for_its_card_else_its_model_in_settings() {
+    let rig = Rig::new();
+    let starts = || rig.ok("board.wake", json!({"tabs": []}))["starts"].clone();
+    let card = |project: &str| {
+        rig.ok(
+            "board.add_card",
+            json!({"project": project, "stage": "build", "title": "work"}),
+        )["card"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (picked, plain, own) = (card("/a"), card("/b"), card("/c"));
+    let bad = json!({"card_id": picked, "agent": "claude-code", "model": "op us"});
+    assert!(rig.call("board.assign", bad).is_err());
+    rig.ok(
+        "board.assign",
+        json!({"card_id": picked, "agent": "claude-code", "model": "opus"}),
+    );
+    rig.ok("board.assign", json!({"card_id": own, "agent": "codex"}));
+    rig.ok(
+        "board.set_setting",
+        json!({"key": "model.claude-code", "value": "sonnet"}),
+    );
+    assert_eq!(
+        rig.ok("board.settings", json!({}))["model.claude-code"],
+        "sonnet"
+    );
+    let started = starts();
+    let model = |id: i64| {
+        let found = started.as_array().unwrap().iter().find(|s| s["card"] == id);
+        found.map(|s| s["model"].clone()).unwrap_or_default()
+    };
+    assert_eq!(model(picked), "opus", "{started}");
+    assert_eq!(model(plain), "sonnet", "{started}");
+    // Codex, with no model of its own in Settings, runs with its default.
+    assert_eq!(model(own), Value::Null, "{started}");
 }

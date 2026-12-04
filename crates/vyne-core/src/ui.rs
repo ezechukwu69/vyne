@@ -1036,6 +1036,20 @@ impl Surface {
         else {
             return Pressed::default();
         };
+        // A button, link or toggle clicked does what RET does to it; a field or choice
+        // clicked takes the keyboard.
+        if CONTROLS.contains(&kind.as_str()) {
+            self.focus = Some(id);
+            self.revision += 1;
+            if event == "activate" && matches!(kind.as_str(), "button" | "link" | "toggle") {
+                return self.control(id, &kind, Move::Activate);
+            }
+            return Pressed {
+                taken: true,
+                changed: true,
+                happened: None,
+            };
+        }
         let known = self
             .shown(&kind, &model)
             .iter()
@@ -1514,6 +1528,34 @@ mod tests {
             s.get_mut(1).unwrap().announcement().as_deref(),
             Some("Files, tree")
         );
+    }
+
+    #[test]
+    fn a_clicked_control_takes_the_keyboard_and_does_what_return_does() {
+        let mut toggle = UiNode {
+            kind: "toggle".into(),
+            ..UiNode::default()
+        };
+        toggle
+            .attributes
+            .insert("label".into(), UiData::Text("Show".into()));
+        let mut surfaces = Surfaces::default();
+        surfaces
+            .open("user", "s", "c", BufferId(1), UiData::Bool(true), toggle)
+            .unwrap();
+        let s = surfaces.by_name_mut("s").unwrap();
+        let id = s.focusable()[0].0;
+        let happened = s
+            .clicked(id, "activate", "")
+            .happened
+            .expect("a click toggles");
+        assert_eq!(
+            (happened.event.as_str(), happened.value.as_str()),
+            ("toggle", "true")
+        );
+        assert_eq!(s.focus, Some(id));
+        // Another event is no press.
+        assert!(s.clicked(id, "select", "").happened.is_none());
     }
 
     #[test]

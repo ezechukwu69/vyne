@@ -94,6 +94,10 @@ under its lock. Vyne's known projects (the `projects` file of the state director
   sessions, Needs You, Open Board, Pause sync, Quit. `VYNE_NO_TRAY=1` skips the tray.
   If a server already runs it exits with code 3: that server is the engine, and has no
   tray, since only this subcommand makes one.
+  On macOS the engine runs the program inside Vyne.app, so the system takes it for Vyne
+  running: opening Vyne from the Dock or the Finder then asks the engine to reopen, and
+  it opens an editor window (the tray's `open_editor`). Windows it opens are started from
+  the program inside the app, not the `~/.local/bin` link, so they carry the app's name.
 - **Not built.** Acting on `keep_background` and `start_at_login` is an open M37 item (the
   Settings screen keeps them). Orchestrator tools (M42) come later.
 
@@ -121,7 +125,48 @@ configuration is in its module docs. In short: user scope writes MCP `vyne-board
   `PostToolUse` of `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or `Bash` becomes a step of
   the card that session holds; reading tools are not steps. No hook ends a session (`SessionEnd`
   also fires on `/clear`): a quiet one lapses in 60 s. Two Claude Code windows in one
-  directory share a session.
+  directory share a session, unless they run in Vyne terminals: `vyne hook` passes the tab
+  (`VYNE_BOARD_TERMINAL`) as `vyne_tab`, and the hook then takes only that tab's session.
+- **One session, one card.** A session that completed or failed a card is offered nothing
+  more, its `claim` is refused and its `Stop` is answered `{}` (it logs `agent.idle`): each
+  card starts in a new agent with a clean context, which the board starts (below). There is
+  no longer a Stop that pushes the next card.
+- **Cards that need others** (`card_needs`, `Card.needs`, `board.set_needs {card_id,
+  needs}`, logged `card.needs_set`). A card waits until every card it needs is completed
+  (`board_core::waiting_on`); same project only, never itself, no cycles. A card is takeable
+  (`board_core::takeable`) when it waits for nothing and none of its planned files is in a
+  card another agent holds in the project. Only takeable cards are offered (`next_work`, the
+  wake, the starts); `claim` of a waiting card is refused with the card it needs. A plan's
+  item says what it needs with `after` (item numbers; left out, the item before; `[]`, none),
+  which approving the plan turns into needs. In the card panel `N` edits them.
+- **Starting agents** (`board.wake` answers `starts` too). While `spawn_agents` is on (the
+  default; "Start agents for waiting cards" in Settings), each tick the engine picks cards
+  that wait for an agent (queued for anyone, or assigned to Claude Code or Codex), up to
+  Agents at once less the agents still starting, one agent at a time in a project (it shares
+  one checkout), each card once in 2 minutes (`card.agent_started`). The server starts each
+  as `s` does, in a terminal of the editor in the card's project, told to claim it, without
+  showing it (`agent-terminal-start-quietly`; `C-c a o` shows it). This is Vyne starting
+  agents, not the engine: with no editor open nothing is started. An idle agent is not woken
+  in a project where another holds a card, nor with a card an agent was just started for.
+- **Waking an idle agent** (`board.wake {tabs}`). A Stop that offered nothing logs
+  `agent.idle` for the session, a `UserPromptSubmit` logs `agent.busy`. Every 20 s the Vyne
+  server (`launch.rs`, thread `vyne-board-wake`) sends the engine the agent terminals still
+  running; the engine answers `{tab, prompt}` for each live `vyne_terminal` session whose last
+  mark is idle, holds no card, was offered nothing in the last 2 minutes and finished no card,
+  with a card offered to its agent that nobody was offered in that time, up to
+  Agents at once, logging `card.next_offered`. The server types the prompt into the tab
+  (`agent-terminal-wake`, `send-to-process!` with echo, which in a terminal types keys) and
+  Enter half a second later, so Claude Code reads it as typed, not pasted. Only agents in
+  Vyne terminals can be woken: nothing reaches an agent waiting at its prompt elsewhere.
+- **Models** (`board.assign {card_id, agent, model}`, settings `model.claude-code` and
+  `model.codex`). `m` in the card panel picks the agent and model a card runs with (Claude
+  Code's `opus`, `sonnet`, `haiku`, an agent's model in Settings, or its own default); the pick
+  is the card's assignment, which the orchestrator never overrides. An agent Vyne starts for a
+  card (`s` or the starts) is given `--model` with the card's model, else its agent's model in
+  Settings, else none (`vyne_server::agent_args`).
+- **Agents at once** (`max_agents`, 1 to 20, default 3, on the Settings screen): how many
+  sessions may hold cards across the board. `claim` by a session beyond it is refused, and
+  `s` starts no agent.
 - `uninstall` of a file that was `{}` before the install removes it. The Agents screen is
   [M39's](#board-ui-m39).
 - **Not verified.** Nothing was run against a live `claude` or the desktop app; the formats
@@ -205,8 +250,13 @@ is found at the next one, and the header says why when it cannot be reached.
 
 **Host and docking (M46).** `Options.host` carries two closures from the window process:
 `jump` (a session's tab: `Request::JumpTerminal` to the server, which runs the
-`agent-terminal-jump` command in a session) and `acp` (the listing above). `t` on the
-Agents screen and in a card's panel runs `Job::Jump`. `board_ui::Dock` is the same screens
+`agent-terminal-jump` command in a session), `start` and `acp` (the listing above). `t` on the
+Agents screen and in a card's panel runs `Job::Jump`. `s` in the panel of a card that waits
+for an agent (queued, assigned or waiting) runs `Job::Start`: `start` runs the card's agent,
+Claude Code if none (`claude`, or `codex`; no other yet), in the project's root, with a
+first prompt to claim card #N and do it (`board_ui::state::start_prompt`). The window asks
+the server (`Request::AgentTerminal`), which queues it with `queue_agent_terminal` and runs
+`agent-terminal-start-queued` in a session. The engine still starts no agent: Vyne does. `board_ui::Dock` is the same screens
 as an entity the `vyne-gui` `Editor` hosts below its text (`board-dock!` sends
 `Action::OpenBoard("dock:<panel>")`, which the server maps to `WindowKind::BoardDock`);
 digits 1-3 switch tab, `Esc` with nothing to dismiss hands the focus back. The needs-you

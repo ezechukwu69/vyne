@@ -31,8 +31,10 @@ These are built in, each with a [major mode](modes.md) that names it:
 | `regex` | `regex-mode` | None by name |
 | `rust` | `rust-mode` | `.rs` |
 | `scheme` | `scheme-mode` | `.scm`, `*scratch*` |
+| `toml` | `toml-mode` | `.toml` |
 | `tsx` | `tsx-mode` | `.tsx` |
 | `typescript` | `typescript-mode` | `.ts` |
+| `vue` | `vue-mode` | `.vue` |
 | `yaml` | `yaml-mode` | `.yml`, `.yaml` |
 
 Two more are used within others: `markdown-inline` for the text within lines of
@@ -358,15 +360,30 @@ queries, in place of the paths here:
 (load-grammar! "zig" "~/grammars/zig.dylib" "~/grammars/zig/queries")
 ```
 
-The queries are `highlights.scm`, which is required, `outline.scm` for symbols and
-`textobjects.scm` for parts and `indents.scm` for indentation. A grammar of a built-in one's name takes its place until
+The queries are `highlights.scm`, which is required, `outline.scm` for symbols,
+`textobjects.scm` for parts, `indents.scm` for indentation and `injections.scm` for
+[text in other languages](#text-in-other-languages). A grammar of a built-in one's name takes its place until
 Vyne stops.
+
+## Text in other languages
+
+Some text holds another language: the script and styles of a Vue file, the code blocks
+of Markdown, the comments of JavaScript written for JSDoc, regular expressions. A
+grammar's `injections.scm` says where, as Neovim's, Helix's and Zed's do: the part
+captured as `@injection.content` is in the language that `(#set! injection.language
+"name")` gives, or that the text captured as `@injection.language` names, such as the
+`rust` after a Markdown code block's backticks. Common short names count, such as `ts`,
+`js`, `sh`, `py` and `yml`. A language Vyne has no grammar for is left as text.
+
+Each language's parts are read as one text, one level deep: text in a third language
+within those parts is not looked for. Patterns with predicates other than `#eq?`,
+`#match?`, `#any-of?` and their `#not-` forms are left out, as Neovim's `#lua-match?` is.
 
 ## Limits
 
 - Markdown has no folding by headings yet.
-- Code within other code, such as a fenced block in Markdown or a macro's body, is not
-  coloured as its own language.
+- A macro's body is not coloured as code of its own language, and text in another
+  language is coloured but not indented, folded or listed as symbols by that language.
 - A text over 16 MiB is not parsed.
 - A very long window of dense code is coloured only up to 10,000 parts.
 

@@ -551,7 +551,7 @@ helpers! {
         "As start-process!, but the program reads what send-to-process! gives it, until end-process-input! says there is no more. One that reads its input to the end waits until then.",
         "(begin\n  (start-process-with-input! cx \"*sorted*\" (list \"sort\") \"/\" \"\" #f)\n  (send-to-process! cx \"*sorted*\" \"b\\na\\n\" #f)\n  (end-process-input! cx \"*sorted*\"))";
     Context::send_to_process => "send-to-process!", "processes", "cx buffer text echo",
-        "After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too. A message says if none is running there, or if it was not started to read input.",
+        "After the command ends and any program it starts has been, give the program writing into the buffer of this name this text to read. With echo true the text is added to the buffer too; in a terminal, which shows what the program makes of it, echo true has the text typed as keys instead of pasted. A message says if none is running there, or if it was not started to read input.",
         "(send-to-process! cx \"*compilation*\" \"yes\\n\" #t)";
     Context::end_process_input => "end-process-input!", "processes", "cx buffer",
         "After the command ends, tell the program writing into the buffer of this name that there is nothing more for it to read.",
@@ -697,6 +697,9 @@ helpers! {
     crate::terminals::agent_terminal_ended => "agent-terminal-ended!", "agents", "tab gone",
         "Record that the agent terminal of this buffer name ended (gone is #f) or that its buffer is no longer open (gone is #t).",
         "(agent-terminal-ended! \"*Claude Code*\" #f)";
+    crate::terminals::agent_terminal_wakes_take => "agent-terminal-wakes-take!", "agents", "",
+        "Return the text the Board's wake-up asked to type into agent terminals, as rows of the buffer's name and the text, and forget it.",
+        "(agent-terminal-wakes-take!)";
     crate::terminals::agent_terminal_jump_asked => "agent-terminal-jump-asked", "agents", "",
         "Return, once, the name of the agent terminal that a Board window asked to jump to, as a list that is empty if none was asked.",
         "(agent-terminal-jump-asked)";

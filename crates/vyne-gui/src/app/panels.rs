@@ -709,6 +709,10 @@ impl Painter<'_> {
                                 shown,
                                 columns,
                                 window.rows,
+                                super::surface::Clicks {
+                                    editor: &self.editor,
+                                    window: id,
+                                },
                             )
                         }
                         None => TextArea(self.editor.clone(), id).into_any_element(),
@@ -737,6 +741,10 @@ impl Painter<'_> {
                                         shown,
                                         columns,
                                         10,
+                                        super::surface::Clicks {
+                                            editor: &self.editor,
+                                            window: id,
+                                        },
                                     ))
                             }),
                     )

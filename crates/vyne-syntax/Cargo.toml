@@ -32,7 +32,12 @@ tree-sitter-regex = "=0.24.3"
 tree-sitter-rust = "=0.24.2"
 # Not among Zed's: its licence is MIT, and its queries come with it.
 tree-sitter-scheme = "=0.25.0"
+# Not among Zed's: MIT; its highlight query is rewritten in queries/toml.
+tree-sitter-toml-ng = "=0.7.0"
 tree-sitter-typescript = { git = "https://github.com/zed-industries/tree-sitter-typescript", rev = "e2c53597d6a5d9cf7bbe8dccde576fe1e46c5899" }
+# Its C sources, kept in vendor/ with a binding of their own: upstream's is for an older
+# Tree-sitter. MIT; its queries are rewritten in queries/vue.
+tree-sitter-vue = { path = "../../vendor/tree-sitter-vue" }
 tree-sitter-yaml = { git = "https://github.com/zed-industries/tree-sitter-yaml", rev = "baff0b51c64ef6a1fb1f8390f3ad6015b83ec13a" }
 vyne-grammar-loader = { path = "../vyne-grammar-loader" }
 tree-sitter-language = "0.1.9"

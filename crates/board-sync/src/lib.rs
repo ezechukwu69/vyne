@@ -29,7 +29,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use board_core::{
     Attachment, AttachmentId, AttachmentKind, Card, CardError, CardId, Knowledge, KnowledgeId,
     KnowledgeKind, Origin, ProjectId, ProjectRegistry, Remote, Session, SessionId, Stage, Status,
-    StepKind, StepStatus, follow_up, inside, overlapping, valid_slug,
+    StepKind, StepStatus, follow_up, inside, overlapping, takeable, valid_slug, waiting_on,
 };
 use board_store::{Reader, Store, Tx};
 use serde::Deserialize;
@@ -68,11 +68,21 @@ const URL: usize = 2048;
 /// The extensions of the pictures that agents and the panel show as pictures.
 const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// The settings that may be changed, and no others.
-const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused"];
+const SETTINGS: &[&str] = &["keep_background", "start_at_login", "paused", SPAWN];
+/// Whether Vyne starts an agent for a card that waits for one (on unless turned off).
+const SPAWN: &str = "spawn_agents";
 /// The port of `vyne mcp --http`, which the user sets (1024 to 65535) in the Board's
 /// Settings; the endpoint is started with it by whoever launches `vyne mcp`.
 pub const HTTP_PORT: &str = "http_port";
 pub const DEFAULT_HTTP_PORT: u16 = 7637;
+/// The setting of how many agent sessions may hold cards at once, across the board.
+pub const MAX_AGENTS: &str = "max_agents";
+pub const DEFAULT_MAX_AGENTS: u64 = 3;
+/// The settings of the model each agent Vyne starts runs with, unless its card names one;
+/// blank (the default) for the agent's own.
+const MODELS: &[&str] = &["model.claude-code", "model.codex"];
+/// The most `max_agents` may be.
+const MOST_AGENTS: u64 = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -217,6 +227,10 @@ pub enum Command {
     /// the JSON it wrote to the hook's standard input.
     #[serde(rename = "board.hook")]
     Hook { event: String, payload: Value },
+    /// Vyne asks which of its agent terminals, idle at their prompt, are to be given a card,
+    /// and with what words; `tabs` are those still running.
+    #[serde(rename = "board.wake")]
+    Wake { tabs: Vec<String> },
     #[serde(rename = "board.add_card")]
     AddCard {
         project: String,
@@ -258,7 +272,13 @@ pub enum Command {
     #[serde(rename = "board.detach")]
     Detach { attachment_id: AttachmentId },
     #[serde(rename = "board.assign")]
-    Assign { card_id: CardId, agent: String },
+    Assign {
+        card_id: CardId,
+        agent: String,
+        /// The model the agent runs with; none for the agent's default.
+        #[serde(default)]
+        model: Option<String>,
+    },
     #[serde(rename = "board.answer")]
     Answer { card_id: CardId, answer: String },
     #[serde(rename = "board.retry")]
@@ -266,6 +286,9 @@ pub enum Command {
     /// The user stops a card; it fails, and may be retried.
     #[serde(rename = "board.cancel")]
     Cancel { card_id: CardId },
+    /// Sets the cards of its project a card needs completed before an agent may take it.
+    #[serde(rename = "board.set_needs")]
+    SetNeeds { card_id: CardId, needs: Vec<CardId> },
     /// What happened after event `after`, for a window that keeps its view live: it asks
     /// again, and refetches when `seq` moved.
     #[serde(rename = "board.changes")]
@@ -523,6 +546,7 @@ impl Command {
                 | Command::Answer { .. }
                 | Command::Retry { .. }
                 | Command::Cancel { .. }
+                | Command::SetNeeds { .. }
                 | Command::Changes { .. }
                 | Command::Knowledge { .. }
                 | Command::Cards { .. }
@@ -834,6 +858,75 @@ fn card_json(card: &Card) -> Value {
     serde_json::to_value(card).unwrap_or(Value::Null)
 }
 
+/// How many cards a session completed or failed: one is all a session works on.
+fn finished(read: &Reader<'_>, session: SessionId) -> Result<u64> {
+    Ok(read.session_events(session, "card.completed")?
+        + read.session_events(session, "card.failed")?)
+}
+
+/// Sets what `card` needs: cards of its project, not itself, and none that needs it, however
+/// far along, so that no card waits for itself.
+pub(crate) fn set_needs(tx: &Tx<'_>, card: &Card, needs: &[CardId]) -> Result<()> {
+    let cards = tx.read().cards(Some(&card.project))?;
+    for need in needs {
+        if *need == card.id {
+            return Err(Error::refused("a card cannot need itself"));
+        }
+        if !cards.iter().any(|other| other.id == *need) {
+            return Err(Error::refused(format!(
+                "card #{} is not a card of this project",
+                need.0
+            )));
+        }
+    }
+    // Walks what the needed cards need, in turn: reaching `card` would be a cycle.
+    let mut seen: Vec<CardId> = Vec::new();
+    let mut next: Vec<CardId> = needs.to_vec();
+    while let Some(id) = next.pop() {
+        if id == card.id {
+            return Err(Error::refused(
+                "that would make the card wait for itself, through the cards it needs",
+            ));
+        }
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        if let Some(other) = cards.iter().find(|other| other.id == id) {
+            next.extend(&other.needs);
+        }
+    }
+    Ok(tx.set_needs(card.id, needs)?)
+}
+
+/// How many agents may hold cards at once (the `max_agents` setting).
+fn max_agents(read: &Reader<'_>) -> Result<u64> {
+    Ok(read
+        .setting(MAX_AGENTS)?
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(DEFAULT_MAX_AGENTS))
+}
+
+/// The sessions that hold a card now.
+fn busy_sessions(read: &Reader<'_>) -> Result<Vec<SessionId>> {
+    let mut busy: Vec<SessionId> = read
+        .claimed_cards()?
+        .iter()
+        .filter_map(|card| card.claim.as_ref().map(|claim| claim.session))
+        .collect();
+    busy.sort_by_key(|id| id.0);
+    busy.dedup();
+    Ok(busy)
+}
+
+/// Events of the work loop: an agent waits at its prompt, is given a prompt, is offered a card.
+const IDLE: &str = "agent.idle";
+const BUSY: &str = "agent.busy";
+const OFFERED: &str = "card.next_offered";
+const SPAWNED: &str = "card.agent_started";
+/// How long an offered card is left for its agent before it may be offered again.
+const OFFER_MS: u64 = 2 * 60 * 1000;
+
 /// Whether a queued card nobody was given is open to any agent of its project: no rule took
 /// it, and the orchestrator, which would choose, is off.
 fn queue_is_open(read: &Reader<'_>) -> Result<bool> {
@@ -1021,12 +1114,18 @@ impl Context<'_> {
         const AGENT: &str = "claude-code";
         let cwd = payload["cwd"].as_str().unwrap_or_default();
         text("cwd", cwd, FILE * 4)?;
+        // An agent in a Vyne terminal is told apart by its tab (`vyne hook` passes it), so
+        // agents working side by side in one project are not taken for one.
+        let tab = payload["vyne_tab"].as_str();
         let mine: Vec<Session> = tx
             .read()
             .open_sessions()?
             .into_iter()
             .filter(|s| {
-                s.agent == AGENT && s.cwd == cwd && s.live(self.now, self.timing.session_ms)
+                s.agent == AGENT
+                    && s.cwd == cwd
+                    && s.live(self.now, self.timing.session_ms)
+                    && (tab.is_none() || s.tab.as_deref() == tab)
             })
             .collect();
         for session in &mine {
@@ -1084,7 +1183,189 @@ impl Context<'_> {
                 )?;
             }
         }
+        if event == "Stop" {
+            // It waits at its prompt, and may be woken (`board.wake`) if it has done no card:
+            // one session works on one card, so that each starts with a clean context.
+            for session in &mine {
+                tx.log(self.now, IDLE, Some(session.id), None, &json!({}))?;
+            }
+            return Ok(json!({}));
+        }
+        if event == "UserPromptSubmit" {
+            for session in &mine {
+                tx.log(self.now, BUSY, Some(session.id), None, &json!({}))?;
+            }
+        }
         self.nudge(tx, event, cwd)
+    }
+
+    /// The agents in Vyne terminals that wait at their prompt and are to be given a card, as
+    /// `{tab, prompt}`, for Vyne to type. A session is idle when its last Stop offered it
+    /// nothing and no prompt came since. Each is given one card it can claim, under Agents
+    /// at once, and not within [`OFFER_MS`] of its last offer; a card offered to anyone in
+    /// that time is not offered again, so two agents are not sent after one card.
+    fn wake_idle(&self, tx: &Tx<'_>, tabs: &[String]) -> Result<Value> {
+        let read = tx.read();
+        let busy = busy_sessions(&read)?;
+        let mut room = max_agents(&read)?.saturating_sub(busy.len() as u64);
+        let open = queue_is_open(&read)?;
+        let recent = |at: Option<u64>| at.is_some_and(|at| at + OFFER_MS > self.now);
+        let mut taken: Vec<CardId> = Vec::new();
+        let mut wakes = Vec::new();
+        for session in read.open_sessions()? {
+            if room == 0 {
+                break;
+            }
+            let Some(tab) = session.tab.clone() else {
+                continue;
+            };
+            if session.origin != Origin::VyneTerminal
+                || !tabs.contains(&tab)
+                || busy.contains(&session.id)
+                || !session.live(self.now, self.timing.session_ms)
+            {
+                continue;
+            }
+            let last = read.last_session_event(session.id, &[IDLE, BUSY])?;
+            if last.as_ref().is_none_or(|(kind, _)| kind != IDLE) {
+                continue;
+            }
+            let offered = read.last_session_event(session.id, &[OFFERED])?;
+            let finished = finished(&read, session.id)?;
+            if recent(offered.map(|(_, at)| at)) || finished > 0 {
+                continue;
+            }
+            let project = session.project.clone().or_else(|| {
+                self.registry
+                    .and_then(|registry| registry.project_for_path(Path::new(&session.cwd)))
+                    .map(|found| found.id)
+            });
+            let Some(project) = project else {
+                continue;
+            };
+            // One agent at a time in a project, as with starting one (`starts`).
+            if read
+                .claimed_cards()?
+                .iter()
+                .any(|card| card.project == project)
+            {
+                continue;
+            }
+            let mut next = None;
+            let cards = read.cards(Some(&project))?;
+            for card in &cards {
+                if offered_to(&session.agent, card, open)
+                    && takeable(card, &cards)
+                    && !taken.contains(&card.id)
+                    && !recent(read.last_card_event(card.id, OFFERED)?)
+                    && !recent(read.last_card_event(card.id, SPAWNED)?)
+                {
+                    next = Some(card.clone());
+                    break;
+                }
+            }
+            let Some(card) = next else {
+                continue;
+            };
+            tx.log(
+                self.now,
+                OFFERED,
+                Some(session.id),
+                Some(card.id),
+                &json!({}),
+            )?;
+            taken.push(card.id);
+            room -= 1;
+            wakes.push(json!({
+                "tab": tab,
+                "prompt": format!(
+                    "Vyne Board: card #{} \"{}\" waits for you. Call the board's next_work tool, \
+                     claim the card you take, then do it and complete it.",
+                    card.id.0, card.title
+                ),
+            }));
+        }
+        let starts = self.starts(tx, room, &taken)?;
+        Ok(json!({ "wakes": wakes, "starts": starts }))
+    }
+
+    /// The cards to start an agent for, once idle agents were given theirs (`taken`), while
+    /// the `spawn_agents` setting is on: up to `room`, less the agents started in the last
+    /// [`OFFER_MS`] that have not claimed yet, each card once in that time. An agent is started
+    /// for a card of Claude Code or Codex, or nobody's (Claude Code), as `{card, agent,
+    /// directory, prompt}`; the directory is the card's project.
+    fn starts(&self, tx: &Tx<'_>, room: u64, taken: &[CardId]) -> Result<Vec<Value>> {
+        let read = tx.read();
+        let on = read.setting(SPAWN)?.is_none_or(|value| value == "true");
+        if !on || room == 0 {
+            return Ok(Vec::new());
+        }
+        let open = queue_is_open(&read)?;
+        let recent = |at: Option<u64>| at.is_some_and(|at| at + OFFER_MS > self.now);
+        let cards = read.cards(None)?;
+        let mut starting = 0;
+        // shortcut: one agent at a time in a project, which shares one checkout, so agents
+        // do not edit over each other; per-card worktrees or dependencies would allow more.
+        let mut working: Vec<ProjectId> = Vec::new();
+        for card in &cards {
+            let started = card.claim.is_none() && recent(read.last_card_event(card.id, SPAWNED)?);
+            if started {
+                starting += 1;
+            }
+            if started || card.claim.is_some() {
+                working.push(card.project.clone());
+            }
+        }
+        let mut room = room.saturating_sub(starting);
+        let mut starts = Vec::new();
+        let cards_now = cards.clone();
+        for card in cards {
+            if room == 0 {
+                break;
+            }
+            let agent = card
+                .assignee
+                .clone()
+                .unwrap_or_else(|| "claude-code".to_owned());
+            let waiting = card.claim.is_none()
+                && match card.status {
+                    Status::Queued => open && card.assignee.is_none(),
+                    Status::Assigned | Status::WaitingForAgent => true,
+                    _ => false,
+                };
+            if !waiting
+                || !takeable(&card, &cards_now)
+                || !matches!(agent.as_str(), "claude-code" | "codex")
+                || working.contains(&card.project)
+                || taken.contains(&card.id)
+                || recent(read.last_card_event(card.id, SPAWNED)?)
+                || recent(read.last_card_event(card.id, OFFERED)?)
+            {
+                continue;
+            }
+            let model = model_for(&read, &card, &agent)?;
+            tx.log(
+                self.now,
+                SPAWNED,
+                None,
+                Some(card.id),
+                &json!({ "agent": agent, "model": model }),
+            )?;
+            working.push(card.project.clone());
+            room -= 1;
+            starts.push(json!({
+                "card": card.id.0,
+                "agent": agent,
+                "model": model,
+                "directory": card.project.0,
+                "prompt": format!(
+                    "Work on Vyne Board card #{} \"{}\". First call the board's claim tool for \
+                     card {}, then do the work it describes, reporting your steps to the board.",
+                    card.id.0, card.title, card.id.0
+                ),
+            }));
+        }
+        Ok(starts)
     }
 
     /// The hook's answer: when Claude Code starts or is given a prompt in a project where
@@ -1103,10 +1384,10 @@ impl Context<'_> {
         };
         let read = tx.read();
         let open = queue_is_open(&read)?;
-        let waiting: Vec<String> = read
-            .cards(Some(&project.id))?
+        let cards = read.cards(Some(&project.id))?;
+        let waiting: Vec<String> = cards
             .iter()
-            .filter(|card| offered_to(AGENT, card, open))
+            .filter(|card| offered_to(AGENT, card, open) && takeable(card, &cards))
             .map(|card| format!("#{} {}", card.id.0, card.title))
             .collect();
         if waiting.is_empty() {
@@ -1229,6 +1510,7 @@ impl Context<'_> {
                 }))
             }
             Command::Hook { event, payload } => self.hook(tx, &event, &payload),
+            Command::Wake { tabs } => self.wake_idle(tx, &tabs),
             Command::Heartbeat { session_id } => {
                 // Extends the leases of the cards it holds, too.
                 let session = self.session(tx, session_id)?;
@@ -1271,7 +1553,9 @@ impl Context<'_> {
             Command::NextWork { session_id } => {
                 let session = self.session(tx, session_id)?;
                 // A session of no project is offered nothing: no project's work is its.
+                let done = finished(&tx.read(), session.id)? > 0;
                 let cards = match &session.project {
+                    Some(_) if done => Vec::new(),
                     Some(project) => {
                         self.wake(tx, Some(project))?;
                         tx.read().cards(Some(project))?
@@ -1281,7 +1565,7 @@ impl Context<'_> {
                 let open = queue_is_open(&tx.read())?;
                 let offered: Vec<&Card> = cards
                     .iter()
-                    .filter(|card| offered_to(&session.agent, card, open))
+                    .filter(|card| offered_to(&session.agent, card, open) && takeable(card, &cards))
                     .collect();
                 let offered = offered
                     .into_iter()
@@ -1299,6 +1583,29 @@ impl Context<'_> {
             } => {
                 let session = self.session(tx, session_id)?;
                 let mut card = self.card_of(tx, &session, card_id)?;
+                if finished(&tx.read(), session.id)? > 0 && card.claim.is_none() {
+                    return Err(Error::refused(
+                        "this session has done its card: one session works on one card, so that \
+                         each starts with a clean context; the board starts a new agent for the next",
+                    ));
+                }
+                let waiting = waiting_on(&card, &tx.read().cards(Some(&card.project))?);
+                if !waiting.is_empty() {
+                    let list: Vec<String> = waiting.iter().map(|id| format!("#{}", id.0)).collect();
+                    return Err(Error::refused(format!(
+                        "card #{} needs {} completed first",
+                        card.id.0,
+                        list.join(", ")
+                    )));
+                }
+                let busy = busy_sessions(&tx.read())?;
+                let most = max_agents(&tx.read())?;
+                if !busy.contains(&session.id) && busy.len() as u64 >= most {
+                    return Err(Error::refused(format!(
+                        "{most} agents already hold cards, as many as the board's Agents at once \
+                         setting allows; claim it when one of them finishes"
+                    )));
+                }
                 // A queued card nobody will be given goes to whoever claims it.
                 if card.status == Status::Queued
                     && card.assignee.is_none()
@@ -1660,8 +1967,15 @@ impl Context<'_> {
                 url,
             } => self.attach(tx, card_id, title, path, text, url),
             Command::Detach { attachment_id } => self.detach(tx, attachment_id),
-            Command::Assign { card_id, agent } => {
+            Command::Assign {
+                card_id,
+                agent,
+                model,
+            } => {
                 text("agent", &agent, 100)?;
+                if let Some(model) = &model {
+                    orchestrator::name("model", model)?;
+                }
                 let mut card = self.card(tx, card_id)?;
                 if card.status == Status::NeedsYou {
                     card.pick(&agent, self.now)?;
@@ -1671,7 +1985,7 @@ impl Context<'_> {
                     card.assign(&agent, self.now)?;
                     self.settle(tx, &mut card)?;
                 }
-                self.record_override(tx, card.id, &agent)?;
+                self.record_override(tx, card.id, &agent, model)?;
                 self.save(tx, &card, "card.assigned", None)?;
                 Ok(json!({ "card": card_json(&card) }))
             }
@@ -1691,6 +2005,13 @@ impl Context<'_> {
                 self.save(tx, &card, "card.retried", None)?;
                 self.route(tx, &mut card)?;
                 Ok(json!({ "card": card_json(&card) }))
+            }
+            Command::SetNeeds { card_id, needs } => {
+                let card = self.card(tx, card_id)?;
+                set_needs(tx, &card, &needs)?;
+                let data = json!({ "needs": needs.iter().map(|id| id.0).collect::<Vec<_>>() });
+                tx.log(self.now, "card.needs_set", None, Some(card.id), &data)?;
+                Ok(json!({ "card": card_json(&self.card(tx, card_id)?) }))
             }
             Command::Cancel { card_id } => {
                 let mut card = self.card(tx, card_id)?;
@@ -1758,13 +2079,19 @@ impl Context<'_> {
                 let read = tx.read();
                 let mut settings = serde_json::Map::new();
                 for key in SETTINGS {
-                    let default = if *key == "keep_background" {
+                    let default = if *key == "keep_background" || *key == SPAWN {
                         "true"
                     } else {
                         "false"
                     };
                     let value = read.setting(key)?.unwrap_or_else(|| default.to_owned());
                     settings.insert((*key).to_owned(), Value::String(value));
+                }
+                let most = max_agents(&read)?;
+                settings.insert(MAX_AGENTS.to_owned(), Value::String(most.to_string()));
+                for key in MODELS {
+                    let model = read.setting(key)?.unwrap_or_default();
+                    settings.insert((*key).to_owned(), Value::String(model));
                 }
                 let port = read.setting(HTTP_PORT)?;
                 settings.insert(
@@ -1775,7 +2102,22 @@ impl Context<'_> {
             }
             Command::SetSetting { key, value } => {
                 let port = key == HTTP_PORT && value.parse::<u16>().is_ok_and(|port| port >= 1024);
+                let agents = key == MAX_AGENTS
+                    && value
+                        .parse::<u64>()
+                        .is_ok_and(|n| (1..=MOST_AGENTS).contains(&n));
+                if key == MAX_AGENTS && !agents {
+                    return Err(Error::refused(format!(
+                        "agents at once is a number from 1 to {MOST_AGENTS}"
+                    )));
+                }
+                let model = MODELS.contains(&key.as_str());
+                if model && !value.is_empty() {
+                    orchestrator::name("model", &value)?;
+                }
                 if !port
+                    && !agents
+                    && !model
                     && (!SETTINGS.contains(&key.as_str())
                         || !matches!(value.as_str(), "true" | "false"))
                 {
@@ -2100,3 +2442,17 @@ mod orchestrator_tests;
 
 #[cfg(test)]
 mod rules_tests;
+
+/// The model an agent started on this card runs with: the one picked for the card (with this
+/// agent), else the agent's model in Settings, else none (the agent's own default).
+fn model_for(read: &Reader<'_>, card: &Card, agent: &str) -> Result<Option<String>> {
+    if let Some(data) = read.assignment(card.id)? {
+        let picked: board_core::Assignment = serde_json::from_str(&data)
+            .map_err(|e| Error::refused(format!("a card's assignment is damaged: {e}")))?;
+        if picked.agent == agent && picked.model.is_some() {
+            return Ok(picked.model);
+        }
+    }
+    let set = read.setting(&format!("model.{agent}"))?;
+    Ok(set.filter(|model| !model.is_empty()))
+}

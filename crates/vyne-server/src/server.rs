@@ -164,6 +164,18 @@ enum Input {
     Broken(ConnectionId, String),
     /// Nothing more will come from a connection.
     Gone(ConnectionId),
+    /// An agent the board starts for a card that waits, in a terminal of the editor.
+    StartAgent {
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    },
+    /// Text for an agent's terminal, from the Board's wake-up (`board.wake`).
+    Wake {
+        tab: String,
+        text: String,
+    },
     Stop,
 }
 
@@ -239,6 +251,30 @@ pub struct Connector {
 }
 
 impl Connector {
+    /// Has the editor start an agent in a terminal, without showing it; false once the
+    /// server is gone.
+    pub fn start_agent(
+        &self,
+        title: &str,
+        program: &str,
+        args: Vec<String>,
+        directory: &str,
+    ) -> bool {
+        let input = Input::StartAgent {
+            title: title.to_owned(),
+            program: program.to_owned(),
+            args,
+            directory: directory.to_owned(),
+        };
+        self.inputs.send(input).is_ok()
+    }
+
+    /// Has the editor type text into an agent's terminal; false once the server is gone.
+    pub fn wake_agent(&self, tab: &str, text: &str) -> bool {
+        let (tab, text) = (tab.to_owned(), text.to_owned());
+        self.inputs.send(Input::Wake { tab, text }).is_ok()
+    }
+
     /// Serves a client at the other end of a stream.
     pub fn connect(&self, stream: UnixStream) -> io::Result<()> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
@@ -847,6 +883,13 @@ impl Core {
             }
             Input::Broken(id, why) => self.close(id, Some(CloseReason::Refused(why))),
             Input::Gone(id) => self.close(id, None),
+            Input::Wake { tab, text } => self.wake_agent(&tab, &text),
+            Input::StartAgent {
+                title,
+                program,
+                args,
+                directory,
+            } => self.start_agent(title, program, args, directory),
             Input::Stop => self.stopping = true,
         }
     }
@@ -906,6 +949,12 @@ impl Core {
                 kind,
             } => self.open_window(id, seq, path, session, kind),
             Request::JumpTerminal { tab } => self.jump_terminal(id, seq, &tab),
+            Request::AgentTerminal {
+                title,
+                program,
+                args,
+                directory,
+            } => self.agent_terminal(id, seq, title, program, args, directory),
             Request::MergeTool {
                 base,
                 local,
@@ -1246,6 +1295,84 @@ impl Core {
                     .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// Starts an agent the board asked for in a terminal of the lowest editor session, left
+    /// in the background; with no editor open there is nowhere to start it.
+    fn start_agent(
+        &mut self,
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    ) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        if let Some(session) = target
+            && vyne_script::queue_agent_terminal(title, program, args, directory).is_ok()
+        {
+            self.handle(Event::Invoke {
+                session: SessionId(session),
+                command: "agent-terminal-start-quietly".to_owned(),
+            });
+        }
+    }
+
+    /// Types text into an agent's terminal through the lowest editor session, as
+    /// `jump_terminal` shows one; with no editor open there is nobody to type it.
+    fn wake_agent(&mut self, tab: &str, text: &str) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        if let Some(session) = target {
+            vyne_script::queue_wake(tab, text);
+            self.handle(Event::Invoke {
+                session: SessionId(session),
+                command: "agent-terminal-wake".to_owned(),
+            });
+        }
+    }
+
+    /// Queues an agent's terminal and has the editor start and show it, as `jump_terminal`
+    /// has it show one.
+    fn agent_terminal(
+        &mut self,
+        id: ConnectionId,
+        seq: u64,
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    ) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        let Some(session) = target else {
+            return self.refuse(id, Some(seq), "no editor window is open".to_owned());
+        };
+        match vyne_script::queue_agent_terminal(title, program, args, directory) {
+            Ok(tab) => {
+                self.handle(Event::Invoke {
+                    session: SessionId(session),
+                    command: "agent-terminal-start-queued".to_owned(),
+                });
+                let text = format!("started in {tab}");
+                self.connections[&id]
+                    .outbox
+                    .push(ServerMessage::Message { text });
+            }
+            Err(why) => self.refuse(id, Some(seq), why),
         }
     }
 

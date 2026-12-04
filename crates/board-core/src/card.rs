@@ -206,6 +206,9 @@ pub struct Card {
     pub deliverable: Option<String>,
     pub created_ms: u64,
     pub updated_ms: u64,
+    /// The cards it needs completed before an agent may take it.
+    #[serde(default)]
+    pub needs: Vec<CardId>,
 }
 
 impl Card {
@@ -231,6 +234,7 @@ impl Card {
             deliverable: None,
             created_ms: now,
             updated_ms: now,
+            needs: Vec::new(),
         }
     }
 
@@ -426,6 +430,31 @@ impl Card {
         self.assignee = None;
         Ok(())
     }
+}
+
+/// The cards `card` needs that are not completed yet, of `all`. A card that is not there
+/// any more holds nothing up.
+pub fn waiting_on(card: &Card, all: &[Card]) -> Vec<CardId> {
+    card.needs
+        .iter()
+        .copied()
+        .filter(|need| {
+            all.iter()
+                .any(|other| other.id == *need && other.status != Status::Completed)
+        })
+        .collect()
+}
+
+/// Whether an agent may be given `card` now, of `all` its project's cards: nothing it needs
+/// is left to do, and it names no file a held card of its project names.
+pub fn takeable(card: &Card, all: &[Card]) -> bool {
+    waiting_on(card, all).is_empty()
+        && !all.iter().any(|other| {
+            other.id != card.id
+                && other.claim.is_some()
+                && other.project == card.project
+                && !overlapping(&card.files, &other.files).is_empty()
+        })
 }
 
 /// The files of `files` that `others` also names: equal paths, or one inside a directory

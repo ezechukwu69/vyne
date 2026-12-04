@@ -330,6 +330,22 @@ fn a_remote_project_is_scanned_on_the_remote_host() {
     let script = bin.path().join("fake-ssh");
     std::fs::write(&script, include_str!("../../board-exec/tests/fake-ssh")).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // On Linux a child another test forks while the script is open for writing keeps it
+    // open until that child runs its program, and running the script meanwhile fails
+    // with "Text file busy"; board-exec's tests wait the same way.
+    for _ in 0..100 {
+        let tried = std::process::Command::new(&script)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        match tried {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => break,
+        }
+    }
     rig.engine = Engine::new(
         Store::in_memory().unwrap(),
         None,

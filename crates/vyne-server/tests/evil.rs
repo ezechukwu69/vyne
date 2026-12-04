@@ -618,6 +618,8 @@ fn evil_switches_on_and_off_while_the_editor_runs() {
 
     // Text objects of the syntax come from the grammar.
     client.show(&d.file("one.rs", "fn a() {\n    1\n}\n"));
+    // Faces are sent once the file is parsed; a busy runner may not have parsed it yet.
+    client.until(|client| !client.window().font_lock.is_empty());
     client.run("j d a f");
     assert_eq!(shown(&client), "|\n");
 

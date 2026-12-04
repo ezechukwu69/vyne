@@ -423,7 +423,8 @@ fn execute(
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
-        let vyne = std::env::current_exe().unwrap_or_default();
+        let vyne =
+            board_integrations::vyne_path(&home, std::env::current_exe().unwrap_or_default());
         engine::adapters(&home, working, &vyne)
     };
     match job {
@@ -444,6 +445,15 @@ fn execute(
         Job::Jump(session) => vec![Reply::Done(match host {
             Some(host) => (host.jump)(&session),
             None => Err("this window has no Vyne editor to show the terminal in".to_owned()),
+        })],
+        Job::Start {
+            agent,
+            model,
+            directory,
+            prompt,
+        } => vec![Reply::Done(match host {
+            Some(host) => (host.start)(&agent, model.as_deref(), &directory, &prompt),
+            None => Err("this window has no Vyne editor to start the agent in".to_owned()),
         })],
         Job::Diff { slug, install } => vec![Reply::Diff {
             slug,
@@ -948,6 +958,7 @@ fn prompt(target: Target) -> &'static str {
         Target::Filter => "filter:",
         Target::Knowledge => "search knowledge:",
         Target::Port => "HTTP port:",
+        Target::MaxAgents => "agents at once (1 to 20):",
         Target::Remote => "remote (name host [user=U] [port=N] [key=PATH] [jump=J]):",
         Target::AddProject => "add a project, its folder:",
         Target::Preview => "preview a card (stage= tags= files= kind= attempt=):",
@@ -960,6 +971,8 @@ fn prompt(target: Target) -> &'static str {
         Target::NewDraft(_) => "new draft, its title:",
         Target::AttachText(_) => "text to attach (the agent reads it with the card):",
         Target::AttachLink(_) => "link to attach (http or https):",
+        Target::Needs(_) => "needs cards (numbers, blank for none):",
+        Target::Model(_) => "model (blank for the agent's own default):",
     }
 }
 

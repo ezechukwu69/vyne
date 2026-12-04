@@ -36,8 +36,10 @@ fn a_file_s_mode_names_its_grammar() {
         ("/a.py", "python"),
         ("/.zshrc", "bash"),
         ("/.env", "env"),
+        ("/Cargo.toml", "toml"),
         ("/a.tsx", "tsx"),
         ("/a.ts", "typescript"),
+        ("/a.vue", "vue"),
         ("/a.yml", "yaml"),
     ] {
         visit(&mut s, path, "x");

@@ -191,6 +191,16 @@ pub enum Request {
     /// does. A control connection may send it. Answered with a [`ServerMessage::Message`],
     /// or an [`ServerMessage::Error`] if no editor window is open.
     JumpTerminal { tab: String },
+    /// Starts a coding agent in a terminal, as `agent-terminal` does: `program` with `args`
+    /// in `directory` (a whole path), in a buffer named after `title`, then shows it. A
+    /// control connection may send it (the Board's "start agent"). Answered with a
+    /// [`ServerMessage::Message`] naming the buffer, or an [`ServerMessage::Error`].
+    AgentTerminal {
+        title: String,
+        program: String,
+        args: Vec<String>,
+        directory: String,
+    },
     /// Asks the editor to open its merge editor on the four files Git's merge tool gives
     /// (`vyne mergetool`), in the window of one of its sessions. The paths must be
     /// absolute. The editor writes "resolved" or "left" in `done` (named `done`, in a
