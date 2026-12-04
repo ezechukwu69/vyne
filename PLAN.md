@@ -3104,23 +3104,32 @@ wanted before G4). A bundled package, `vc`; one commit each:
       `vc-status` (`C-x g`) with foldable sections, hunks inline, visit, refresh (done
       2026-12-03: [the status buffer](docs/site/vc.md), `vc-root`, `vc-git-status`,
       `vc-git-file-hunks`; checked by parser tests and a test against a real repository,
-      not seen in a window. Not yet: Git is run in the command, within M27's time and size
-      limits, not on a task; hunks are coloured by sign only, without `diff.rs`'s syntax
-      and word colours (G5); a staged rename's hunks show as a new file; untracked and
-      unmerged files do not expand; a JJ repository without Git says so and stops (J1))
+      not seen in a window. Leftovers done 2026-12-04: the status, the recent commits, the
+      counts and the hunks of every open file are read together on a task (`C-x g` and `g` show
+      the buffer at once, `vc-status-read` draws what the task read); hunks already had
+      `diff.rs`'s syntax and word colours (D1); a staged rename shows its own edits (`vc-git-renamed-hunks`,
+      `-M`; a plain move has none, and its hunks are shown, not staged apart); untracked files expand
+      (one hunk, all added) and unmerged files expand (a hunk for each conflict, ours removed and theirs
+      added); a JJ repository opens as JJ (J1))
 - [x] G2 Stage and unstage by file and hunk; discard, after asking (done 2026-12-03: `s`,
       `u`, `S`, `U` and `k` in [the status buffer](docs/site/vc.md); a hunk's patch is
       built in Rust, checked with `git apply --check` and refused if the diff no longer
       holds it; checked by tests against a real repository, CRLF and a missing final
-      newline staged byte for byte as `git add` would, not seen in a window. Not yet: new
-      and deleted files are staged whole, not by hunk; there is no system bin, so an
-      untracked file is removed after two questions; `k` refuses a staged section)
+      newline staged byte for byte as `git add` would, not seen in a window. Leftovers done
+      2026-12-04: a new file is staged by hunk and by lines (an untracked one is first made known
+      with `git add -N`; unstaging all of its lines takes it out of the index); a deleted file's lines
+      are staged too, and the last ones stage the deletion; a staged deletion's hunk is not unstaged
+      and a deleted file's hunk not discarded, as neither side has its lines: use the file's row
+      (impossible by hunk); `k` discards a staged section, its new files going to the Trash; an
+      untracked file goes to the system's Trash after one question (`~/.Trash` on macOS, the freedesktop
+      trash elsewhere, `vc-trash` to choose), and where no Trash can be used (another disk, or the
+      program may not read it) the two questions and a permanent delete stay)
 - [x] G3 Stage and unstage by line (done 2026-12-03: with the region in one hunk, `s`,
       `u` and `k` act on the changed lines it touches; the hunk is rebuilt and recounted
       in Rust and checked as in G2; checked by tests against a real repository, CRLF and
-      a missing final newline among them, not seen in a window. Not yet: a line without a
-      final break that would become context before kept lines is refused, so choose the
-      lines after it too)
+      a missing final newline among them, not seen in a window. Leftover done 2026-12-04: a
+      line without a final break that would become context before a chosen line stages the change
+      that gives it its break along with it, as the chosen line needs it, and is no longer refused)
 - [x] G4 Commit, with its transient menu and message buffer (done 2026-12-03, from the
       canvas's screens as the owner chose: `c` opens the Commit menu (`-a -s -n -e`;
       commit, extend; amend, reword, fixup, squash), the message is `COMMIT_EDITMSG` beside
@@ -3128,16 +3137,20 @@ wanted before G4). A bundled package, `vc`; one commit each:
       stripped, `C-c C-k` keeps the text, `M-p` the last message; the first commit in a
       repository with hooks asks whether to run them (yes, without, or show them); a
       "Recent commits" section in the status buffer; checked by tests against real
-      repositories, not seen in a window. Not yet: the answer about hooks is kept in the
-      prompt history, so it lasts across runs only while history is saved, and is asked
-      again otherwise; no 72-character count; key hints are a message, not a line)
+      repositories, not seen in a window. Leftovers built 2026-12-04: the answer about
+      hooks is kept per repository in the data directory (`project-data`), asked once and
+      remembered between runs, whatever `save-history` says; the 72-character count was
+      already done by D1 (the `vc` status segment shows "N / 72" in a message) and so were
+      the key hints, which D1 made a line of the key bar, with `C-c C-c`, `C-c C-k`, `M-p`)
 - [x] G5 Diff views: unstaged, staged, commit, range, a file's history (done 2026-12-03: the
       `d` menu and `*vc-diff: …*` buffers, each file drawn by `diff.rs` with syntax and
       word colours, read on a task, 50 files or 2 MB shown and the rest listed folded;
-      checked by tests against a real repository, not seen in a window. Not yet: `-w`;
-      history does not follow renames; file history is `h`, the canvas has `f` (D1);
-      `d d` shows the whole file, not the hunk at point; the status buffer's inline hunks
-      still lack these colours (D1); files left out cannot be opened in place)
+      checked by tests against a real repository, not seen in a window. Built 2026-12-04: `- w` (ignore
+      whitespace, kept by `g`; Rust leaves lines that differ in spacing alone as they were), a file's
+      history follows renames (`--follow`, each commit limited to the names the file had), `f` is the
+      file history (D1 had moved it from `h`), `d d` on a hunk opens its file's diff with the cursor on
+      that hunk, and `RET` on a left-out heading reads that file and draws it there. Not yet: the
+      status buffer's inline hunks still lack these colours (D1))
 - [x] D1 Design pass on the status and commit screens, checked by `--capture` against the
       canvas (added by the owner on 2026-12-03): head line with the commit's subject and an
       `Upstream:` line; no line numbers; `+N −M` and `▾`/`▸` on file rows; hunks in the diff
@@ -3303,10 +3316,12 @@ wanted before G4). A bundled package, `vc`; one commit each:
       beside buffer rows, so the window and the terminal draw it alike) with a colour for each lane,
       and the next page is read near the end; RET shows the commit in G5's diff view; `o` checkout
       (detached), `A` cherry-pick, `V` revert and `X` reset (soft, mixed, hard) each ask first, hard
-      says it discards, and Git's reason is the message. Left: no commit total or `-n`/graph/branch-name
-      switches; `h` HEAD is `l`; no `--follow`; lanes are laid out in Git's date order, so a
-      commit dated before its parent leaves a stray lane; one line of graph per commit (no extra
-      connector rows); no search in the log; a merge needs a mainline for cherry-pick and revert, so
+      says it discards, and Git's reason is the message. Built 2026-12-04: the first line counts the
+      commits in all (`200 of 1412`, from `rev-list --count`, read with the first page), `- n` (at most
+      N), `- G` (no graph) and `- d` (no branch names) in the menu, `h` for HEAD, `--follow` in a
+      file's log, and `--topo-order`, so a commit dated before its parent leaves no stray lane. Not
+      built, and not wanted: extra connector rows, as the canvas draws none and the cursor, RET and
+      paging rely on one line for each commit (a link is drawn on its commit's line). Left: no search in the log; a merge needs a mainline for cherry-pick and revert, so
       Git refuses it; no mouse paging)
 - [x] G7 Branches, checkout, worktrees (done 2026-12-04: `b` menu (check out, a local from a remote
       branch, new branch with or without checking out, rename, upstream, delete, delete anyway) and
@@ -3317,20 +3332,32 @@ wanted before G4). A bundled package, `vc`; one commit each:
       check-ref-format --branch` and paths, runs Git with `--end-of-options`, never forces a checkout
       and refuses a repository that names a filter. `-D` and `worktree remove --force` are only
       their own keys (`D`, `K`), after a plain question; a task's command cannot ask, so the second
-      question cannot follow the refusal by itself. Left: one table, not Local and remote
-      headings; no move, lock, detached or pull-request worktree; no spin-off, reset-to or force switch of the canvas menus; no remote branch deletion (G8))
+      question cannot follow the refusal by itself. Leftovers built
+      2026-12-04: the table has a heading row for Local and each remote, with counts (a `ui-table` marks heading rows and
+      groups the rows under them, sorting and filtering inside each group); worktrees move, lock, unlock and detached;
+      spin-off, reset-to and the forced switch (`- f`, after a question) in the `b` menu; deleting a remote branch
+      (`k` on its row, a push `--delete` run as a process, after a question). Not built: a worktree for a pull request:
+      it needs the pull request's commits fetched, which R1 to R4 (that only read a forge) do not do, and R5's check out
+      is on hold)
 - [x] G8 Fetch, pull, push, rebase, merge, stash; the interactive rebase's todo as an
       editable buffer, and a stash list with show, apply, pop and drop
       G8a done 2026-12-04: `f` fetch, `F` pull, `P` push (first push sets the upstream), `m` merge, `r` rebase
       onto a ref, and continue, skip and abort of what is going on, as transient menus of the status
       buffer; Git runs on a task into a buffer of its own with `--progress`, and `*vc-process: …*` keeps
       an entry for each run (command, state, time, summary, folded output, a rejected push's fixes,
-      stop with C-c C-c, clear with k). Rust (`vcremote.rs`) checks names and the repository's own
+      stop with C-c C-c, clear with k). Askpass (2026-12-04): Vyne's own fetch, pull, push and JJ
+      `git fetch`/`git push` give Git and ssh `GIT_ASKPASS` and `SSH_ASKPASS` (the `vyne` program, with `VYNE_ASKPASS=1`) and
+      `SSH_ASKPASS_REQUIRE=force`; `vyne askpass` asks the running window over the server's socket (a directory only the user can
+      enter; `Request::Askpass`, polled) and the window opens `prompt-secret!`, a prompt that shows dots, is kept out of the history
+      of answers and hands the text only to Rust (`vcaskpass.rs`), which gives it once on `vyne askpass`'s standard output and
+      overwrites it; `C-g` fails the run. Tested with a fake caller against a real server (`crates/vyne-cli/tests/askpass.rs`).
+      Not possible: overwriting the Scheme string and the protocol frame the answer passes through; a program path with a space
+      or shell character keeps the old no-prompt behaviour. Rust (`vcremote.rs`) checks names and the repository's own
       settings, builds the line (protocols limited to https, ssh, git and file, no prompt, `--end-of-options`,
       `--force-with-lease` only, a push sent as `HEAD:refs/heads/<branch>`), and reads the summary, the
       operation in progress and the conflicted files. Left for G8b: the interactive rebase's todo
       buffer (room left as an `i` entry in the `r` menu), the `z` stash menu and stash list. Later:
-      a passphrase prompt (ssh-agent and a credential helper only now), the merge editor (G9; a
+      the merge editor (G9; a
       conflicted file is opened to edit), cherry-pick and revert have continue/abort in the `r` menu
       but no menu of their own, and the process buffer has no live clock between outputs
       G8b done 2026-12-04: `r i` (from the commit at point in a log, or a branch or commit asked for) opens
@@ -3343,10 +3370,11 @@ wanted before G4). A bundled package, `vc`; one commit each:
       built; Git gets `GIT_SEQUENCE_EDITOR=/bin/cp -- <file>`. `z` is the stash menu (`- u`, `- k`; stash now with
       a message, list, apply, pop, drop after a question, branch) and `*vc-stashes: …*` lists the stashes
       with the changes of the one shown below (Rust: `vcstash.rs`, a stash only ever named `stash@{N}`
-      from the list); a stash that conflicts is said plainly and a pop keeps it. Left: a
-      squash keeps its joined message unedited; the status buffer has no Stashes section (the canvas has none:
-      its key bar says `z stash`); the stash preview follows M-n, M-p, the arrows and RET, not other cursor
-      motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
+      from the list); a stash that conflicts is said plainly and a pop keeps it. Built
+      2026-12-04: a squash stops once its chain is folded (Git is given `fixup` and a `break`) and opens the joined message
+      in the commit buffer; the status buffer has a Stashes section (folded, RET opens the list at that stash); the todo's mode
+      line counts its lines (it said "0 commits"). Left: the stash preview follows M-n, M-p, the arrows and RET, not other
+      cursor motion; the todo has no `fixup -C`, `--rebase-merges` or `--update-refs`
 - [x] G9 Merge editor for text conflicts
       G9 done 2026-12-04: RET on an unmerged file (status buffer and `*vc-process*`) opens the merge editor:
       three read-only panes (ours, the common ancestor, theirs; `merge-*` faces; changed words underlined) over the
@@ -3422,7 +3450,9 @@ wanted before G4). A bundled package, `vc`; one commit each:
       undoes the last, `r` restores one, each after a question), w workspaces (list, add, forget asking), `?` a
       menu of all. Each is a run in `*vc-process*`, with a message passed as one argument and never through a
       shell. Writes use the user's own jj configuration (name, email, signing) with the editors, pager and
-      colour turned off on the command line.
+      colour turned off on the command line. Rebase added 2026-12-04: `r` is a transient (`- s` with its
+      descendants, `- b` its whole branch, else the change alone; `- A` after, `- B` before, else onto): the
+      destination is chosen from the log, a question follows, and `jj rebase` runs in `*vc-process*`.
 - [x] J3 JJ conflicts in the merge editor, and Vyne as JJ's diff editor, choosing lines,
       hunks, files or Tree-sitter syntax items
       J3 done 2026-12-04: RET on a 2-sided conflict runs `jj resolve --tool vyne` (tool given on jj's command
@@ -3433,7 +3463,7 @@ wanted before G4). A bundled package, `vc`; one commit each:
 - [x] D3 Design pass on the core Git and JJ screens (rebase, stash, merge editor, blame,
       bisect and JJ), checked by capture against the canvas. Done 2026-12-04: each screen
       captured and compared; faces, blame margin and detail rows, the rebase todo's window,
-      stash and JJ wording fixed. A prompt for an ssh passphrase is still not built (owner).
+      stash and JJ wording fixed. The ssh passphrase prompt is G8's askpass (2026-12-04).
 
 On hold until the owner brings them back (owner, 2026-12-04: code review waits until the
 core Git and JJ interface and its design pass are done):

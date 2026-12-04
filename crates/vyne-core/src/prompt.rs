@@ -292,6 +292,9 @@ pub enum Candidates {
     Source(u64),
     /// None: whatever is entered is the answer.
     Text,
+    /// As `Text`, for a secret: the input is shown as dots, and neither it nor the
+    /// answer is kept in the history of answers.
+    Secret,
 }
 
 /// A prompt a command asks for.
@@ -394,6 +397,8 @@ pub struct Prompt {
     pub(crate) data: Vec<String>,
     /// Whether any text answers it.
     pub(crate) free: bool,
+    /// Whether the input is a secret, shown as dots and never remembered.
+    pub(crate) secret: bool,
     pub(crate) listing: Option<Listing>,
     /// What Git says of the paths offered, if they are paths it is asked about.
     pub(crate) marks: Option<Marks>,
@@ -446,6 +451,11 @@ impl Prompt {
 
     pub fn input(&self) -> String {
         self.open.buffer.text().to_string()
+    }
+
+    /// Whether the input is a secret, which a client shows as dots.
+    pub fn is_secret(&self) -> bool {
+        self.secret
     }
 
     /// The cursor's place in the input, in bytes.

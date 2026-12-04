@@ -73,6 +73,8 @@ struct State {
     queue: VecDeque<u64>,
     /// The workers that may take tasks. One no longer here is to end.
     workers: BTreeSet<u64>,
+    /// Tasks taken out of the table whose end is being reported: shortly, no more.
+    telling: usize,
 }
 
 impl State {
@@ -249,10 +251,27 @@ impl Tasks {
 
     /// Takes in what a task came to, unless it has been cancelled.
     fn finished(&self, id: u64, result: Result<Vec<String>, String>) {
-        let task = lock(&self.state).tasks.remove(&id);
+        let task = {
+            let mut state = lock(&self.state);
+            let task = state.tasks.remove(&id);
+            state.telling += usize::from(task.is_some());
+            task
+        };
         if let Some(task) = task {
             self.tell(task, result);
+            lock(&self.state).telling -= 1;
         }
+    }
+
+    /// Whether a task named from `prefix` is waiting or running, or a task's end is
+    /// being reported. For tests, which wait for what a task reads.
+    pub(crate) fn busy(&self, prefix: &str) -> bool {
+        let state = lock(&self.state);
+        state.telling > 0
+            || state
+                .tasks
+                .values()
+                .any(|task| task.listed().is_some_and(|name| name.starts_with(prefix)))
     }
 
     /// Takes in the candidates a task found, unless it has been cancelled.

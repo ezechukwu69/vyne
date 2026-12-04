@@ -340,7 +340,13 @@ fn switch_ok(switch: &str) -> Result<(), String> {
         .iter()
         .find_map(|name| switch.strip_prefix(name));
     match (switch, filter) {
-        ("--first-parent" | "--no-merges", _) => Ok(()),
+        ("--first-parent" | "--no-merges" | "--follow" | "--no-graph" | "--no-decorate", _) => Ok(()),
+        _ if switch.starts_with("--max-count=") => switch["--max-count=".len()..]
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=1_000_000).contains(n))
+            .map(|_| ())
+            .ok_or_else(|| format!("{switch} needs a number from 1 to 1000000")),
         (_, Some(value)) if !value.is_empty() && !value.contains(['\0', '\n']) => Ok(()),
         (_, Some(_)) => Err(format!("{switch} needs text")),
         _ => Err(format!("{switch} is not a log switch")),
@@ -361,6 +367,97 @@ fn check_range(root: &Path, range: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The switches and the paths of a log's options, each checked; `--follow` needs one path.
+fn split_options(options: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let (switches, paths) = match options.iter().position(|option| option == "--") {
+        Some(at) => (&options[..at], &options[at + 1..]),
+        None => (options, &[][..]),
+    };
+    for switch in switches {
+        switch_ok(switch)?;
+    }
+    for path in paths {
+        inside(path)?;
+    }
+    if switches.iter().any(|s| s == "--follow") && paths.len() != 1 {
+        return Err("--follow follows one file: name one".to_owned());
+    }
+    Ok((switches.to_vec(), paths.to_vec()))
+}
+
+fn max_count(switches: &[String]) -> Option<usize> {
+    switches
+        .iter()
+        .find_map(|s| s.strip_prefix("--max-count=")?.parse().ok())
+}
+
+/// The switches Git is given: those it knows, and the filters' own options.
+fn git_switches(switches: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    if switches
+        .iter()
+        .any(|s| s.starts_with("--author=") || s.starts_with("--grep="))
+    {
+        out.extend(["--fixed-strings".to_owned(), "--regexp-ignore-case".to_owned()]);
+    }
+    out.extend(
+        switches
+            .iter()
+            .filter(|s| !matches!(s.as_str(), "--no-graph" | "--no-decorate") && !s.starts_with("--max-count="))
+            .cloned(),
+    );
+    out
+}
+
+/// What a kind of log reads: the flags before `--end-of-options`, then the revisions.
+fn selection(root: &Path, kind: &str, target: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    match kind {
+        "current" => Ok((vec![], vec!["HEAD".to_owned()])),
+        // The stash's commits are not history.
+        "all" => Ok((vec!["--exclude=refs/stash".to_owned(), "--all".to_owned()], vec![])),
+        "branches" => Ok((vec!["--branches".to_owned()], vec![])),
+        "rev" => {
+            let named = revision(target)?;
+            resolve(root, named)?;
+            Ok((vec![], vec![named.to_owned()]))
+        }
+        "range" => {
+            revision(target)?;
+            check_range(root, target)?;
+            Ok((vec![], vec![target.to_owned()]))
+        }
+        _ => Err(format!("{kind} is not a kind of log")),
+    }
+}
+
+/// How many commits the log holds in all (capped by `--max-count`), or "" if Git cannot
+/// say: `--follow` is a `git log` option that `rev-list` does not have.
+fn git_log_total(root: &Path, kind: &str, target: &str, options: &[String]) -> Result<String, String> {
+    let (switches, paths) = split_options(options)?;
+    if switches.iter().any(|s| s == "--follow") {
+        return Ok(String::new());
+    }
+    if kind == "current"
+        && repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_err()
+    {
+        return Ok("0".to_owned());
+    }
+    let mut arguments: Vec<String> = ["rev-list", "--count"].map(str::to_owned).into();
+    arguments.extend(git_switches(&switches));
+    let (flags, revisions) = selection(root, kind, target)?;
+    arguments.extend(flags);
+    arguments.push("--end-of-options".to_owned());
+    arguments.extend(revisions);
+    if !paths.is_empty() {
+        arguments.push("--".to_owned());
+        arguments.extend(paths);
+    }
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let said = repository::query(root, &arguments)?;
+    let total: usize = String::from_utf8_lossy(&said).trim().parse().map_err(|_| "Git gave no count".to_owned())?;
+    Ok(max_count(&switches).map_or(total, |max| total.min(max)).to_string())
+}
+
 /// One page of the log: `count` commits after `skip`, of the current branch ("current"),
 /// every branch ("all"), the local branches ("branches"), the branch or ref named by
 /// `target` ("rev") or the range `target` ("range"). `options` are switches, then, after
@@ -375,66 +472,37 @@ fn git_log(
     count: usize,
     lanes: &[String],
 ) -> Result<Vec<Vec<String>>, String> {
-    let (switches, paths) = match options.iter().position(|option| option == "--") {
-        Some(at) => (&options[..at], &options[at + 1..]),
-        None => (options, &[][..]),
-    };
-    for switch in switches {
-        switch_ok(switch)?;
+    let (switches, paths) = split_options(options)?;
+    // How many commits in all, and how many of them this page may hold.
+    let max = max_count(&switches);
+    if max.is_some_and(|max| skip >= max) {
+        return Ok(vec![lanes.to_vec()]);
     }
-    for path in paths {
-        inside(path)?;
-    }
+    let count = count.clamp(1, 1000).min(max.map_or(usize::MAX, |max| max - skip));
     let mut arguments: Vec<String> = [
         "log",
         "--no-color",
         "--no-show-signature",
         "--decorate=full",
+        // The order a graph needs: no commit before its children, so no stray lane.
+        "--topo-order",
     ]
     .map(str::to_owned)
     .into();
     arguments.push("--format=%H%x00%P%x00%an%x00%at%x00%D%x00%s%x00".to_owned());
     arguments.push(format!("--skip={skip}"));
-    arguments.push(format!("-{}", count.clamp(1, 1000)));
-    if switches
-        .iter()
-        .any(|s| s.starts_with("--author=") || s.starts_with("--grep="))
+    arguments.push(format!("-{count}"));
+    arguments.extend(git_switches(&switches));
+    // A repository with no commit has no log, which is not a failure.
+    if kind == "current"
+        && repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_err()
     {
-        arguments.extend([
-            "--fixed-strings".to_owned(),
-            "--regexp-ignore-case".to_owned(),
-        ]);
+        return Ok(vec![lanes_text(&[], 0)]);
     }
-    arguments.extend(switches.iter().cloned());
+    let (flags, revisions) = selection(root, kind, target)?;
+    arguments.extend(flags);
     arguments.push("--end-of-options".to_owned());
-    match kind {
-        "current" => {
-            // A repository with no commit has no log, which is not a failure.
-            if repository::query(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
-                .is_err()
-            {
-                return Ok(vec![lanes_text(&[], 0)]);
-            }
-            arguments.push("HEAD".to_owned());
-        }
-        "all" => {
-            // The stash's commits are not history.
-            arguments.insert(arguments.len() - 1, "--exclude=refs/stash".to_owned());
-            arguments.insert(arguments.len() - 1, "--all".to_owned());
-        }
-        "branches" => arguments.insert(arguments.len() - 1, "--branches".to_owned()),
-        "rev" => {
-            let named = revision(target)?;
-            resolve(root, named)?;
-            arguments.push(named.to_owned());
-        }
-        "range" => {
-            revision(target)?;
-            check_range(root, target)?;
-            arguments.push(target.to_owned());
-        }
-        _ => return Err(format!("{kind} is not a kind of log")),
-    }
+    arguments.extend(revisions);
     if !paths.is_empty() {
         arguments.push("--".to_owned());
         arguments.extend(paths.iter().cloned());
@@ -443,7 +511,16 @@ fn git_log(
     let said = repository::query(root, &arguments)?;
     let commits = parse_log(&said);
     let (mut lanes, mut next) = lanes_from(lanes);
-    let rows = rows_of(&commits, &mut lanes, &mut next);
+    let mut rows = rows_of(&commits, &mut lanes, &mut next);
+    for row in &mut rows {
+        if switches.iter().any(|s| s == "--no-graph") {
+            row[2].clear();
+            row[3].clear();
+        }
+        if switches.iter().any(|s| s == "--no-decorate") {
+            row[4].clear();
+        }
+    }
     let mut out = vec![lanes_text(&lanes, next)];
     out.extend(rows);
     Ok(out)
@@ -625,6 +702,12 @@ pub(crate) fn register(engine: &mut Engine) {
          count: usize,
          lanes: Vec<String>| {
             git_log(full(&root)?, &kind, &target, &options, skip, count, &lanes)
+        },
+    );
+    engine.register_fn(
+        "vc-git-log-total",
+        |root: String, kind: String, target: String, options: Vec<String>| {
+            git_log_total(full(&root)?, &kind, &target, &options)
         },
     );
     engine.register_fn("vc-log-lines", |rows: Vec<Vec<String>>, first: usize| {

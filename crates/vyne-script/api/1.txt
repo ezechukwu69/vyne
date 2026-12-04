@@ -700,6 +700,8 @@ command unfold-all
 command universal-argument
 command upcase-region
 command upcase-word
+command vc-askpass-answered
+command vc-askpass-start
 command vc-bisect
 command vc-bisect-bad
 command vc-bisect-confirm
@@ -737,6 +739,8 @@ command vc-branch-force-delete
 command vc-branch-log
 command vc-branch-menu
 command vc-branch-rename
+command vc-branch-reset
+command vc-branch-spin-off
 command vc-branch-upstream
 command vc-branches
 command vc-branches-done
@@ -793,6 +797,7 @@ command vc-de-switch
 command vc-de-widen
 command vc-diff-commit
 command vc-diff-done
+command vc-diff-expanded
 command vc-diff-menu
 command vc-diff-mode
 command vc-diff-next-file
@@ -809,9 +814,13 @@ command vc-g7-named
 command vc-g7-picked
 command vc-g7-remote-picked
 command vc-g7-renamed
+command vc-g7-reset-to
+command vc-g7-spun-off
 command vc-g7-started
 command vc-g7-tree-acted
 command vc-g7-tree-branch
+command vc-g7-tree-locked
+command vc-g7-tree-moved
 command vc-g7-tree-path
 command vc-g7-tree-picked
 command vc-g7-upstream-chosen
@@ -845,6 +854,8 @@ command vc-jj-previous
 command vc-jj-push
 command vc-jj-push-chosen
 command vc-jj-read-done
+command vc-jj-rebase-chosen
+command vc-jj-rebase-menu
 command vc-jj-remote-chosen
 command vc-jj-reread
 command vc-jj-show-mode
@@ -1020,15 +1031,19 @@ command vc-stashes-refresh
 command vc-stashes-show
 command vc-status
 command vc-status-mode
+command vc-status-read
 command vc-toggle-fold
 command vc-unstage
 command vc-unstage-all
 command vc-visit
 command vc-worktree-activate
 command vc-worktree-force-remove
+command vc-worktree-lock
 command vc-worktree-menu
+command vc-worktree-move
 command vc-worktree-prune
 command vc-worktree-remove
+command vc-worktree-unlock
 command vc-worktrees
 command vc-worktrees-done
 command vc-worktrees-mode
@@ -1430,6 +1445,7 @@ function (prompt-file! cx label command initial)
 function (prompt-for-file? cx)
 function (prompt-history name)
 function (prompt-history-add! cx name text)
+function (prompt-secret! cx label command)
 function (prompt-selected cx)
 function (prompt-text! cx label command initial)
 function (prompt-with-data! cx label command candidates data)
@@ -1494,6 +1510,7 @@ function (set-buffer-read-only! cx on)
 function (set-buffer-state-of! cx id read-only major)
 function (set-buffer-text! cx name text)
 function (set-diff-files! cx name rows)
+function (set-diff-files-at! cx name rows file new-line)
 function (set-diff-text! cx name file old new grammar context)
 function (set-display-buffer-function! procedure)
 function (set-face! name . attributes)
@@ -1592,8 +1609,10 @@ function (undo! cx)
 function (unset-setting-for! where name)
 function (use-other-window! cx)
 function (vc-apply-suggestions root head suggestions)
+function (vc-askpass-answer ticket secret)
+function (vc-askpass-next)
 function (vc-blame-age now then)
-function (vc-blame-pull subject)
+function (vc-blame-pull-of subject)
 function (vc-diffedit-apply done chosen)
 function (vc-diffedit-asked)
 function (vc-diffedit-cancel done)
@@ -1610,11 +1629,14 @@ function (vc-git-command root verb options remote branch)
 function (vc-git-conflicts root)
 function (vc-git-delete-untracked root paths)
 function (vc-git-diff root kind spec paths)
+function (vc-git-diff-with root kind spec paths options)
 function (vc-git-discard-files root paths staged)
+function (vc-git-discard-staged root paths setting)
 function (vc-git-file-hunks root path staged)
 function (vc-git-hook-text root path)
 function (vc-git-hooks root)
 function (vc-git-log root kind target options skip count lanes)
+function (vc-git-log-total root kind target options)
 function (vc-git-numstat root)
 function (vc-git-operation root)
 function (vc-git-rebase-forget root)
@@ -1622,13 +1644,19 @@ function (vc-git-rebase-save root base text)
 function (vc-git-rebase-todo root base)
 function (vc-git-recent root count)
 function (vc-git-remotes root)
+function (vc-git-renamed-hunks root from path)
+function (vc-git-squash-message root)
 function (vc-git-stage-files root paths)
 function (vc-git-staged-diff root)
 function (vc-git-stash-preview root stash)
 function (vc-git-stashes root)
 function (vc-git-status root)
 function (vc-git-summary root verb output code)
+function (vc-git-trash-ready root setting)
+function (vc-git-trash-untracked root paths setting)
+function (vc-git-unmerged-hunks root path)
 function (vc-git-unstage-files root paths)
+function (vc-git-untracked-hunks root path)
 function (vc-git-worktree-act root action path branch start)
 function (vc-git-worktrees root)
 function (vc-git-write-message root name text)
@@ -1645,9 +1673,9 @@ function (vc-jj-operations root limit)
 function (vc-jj-push-plan root remote bookmark)
 function (vc-jj-remotes root)
 function (vc-jj-show root revision)
-function (vc-jj-snapshot root)
 function (vc-jj-status root)
 function (vc-jj-summary output code)
+function (vc-jj-take-snapshot root)
 function (vc-jj-workspaces root)
 function (vc-jj-write-message root text)
 function (vc-log-lines rows first)
@@ -1871,6 +1899,7 @@ setting theme-dark string
 setting theme-light string
 setting title-bar boolean
 setting trim-trailing-whitespace boolean
+setting vc-trash string
 setting which-key boolean
 setting which-key-delay integer
 setting window-blur boolean

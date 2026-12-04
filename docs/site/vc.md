@@ -13,10 +13,10 @@ is folded.
 | `TAB` | Fold or unfold a section; on a file, show or hide its changes beneath it |
 | `n`, `p` | Go to the next or previous section, file or hunk |
 | `RET` | Open the file, at the hunk's line if you are in one |
-| `s` | Stage the hunk, file or section at point (a new or deleted file too) |
+| `s` | Stage the hunk, file or section at point (a new or deleted file too, by hunk or by lines as well) |
 | `u` | Unstage the staged hunk, file or section at point; the files are left as they are |
 | `S`, `U` | Stage every unstaged and untracked change; unstage everything |
-| `k` | Discard the hunk, file or section at point, after asking. A file Git does not know is asked about twice, as it cannot be got back |
+| `k` | Discard the hunk, file or section at point, after asking (a staged section too). A file Git does not know goes to the Trash after one question; where there is no Trash to use, it is asked about twice, as it cannot be got back |
 | `g` | Ask Git again, keeping the folds and your place |
 | `?` | List every key of the buffer |
 | `.` | Draw the key bar again for what is at point now |
@@ -30,11 +30,17 @@ is folded.
 
 ## What a file row shows
 
-A file row reads `▸ modified   path  +3 −1`: `▾` or `▸` when its changes are shown or folded (not for
-untracked files), the kind of change in a muted face (`new` for a file Git does not know, `new file`
+A file row reads `▸ modified   path  +3 −1`: `▾` or `▸` when its changes are shown or folded, the kind of change in a muted face (`new` for a file Git does not know, `new file`
 once it is staged), the path, and the lines added and removed. TAB shows its hunks: each line led by its sign, with the
 syntax colours of the file's language, the line's colour and the words that differ marked. With the mark set, `s`,
 `u` and `k` act on the changed lines of the region, as before.
+
+Files Git has no diff for are shown too. An untracked file has one hunk with every line added; an unmerged file has
+a hunk for each conflict, with our side as removed lines and theirs as added ones (`RET` on the file opens the merge editor);
+a staged rename shows the edits made along with the move, and none for a plain move. The hunks of a renamed file are shown,
+not staged apart: stage or unstage the file's row. The status, the recent commits, the counts and the changes of every open
+file are read together on a task: `C-x g` and `g` show the buffer at once, and the rows appear when the task ends, so a slow
+repository never holds up typing.
 
 ## The key bar
 
@@ -51,7 +57,9 @@ lies in a hunk; in a commit message, the length of the summary line out of 72.
 `d` opens the Diff menu: `d` the change at point (the file's, unstaged or staged as its section says),
 `u` unstaged, `s` staged, `w` the worktree against HEAD, `c` a commit (pick one of the recent ones or type
 any revision) and `r` a range written `A..B` (`A...B` starts from the merge base). `f` shows the last 20
-commits that changed the file at point, each as its own diff; it follows the file's name now, not across renames.
+commits that changed the file at point, each as its own diff, going back across renames (`git log --follow`).
+The switch `- w` leaves out changes of spacing alone (`git diff -w`); `g` keeps it. `d d` on a hunk of the status
+buffer opens its file's diff with the cursor on that hunk.
 
 The diff is in `*vc-diff: <what>*`, each file under a heading with the lines that come and go, its hunks in
 the syntax colours of its language with the words that differ marked. A commit or history has the hash,
@@ -60,23 +68,24 @@ says so under its heading. The changes are read in the background, so typing nev
 "Reading the changes..." until they are in.
 
 Past 50 files, or 2 MB of text, the rest are only headings beginning with `▸`, and a line at the top says how many.
-They are not read; open the file's own diff from the status buffer.
+They are not read until you press `RET` on one: its diff is read and drawn in its place.
 
 | Key | Does |
 |---|---|
 | `n`, `p` | Next or previous hunk |
 | `N`, `P`, `M-n`, `M-p` | Next or previous file |
 | `TAB` | Fold or unfold the hunk or file at point |
-| `RET` | Open the file at the line of its new text |
+| `RET` | Open the file at the line of its new text; on a left-out heading, read that file here |
 | `g` | Read the changes again |
 | `q` | Close the window |
 
 ## The log
 
 `l` opens the Log menu. Its arguments are `- f` first parent only, `- m` leave out merges, `- a` author contains
-and `- g` message contains (the last two match the text you type as it is, in any case). Then: `l` the current
-branch, `o` another branch or ref (typed), `a` all branches (the stash is left out), `L` the local branches,
-`f` a file (the file at point in the status buffer, or one typed, a path in the repository) and `r` a range written
+`- g` message contains (the last two match the text you type as it is, in any case), `- n` at most that many
+commits, `- G` no graph and `- d` no branch names. Then: `l` the current branch, `h` HEAD, `o` another branch or ref (typed), `a` all branches (the stash is left out), `L` the local branches,
+`f` a file (the file at point in the status buffer, or one typed, a path in the repository; it follows the file across
+renames) and `r` a range written
 `A..B` or `A...B`. A name or range that starts with `-` is refused, as is any other switch. `M-x vc-log-this-file` logs the file a buffer
 visits.
 
@@ -87,7 +96,9 @@ brackets (the branch HEAD is on first, remote branches, tags), the subject, the 
 `┼` a link that crosses a lane. It is drawn as text, so the window and the terminal client show it alike; it is not on
 an M20 canvas. Git is read 200 commits at a time on a task, so a large history opens at once; the next 200 are read
 when the cursor comes within 12 lines of the end, with `n`, `p`, the arrows or on the last line with RET.
-The status has no total count of commits (that would read the whole history).
+Commits are read in topological order, so a commit dated before its parent leaves no stray lane. The first line
+says how many commits there are in all (`200 of 1412 commits, more below`; not for a file's log, which Git cannot
+count first). Each commit takes one line: links are drawn on its own line, so there are no extra connector rows.
 
 | Key | Does |
 |---|---|
@@ -112,11 +123,16 @@ run that program: do it in a terminal. The status buffer and the log are read ag
 
 ## Branches
 
-`b` opens the Branch menu. `- t` makes a new branch follow the branch it starts from. Then, under Check out: `b` a local
+`b` opens the Branch menu. `- t` makes a new branch follow the branch it starts from; `- f` makes `b` a forced check out
+(see below). Then, under Check out: `b` a local
 branch (typed, with the local branches offered), `l` a local branch made from a remote one (it follows it), and `c` a new
-branch, checked out; under Create `n` a new branch that you stay off; under Do `m` rename, `u` set the upstream (the
+branch, checked out; under Create `n` a new branch that you stay off and `s` a spin-off (the commits the branch checked out
+has beyond its upstream move to a new branch, which is checked out, and the old branch goes back to its upstream; it must
+have one); under Do `m` rename, `x` reset to (another branch is moved to a commit, `git branch -f`, after a question; the
+branch checked out is reset as the log's `X` does it, asking soft, mixed or hard), `u` set the upstream (the
 remote branches are offered, and `none` stops following one), `k` delete and `D` delete even if commits are lost; and `B`
-the branch list. A new branch asks its name and then what it starts from (empty is HEAD). The name is checked
+the branch list. `k` on the row of a remote branch asks and then removes it on the remote, with a push run as a
+process in `*vc-process*`; nothing is removed there without that question. A new branch asks its name and then what it starts from (empty is HEAD). The name is checked
 by Git (`git check-ref-format --branch`) in Rust, and one that starts with a dash, is `HEAD` or is a shorthand such as `@{-1}`
 is refused.
 
@@ -124,16 +140,18 @@ The list is `*vc-branches: <repository>*`, a table read from one `git for-each-r
 the remote ones, each newest first, with the branch (`●` for the one checked out here, `◆` and the worktree's directory
 for one another worktree has), its upstream (`none` when it has none), how far ahead and behind it is
 (`↑2 0`, `0 ↓3`, `gone` for an upstream that is gone), its last commit and when. `s` sorts by the next column, `/` filters,
-and the cursor begins on the branch checked out. The canvas has a heading for each of Local and the remote with a count;
-the table is one list with the remote branches after the local ones, so that sorting and filtering see every row.
+and the cursor begins on the branch checked out. As the canvas draws it, the table has a heading row for Local and one for
+each remote (`▾ Local (4)`, `▾ origin (3)`); sorting and filtering keep each group together and a filter hides the heading
+of a group it leaves empty. A heading row is no branch: `k` and the others ask for one there.
 
 | Key | Does |
 |---|---|
 | `RET`, `o` | Check out the branch; for a remote branch, make a local one of the same name that follows it, and check that out |
 | `c` | Make a branch and check it out |
 | `m` | Rename the branch |
+| `x` | Reset the branch to a commit (moves another branch, or resets the one checked out, asking how) |
 | `u` | Set the upstream of the branch |
-| `k` | Delete the branch, after asking; Git refuses one with commits no other branch has |
+| `k` | Delete the branch, after asking; Git refuses one with commits no other branch has; on a remote branch, remove it on the remote |
 | `D` | Delete the branch whatever its commits, after asking in plain words that they may be lost |
 | `l` | Show the log of the branch (G6) |
 | `/` | Filter the branches |
@@ -141,7 +159,8 @@ the table is one list with the remote branches after the local ones, so that sor
 | `b` | Open the Branch menu |
 | `q` | Close the window |
 
-Checking out never forces. A change of branch over files you have changed is refused by Git and its reason is the message;
+Checking out forces only with `- f` in the menu, which asks first, saying every uncommitted change is thrown away
+(`git switch --force`). Otherwise a change of branch over files you have changed is refused by Git and its reason is the message;
 the repository is left as it is. `k` runs `git branch -d`: when Git says the branch is not fully merged, the message says so
 and that `D` deletes it anyway; `D` is the only way to `-D`, and asks first, saying the commits may be lost for good. A
 command of a task cannot ask, which is why the second question is a key of its own. A branch another worktree has checked
@@ -150,16 +169,19 @@ the log. Hooks are not run, nothing is signed, and Git is told where options end
 
 ## Worktrees
 
-`Z` opens the Worktree menu: under Create, `b` a worktree for a local branch and `c` one with a new branch (from HEAD),
-each asking the path, which begins as a sibling of the repository named for it and the branch; under This one, `g` visit
-(open its status buffer), `k` remove, `K` remove even with changes and `P` prune the stale; and `l` the list.
+`Z` opens the Worktree menu: under Create, `b` a worktree for a local branch, `c` one with a new branch (from HEAD) and `d`
+one with a detached HEAD at a commit, each asking the path, which begins as a sibling of the repository named for it and the branch;
+under This one, `g` visit (open its status buffer), `m` move (asks the new path; `git worktree move`), `L` lock (asks a reason;
+`git worktree lock`, which keeps Git from removing or pruning it), `U` unlock, `k` remove, `K` remove even with changes and `P`
+prune the stale; and `l` the list. The main worktree and the one this window is in are not moved, locked or removed from here.
 A path is a full path or one from the directory the repository is in; it may not have `..` or `.git`, or lie in the
 repository's git directory. The list is `*vc-worktrees: <repository>*`, a table of the path, the branch (`detached` and
 the commit for none) and the state: how many files have changed or are untracked, `clean`, `main checkout`, `this window`,
 `locked: why` and `stale: why`. RET on a row opens that worktree's status; `k` asks, `K` asks again and says that the changes
 are lost. `k` runs `git worktree remove`: Git refuses a worktree with changes or files it does not know, a locked one and the
 main one, and its reason is the message (with `K` pointed to for changes). `P` asks and then forgets the worktrees whose
-directories are gone. The canvas also shows moving, locking and a worktree for a pull request; those are not here.
+directories are gone. The canvas also shows a worktree for a pull request; it is not built: it needs the pull request's commits
+fetched, which nothing does yet (R1 to R4 only read a forge, and fetching a pull request's head is R5's check out, which the owner put on hold).
 
 ## Fetch, pull, push, merge and rebase
 
@@ -199,14 +221,21 @@ A push sends `HEAD` to the branch named, so a branch pushed under another name d
 name with a leading `+` (which would force) is refused.
 
 How Git is run: the remote commands (fetch, pull, push) get `-c protocol.allow=never` and then `https`, `ssh`, `git` and `file` allowed one by
-one (`ext::` stays off), no prompt (`GIT_TERMINAL_PROMPT=0`, an empty `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE=never`), no editor
+one (`ext::` stays off), no terminal prompt (`GIT_TERMINAL_PROMPT=0`; the askpass below stands for it), no editor
 (`GIT_EDITOR=true`), no signing, no hook and no submodule or upkeep run, and `--end-of-options` before a remote or branch name; a name that
 starts with a dash, has a line break, NUL or `..`, or a remote that `git remote` does not list, is refused. A remote command is refused,
 saying why, when the repository's own settings name `core.sshCommand`, `core.gitProxy`, a `credential.helper`, a remote's `uploadpack`,
 `receivepack` or `vcs`, or a `url.….insteadOf` that leads to `ext::`, whether set in the repository's config or in a file it includes; your own
 Git settings run as usual. Pull, merge, rebase, continue, skip and abort are refused when the repository's settings name a filter or a merge driver.
-Passwords and passphrases are not asked for: ssh and https use your ssh-agent or credential helper, and a run that needed one says so in
-plain words and fails. No URL's user or password is shown. Left for later: a prompt for a passphrase. A file in conflict opens in the merge editor (see Merge conflicts).
+Passwords and passphrases are asked for in the editor. For its own remote commands only, Vyne sets `GIT_ASKPASS` and `SSH_ASKPASS` to
+`vyne` (with `VYNE_ASKPASS=1`, so that the one argument is the question) and `SSH_ASKPASS_REQUIRE=force`; Git and ssh run `vyne askpass`,
+which asks the running editor, and the editor opens a prompt that shows dots, with the question Git or ssh gave (cleaned of control
+characters). Your ssh-agent and credential helper are still tried first. The secret is typed only there: it is never kept in the prompt
+history, a buffer, a message, `*vc-process*`, a log, a file or any command line, goes back only on `vyne askpass`'s standard output, and
+is overwritten in Rust once handed over (a Scheme string and the protocol's frame while it travels cannot be). `C-g` cancels, and the
+run fails with Git's own words. The editor and `vyne askpass` talk over the server's socket, which must be in a directory only you can
+enter; if it is not, or if the path of `vyne` has a space or a character a shell would read, the old behaviour stays (no prompt, the run
+fails saying it needed one). No URL's user or password is shown. A file in conflict opens in the merge editor (see Merge conflicts).
 
 ## Interactive rebase
 
@@ -246,7 +275,9 @@ A reword stops the rebase at that commit (Git is given it as an edit, as no edit
 commit buffer that `c w` uses, with the entry saying so. `C-c C-c` there amends the commit's message (and only that: the commit's changes are not touched) and
 goes on with the rebase, as `r c` does, and `C-c C-k` leaves the message as it is and goes on. Vyne knows which stops are rewords from the todo it checked:
 a stop at a commit the todo marked `edit` is an ordinary stop, for `c a`, `c w` and `r c` as before. A conflict at a reworded commit stops first as any conflict does;
-once it is staged and `r c` goes on, the message opens. A squash keeps the joined message, as it is, without asking for it to be edited.
+once it is staged and `r c` goes on, the message opens. A squash stops the same way once its chain is folded (Git is given the squash as a `fixup`
+and a `break` after the chain, as no editor can run inside the rebase) and opens the joined message, the commit's own and then each commit folded
+into it, in the commit buffer: `C-c C-c` amends it and goes on, `C-c C-k` goes on with the commit's own message.
 A conflict stops the rebase as it does for `r r`: fix the files, stage them and `r c`; `r s` skips and `r a` aborts. The status buffer says `(interactive)` on its Rebasing line.
 
 ## Stashes
@@ -270,7 +301,8 @@ added and removed, the untracked files it keeps, whether it kept what was staged
 Each is a run of the process buffer. An apply or a pop that conflicts with the files says so, leaves the conflicted files in the working tree and lists them
 under the entry, and a pop keeps the stash. A stash is only given to Git as `stash@{N}`, with N a position of the list as it is when the command is built;
 nothing typed reaches Git as a ref. Stashing, applying, popping and making a branch are refused when the repository's settings name a filter or a merge driver.
-The status buffer shows no section for stashes: its key bar says `z stash`.
+The status buffer has a Stashes section, folded like Recent commits (`▸ Stashes (2)`): TAB opens it to `stash@{0}`, its message and its age, and RET on one
+opens the stash list at that stash. The rows are no change, so `s`, `u` and `k` leave them alone.
 
 ## Merge conflicts
 
@@ -417,6 +449,7 @@ file made since the last snapshot is untracked until a snapshot (`g`) takes it i
 | `RET` on a conflict | Resolve it in the merge editor (`jj resolve --tool vyne`), if it has two sides |
 | `e` | Edit the change at point: it becomes the working copy |
 | `a` | Abandon the change at point, after asking |
+| `r` | Rebase (`jj rebase`): a menu whose switches choose what moves (`- s` the change and its descendants, `- b` its whole branch; the change alone by default, `-r`) and where (`- A` after, `- B` before; onto the destination, `-d`, by default); `r` then asks for the destination, chosen from the log, and asks once more before it runs as a visible process (`u` undoes it) |
 | `b` | Bookmarks: `c` create at the change at point, `m` move one to it (backwards too: `u` undoes), `d` delete (asks), `t` follow a remote one, `u` stop following |
 | `f` | `jj git fetch`: the one remote, or the one chosen, or all |
 | `P` | `jj git push`: choose the remote and the bookmarks (what jj pushes by itself, all, or one); the question lists every bookmark that moves and how (add, forward, backward, sideways, delete) and a push that replaces commits on the remote is asked about again. A repository whose own settings name a program to reach a remote is refused, as for Git |
@@ -427,8 +460,8 @@ file made since the last snapshot is untracked until a snapshot (`g`) takes it i
 
 Each of these is a run you can read in `*vc-process: <repository>*` (`Jujutsu in ...`), with the command and the output it
 printed, and a message goes to jj as one argument, never through a shell. Writes use your own jj configuration, so your
-name, email and signing are used; they are run with no pager, colour, editor or prompt, and `jj git` commands that reach a
-remote have no password asked for: ssh-agent and a credential helper are used, as for Git.
+name, email and signing are used; they are run with no pager, colour, editor or terminal prompt, and `jj git` commands that reach a
+remote ask for a password or passphrase in the same prompt of dots as Git's, through `vyne askpass`.
 
 ### Jujutsu conflicts and the diff editor
 
@@ -494,14 +527,19 @@ if the commit fails, that is shown and the message is kept.
 
 The first time you commit in a repository that has hooks, Vyne asks whether to run them: `y` runs
 them as Git would, `n` commits without hooks and keeps them off for that repository, and `v` shows them
-first. The answer is kept as the answers to prompts are, so between runs only if the setting `save-history`
-is on. `- n` skips them for one commit.
+first. The answer is kept for the repository in Vyne's data directory (the setting `project-state-directory`, as bookmarks are),
+whatever `save-history` says, so it is asked once and remembered between runs. `- n` skips them for one commit. In the message
+the status line counts the summary line out of 72, and the key bar names `C-c C-c`, `C-c C-k` and `M-p`.
 
 The status ends with the ten most recent commits, folded until you press `TAB` on them.
 
 A hunk is staged as a patch that Git checks before it applies it. If the file has changed since the buffer was read, or is binary, it says so and does nothing: press `g`, or act on the whole file.
 
-To act on only some lines of a hunk, set the mark (`C-SPC`) and move so that the region touches those lines, then press `s`, `u` or `k`: only the changed lines the region touches are staged, unstaged or discarded (`k` asks first, saying how many). The region must lie in one hunk. A line that ends the file without a line break cannot be staged apart from the lines after it.
+New and deleted files are staged by hunk and by lines too. A file Git does not know is first made known with no content (`git add -N`, intent to add), so its lines are staged as any file's are; it then shows under Unstaged changes as `new file` with what is left. Unstaging all of a new file's lines takes it out of the index and it is untracked again. A deleted file's lines can be staged, some at a time: the last of them stages the deletion. Once a deletion is staged, its hunk cannot be unstaged, and the hunk of a deleted file cannot be discarded, as neither the index nor the working tree has the lines: use the file's row (`u` or `k`).
+
+The Trash is the user's `~/.Trash` on macOS and the freedesktop trash (`~/.local/share/Trash`, with its `.trashinfo` note of where a file came from) elsewhere. A file is renamed into it, never copied, so it must be on the same disk as the repository and the program must be allowed to read the Trash (macOS can refuse this in its privacy settings); if any of that fails, `k` asks twice and deletes for good, as it did before. The setting `vc-trash` chooses: empty for the system's, `none` for no Trash, or a directory to use as one. `k` on a staged section, or a staged new file, takes the new files to the Trash too, after one question.
+
+To act on only some lines of a hunk, set the mark (`C-SPC`) and move so that the region touches those lines, then press `s`, `u` or `k`: only the changed lines the region touches are staged, unstaged or discarded (`k` asks first, saying how many). The region must lie in one hunk. A line that ends the file without a line break cannot be staged apart from the lines after it: choosing a line after it stages the change that gives it a break as well.
 
 The package is `vc`; remove it from your [packages](packages.md) and the rest of Vyne is
 unchanged. The [keys](keys.md#version-control) lists the commands.

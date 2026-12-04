@@ -16,7 +16,7 @@ use crate::vcbranch::branch_name;
 use crate::vclog::names_programs;
 use crate::vcs::{full, revision, text_of};
 use crate::vcstash::stash_ref;
-use crate::vctodo::{editor_for, kept, stopped_at_reword};
+use crate::vctodo::{editor_for, kept, squash_message, stopped_at_reword};
 
 /// The protocols a remote command may use: nothing else, `ext::` above all.
 const PROTOCOLS: [&str; 4] = ["https", "ssh", "git", "file"];
@@ -340,12 +340,13 @@ fn command(
     remote: &str,
     branch: &str,
 ) -> Result<Vec<String>, String> {
-    let reaches = matches!(verb, "fetch" | "pull" | "push");
+    let reaches = matches!(verb, "fetch" | "pull" | "push" | "push-delete");
     if matches!(
         verb,
         "fetch"
             | "pull"
             | "push"
+            | "push-delete"
             | "merge"
             | "rebase"
             | "rebase-i"
@@ -451,6 +452,20 @@ fn command(
                     return Err("A branch is needed to push to a remote".to_owned());
                 }
             }
+        }
+        "push-delete" => {
+            // A branch of a remote is deleted by name, never by what HEAD is: the remote
+            // and the branch are both given, and the branch is spelled as a full ref.
+            if remote.is_empty() || branch.is_empty() {
+                return Err("A remote and a branch are needed to delete a branch there".to_owned());
+            }
+            let remote = remote_name(root, remote)?;
+            let branch = ref_name(root, branch)?;
+            rest.extend(["push".to_owned(), "--progress".to_owned(), "--delete".to_owned()]);
+            separate(&mut rest);
+            rest.push(remote.to_owned());
+            rest.push(format!("refs/heads/{branch}"));
+            shown.extend(["push".to_owned(), "--delete".to_owned(), remote.to_owned(), branch.to_owned()]);
         }
         "merge" => {
             rest.extend(["merge".to_owned(), "--no-edit".to_owned()]);
@@ -574,10 +589,19 @@ fn command(
     if reaches {
         // The environment's list is the one that holds over the repository's own.
         git.env("GIT_ALLOW_PROTOCOL", PROTOCOLS.join(":"));
-        git.env("SSH_ASKPASS_REQUIRE", "never");
-        // Empty, so that Git does not look for a program in its settings either.
-        git.env("GIT_ASKPASS", "");
-        git.env_remove("SSH_ASKPASS");
+        let asking = crate::vcaskpass::environment();
+        if asking.is_empty() {
+            git.env("SSH_ASKPASS_REQUIRE", "never");
+            // Empty, so that Git does not look for a program in its settings either.
+            git.env("GIT_ASKPASS", "");
+            git.env_remove("SSH_ASKPASS");
+        }
+        // Otherwise `vyne askpass` asks the user, in a prompt that shows dots.
+        for setting in &asking {
+            if let Some((name, value)) = setting.split_once('=') {
+                git.env(name, value);
+            }
+        }
     }
     // As the program and arguments that `env` is given: those it unsets come first, as
     // it takes no option after a setting.
@@ -835,6 +859,15 @@ fn summarize(root: &Path, verb: &str, output: &str, code: i64) -> Vec<String> {
         } else {
             format!(" at {}/{}", now[1], now[2])
         };
+        if squash_message(root).is_some() {
+            return done(
+                "stopped",
+                format!(
+                    "stopped{step}, to edit the joined message of a squash: C-c C-c in it amends and goes on, C-c C-k goes on with the first message"
+                ),
+                "reword",
+            );
+        }
         if stopped_at_reword(root) {
             return done(
                 "stopped",

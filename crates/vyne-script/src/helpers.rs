@@ -187,6 +187,9 @@ helpers! {
     Context::prompt_text => "prompt-text!", "prompts", "cx label command initial",
         "Ask the user for any text, beginning with an input that may be empty. The command named is then run, and prompt-answer gives it what was entered.",
         "(prompt-text! cx \"Name: \" \"greet\" \"\")";
+    Context::prompt_secret => "prompt-secret!", "prompts", "cx label command",
+        "Ask the user for a secret such as a password or a passphrase. The input is shown as dots, and neither it nor the answer is kept in the history of answers or listed with the command's others. The command named is then run, and prompt-answer gives it the text, which it must use and drop at once: never put it in a buffer, a message, a log, a file or a command's arguments.",
+        "(prompt-secret! cx \"Passphrase: \" \"unlock\")";
     Context::prompt_file => "prompt-file!", "prompts", "cx label command initial",
         "Ask the user for a file, beginning with an input such as a directory ending with /, and completing the names in the directory it has reached. The command named is then run, and prompt-answer gives it the path, which need not exist.",
         "(prompt-file! cx \"Find file: \" \"find-file\" (buffer-directory cx))";
@@ -394,6 +397,9 @@ helpers! {
     Context::set_diff_files => "set-diff-files!", "buffers", "cx name rows",
         "As set-diff-text!, for many files at once: rows is the flat list of strings that vc-git-diff returns, six for each file or commit header, which are written one after another, each file as set-diff-text! writes it, by the grammar its name has. A file that cannot be shown has a note under its heading, and one past the limits only a heading.",
         "(set-diff-files! cx \"*diff*\" (list))";
+    Context::set_diff_files_at => "set-diff-files-at!", "buffers", "cx name rows file new-line",
+        "As set-diff-files!, with the cursor put on the heading of the file of that number (counted from 0, not counting a commit's header), or, if new-line is more than 0, on the heading of its changed part that holds that line of the new text.",
+        "(set-diff-files-at! cx \"*diff*\" (list) 0 0)";
     Context::show_markdown_at_cursor => "show-markdown-at-cursor!", "help", "cx markdown",
         "After the command ends, show Markdown formatted in a box beside the cursor, in up to half the window's lines, until the next key or until the cursor or the text changes. C-g only puts it away. Where there is more than fits, the last line ends in an ellipsis.",
         "(show-markdown-at-cursor! cx \"Press **RET** to go on.\")";

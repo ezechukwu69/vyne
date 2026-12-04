@@ -1080,6 +1080,28 @@ fn arguments(root: &Path, verb: &str, args: &[String]) -> Result<(Vec<String>, S
             out.extend(["--".to_owned(), place.to_string_lossy().into_owned()]);
             shown = format!("jj workspace add {}", place.display());
         }
+        "rebase" => {
+            // (source-mode revision destination-mode destination): the change alone (r), with
+            // its descendants (s) or its whole branch (b), onto (d), after (A) or before (B).
+            let source = match at(0) {
+                "r" => "--revisions",
+                "s" => "--source",
+                "b" => "--branch",
+                other => return Err(format!("{other:?} is not a way to choose what moves")),
+            };
+            let place = match at(2) {
+                "d" => "--destination",
+                "A" => "--insert-after",
+                "B" => "--insert-before",
+                other => return Err(format!("{other:?} is not a place to rebase to")),
+            };
+            out.extend([
+                "rebase".to_owned(),
+                format!("{source}={}", plain_revision(at(1))?),
+                format!("{place}={}", plain_revision(at(3))?),
+            ]);
+            shown = format!("jj rebase {source} {} {place} {}", at(1), at(3));
+        }
         "workspace-forget" => {
             out.extend([
                 "workspace".to_owned(),
@@ -1153,7 +1175,7 @@ fn toml_string(text: &str) -> String {
 
 /// The program that is Vyne's command line: the running `vyne`, or the one beside the
 /// running program if that is another of Vyne's (the window's).
-fn vyne_program() -> Result<String, String> {
+pub(crate) fn vyne_program() -> Result<String, String> {
     let me = std::env::current_exe()
         .map_err(|error| format!("cannot find the running vyne: {error}"))?;
     let program = match me.parent().map(|directory| directory.join("vyne")) {
@@ -1188,6 +1210,10 @@ fn tool_environment(root: &Path, verb: &str, args: &[String]) -> Vec<String> {
     let at = |index: usize| args.get(index).map_or("", String::as_str);
     let one = |text: &str| text.replace(['\n', '\r'], " ");
     let mut sets = Vec::new();
+    if matches!(verb, "git-fetch" | "git-push") {
+        // After the settings of the run, which turn the askpass off: the later one holds.
+        sets.extend(crate::vcaskpass::environment());
+    }
     if matches!(verb, "resolve" | "split-edit" | "squash-edit") {
         if let Some(socket) = SOCKET.get() {
             sets.push(format!("VYNE_SOCKET={}", socket.display()));
@@ -1215,6 +1241,11 @@ fn tool_environment(root: &Path, verb: &str, args: &[String]) -> Vec<String> {
 
 /// The socket of the server this script runs in, if it was started on one.
 static SOCKET: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// The socket of the server, if it has been noted.
+pub(crate) fn noted_socket() -> Option<std::path::PathBuf> {
+    SOCKET.get().cloned()
+}
 
 /// Notes the socket of the server, for the runs of Jujutsu that start `vyne` again.
 pub fn note_socket(path: &Path) {
@@ -1450,7 +1481,7 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-jj-conflict-labels", |root: String, path: String| {
         conflict_labels(absolute(&root)?, &path)
     });
-    engine.register_fn("vc-jj-snapshot", |root: String| snapshot(absolute(&root)?));
+    engine.register_fn("vc-jj-take-snapshot", |root: String| snapshot(absolute(&root)?));
     engine.register_fn("vc-jj-write-message", |root: String, text: String| {
         write_message(absolute(&root)?, &text)
     });
@@ -1796,6 +1827,13 @@ mod tests {
             "8e4ec12faeab"
         );
         assert!(make("workspace-add", &["../x/.jj/y"]).is_err());
+        assert_eq!(
+            make("rebase", &["s", "xk", "A", "yz"]).unwrap().0,
+            ["rebase", "--source=xk", "--insert-after=yz"]
+        );
+        assert!(make("rebase", &["x", "xk", "d", "yz"]).is_err());
+        assert!(make("rebase", &["r", "-xk", "d", "yz"]).is_err());
+        assert!(make("rebase", &["r", "xk", "d", "y\nz"]).is_err());
         assert!(make("not-a-verb", &[]).is_err());
     }
 

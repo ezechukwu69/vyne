@@ -261,6 +261,20 @@ Example:
 (prompt-history-add! cx "my-package-urls" "https://example.com")
 ```
 
+## `prompt-secret!`
+
+```scheme
+(prompt-secret! cx label command)
+```
+
+Ask the user for a secret such as a password or a passphrase. The input is shown as dots, and neither it nor the answer is kept in the history of answers or listed with the command's others. The command named is then run, and prompt-answer gives it the text, which it must use and drop at once: never put it in a buffer, a message, a log, a file or a command's arguments.
+
+Example:
+
+```scheme
+(prompt-secret! cx "Passphrase: " "unlock")
+```
+
 ## `prompt-selected`
 
 ```scheme

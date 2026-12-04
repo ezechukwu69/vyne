@@ -268,6 +268,34 @@ Example:
 (lambda () (vc-apply-suggestions "/work/vyne" "0123abc" (list (list "src/lib.rs" "2" "3" "let x = 1;\n" "let x = 0;\nlet y = 0;\n"))))
 ```
 
+## `vc-askpass-answer`
+
+```scheme
+(vc-askpass-answer ticket secret)
+```
+
+Give the secret typed for a question that vc-askpass-next returned, by its number, to the waiting \`vyne askpass\`, which prints it on its standard output for Git or ssh and nothing else. Return #t, or #f if no such question waits for an answer (the secret is dropped). Use it as the prompt-secret! answer is got and do not keep the secret anywhere: not in a buffer, a message, a file, a command's arguments or a log.
+
+Example:
+
+```scheme
+(vc-askpass-answer "1" "not a real secret")
+```
+
+## `vc-askpass-next`
+
+```scheme
+(vc-askpass-next)
+```
+
+Take the next question that \`vyne askpass\` has put to the editor and that the user has not been shown, as a list of two strings: its number and the text Git or ssh gave, cleaned of control characters and cut to a line. An empty list if there is none. The question then waits for vc-askpass-answer. Nothing is read of any file.
+
+Example:
+
+```scheme
+(vc-askpass-next)
+```
+
 ## `vc-blame-age`
 
 ```scheme
@@ -282,10 +310,10 @@ Example:
 (vc-blame-age 1796385600 1796383200)
 ```
 
-## `vc-blame-pull`
+## `vc-blame-pull-of`
 
 ```scheme
-(vc-blame-pull subject)
+(vc-blame-pull-of subject)
 ```
 
 Return the pull request a commit's subject names, as "#214", from "(#214)" at its end or "Merge pull request #214 from ..."; "" if it names none.
@@ -293,7 +321,7 @@ Return the pull request a commit's subject names, as "#214", from "(#214)" at it
 Example:
 
 ```scheme
-(vc-blame-pull "fix: a thing (#219)")
+(vc-blame-pull-of "fix: a thing (#219)")
 ```
 
 ## `vc-diffedit-apply`
@@ -372,7 +400,7 @@ Example:
 (vc-git-apply-hunk root path staged index action expected)
 ```
 
-Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is "stage" (staged must be #f), "unstage" (staged must be #t) or "discard", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, new or deleted (act on the whole file), or if its text is not UTF-8. The path is as the repository names it.
+Stage, unstage or discard one hunk of a file of the Git repository at a full path. Index is the hunk's place in the list vc-git-file-hunks gives for the same staged, and expected is that hunk as it was read. Action is "stage" (staged must be #f), "unstage" (staged must be #t) or "discard", which puts the hunk's old text back in the working tree, and in the index too if staged is #t. It builds a patch of that hunk alone, checks that Git can apply it, and applies it only then. It fails, and changes nothing, if the file's diff no longer holds that hunk at that place, if the file is binary, or if its text is not UTF-8; a file that is deleted can have its lines staged but not unstaged or discarded (act on the whole file). The hunk of a file Git does not know (see vc-git-untracked-hunks) is staged by making the file known first, with no content (git add -N), so that its lines are staged as any file's; all of a new file unstaged, or all of a deletion staged, leaves no empty file in the index. The path is as the repository names it.
 
 Example:
 
@@ -386,7 +414,7 @@ Example:
 (vc-git-apply-lines root path staged index action expected lines)
 ```
 
-As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen ("No changed lines in the region"), if a line that ends the file without a break would be left with lines after it, or on any of the grounds of vc-git-apply-hunk.
+As vc-git-apply-hunk, but for only some lines of the hunk: lines are the places of the changed lines to act on among the hunk's lines (0 is the first line after the five numbers of its row). Lines of the hunk not chosen are left as they are: they stay in the file or out of it as Git's add -p edit leaves them. It fails, and changes nothing, if no changed line is chosen ("No changed lines in the region"), or on any of the grounds of vc-git-apply-hunk. A removed line that ends the old file without a break, with a line chosen after it, is staged with the added line that replaces it, as the lines after it are not whole without it.
 
 Example:
 
@@ -442,7 +470,7 @@ Example:
 (vc-git-branch-act root action name other track)
 ```
 
-Do one thing to the branch name of the Git repository at a full path: action is "create" (from the commit other names, or HEAD if it is empty), "create-checkout" (as it, and check it out), "checkout" (a local branch; one that is only on a remote is refused), "rename" (to other), "delete" (safe: Git refuses a branch that is not merged, saying so), "delete-force" (loses commits no other branch has: ask first, and only after "delete" was refused) or "upstream" (follow the branch other, local or remote; "" stops following). With track #t a new branch follows the branch other names. A name is checked with \`git check-ref-format --branch\` and refused if it starts with a dash, is HEAD or is a shorthand such as @{-1}; Git is told where options end before any name. Checking out never forces: Git refuses changes it would overwrite and its reason is the error, and it is refused, saying so, if the repository's own settings name a filter or a merge driver that would be run. No hook, signing program or editor is run. Return the branch's name afterwards.
+Do one thing to the branch name of the Git repository at a full path: action is "create" (from the commit other names, or HEAD if it is empty), "create-checkout" (as it, and check it out), "checkout" (a local branch; one that is only on a remote is refused), "rename" (to other), "delete" (safe: Git refuses a branch that is not merged, saying so), "delete-force" (loses commits no other branch has: ask first, and only after "delete" was refused) "upstream" (follow the branch other, local or remote; "" stops following), "checkout-force" (check out the local branch whatever the files hold: uncommitted changes are thrown away, so ask first), "spin-off" (a new branch named name from HEAD is checked out and the branch that was checked out goes back to its upstream, which it must have) or "reset" (move the local branch name, which is not the one checked out, to the commit other names). With track #t a new branch follows the branch other names. A name is checked with \`git check-ref-format --branch\` and refused if it starts with a dash, is HEAD or is a shorthand such as @{-1}; Git is told where options end before any name. Checking out forces only as "checkout-force": otherwise Git refuses changes it would overwrite and its reason is the error, and it is refused, saying so, if the repository's own settings name a filter or a merge driver that would be run. No hook, signing program or editor is run. Return the branch's name afterwards.
 
 Example:
 
@@ -470,7 +498,7 @@ Example:
 (vc-git-command root verb options remote branch)
 ```
 
-Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), or the verbs of a bisect: "bisect-start" (nothing marked yet), "bisect-good", "bisect-bad" and "bisect-skip" (branch is the commit to mark, "" for the one checked out; the mark is told in the terms the bisect was started with, and Git is given its full hash), "bisect-run" (branch is the command to run at each step, which is the user's own and is given to the shell as one argument, "sh -c"; refused until a bad and a good commit are marked) and "bisect-reset" (back to where it was started); each is refused if no bisect is going on, or one is and it is start, or another operation is going on, or the repository's own settings name a filter or a merge driver; or the verbs of the interactive rebase and the stash: "rebase-i" (branch is what to rebase onto; the todo kept by vc-git-rebase-save is checked once more and Git is given a copy of it by /bin/cp, as its todo), "stash-push" (branch is the message, "" for none; options --include-untracked and --keep-index), "stash-apply", "stash-pop" and "stash-drop" (remote is the stash, as stash@{N} with N a position of vc-git-stashes) and "stash-branch" (as they, and branch the new branch's name; refused as vc-git-branch-act refuses names), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip, abort and every stash verb but drop are refused if the repository's own settings name a filter or a merge driver. Passwords and passphrases are not asked for: ssh-agent and a credential helper are used.
+Check and build the line that runs Git's fetch, pull, push, merge or rebase, or continue, skip or abort for what is going on (vc-git-operation), or the verbs of a bisect: "bisect-start" (nothing marked yet), "bisect-good", "bisect-bad" and "bisect-skip" (branch is the commit to mark, "" for the one checked out; the mark is told in the terms the bisect was started with, and Git is given its full hash), "bisect-run" (branch is the command to run at each step, which is the user's own and is given to the shell as one argument, "sh -c"; refused until a bad and a good commit are marked) and "bisect-reset" (back to where it was started); each is refused if no bisect is going on, or one is and it is start, or another operation is going on, or the repository's own settings name a filter or a merge driver; or the verbs of the interactive rebase and the stash: "rebase-i" (branch is what to rebase onto; the todo kept by vc-git-rebase-save is checked once more and Git is given a copy of it by /bin/cp, as its todo), "stash-push" (branch is the message, "" for none; options --include-untracked and --keep-index), "stash-apply", "stash-pop" and "stash-drop" (remote is the stash, as stash@{N} with N a position of vc-git-stashes) and "stash-branch" (as they, and branch the new branch's name; refused as vc-git-branch-act refuses names), for a task to start with start-process! after the first string, which is the command as people read it; the rest is the program and its arguments, that start-process! takes. Nothing is run. options is a list of the arguments of the verb that Vyne allows: --prune for fetch; --rebase, --ff-only and --autostash for pull; --set-upstream and --force-with-lease for push (never --force); the verb "push-delete" deletes the branch of a remote (remote and branch are both named; run as git push --delete, with the branch as a full ref); --no-ff, --ff-only and --autostash for merge; --autostash for rebase. remote is a name vc-git-remotes lists ("" for the upstream, and for fetch all remotes) and branch the branch to reach, or for merge and rebase the commit to merge or rebase onto; names are refused if they start with a dash, have a line break or NUL, or have .. in them, and Git is told where options end. A command that reaches a remote runs with the protocols limited to https, ssh, git and file (ext:: is never allowed), no prompt, no editor, no signing, no hook and no submodule, with --progress so that its output shows how far it is; it is refused, with the reason, if the repository's own settings (not the user's) name core.sshCommand, core.gitProxy, a credential helper, a remote's uploadpack, receivepack or vcs, or a URL rewrite to ext::. Pull, merge, rebase, continue, skip, abort and every stash verb but drop are refused if the repository's own settings name a filter or a merge driver. A password or passphrase is asked for, masked, through vyne askpass when the running window can be reached; otherwise ssh-agent and a credential helper are used.
 
 Example:
 
@@ -520,6 +548,20 @@ Example:
 (start-task! cx "diff" "show-rows" (lambda () (vc-git-diff "/work/vyne" "staged" "" (list))))
 ```
 
+## `vc-git-diff-with`
+
+```scheme
+(vc-git-diff-with root kind spec paths options)
+```
+
+As vc-git-diff, with the switches of the diff menu as options: "-w" leaves out the changes of spacing alone, as git diff -w does; any other is refused. A "history" follows the file across renames. It runs Git many times: call it in a task (see start-task!).
+
+Example:
+
+```scheme
+(lambda () (vc-git-diff-with "/work/vyne" "staged" "" (list) (list "-w")))
+```
+
 ## `vc-git-discard-files`
 
 ```scheme
@@ -532,6 +574,20 @@ Example:
 
 ```scheme
 (lambda () (vc-git-discard-files "/work/vyne" (list "README.md") #f))
+```
+
+## `vc-git-discard-staged`
+
+```scheme
+(vc-git-discard-staged root paths setting)
+```
+
+Discard the staged changes of these paths of the Git repository at a full path, and their working changes: a file the last commit has is put back as it has it; a new one, which has none, leaves the index and is moved to the trash the setting names (see vc-git-trash-ready), or deleted if there is none. This loses staged work.
+
+Example:
+
+```scheme
+(lambda () (vc-git-discard-staged "/work/vyne" (list "README.md") ""))
 ```
 
 ## `vc-git-file-hunks`
@@ -582,12 +638,26 @@ Example:
 (vc-git-log root kind target options skip count lanes)
 ```
 
-Read one page of the log of the Git repository at a full path, newest first, and lay out its graph. Kind is "current" (the branch checked out; no commits is an empty page), "all" (every ref but the stash), "branches" (the local branches), "rev" (the branch or commit target names) or "range" (target is A..B or A...B, each side a commit or empty). Options are switches, among --first-parent, --no-merges, --author=text and --grep=text (the last two match the text as it is, in any case), then, after "--", the paths in the repository that the log is limited to; any other is refused, as is a name that starts with a dash. Skip commits are passed over and at most count (up to 1000) are read, by Git run with a fixed format and the same limits as every other question. Lanes is what the page before gave, or an empty list for the first. Return a list of lists of strings: the first is the lanes for the next page, and each other is a commit's row: its hash, short hash, graph (box characters, one cell of two characters to a lane), the graph's faces as "start end face" triples, its refs (each a letter, H for the branch HEAD is on, D a detached HEAD, l a branch, r a remote branch or t a tag, then the name, joined by the character 31), subject, author, age (such as 5m, 2d or 3mo), time in seconds and parents. A page shorter than count is the last.
+Read one page of the log of the Git repository at a full path, newest first, and lay out its graph. Commits come in topological order, so that no lane is left waiting for a parent that comes later. Kind is "current" (the branch checked out; no commits is an empty page), "all" (every ref but the stash), "branches" (the local branches), "rev" (the branch or commit target names) or "range" (target is A..B or A...B, each side a commit or empty). Options are switches, among --first-parent, --no-merges, --follow (one path), --max-count=N (1 to 1000000: no more commits in all), --no-graph and --no-decorate (which leave the graph or the refs of every row empty), --author=text and --grep=text (the last two match the text as it is, in any case), then, after "--", the paths in the repository that the log is limited to; any other is refused, as is a name that starts with a dash. Skip commits are passed over and at most count (up to 1000) are read, by Git run with a fixed format and the same limits as every other question. Lanes is what the page before gave, or an empty list for the first. Return a list of lists of strings: the first is the lanes for the next page, and each other is a commit's row: its hash, short hash, graph (box characters, one cell of two characters to a lane), the graph's faces as "start end face" triples, its refs (each a letter, H for the branch HEAD is on, D a detached HEAD, l a branch, r a remote branch or t a tag, then the name, joined by the character 31), subject, author, age (such as 5m, 2d or 3mo), time in seconds and parents. A page shorter than count is the last.
 
 Example:
 
 ```scheme
 (lambda () (vc-git-log "/work/vyne" "current" "" (list "--first-parent") 0 200 (list)))
+```
+
+## `vc-git-log-total`
+
+```scheme
+(vc-git-log-total root kind target options)
+```
+
+Return how many commits the log of vc-git-log holds in all, as a string, for the same kind, target and options (--max-count caps it). It is "" with --follow, which Git cannot count. It runs Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-log-total "/work/vyne" "current" "" (list "--first-parent")))
 ```
 
 ## `vc-git-numstat`
@@ -688,6 +758,34 @@ Example:
 (lambda () (vc-git-remotes "/work/vyne"))
 ```
 
+## `vc-git-renamed-hunks`
+
+```scheme
+(vc-git-renamed-hunks root from path)
+```
+
+Return the staged changes of a renamed or copied file of the Git repository at a full path as vc-git-file-hunks does (a list of lists of strings, a row for each hunk), but from Git's diff of the old name from and the new name path with renames found: a file moved without a change has none, and one moved and edited has the edits, not the whole file as new. The rows are for showing: no patch of them fits the index. It fails with the reason if Git fails or the text is not UTF-8. It runs Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-renamed-hunks "/work/vyne" "old.md" "new.md"))
+```
+
+## `vc-git-squash-message`
+
+```scheme
+(vc-git-squash-message root)
+```
+
+Return the joined message of a rebase that is stopped after a squash (the message of the commit as it is, then the message of each commit folded into it), or an empty string if the Git repository at a full path is stopped anywhere else.
+
+Example:
+
+```scheme
+(lambda () (vc-git-squash-message "/work/vyne"))
+```
+
 ## `vc-git-stage-files`
 
 ```scheme
@@ -772,6 +870,48 @@ Example:
 (lambda () (vc-git-summary "/work/vyne" "fetch" "Already up to date." 0))
 ```
 
+## `vc-git-trash-ready`
+
+```scheme
+(vc-git-trash-ready root setting)
+```
+
+Return #t if a file of the Git repository at a full path can be moved to the trash the setting names, else #f: "" is the system's (the user's .Trash on macOS, the freedesktop trash elsewhere), "none" is no trash, and a full path is a directory used as one. The trash must be on the same disk as the repository (a file is renamed there, never copied) and be one this program may read.
+
+Example:
+
+```scheme
+(lambda () (vc-git-trash-ready "/work/vyne" ""))
+```
+
+## `vc-git-trash-untracked`
+
+```scheme
+(vc-git-trash-untracked root paths setting)
+```
+
+Move the files at these paths of the Git repository at a full path to the trash the setting names (see vc-git-trash-ready), under a name nothing there has, with the freedesktop note of where each came from when the trash has that layout. Each must be one Git lists as untracked and not ignored; it fails at the first that is not, or if there is no trash. Unlike vc-git-delete-untracked, the files can be got back.
+
+Example:
+
+```scheme
+(lambda () (vc-git-trash-untracked "/work/vyne" (list "scratch.txt") ""))
+```
+
+## `vc-git-unmerged-hunks`
+
+```scheme
+(vc-git-unmerged-hunks root path)
+```
+
+Return a hunk for each conflict marked in a file of the Git repository at a full path, as the rows of vc-git-file-hunks: the marker lines as context, our side as removed lines and their side as added ones (a diff3 base as context), the @@ line ending in "conflict N". It reads the working file, whatever Git says of it, and fails if it is over 512 KiB or not UTF-8. It is for showing: nothing of it is staged.
+
+Example:
+
+```scheme
+(lambda () (vc-git-unmerged-hunks "/work/vyne" "src/main.rs"))
+```
+
 ## `vc-git-unstage-files`
 
 ```scheme
@@ -786,13 +926,27 @@ Example:
 (lambda () (vc-git-unstage-files "/work/vyne" (list "README.md")))
 ```
 
+## `vc-git-untracked-hunks`
+
+```scheme
+(vc-git-untracked-hunks root path)
+```
+
+Return the one hunk of a file Git does not know (listed as untracked, not ignored) of the Git repository at a full path, as the rows of vc-git-file-hunks: every line added, as git diff shows the file once git add -N has made it known. The list is empty for an empty, binary or non-plain file, and it fails if the file is over 512 KiB, is not UTF-8 or is not untracked. It reads the file and runs Git: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-git-untracked-hunks "/work/vyne" "scratch.txt"))
+```
+
 ## `vc-git-worktree-act`
 
 ```scheme
 (vc-git-worktree-act root action path branch start)
 ```
 
-Do one thing to the worktrees of the Git repository at a full path: action is "add" (a worktree at path for the local branch branch), "add-new" (with the new branch branch, starting from the commit start names, or HEAD if it is empty), "remove" (the worktree at path, which Git refuses while it has changes or is locked, saying so; the main worktree and the one at root are always refused), "remove-force" (also with changes, which are lost: ask first, and only after "remove" was refused) or "prune" (forget the worktrees whose directories are gone; path, branch and start are not read). A path is a full path, or one from the directory the repository is in, and may not have .. or .git in it or be in the repository's git directory. Branch names are checked as vc-git-branch-act does, and Git is told where options end. No hook runs, and it is refused, saying so, if the repository's own settings name a filter or a merge driver. Return the path, or "" for prune.
+Do one thing to the worktrees of the Git repository at a full path: action is "add" (a worktree at path for the local branch branch), "add-new" (with the new branch branch, starting from the commit start names, or HEAD if it is empty), "remove" (the worktree at path, which Git refuses while it has changes or is locked, saying so; the main worktree and the one at root are always refused), "remove-force" (also with changes, which are lost: ask first, and only after "remove" was refused) "prune" (forget the worktrees whose directories are gone; path, branch and start are not read), "add-detached" (a worktree at path with a detached HEAD at the commit branch names), "move" (the worktree at path to the path branch gives; the main worktree and the one at root stay, and Git refuses a locked one), "lock" (with the one-line reason branch gives, which may be empty) or "unlock". A path is a full path, or one from the directory the repository is in, and may not have .. or .git in it or be in the repository's git directory. Branch names are checked as vc-git-branch-act does, and Git is told where options end. No hook runs, and it is refused, saying so, if the repository's own settings name a filter or a merge driver. Return the path, or "" for prune.
 
 Example:
 
@@ -1010,20 +1164,6 @@ Example:
 (lambda () (vc-jj-show "/work/vyne" "@-"))
 ```
 
-## `vc-jj-snapshot`
-
-```scheme
-(vc-jj-snapshot root)
-```
-
-Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task.
-
-Example:
-
-```scheme
-(lambda () (vc-jj-snapshot "/work/vyne"))
-```
-
 ## `vc-jj-status`
 
 ```scheme
@@ -1050,6 +1190,20 @@ Example:
 
 ```scheme
 (vc-jj-summary "Working copy now at: xk 3f2a9c1e" 0)
+```
+
+## `vc-jj-take-snapshot`
+
+```scheme
+(vc-jj-take-snapshot root)
+```
+
+Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-take-snapshot "/work/vyne"))
 ```
 
 ## `vc-jj-workspaces`

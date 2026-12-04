@@ -4606,10 +4606,11 @@ impl Editor {
             .set_selection(window.view, buffer.version(), end)
             .expect("the end is within the text");
         let mut source = None;
+        let secret_prompt = candidates == Candidates::Secret;
         let (files, free, mut candidates) = match candidates {
             Candidates::Listed(candidates) => (false, false, candidates),
             Candidates::Files => (true, false, Vec::new()),
-            Candidates::Text => (false, true, Vec::new()),
+            Candidates::Text | Candidates::Secret => (false, true, Vec::new()),
             Candidates::Source(number) => {
                 source = Some(Source {
                     number,
@@ -4655,6 +4656,7 @@ impl Editor {
             files,
             data: Vec::new(),
             free,
+            secret: secret_prompt,
             listing: None,
             marks: None,
             source,
@@ -5032,9 +5034,12 @@ impl Editor {
                 };
                 let command = prompt.command.clone();
                 let argument = prompt.argument;
+                let secret = prompt.secret;
                 let data = std::mem::take(&mut prompt.data);
                 self.close_prompt(session, effects);
-                self.answers.remember(&command, &value);
+                if !secret {
+                    self.answers.remember(&command, &value);
+                }
                 if let Some(state) = self.sessions.get_mut(&session) {
                     state.argument = argument;
                 }

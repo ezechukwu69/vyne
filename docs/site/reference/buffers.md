@@ -506,6 +506,20 @@ Example:
 (set-diff-files! cx "*diff*" (list))
 ```
 
+## `set-diff-files-at!`
+
+```scheme
+(set-diff-files-at! cx name rows file new-line)
+```
+
+As set-diff-files!, with the cursor put on the heading of the file of that number (counted from 0, not counting a commit's header), or, if new-line is more than 0, on the heading of its changed part that holds that line of the new text.
+
+Example:
+
+```scheme
+(set-diff-files-at! cx "*diff*" (list) 0 0)
+```
+
 ## `set-diff-text!`
 
 ```scheme

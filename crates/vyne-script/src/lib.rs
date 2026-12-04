@@ -28,6 +28,7 @@ mod syntax;
 mod tasks;
 mod terminals;
 mod ui;
+mod vcaskpass;
 mod vcbisect;
 mod vcblame;
 mod vcbranch;
@@ -50,6 +51,7 @@ pub use steel;
 pub use terminals::{
     VyneTerminals, queue_agent_terminal, queue_wake, request_jump, running_agent_tabs,
 };
+pub use vcaskpass::{AskpassPoll, askpass_poll, askpass_request};
 pub use vcjj::note_socket;
 pub use vcmerge::request_mergetool;
 pub use vcsplit::{check_tree, request_diffedit};

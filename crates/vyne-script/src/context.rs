@@ -1140,6 +1140,15 @@ impl Context {
         })))
     }
 
+    pub(crate) fn prompt_secret(self, label: String, command: String) -> Result<(), String> {
+        self.act(Action::Prompt(Box::new(PromptRequest {
+            label,
+            command,
+            initial: String::new(),
+            candidates: Candidates::Secret,
+        })))
+    }
+
     pub(crate) fn write_file(self, path: String, ask: String) -> Result<(), String> {
         self.write_to(path, Some(ask))
     }
@@ -2096,6 +2105,28 @@ impl Context {
             faces,
             keep_lines: false,
             line: None,
+        })
+    }
+
+    pub(crate) fn set_diff_files_at(
+        self,
+        name: String,
+        rows: Vec<String>,
+        file: usize,
+        new_line: usize,
+    ) -> Result<(), String> {
+        if !rows.len().is_multiple_of(6) {
+            return Err("the rows are six strings each".to_owned());
+        }
+        let (Rendered { text, faces }, starts) = crate::vcs::render_rows_marked(&rows);
+        let line = crate::vcs::focus_line(&text, &starts, file, new_line);
+        self.act(Action::SetText {
+            name,
+            text,
+            links: Vec::new(),
+            faces,
+            keep_lines: false,
+            line: Some(line),
         })
     }
 

@@ -55,6 +55,96 @@ static WAITING: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 /// The full hashes of the commits each repository's saved todo rewords, by root.
 static REWORDS: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(Vec::new());
 
+/// The full hashes of the commits each squash chain of a repository's saved todo folds in,
+/// one list per `break` that Git is given after the chain, by root.
+static SQUASHES: Mutex<Vec<(String, Vec<Vec<String>>)>> = Mutex::new(Vec::new());
+
+fn keep_squashes(root: &Path, chains: Vec<Vec<String>>) {
+    if let Ok(mut held) = SQUASHES.lock() {
+        held.retain(|(name, _)| Path::new(name) != root);
+        held.push((root.display().to_string(), chains));
+    }
+}
+
+/// What Git is given for a checked todo: a `squash` is run as a `fixup`, and a `break`
+/// follows the chain it ends, so that the rebase stops there and Vyne can open the joined
+/// message in the commit buffer (Git would run an editor, and none is run inside a
+/// rebase). Returns the text and, for each `break`, the commits folded in with a squash.
+fn for_git(checked: &str) -> (String, Vec<Vec<String>>) {
+    let lines: Vec<&str> = checked.lines().collect();
+    let verb_of = |line: &str| line.split_whitespace().next().unwrap_or("").to_owned();
+    let is_action = |line: &str| {
+        let trimmed = line.trim();
+        !trimmed.is_empty() && !trimmed.starts_with('#') && verb_of(line) != "drop"
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut chains: Vec<Vec<String>> = Vec::new();
+    let mut folded: Vec<String> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if is_action(line) && verb_of(line) == "squash" {
+            let mut words = line.splitn(3, ' ');
+            let (_, hash, subject) = (
+                words.next(),
+                words.next().unwrap_or(""),
+                words.next().unwrap_or(""),
+            );
+            folded.push(hash.to_owned());
+            out.push(format!("fixup {hash} {subject}"));
+        } else {
+            out.push((*line).to_owned());
+        }
+        let next = lines[at + 1..].iter().find(|later| is_action(later));
+        let ends = next.is_none_or(|later| !matches!(verb_of(later).as_str(), "squash" | "fixup"));
+        if is_action(line) && ends && !folded.is_empty() {
+            out.push("break".to_owned());
+            chains.push(std::mem::take(&mut folded));
+        }
+    }
+    (out.join("\n"), chains)
+}
+
+/// The joined message of a rebase that is stopped at the `break` after a squash chain: the
+/// message of the commit as it is, then each commit folded into it. `None` if the rebase
+/// is not stopped there.
+pub(crate) fn squash_message(root: &Path) -> Option<String> {
+    let said = repository::query(
+        root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "rebase-merge/done",
+        ],
+    )
+    .ok()?;
+    let done = std::fs::read_to_string(String::from_utf8_lossy(&said).trim()).ok()?;
+    let lines: Vec<&str> = done.lines().filter(|line| !line.trim().is_empty()).collect();
+    if lines.last()?.trim() != "break" {
+        return None;
+    }
+    let number = lines.iter().filter(|line| line.trim() == "break").count();
+    let hashes = {
+        let held = SQUASHES.lock().ok()?;
+        let (_, chains) = held.iter().find(|(name, _)| Path::new(name) == root)?;
+        chains.get(number - 1)?.clone()
+    };
+    let message = |name: &str| -> Option<String> {
+        let said = repository::query(
+            root,
+            &["log", "-1", "--no-show-signature", "--format=%B", "--end-of-options", name],
+        )
+        .ok()?;
+        Some(String::from_utf8_lossy(&said).trim().to_owned())
+    };
+    let mut joined = message("HEAD")?;
+    for hash in &hashes {
+        joined.push_str("\n\n");
+        joined.push_str(&message(hash)?);
+    }
+    joined.push('\n');
+    Some(joined)
+}
+
 fn keep_rewords(root: &Path, hashes: Vec<String>) {
     if let Ok(mut held) = REWORDS.lock() {
         held.retain(|(name, _)| Path::new(name) != root);
@@ -122,6 +212,11 @@ fn todo_file(root: &Path, make: bool) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// The file Git copies as its todo, beside the checked one (see `for_git`).
+fn run_file(todo: &Path) -> PathBuf {
+    todo.with_file_name("git-rebase-run")
+}
+
 /// Forgets the todo of `root`, and its file.
 fn forget(root: &Path) {
     let Ok(mut held) = WAITING.lock() else { return };
@@ -137,7 +232,10 @@ fn forget(root: &Path) {
 /// The path that `GIT_SEQUENCE_EDITOR` may name: the file of the todo that was checked, as
 /// a shell word. Refused if it holds anything a quote would not hold.
 pub(crate) fn editor_for(root: &Path) -> Result<String, String> {
-    let path = todo_file(root, false)?;
+    let path = run_file(&todo_file(root, false)?);
+    if !path.exists() {
+        return Err("The todo was not checked: C-c C-c in it does".to_owned());
+    }
     let text = path.to_str().ok_or("the todo's path is not text")?;
     if text.contains(['\'', '\n', '\0']) {
         return Err(
@@ -334,7 +432,11 @@ fn save(root: &Path, base: &str, text: &str) -> Result<String, String> {
     let onto = resolve(root, commit_name(root, base)?)?;
     let (checked, rewords) = checked(text, &range(root, &onto)?)?;
     std::fs::write(&file, &checked).map_err(|error| format!("cannot write the todo: {error}"))?;
+    let (for_git, chains) = for_git(&checked);
+    std::fs::write(run_file(&file), for_git)
+        .map_err(|error| format!("cannot write the todo: {error}"))?;
     keep_rewords(root, rewords);
+    keep_squashes(root, chains);
     Ok(checked)
 }
 
@@ -360,6 +462,9 @@ pub(crate) fn register(engine: &mut Engine) {
         "vc-git-rebase-save",
         |root: String, base: String, text: String| save(full(&root)?, &base, &text),
     );
+    engine.register_fn("vc-git-squash-message", |root: String| -> Result<String, String> {
+        Ok(squash_message(full(&root)?).unwrap_or_default())
+    });
     engine.register_fn(
         "vc-git-rebase-forget",
         |root: String| -> Result<bool, String> {
@@ -372,6 +477,20 @@ pub(crate) fn register(engine: &mut Engine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_squash_is_given_to_git_as_a_fixup_and_a_break_after_its_chain() {
+        let (text, chains) = for_git(
+            "pick aaa a\nsquash bbb b\nfixup ccc c\n#\npick ddd d\nsquash eee e\ndrop fff f\n",
+        );
+        assert_eq!(
+            text,
+            "pick aaa a\nfixup bbb b\nfixup ccc c\nbreak\n#\npick ddd d\nfixup eee e\nbreak\ndrop fff f"
+        );
+        assert_eq!(chains, [vec!["bbb"], vec!["eee"]]);
+        let (plain, none) = for_git("pick aaa a\nfixup bbb b\n");
+        assert_eq!((plain.as_str(), none.len()), ("pick aaa a\nfixup bbb b", 0));
+    }
 
     fn commits() -> Vec<[String; 3]> {
         ["aaaa111", "bbbb222", "cccc333"]

@@ -280,6 +280,13 @@ impl Runtime {
         self.tasks.hooks_running()
     }
 
+    /// Whether a task named from `prefix` is waiting or running, or one's end is being
+    /// reported: for tests to wait on what a task reads.
+    #[doc(hidden)]
+    pub fn tasks_busy(&self, prefix: &str) -> bool {
+        self.tasks.busy(prefix)
+    }
+
     /// Stops the hooks run beside typing, and the font lock rules' procedures, that
     /// have taken longer than a limit, and reports them as failed.
     pub fn stop_overdue(&mut self, limit: Duration) {
@@ -748,6 +755,7 @@ fn engine(
     crate::vcbranch::register(&mut engine);
     crate::vcremote::register(&mut engine);
     crate::vcblame::register(&mut engine);
+    crate::vcaskpass::register(&mut engine);
     crate::vcbisect::register(&mut engine);
     crate::vcmerge::register(&mut engine);
     crate::vcsplit::register(&mut engine);

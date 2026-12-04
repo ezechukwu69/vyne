@@ -389,7 +389,7 @@ pub(crate) fn register(engine: &mut Engine) {
         },
     );
     engine.register_fn("vc-blame-age", |now: i64, then: i64| age(now, then));
-    engine.register_fn("vc-blame-pull", |subject: String| {
+    engine.register_fn("vc-blame-pull-of", |subject: String| {
         pull_number(&subject).map_or_else(String::new, |n| format!("#{n}"))
     });
 }
