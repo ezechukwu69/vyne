@@ -969,6 +969,7 @@ impl Core {
                 done,
                 context,
             } => self.diff_edit(id, seq, [left, right, done], context),
+            Request::Askpass { prompt, ticket } => self.askpass(id, seq, &prompt, ticket),
             _ if session == 0 => {
                 let text = "a control connection has no session".to_owned();
                 self.refuse(id, Some(seq), text);
@@ -1263,6 +1264,55 @@ impl Core {
                     .push(ServerMessage::Message { text });
             }
             None => self.refuse(id, Some(seq), "no editor window is open".to_owned()),
+        }
+    }
+
+    /// `vyne askpass`: a new question is queued and the editor told to ask it, in the window
+    /// of the lowest session that has one; with a ticket, what became of it is said, and the
+    /// secret handed over once if it is there. A question the user cancels is found by its
+    /// prompt having gone, and one that waits for the prompt before it is asked again.
+    fn askpass(&mut self, id: ConnectionId, seq: u64, prompt: &str, ticket: u64) {
+        let target = self
+            .connections
+            .values()
+            .filter_map(|found| found.session)
+            .filter(|&session| session > 0)
+            .min();
+        let reply = if ticket == 0 {
+            match target {
+                // The first poll has the prompt opened, if none is open.
+                Some(session) => Ok(format!(
+                    "ticket {}",
+                    vyne_script::askpass_request(prompt, session)
+                )),
+                None => Err("no editor window is open".to_owned()),
+            }
+        } else {
+            let editor = &self.editor;
+            let asking = |session: u64| {
+                let state = editor.session(SessionId(session));
+                state
+                    .and_then(|state| state.prompt())
+                    .map(|prompt| prompt.command() == "vc-askpass-answered")
+            };
+            match vyne_script::askpass_poll(ticket, &asking) {
+                vyne_script::AskpassPoll::Pending => Ok("pending".to_owned()),
+                vyne_script::AskpassPoll::Again(session) => {
+                    self.handle(Event::Invoke {
+                        session: SessionId(session),
+                        command: "vc-askpass-start".to_owned(),
+                    });
+                    Ok("pending".to_owned())
+                }
+                vyne_script::AskpassPoll::Answer(secret) => Ok(format!("answer {secret}")),
+                vyne_script::AskpassPoll::Cancelled => Err("cancelled".to_owned()),
+            }
+        };
+        match reply {
+            Ok(text) => self.connections[&id]
+                .outbox
+                .push(ServerMessage::Message { text }),
+            Err(why) => self.refuse(id, Some(seq), why),
         }
     }
 

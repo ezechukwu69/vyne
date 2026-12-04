@@ -1262,9 +1262,14 @@ fn prune(element: Element, capabilities: &Capabilities, depth: usize) -> Option<
 /// A prompt, with the page of candidates that holds the selected one.
 fn prompt_view(prompt: &vyne_core::Prompt, page: usize) -> Prompt {
     let cut = |text: &str| text[..text.floor_char_boundary(LINE_BYTES)].to_owned();
-    let input = prompt.input();
+    let mut input = prompt.input();
+    let mut cursor = prompt.cursor();
+    if prompt.is_secret() {
+        // A secret leaves the server as one dot for each character.
+        cursor = input[..cursor].chars().count() * '•'.len_utf8();
+        input = "•".repeat(input.chars().count());
+    }
     // Of a very long input, the part ending where the cursor is.
-    let cursor = prompt.cursor();
     let start = input.ceil_char_boundary(cursor.saturating_sub(LINE_BYTES / 2));
     let first = prompt
         .selected()

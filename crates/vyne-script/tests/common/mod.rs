@@ -184,9 +184,25 @@ impl Server {
 
     /// Takes reports until no session waits for a script.
     pub fn settle(&mut self) {
-        while [A, B].into_iter().any(|session| self.waiting(session)) {
-            let report = self.reports.recv_timeout(LIMIT).expect("a script answers");
-            self.send(report);
+        let mut reading = false;
+        loop {
+            if [A, B].into_iter().any(|session| self.waiting(session)) {
+                let report = self.reports.recv_timeout(LIMIT).expect("a script answers");
+                self.send(report);
+            } else if self.scripts.tasks_busy("vc status") {
+                // The status of a repository is read on a task: wait for what it reads.
+                reading = true;
+                if let Ok(report) = self.reports.recv_timeout(Duration::from_millis(20)) {
+                    self.send(report);
+                }
+            } else if reading {
+                reading = false;
+                while let Ok(report) = self.reports.try_recv() {
+                    self.send(report);
+                }
+            } else {
+                break;
+            }
         }
     }
 

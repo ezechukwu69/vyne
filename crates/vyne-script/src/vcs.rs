@@ -321,6 +321,152 @@ fn git_hunks(root: &Path, path: &str, staged: bool) -> Result<Vec<Hunk>, String>
         .collect())
 }
 
+/// The hunks of a staged rename or copy: Git's diff of the old name and the new one with
+/// renames found, so that a file moved without a change has none and one moved and edited
+/// shows its edits, not the whole file as new.
+fn renamed_hunks(root: &Path, from: &str, path: &str) -> Result<Vec<Hunk>, String> {
+    let said = repository::query(
+        root,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--cached",
+            "-M",
+            "-C",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-prefix",
+            "--",
+            inside(from)?,
+            inside(path)?,
+        ],
+    )?;
+    let text =
+        String::from_utf8(said).map_err(|_| format!("{path} is not UTF-8 text: stage it whole"))?;
+    Ok(parse_diff(&text)
+        .into_iter()
+        .flat_map(|file| file.hunks)
+        .collect())
+}
+
+/// The most of a file that is read to be shown, as the status buffer shows files Git
+/// has no diff for.
+const PLAIN_FILE_BYTES: u64 = 512 * 1024;
+
+/// The text of a plain file inside the repository: `None` for a link, a directory or a
+/// file with a NUL, which are no text.
+fn shown_text(root: &Path, path: &str) -> Result<Option<String>, String> {
+    let file = root.join(inside(path)?);
+    let kind = std::fs::symlink_metadata(&file)
+        .map_err(|error| format!("cannot read {path}: {error}"))?;
+    if !kind.is_file() {
+        return Ok(None);
+    }
+    if kind.len() > PLAIN_FILE_BYTES {
+        return Err(format!("{path} is too large to show here: open it"));
+    }
+    let bytes = std::fs::read(&file).map_err(|error| format!("cannot read {path}: {error}"))?;
+    if bytes.contains(&0) {
+        return Ok(None);
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| format!("{path} is not UTF-8 text"))
+}
+
+/// The one hunk of a file Git does not know, as `git diff` shows it once it is known
+/// with `git add -N`: every line added. Binary files, links and empty ones have none.
+fn untracked_hunks(root: &Path, path: &str) -> Result<Vec<Hunk>, String> {
+    if !is_untracked(root, path)? {
+        return Err(format!("{path} is not an untracked file"));
+    }
+    let Some(text) = shown_text(root, path)?.filter(|text| !text.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let ends = text.ends_with('\n');
+    let body = text.strip_suffix('\n').unwrap_or(&text);
+    let mut lines: Vec<DiffLine> = body
+        .split('\n')
+        .map(|line| DiffLine {
+            kind: '+',
+            text: line.to_owned(),
+        })
+        .collect();
+    let count = lines.len();
+    if !ends {
+        lines.push(DiffLine {
+            kind: '\\',
+            text: " No newline at end of file".to_owned(),
+        });
+    }
+    let header = if count == 1 {
+        "@@ -0,0 +1 @@".to_owned()
+    } else {
+        format!("@@ -0,0 +1,{count} @@")
+    };
+    Ok(vec![Hunk {
+        header,
+        old: (0, 0),
+        new: (1, count),
+        lines,
+    }])
+}
+
+/// A hunk for each conflict in an unmerged file's working copy: the marker lines as
+/// context, our side as removed lines and theirs as added ones (a diff3 base as context),
+/// at the place of the markers, so that the conflicts show as changes between the sides.
+fn unmerged_hunks(root: &Path, path: &str) -> Result<Vec<Hunk>, String> {
+    let Some(text) = shown_text(root, path)? else {
+        return Ok(Vec::new());
+    };
+    let (mut hunks, mut lines, mut state, mut start) = (Vec::new(), Vec::new(), 0, 0);
+    for (at, line) in text.split('\n').enumerate() {
+        let kind = match state {
+            0 if line.starts_with("<<<<<<<") => {
+                (state, start, lines) = (1, at + 1, Vec::new());
+                ' '
+            }
+            1 | 2 if line.starts_with("|||||||") => {
+                state = 2;
+                ' '
+            }
+            1 | 2 if line.starts_with("=======") => {
+                state = 3;
+                ' '
+            }
+            3 if line.starts_with(">>>>>>>") => {
+                state = 4;
+                ' '
+            }
+            1 => '-',
+            2 => ' ',
+            3 => '+',
+            _ => continue,
+        };
+        lines.push(DiffLine {
+            kind,
+            text: line.to_owned(),
+        });
+        if state == 4 {
+            let old = lines.iter().filter(|line| line.kind != '+').count();
+            let new = lines.iter().filter(|line| line.kind != '-').count();
+            hunks.push(Hunk {
+                header: format!(
+                    "@@ -{start},{old} +{start},{new} @@ conflict {}",
+                    hunks.len() + 1
+                ),
+                old: (start, old),
+                new: (start, new),
+                lines: std::mem::take(&mut lines),
+            });
+            state = 0;
+        }
+    }
+    Ok(hunks)
+}
+
 /// A hunk as Scheme holds it: its `@@` line, its four numbers, then its lines.
 pub(crate) fn hunk_row(hunk: &Hunk) -> Vec<String> {
     let mut row = vec![hunk.header.clone()];
@@ -341,23 +487,32 @@ pub(crate) fn hunk_row(hunk: &Hunk) -> Vec<String> {
 fn git_numstat(root: &Path) -> Result<Vec<Vec<String>>, String> {
     let mut rows = Vec::new();
     for (side, staged) in [("unstaged", false), ("staged", true)] {
-        let mut arguments = vec!["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff"];
+        // The index's renames are found, so that a moved file counts its own changes.
+        let mut arguments = vec!["diff", "--numstat", "-z", "--no-ext-diff"];
+        arguments.push(if staged { "--cached" } else { "--no-renames" });
         if staged {
-            arguments.push("--cached");
+            arguments.push("-M");
         }
         let said = repository::query(root, &arguments)?;
-        for record in said
-            .split(|&byte| byte == 0)
-            .filter(|record| !record.is_empty())
-        {
+        let mut records = said.split(|&byte| byte == 0).filter(|record| !record.is_empty());
+        while let Some(record) = records.next() {
             let text = String::from_utf8_lossy(record);
             let mut parts = text.splitn(3, '\t');
             if let (Some(added), Some(removed), Some(path)) =
                 (parts.next(), parts.next(), parts.next())
             {
+                // A rename has no path here: the old and the new name are the next two records.
+                let path = if path.is_empty() {
+                    records.next();
+                    records
+                        .next()
+                        .map_or(String::new(), |new| String::from_utf8_lossy(new).into_owned())
+                } else {
+                    path.to_owned()
+                };
                 rows.push(vec![
                     side.to_owned(),
-                    path.to_owned(),
+                    path,
                     added.to_owned(),
                     removed.to_owned(),
                 ]);
@@ -525,6 +680,30 @@ fn build_patch(path: &str, hunk: &Hunk) -> String {
 /// side) it is the other way about, so that undoing the patch undoes just the chosen
 /// lines. A note follows its line: dropped with it, kept with it as context.
 fn line_hunk(hunk: &Hunk, chosen: &[usize], reverse: bool) -> Result<Hunk, String> {
+    // A removed line that ends the old file without a break cannot stay as context with a
+    // line chosen after it: the file would end there and go on. The change that gives
+    // the line its break (the removal and the added line that replaces it) is staged
+    // along with the lines after it, as it must be for them to make sense.
+    let mut extended = chosen.to_vec();
+    if !reverse {
+        for (at, line) in hunk.lines.iter().enumerate() {
+            let ends = hunk.lines.get(at + 1).is_some_and(|next| next.kind == '\\');
+            let after = chosen.iter().any(|&one| {
+                one > at + 1
+                    && hunk
+                        .lines
+                        .get(one)
+                        .is_some_and(|line| matches!(line.kind, '+' | '-'))
+            });
+            if line.kind == '-' && ends && after {
+                extended.push(at);
+                if hunk.lines.get(at + 2).is_some_and(|next| next.kind == '+') {
+                    extended.push(at + 2);
+                }
+            }
+        }
+    }
+    let chosen = extended.as_slice();
     let picked =
         |at: usize, line: &DiffLine| matches!(line.kind, '+' | '-') && chosen.contains(&at);
     if !hunk
@@ -659,6 +838,11 @@ fn apply_hunk(
         ("unstage", false) => return Err("That hunk is not staged".to_owned()),
         _ => return Err(format!("{action} is not stage, unstage or discard")),
     };
+    // An untracked file is made known first, with no content (`git add -N`): its lines
+    // are then staged as the lines of any file are.
+    if action == "stage" && !staged && is_untracked(root, path)? {
+        on_paths(root, &["add", "-N"], &[path.to_owned()])?;
+    }
     let files = git_diff(root, path, from_index)?;
     let [file] = files.as_slice() else {
         return Err(format!(
@@ -668,8 +852,11 @@ fn apply_hunk(
     if file.binary {
         return Err(format!("{path} is binary: act on the whole file"));
     }
-    if file.old.is_none() || file.new.is_none() {
-        return Err(format!("{path} is new or deleted: act on the whole file"));
+    // A deletion that is staged or discarded needs the file's lines in the index or the
+    // working tree, which it has not: the whole file is the only way. Its lines can be
+    // staged, one hunk or some lines at a time.
+    if file.new.is_none() && action != "stage" {
+        return Err(format!("{path} is deleted: act on the whole file"));
     }
     let Some(hunk) = file
         .hunks
@@ -680,13 +867,45 @@ fn apply_hunk(
             "{path} changed since its diff was read: read again"
         ));
     };
-    match lines {
+    let done = match lines {
         None => apply_patch(root, &build_patch(path, hunk), flags),
         Some(chosen) => {
             let cut = line_hunk(hunk, chosen, flags.contains(&"--reverse"))?;
             apply_patch(root, &build_patch(path, &cut), flags)
         }
+    };
+    done?;
+    // All of a new file unstaged, or all of a deletion staged, leaves an empty file in
+    // the index, which is no longer wanted there: it goes, and the file is untracked or
+    // deleted as Git shows it.
+    let finished = (action == "unstage" && file.old.is_none())
+        || (action == "stage" && file.new.is_none());
+    if finished && index_size(root, path) == Some(0) {
+        on_paths(root, &["rm", "--cached", "-q", "-f"], &[path.to_owned()])?;
     }
+    Ok(())
+}
+
+/// The size of a file's blob in the index.
+fn index_size(root: &Path, path: &str) -> Option<u64> {
+    let said = repository::query(root, &["cat-file", "-s", &format!(":{path}")]).ok()?;
+    String::from_utf8_lossy(&said).trim().parse().ok()
+}
+
+/// Whether Git lists the path as an untracked file.
+fn is_untracked(root: &Path, path: &str) -> Result<bool, String> {
+    let listed = repository::query(
+        root,
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            inside(path)?,
+        ],
+    )?;
+    Ok(listed.split(|&byte| byte == 0).next() == Some(path.as_bytes()))
 }
 
 fn paths_inside(paths: &[String]) -> Result<Vec<&str>, String> {
@@ -716,14 +935,124 @@ fn unstage_files(root: &Path, paths: &[String]) -> Result<(), String> {
     }
 }
 
-/// Puts back what the last commit, or the index, has of tracked files.
-fn discard_files(root: &Path, paths: &[String], staged: bool) -> Result<(), String> {
-    let front: &[&str] = if staged {
-        &["restore", "--staged", "--worktree"]
-    } else {
-        &["restore", "--worktree"]
+/// Puts back what the last commit, or the index, has of tracked files. A file that is
+/// staged and new has no last commit to go back to: it leaves the index and is moved
+/// to the trash when there is one, else removed.
+fn discard_files(
+    root: &Path,
+    paths: &[String],
+    staged: bool,
+    trash: Option<&Path>,
+) -> Result<(), String> {
+    if !staged {
+        return on_paths(root, &["restore", "--worktree"], paths);
+    }
+    let (mut known, mut new) = (Vec::new(), Vec::new());
+    for path in paths_inside(paths)? {
+        let in_head =
+            repository::query(root, &["cat-file", "-e", &format!("HEAD:{path}")]).is_ok();
+        if in_head { &mut known } else { &mut new }.push(path.to_owned());
+    }
+    if !known.is_empty() {
+        on_paths(root, &["restore", "--staged", "--worktree"], &known)?;
+    }
+    if !new.is_empty() {
+        on_paths(root, &["rm", "--cached", "-q", "-f"], &new)?;
+        for path in &new {
+            let file = root.join(path);
+            if file.symlink_metadata().is_ok() {
+                match trash {
+                    Some(trash) => trash_into(trash, &file)?,
+                    None => std::fs::remove_file(&file)
+                        .map_err(|error| format!("cannot remove {path}: {error}"))?,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where the system keeps what is thrown away, when this machine has one and a file
+/// of `root` can be moved there: the user's own `~/.Trash` on macOS and the freedesktop
+/// trash elsewhere on Unix, both on the same disk as the repository (a rename moves the
+/// file; none is copied). `setting` is "" for the system's, "none" for no trash, or a
+/// directory to use as one (which the tests do).
+fn trash_dir(root: &Path, setting: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::PathBuf;
+    let dir = match setting {
+        "none" => return None,
+        "" => {
+            let home = PathBuf::from(std::env::var_os("HOME")?);
+            if cfg!(target_os = "macos") {
+                home.join(".Trash")
+            } else {
+                let data = std::env::var_os("XDG_DATA_HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute())
+                    .unwrap_or_else(|| home.join(".local/share"));
+                data.join("Trash")
+            }
+        }
+        other => PathBuf::from(other),
     };
-    on_paths(root, front, paths)
+    if !dir.is_absolute() {
+        return None;
+    }
+    // The freedesktop trash is made if it is not there; the macOS one never is, and a
+    // program without leave to read it (a privacy setting) is told so here.
+    if !cfg!(target_os = "macos") || !setting.is_empty() {
+        std::fs::create_dir_all(dir.join("files")).ok()?;
+        std::fs::create_dir_all(dir.join("info")).ok()?;
+    }
+    let (here, there) = (std::fs::metadata(root).ok()?, std::fs::metadata(&dir).ok()?);
+    (here.dev() == there.dev() && std::fs::read_dir(&dir).is_ok()).then_some(dir)
+}
+
+/// Moves a file into a trash directory under a name nothing there has. In the
+/// freedesktop layout (`files/` and `info/`, which a directory given by a setting has)
+/// it leaves the `.trashinfo` file that says where it came from; the macOS trash is the
+/// directory itself.
+fn trash_into(trash: &Path, file: &Path) -> Result<(), String> {
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("that file has no name")?;
+    let layout = trash.join("files").is_dir();
+    let into = if layout {
+        trash.join("files")
+    } else {
+        trash.to_owned()
+    };
+    let mut target = into.join(name);
+    let mut n = 1;
+    while target.symlink_metadata().is_ok() {
+        n += 1;
+        target = into.join(format!("{name} {n}"));
+    }
+    if layout {
+        let kept = target.file_name().and_then(|n| n.to_str()).unwrap_or(name);
+        std::fs::write(
+            trash.join("info").join(format!("{kept}.trashinfo")),
+            format!("[Trash Info]\nPath={}\n", file.display()),
+        )
+        .map_err(|error| format!("cannot write the trash's note: {error}"))?;
+    }
+    // A rename that fails leaves the file where it is.
+    std::fs::rename(file, &target)
+        .map_err(|error| format!("cannot move {} to the trash: {error}", file.display()))
+}
+
+/// As `delete_untracked`, with each file moved to the trash instead of removed.
+fn trash_untracked(root: &Path, paths: &[String], setting: &str) -> Result<(), String> {
+    let trash = trash_dir(root, setting).ok_or("there is no trash to move the file to")?;
+    for path in paths_inside(paths)? {
+        if !is_untracked(root, path)? {
+            return Err(format!("{path} is not an untracked file"));
+        }
+        trash_into(&trash, &root.join(path))?;
+    }
+    Ok(())
 }
 
 /// Removes files Git does not know. Each must be one it lists as untracked, so that
@@ -964,6 +1293,28 @@ fn changed_files(
 struct Budget {
     files: usize,
     bytes: usize,
+    /// `-w`: changes of spacing alone are not shown.
+    ignore_space: bool,
+}
+
+/// `after` with the lines that differ from `before` in spacing alone put back as `before`
+/// has them, so that a diff of the two shows only the other changes (as `git diff -w`).
+fn without_space_changes(before: &str, after: &str) -> String {
+    let squeeze = |text: &str| -> String {
+        text.split_inclusive('\n')
+            .map(|line| line.chars().filter(|c| !c.is_whitespace()).collect::<String>() + "\n")
+            .collect()
+    };
+    let old: Vec<&str> = before.split_inclusive('\n').collect();
+    let new: Vec<&str> = after.split_inclusive('\n').collect();
+    let (mut old_at, mut out) = (0, String::new());
+    for change in diff::line_changes(&squeeze(before), &squeeze(after)) {
+        out.extend(old[old_at..change.old.start].iter().copied());
+        out.extend(new[change.new.clone()].iter().copied());
+        old_at = change.old.end;
+    }
+    out.extend(old[old_at..].iter().copied());
+    out
 }
 
 fn row(status: char, from: &str, to: &str, kind: &str, old: String, new: String) -> [String; 6] {
@@ -1015,6 +1366,11 @@ fn file_rows(
                         (Ok(before), Ok(after))
                             if !before.contains('\0') && !after.contains('\0') =>
                         {
+                            let after = if budget.ignore_space {
+                                without_space_changes(&before, &after)
+                            } else {
+                                after
+                            };
                             row(status, &from, &to, "text", before, after)
                         }
                         _ => note("Binary file differs"),
@@ -1051,10 +1407,15 @@ fn git_diff_rows(
     kind: &str,
     spec: &str,
     paths: &[String],
+    options: &[String],
 ) -> Result<Vec<String>, String> {
+    if let Some(other) = options.iter().find(|option| *option != "-w") {
+        return Err(format!("{other} is not a switch of a diff"));
+    }
     let mut budget = Budget {
         files: SHOWN_FILES,
         bytes: SHOWN_BYTES,
+        ignore_space: !options.is_empty(),
     };
     let mut rows = Vec::new();
     let of_commit =
@@ -1108,15 +1469,28 @@ fn git_diff_rows(
             rows = file_rows(root, &Side::Rev(from), &Side::Rev(to), paths, &mut budget)?;
         }
         "history" => {
-            // shortcut: the plain log of the path, not `--follow`, whose renames would need
-            // each commit's own name for the file; add it if history across renames is wanted.
-            let hashes =
-                repository::query(root, &["log", "-20", "--format=%H", "--", inside(spec)?])?;
-            for hash in text_of(hashes).lines() {
+            // `--follow` goes back across renames: each commit says the names the file had in it
+            // and before it, and the commit's diff is limited to those.
+            let said = repository::query(
+                root,
+                &[
+                    "log", "--follow", "-M", "-20", "--name-status", "--format=%x01%H", "--",
+                    inside(spec)?,
+                ],
+            )?;
+            for entry in text_of(said).split('\x01').filter(|e| !e.trim().is_empty()) {
+                let mut lines = entry.lines();
+                let hash = lines.next().unwrap_or_default().trim();
+                let mut names: Vec<String> = lines
+                    .flat_map(|line| line.split('\t').skip(1).map(str::to_owned).collect::<Vec<_>>())
+                    .collect();
+                if names.is_empty() {
+                    names.push(spec.to_owned());
+                }
                 if !rows.is_empty() {
                     rows.extend(row(' ', "", "", "gap", String::new(), String::new()));
                 }
-                rows.extend(of_commit(hash, &[spec.to_owned()], &mut budget)?);
+                rows.extend(of_commit(hash, &names, &mut budget)?);
             }
         }
         _ => return Err(format!("{kind} is not a kind of diff")),
@@ -1153,6 +1527,13 @@ pub(crate) fn grammar_of(path: &str) -> Option<&'static vyne_syntax::Language> {
 /// writes it, one after another, a note under the heading of one that cannot be shown,
 /// and one line for each file left out, which a line at the top counts.
 pub(crate) fn render_rows(rows: &[String]) -> Rendered {
+    render_rows_marked(rows).0
+}
+
+/// As [`render_rows`], with the line each file's heading is on, in the order of the files
+/// (not a commit's header or a gap).
+pub(crate) fn render_rows_marked(rows: &[String]) -> (Rendered, Vec<usize>) {
+    let mut starts = Vec::new();
     let mut out = Rendered {
         text: String::new(),
         faces: Vec::new(),
@@ -1171,7 +1552,7 @@ pub(crate) fn render_rows(rows: &[String]) -> Rendered {
         .count();
     if left > 0 {
         let said = format!(
-            "{left} more file{} left out, shown as headings only: past {SHOWN_FILES} files or {} MB of text\n\n",
+            "{left} more file{} left out, shown as headings only: past {SHOWN_FILES} files or {} MB of text; RET on one reads it\n\n",
             if left == 1 { "" } else { "s" },
             SHOWN_BYTES >> 20
         );
@@ -1181,6 +1562,9 @@ pub(crate) fn render_rows(rows: &[String]) -> Rendered {
         add(&mut out, "No differences\n", &["muted"]);
     }
     for row in rows.as_chunks::<6>().0 {
+        if !matches!(row[3].as_str(), "commit" | "gap") {
+            starts.push(out.text.matches('\n').count());
+        }
         let label = match (row[0].as_str(), row[1] == row[2]) {
             ("A", _) => format!("{}  (added)", row[2]),
             ("D", _) => format!("{}  (deleted)", row[1]),
@@ -1215,7 +1599,32 @@ pub(crate) fn render_rows(rows: &[String]) -> Rendered {
             }
         }
     }
-    out
+    (out, starts)
+}
+
+/// The line to put the cursor on for the file `file`: its heading, or, given `new_line`, the
+/// heading of its changed part that holds that line of the new text.
+pub(crate) fn focus_line(text: &str, starts: &[usize], file: usize, new_line: usize) -> usize {
+    let Some(&first) = starts.get(file) else {
+        return 0;
+    };
+    let end = starts.get(file + 1).copied().unwrap_or(usize::MAX);
+    let mut found = first;
+    for (at, line) in text.lines().enumerate().skip(first + 1).take(end.saturating_sub(first + 1)) {
+        let from = line.strip_prefix("▾ line").and_then(|rest| {
+            let digits: String = rest
+                .trim_start_matches('s')
+                .trim_start()
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.parse::<usize>().ok()
+        });
+        if from.is_some_and(|from| from <= new_line) {
+            found = at;
+        }
+    }
+    found
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -1323,7 +1732,14 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn(
         "vc-git-diff",
         |root: String, kind: String, spec: String, paths: Vec<String>| {
-            git_diff_rows(full(&root)?, &kind, &spec, &paths)
+            git_diff_rows(full(&root)?, &kind, &spec, &paths, &[])
+        },
+    );
+    // As vc-git-diff, with the switches of the diff menu: "-w" leaves out changes of spacing.
+    engine.register_fn(
+        "vc-git-diff-with",
+        |root: String, kind: String, spec: String, paths: Vec<String>, options: Vec<String>| {
+            git_diff_rows(full(&root)?, &kind, &spec, &paths, &options)
         },
     );
     engine.register_fn("vc-git-staged-diff", |root: String| {
@@ -1339,7 +1755,43 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn(
         "vc-git-discard-files",
         |root: String, paths: Vec<String>, staged: bool| {
-            discard_files(full(&root)?, &paths, staged)
+            discard_files(full(&root)?, &paths, staged, None)
+        },
+    );
+    // The hunks Git has no plain diff for, as rows like those of vc-git-file-hunks: see
+    // `renamed_hunks`, `untracked_hunks` and `unmerged_hunks`.
+    engine.register_fn(
+        "vc-git-renamed-hunks",
+        |root: String, from: String, path: String| {
+            let hunks = renamed_hunks(full(&root)?, &from, &path)?;
+            Ok::<_, String>(hunks.iter().map(hunk_row).collect::<Vec<_>>())
+        },
+    );
+    engine.register_fn("vc-git-untracked-hunks", |root: String, path: String| {
+        let hunks = untracked_hunks(full(&root)?, &path)?;
+        Ok::<_, String>(hunks.iter().map(hunk_row).collect::<Vec<_>>())
+    });
+    engine.register_fn("vc-git-unmerged-hunks", |root: String, path: String| {
+        let hunks = unmerged_hunks(full(&root)?, &path)?;
+        Ok::<_, String>(hunks.iter().map(hunk_row).collect::<Vec<_>>())
+    });
+    // Whether files of the repository can be moved to the trash, by the setting that
+    // names it ("" for the system's, "none" or a directory), and moving them there.
+    engine.register_fn("vc-git-trash-ready", |root: String, setting: String| {
+        Ok::<_, String>(trash_dir(full(&root)?, &setting).is_some())
+    });
+    engine.register_fn(
+        "vc-git-trash-untracked",
+        |root: String, paths: Vec<String>, setting: String| {
+            trash_untracked(full(&root)?, &paths, &setting)
+        },
+    );
+    // As vc-git-discard-files of staged changes, a new file going to the trash if there is one.
+    engine.register_fn(
+        "vc-git-discard-staged",
+        |root: String, paths: Vec<String>, setting: String| {
+            let root = full(&root)?;
+            discard_files(root, &paths, true, trash_dir(root, &setting).as_deref())
         },
     );
     engine.register_fn(
@@ -1558,8 +2010,9 @@ mod tests {
     #[test]
     fn a_note_follows_its_line() {
         let text = "diff --git f f\n--- f\n+++ f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n";
-        // Only the + chosen: the - would be context that ends the file and has a line after it.
-        assert!(cut(text, &[3], false).unwrap_err().contains("has no break"));
+        // Only the + chosen: the - would be context that ends the file and has a line after
+        // it, so the change that gives the line its break is taken along.
+        assert_eq!(cut(text, &[3], false).unwrap(), cut(text, &[1, 3], false).unwrap());
         assert_eq!(
             cut(text, &[1, 3], false).unwrap(),
             cut(text, &[1, 2, 3, 4], false).unwrap()

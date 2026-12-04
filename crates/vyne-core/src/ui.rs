@@ -744,6 +744,27 @@ impl Surface {
                     if descending { order.reverse() } else { order }
                 });
             }
+            // A table whose rows are marked as having children groups them: a heading row
+            // (marked) and the rows under it (its key as their parent), each group sorted
+            // and filtered by itself, and a heading with nothing left under it hidden
+            // by a filter. Without marked rows a table is one list, as before.
+            if kind == "table" && rows.iter().any(|row| row.children) {
+                let filtered = self.filters.get(model).is_some_and(|text| !text.is_empty());
+                let mut grouped: Vec<&Row> = Vec::new();
+                for head in rows.iter().filter(|row| row.children) {
+                    let under: Vec<&Row> = shown
+                        .iter()
+                        .copied()
+                        .filter(|row| !row.children && row.parent.as_deref() == Some(head.key.as_str()))
+                        .collect();
+                    if under.is_empty() && filtered {
+                        continue;
+                    }
+                    grouped.push(head);
+                    grouped.extend(under);
+                }
+                shown = grouped;
+            }
             return shown
                 .into_iter()
                 .map(|row| Shown {
@@ -1460,6 +1481,41 @@ mod tests {
         assert!(s.set_rows("big", many, false).is_err());
         s.remove_rows("files", &["a".to_owned()]);
         assert_eq!(s.models["files"].len(), 1);
+    }
+
+    #[test]
+    fn a_table_with_heading_rows_is_sorted_and_filtered_within_each_group() {
+        let mut surfaces = list_surface();
+        let s = surfaces.by_name_mut("s").unwrap();
+        let row = |key: &str, parent: &str, text: &str, head: bool| Row {
+            key: key.to_owned(),
+            parent: (!parent.is_empty()).then(|| parent.to_owned()),
+            text: text.to_owned(),
+            face: String::new(),
+            icon: String::new(),
+            cells: Vec::new(),
+            children: head,
+        };
+        let rows = vec![
+            row("h:local", "", "Local", true),
+            row("l:b", "h:local", "b", false),
+            row("l:a", "h:local", "a", false),
+            row("h:remote", "", "Remote", true),
+            row("r:z", "h:remote", "z", false),
+            row("r:y", "h:remote", "y", false),
+        ];
+        s.set_rows("branches", rows, false).unwrap();
+        let keys = |s: &Surface| -> Vec<String> {
+            s.shown("table", "branches")
+                .iter()
+                .map(|shown| shown.row.key.clone())
+                .collect()
+        };
+        assert_eq!(keys(s), ["h:local", "l:b", "l:a", "h:remote", "r:z", "r:y"]);
+        s.set_sort("branches", 0, false);
+        assert_eq!(keys(s), ["h:local", "l:a", "l:b", "h:remote", "r:y", "r:z"]);
+        s.set_filter("branches", "y");
+        assert_eq!(keys(s), ["h:remote", "r:y"]);
     }
 
     #[test]

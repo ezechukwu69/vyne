@@ -124,7 +124,7 @@ fn civil(days: i64) -> (i64, usize, i64) {
 /// "3 h ago" on the same day, "yesterday", and otherwise the date, "2 Dec", with the year
 /// if it is not this one. Days are those of UTC.
 // shortcut: UTC's days, not the reader's; a commit close to midnight may read a day off.
-fn age(now: i64, then: i64) -> String {
+pub(crate) fn age(now: i64, then: i64) -> String {
     let (today, day) = (now.div_euclid(86_400), then.div_euclid(86_400));
     let seconds = now - then;
     match today - day {

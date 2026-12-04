@@ -162,3 +162,36 @@ fn a_slow_segment_delays_no_key_and_keeps_what_it_said() {
     assert_eq!(read(&s), None);
     assert!(s.editor.segments().iter().all(|one| one.name != "size"));
 }
+
+#[test]
+fn the_wheel_runs_the_hook_for_movement_and_a_hook_may_start_a_task() {
+    let mut s = Server::new();
+    s.send(Event::Viewport { session: A, rows: 10 });
+    s.open(A, "/f", &"line\n".repeat(30));
+    s.define("say", "(message! cx (string-append \"task \" (car (command-data cx))))");
+    s.eval(
+        "(add-hook! 'cursor-moved-hook 'wheel
+           (lambda (cx)
+             (define window (current-window cx))
+             (message! cx (string-append \"top \" (number->string (window-first-line cx window))))
+             (start-task! cx \"t\" \"say\" (lambda () \"done\"))))",
+    )
+    .unwrap();
+    let heard = |s: &mut Server| {
+        let mut said = Vec::new();
+        for _ in 0..6 {
+            thread::sleep(Duration::from_millis(100));
+            s.take_reports();
+            said.extend(s.heard());
+        }
+        said
+    };
+    // The cursor moved, and the hook began a task, whose command ran.
+    s.run("C-n");
+    assert_eq!(heard(&mut s), ["top 0", "task done"]);
+    // The wheel moves the window and not the cursor: the hook runs as well.
+    s.send(Event::Scroll { session: A, window: None, lines: 12, offset: 0 });
+    // (A command that then runs scrolls the view back to the cursor, and the hook is told again.)
+    assert_eq!(heard(&mut s)[..2], ["top 12", "task done"]);
+    assert!(s.editor.modes().is_hooked("cursor-moved-hook"));
+}

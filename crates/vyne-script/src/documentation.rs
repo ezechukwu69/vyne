@@ -33,7 +33,7 @@ impl Documentation {
 }
 
 /// What the functions written in Scheme return, those that return something.
-const RETURNED: [(&str, &str); 177] = [
+const RETURNED: [(&str, &str); 188] = [
     ("debug-adapters", "list of strings"),
     ("debug-start!", "integer"),
     ("%buffer-place", "string or #f"),
@@ -103,6 +103,10 @@ const RETURNED: [(&str, &str); 177] = [
     ("vc-git-status", "list of lists of strings"),
     ("vc-git-file-hunks", "list of lists of strings"),
     ("vc-git-numstat", "list of lists of strings"),
+    ("vc-git-renamed-hunks", "list of lists of strings"),
+    ("vc-git-untracked-hunks", "list of lists of strings"),
+    ("vc-git-unmerged-hunks", "list of lists of strings"),
+    ("vc-git-trash-ready", "boolean"),
     ("vc-git-recent", "list of lists of strings"),
     ("vc-jj-status", "list of lists of strings"),
     ("vc-jj-file-hunks", "list of lists of strings"),
@@ -149,6 +153,8 @@ const RETURNED: [(&str, &str); 177] = [
     ("vc-merge-conflicts", "list of lists of strings"),
     ("vc-merge-act", "list of strings"),
     ("vc-merge-side-diff", "string"),
+    ("vc-askpass-next", "list of strings"),
+    ("vc-askpass-answer", "boolean"),
     ("vc-mergetool-asked", "list of lists of strings"),
     ("vc-mergetool-open", "list of strings"),
     ("vc-mergetool-resolve", "string"),
@@ -161,13 +167,18 @@ const RETURNED: [(&str, &str); 177] = [
     ("vc-diffedit-apply", "string"),
     ("vc-diffedit-cancel", "string"),
     ("vc-git-rebase-todo", "list of strings"),
+    ("vc-git-rebase-todo-for", "list of strings"),
+    ("vc-git-commit-parents", "list of strings"),
     ("vc-git-rebase-save", "string"),
     ("vc-git-rebase-forget", "boolean"),
+    ("vc-git-squash-message", "string"),
     ("vc-strip-userinfo", "string"),
     ("vc-now-ms", "integer"),
     ("vc-git-hooks", "list of strings"),
     ("vc-git-hook-text", "string"),
     ("vc-git-diff", "list of strings"),
+    ("vc-git-diff-with", "list of strings"),
+    ("vc-git-log-total", "string"),
     ("vc-git-staged-diff", "string"),
     ("forge-of", "list of strings"),
     ("forge-pull-for-branch", "string"),

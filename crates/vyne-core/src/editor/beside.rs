@@ -75,7 +75,9 @@ impl Editor {
             }
         }
         if cursor && let Some(selection) = open.buffer.selection(state.window.view) {
-            let at = (id, selection.primary().head);
+            // The wheel moves the window's top and not the cursor: that is a move too.
+            let top = open.buffer.selection(state.window.anchor).map_or(0, |at| at.primary().head);
+            let at = (id, selection.primary().head, top);
             if state.cursor_seen.replace(at).is_some_and(|was| was != at) {
                 owed.push(CURSOR_MOVED_HOOK);
             }
@@ -275,7 +277,11 @@ impl Editor {
                     if state.window.buffer == buffer
                         && let Some(selection) = open.buffer.selection(state.window.view)
                     {
-                        state.cursor_seen = Some((buffer, selection.primary().head));
+                        let top = open
+                            .buffer
+                            .selection(state.window.anchor)
+                            .map_or(0, |at| at.primary().head);
+                        state.cursor_seen = Some((buffer, selection.primary().head, top));
                     }
                 }
                 if !open.private {

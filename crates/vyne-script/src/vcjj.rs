@@ -169,7 +169,9 @@ fn parse_log(text: &str) -> Vec<Line> {
 fn log_row(line: &Line, width: usize) -> Vec<String> {
     match line {
         Line::Node(graph, change) => {
-            let graph = format!("{graph:<width$}");
+            // jj pads the graph of a merge wider than the rest; the ids stand in one column.
+            let graph = graph.trim_end();
+            let graph = format!("{graph:<0$}", width.max(graph.chars().count() + 1));
             let mut drawn = Drawn::default();
             let face = if change.working {
                 "success"
@@ -565,7 +567,36 @@ fn parse_operations(text: &str) -> Vec<Vec<String>> {
                 .collect();
             (fields.len() == 5).then_some(fields)
         })
+        .map(|mut fields| {
+            fields[2] = shorten_ids(&fields[2]);
+            fields
+        })
         .collect()
+}
+
+/// A description with each commit id of 40 hex digits or more cut to 12, the length an id
+/// has everywhere else on screen: the operation log reads a line, not a hash.
+fn shorten_ids(text: &str) -> String {
+    let mut out = String::new();
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if run.len() >= 40 {
+            out.push_str(&run[..12]);
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_hexdigit() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
 }
 
 /// The bookmarks, local and of remotes, as name, remote ("" for a local one), "1" if it
@@ -1049,6 +1080,28 @@ fn arguments(root: &Path, verb: &str, args: &[String]) -> Result<(Vec<String>, S
             out.extend(["--".to_owned(), place.to_string_lossy().into_owned()]);
             shown = format!("jj workspace add {}", place.display());
         }
+        "rebase" => {
+            // (source-mode revision destination-mode destination): the change alone (r), with
+            // its descendants (s) or its whole branch (b), onto (d), after (A) or before (B).
+            let source = match at(0) {
+                "r" => "--revisions",
+                "s" => "--source",
+                "b" => "--branch",
+                other => return Err(format!("{other:?} is not a way to choose what moves")),
+            };
+            let place = match at(2) {
+                "d" => "--destination",
+                "A" => "--insert-after",
+                "B" => "--insert-before",
+                other => return Err(format!("{other:?} is not a place to rebase to")),
+            };
+            out.extend([
+                "rebase".to_owned(),
+                format!("{source}={}", plain_revision(at(1))?),
+                format!("{place}={}", plain_revision(at(3))?),
+            ]);
+            shown = format!("jj rebase {source} {} {place} {}", at(1), at(3));
+        }
         "workspace-forget" => {
             out.extend([
                 "workspace".to_owned(),
@@ -1122,7 +1175,7 @@ fn toml_string(text: &str) -> String {
 
 /// The program that is Vyne's command line: the running `vyne`, or the one beside the
 /// running program if that is another of Vyne's (the window's).
-fn vyne_program() -> Result<String, String> {
+pub(crate) fn vyne_program() -> Result<String, String> {
     let me = std::env::current_exe()
         .map_err(|error| format!("cannot find the running vyne: {error}"))?;
     let program = match me.parent().map(|directory| directory.join("vyne")) {
@@ -1157,6 +1210,10 @@ fn tool_environment(root: &Path, verb: &str, args: &[String]) -> Vec<String> {
     let at = |index: usize| args.get(index).map_or("", String::as_str);
     let one = |text: &str| text.replace(['\n', '\r'], " ");
     let mut sets = Vec::new();
+    if matches!(verb, "git-fetch" | "git-push") {
+        // After the settings of the run, which turn the askpass off: the later one holds.
+        sets.extend(crate::vcaskpass::environment());
+    }
     if matches!(verb, "resolve" | "split-edit" | "squash-edit") {
         if let Some(socket) = SOCKET.get() {
             sets.push(format!("VYNE_SOCKET={}", socket.display()));
@@ -1184,6 +1241,11 @@ fn tool_environment(root: &Path, verb: &str, args: &[String]) -> Vec<String> {
 
 /// The socket of the server this script runs in, if it was started on one.
 static SOCKET: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// The socket of the server, if it has been noted.
+pub(crate) fn noted_socket() -> Option<std::path::PathBuf> {
+    SOCKET.get().cloned()
+}
 
 /// Notes the socket of the server, for the runs of Jujutsu that start `vyne` again.
 pub fn note_socket(path: &Path) {
@@ -1419,9 +1481,7 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-jj-conflict-labels", |root: String, path: String| {
         conflict_labels(absolute(&root)?, &path)
     });
-    engine.register_fn("vc-jj-take-snapshot", |root: String| {
-        snapshot(absolute(&root)?)
-    });
+    engine.register_fn("vc-jj-take-snapshot", |root: String| snapshot(absolute(&root)?));
     engine.register_fn("vc-jj-write-message", |root: String, text: String| {
         write_message(absolute(&root)?, &text)
     });
@@ -1538,7 +1598,7 @@ mod tests {
     #[test]
     fn a_row_of_the_log_has_the_faces_of_its_parts() {
         let lines = parse_log(&sample());
-        let row = log_row(&lines[0], 0);
+        let row = log_row(&lines[0], 3);
         assert_eq!(row[0], "node");
         assert_eq!(row[1], "@  skpptqwm f8bfaeb4  (no description set)");
         assert_eq!(row[5], "1");
@@ -1547,7 +1607,7 @@ mod tests {
             row[2],
             "0 3 success 3 4 keyword 4 11 subtle 12 20 muted 22 42 warning"
         );
-        let row = log_row(&lines[4], 0);
+        let row = log_row(&lines[4], 5);
         assert_eq!(
             row[1],
             "○ │  kptllnwr 31101e59  m9-git-jj main@origin feat: the vc status buffer"
@@ -1635,6 +1695,11 @@ mod tests {
             ]
         );
         assert_eq!(found[1][4], "0");
+        assert_eq!(
+            shorten_ids("create bookmark main pointing to commit 6c96a4308c4bd10c53a861af2c856e303bbb2999"),
+            "create bookmark main pointing to commit 6c96a4308c4b"
+        );
+        assert_eq!(shorten_ids("snapshot working copy 3fa2"), "snapshot working copy 3fa2");
         // The remote that Git keeps for itself, and a bookmark that is gone, are left out.
         let said = format!(
             "m9-git-jj{FIELD}{FIELD}0{FIELD}0{FIELD}{RECORD}\nm9-git-jj{FIELD}origin{FIELD}1{FIELD}1{FIELD}31101e59{RECORD}\nmain{FIELD}{FIELD}0{FIELD}1{FIELD}c9a705d4{RECORD}\nmain{FIELD}git{FIELD}1{FIELD}1{FIELD}c9a705d4{RECORD}\n"
@@ -1762,6 +1827,13 @@ mod tests {
             "8e4ec12faeab"
         );
         assert!(make("workspace-add", &["../x/.jj/y"]).is_err());
+        assert_eq!(
+            make("rebase", &["s", "xk", "A", "yz"]).unwrap().0,
+            ["rebase", "--source=xk", "--insert-after=yz"]
+        );
+        assert!(make("rebase", &["x", "xk", "d", "yz"]).is_err());
+        assert!(make("rebase", &["r", "-xk", "d", "yz"]).is_err());
+        assert!(make("rebase", &["r", "xk", "d", "y\nz"]).is_err());
         assert!(make("not-a-verb", &[]).is_err());
     }
 

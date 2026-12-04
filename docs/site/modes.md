@@ -89,7 +89,7 @@ and nothing else has to call it.
 | `buffer-switched-hook` | When the buffer you are on changes: your window shows another, or you move to a window or popup that does | The name of the buffer you came from |
 | `buffer-killed-hook` | When you have killed a buffer | Its name, and its file's path |
 | `text-changed-hook` | [After the text you look at changes](#hooks-that-follow-your-typing) | |
-| `cursor-moved-hook` | After your cursor moves, or your window shows another buffer | |
+| `cursor-moved-hook` | After your cursor moves, or your window shows another buffer, or its top moves (the mouse wheel moves nothing else) | |
 | `post-command-hook` | [After a command you gave has finished](#hooks-that-follow-your-typing) | The last command's name |
 | `idle-hook` | When you pause for half a second | |
 | `status-hook` | For the [status line](status-line.md): when your window turns to another buffer, you pause or a task of yours ends | |
@@ -166,8 +166,9 @@ your typing: no key ever waits for them.
   none.
 - Each sees the text and cursor as they were when it began. While one runs, what you do is
   gathered into one more run.
-- It can change the text and show messages, and nothing else: no saving, prompting,
-  killing or running of commands.
+- It can change the text and show messages, and start a task (`start-task!`) whose command
+  does the rest, which is how a list that follows the cursor shows what is under it; nothing else: no
+  saving, prompting, killing or running of commands.
 - Its edits are kept only if the text has not changed since it began. Its own edits do not
   run `text-changed-hook` or `cursor-moved-hook`.
 - One that fails three times running, takes longer than two seconds or asks for something

@@ -233,6 +233,15 @@ pub enum Request {
         #[serde(default)]
         context: Vec<String>,
     },
+    /// Asks the editor for a secret that Git or ssh wants (`vyne askpass`), which the user
+    /// types in a prompt that shows dots, in the window of one of its sessions. With
+    /// `ticket` 0 it is a new question, `prompt` being the text Git or ssh gave, and the
+    /// answer is a [`ServerMessage::Message`] saying `ticket N`. With that number it asks
+    /// what became of it: a message `pending`, or `answer ` and the secret, once, or an
+    /// [`ServerMessage::Error`] if it was cancelled or is unknown (or no editor window is
+    /// open). The secret is never kept: it is handed over by the first of those. A control
+    /// connection may send it.
+    Askpass { prompt: String, ticket: u64 },
 }
 
 /// What a top-level window is for, in a request to open one.

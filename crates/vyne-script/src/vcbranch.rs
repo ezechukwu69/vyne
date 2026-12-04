@@ -264,7 +264,9 @@ fn run_git(root: &Path, arguments: &[&str], changes_files: bool) -> Result<(), S
 }
 
 /// Does one thing to a branch: "create" (name, from `other`, or HEAD), "create-checkout",
-/// "checkout" (a local branch only), "rename" (to `other`), "delete" (`-d`, which Git
+/// "checkout" (a local branch only), "checkout-force" (and throw away changes), "spin-off"
+/// (a new branch from HEAD, the branch checked out going back to its upstream), "reset"
+/// (a branch that is not checked out, to the commit `other`), "rename" (to `other`), "delete" (`-d`, which Git
 /// refuses for a branch not merged), "delete-force" (`-D`) or "upstream" (to `other`, a
 /// branch; "" removes it). `track` makes a new branch follow the branch it starts from.
 /// Returns the branch's name afterwards. Git's reason is the error.
@@ -307,6 +309,65 @@ fn branch_act(
                 ));
             }
             run_git(root, &["switch", "--end-of-options", name], true)?;
+        }
+        "checkout-force" => {
+            // The canvas's `- f`: the branch is checked out whatever the files hold, and
+            // changes that are not committed are thrown away. The caller asks first.
+            if !exists(root, &local) {
+                return Err(format!("{name} is not a local branch"));
+            }
+            run_git(root, &["switch", "--force", "--end-of-options", name], true)?;
+        }
+        "spin-off" => {
+            // The commits that this branch has beyond its upstream move to a new branch,
+            // which is checked out, and this one goes back to its upstream.
+            if exists(root, &local) {
+                return Err(format!("{name} is already a branch"));
+            }
+            let current = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+                .map(text_of)
+                .map_err(|_| "HEAD is detached: there is no branch to spin off from".to_owned())?;
+            let upstream = repository::query(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--symbolic-full-name",
+                    &format!("{current}@{{upstream}}"),
+                ],
+            )
+            .map(text_of)
+            .map_err(|_| {
+                format!("{current} has no upstream to go back to: a new branch (c) is all that is wanted")
+            })?;
+            run_git(
+                root,
+                &["switch", "--no-track", "-c", name, "--end-of-options", "HEAD"],
+                true,
+            )?;
+            run_git(
+                root,
+                &["branch", "-f", "--end-of-options", &current, &upstream],
+                false,
+            )?;
+        }
+        "reset" => {
+            // Another branch is moved to a commit; the branch checked out is reset from
+            // the log, where it is asked how (soft, mixed or hard).
+            if !exists(root, &local) {
+                return Err(format!("{name} is not a local branch"));
+            }
+            let current = repository::query(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+                .map(text_of)
+                .unwrap_or_default();
+            if current == name {
+                return Err(format!(
+                    "{name} is checked out: reset it from the log (X on a commit), which asks how"
+                ));
+            }
+            let target = resolve(root, other)?;
+            run_git(root, &["branch", "-f", "--end-of-options", name, &target], false)?;
         }
         "rename" => {
             let to = branch_name(root, other)?;
@@ -374,8 +435,27 @@ fn tree_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(whole)
 }
 
+/// A worktree of this repository at `path` that is neither the main one nor the one this
+/// window is in, as the full path.
+fn existing_tree(root: &Path, path: &str) -> Result<String, String> {
+    let place = tree_path(root, path)?;
+    let trees = list_trees(root)?;
+    match trees.iter().position(|tree| Path::new(&tree.path) == place) {
+        None => return Err(format!("{path} is not a worktree of this repository")),
+        Some(0) => return Err("The main worktree stays where it is".to_owned()),
+        Some(_) => {}
+    }
+    let here = std::fs::canonicalize(root).ok();
+    if here.is_some() && here == std::fs::canonicalize(&place).ok() {
+        return Err("This window is in that worktree: do it from another".to_owned());
+    }
+    Ok(place.to_string_lossy().into_owned())
+}
+
 /// Does one thing to the worktrees: "add" (at `path`, for the local branch `branch`),
-/// "add-new" (with the new branch `branch`, from `start` or HEAD), "remove" (the worktree
+/// "add-new" (with the new branch `branch`, from `start` or HEAD), "add-detached" (at the
+/// commit `branch`), "move" (to the path `branch`), "lock" (with the reason `branch`) and
+/// "unlock", "remove" (the worktree
 /// at `path`, which Git refuses while it has changes), "remove-force" (also then) or
 /// "prune" (what Git calls stale). Returns the path, or "" for prune.
 fn tree_act(
@@ -425,6 +505,42 @@ fn tree_act(
                     ],
                     true,
                 )?;
+            }
+            Ok(place)
+        }
+        "add-detached" => {
+            // The commit is named by `branch`, as anything that resolves to one.
+            let place = tree_path(root, path)?.to_string_lossy().into_owned();
+            let commit = resolve(root, branch)?;
+            run_git(
+                root,
+                &["worktree", "add", "--detach", "--end-of-options", &place, &commit],
+                true,
+            )?;
+            Ok(place)
+        }
+        "move" => {
+            // `branch` is where it goes. The main worktree and the one this window is in stay.
+            let from = existing_tree(root, path)?;
+            let to = tree_path(root, branch)?.to_string_lossy().into_owned();
+            run_git(root, &["worktree", "move", "--end-of-options", &from, &to], false)?;
+            Ok(to)
+        }
+        "lock" | "unlock" => {
+            // `branch` is the reason for a lock: one line, or nothing.
+            let place = existing_tree(root, path)?;
+            if action == "lock" {
+                if branch.contains(['\0', '\n', '\r']) {
+                    return Err("The reason for a lock is one line".to_owned());
+                }
+                let mut arguments = vec!["worktree", "lock"];
+                if !branch.is_empty() {
+                    arguments.extend(["--reason", branch]);
+                }
+                arguments.extend(["--end-of-options", &place]);
+                run_git(root, &arguments, false)?;
+            } else {
+                run_git(root, &["worktree", "unlock", "--end-of-options", &place], false)?;
             }
             Ok(place)
         }

@@ -870,3 +870,19 @@ fn a_matching_style_that_fails_gives_way_to_words() {
     assert!(taken.is_err());
     assert!(s.eval("(set-setting! 'matching-style 'nearly)").is_err());
 }
+
+#[test]
+fn a_secret_prompt_answers_the_command_and_is_kept_nowhere() {
+    let mut s = server();
+    s.define("used", r#"(message! cx (string-append "len " (number->string (string-length (prompt-answer cx)))))"#);
+    s.command("ask-secret", "C-s", r#"(prompt-secret! cx "Passphrase: " "used")"#);
+    s.run("C-s s e c r e t");
+    let open = s.editor.session(A).unwrap().prompt().expect("a prompt is open");
+    assert!(open.is_secret());
+    s.run("RET");
+    assert_eq!(s.heard(), ["len 6"], "the command is run with the answer");
+    // The answer joins no history: nothing is offered back for the command.
+    s.run("C-s");
+    let open = s.editor.session(A).unwrap().prompt().expect("asked again");
+    assert_eq!(open.input(), "", "nothing earlier is offered");
+}

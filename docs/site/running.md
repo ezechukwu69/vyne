@@ -74,6 +74,7 @@ connected, the others may leave and come back, whatever the setting says.
 | `vyne stop` | Stops a running server. Refused while files have unsaved changes |
 | `vyne stop --force` | Stops it. The unsaved changes remain only as recovery copies |
 | `vyne mergetool BASE LOCAL REMOTE MERGED` | Git's merge tool: opens the [merge editor](vc.md#git-mergetool) on the four files in the running window (a server is started if none runs) and waits. Exits 0 when the file is marked resolved and 1 when it is left. Jujutsu's `jj resolve --tool` runs it too (Vyne gives the tool on jj's command line) |
+| `vyne askpass PROMPT` | Git's and ssh's askpass for the remote commands Vyne itself runs (it sets `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force` and `VYNE_ASKPASS=1` for them, and nothing in your configuration): asks the running editor for a password or passphrase in a [prompt that shows dots](vc.md#fetch-pull-push-merge-and-rebase) and prints it on standard output, and nowhere else. Exits 1 if the question is cancelled or no editor runs; it never starts a server |
 | `vyne diffedit LEFT RIGHT` | Jujutsu's diff editor, for `jj split -i` and `jj squash -i`: opens the [diff editor](vc.md#jujutsu-conflicts-and-the-diff-editor) on the two directories (absolute, with no link that points out of them) in the running window (a server is started if none runs) and waits. Exits 0 once the choice is written into RIGHT, and 1 if it is cancelled, so that jj stops |
 
 A server reads your [init file](configuration.md) as it starts.

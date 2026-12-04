@@ -1,6 +1,7 @@
 //! The `vyne` command: opens the window, runs the server, and talks to it without a
 //! window. `vyne tui` is the terminal interface.
 
+mod askpass;
 mod attach;
 mod engine;
 mod launchers;
@@ -30,6 +31,7 @@ usage: vyne [--socket PATH] [--session NUMBER] [FILE]
        vyne stop [--socket PATH] [--force]
        vyne mergetool [--socket PATH] BASE LOCAL REMOTE MERGED
        vyne diffedit [--socket PATH] LEFT RIGHT
+       vyne askpass [--socket PATH] PROMPT
        vyne api [--json] [WORD...]
        vyne --version | --help";
 
@@ -78,6 +80,12 @@ diffedit
         that points out of them), where lines, hunks, files and whole syntax items are
         chosen, and waits until the choice is written into RIGHT (exit 0) or given up
         (exit 1). Vyne's own runs of jj give it on the command line, never in your jj config.
+askpass Git's and ssh's askpass, for the commands Vyne runs: asks the running editor for a
+        password or a passphrase in a prompt that shows dots and prints the answer on standard
+        output, and nothing else. It exits with 1 if the question is cancelled, and never
+        starts a server. Vyne's own runs give it to Git and ssh through `GIT_ASKPASS`,
+        `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE=force`, with `VYNE_ASKPASS=1`, which makes `vyne
+        PROMPT` mean `vyne askpass PROMPT`; nothing is put in your configuration.
 api     List everything Scheme can use and configure, for AI agents and other programs:
         with words, all about the names that contain one.
 
@@ -153,6 +161,10 @@ enum Asked {
     Diffedit {
         files: [PathBuf; 2],
     },
+    /// Git's and ssh's askpass, with the question they ask.
+    Askpass {
+        prompt: String,
+    },
     Api {
         words: Vec<String>,
         json: bool,
@@ -225,6 +237,7 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
             }
             other if verb == "mergetool" && files.len() < 4 => files.push(PathBuf::from(other)),
             other if verb == "diffedit" && files.len() < 2 => files.push(PathBuf::from(other)),
+            other if verb == "askpass" && files.is_empty() => files.push(PathBuf::from(other)),
             _ => return None,
         }
     }
@@ -261,6 +274,9 @@ fn parse(args: &[String]) -> Option<(Asked, Option<PathBuf>)> {
         "diffedit" => Asked::Diffedit {
             files: <[PathBuf; 2]>::try_from(files).ok()?,
         },
+        "askpass" => Asked::Askpass {
+            prompt: files.pop()?.to_str()?.to_owned(),
+        },
         _ => return None,
     };
     Some((asked, socket))
@@ -277,6 +293,7 @@ fn is_subcommand(first: Option<&str>) -> bool {
                     | "stop"
                     | "mergetool"
                     | "diffedit"
+                    | "askpass"
                     | "api"
                     | "board"
                     | "launchers"
@@ -401,6 +418,7 @@ fn run(asked: Asked, socket: Option<PathBuf>) -> Result<(), Failure> {
         Asked::Stop { force } => stop(&socket()?, force)?,
         Asked::Mergetool { files } => mergetool::mergetool(&socket()?, files)?,
         Asked::Diffedit { files } => mergetool::diffedit(&socket()?, files)?,
+        Asked::Askpass { prompt } => askpass::askpass(&socket()?, &prompt, &mut io::stdout())?,
         Asked::Api { words, json } => {
             let listed = vyne_server::describe(&words, json).map_err(|error| error.to_string())?;
             // Whoever reads it may have read enough.
@@ -422,10 +440,16 @@ fn main() -> ExitCode {
         eprintln!("vyne: cannot start the program: {error}");
         return ExitCode::from(127);
     }
-    let args: Option<Vec<String>> = std::env::args_os()
+    let mut args: Option<Vec<String>> = std::env::args_os()
         .skip(1)
         .map(|argument| argument.into_string().ok())
         .collect();
+    // Git and ssh run their askpass with the question as the only argument.
+    if std::env::var_os("VYNE_ASKPASS").is_some_and(|set| set == "1")
+        && let Some(only) = args.as_mut().filter(|args| args.len() == 1)
+    {
+        only.insert(0, "askpass".to_owned());
+    }
     launchers::first_run();
     if let Some(args) = args.as_deref() {
         match args.split_first() {
@@ -599,6 +623,13 @@ mod tests {
             ),
             ("stop", Asked::Stop { force: false }, None),
             (
+                "askpass --socket s Password:",
+                Asked::Askpass {
+                    prompt: "Password:".to_owned(),
+                },
+                socket.clone(),
+            ),
+            (
                 "api",
                 Asked::Api {
                     words: Vec::new(),
@@ -662,6 +693,8 @@ mod tests {
             "mergetool b l r",
             "mergetool b l r m x",
             "mergetool --force b l r m",
+            "askpass",
+            "askpass a b",
             "frob",
         ] {
             assert_eq!(read(line), None, "{line}");

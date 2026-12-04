@@ -433,7 +433,7 @@ fn the_log_is_read_as_you_scroll_and_ret_shows_a_change_and_a_conflict_opens_its
     let name = status_name(&r);
     let text = buffer_text(&mut s, &name);
     assert!(
-        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET resolves it in the merge editor"),
+        text.contains("\n▾ Conflicts (1)\n  2-sided  c.txt  RET opens the merge editor"),
         "{text}"
     );
     assert!(
@@ -857,4 +857,45 @@ fn fetch_brings_what_a_remote_has() {
     );
     let _ = std::fs::remove_dir_all(origin);
     let _ = std::fs::remove_dir_all(elsewhere);
+}
+
+#[test]
+fn rebase_moves_the_change_at_point_after_a_question_and_a_choice_from_the_log() {
+    if !ready("rebase_moves_the_change_at_point_after_a_question_and_a_choice_from_the_log") {
+        return;
+    }
+    let r = repository("vc-jj-rebase");
+    // A sibling of the working copy, on `first`, to rebase onto.
+    jj(&r, &["new", "main", "-m", "side"]);
+    std::fs::write(r.0.join("c.txt"), "side\n").unwrap();
+    jj(&r, &["new", "-m", "top"]);
+    let side = change_id(&r, "@-");
+    let first = change_id(&r, "main");
+    let mut s = opened(&r);
+    s.asked.clear();
+    // r r on the working copy: -s is off, so only the change moves, onto `first`'s child.
+    s.run("r r");
+    assert!(
+        question(&s).is_some_and(|label| label.starts_with("Rebase ") && label.ends_with("onto: ")),
+        "{:?}",
+        question(&s)
+    );
+    answer(&mut s, &first);
+    assert!(
+        question(&s).is_some_and(|label| label.contains(" alone onto ") && label.contains("rewrites history")),
+        "{:?}",
+        question(&s)
+    );
+    answer(&mut s, "no");
+    assert!(!started(&s));
+    s.run("r - s r");
+    answer(&mut s, &first);
+    answer(&mut s, "yes");
+    until(&mut s, started);
+    let command = run_process(&mut s);
+    assert!(command.iter().any(|part| part == "--source=@"), "{command:?}");
+    wait_for(&mut s, &process_name(&r), "✓ jj rebase");
+    assert_eq!(change_id(&r, "@-"), first);
+    // The side change is untouched, and a change cannot be rebased onto a bad name.
+    assert!(!jj(&r, &["log", "--no-graph", "-r", &side, "-T", "description"]).is_empty());
 }

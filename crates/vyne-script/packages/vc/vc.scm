@@ -5,6 +5,12 @@
 ;; The Git work runs here, within Git's time limit, as the status of a repository is
 ;; short to ask for; a task will carry it when it can be slow (see start-task!).
 
+;; Where a file Git does not know goes when it is discarded: "" for the system's trash,
+;; "none" for none (the file is deleted, after two questions), or a directory used as one.
+(define-setting 'vc-trash "")
+(document-setting! 'vc-trash
+  "Where an untracked file goes when it is discarded from the status buffer, and a new file whose staging is discarded: empty for the system's trash (the user's .Trash on macOS, the freedesktop trash elsewhere, when it is on the repository's disk and may be used), none to delete the file for good after two questions, or the full path of a directory to use as a trash.")
+
 ;; By buffer name: a hash of what the buffer shows: its root, kind, the status Git last
 ;; gave, the folds ("open" and "closed" by key), the hunks asked for and its rows.
 (define vc-views (hash))
@@ -88,14 +94,31 @@
 (define (vc-file-key section path) (string-append "file:" section ":" path))
 
 ;; The hunks of a file's diff, asked for once until the next refresh.
+;; What Git has no plain diff for is read as Rust makes it: a file Git does not know, as all
+;; added; an unmerged one, as a change from our side to theirs for each conflict; a staged
+;; rename, with the edits made along with the move.
+(define (vc-read-hunks root section path from)
+  (cond
+    [(equal? section "untracked") (vc-git-untracked-hunks root path)]
+    [(equal? section "unmerged") (vc-git-unmerged-hunks root path)]
+    [(and (equal? section "staged") (not (equal? from ""))) (vc-git-renamed-hunks root from path)]
+    [else (vc-git-file-hunks root path (equal? section "staged"))]))
+
+;; Where a renamed or copied file came from: "" for any other.
+(define (vc-from-of status section path)
+  (define found
+    (filter (lambda (entry) (equal? (vc-entry-path entry) path)) (vc-section-entries (cdr status) section)))
+  (if (null? found) "" (vc-entry-from (car found))))
+
+;; The hunks are a list of rows, or the reason they cannot be shown, a string.
 (define (vc-hunks! name section path)
   (define key (vc-file-key section path))
   (define cached (hash-try-get (hash-ref (vc-view name) "hunks") key))
   (or cached
       (let ([found (with-handler
-                    (lambda (failure) (list))
-                    (vc-git-file-hunks (hash-ref (vc-view name) "root") path
-                                       (equal? section "staged")))])
+                    (lambda (failure) (vc-g7-plain failure))
+                    (vc-read-hunks (hash-ref (vc-view name) "root") section path
+                                   (vc-from-of (hash-ref (vc-view name) "status") section path)))])
         (vc-put! name "hunks"
                  (hash-insert (hash-ref (vc-view name) "hunks") key found))
         found)))
@@ -129,6 +152,17 @@
        (when open
          (for-each (lambda (entry) (vc-add-file! name (car section) entry add!)) found))))
    vc-sections)
+  (define stashes (hash-ref view "stashes"))
+  (unless (null? stashes)
+    (add! "" (list "blank"))
+    (add! (string-append (if (vc-open? view "section:stashes" #f) "▾ " "▸ ") "Stashes ("
+                         (number->string (length stashes)) ")")
+          (list "section" "stashes"))
+    (when (vc-open? view "section:stashes" #f)
+      (for-each (lambda (row)
+                  (add! (string-append "  " (vc-pad (car row) 10) " " (cadr row) (if (equal? (caddr row) "") "" (string-append "  " (caddr row))))
+                        (list "stash" (car row))))
+                stashes)))
   (define recent (hash-ref view "recent"))
   (unless (null? recent)
     (add! "" (list "blank"))
@@ -140,7 +174,7 @@
                 recent)))
   (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
 
-(define (vc-foldable? section) (member section (list "unstaged" "staged")))
+(define (vc-foldable? section) (member section (list "untracked" "unstaged" "staged" "unmerged")))
 
 ;; "+N −M" for a file, from the counts Git gave: nothing for a binary file or none.
 (define (vc-count-text view section path)
@@ -155,15 +189,19 @@
   (define open (and (vc-foldable? section) (vc-open? (vc-view name) (vc-file-key section path) #f)))
   (add! (string-append
          (cond [(not (vc-foldable? section)) "  "] [open "▾ "] [else "▸ "])
-         (vc-pad (if (equal? section "untracked") "new" (vc-state-word letter)) 11)
+         (vc-pad (cond [(equal? section "untracked") "new"] [(equal? section "unmerged") "conflict"] [else (vc-state-word letter)]) 11)
          (if (equal? from "") "" (string-append from " -> "))
          path
          (vc-count-text (vc-view name) section path))
         (list "file" section path))
   (when open
     (define hunks (vc-hunks! name section path))
-    (if (null? hunks)
-        (add! "    (no text changes)" (list "note" section path))
+    (if (or (string? hunks) (null? hunks))
+        (add! (cond [(string? hunks) (string-append "    (" hunks ")")]
+                    [(equal? section "untracked") "    (empty, binary or not a plain file)"]
+                    [(equal? section "unmerged") "    (no conflict markers in the file)"]
+                    [else "    (no text changes)"])
+              (list "note" section path))
         (let loop ([left hunks] [at 0])
           (unless (null? left)
             (define hunk (car left))
@@ -211,8 +249,7 @@
 
 ;; The lines added and removed in each file, by file key, from one call for the whole
 ;; status: none if Git fails, and none for a binary file.
-(define (vc-numstat root)
-  (define rows (with-handler (lambda (failure) (list)) (vc-git-numstat root)))
+(define (vc-numstat-of rows)
   (foldl (lambda (row found)
            (if (equal? (list-ref row 2) "-")
                found
@@ -224,27 +261,136 @@
 ;; The latest commits: none for a repository without any, or if Git fails.
 (define (vc-recent root) (with-handler (lambda (failure) (list)) (vc-git-recent root 10)))
 
-(define (vc-ask-status root)
-  (with-handler (lambda (failure) (to-string failure)) (vc-git-status root)))
+;;; Reading the status on a task (G1)
+
+;; The status, the recent commits, the lines counted, the operation going on and the
+;; changes of every file that is open are read together, on a task, as strings in a list:
+;; the buffer, "ok", how many rows of each (status, recent, numstat, files), those rows
+;; one after another, the operation's six strings, and for each open file its key, "ok"
+;; with its hunks (each its length, then its strings) or "failed" with the reason.
+(define (vc-status-pack name root wanted)
+  (define status (vc-git-status root))
+  (define recent (with-handler (lambda (failure) (list)) (vc-git-recent root 10)))
+  (define numstat (with-handler (lambda (failure) (list)) (vc-git-numstat root)))
+  ;; The stashes, each its name, message and age: the rows of the Stashes section.
+  (define stashes
+    (with-handler (lambda (failure) (list))
+                  (map (lambda (row) (list (list-ref row 1) (list-ref row 2) (list-ref row 4))) (vc-git-stashes root))))
+  (define files
+    (map (lambda (want)
+           (define section (car want))
+           (define path (cadr want))
+           (define key (vc-file-key section path))
+           (with-handler
+            (lambda (failure) (list key "failed" (vc-g7-plain failure)))
+            (let ([hunks (vc-read-hunks root section path (vc-from-of status section path))])
+              (append (list key "ok" (number->string (length hunks)))
+                      (apply append (map (lambda (hunk) (cons (number->string (length hunk)) hunk)) hunks))))))
+         wanted))
+  (append (list name "ok" (number->string (length status)) (number->string (length recent))
+                (number->string (length numstat)) (number->string (length files)))
+          (apply append status) (apply append recent) (apply append numstat)
+          (vc-operation root)
+          (list (number->string (length stashes))) (apply append stashes)
+          (apply append files)))
+
+;; The open files as (section path), from the folds the view holds.
+(define (vc-open-files view)
+  (define opened
+    (filter (lambda (key) (and (starts-with? key "file:") (equal? (hash-ref (hash-ref view "open") key) "open")))
+            (hash-keys->list (hash-ref view "open"))))
+  (apply append
+         (map (lambda (key)
+                (define rest (substring key 5 (string-length key)))
+                (define section
+                  (filter (lambda (name) (starts-with? rest (string-append name ":")))
+                          (list "untracked" "unstaged" "staged" "unmerged")))
+                (if (null? section)
+                    (list)
+                    (list (list (car section) (substring rest (+ (string-length (car section)) 1) (string-length rest))))))
+              opened)))
+
+;; Asks for the status again, keeping the row the cursor is on when it is drawn.
+(define (vc-status-ask! cx name)
+  (define view (vc-view name))
+  (define root (hash-ref view "root"))
+  (define here (and (equal? (buffer-name cx) name) (vc-row cx)))
+  (vc-put! name "keep" (and here (vc-locator here)))
+  (vc-put! name "line" (if (equal? (buffer-name cx) name) (vc-current-line cx) 0))
+  (define wanted (vc-open-files view))
+  (start-task! cx "vc status" "vc-status-read"
+               (lambda ()
+                 (with-handler
+                  (lambda (failure) (list name "failed" (vc-g7-plain failure)))
+                  (vc-status-pack name root wanted)))))
+
+;; Rows of `size` strings from a list, and what follows them.
+(define (vc-take-rows left count size)
+  (let loop ([left left] [count count] [rows (list)])
+    (if (= count 0)
+        (list (reverse rows) left)
+        (loop (list-tail left size) (- count 1) (cons (take left size) rows)))))
+
+(define (vc-read-file-hunks left count)
+  (let loop ([left left] [count count] [found (hash)])
+    (cond
+      [(= count 0) found]
+      [(equal? (cadr left) "failed") (loop (cdddr left) (- count 1) (hash-insert found (car left) (caddr left)))]
+      [else
+       (define n (string->number (caddr left)))
+       (let hunks ([rest (cdddr left)] [n n] [rows (list)])
+         (if (= n 0)
+             (loop rest (- count 1) (hash-insert found (car left) (reverse rows)))
+             (let ([length (string->number (car rest))])
+               (hunks (list-tail (cdr rest) length) (- n 1) (cons (take (cdr rest) length) rows)))))])))
+
+(define-command "vc-status-read" "vc"
+  "Show the status a task has read, in the status buffer that asked for it."
+  "M-x v c - s t a t u s - r e a d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define name (if (pair? data) (car data) ""))
+    (define view (vc-view name))
+    (cond
+      [(not view) #f]
+      [(equal? (cadr data) "failed")
+       (unless (hash-ref view "loaded")
+         (refresh-buffer-text-faced-at! cx name (string-append "Cannot read the status: " (caddr data) "\n") 0 (list)))
+       (message! cx (string-append "Cannot read the status: " (caddr data)))]
+      [else
+       (define counts (map string->number (take (cddr data) 4)))
+       (define status-part (vc-take-rows (list-tail data 6) (list-ref counts 0) 5))
+       (define recent-part (vc-take-rows (cadr status-part) (list-ref counts 1) 3))
+       (define numstat-part (vc-take-rows (cadr recent-part) (list-ref counts 2) 4))
+       (define operation (take (cadr numstat-part) 6))
+       (define stash-part (vc-take-rows (list-tail (cadr numstat-part) 7) (string->number (list-ref (cadr numstat-part) 6)) 3))
+       (vc-put! name "stashes" (car stash-part))
+       (vc-put! name "loaded" #t)
+       (vc-put! name "status" (car status-part))
+       (vc-put! name "recent" (car recent-part))
+       (vc-put! name "numstat" (vc-numstat-of (car numstat-part)))
+       (vc-put! name "operation" operation)
+       (vc-put! name "hunks" (vc-read-file-hunks (cadr stash-part) (list-ref counts 3)))
+       (vc-draw! cx name (hash-ref (vc-view name) "keep") (hash-ref (vc-view name) "line"))])))
 
 (define (vc-open! cx root kind)
   (define name (string-append "*vc: " (vc-repo-name root) "*"))
-  (define status (if (equal? kind "jj") #f (vc-ask-status root)))
   (cond
     [(equal? kind "jj") (vc-jj-open! cx root)]
-    [(string? status) (message! cx (string-append "Cannot read the status: " status))]
     [else
      (define before (vc-view name))
-     (set! vc-views
-           (hash-insert vc-views name
-                        (hash "root" root "kind" kind "status" status
-                              "open" (if before (hash-ref before "open") (hash))
-                              "hunks" (hash) "rows" (list) "recent" (vc-recent root)
-                              "numstat" (vc-numstat root) "operation" (vc-operation root))))
-     ;; Modes are chosen by a buffer's name, which here has the repository's in it.
-     (%declare-mode-files! name "vc-status-mode")
-     (vc-draw! cx name #f 0)
-     (display-buffer cx name)]))
+     (unless before
+       (set! vc-views
+             (hash-insert vc-views name
+                          (hash "root" root "kind" kind "loaded" #f "status" (list (list "" "0000000" "" "0" "0"))
+                                "open" (hash) "hunks" (hash)
+                                "rows" (list) "recent" (list) "stashes" (list) "numstat" (hash)
+                                "operation" (list "" "" "" "" "" "") "keep" #f "line" 0)))
+       ;; Modes are chosen by a buffer's name, which here has the repository's in it.
+       (%declare-mode-files! name "vc-status-mode")
+       (refresh-buffer-text-faced-at! cx name "Reading the status...\n" 0 (list)))
+     (display-buffer cx name)
+     (vc-status-ask! cx name)]))
 
 (define-command "vc-status" "vc"
   "Show what has changed in the repository of this buffer: its head, then the untracked, unstaged, staged and unmerged files. TAB folds a section or shows a file's changes, n and p move, RET visits, g reads again and q leaves."
@@ -274,7 +420,7 @@
     (cond
       [(equal? kind "section")
        (define key (string-append "section:" (list-ref row 1)))
-       (define open (vc-open? (vc-view name) key (not (equal? (list-ref row 1) "recent"))))
+       (define open (vc-open? (vc-view name) key (not (member (list-ref row 1) (list "recent" "stashes")))))
        (vc-put! name "open"
                 (hash-insert (hash-ref (vc-view name) "open") key (if open "closed" "open")))
        (vc-draw! cx name row (vc-current-line cx))]
@@ -283,8 +429,6 @@
        (define path (list-ref row 2))
        (define key (vc-file-key section path))
        (cond
-         [(equal? section "untracked") (message! cx "A file Git does not know has no changes to show")]
-         [(equal? section "unmerged") (message! cx "Resolve a conflict in the file itself")]
          [else
           (define open (vc-open? (vc-view name) key #f))
           (vc-put! name "open"
@@ -299,7 +443,7 @@
     (let loop ([at (+ (vc-current-line cx) step)])
       (cond
         [(or (< at 0) (>= at (length rows))) #f]
-        [(member (car (list-ref rows at)) (list "section" "file" "hunk" "commit")) at]
+        [(member (car (list-ref rows at)) (list "section" "file" "hunk" "commit" "stash")) at]
         [else (loop (+ at step))])))
   (cond
     [found (define at (line-start cx found))
@@ -326,20 +470,11 @@
          (show-at-line! cx (list-ref row 3)))]
       [(and row (equal? (car row) "commit"))
        (vc-diff-start! cx (hash-ref view "root") "commit" (list-ref row 1) (list) (list-ref row 1))]
+      [(and row (equal? (car row) "stash")) (vc-stashes-open-at! cx (hash-ref view "root") (list-ref row 1))]
       [else (message! cx "Not on a file")])))
 
 (define (vc-reload! cx name)
-  (define status (vc-ask-status (hash-ref (vc-view name) "root")))
-  (cond
-    [(string? status) (message! cx (string-append "Cannot read the status: " status))]
-    [else
-     (define row (vc-row cx))
-     (vc-put! name "status" status)
-     (vc-put! name "recent" (vc-recent (hash-ref (vc-view name) "root")))
-     (vc-put! name "numstat" (vc-numstat (hash-ref (vc-view name) "root")))
-     (vc-put! name "operation" (vc-operation (hash-ref (vc-view name) "root")))
-     (vc-put! name "hunks" (hash))
-     (vc-draw! cx name (and row (vc-locator row)) (vc-current-line cx))]))
+  (vc-status-ask! cx name))
 
 (define-command "vc-refresh" "vc"
   "Ask Git again and show the status as it is now, keeping the folds and the file the cursor is on."
@@ -376,10 +511,15 @@
 
 (define (vc-hunk-row? row) (member (car row) (list "hunk" "hunk-line")))
 
+;; A hunk of a renamed file, shown as Git's rename diff shows it: no patch of it fits the
+;; index, which has the file under another name.
+(define (vc-renamed-hunk? view row)
+  (and (vc-hunk-row? row) (> (length (vc-file-paths view (list-ref row 1) (list-ref row 2))) 1)))
+
 ;; Rows that are no changes: the recent commits.
 (define (vc-inert? row)
-  (or (equal? (car row) "commit")
-      (and (equal? (car row) "section") (equal? (list-ref row 1) "recent"))))
+  (or (member (car row) (list "commit" "stash"))
+      (and (equal? (car row) "section") (member (list-ref row 1) (list "recent" "stashes")))))
 
 (define (vc-count-word count)
   (if (= count 1) "1 file" (string-append (number->string count) " files")))
@@ -438,6 +578,7 @@
      (message! cx (string-append "Nothing to " verb " here"))]
     [(equal? region "many") (message! cx "The region must lie in one hunk")]
     [(equal? (list-ref row 1) "unmerged") (message! cx "Resolve a conflict in the file itself")]
+    [(vc-renamed-hunk? view row) (message! cx (string-append "A renamed file is " verb "d whole: use its file row"))]
     [(and (equal? verb "stage") (equal? (list-ref row 1) "staged"))
      (message! cx "Already staged: u unstages it")]
     [(and (equal? verb "unstage") (not (equal? (list-ref row 1) "staged")))
@@ -540,6 +681,9 @@
     [(or (not row) (vc-inert? row) (not (member (car row) (list "section" "file" "note" "hunk" "hunk-line"))))
      (message! cx "Nothing to discard here")]
     [(equal? region "many") (message! cx "The region must lie in one hunk")]
+    [(and (equal? (list-ref row 1) "unmerged") (not (equal? (car row) "section")) (vc-hunk-row? row))
+     (message! cx "Resolve a conflict in the file itself")]
+    [(vc-renamed-hunk? view row) (message! cx "A renamed file is discarded whole: use its file row")]
     [(and region (null? (cadddr region))) (message! cx "No changed lines in the region")]
     [region
      (define staged (equal? (car region) "staged"))
@@ -560,13 +704,14 @@
              [else (vc-count-word (length paths))]))
      (cond
        [(equal? section "unmerged") (message! cx "Resolve a conflict in the file itself")]
-       [(and (equal? scope "section") (equal? section "staged"))
-        (message! cx "Discard staged changes one file at a time, or unstage them with u")]
        [(equal? section "untracked")
         (if (equal? scope "hunk")
-            (message! cx "A file Git does not know has no hunks")
-            (vc-ask-discard! cx (string-append "Delete " what ", which Git does not know? ")
-                             (list scope section path "0" "1")))]
+            (message! cx "A file Git does not know has no hunks to discard: s stages some of its lines")
+            (if (vc-trash-ready? (hash-ref view "root"))
+                (vc-ask-discard! cx (string-append "Move " what " to the Trash? It is not known to Git; the Trash keeps it. ")
+                                 (list scope section path "0" "2"))
+                (vc-ask-discard! cx (string-append "Delete " what ", which Git does not know? ")
+                                 (list scope section path "0" "1"))))]
        [else
         (vc-ask-discard!
          cx
@@ -575,6 +720,8 @@
          (list scope section path
                (if (equal? scope "hunk") (number->string (list-ref row 4)) "0")
                "1"))])]))
+
+(define (vc-trash-ready? root) (vc-git-trash-ready root (setting 'vc-trash)))
 
 (define (vc-discard-run! cx name data)
   (define view (vc-view name))
@@ -598,14 +745,16 @@
          [(equal? scope "lines")
           (vc-git-apply-lines root path staged at "discard" (list-ref (vc-hunks! name section path) at)
                               (map string->number (split-many (list-ref data 5) " ")))]
+         [(and (equal? section "untracked") (vc-trash-ready? root)) (vc-git-trash-untracked root paths (setting 'vc-trash))]
          [(equal? section "untracked") (vc-git-delete-untracked root paths)]
+         [staged (vc-git-discard-staged root paths (setting 'vc-trash))]
          [else (vc-git-discard-files root paths staged)])
        #f)))
   (set-mark-active! cx #f)
   (vc-finish! cx name failure "Discarded"))
 
 (define-command "vc-discard" "vc"
-  "Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is deleted, after asking twice, as there is no bin."
+  "Discard the hunk, file or section at point after asking: the changes are put back as the index or the last commit has them, and a file Git does not know is moved to the system's Trash (or, where there is none to use, deleted after asking twice). A staged section is discarded whole too: its new files leave with it."
   "C-x g k"
   (lambda (cx)
     (define answer (prompt-answer cx))
@@ -641,12 +790,21 @@
 
 ;; Shows the buffer at once and reads Git on a task, so that a large diff never holds
 ;; up typing; vc-diff-done fills the buffer in.
+;; What the next diff is given by the menu that asks for it, taken by vc-diff-start!: the
+;; switches ("-w" leaves out changes of spacing) and the line of the new text to show first.
+(define vc-diff-switches (list))
+(define vc-diff-focus-next 0)
+
 (define (vc-diff-start! cx root kind spec paths what)
   (define name (string-append "*vc-diff: " what "*"))
+  (define options (filter (lambda (switch) (equal? switch "-w")) vc-diff-switches))
+  (define focus vc-diff-focus-next)
+  (set! vc-diff-switches (list))
+  (set! vc-diff-focus-next 0)
   (set! vc-diff-views
         (hash-insert vc-diff-views name
                      (hash "root" root "kind" kind "spec" spec "paths" paths "what" what
-                           "files" (list))))
+                           "files" (list) "rows" (list) "options" options "focus" focus)))
   (%declare-mode-files! name "vc-diff-mode")
   (set-buffer-text! cx name "Reading the changes...\n")
   (display-buffer cx name)
@@ -654,7 +812,7 @@
                (lambda ()
                  (with-handler
                   (lambda (failure) (list name "failed" (to-string failure)))
-                  (cons name (cons "ok" (vc-git-diff root kind spec paths)))))))
+                  (cons name (cons "ok" (vc-git-diff-with root kind spec paths options)))))))
 
 (define-command "vc-diff-done" "vc"
   "Show the changes a task has read, in the diff buffer that asked."
@@ -668,7 +826,8 @@
        (set-buffer-text! cx name (string-append (caddr data) "\n"))]
       [else
        (vc-diff-put! name "files" (vc-diff-files (cddr data)))
-       (set-diff-files! cx name (cddr data))])))
+       (vc-diff-put! name "rows" (cddr data))
+       (set-diff-files-at! cx name (cddr data) 0 (hash-ref (hash-ref vc-diff-views name) "focus"))])))
 
 (define (vc-diff-view cx) (hash-try-get vc-diff-views (buffer-name cx)))
 
@@ -677,6 +836,9 @@
   "g"
   (lambda (cx)
     (define view (vc-diff-view cx))
+    (when view
+      (set! vc-diff-switches (hash-ref view "options"))
+      (set! vc-diff-focus-next (hash-ref view "focus")))
     (if view
         (vc-diff-start! cx (hash-ref view "root") (hash-ref view "kind") (hash-ref view "spec")
                         (hash-ref view "paths") (hash-ref view "what"))
@@ -711,6 +873,57 @@
      (if (> line 0) (vc-diff-new-line cx (- line 1)) 1)]
     [else 1]))
 
+;; A file left out of a large diff is read when RET is on its heading, and drawn in its place.
+(define (vc-diff-file-chunks view)
+  (filter (lambda (chunk) (not (member (list-ref chunk 3) (list "commit" "gap"))))
+          (vc-log-chunks (hash-ref view "rows") 6)))
+(define (vc-diff-file-chunk view at) (list-ref (vc-diff-file-chunks view) at))
+
+(define (vc-diff-expand! cx view at)
+  (define chunk (vc-diff-file-chunk view at))
+  (define from (list-ref chunk 1))
+  (define to (list-ref chunk 2))
+  (define place
+    (let loop ([left (vc-log-chunks (hash-ref view "rows") 6)] [n 0])
+      (if (equal? (car left) chunk) n (loop (cdr left) (+ n 1)))))
+  (define name (buffer-name cx))
+  (define root (hash-ref view "root"))
+  (define kind (hash-ref view "kind"))
+  (define spec (hash-ref view "spec"))
+  (define options (hash-ref view "options"))
+  (define paths (if (equal? from to) (list to) (list from to)))
+  (cond
+    [(equal? kind "history") (message! cx "That file is not read here")]
+    [else
+     (message! cx "Reading the file...")
+     (start-task! cx "vc diff file" "vc-diff-expanded"
+                  (lambda ()
+                    (with-handler
+                     (lambda (failure) (list name "failed" (to-string failure)))
+                     (append (list name "ok" (number->string place) (number->string at))
+                             (vc-git-diff-with root kind spec paths options)))))]))
+
+(define-command "vc-diff-expanded" "vc"
+  "Draw the file a task has read in the place of its heading in the diff buffer that asked."
+  "M-x v c - d i f f - e x p a n d e d RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (hash-try-get vc-diff-views (car data))))
+    (cond
+      [(not view) #f]
+      [(equal? (cadr data) "failed") (message! cx (caddr data))]
+      [else
+       (define name (car data))
+       (define place (string->number (caddr data)))
+       (define at (string->number (cadddr data)))
+       (define fresh (filter (lambda (chunk) (not (member (list-ref chunk 3) (list "commit" "gap"))))
+                             (vc-log-chunks (list-tail data 4) 6)))
+       (define rows (hash-ref view "rows"))
+       (define all (append (take rows (* 6 place)) (apply append fresh) (list-tail rows (* 6 (+ place 1)))))
+       (vc-diff-put! name "rows" all)
+       (vc-diff-put! name "files" (vc-diff-files all))
+       (set-diff-files-at! cx name all at 0)])))
+
 (define-command "vc-diff-visit" "vc"
   "Open the file the cursor is in, at the line of its new text that the cursor is on."
   "RET"
@@ -722,6 +935,7 @@
     (cond
       [(not view) (message! cx "Not a diff of a repository")]
       [(or (< at 0) (>= at (length files))) (message! cx "Not in a file")]
+      [(equal? (list-ref (vc-diff-file-chunk view at) 3) "left-out") (vc-diff-expand! cx view at)]
       [(equal? (list-ref files at) "") (message! cx "That file was deleted")]
       [else
        (define line (vc-diff-new-line cx (line-at cx head)))
@@ -755,7 +969,8 @@
     (define answer (prompt-answer cx))
     (define data (command-data cx))
     (if (and answer (pair? data) (not (equal? answer "")))
-        (vc-diff-start! cx (car data) "commit" answer (list) answer)
+        (begin (set! vc-diff-switches (or (hash-try-get vc-diff-pending "options") (list)))
+               (vc-diff-start! cx (car data) "commit" answer (list) answer))
         (message! cx "No commit given"))))
 
 (define-command "vc-diff-range" "vc"
@@ -765,7 +980,8 @@
     (define answer (prompt-answer cx))
     (define root (hash-try-get vc-diff-pending "root"))
     (if (and answer root (not (equal? answer "")))
-        (vc-diff-start! cx root "range" answer (list) answer)
+        (begin (set! vc-diff-switches (or (hash-try-get vc-diff-pending "options") (list)))
+               (vc-diff-start! cx root "range" answer (list) answer))
         (message! cx "No range given"))))
 
 ;; The change at point: the file's, unstaged or staged as its section says.
@@ -778,6 +994,8 @@
           (member (list-ref row 1) (list "unstaged" "staged")))
      (define section (list-ref row 1))
      (define path (list-ref row 2))
+     ;; On a hunk, the file's diff opens at that hunk.
+     (set! vc-diff-focus-next (if (member (car row) (list "hunk" "hunk-line")) (list-ref row 3) 0))
      (vc-diff-start! cx (hash-ref view "root") section "" (vc-file-paths view section path)
                      (string-append section " " path))]
     [(and row (equal? (car row) "section") (member (list-ref row 1) (list "unstaged" "staged")))
@@ -801,26 +1019,30 @@
 
 (define-menu 'vc-diff-menu "Diff" "Show changes in a diff buffer."
   (list
+   (list "Arguments"
+         (menu-switch "- w" "ignore whitespace" "-w"))
    (list "Diff"
-         (menu-action "d" "the change at point" (lambda (cx arguments) (vc-diff-point! cx)))
+         (menu-action "d" "the change at point" (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-point! cx)))
          (menu-action "u" "unstaged (worktree against the index)"
-                      (lambda (cx arguments) (vc-diff-simple! cx "unstaged")))
+                      (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "unstaged")))
          (menu-action "s" "staged (the index against HEAD)"
-                      (lambda (cx arguments) (vc-diff-simple! cx "staged")))
+                      (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "staged")))
          (menu-action "w" "the worktree against HEAD"
-                      (lambda (cx arguments) (vc-diff-simple! cx "worktree")))
+                      (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-simple! cx "worktree")))
          (menu-action "c" "a commit..."
                       (lambda (cx arguments)
                         (define root (vc-diff-here cx))
-                        (when root (vc-diff-pick! cx root "vc-diff-commit" "Diff of commit: "))))
+                        (when root
+                          (vc-diff-pick! cx root "vc-diff-commit" "Diff of commit: ")
+                          (set! vc-diff-pending (hash-insert vc-diff-pending "options" arguments)))))
          (menu-action "r" "a range (A..B)..."
                       (lambda (cx arguments)
                         (define root (vc-diff-here cx))
                         (when root
-                          (set! vc-diff-pending (hash "root" root))
+                          (set! vc-diff-pending (hash "root" root "options" arguments))
                           (prompt-text! cx "Diff of range (A..B): " "vc-diff-range" ""))))
          (menu-action "f" "the history of the file at point"
-                      (lambda (cx arguments) (vc-diff-history! cx))))))
+                      (lambda (cx arguments) (set! vc-diff-switches arguments) (vc-diff-history! cx))))))
 
 (bind-key-in "vc-status-mode" "d" "vc-diff-menu")
 (for-each
@@ -880,7 +1102,9 @@
                      ""
                      (string-append " · " (string-join (hash-ref view "options") " ")))
                  " · " (number->string (length rows))
-                 (if (hash-ref view "done") " commits" " commits, more below")))
+                 (cond [(hash-ref view "done") " commits"]
+                       [(equal? (hash-ref view "total") "") " commits, more below"]
+                       [else (string-append " of " (hash-ref view "total") " commits, more below")])))
 
 ;; Draws the rows read, with the cursor on the line of a commit if there is one.
 (define (vc-log-draw! cx name keep)
@@ -918,8 +1142,10 @@
                (lambda ()
                  (with-handler
                   (lambda (failure) (list name generation "failed" (to-string failure)))
-                  (let ([got (vc-git-log root kind target options skip vc-log-page lanes)])
-                    (append (list name generation "ok" (number->string (length (car got))))
+                  (let ([got (vc-git-log root kind target options skip vc-log-page lanes)]
+                        ;; The whole count is asked with the first page only; "" if Git cannot say.
+                        [total (if (= skip 0) (with-handler (lambda (failure) "") (vc-git-log-total root kind target options)) "")])
+                    (append (list name generation "ok" (number->string (length (car got))) total)
                             (car got)
                             (apply append (cdr got))))))))
 
@@ -940,22 +1166,29 @@
            (message! cx (cadddr data)))]
       [else
        (define count (string->number (cadddr data)))
-       (define rest (list-tail data 4))
+       (define rest (list-tail data 5))
        (define fresh (vc-log-chunks (list-tail rest count) vc-log-fields))
+       (unless (equal? (list-ref data 4) "") (vc-log-put! name "total" (list-ref data 4)))
        (vc-log-put! name "lanes" (take rest count))
        (vc-log-put! name "rows" (append (hash-ref view "rows") fresh))
        (vc-log-put! name "done" (< (length fresh) vc-log-page))
        (vc-log-put! name "loading" #f)
-       (vc-log-draw! cx name (hash-ref view "keep"))])))
+       (vc-log-draw! cx name (hash-ref view "keep"))
+       ;; A page the wheel asked for is drawn with the cursor where the window had its top.
+       (let ([offset (hash-try-get (vc-log-view name) "offset")])
+         (when offset
+           (vc-log-put! name "offset" #f)
+           (when (equal? (buffer-name cx) name) (show-cursor-at! cx offset))))])))
 
 ;; Starts a log, or reads one again from its first commit; show? opens the buffer.
 (define (vc-log-begin! cx root kind target options label keep show?)
   (define name (vc-log-name root))
   (define before (vc-log-view name))
+  (vc-follow-on!)
   (set! vc-log-views
         (hash-insert vc-log-views name
                      (hash "root" root "kind" kind "target" target "options" options "label" label
-                           "rows" (list) "meta" (if before (hash-ref before "meta") (list)) "lanes" (list) "done" #f "loading" #f
+                           "rows" (list) "total" "" "meta" (if before (hash-ref before "meta") (list)) "lanes" (list) "done" #f "loading" #f
                            "keep" #f "generation" (if before (+ 1 (hash-ref before "generation")) 1))))
   (when show?
     (%declare-mode-files! name "vc-log-mode")
@@ -985,6 +1218,23 @@
            (select! cx (list (list at at)) 0)
            (vc-log-more! cx found)]
     [else (message! cx "No more commits here")]))
+
+(define-command "vc-log-follow" "vc"
+  "Read the next page of the log, as the cursor or the wheel brought the window near its end."
+  "M-x v c - l o g - f o l l o w RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (equal? (car data) (buffer-name cx)) (vc-log-view (car data))))
+    (when (and view (not (hash-ref view "done")) (not (hash-ref view "loading")))
+      ;; The cursor stays on its commit if it is in the window; after the wheel it is not, and
+      ;; the page is drawn about the first line shown, which the window then keeps.
+      (define cursor (string->number (cadr data)))
+      (define first (string->number (caddr data)))
+      (define line (if (and (>= cursor first) (< cursor (+ first (string->number (cadddr data))))) cursor first))
+      (define meta (hash-ref view "meta"))
+      (define row (and (< line (length meta)) (list-ref meta line)))
+      (vc-log-put! (car data) "offset" (- line first))
+      (vc-log-fetch! cx (car data) (and row (equal? (car row) "commit") (cadr row))))))
 
 (define-command "vc-log-next" "vc" "Move to the next commit, reading more of the log near its end." "n"
   (lambda (cx) (vc-log-move! cx 1)))
@@ -1046,6 +1296,11 @@
 
 (define (vc-log-act-start! cx action)
   (define at (vc-commit-at cx))
+  ;; The parents of a commit to cherry-pick or revert: more than one is a merge.
+  (define parents
+    (if (and at (member action (list "cherry-pick" "revert")))
+        (with-handler (lambda (failure) (list)) (vc-git-commit-parents (car at) (cadr at)))
+        (list)))
   (cond
     [(not at) (message! cx "Not on a commit: RET on a line of the log shows one")]
     [(equal? action "reset")
@@ -1057,6 +1312,20 @@
             (list "hard" "move the branch and DISCARD every uncommitted change" "" "" question))
       (list (car at) (cadr at) (caddr at)))
      (set-history-order! cx #f)]
+    [(> (length parents) 1)
+     ;; A merge: Git needs to know which parent is the mainline, the side that stays.
+     (define question
+       (string-append "Mainline of " (caddr at) " (the parent that stays, 1 to " (number->string (length parents))
+                      "; RET for 1), to " action " the merge: "))
+     (prompt-with-data!
+      cx question "vc-log-mainline"
+      (let loop ([left parents] [n 1] [found (list)])
+        (if (null? left)
+            (reverse found)
+            (loop (cdr left) (+ n 1)
+                  (cons (list (number->string n) (string-append "parent " (number->string n) ": " (car left)) "" "" question) found))))
+      (list action (car at) (cadr at) (caddr at) (number->string (length parents))))
+     (set-history-order! cx #f)]
     [else
      (vc-log-ask!
       cx
@@ -1067,6 +1336,26 @@
          (string-append "Cherry-pick " (caddr at) " onto " (vc-log-branch (car at)) " as a new commit? ")]
         [else (string-append "Revert " (caddr at) " with a new commit on " (vc-log-branch (car at)) "? ")])
       (list action (car at) (cadr at) "" (caddr at)))]))
+
+(define-command "vc-log-mainline" "vc"
+  "Take the parent chosen as the mainline of a merge, and ask once more before cherry-picking or reverting it."
+  "M-x v c - l o g - m a i n l i n e RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (define number (and answer (pair? data) (if (equal? (trim answer) "") "1" (trim answer))))
+    (define count (and (pair? data) (string->number (list-ref data 4))))
+    (define n (and number (string->number number)))
+    (cond
+      [(not number) (message! cx "Nothing done")]
+      [(not (and n count (integer? n) (>= n 1) (<= n count)))
+       (message! cx (string-append "The mainline is a number from 1 to " (list-ref data 4) ", not " answer))]
+      [else
+       (vc-log-ask!
+        cx
+        (string-append (if (equal? (car data) "revert") "Revert " "Cherry-pick ") (list-ref data 3)
+                       " (a merge) on " (vc-log-branch (cadr data)) ", with parent " number " as the mainline? ")
+        (list (car data) (cadr data) (caddr data) number (list-ref data 3)))])))
 
 (define-command "vc-log-reset-mode" "vc"
   "Take the kind of reset chosen for a commit, and ask once more before doing it."
@@ -1189,7 +1478,7 @@
   (lambda (cx)
     (define answer (prompt-answer cx))
     (if (and answer (not (equal? answer "")))
-        (vc-log-go! cx "current" "" (append (hash-ref vc-log-pending "args") (list "--" answer))
+        (vc-log-go! cx "current" "" (append (hash-ref vc-log-pending "args") (list "--follow" "--" answer))
                     (string-append (vc-log-branch (hash-ref vc-log-pending "root")) " · " answer))
         (message! cx "No file given"))))
 
@@ -1217,7 +1506,12 @@
          (menu-switch "- f" "first parent only" "--first-parent")
          (menu-switch "- m" "leave out merges" "--no-merges")
          (menu-option "- a" "author contains" "--author=")
-         (menu-option "- g" "message contains" "--grep="))
+         (menu-option "- g" "message contains" "--grep=")
+         (menu-option "- s" "changes that add or remove this text (git log -S)" "-S")
+         (menu-option "- r" "changes that match this regexp (git log -G)" "-G")
+         (menu-option "- n" "at most this many commits" "--max-count=")
+         (menu-switch "- G" "no graph" "--no-graph")
+         (menu-switch "- d" "no branch names" "--no-decorate"))
    (list "Log"
          (menu-action "l" "current branch"
                       (lambda (cx arguments)
@@ -1229,6 +1523,12 @@
                       (lambda (cx arguments)
                         (define root (vc-log-root cx))
                         (when root (vc-log-prompt! cx root arguments "Log of branch or ref: " "vc-log-ref" ""))))
+         (menu-action "h" "HEAD"
+                      (lambda (cx arguments)
+                        (define root (vc-log-root cx))
+                        (when root
+                          (set! vc-log-pending (hash "root" root "args" arguments))
+                          (vc-log-go! cx "rev" "HEAD" arguments "HEAD"))))
          (menu-action "a" "all branches"
                       (lambda (cx arguments)
                         (define root (vc-log-root cx))
@@ -1281,6 +1581,43 @@
 (set-setting-for! (list 'mode 'vc-log-mode) 'line-numbers 'off)
 (define-reload! "vc-log-mode" "vc-log-refresh")
 
+;;; Following the cursor and the wheel
+
+;; `cursor-moved-hook` runs beside typing, after any motion of the cursor, a click and the wheel
+;; (which moves the window and not the cursor) too. It may start a task but change nothing, so
+;; it only looks at the buffer and starts one that the command (vc-stashes-follow, vc-log-follow)
+;; takes up: the stash list shows what the stash under the cursor holds, and the log reads its next
+;; page once the cursor or the bottom of the window is near the end.
+(define (vc-follow-text cx line) (buffer-substring cx (line-start cx line) (line-end cx line)))
+
+(define (vc-follow! cx)
+  (define name (buffer-name cx))
+  (cond
+    [(starts-with? name "*vc-stashes: ")
+     (define text (vc-follow-text cx (vc-current-line cx)))
+     ;; A row that is not the one shown starts with two spaces (the one shown, with a mark).
+     (when (starts-with? text "  stash@{")
+       (let ([ref (car (filter (lambda (word) (not (equal? word ""))) (split-many text " ")))])
+         (start-task! cx "vc stash follow" "vc-stashes-follow" (lambda () (list name ref)))))]
+    [(starts-with? name "*vc-log: ")
+     (define last (- (line-count cx) 1))
+     (define window (current-window cx))
+     (define cursor (vc-current-line cx))
+     (define first (window-first-line cx window))
+     (define height (window-height cx window))
+     (when (and (>= (max cursor (+ first height)) (- last 12)) (string-contains? (vc-follow-text cx last) "more commits"))
+       (start-task! cx "vc log follow" "vc-log-follow"
+                    (lambda () (list name (number->string cursor) (number->string first) (number->string height)))))]
+    [(null? (filter (lambda (buffer) (or (starts-with? buffer "*vc-log: ") (starts-with? buffer "*vc-stashes: ")))
+                   (buffer-names cx)))
+     ;; No log or stash list is left to follow: other buffers' moves run nothing.
+     (remove-hook! 'cursor-moved-hook 'vc-follow)]
+    [else #f]))
+
+;; Added while a log or a stash list is open, so typing elsewhere runs no hook of vc's.
+(define (vc-follow-on!)
+  (add-hook! 'cursor-moved-hook 'vc-follow (lambda (cx) (with-handler (lambda (failure) #f) (vc-follow! cx)))))
+
 ;;; Branches and worktrees (G7)
 
 ;; Two tables, each a ui-table surface, and the b and Z menus. Rust asks Git and does
@@ -1330,7 +1667,7 @@
   (define name (buffer-name cx))
   (define key (and (vc-g7-state cx "branches")
                    (with-handler (lambda (failure) "") (ui-model-cursor cx name "branches"))))
-  (and key (not (equal? key ""))
+  (and key (not (equal? key "")) (not (starts-with? key "head:"))
        (list (car (split-many key ":")) (vc-g7-after-colon key))))
 
 (define (vc-g7-plain failure)
@@ -1390,6 +1727,39 @@
                 (list-ref cells 6)
                 (list-ref cells 8)))
 
+;; The rows of the table under headings, as the canvas has them: "Local", then each remote
+;; (origin, ...). A heading is a row marked as having children and the branches name it as
+;; their parent, so that sorting and filtering keep each group together (vyne-core's ui.rs).
+(define (vc-branch-heading key text)
+  (list key "" text "" #t "ui-heading" "" "" "" ""))
+
+(define (vc-branch-member head cells)
+  (define row (vc-branch-row cells))
+  (append (list (car row) head) (cddr row)))
+
+(define (vc-remote-of cells)
+  (car (split-many (list-ref cells 1) "/")))
+
+(define (vc-branch-rows cells)
+  (define locals (filter (lambda (c) (equal? (car c) "local")) cells))
+  (define remotes (filter (lambda (c) (equal? (car c) "remote")) cells))
+  (define names
+    (let loop ([left remotes] [found (list)])
+      (cond [(null? left) (reverse found)]
+            [(member (vc-remote-of (car left)) found) (loop (cdr left) found)]
+            [else (loop (cdr left) (cons (vc-remote-of (car left)) found))])))
+  (append
+   (if (null? locals) (list)
+       (cons (vc-branch-heading "head:local" (string-append "▾ Local (" (number->string (length locals)) ")"))
+             (map (lambda (c) (vc-branch-member "head:local" c)) locals)))
+   (apply append
+          (map (lambda (remote)
+                 (define mine (filter (lambda (c) (equal? (vc-remote-of c) remote)) remotes))
+                 (define key (string-append "head:" remote))
+                 (cons (vc-branch-heading key (string-append "▾ " remote " (" (number->string (length mine)) ")"))
+                       (map (lambda (c) (vc-branch-member key c)) mine)))
+               names))))
+
 (define (vc-branches-title root cells)
   (define locals (filter (lambda (c) (equal? (car c) "local")) cells))
   (define here (filter (lambda (c) (equal? (list-ref c 9) "1")) cells))
@@ -1440,7 +1810,7 @@
          (cond [(not (null? (filter (lambda (c) (equal? (key-of c) asked)) cells))) asked]
                [(pair? here) (key-of (car here))]
                [else ""]))
-       (ui-model-set! cx name "branches" (map vc-branch-row cells))
+       (ui-model-set! cx name "branches" (vc-branch-rows cells))
        (unless (equal? keep "") (ui-model-view! cx name "branches" keep (list)))
        (ui-set-state! cx name (hash 'what "branches" 'root root 'title (vc-branches-title root cells)
                                     'note vc-branches-hint 'rows cells))])))
@@ -1483,6 +1853,9 @@
         [(equal? verb "create") "Creating"]
         [(equal? verb "create-checkout") "Creating and checking out"]
         [(equal? verb "rename") "Renaming"]
+        [(equal? verb "checkout-force") "Checking out, throwing away changes,"]
+        [(equal? verb "spin-off") "Spinning off"]
+        [(equal? verb "reset") "Moving"]
         [(member verb (list "delete" "delete-force")) "Deleting"]
         [else "Changing"]))
 
@@ -1491,6 +1864,9 @@
         [(equal? verb "create") "Created"]
         [(equal? verb "create-checkout") "Created and checked out"]
         [(equal? verb "rename") "Renamed to"]
+        [(equal? verb "checkout-force") "Checked out, changes thrown away:"]
+        [(equal? verb "spin-off") "Spun off to"]
+        [(equal? verb "reset") "Moved"]
         [(member verb (list "delete" "delete-force")) "Deleted"]
         [(equal? verb "upstream") "Upstream set for"]
         [else "Done:"]))
@@ -1558,6 +1934,10 @@
       [(equal? (car data) "branch")
        (vc-g7-run! cx (list-ref data 2) (list-ref data 1) (list-ref data 3) (list-ref data 4)
                    (equal? (list-ref data 5) "1"))]
+      ;; A branch of a remote is deleted there, by Git's own push, as a process.
+      [(equal? (car data) "remote-delete")
+       (vc-run! cx (list-ref data 1) "push-delete" (list) (list-ref data 2) (list-ref data 3) "")
+       (vc-process-show! cx (list-ref data 1))]
       [else
        (vc-g7-tree! cx (list-ref data 2) (list-ref data 1) (list-ref data 3) (list-ref data 4) (list-ref data 5))])))
 
@@ -1565,14 +1945,15 @@
 (define (vc-g7-with-branch! cx root verb)
   (define at (vc-branches-at cx))
   (cond
-    [(and at (equal? (car at) "remote") (not (equal? verb "checkout")))
-     (message! cx "That is a remote branch: it is changed on the remote, not here")]
+    [(and at (equal? (car at) "remote") (not (member verb (list "checkout" "delete"))))
+     (message! cx "That is a remote branch: it is only deleted (k) or made local (RET); renames and upstreams are not done to it")]
     [at (vc-g7-do! cx root verb (cadr at) (car at))]
     [else
      (prompt-with-data! cx (cond [(equal? verb "rename") "Rename branch: "]
                                  [(equal? verb "delete") "Delete branch: "]
                                  [(equal? verb "delete-force") "Delete, losing commits, branch: "]
                                  [(equal? verb "upstream") "Set the upstream of branch: "]
+                                 [(equal? verb "reset") "Move branch: "]
                                  [else "Check out branch: "])
                         "vc-g7-picked" (vc-g7-source root "local" (list)) (list verb root))]))
 
@@ -1591,15 +1972,29 @@
      (if (equal? kind "remote")
          (vc-g7-remote-checkout! cx root name)
          (vc-g7-run! cx root "checkout" name "" #f))]
+    [(and (equal? verb "delete") (equal? kind "remote"))
+     (define parts (split-many name "/"))
+     (if (null? (cdr parts))
+         (message! cx (string-append name " is not a branch of a remote"))
+         (vc-g7-ask! cx (string-append "Delete branch " (string-join (cdr parts) "/") " on the remote " (car parts)
+                                       "? That changes the server (git push --delete), and Vyne cannot bring it back. ")
+                     (list "remote-delete" root (car parts) (string-join (cdr parts) "/"))))]
     [(equal? verb "delete")
      (vc-g7-ask! cx (string-append "Delete branch " name "? Git refuses if it has commits no other branch has. ")
                  (list "branch" "delete" root name "" ""))]
+    [(equal? verb "checkout-force")
+     (vc-g7-ask! cx (string-append "Check out " name " and THROW AWAY every uncommitted change in your files? They cannot be brought back. ")
+                 (list "branch" "checkout-force" root name "" ""))]
     [(equal? verb "delete-force")
      (vc-g7-ask! cx (string-append "Delete branch " name " even if it has commits that no other branch has? They may be lost for good. ")
                  (list "branch" "delete-force" root name "" ""))]
     [(equal? verb "rename")
      (set! vc-g7-pending (hash "root" root "name" name))
      (prompt-text! cx (string-append "Rename " name " to: ") "vc-g7-renamed" name)]
+    [(equal? verb "reset")
+     (set! vc-g7-pending (hash "root" root "name" name))
+     (prompt-with-data! cx (string-append "Reset " name " to (a branch, tag or commit): ") "vc-g7-reset-to"
+                        (vc-g7-source root "local" (list)) (list root name))]
     [(equal? verb "upstream")
      (prompt-with-data! cx (string-append "Upstream of " name ": ") "vc-g7-upstream-chosen"
                         (vc-g7-source root "remote" (list (list "none" "stop following a branch")))
@@ -1615,6 +2010,38 @@
     (if (and answer root name (not (equal? answer "")) (not (equal? answer name)))
         (vc-g7-run! cx root "rename" name answer #f)
         (message! cx "Nothing renamed"))))
+
+;; Reset a branch to a commit. Another branch is moved (git branch -f) after a question;
+;; the branch that is checked out is reset as the log's X does it, asking how.
+(define-command "vc-g7-reset-to" "vc" "Move the branch to the commit that was typed, or reset the branch checked out, asking how."
+  "M-x v c - g 7 - r e s e t - t o RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (cond
+      [(or (not answer) (equal? (trim answer) "") (not (pair? data))) (message! cx "Nothing reset")]
+      [else
+       (define root (car data))
+       (define name (cadr data))
+       (define target (trim answer))
+       (if (equal? name (vc-log-branch root))
+           (prompt-with-data!
+            cx (string-append "Reset " name " to " target ", how? ") "vc-log-reset-mode"
+            (list (list "soft" "move the branch only; every change stays staged" "" "" "")
+                  (list "mixed" "move the branch and unstage; the files keep their changes" "" "" "")
+                  (list "hard" "move the branch and DISCARD every uncommitted change" "" "" ""))
+            (list root target target))
+           (vc-g7-ask! cx (string-append "Move branch " name " to " target "? Commits only it reached stay in Git's reflog for a while. ")
+                       (list "branch" "reset" root name target "")))])))
+
+(define-command "vc-g7-spun-off" "vc" "Make a new branch of the commits beyond the upstream, and go back to the upstream."
+  "M-x v c - g 7 - s p u n - o f f RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (if (and answer root (not (equal? (trim answer) "")))
+        (vc-g7-run! cx root "spin-off" (trim answer) "" #f)
+        (message! cx "Nothing spun off"))))
 
 (define-command "vc-g7-upstream-chosen" "vc" "Set the upstream of the branch to the branch chosen."
   "M-x v c - g 7 - u p s t r e a m - c h o s e n RET"
@@ -1686,6 +2113,16 @@
   (lambda (cx) (vc-g7-act-on-branch! cx "rename")))
 (define-command "vc-branch-upstream" "vc" "Set the upstream of the branch at point." "u"
   (lambda (cx) (vc-g7-act-on-branch! cx "upstream")))
+(define-command "vc-branch-reset" "vc" "Move the branch at point to a commit, or reset it if it is checked out." "x"
+  (lambda (cx) (vc-g7-act-on-branch! cx "reset")))
+(define-command "vc-branch-spin-off" "vc"
+  "Make a new branch of the commits this branch has beyond its upstream, check it out and put this branch back at its upstream."
+  "M-x v c - b r a n c h - s p i n - o f f RET"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root
+      (set! vc-g7-pending (hash "root" root))
+      (prompt-text! cx "Spin off new branch (the commits beyond the upstream move to it): " "vc-g7-spun-off" ""))))
 (define-command "vc-branch-create" "vc" "Make a branch and check it out." "c"
   (lambda (cx)
     (define root (vc-g7-root cx))
@@ -1704,13 +2141,16 @@
 (define-menu 'vc-branch-menu "Branch" "Check out, create, rename and delete branches."
   (list
    (list "Arguments"
-         (menu-switch "- t" "a new branch follows the branch it starts from" "--track"))
+         (menu-switch "- t" "a new branch follows the branch it starts from" "--track")
+         (menu-switch "- f" "force: a check out throws away uncommitted changes (asked first)" "--force"))
    (list "Check out"
          (menu-action "b" "branch..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root
-                          (prompt-with-data! cx "Check out branch: " "vc-g7-picked" (vc-g7-source root "local" (list)) (list "checkout" root)))))
+                          (prompt-with-data! cx (if (member "--force" arguments) "Check out branch, throwing away changes: " "Check out branch: ")
+                                             "vc-g7-picked" (vc-g7-source root "local" (list))
+                                             (list (if (member "--force" arguments) "checkout-force" "checkout") root)))))
          (menu-action "l" "local branch from a remote one..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
@@ -1724,11 +2164,14 @@
          (menu-action "n" "new branch, staying here..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-new! cx root "create" (member "--track" arguments))))))
+                        (when root (vc-g7-new! cx root "create" (member "--track" arguments)))))
+         (menu-action "s" "new spin-off: the commits beyond the upstream move to it..."
+                      (lambda (cx arguments) (run-command! cx "vc-branch-spin-off"))))
    (list "Do"
          (menu-action "m" "rename..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "rename")))
+         (menu-action "x" "reset to..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "reset")))
          (menu-action "u" "set upstream..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "upstream")))
-         (menu-action "k" "delete..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete")))
+         (menu-action "k" "delete (on a remote branch's row: on the remote)..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete")))
          (menu-action "D" "delete, even if commits are lost..." (lambda (cx arguments) (vc-g7-act-on-branch! cx "delete-force"))))
    (list "Show"
          (menu-action "B" "branch list"
@@ -1752,6 +2195,7 @@
        (list "k" "vc-branch-delete")
        (list "D" "vc-branch-force-delete")
        (list "m" "vc-branch-rename")
+       (list "x" "vc-branch-reset")
        (list "u" "vc-branch-upstream")
        (list "c" "vc-branch-create")
        (list "l" "vc-branch-log")
@@ -1867,6 +2311,9 @@
 (define (vc-g7-tree! cx root verb path branch start)
   (message! cx (string-append (cond [(equal? verb "prune") "Forgetting stale worktrees"]
                                     [(member verb (list "remove" "remove-force")) (string-append "Removing " path)]
+                                    [(equal? verb "move") (string-append "Moving " path)]
+                                    [(equal? verb "lock") (string-append "Locking " path)]
+                                    [(equal? verb "unlock") (string-append "Unlocking " path)]
                                     [else (string-append "Adding " path)])
                               "..."))
   (start-task! cx "vc worktree" "vc-g7-tree-acted"
@@ -1887,6 +2334,9 @@
        (vc-g7-after! cx (list-ref data 1))
        (message! cx (cond [(equal? verb "prune") "Forgot the stale worktrees"]
                           [(member verb (list "remove" "remove-force")) (string-append "Removed " (list-ref data 3))]
+                          [(equal? verb "move") (string-append "Moved to " (list-ref data 6))]
+                          [(equal? verb "lock") (string-append "Locked " (list-ref data 3) ": it is not removed or pruned while locked")]
+                          [(equal? verb "unlock") (string-append "Unlocked " (list-ref data 3))]
                           [else (string-append "Added " (list-ref data 6))]))]
       [else
        (define verb (list-ref data 2))
@@ -1904,9 +2354,12 @@
 ;; Add: a branch, then a path (a worktree of a new branch asks its name first).
 (define (vc-g7-tree-add! cx root verb)
   (set! vc-g7-pending (hash "root" root "verb" verb))
-  (if (equal? verb "add")
-      (prompt-with-data! cx "Worktree for branch: " "vc-g7-tree-branch" (vc-g7-source root "local" (list)) (list root))
-      (prompt-text! cx "New branch for the worktree: " "vc-g7-tree-branch" "")))
+  (cond
+    [(equal? verb "add")
+     (prompt-with-data! cx "Worktree for branch: " "vc-g7-tree-branch" (vc-g7-source root "local" (list)) (list root))]
+    [(equal? verb "add-detached")
+     (prompt-text! cx "Worktree with a detached HEAD at (a commit, tag or branch): " "vc-g7-tree-branch" "HEAD")]
+    [else (prompt-text! cx "New branch for the worktree: " "vc-g7-tree-branch" "")]))
 
 (define-command "vc-g7-tree-branch" "vc" "Ask where the worktree goes."
   "M-x v c - g 7 - t r e e - b r a n c h RET"
@@ -1943,6 +2396,9 @@
       (vc-g7-tree-do! cx root verb at)
       (prompt-with-data! cx (cond [(equal? verb "visit") "Visit worktree: "]
                                   [(equal? verb "remove-force") "Remove, losing changes, worktree: "]
+                                  [(equal? verb "move") "Move worktree: "]
+                                  [(equal? verb "lock") "Lock worktree: "]
+                                  [(equal? verb "unlock") "Unlock worktree: "]
                                   [else "Remove worktree: "])
                          "vc-g7-tree-picked" (vc-g7-tree-source root) (list verb root))))
 
@@ -1962,12 +2418,39 @@
      (if found
          (vc-open! cx (car found) (cadr found))
          (message! cx (string-append path " is not there or is not a repository")))]
+    [(equal? verb "move")
+     (set! vc-g7-pending (hash "root" root "path" path))
+     (prompt-text! cx (string-append "Move " path " to (a full path, or from the repository's directory): ") "vc-g7-tree-moved" path)]
+    [(equal? verb "lock")
+     (set! vc-g7-pending (hash "root" root "path" path))
+     (prompt-text! cx (string-append "Why is " path " locked (one line, may be empty): ") "vc-g7-tree-locked" "")]
+    [(equal? verb "unlock") (vc-g7-tree! cx root "unlock" path "" "")]
     [(equal? verb "remove-force")
      (vc-g7-ask! cx (string-append path " has changes or files Git does not know: removing it LOSES them and cannot be undone. Remove it anyway? ")
                  (list "tree" "remove-force" root path "" ""))]
     [else
      (vc-g7-ask! cx (string-append "Remove the worktree " path "? Its directory is deleted; Git refuses if it has changes. ")
                  (list "tree" "remove" root path "" ""))]))
+
+(define-command "vc-g7-tree-moved" "vc" "Move the worktree to the path typed."
+  "M-x v c - g 7 - t r e e - m o v e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (define path (hash-try-get vc-g7-pending "path"))
+    (if (and answer root path (not (equal? (trim answer) "")) (not (equal? (trim answer) path)))
+        (vc-g7-tree! cx root "move" path (trim answer) "")
+        (message! cx "Nothing moved"))))
+
+(define-command "vc-g7-tree-locked" "vc" "Lock the worktree, with the reason typed."
+  "M-x v c - g 7 - t r e e - l o c k e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define root (hash-try-get vc-g7-pending "root"))
+    (define path (hash-try-get vc-g7-pending "path"))
+    (if (and answer root path)
+        (vc-g7-tree! cx root "lock" path (trim answer) "")
+        (message! cx "Nothing locked"))))
 
 (define-command "vc-worktree-activate" "vc" "Open the status of the worktree of the row that was chosen."
   "M-x v c - w o r k t r e e - a c t i v a t e RET"
@@ -1991,6 +2474,19 @@
   (vc-g7-ask! cx "Forget the worktrees whose directories are gone? Nothing else is touched. "
               (list "tree" "prune" root "" "" "")))
 
+(define-command "vc-worktree-move" "vc" "Move the worktree at point to another path." "m"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-with-tree! cx root "move"))))
+(define-command "vc-worktree-lock" "vc" "Lock the worktree at point, so that Git does not remove or prune it." "L"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-with-tree! cx root "lock"))))
+(define-command "vc-worktree-unlock" "vc" "Unlock the worktree at point." "U"
+  (lambda (cx)
+    (define root (vc-g7-root cx))
+    (when root (vc-g7-with-tree! cx root "unlock"))))
+
 (define-command "vc-worktree-prune" "vc" "Forget the worktrees whose directories are gone, after asking." "P"
   (lambda (cx)
     (define root (vc-g7-root cx))
@@ -2006,12 +2502,28 @@
          (menu-action "c" "with a new branch..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
-                        (when root (vc-g7-tree-add! cx root "add-new")))))
+                        (when root (vc-g7-tree-add! cx root "add-new"))))
+         (menu-action "d" "detached, at a commit..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-tree-add! cx root "add-detached")))))
    (list "This one"
          (menu-action "g" "visit"
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
                         (when root (vc-g7-with-tree! cx root "visit"))))
+         (menu-action "m" "move..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "move"))))
+         (menu-action "L" "lock..."
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "lock"))))
+         (menu-action "U" "unlock"
+                      (lambda (cx arguments)
+                        (define root (vc-g7-root cx))
+                        (when root (vc-g7-with-tree! cx root "unlock"))))
          (menu-action "k" "remove..."
                       (lambda (cx arguments)
                         (define root (vc-g7-root cx))
@@ -2034,6 +2546,9 @@
 (for-each
  (lambda (binding) (bind-key-in "vc-worktrees-mode" (car binding) (cadr binding)))
  (list (list "k" "vc-worktree-remove")
+       (list "m" "vc-worktree-move")
+       (list "L" "vc-worktree-lock")
+       (list "U" "vc-worktree-unlock")
        (list "K" "vc-worktree-force-remove")
        (list "P" "vc-worktree-prune")
        (list "Z" "vc-worktree-menu")
@@ -2144,7 +2659,7 @@
     [(equal? hint "credentials")
      (list "Vyne does not ask for a password or passphrase yet: add the key to ssh-agent (ssh-add) or set up a credential helper, then run it again.")]
     [(equal? hint "conflict")
-     (list "  RET  open the file   S  skip this commit   A  abort   C-c C-c  continue, once the files are staged"
+     (list "  RET  open the merge editor   S  skip this commit   A  abort   C-c C-c  continue, once the files are staged"
            "  (in a merge: m c continues and m a aborts, in the status buffer)")]
     [else (list)]))
 
@@ -2329,7 +2844,10 @@
 
 (define (vc-reword-message root)
   (with-handler (lambda (failure) "")
-                (let ([recent (vc-git-recent root 1)]) (if (pair? recent) (caddr (car recent)) ""))))
+                (let ([joined (vc-git-squash-message root)])
+                  (if (equal? joined "")
+                      (let ([recent (vc-git-recent root 1)]) (if (pair? recent) (caddr (car recent)) ""))
+                      joined))))
 
 (define (vc-run-text cx bid)
   (define size (buffer-size-of cx bid))
@@ -2538,7 +3056,9 @@
 (define-menu 'vc-rebase-menu "Rebase" "Move this branch's commits onto another, or go on with a rebase that stopped."
   (list
    (list "Arguments"
-         (menu-switch "- a" "stash changes first, and put them back" "--autostash"))
+         (menu-switch "- a" "stash changes first, and put them back" "--autostash")
+         (menu-switch "- m" "keep the merges, making them again" "--rebase-merges")
+         (menu-switch "- u" "move the branches that point into the commits" "--update-refs"))
    (list "Rebase"
          (menu-action "r" "onto a branch..."
                       (lambda (cx arguments)
@@ -2628,6 +3148,35 @@
       [(equal? (car data) "force-go")
        (vc-run! cx (cadr data) "push" (list "--force-with-lease") (caddr data) (cadddr data) "")]
       [else (message! cx "Nothing done")])))
+
+;;; Passwords and passphrases (G8a): `vyne askpass`
+
+;; Git and ssh, run by Vyne for a remote, run `vyne askpass` for a secret. The server queues
+;; the question and runs this command; the answer is typed where it shows as dots, and goes
+;; only to Rust (`vc-askpass-answer`): never into a buffer, a message, the history, a file or
+;; a command line. The question is the prompt text of Git or ssh, cleaned of escapes.
+(define-command "vc-askpass-start" "vc"
+  "Ask the user for the secret that `vyne askpass` asked for."
+  "M-x v c - a s k p a s s - s t a r t RET"
+  (lambda (cx) (vc-askpass-start-next cx)))
+
+(define-command "vc-askpass-answered" "vc"
+  "Hand the secret that was typed to Git or ssh, and ask the next question if there is one."
+  "M-x v c - a s k p a s s - a n s w e r e d RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and (string? answer) (pair? data) (vc-askpass-answer (car data) answer))
+        (message! cx "Sent to Git or ssh")
+        (message! cx "Nothing was waiting for that"))
+    (set! answer #f)
+    (vc-askpass-start-next cx)))
+
+(define (vc-askpass-start-next cx)
+  (define asked (vc-askpass-next))
+  (when (pair? asked)
+    (prompt-secret! cx (string-append (cadr asked) " ") "vc-askpass-answered")
+    (%prompt-keep! cx (list (car asked)))))
 
 ;;; The process buffer
 
@@ -2767,6 +3316,8 @@
        (list "?" "describe-mode")
        (list "q" "quit-window")))
 (set-setting-for! (list 'mode 'vc-process-mode) 'line-numbers 'off)
+;; A window already showing the runs is the one that shows them, so `$` does not make a second.
+(display-rule! "vc-process" (list "pattern" "^\\*vc-process: ") (list "reuse-window" "this-window") #f #t)
 (font-lock! "vc-process-ok" (list "mode" "vc-process-mode") "^[▾▸] (✓)" 'success 1)
 (font-lock! "vc-process-run" (list "mode" "vc-process-mode") "^[▾▸] (●)" 'info 1)
 (font-lock! "vc-process-bad" (list "mode" "vc-process-mode") "^[▾▸] (✗)" 'error 1)
@@ -2782,7 +3333,7 @@
 ;; verb and a commit of the range, and nothing else gets to Git. Git is given the checked
 ;; text as its todo. It is a buffer of keys (read-only) until t lets you type in it.
 (define-major-mode "vc-rebase-todo-mode" "Rebase todo"
-  "Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it."
+  "Choose what the rebase does with each commit: p pick, r reword, e edit, s squash, f fixup, F fixup -C (keep the message of this commit), c fixup -c (the same, and edit it), d drop. M-p and M-n move a commit, RET shows it, u undoes a change and t lets you type. C-c C-c starts the rebase and C-c C-k leaves it. With --rebase-merges and --update-refs the todo also has label, reset, merge and update-ref lines, which keep the shape of the merges and move branches: leave them where they are, or move them with care."
   (list))
 (define-major-mode "vc-rebase-text-mode" "Rebase todo text"
   "Type in the rebase todo as in any text. C-c C-t goes back to the keys, C-c C-c starts the rebase and C-c C-k leaves it."
@@ -2811,11 +3362,20 @@
 
 (define (vc-rebase-line-text cx line) (buffer-substring cx (line-start cx line) (line-end cx line)))
 
+;; The commit a todo line names: the word after the verb, or after its -C or -c of a fixup.
+(define (vc-rebase-hash text)
+  (define words (vc-rebase-words text))
+  (if (and (pair? (cdr words)) (member (car words) (list "fixup" "f")) (member (cadr words) (list "-C" "-c"))
+           (pair? (cddr words)))
+      (caddr words)
+      (cadr words)))
+
 (define (vc-rebase-lead text)
   (let loop ([at 0])
     (if (and (< at (string-length text)) (equal? (substring text at (+ at 1)) " ")) (loop (+ at 1)) at)))
 
-;; Puts the verb `word` on the line at point, keeping the rest of it.
+;; Puts the verb `word` (a verb, or `fixup -C` or `fixup -c`) on the line at point, keeping the
+;; rest of it: the -C or -c a fixup had goes with its verb.
 (define (vc-rebase-choose! cx word)
   (define line (vc-current-line cx))
   (define text (vc-rebase-line-text cx line))
@@ -2824,8 +3384,13 @@
     [(not (vc-rebase-verb text)) (message! cx "Not on a commit line")]
     [else
      (define from (+ (line-start cx line) (vc-rebase-lead text)))
+     (define after (substring text (+ (vc-rebase-lead text) (string-length (car words))) (string-length text)))
+     (define flagged (and (member (car words) (list "fixup" "f")) (member (cadr words) (list "-C" "-c"))))
+     (define gap (vc-rebase-lead after))
      (inhibit-read-only! cx)
-     (replace! cx from (+ from (string-length (car words))) word)]))
+     (replace! cx from
+               (+ from (string-length (car words)) (if flagged (+ gap (string-length (cadr words))) 0))
+               word)]))
 
 (define (vc-rebase-key! cx word)
   (if (equal? (buffer-name cx) vc-rebase-name)
@@ -2844,6 +3409,10 @@
   (lambda (cx) (vc-rebase-key! cx "fixup")))
 (define-command "vc-rebase-drop" "vc" "Leave the commit on this line out of the rebase." "M-x v c - r e b a s e - d r o p RET"
   (lambda (cx) (vc-rebase-key! cx "drop")))
+(define-command "vc-rebase-fixup-message" "vc" "Fold the commit on this line into the one above it, keeping the message of this commit (fixup -C)." "M-x v c - r e b a s e - f i x u p - m e s s a g e RET"
+  (lambda (cx) (vc-rebase-key! cx "fixup -C")))
+(define-command "vc-rebase-fixup-edit" "vc" "Fold the commit on this line into the one above it, with this commit's message opened to change (fixup -c)." "M-x v c - r e b a s e - f i x u p - e d i t RET"
+  (lambda (cx) (vc-rebase-key! cx "fixup -c")))
 
 ;; Swaps the commit line at point with the one above or below, and goes with it.
 (define (vc-rebase-move! cx step)
@@ -2877,7 +3446,7 @@
     (define text (vc-rebase-line-text cx (vc-current-line cx)))
     (define root (vc-rebase-get "root"))
     (if (and root (vc-rebase-verb text))
-        (vc-diff-start! cx root "commit" (cadr (vc-rebase-words text)) (list) (cadr (vc-rebase-words text)))
+        (vc-diff-start! cx root "commit" (vc-rebase-hash text) (list) (vc-rebase-hash text))
         (message! cx "Not on a commit line"))))
 
 (define-command "vc-rebase-undo" "vc" "Undo the last change made to the todo." "u"
@@ -2906,11 +3475,15 @@
 (define (vc-rebase-start! cx root base options)
   (vc-rebase-set! "options" options)
   (message! cx "Reading the commits...")
+  ;; The todo is shown now, by the key, as a task that ends never takes the window.
+  (%declare-mode-files! vc-rebase-name "vc-rebase-todo-mode")
+  (refresh-buffer-text-faced-at! cx vc-rebase-name "# Reading the commits...\n" 0 (list))
+  (display-buffer cx vc-rebase-name)
   (start-task! cx "vc rebase todo" "vc-rebase-opened"
                (lambda ()
                  (with-handler
                   (lambda (failure) (list "failed" root base (vc-g7-plain failure)))
-                  (append (list "ok" root base) (vc-git-rebase-todo root base))))))
+                  (append (list "ok" root base) (vc-git-rebase-todo-for root base options))))))
 
 (define-command "vc-rebase-opened" "vc"
   "Show the todo of a rebase that a task has read."
@@ -2919,15 +3492,15 @@
     (define data (command-data cx))
     (cond
       [(not (pair? data)) #f]
-      [(equal? (car data) "failed") (message! cx (cadddr data))]
+      [(equal? (car data) "failed")
+       (let ([existing (buffer-id cx vc-rebase-name)])
+         (when existing (discard-buffer! cx existing (buffer-version cx existing))))
+       (message! cx (cadddr data))]
       [else
-       (define existing (buffer-id cx vc-rebase-name))
-       (when existing (discard-buffer! cx existing (buffer-version cx existing)))
        (vc-rebase-set! "root" (cadr data))
        (vc-rebase-set! "base" (caddr data))
-       (%declare-mode-files! vc-rebase-name "vc-rebase-todo-mode")
+       (vc-rebase-set! "count" (list-ref data 6))
        (refresh-buffer-text-faced-at! cx vc-rebase-name (list-ref data 7) 1 (list))
-       (display-buffer cx vc-rebase-name)
        (message! cx (string-append "Rebase of " (list-ref data 6) " commits: choose with p r e s f d, C-c C-c starts it"))])))
 
 ;; The base is asked for: the commit at point in a log, or a branch or commit.
@@ -3002,6 +3575,7 @@
  (lambda (binding) (bind-key-in "vc-rebase-todo-mode" (car binding) (cadr binding)))
  (list (list "p" "vc-rebase-pick") (list "r" "vc-rebase-reword") (list "e" "vc-rebase-edit")
        (list "s" "vc-rebase-squash") (list "f" "vc-rebase-fixup") (list "d" "vc-rebase-drop")
+       (list "F" "vc-rebase-fixup-message") (list "c" "vc-rebase-fixup-edit")
        (list "t" "vc-rebase-type") (list "?" "describe-mode")))
 (for-each
  (lambda (mode)
@@ -3019,22 +3593,41 @@
 (define (vc-rebase-colour name pattern face . group)
   (apply font-lock! name (list "buffer" vc-rebase-name) pattern face group))
 (vc-rebase-colour "vc-rebase-comment" "^#.*$" 'muted)
-(vc-rebase-colour "vc-rebase-keep" "^(pick|p|reword|r|edit|e) " 'success 1)
-(vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'warning 1)
-(vc-rebase-colour "vc-rebase-drop" "^(drop|d) .*$" 'error)
+;; The canvas: a pick stays plain, a stop (reword, edit) is warm, a fold is blue, a drop is red,
+;; and the commit's id has the face of ids; only the verb has its face, not the line.
+(vc-rebase-colour "vc-rebase-keep" "^(reword|r|edit|e) " 'warning 1)
+(vc-rebase-colour "vc-rebase-fold" "^(squash|s|fixup|f) " 'function 1)
+(vc-rebase-colour "vc-rebase-drop" "^(drop|d) " 'error 1)
+(vc-rebase-colour "vc-rebase-id" "^[a-z]+ ([0-9a-f]{7,40}) " 'number 1)
+(vc-rebase-colour "vc-rebase-id-flagged" "^(?:fixup|f) -[Cc] ([0-9a-f]{7,40}) " 'number 1)
+(vc-rebase-colour "vc-rebase-shape" "^(label|l|reset|t|merge|m|update-ref|u) " 'keyword 1)
+;; The todo takes the window, as the merge editor's files do, and the keyboard with it.
+(display-rule! "vc-rebase-todo" (list "pattern" "^git-rebase-todo$") (list "this-window") #f #t)
 
 ;; The mode line: the commits, and how many are dropped.
+;; Counted from the lines of the buffer itself, so that it is right whenever the line is
+;; worked out (beside typing, not at the command that read the todo), and as typed.
+(define (vc-rebase-counts text)
+  (let loop ([lines (split-many text "\n")] [all 0] [dropped 0])
+    (cond
+      [(null? lines) (list all dropped)]
+      [else
+       (define words (vc-rebase-words (car lines)))
+       (define verb (if (and (pair? words) (not (starts-with? (car lines) "#"))) (car words) ""))
+       (cond
+         [(member verb (list "drop" "d")) (loop (cdr lines) (+ all 1) (+ dropped 1))]
+         [(and (pair? words) (> (length words) 1) (member verb (list "pick" "p" "reword" "r" "edit" "e" "squash" "s" "fixup" "f" "merge" "m")))
+          (loop (cdr lines) (+ all 1) dropped)]
+         [else (loop (cdr lines) all dropped)])])))
+
 (define-status-segment! "vc-rebase" 'right 3
   (lambda (cx)
     (and (equal? (buffer-name cx) vc-rebase-name) (vc-rebase-get "root")
-         (let* ([verbs (filter (lambda (verb) verb)
-                               (map vc-rebase-verb (split-many (buffer-substring cx 0 (buffer-size cx)) "\n")))]
-                [dropped (length (filter (lambda (verb) (equal? verb "drop")) verbs))])
+         (let ([counts (vc-rebase-counts (buffer-substring cx 0 (buffer-size cx)))])
            (string-join
-            (filter string?
-                    (list (vc-repo-name (vc-rebase-get "root"))
-                          (string-append (number->string (length verbs)) (if (= (length verbs) 1) " commit" " commits"))
-                          (and (> dropped 0) (string-append (number->string dropped) " dropped"))))
+            (list (vc-repo-name (vc-rebase-get "root"))
+                  (string-append (number->string (car counts)) (if (= (car counts) 1) " commit" " commits")
+                                 (if (> (cadr counts) 0) (string-append ", " (number->string (cadr counts)) " dropped") "")))
             "  ")))))
 
 ;;; Stashes (G8b)
@@ -3080,8 +3673,7 @@
   (define (add! line row) (set! lines (cons line lines)) (set! meta (cons row meta)))
   (add! (string-append (cond [(null? rows) "No stashes"]
                              [(= (length rows) 1) "1 stash"]
-                             [else (string-append (number->string (length rows)) " stashes")])
-                       " in " (vc-repo-name (hash-ref view "root")))
+                             [else (string-append (number->string (length rows)) " stashes")]))
         (list "title"))
   (add! "" (list "blank"))
   (when (null? rows)
@@ -3172,6 +3764,7 @@
 (define (vc-stashes-open! cx root)
   (define name (vc-stashes-name root))
   (define before (vc-stash-view name))
+  (vc-follow-on!)
   (set! vc-stash-views
         (hash-insert vc-stash-views name
                      (hash "root" root "rows" (list) "at" (and before (hash-ref before "at"))
@@ -3180,6 +3773,13 @@
   (set-buffer-text! cx name "Reading the stashes...\n")
   (display-buffer cx name)
   (vc-stashes-load! cx root))
+
+;; The Stashes section of the status buffer opens the list at the stash on that row.
+(define (vc-stashes-open-at! cx root ref)
+  (set! vc-stash-views
+        (hash-insert vc-stash-views (vc-stashes-name root)
+                     (hash "root" root "rows" (list) "at" ref "previews" (hash) "meta" (list))))
+  (vc-stashes-open! cx root))
 
 (define-command "vc-stashes" "vc"
   "Show the stashes of the repository with what the one at point holds: its files and their changes. a applies, p pops, k drops and b makes a branch."
@@ -3216,6 +3816,16 @@
   (if (and target (>= target 0) (< target (length refs)))
       (vc-stashes-show! cx (list-ref refs target))
       (message! cx "No more stashes")))
+
+(define-command "vc-stashes-follow" "vc"
+  "Show what the stash the cursor moved onto holds."
+  "M-x v c - s t a s h e s - f o l l o w RET"
+  (lambda (cx)
+    (define data (command-data cx))
+    (define view (and (pair? data) (equal? (car data) (buffer-name cx)) (vc-stash-view (car data))))
+    (define ref (and view (vc-stash-at cx)))
+    (when (and ref (equal? ref (cadr data)) (not (equal? ref (hash-ref view "at"))))
+      (vc-stashes-show! cx ref))))
 
 (define-command "vc-stashes-next" "vc" "Go to the next stash and show what it holds." "M-x v c - s t a s h e s - n e x t RET"
   (lambda (cx) (vc-stashes-move! cx 1)))
@@ -3342,8 +3952,16 @@
 (define-reload! "vc-stashes-mode" "vc-stashes-refresh")
 (define (vc-stashes-colour name pattern face . group)
   (apply font-lock! name (list "mode" "vc-stashes-mode") pattern face group))
-(vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?) in .*|stash@\\{[0-9]+\\} on .*)$" 'muted)
-(vc-stashes-colour "vc-stashes-name" "^[▸ ] (stash@\\{[0-9]+\\})" 'info 1)
+(vc-stashes-colour "vc-stashes-title" "^((No stashes|[0-9]+ stash(es)?)|stash@\\{[0-9]+\\} on .*)$" 'muted)
+(vc-stashes-colour "vc-stashes-name" "^(?:[▸ ] )?(stash@\\{[0-9]+\\})(?: on |  )" 'number 1)
+(vc-stashes-colour "vc-stashes-age" "^[▸ ] stash@\\{[0-9]+\\} +.{60}  (.+)$" 'subtle 1)
+;; The mode line: the repository and how many stashes.
+(define-status-segment! "vc-stashes" 'right 3
+  (lambda (cx)
+    (define view (vc-stash-view (buffer-name cx)))
+    (and view (hash-try-get view "rows")
+         (string-append (vc-repo-name (hash-ref view "root")) "  "
+                        (let ([n (length (hash-ref view "rows"))]) (string-append (number->string n) (if (= n 1) " stash" " stashes")))))))
 (vc-stashes-colour "vc-stashes-file" "^(▾ .*|@@.*)$" 'link)
 (vc-stashes-colour "vc-stashes-added" "^\\+.*$" 'git-added)
 (vc-stashes-colour "vc-stashes-removed" "^-.*$" 'git-removed)
@@ -3596,7 +4214,7 @@
      (define side (caddr run))
      (let loop ([line (string->number (car run))])
        (when (< line (string->number (cadr run)))
-         (decorate-line! cx name "mg" line 'end (string-append "  " side) (if (equal? side "ours") 'merge-ours 'merge-theirs))
+         (decorate-line! cx name "mg" line 'end (string-append "  " side) 'muted)
          (loop (+ line 1)))))
    (vc-merge-taken model text hows))
   (for-each
@@ -4125,7 +4743,11 @@
   (define head (vc-mg-op-text (hash-ref view "op")))
   (add! (string-append head " · " (vc-cf-count-word (length rows))) #f
         (vc-cf-spec 0 (string-length (car (split-many head " · "))) "warning"))
-  (add! (string-append "Ours " (car labels) " · Theirs " (caddr labels)) #f (vc-cf-spec 0 4 "merge-ours"))
+  (add! (string-append "Ours " (car labels) " · Theirs " (caddr labels)) #f
+        ;; Bytes, and the dot between the sides takes two.
+        (string-append (vc-cf-spec 0 4 "merge-ours") " "
+                       (let ([from (+ 9 (string-length (car labels)) (- (length (split-many (car labels) "·")) 1))])
+                         (vc-cf-spec from (+ from 6) "merge-theirs"))))
   (add! "" #f "")
   (if (null? rows)
       (add! "No file is in conflict." #f (vc-cf-spec 0 23 "success"))
@@ -4142,7 +4764,11 @@
             (for-each (lambda (card) (add! (car card) n (cadr card))) (vc-cf-card row)))
           (loop (cdr left) (+ n 1)))))
   (add! "" #f "")
-  (for-each (lambda (line) (add! line #f (if (equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link") (vc-cf-spec 0 (min 40 (string-length line)) "muted"))))
+  (for-each (lambda (line)
+              ;; The title is a link, the commands are plain, the last line is the note.
+              (add! line #f (cond [(equal? line (car vc-cf-tool-lines)) (vc-cf-spec 0 (string-length line) "link")]
+                                  [(starts-with? line "  git mergetool then") (vc-cf-spec 0 (string-length line) "subtle")]
+                                  [else ""])))
             vc-cf-tool-lines)
   (list (string-join (reverse lines) "\n") (reverse marks) (reverse faced)))
 
@@ -6690,12 +7316,17 @@
 
 (define (vc-base-name path) (car (reverse (split-many path "/"))))
 
-;; Remembered by repository in a list kept as prompt answers are (and between runs if
-;; the setting save-history is on): the answer, a space and the root.
+;; Remembered by repository in the data directory (project-data, whatever save-history
+;; says), as "y" or "n": one question for each repository, kept from run to run. An answer
+;; that an earlier version kept in the prompt history is still read.
 (define (vc-hooks-answer root)
+  (define kept (with-handler (lambda (failure) #f) (project-data root "vc-hooks")))
   (define found
     (filter (lambda (entry) (ends-with? entry (string-append " " root))) (prompt-history "vc-hooks")))
-  (and (pair? found) (substring (car found) 0 1)))
+  (cond
+    [(and (string? kept) (member kept (list "y" "n"))) kept]
+    [(pair? found) (substring (car found) 0 1)]
+    [else #f]))
 
 (define (vc-comment-lines view)
   (define status (hash-ref view "status"))
@@ -6823,6 +7454,8 @@
        (display-buffer cx "*vc-hooks*")
        (vc-commit-ask-hooks! cx root hooks)]
       [(member answer (list "y" "n"))
+       (with-handler (lambda (failure) (message! cx (string-append "The answer is not kept: " (to-string failure))))
+                     (project-data-set! root "vc-hooks" answer))
        (prompt-history-add! cx "vc-hooks" (string-append answer " " root))
        (vc-commit-go! cx)]
       [else (message! cx "Answer y, n or v")])))
@@ -7083,6 +7716,8 @@
 ;; (`git blame --porcelain`, on a task) and parses it (vcblame.rs); the unsaved text of the
 ;; buffer is blamed too, and the lines it changed are marked not committed. `b` goes to
 ;; the file as it was before the commit of the line, in a buffer of its own.
+;; The margin carries the line numbers, right of the commit, so the gutter's are off.
+(set-setting-for! (list 'mode 'vc-blame-mode) 'line-numbers 'off)
 (define-minor-mode 'vc-blame-mode "blame"
   "Each line of the file has the commit, author and age of its last change in the margin. RET shows the commit, p opens its pull request, b blames the line before it and B goes back to the newest, n and N move between authors, c copies the hash and q leaves blame.")
 
@@ -7092,8 +7727,9 @@
 ;; vc-git-blame), the blank margin, the number of lines, and the span of lines with a margin.
 (define vc-blame-views (hash))
 (define vc-blame-count 0)
-;; The most lines that have a margin at once: those about the cursor, which follows it.
-(define vc-blame-reach 4000)
+;; The most lines that have a margin at once: those about the cursor, which follows it. A
+;; buffer holds at most 5000 decorations and a line takes up to five.
+(define vc-blame-reach 800)
 
 (define (vc-blame-view name) (hash-try-get vc-blame-views name))
 (define (vc-blame-put! name key value)
@@ -7112,41 +7748,100 @@
 
 (define (vc-blame-uncommitted? group) (equal? (list-ref group 10) "uncommitted"))
 
-;; The margin of every line within reach of `center`, written once, and taken back first.
+;; The margin of every line within reach of `center`, written once, and taken back first. It
+;; is drawn in pieces, each with the face of what it holds (the commit, the author, the
+;; age, the pull request), and ends with the line's number: the number of the buffer's own
+;; gutter is off while blame is, so that it stands right of the margin, as in the canvas.
+;; shortcut: a line out of reach has neither margin nor number until the cursor goes there.
+(define vc-blame-keys (list "blame-hash" "blame-who" "blame-age" "blame-pr" "blame-num"))
+
+;; The widths of the author, age and pull request columns of the margin Rust wrote: the age
+;; and the pull request are as wide as the widest, and the author takes what is left.
+(define (vc-blame-columns view)
+  (define groups (hash-ref view "groups"))
+  (define (widest index)
+    (apply max 0 (map (lambda (group) (string-length (list-ref group index))) groups)))
+  (define age (widest 5))
+  (define pull (widest 6))
+  (list (max 0 (- (string-length (hash-ref view "blank")) 12 age pull)) age pull))
+
+(define (vc-blame-pad-left text width)
+  (if (>= (string-length text) width) text (vc-blame-pad-left (string-append " " text) width)))
+
+(define (vc-blame-piece! cx name key line margin from-column to-column face uncommitted)
+  (decorate-line! cx name key line 'margin (substring margin from-column to-column) (if uncommitted 'warning face)))
+
 (define (vc-blame-margins! cx name center)
   (define view (vc-blame-view name))
   (define total (hash-ref view "lines"))
   (define from (max 0 (min (- center (quotient vc-blame-reach 2)) (- total vc-blame-reach))))
   (define to (min total (+ from vc-blame-reach)))
-  (undecorate! cx name "blame")
+  (define columns (vc-blame-columns view))
+  (define digits (max 3 (string-length (number->string total))))
+  (define blank (hash-ref view "blank"))
+  (for-each (lambda (key) (undecorate! cx name key)) vc-blame-keys)
   (for-each
    (lambda (group)
      (define start (string->number (car group)))
      (define end (+ start (string->number (cadr group))))
+     (define margin (list-ref group 11))
+     (define uncommitted (vc-blame-uncommitted? group))
+     (define author (+ 8 (car columns) 1))
+     (define age (+ author (cadr columns) 1))
      (let loop ([line (max start from)])
        (when (and (< line end) (< line to))
-         (decorate-line! cx name "blame" line 'margin
-                         (if (= line start) (list-ref group 11) (hash-ref view "blank"))
-                         (if (vc-blame-uncommitted? group) 'warning 'muted))
+         (if (= line start)
+             (begin
+               (vc-blame-piece! cx name "blame-hash" line margin 0 8 'number uncommitted)
+               (vc-blame-piece! cx name "blame-who" line margin 8 author 'text uncommitted)
+               (vc-blame-piece! cx name "blame-age" line margin author age 'subtle uncommitted)
+               (vc-blame-piece! cx name "blame-pr" line margin age (string-length margin) 'function uncommitted))
+             (decorate-line! cx name "blame-hash" line 'margin blank 'muted))
+         (decorate-line! cx name "blame-num" line 'margin
+                         (string-append (vc-blame-pad-left (number->string (+ line 1)) digits) "  ") 'subtle)
          (loop (+ line 1)))))
    (hash-ref view "groups"))
   (vc-blame-put! name "from" from)
   (vc-blame-put! name "to" to))
+
+;; The hints under the detail of a line, as many as the width of the window holds: in full,
+;; shortened, or only the commit; a line not committed has none.
+(define (vc-blame-hints group width)
+  (define pull (list-ref group 6))
+  (define (join parts) (string-join (filter (lambda (part) part) parts) " · "))
+  (define choices
+    (list
+     (string-append "  " (join (list "RET shows the commit" (and (not (equal? pull "")) (string-append "p opens " pull)) "b blames the line before it")))
+     (string-append "  " (join (list "RET commit" (and (not (equal? pull "")) (string-append "p " pull)) "b before")))
+     "  RET commit · b before"
+     "  RET commit"))
+  (let loop ([left choices])
+    (cond [(null? left) ""]
+          [(<= (string-length (car left)) (- width 1)) (car left)]
+          [else (loop (cdr left))])))
 
 (define (vc-blame-detail-text group)
   (cond
     [(vc-blame-uncommitted? group) "  Not committed yet: this line is new or changed in the buffer"]
     [else
      (string-append "  " (list-ref group 3) "  " (list-ref group 4) " · " (list-ref group 5)
-                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6)))
-                    "  " (list-ref group 7))]))
+                    (if (equal? (list-ref group 6) "") "" (string-append " · " (list-ref group 6))))]))
 
-;; Under the cursor's line, what its commit was.
+;; Under the cursor's line, what its commit was: its id, author, age and pull request, the
+;; subject, and the keys, each on a row of its own.
 (define (vc-blame-detail! cx name line)
   (define view (vc-blame-view name))
   (define group (vc-blame-group-at view line))
   (undecorate! cx name "blame-detail")
-  (when group (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)))
+  (undecorate! cx name "blame-subject")
+  (undecorate! cx name "blame-hints")
+  (when group
+    (decorate-line! cx name "blame-detail" line 'below (vc-blame-detail-text group) 'info)
+    (unless (vc-blame-uncommitted? group)
+      (decorate-line! cx name "blame-subject" line 'below (string-append "  " (list-ref group 7)) 'text)
+      (let ([hints (vc-blame-hints group (or (window-width cx (current-window cx)) 100))])
+        (unless (equal? hints "")
+          (decorate-line! cx name "blame-hints" line 'below hints 'muted))))))
 
 ;; From the key bar's tick: the detail follows the cursor, and the margins go with it when
 ;; it nears the end of those drawn.
@@ -7155,10 +7850,12 @@
   (define view (vc-blame-view name))
   (when (and view (hash-ref view "ready"))
     (define line (vc-current-line cx))
-    (unless (equal? line (hash-ref view "line"))
+    (define width (or (window-width cx (current-window cx)) 100))
+    (unless (and (equal? line (hash-ref view "line")) (equal? width (hash-try-get view "width")))
       (vc-blame-put! name "line" line)
-      (when (or (and (> (hash-ref view "from") 0) (< line (+ (hash-ref view "from") 300)))
-                (and (< (hash-ref view "to") (hash-ref view "lines")) (> line (- (hash-ref view "to") 300))))
+      (vc-blame-put! name "width" width)
+      (when (or (and (> (hash-ref view "from") 0) (< line (+ (hash-ref view "from") 150)))
+                (and (< (hash-ref view "to") (hash-ref view "lines")) (> line (- (hash-ref view "to") 150))))
         (vc-blame-margins! cx name line))
       (vc-blame-detail! cx name line))))
 
@@ -7239,7 +7936,22 @@
        (vc-blame-put! name "ready" #t)
        (vc-blame-put! name "line" -1)
        (when history
-         (set-buffer-text! cx name (vc-blame-text lines))
+         ;; The line b came from, where this version still has it: the nearest line of
+         ;; the same text, else the line of the same number.
+         (define want (hash-try-get view "want"))
+         (define at
+           (if (and want (pair? lines))
+               (let loop ([distance 0])
+                 (define before (- (car want) distance))
+                 (define after (+ (car want) distance))
+                 (cond
+                   [(and (< before 0) (>= after (length lines))) (min (car want) (- (length lines) 1))]
+                   [(and (>= before 0) (< before (length lines)) (equal? (list-ref lines before) (cadr want))) before]
+                   [(and (< after (length lines)) (equal? (list-ref lines after) (cadr want))) after]
+                   [else (loop (+ distance 1))]))
+               0))
+         (vc-blame-put! name "center" at)
+         (refresh-buffer-text-at! cx name (vc-blame-text lines) at)
          (define id (buffer-id cx name))
          (when id
            (set-buffer-state-of! cx id #t (hash-ref view "major"))
@@ -7255,8 +7967,8 @@
   (define view (vc-blame-view name))
   (when view
     (define id (buffer-id cx name))
-    (undecorate! cx name "blame")
-    (undecorate! cx name "blame-detail")
+    (for-each (lambda (key) (undecorate! cx name key))
+              (append vc-blame-keys (list "blame-detail" "blame-subject" "blame-hints")))
     (set! vc-blame-views (hash-insert vc-blame-views name #f))
     (when id
       (if (equal? name (hash-ref view "origin"))
@@ -7363,7 +8075,9 @@
                 (hash-insert vc-blame-views fresh
                              (hash "root" (hash-ref view "root") "path" (list-ref group 9) "rev" before "origin" origin "chain" (list)
                                    "major" (hash-ref view "major") "was" #f "groups" (list) "blank" "" "lines" 0 "from" 0 "to" 0
-                                   "line" -1 "center" 0 "ready" #f "gen" vc-blame-count)))
+                                   "line" -1 "center" 0 "ready" #f "gen" vc-blame-count
+                                   "want" (list (vc-current-line cx)
+                                                (buffer-substring cx (line-start cx (vc-current-line cx)) (line-end cx (vc-current-line cx)))))))
           (vc-blame-put! origin "chain" (append (hash-ref (vc-blame-view origin) "chain") (list fresh)))
           (set-buffer-text! cx fresh "Reading the blame...\n")
           (display-buffer cx fresh)
@@ -7503,20 +8217,30 @@
   (define offset (+ (length first-lines) 1))
   (define pairs
     (append
-     (cond [(member status (list "testing" "skipped" "waiting")) (list (list "0" "0 10 accent"))]
-           [(equal? status "done") (list (list "0" "0 9 accent"))]
+     ;; The names of the three facts are muted, as the canvas has them; the count left is warm.
+     (cond [(member status (list "testing" "skipped" "waiting")) (list (list "0" "0 10 muted"))]
+           [(equal? status "done") (list (list "0" "0 9 muted"))]
            [else (list)])
-     (if (equal? status "none") (list) (list (list "1" "0 5 muted") (list "2" "0 4 muted")))
+     (if (equal? status "none") (list)
+         (list (list "1" (string-append "0 5 muted"
+                                        (if (member status (list "testing" "skipped"))
+                                            (string-append " 6 " (number->string (+ 6 (string-length (vc-bisect-plural all "commit")))) " warning")
+                                            "")))
+               (list "2" "0 4 muted")))
      (if (null? commits) (list) (list (list (number->string (- offset 1)) "0 7 link")))
      (let loop ([left commits] [i 0] [found (list)])
        (if (null? left)
            (reverse found)
            (let* ([kind (car (car left))]
-                  [face (cond [(equal? kind "bad") "error"] [(equal? kind "good") "success"] [(equal? kind "skip") "warning"]
-                              [(equal? kind "testing") "accent"] [else #f])])
+                  [face (cond [(equal? kind "bad") "error"] [(equal? kind "good") "success"] [(equal? kind "skip") "muted"]
+                              [(equal? kind "testing") "warning"] [else #f])]
+                  [id (if (equal? kind "more") "" " 10 17 number")])
              (loop (cdr left) (+ i 1)
-                   (if face
-                       (cons (list (number->string (+ offset i)) (string-append "2 " (number->string (+ 2 (string-length kind))) " " face)) found)
+                   (if (or face (not (equal? id "")))
+                       (cons (list (number->string (+ offset i))
+                                   (string-append (if face (string-append "2 " (number->string (+ 2 (string-length kind))) " " face) "") 
+                                                  (if face id (substring id 1 (string-length id)))))
+                             found)
                        found)))))))
   (define faces (apply append pairs))
   (list (string-join lines "\n") meta faces
@@ -7794,7 +8518,7 @@
      [(and (pair? region) (pair? (cadddr region)))
       (list (stage-key (string-append " " (vc-lines-word (length (cadddr region)))))
             (list "k" "discard…"))]
-     [(and section (vc-hunk-row? row)) (list (stage-key " hunk") (list "k" "discard…"))]
+     [(and section (vc-hunk-row? row) (not (equal? section "unmerged"))) (list (stage-key " hunk") (list "k" "discard…"))]
      [(and section (member section (list "unstaged" "staged" "untracked")))
       (list (stage-key (if (equal? kind "section") " section" "")) (list "k" "discard…"))]
      [else (list)])
@@ -7821,7 +8545,7 @@
            (list (list "l" "log") (list "?" "menu")))]
     [(equal? mode "vc-jj-mode")
      (list (list (list "d" "describe") (list "n" "new") (list "s" "squash") (list "S" "split by files") (list "i" "split by lines or items")
-                 (list "e" "edit change") (list "a" "abandon"))
+                 (list "e" "edit change") (list "r" "rebase") (list "a" "abandon"))
            (list (list "b" "bookmark") (list "f" "git fetch") (list "P" "git push") (list "u" "undo operation")
                  (list "g" "snapshot") (list "?" "all actions")))]
     [(equal? mode "vc-split-mode")
@@ -7846,7 +8570,7 @@
      (list (append
             (cond
               [(and run (vc-run-live? run)) (list (list "C-c C-c" "stop…"))]
-              [(equal? state "stopped") (list (list "RET" "open the file") (list "C-c C-c" "continue") (list "S" "skip…") (list "A" "abort…"))]
+              [(equal? state "stopped") (list (list "RET" "open the merge editor") (list "C-c C-c" "continue") (list "S" "skip…") (list "A" "abort…"))]
               [(and run (equal? (hash-ref run "hint") "rejected"))
                (list (list "r" "pull with rebase, then push") (list "l" "show their commits") (list "f" "force with lease…"))]
               [else (list)])
@@ -7936,7 +8660,7 @@
 (define (vc-buffer? cx)
   (or (vc-blame-view (buffer-name cx)) (member (major-mode cx) (list "vc-status-mode" "vc-jj-mode" "vc-jj-show-mode" "vc-jj-ops-mode" "vc-jj-workspaces-mode" "vc-split-mode" "vc-diff-mode" "vc-log-mode" "vc-branches-mode" "vc-worktrees-mode" "vc-process-mode" "vc-commit-mode" "vc-review-mode"
                                   "vc-review-compose-mode" "vc-review-submit-mode" "vc-checks-mode" "vc-signin-mode"
-                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode"))))
+                                  "vc-stashes-mode" "vc-rebase-todo-mode" "vc-rebase-text-mode" "vc-mg-result-mode" "vc-mg-panes-mode" "vc-bisect-mode" "vc-conflicts-mode"))))
 
 (define (vc-keys-state cx)
   (define keys (vc-keys cx))
@@ -8111,7 +8835,7 @@
        (lambda (row)
          (add! (string-append "  " (vc-pad (list-ref row 2) 9) (list-ref row 1)
                               (if (= (vc-jj-sides (list-ref row 2)) 2)
-                                  "  RET resolves it in the merge editor"
+                                  "  RET opens the merge editor"
                                   "  RET says how: only 2-sided conflicts open in the merge editor"))
                (list "conflict" (list-ref row 1) (list-ref row 2))))
        conflicts)))
@@ -8419,6 +9143,7 @@
       [(or (not answer) (not (equal? answer "yes")) (null? data)) (message! cx "Nothing done")]
       [(equal? (car data) "abandon") (vc-jj-run! cx (cadr data) "abandon" (list (caddr data)) "")]
       [(equal? (car data) "undo") (vc-jj-run! cx (cadr data) "undo" (list) "")]
+      [(equal? (car data) "rebase") (vc-jj-run! cx (cadr data) "rebase" (cddr data) "")]
       [(equal? (car data) "diffedit-cancel") (vc-de-cancel! cx (cadr data))]
       [(equal? (car data) "restore") (vc-jj-run! cx (cadr data) "op-restore" (list (caddr data)) "")]
       [(equal? (car data) "delete-bookmark") (vc-jj-run! cx (cadr data) "bookmark-delete" (list (caddr data)) "")]
@@ -8524,6 +9249,60 @@
     (if (and answer (pair? data) (not (equal? answer "")))
         (vc-jj-run! cx (car data) "squash" (list (cadr data) answer) "")
         (message! cx "Nothing squashed"))))
+
+;; The changes of the log by their change ids, which survive a rebase (a commit id does not).
+(define (vc-jj-rebase-source name)
+  (map (lambda (row) (list (list-ref row 3) (trim (list-ref row 1))))
+       (filter (lambda (row) (equal? (car row) "node")) (hash-ref (vc-jj-view name) "log"))))
+
+;; Rebase (the r menu): what moves is the change at point alone (-r), with its descendants
+;; (--source) or its whole branch (--branch); where to is chosen from the log, onto it
+;; (--destination), after it or before it. Rust checks every name; a question comes first.
+(define (vc-jj-rebase-word arguments)
+  (cond [(member "--source" arguments) "s"] [(member "--branch" arguments) "b"] [else "r"]))
+
+(define (vc-jj-rebase-place arguments)
+  (cond [(member "--insert-after" arguments) "A"] [(member "--insert-before" arguments) "B"] [else "d"]))
+
+(define (vc-jj-rebase! cx arguments)
+  (define root (vc-jj-root cx))
+  (when root
+    (define at (vc-jj-at cx))
+    (if (and (member "--source" arguments) (member "--branch" arguments))
+        (message! cx "Choose one of: its descendants (- s) or its whole branch (- b)")
+        (if (and (member "--insert-after" arguments) (member "--insert-before" arguments))
+            (message! cx "Choose one of: after (- A) or before (- B) the destination")
+            (let ([word (vc-jj-rebase-word arguments)] [place (vc-jj-rebase-place arguments)])
+              (prompt-with-data! cx (string-append "Rebase " (cadr at) " "
+                                                   (cond [(equal? place "A") "after: "] [(equal? place "B") "before: "] [else "onto: "])
+                                                   )
+                                 "vc-jj-rebase-chosen"
+                                 (vc-jj-rebase-source (buffer-name cx)) (list root word (car at) place (cadr at))))))))
+
+(define-command "vc-jj-rebase-chosen" "vc" "Ask before rebasing onto the change that was chosen."
+  "M-x v c - j j - r e b a s e - c h o s e n RET"
+  (lambda (cx)
+    (define answer (prompt-answer cx))
+    (define data (command-data cx))
+    (if (and answer (pair? data) (not (equal? answer "")))
+        (let ([word (cadr data)] [place (cadddr data)])
+          (vc-jj-ask! cx (string-append "Rebase " (car (cddddr data))
+                                        (cond [(equal? word "s") " and its descendants"] [(equal? word "b") " and its whole branch"] [else " alone"])
+                                        (cond [(equal? place "A") " after "] [(equal? place "B") " before "] [else " onto "])
+                                        answer "? It rewrites history; u undoes it. ")
+                      (list "rebase" (car data) word (caddr data) place answer) (list)))
+        (message! cx "Nothing rebased"))))
+
+(define-menu 'vc-jj-rebase-menu "Rebase" "Move the change at point, or its descendants or branch, onto, after or before another change."
+  (list
+   (list "What moves (the change alone, if none)"
+         (menu-switch "- s" "the change and its descendants" "--source")
+         (menu-switch "- b" "the change's whole branch" "--branch"))
+   (list "Where to (onto, if none)"
+         (menu-switch "- A" "after the destination" "--insert-after")
+         (menu-switch "- B" "before the destination" "--insert-before"))
+   (list "Rebase"
+         (menu-action "r" "choose the destination from the log..." (lambda (cx arguments) (vc-jj-rebase! cx arguments))))))
 
 (define-command "vc-jj-mark" "vc"
   "Mark or unmark the file at point for a split by files."
@@ -9216,7 +9995,7 @@
                        (vc-de-names-text (hash-ref tally "kept"))
                        (if (equal? verb "split") "   keeps the description" ""))
         (list "summary"))
-  (define grammar-note "Grammar  Tree-sitter, as in the buffer. A file with no grammar is chosen by lines; a binary file, a link or a mode change whole.")
+  (define grammar-note "Grammar  Tree-sitter as in the buffer · no grammar: by lines · binary files, links, modes: whole.")
   (add! grammar-note (list "note") (vc-de-whole-spec grammar-note "muted"))
   (list (string-join (reverse lines) "\n") (reverse rows) (reverse specs)))
 
@@ -9591,6 +10370,7 @@
          (menu-action "i" "split by lines, hunks, syntax items or files (jj split -i)" (lambda (cx arguments) (run-command! cx "vc-jj-split-interactive")))
          (menu-action "I" "squash by lines, hunks, syntax items or files (jj squash -i)" (lambda (cx arguments) (run-command! cx "vc-jj-squash-interactive")))
          (menu-action "e" "edit the change" (lambda (cx arguments) (run-command! cx "vc-jj-edit")))
+         (menu-action "r" "rebase it: onto, after or before a chosen change..." (lambda (cx arguments) (run-command! cx "vc-jj-rebase-menu")))
          (menu-action "a" "abandon it..." (lambda (cx arguments) (run-command! cx "vc-jj-abandon"))))
    (list "Bookmarks and remotes"
          (menu-action "b" "bookmarks: create, move, delete, follow..." (lambda (cx arguments) (run-command! cx "vc-jj-bookmark-menu")))
@@ -9625,7 +10405,7 @@
        (list "?" "vc-jj-menu") (list "$" "vc-process") (list "q" "quit-window") (list "." "vc-keys-refresh")
        ;; What is Git's: stage, discard, commit, branches, stash, worktrees, merge, rebase, pull.
        (list "c" "vc-jj-not-here") (list "k" "vc-jj-not-here") (list "U" "vc-jj-not-here") (list "z" "vc-jj-not-here")
-       (list "Z" "vc-jj-not-here") (list "F" "vc-jj-not-here") (list "r" "vc-jj-not-here") (list "B" "vc-jj-not-here")
+       (list "Z" "vc-jj-not-here") (list "F" "vc-jj-not-here") (list "r" "vc-jj-rebase-menu") (list "B" "vc-jj-not-here")
        (list "C" "vc-jj-not-here") (list "R" "vc-jj-not-here") (list "l" "vc-jj-not-here")))
 
 (for-each

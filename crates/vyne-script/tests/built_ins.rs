@@ -270,6 +270,12 @@ fn run_example(command: &Command) {
             "That is a Git action and this is a Jujutsu repository",
             "Nothing pushed",
             "Nothing squashed",
+            "Nothing rebased",
+            "Nothing spun off",
+            "Nothing locked",
+            "Nothing moved",
+            "Choose one of: its descendants (- s) or its whole branch (- b)",
+            "Choose one of: after (- A) or before (- B) the destination",
             "No workspace added",
             // The agent commands, run where no agent panel or session is open.
             "No agent panel is open",
@@ -404,6 +410,7 @@ fn run_example(command: &Command) {
             "Nothing done",
             // Fetch, pull, push, merge, rebase and the process buffer, with nothing chosen.
             "No remote chosen",
+            "Nothing was waiting for that",
             // Bisect and blame, with nothing typed or in front of them.
             "No command to run",
             "Not on a run",
