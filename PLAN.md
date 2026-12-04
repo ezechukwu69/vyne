@@ -3588,7 +3588,8 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
       capabilities registered and dropped while running are taken (done 2026-12-04, see
       [Files that change on disk](docs/site/language-servers.md#files-that-change-on-disk);
       the `notify` crate, which the owner agreed; tested with a fake server in
-      `vyne-server/tests/language.rs`)
+      `vyne-server/tests/language.rs`; known limits: a registration's `documentSelector` is not
+      honoured, and dynamic registration of text synchronisation is accepted but not acted on)
 - [ ] Partial results for the questions put to servers (when an installed server sends them)
 - [ ] Notebook documents (wait for Vyne to edit notebooks)
 - [ ] Semantic tokens of a range (when an installed server offers them without whole

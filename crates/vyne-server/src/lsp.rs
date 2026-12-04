@@ -109,6 +109,35 @@ pub struct Process {
     pub end: Box<dyn FnOnce(Duration) + Send>,
 }
 
+/// The program to run for a name. On macOS `lldb-dap` is found only under Xcode, so
+/// when it is not on the path it is asked of `xcrun`, once.
+fn resolved(
+    program: &str,
+    path: &std::ffi::OsStr,
+    find: impl FnOnce() -> Option<String>,
+) -> String {
+    let there = std::env::split_paths(path).any(|place| place.join(program).is_file());
+    match (cfg!(target_os = "macos"), program, there) {
+        (true, "lldb-dap", false) => find().unwrap_or_else(|| program.to_owned()),
+        _ => program.to_owned(),
+    }
+}
+
+/// Where Xcode keeps `lldb-dap`, asked once.
+fn xcrun_lldb_dap() -> Option<String> {
+    static FOUND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let run = Command::new("xcrun")
+                .args(["-f", "lldb-dap"])
+                .output()
+                .ok()?;
+            let found = String::from_utf8(run.stdout).ok()?;
+            (run.status.success() && !found.trim().is_empty()).then(|| found.trim().to_owned())
+        })
+        .clone()
+}
+
 /// Runs the programs of this machine.
 pub struct LocalSpawn;
 
@@ -117,6 +146,8 @@ impl Spawn for LocalSpawn {
         use std::os::unix::process::CommandExt;
         let none = || io::Error::other("it has no command");
         let (program, arguments) = command.split_first().ok_or_else(none)?;
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let program = resolved(program, &path, xcrun_lldb_dap);
         let mut child = Command::new(program)
             .args(arguments)
             .current_dir(directory)
@@ -2275,6 +2306,26 @@ impl Servers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lldb_dap_is_asked_of_xcrun_on_macos_only_when_the_path_lacks_it() {
+        let found = || Some("/x/lldb-dap".to_owned());
+        let nothing = std::ffi::OsStr::new("/nonexistent");
+        let expected = if cfg!(target_os = "macos") {
+            "/x/lldb-dap"
+        } else {
+            "lldb-dap"
+        };
+        assert_eq!(resolved("lldb-dap", nothing, found), expected);
+        assert_eq!(resolved("other", nothing, found), "other");
+        // Where xcrun knows nothing, the name is left to fail as it would.
+        assert_eq!(resolved("lldb-dap", nothing, || None), "lldb-dap");
+        let there = std::env::temp_dir().join("vyne-resolved");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::write(there.join("lldb-dap"), "").unwrap();
+        assert_eq!(resolved("lldb-dap", there.as_os_str(), found), "lldb-dap");
+        let _ = std::fs::remove_dir_all(&there);
+    }
 
     #[test]
     fn a_diagnostic_says_where_else_it_is_about_and_what_is_unused() {

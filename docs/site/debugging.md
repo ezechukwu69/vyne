@@ -10,7 +10,7 @@ one:
 
 | Adapter | Command | Major modes |
 |---|---|---|
-| `lldb` | `lldb-dap` (comes with LLVM) | `rust-mode`, `c-mode`, `c++-mode` |
+| `lldb` | `lldb-dap` (comes with LLVM; on macOS, if it is not on your `PATH`, Vyne asks `xcrun -f lldb-dap` for the copy in Xcode, once) | `rust-mode`, `c-mode`, `c++-mode` |
 | `python` | `python3 -m debugpy.adapter` (`pip install debugpy`) | `python-mode` |
 | `dart` | `dart debug_adapter` | `dart-mode` |
 | `flutter` | `flutter debug-adapter` | `dart-mode` |
@@ -223,4 +223,3 @@ lists, and numbers have a fraction (`1.0`).
   does) are told Vyne cannot, and so are those that ask Vyne to run the program in a
   terminal (`runInTerminal`): they run it themselves where they can.
 - An adapter's standard error is not kept.
-- Building first through compilation mode is done by hand: `C-x p c`, then `C-c d d`.

@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -306,7 +307,46 @@ impl Client {
 }
 
 /// The following of a project's files, which ends as this is dropped.
-pub(super) struct Watching(#[allow(dead_code)] RecommendedWatcher);
+pub(super) struct Watching(#[allow(dead_code)] Arc<Mutex<RecommendedWatcher>>);
+
+/// The directories under one, itself first, without those of ignored names.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn directories(top: &Path) -> Vec<PathBuf> {
+    let mut found = vec![top.to_owned()];
+    let mut at = 0;
+    while let Some(one) = found.get(at).cloned() {
+        at += 1;
+        let Ok(entries) = std::fs::read_dir(one) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let ignored = IGNORED.iter().any(|ignored| name == *ignored);
+            // A link is not followed, as it may lead back to where it is.
+            if !ignored && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                found.push(entry.path());
+            }
+        }
+    }
+    found
+}
+
+/// Follows a directory: all within it at once where the system does that, else each
+/// directory in it that is not ignored, one by one.
+fn follow(watcher: &mut RecommendedWatcher, top: &Path) -> Result<(), String> {
+    let failed = |error: notify::Error| error.to_string();
+    if cfg!(target_os = "macos") {
+        return watcher.watch(top, RecursiveMode::Recursive).map_err(failed);
+    }
+    // A directory that goes before it is reached does not stop the rest.
+    for one in directories(top) {
+        let watched = watcher.watch(&one, RecursiveMode::NonRecursive);
+        if one == top {
+            watched.map_err(failed)?;
+        }
+    }
+    Ok(())
+}
 
 impl Watching {
     fn start(root: &Path, link: u64, hear: &Hear) -> Result<Self, String> {
@@ -317,9 +357,10 @@ impl Watching {
             let _ = send.send(event);
         })
         .map_err(|error| error.to_string())?;
-        watcher
-            .watch(&real, RecursiveMode::Recursive)
-            .map_err(|error| error.to_string())?;
+        follow(&mut watcher, &real)?;
+        let watcher = Arc::new(Mutex::new(watcher));
+        // Not held by the thread, which would keep the watcher, and itself, alive.
+        let held = Arc::downgrade(&watcher);
         let hear = hear.clone();
         thread::Builder::new()
             .name("vyne-lsp-watch".to_owned())
@@ -336,6 +377,17 @@ impl Watching {
                         }
                     }
                     let changes = seen.changes(&real);
+                    // Directories made since are followed too.
+                    for (relative, kind) in &changes {
+                        let made = real.join(relative);
+                        if *kind == CREATED
+                            && made.is_dir()
+                            && let Some(watcher) = held.upgrade()
+                            && let Ok(mut watcher) = watcher.lock()
+                        {
+                            let _ = follow(&mut watcher, &made);
+                        }
+                    }
                     if !changes.is_empty() {
                         hear(Heard::Watched { link, changes });
                     }
@@ -422,6 +474,29 @@ mod tests {
         assert!(!based.tells(root, Path::new("/p/a.rs"), CREATED));
         let named = watcher(r#"{ "globPattern": { "baseUri": "file:///p", "pattern": "a/**" } }"#);
         assert!(named.tells(root, Path::new("/p/a/b/c"), CHANGED));
+    }
+
+    #[test]
+    fn the_walk_for_directories_skips_what_is_ignored() {
+        let top = std::env::temp_dir().join(format!("vyne-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for dir in [
+            "src/a",
+            "target/debug",
+            ".git/objects",
+            "web/node_modules/x",
+            "web/ui",
+        ] {
+            std::fs::create_dir_all(top.join(dir)).unwrap();
+        }
+        std::fs::write(top.join("src/file"), "").unwrap();
+        let mut found: Vec<_> = directories(&top)
+            .iter()
+            .map(|one| one.strip_prefix(&top).unwrap().display().to_string())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["", "src", "src/a", "web", "web/ui"]);
+        let _ = std::fs::remove_dir_all(&top);
     }
 
     #[test]
