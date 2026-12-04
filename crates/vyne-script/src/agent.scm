@@ -835,9 +835,9 @@
 
 (define (%agent-session-row cells)
   (ui-table-row (list-ref cells 0) (list-ref cells 1)
-                (list (list-ref cells 1) (string-append "v" (list-ref cells 2))
-                      (%agent-chip (list-ref cells 3)) (list-ref cells 4) (list-ref cells 5)
-                      (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7)))))
+                (string-append "v" (list-ref cells 2))
+                (%agent-chip (list-ref cells 3)) (list-ref cells 4) (list-ref cells 5)
+                (if (equal? (list-ref cells 7) "") (list-ref cells 6) (list-ref cells 7))))
 
 (define (%agent-sessions-refresh cx state)
   (define rows (acp-sessions))

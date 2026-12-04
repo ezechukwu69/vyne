@@ -337,7 +337,7 @@
                            (if (equal? log "") "" (string-append "  log " log)))))
     (define here (filter (lambda (one) (starts-with? (car one) root)) (debug-breakpoints cx)))
     (ui-model-set! cx surface "breakpoints" (map breakpoint-row here))
-    (define watched (hash-ref %debug-watched root (list)))
+    (define watched (hash-ref-or %debug-watched root (list)))
     (ui-model-set! cx surface "watches"
                    (map (lambda (one) (ui-table-row (car one) (car one) (cadr one))) watched))
     (ui-set-state! cx surface
