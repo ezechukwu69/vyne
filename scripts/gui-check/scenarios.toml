@@ -164,7 +164,7 @@ name = "git-bisect"
 design = "Bisect.dc.html"
 about = "Bisect from the log"
 fixture = "git-rebase"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 B b wait-for:git+bisect wait:300 n n n n B g wait-for:about+1+more+step wait:400 ctrl-x o ctrl-x 1 wait:600"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 l l wait-for:Log+of wait:400 B b wait-for:git+bisect wait-for:Bisecting: wait:1200 n n n n B g wait-for:about+1+more+step wait:400 ctrl-x o ctrl-x 1 wait:600"
 
 [[scenario]]
 name = "git-conflicts"
