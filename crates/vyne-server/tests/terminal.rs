@@ -94,7 +94,11 @@ fn a_shell_runs_takes_keys_scrolls_back_and_copies() {
 
     // The status line says it is a terminal, its size and that it runs.
     let said = |a: &TestClient, name: &str| {
-        let found = a.window().status.iter().find(|segment| segment.name == name);
+        let found = a
+            .window()
+            .status
+            .iter()
+            .find(|segment| segment.name == name);
         found.map(|segment| segment.text.clone())
     };
     assert_eq!(said(&a, "state").as_deref(), Some("TERM"));
