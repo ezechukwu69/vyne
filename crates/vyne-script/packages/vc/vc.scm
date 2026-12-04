@@ -3987,8 +3987,8 @@
 (define (vc-cf-path row) (list-ref row 0))
 (define (vc-cf-kind row) (list-ref row 1))
 (define (vc-cf-opens? row) (equal? (list-ref row 2) "text"))
-(define (vc-cf-ours row) (list-ref row 3))
-(define (vc-cf-theirs row) (list-ref row 4))
+(define (vc-cf-ours-path row) (list-ref row 3))
+(define (vc-cf-theirs-path row) (list-ref row 4))
 (define (vc-cf-ours-commit row) (list-ref row 5))
 (define (vc-cf-theirs-commit row) (list-ref row 6))
 (define (vc-cf-ours-lines row) (list-ref row 7))
@@ -4088,8 +4088,8 @@
           (list "    Vyne does not settle a submodule: use git" (vc-cf-spec 0 40 "muted")))))
   (append
    (list (list (string-append "    " head) "")
-         (side "Ours" (vc-cf-ours row) (if (vc-cf-has-ours? row) "" (vc-cf-ours-commit row)) show-ours)
-         (side "Theirs" (vc-cf-theirs row) (if (vc-cf-has-theirs? row) "" (vc-cf-theirs-commit row)) show-theirs))
+         (side "Ours" (vc-cf-ours-path row) (if (vc-cf-has-ours? row) "" (vc-cf-ours-commit row)) show-ours)
+         (side "Theirs" (vc-cf-theirs-path row) (if (vc-cf-has-theirs? row) "" (vc-cf-theirs-commit row)) show-theirs))
    (if (equal? story "") (list) (list (list (string-append "    " story) "")))
    (list keys)
    (if (equal? kind "binary") (list (list "    no merging inside a binary file" (vc-cf-spec 0 35 "muted"))) (list))))
@@ -4256,8 +4256,8 @@
      (define what (if delete "delete" how))
      (define loses
        (cond
-         [delete (if (equal? (vc-cf-survives row) "none") #f (if ours (vc-cf-ours row) (vc-cf-theirs row)))]
-         [(and (equal? how "theirs") ours) (vc-cf-ours row)]
+         [delete (if (equal? (vc-cf-survives row) "none") #f (if ours (vc-cf-ours-path row) (vc-cf-theirs-path row)))]
+         [(and (equal? how "theirs") ours) (vc-cf-ours-path row)]
          [else #f]))
      (if loses
          (vc-cf-ask! cx (string-append (if delete (string-append "Delete " (vc-base-name path) "? ") (string-append "Take theirs for " (vc-base-name path) "? "))
@@ -8367,7 +8367,7 @@
                    (lambda ()
                      (with-handler
                       (lambda (failure) (list root "failed" (vc-g7-plain failure)))
-                      (begin (vc-jj-snapshot root) (list root "ok" ""))))))))
+                      (begin (vc-jj-take-snapshot root) (list root "ok" ""))))))))
 
 (define-command "vc-jj-snapshotted" "vc"
   "Say how a snapshot went and read the repository again."

@@ -580,11 +580,11 @@
             "Say how long before now a time was, both in seconds since 1970, in a few words as blame shows it: \"just now\", \"40 min ago\", \"3 h ago\" on the same day (UTC), \"yesterday\", and otherwise the date, \"2 Dec\", with the year if it is not the one of now."
             "(vc-blame-age 1796385600 1796383200)")
 
-(%document! "vc-blame-pull"
+(%document! "vc-blame-pull-of"
             "git"
             "subject"
             "Return the pull request a commit's subject names, as \"#214\", from \"(#214)\" at its end or \"Merge pull request #214 from ...\"; \"\" if it names none."
-            "(vc-blame-pull \"fix: a thing (#219)\")")
+            "(vc-blame-pull-of \"fix: a thing (#219)\")")
 
 (%document! "vc-git-bisect"
             "git"
@@ -664,11 +664,11 @@
             "Say what a run of jj came to, as vc-git-summary does for Git: a list of the state (\"ok\" or \"failed\"), a line saying what it did or why it did not, a hint for the process buffer (\"credentials\" if it could not be asked for a password, else \"\") and the output, without a user or password in an address."
             "(vc-jj-summary \"Working copy now at: xk 3f2a9c1e\" 0)")
 
-(%document! "vc-jj-snapshot"
+(%document! "vc-jj-take-snapshot"
             "git"
             "root"
             "Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task."
-            "(lambda () (vc-jj-snapshot \"/work/vyne\"))")
+            "(lambda () (vc-jj-take-snapshot \"/work/vyne\"))")
 
 (%document! "vc-jj-write-message"
             "git"

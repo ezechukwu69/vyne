@@ -1419,7 +1419,9 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("vc-jj-conflict-labels", |root: String, path: String| {
         conflict_labels(absolute(&root)?, &path)
     });
-    engine.register_fn("vc-jj-snapshot", |root: String| snapshot(absolute(&root)?));
+    engine.register_fn("vc-jj-take-snapshot", |root: String| {
+        snapshot(absolute(&root)?)
+    });
     engine.register_fn("vc-jj-write-message", |root: String, text: String| {
         write_message(absolute(&root)?, &text)
     });

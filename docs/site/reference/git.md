@@ -282,10 +282,10 @@ Example:
 (vc-blame-age 1796385600 1796383200)
 ```
 
-## `vc-blame-pull`
+## `vc-blame-pull-of`
 
 ```scheme
-(vc-blame-pull subject)
+(vc-blame-pull-of subject)
 ```
 
 Return the pull request a commit's subject names, as "#214", from "(#214)" at its end or "Merge pull request #214 from ..."; "" if it names none.
@@ -293,7 +293,7 @@ Return the pull request a commit's subject names, as "#214", from "(#214)" at it
 Example:
 
 ```scheme
-(vc-blame-pull "fix: a thing (#219)")
+(vc-blame-pull-of "fix: a thing (#219)")
 ```
 
 ## `vc-diffedit-apply`
@@ -1010,20 +1010,6 @@ Example:
 (lambda () (vc-jj-show "/work/vyne" "@-"))
 ```
 
-## `vc-jj-snapshot`
-
-```scheme
-(vc-jj-snapshot root)
-```
-
-Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task.
-
-Example:
-
-```scheme
-(lambda () (vc-jj-snapshot "/work/vyne"))
-```
-
 ## `vc-jj-status`
 
 ```scheme
@@ -1050,6 +1036,20 @@ Example:
 
 ```scheme
 (vc-jj-summary "Working copy now at: xk 3f2a9c1e" 0)
+```
+
+## `vc-jj-take-snapshot`
+
+```scheme
+(vc-jj-take-snapshot root)
+```
+
+Take a snapshot of the working copy of the Jujutsu repository (jj util snapshot), which is the one read that does not use --ignore-working-copy. It waits for jj, so it is an error in a command: call it in a task.
+
+Example:
+
+```scheme
+(lambda () (vc-jj-take-snapshot "/work/vyne"))
 ```
 
 ## `vc-jj-workspaces`
