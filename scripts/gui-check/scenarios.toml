@@ -3,7 +3,7 @@ name = "editing-mx"
 design = "Main.dc.html"
 about = "Editing a Rust file, with M-x completion open"
 fixture = "project"
-keys = "alt-x o p e"
+keys = "wait:2500 alt-x o p e"
 appearances = ["dark", "light"]
 
 [[scenario]]
