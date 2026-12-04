@@ -344,11 +344,20 @@ impl Drop for Directory {
     }
 }
 
-/// Takes what tasks report until this is so.
+/// Waits until `done` holds, looking again after each report. What it looks at, such
+/// as a file or Git's index, may change with no report after it: a wait for a report
+/// that times out looks once more before it fails.
 pub fn until(s: &mut Server, done: impl Fn(&Server) -> bool) {
     s.settle();
     while !done(s) {
-        s.next_report();
+        match s.reports.recv_timeout(LIMIT) {
+            Ok(report) => s.send(report),
+            Err(_) => {
+                s.settle();
+                assert!(done(s), "a script answers: Timeout");
+                return;
+            }
+        }
         s.settle();
     }
 }
