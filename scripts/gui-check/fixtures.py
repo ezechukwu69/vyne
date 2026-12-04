@@ -352,8 +352,10 @@ def jj_env(base):
 
 def jj(d, *args, **kw):
     # A seed of its own for each command, or every change would have the same id.
-    jj.count = getattr(jj, "count", 0) + 1
-    return run(["jj", *args], d, dict(jj_env(Path(d).parent), JJ_RANDOMNESS_SEED=str(jj.count)), **kw)
+    # Counted for each repository, so that a scenario's ids do not depend on the runs before it.
+    counts = jj.__dict__.setdefault("counts", {})
+    counts[str(d)] = counts.get(str(d), 0) + 1
+    return run(["jj", *args], d, dict(jj_env(Path(d).parent), JJ_RANDOMNESS_SEED=str(counts[str(d)])), **kw)
 
 
 def jj_repo(base):

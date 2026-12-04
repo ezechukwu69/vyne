@@ -136,7 +136,7 @@ name = "git-stashes"
 design = "Stashes.dc.html"
 about = "Stashes with a preview"
 fixture = "git-stash"
-keys = "ctrl-x g wait-for:Recent+commits wait:400 z l wait-for:stashes wait:400"
+keys = "ctrl-x g wait-for:Recent+commits wait:400 z l wait-for:second+stash wait:400"
 
 [[scenario]]
 name = "git-blame"
@@ -363,7 +363,7 @@ name = "review-commits"
 design = "PrCommits.dc.html"
 about = "A pull request commit by commit"
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 m wait-for:Showing+commit wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 m wait-for:Showing+commit wait-for:all+changes wait:400"
 
 [[scenario]]
 name = "review-signin"
@@ -398,7 +398,7 @@ name = "review-since-last"
 design = "PrSinceLast.dc.html"
 about = "Only what changed since your last review (w)"
 fixture = "forge"
-keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 w wait-for:since+your+last wait:400"
+keys = "alt-x type(gui-check-forge) enter ctrl-x g wait-for:Recent+commits wait:400 R wait-for:Fix+the+bug wait:600 ctrl-x o ctrl-x 1 w wait-for:since+your+last wait-for:whole+PR wait:400"
 
 [[scenario]]
 name = "review-suggest"
