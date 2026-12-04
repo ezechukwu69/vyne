@@ -419,6 +419,39 @@ fn a_stop_shows_its_place_and_expressions_are_evaluated_there() {
 }
 
 #[test]
+fn a_stop_shows_the_locals_inline_and_running_on_takes_them_away() {
+    let d = Directory::new();
+    d.file("Cargo.toml", "[package]\nname = \"app\"\n");
+    let file = d.file("main.rs", "fn main() {\n    let x = 42;\n}\n");
+    let scheme = r#"(define-debug-adapter! "lldb" (list "fake-dap") (list "rust-mode"))"#;
+    let server = server(scheme.to_owned());
+    let mut a = TestClient::new(&server);
+    a.show(&file);
+    a.run("C-n C-c d b");
+    a.run("C-x b * s c r a t c h * RET");
+    a.show(&file);
+    a.run("C-c d d");
+    a.run("l l d b : SPC d e f a u l t RET");
+    a.hear("Stopped: breakpoint");
+    a.until(|client| {
+        client
+            .window()
+            .notes
+            .iter()
+            .any(|note| note.line == 1 && note.text.contains("x = 42"))
+    });
+    // Running on takes it away.
+    a.run("C-c d n");
+    a.until(|client| {
+        !client
+            .window()
+            .notes
+            .iter()
+            .any(|note| note.text.contains("x = 42"))
+    });
+}
+
+#[test]
 fn a_session_outlives_the_client_that_started_it() {
     let d = Directory::new();
     let root = d.0.display().to_string();

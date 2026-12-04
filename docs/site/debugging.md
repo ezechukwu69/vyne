@@ -107,6 +107,19 @@ in it), the watches and the breakpoints. `RET` on a session puts it in focus, on
 goes there, and on a breakpoint goes to it. In a terminal the panel is drawn in cells,
 worked by the same keys.
 
+## Inline values
+
+A stop also writes the values of the frame's local variables in the source itself, in a
+muted face at the end of each line, within 25 lines either side of the stop, where a
+variable's name is a word of its own: `let total = a + b;  a = 3  b = 4`. A value is cut at
+40 characters and a line's note at 300. They are asked for on every stop, with or without
+the panel, and go as soon as the program runs on (continue, step, pause) or the session
+ends; choosing another frame in the panel shows that frame's. Turn them off with:
+
+```scheme
+(debug-inline-values! #f)
+```
+
 ## Flutter: hot reload on save
 
 Saving a Dart file hot reloads every Flutter app being debugged in its project. Vyne

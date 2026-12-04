@@ -100,6 +100,7 @@ command debug--console
 command debug--scopes
 command debug--stack
 command debug--threads
+command debug--values
 command debug--variables
 command debug--watch
 command debug-add-watch
@@ -1236,6 +1237,7 @@ function (debug-breakpoints cx)
 function (debug-exception-filters cx project)
 function (debug-focus! cx id)
 function (debug-focused cx project)
+function (debug-inline-values! on)
 function (debug-request! cx id command arguments then)
 function (debug-sessions cx)
 function (debug-set-breakpoints! cx path breakpoints)
@@ -1645,9 +1647,9 @@ function (vc-jj-operations root limit)
 function (vc-jj-push-plan root remote bookmark)
 function (vc-jj-remotes root)
 function (vc-jj-show root revision)
-function (vc-jj-take-snapshot root)
 function (vc-jj-status root)
 function (vc-jj-summary output code)
+function (vc-jj-take-snapshot root)
 function (vc-jj-workspaces root)
 function (vc-jj-write-message root text)
 function (vc-log-lines rows first)

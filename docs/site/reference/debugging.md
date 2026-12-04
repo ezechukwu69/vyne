@@ -72,6 +72,20 @@ Example:
 (debug-focused cx "/tmp")
 ```
 
+## `debug-inline-values!`
+
+```scheme
+(debug-inline-values! on)
+```
+
+Say whether a stop shows the values of the local variables of the frame shown at the end of the lines near the stop where their names are, as x = 3, until the program runs on: #t, as at first, or #f.
+
+Example:
+
+```scheme
+(debug-inline-values! #f)
+```
+
 ## `debug-request!`
 
 ```scheme

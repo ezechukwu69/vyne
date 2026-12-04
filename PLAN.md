@@ -3591,7 +3591,7 @@ on something outside it. Moved here on 2026-12-01 so that M5 could close.
 - [ ] Notebook documents (wait for Vyne to edit notebooks)
 - [ ] Semantic tokens of a range (when an installed server offers them without whole
       documents too)
-- [ ] Inline values (wait for the debugger, M16)
+- [x] Inline values (done 2026-12-04, see [Debugging](docs/site/debugging.md#inline-values): a stop writes the frame's locals at the ends of the lines near it, until the program runs on)
 - [ ] Colours in a document, as Vue's server offers (wait for the view to carry a colour
       of its own)
 - [ ] Inline completion (when a server that offers it is installed)

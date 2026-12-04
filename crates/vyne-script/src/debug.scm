@@ -324,7 +324,8 @@
 
 (define (hash-ref-or table key default)
   (define found (hash-try-get table key))
-  (if (void? found) default found))
+  ;; A name with none, which may come as #f.
+  (if (or (void? found) (not found)) default found))
 
 ;; What a session's answer gave a command: the session, the command, whether it
 ;; succeeded, the body parsed, and the request's number.
@@ -346,7 +347,9 @@
       (define root (%fourth one))
       (define (frame value)
         (list (%dap-get value "id") (or (%dap-get value "name") "?")
-              (or (%dap-get value "source" "path") "") (or (%dap-get value "line") 0)))
+              (or (%dap-get value "source" "path") "")
+              ;; JSON gives whole numbers as 2.0, which show-at-line! does not take.
+              (string->number (%number-text (or (%dap-get value "line") 0)))))
       (define frames (map frame (%dap-list (%dap-get (%fourth answer) "stackFrames"))))
       (set! %debug-frames (hash-insert %debug-frames id frames))
       (when (pair? frames)
@@ -363,6 +366,8 @@
 ;; Shows a frame's place and asks for its variables and the watches in it.
 (define (%debug-choose-frame! cx id frame)
   (set! %debug-frame (hash-insert %debug-frame id (car frame)))
+  (%debug-clear-values! cx id)
+  (set! %debug-inline (hash-insert %debug-inline id (list (caddr frame) (%fourth frame))))
   (unless (equal? (caddr frame) "")
     (open-file! cx (caddr frame))
     (show-at-line! cx (%fourth frame)))
@@ -373,12 +378,14 @@
   (lambda (cx)
     (define answer (%debug-answer cx))
     (define one (and answer (%debug-session cx (car answer))))
-    (when (and one (caddr answer) (%debug-shown? cx (%fourth one))) (let ()
+    (when (and one (caddr answer)) (let ()
+      (define scopes (%dap-list (%dap-get (%fourth answer) "scopes")))
       (define (row scope)
         (define reference (or (%dap-get scope "variablesReference") 0))
         (list (%number-text reference) "" (or (%dap-get scope "name") "?") "" (> reference 0)))
-      (ui-model-set! cx (%debug-surface (%fourth one)) "variables"
-                     (map row (%dap-list (%dap-get (%fourth answer) "scopes"))))))))
+      (when (%debug-shown? cx (%fourth one))
+        (ui-model-set! cx (%debug-surface (%fourth one)) "variables" (map row scopes)))
+      (%debug-ask-values! cx (car answer) scopes)))))
 
 (define-command "debug-expand-variable" "debugging"
   "In the debugging panel, ask the session in focus for the variables under the row opened."
@@ -410,6 +417,92 @@
               "" (> reference 0)))
       (ui-model-add! cx (%debug-surface (%fourth one)) "variables"
                      (map row (%dap-list (%dap-get (%fourth answer) "variables"))))))))
+
+;;; Inline values.
+
+(define %debug-inline-values #t)
+
+(%document! "debug-inline-values!"
+            "debugging"
+            "on"
+            "Say whether a stop shows the values of the local variables of the frame shown at the end of the lines near the stop where their names are, as x = 3, until the program runs on: #t, as at first, or #f."
+            "(debug-inline-values! #f)")
+
+(define (debug-inline-values! on) (set! %debug-inline-values on))
+
+;; By session: the file and line of the frame shown while the session is stopped, else #f.
+(define %debug-inline (hash))
+;; By session: the buffers that have its values.
+(define %debug-inline-buffers (hash))
+;; The lines each side of the stop that are looked at, and the longest note and line.
+(define %debug-inline-around 25)
+(define %debug-inline-note 300)
+(define %debug-inline-scan 400)
+
+;; Takes the values away, and forgets the stop, so that answers still to come are dropped.
+(define (%debug-clear-values! cx id)
+  (set! %debug-inline (hash-insert %debug-inline id #f))
+  (for-each (lambda (name) (when (buffer-id cx name) (undecorate! cx name 'debug-value)))
+            (hash-ref-or %debug-inline-buffers id (list)))
+  (set! %debug-inline-buffers (hash-insert %debug-inline-buffers id (list))))
+
+;; Asks for the variables of the first scope that is cheap, the locals.
+(define (%debug-ask-values! cx id scopes)
+  (define cheap (filter (lambda (scope) (not (%dap-get scope "expensive"))) scopes))
+  (when (and %debug-inline-values (hash-ref-or %debug-inline id #f) (pair? cheap))
+    (define reference (%dap-get (car cheap) "variablesReference"))
+    (when (and reference (> reference 0))
+      (debug-request! cx id "variables" (%json (hash 'variablesReference reference)) "debug--values"))))
+
+(define (%debug-word-char? character)
+  (define code (char->integer character))
+  (or (and (>= code 48) (<= code 57)) (and (>= code 65) (<= code 90))
+      (and (>= code 97) (<= code 122)) (= code 95) (> code 127)))
+
+;; Whether a name is in a text as a word of its own.
+(define (%debug-mentions? text name)
+  (define size (string-length name))
+  (define end (string-length text))
+  (let loop ([at 0])
+    (cond [(> (+ at size) end) #f]
+          [(and (equal? (substring text at (+ at size)) name)
+                (or (= at 0) (not (%debug-word-char? (string-ref text (- at 1)))))
+                (or (= (+ at size) end) (not (%debug-word-char? (string-ref text (+ at size))))))
+           #t]
+          [else (loop (+ at 1))])))
+
+(define (%debug-short text limit)
+  (if (> (string-length text) limit) (string-append (substring text 0 limit) "…") text))
+
+(define-command "debug--values" "debugging" "Show the values of the locals of a stop at the ends of the lines near it."
+  "M-x d e b u g - - v a l u e s RET"
+  (lambda (cx)
+    (define answer (%debug-answer cx))
+    (define id (and answer (car answer)))
+    (define place (and id (hash-ref-or %debug-inline id #f)))
+    (when (and place (caddr answer) %debug-inline-values (equal? (buffer-path cx) (car place))) (let ()
+      (define (pair-of variable)
+        (list (or (%dap-get variable "name") "")
+              (%debug-short (or (%dap-get variable "value") "") 40)))
+      (define all (filter (lambda (one) (not (equal? (car one) "")))
+                          (map pair-of (%dap-list (%dap-get (%fourth answer) "variables")))))
+      (define stop (max 0 (- (string->number (%number-text (cadr place))) 1)))
+      (define first (max 0 (- stop %debug-inline-around)))
+      (define last (min (- (line-count cx) 1) (+ stop %debug-inline-around)))
+      (define name (buffer-name cx))
+      (for-each
+        (lambda (line)
+          (define text (%debug-short (buffer-substring cx (line-start cx line) (line-end cx line))
+                                     %debug-inline-scan))
+          (define here (filter (lambda (one) (%debug-mentions? text (car one))) all))
+          (when (pair? here)
+            (decorate-line! cx name 'debug-value line 'end
+                            (%debug-short (string-append "  " (string-join (map (lambda (one) (string-append (car one) " = " (cadr one))) here) "  "))
+                                          %debug-inline-note)
+                            'ui-muted)))
+        (range first (+ last 1)))
+      (set! %debug-inline-buffers
+            (hash-insert %debug-inline-buffers id (list name)))))))
 
 ;; Evaluates a project's watches in the frame chosen.
 (define (%debug-ask-watches! cx id)
@@ -447,13 +540,16 @@
   (define one (%debug-session cx id))
   (cond
     [(equal? event "stopped")
+     (%debug-clear-values! cx id)
      (define body (%dap-parse (caddr data)))
      (set! %debug-chosen-thread (hash-insert %debug-chosen-thread id #f))
      (define thread (or (%dap-get body "threadId") (%debug-thread cx id)))
      (debug-request! cx id "stackTrace" (%json (hash 'threadId thread 'startFrame 0 'levels 50))
                      "debug--stack")
      (message! cx (string-append "Stopped: " (or (%dap-get body "reason") "paused")))]
+    [(member event (list "continued" "terminated" "exited")) (%debug-clear-values! cx id)]
     [(equal? event "ended")
+     (%debug-clear-values! cx id)
      (message! cx (string-append "Debug session ended: " (caddr data)))]
     [(equal? event "flutter.appStarted") (message! cx "The Flutter app has started")])
   (%debug-refresh! cx (if one (%fourth one) (project-directory cx))))
@@ -603,6 +699,7 @@
     (lambda (cx)
       (%with-debug cx
         (lambda (id)
+          (%debug-clear-values! cx id)
           (debug-request! cx id request (%json (hash 'threadId (%debug-thread cx id))) ""))))))
 
 (%debug-stepper "debug-continue" "continue" "C-c d SPC" "Let the program in the session in focus run on.")
